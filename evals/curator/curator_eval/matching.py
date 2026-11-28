@@ -90,13 +90,8 @@ def _confidence(pred: dict) -> float | None:
     return min(1.0, max(0.0, float(c)))
 
 
-def match_type(typ: str, preds: list[dict], truths: list[dict], roster: list[str],
-               extra_pairs: list[tuple[int, int]] | None = None) -> TypeResult:
-    """Match predictions of one type against the truth items of one source.
-
-    ``extra_pairs`` lets an external judge add (pred_idx, truth_idx) lenient matches
-    for items the deterministic matcher left unmatched.
-    """
+def match_type(typ: str, preds: list[dict], truths: list[dict], roster: list[str]) -> TypeResult:
+    """Match predictions of one type against the truth items of one source."""
     res = TypeResult()
     cands = []
     for i, p in enumerate(preds):
@@ -117,11 +112,6 @@ def match_type(typ: str, preds: list[dict], truths: list[dict], roster: list[str
         used_p.add(i)
         used_t.add(j)
         pairs.append((i, j, s))
-    for i, j in extra_pairs or []:
-        if i not in used_p and j not in used_t and 0 <= i < len(preds) and 0 <= j < len(truths):
-            used_p.add(i)
-            used_t.add(j)
-            pairs.append((i, j, -1.0))  # -1 marks a judge match
 
     for i, j, s in pairs:
         p, t = preds[i], truths[j]

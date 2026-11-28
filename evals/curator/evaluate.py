@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Curator quality spike (Trama #12): evaluation CLI. Standard library only.
+"""Curator evaluation (ADR 0009): command line. Standard library only.
 
     python3 -I evaluate.py validate
     python3 -I evaluate.py estimate [--repeats 3]
@@ -24,10 +24,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))  # `python3 -I` does not add the script directory
 
-from curator_eval import dataset, estimate, judge, runner, scoring  # noqa: E402
+from curator_eval import dataset, estimate, runner, scoring  # noqa: E402
 from curator_eval.mock import MockClient  # noqa: E402
 from curator_eval.prompts import PromptKit  # noqa: E402
-from curator_eval.provider import Budget, ChatClient, Pricing, read_keychain_secret  # noqa: E402
+from curator_eval.provider import ChatClient, Pricing, read_keychain_secret  # noqa: E402
 
 DATA = ROOT / "data"
 
@@ -84,8 +84,8 @@ def cmd_catalog(args):
     print_catalog(make_client(args, sources, projects))
 
 
-def write_summary(out_dir, calls, sources, judge_pairs=None, note=""):
-    scores = scoring.score_run(calls, sources, judge_pairs)
+def write_summary(out_dir, calls, sources, note=""):
+    scores = scoring.score_run(calls, sources)
     md = scoring.markdown_summary(scores, note=note)
     (out_dir / "summary.md").write_text(md, encoding="utf-8")
     with open(out_dir / "scores.json", "w", encoding="utf-8") as f:
@@ -97,9 +97,6 @@ def cmd_run(args):
     projects = dataset.load_projects(DATA)
     sources = dataset.load_sources(DATA, _csv(args.sources) or None)
     client = make_client(args, sources, projects)
-    if args.models_from_catalog:
-        print_catalog(client)
-        return
     models = _csv(args.models or os.environ.get("CURATOR_MODELS", ""))
     if not models:
         raise SystemExit("--models is required")
@@ -130,15 +127,9 @@ def cmd_run(args):
                      concurrency=args.concurrency, is_mock=args.mock)
     print(json.dumps(res, indent=1))
     calls = runner.load_calls(out_dir)
-    judge_pairs = None
-    if args.judge_model:
-        jclient = judge.MockJudge() if args.mock else client
-        budget = Budget(args.max_cost_usd, spent=res["spent_usd"])
-        judge_pairs = judge.run_judge(jclient, args.judge_model, calls, sources, pricing, budget,
-                                      out_dir / "judge.jsonl")
     note = ("**MOCK RUN** — answers generated from the ground truth with controlled noise; "
             "these numbers test the pipeline, they say nothing about real models.") if args.mock else ""
-    print(write_summary(out_dir, calls, sources, judge_pairs, note))
+    print(write_summary(out_dir, calls, sources, note))
 
 
 def cmd_score(args):
@@ -149,7 +140,7 @@ def cmd_score(args):
         raise SystemExit(f"no calls.jsonl in {out_dir}")
     mock = any(c.get("mock") for c in calls)
     note = "**MOCK RUN** — pipeline test only." if mock else ""
-    print(write_summary(out_dir, calls, sources, None, note))
+    print(write_summary(out_dir, calls, sources, note))
 
 
 def cmd_estimate(args):
@@ -204,7 +195,6 @@ def main(argv=None):
     p = sub.add_parser("run", help="call the models and score them")
     add_provider_args(p)
     p.add_argument("--models", help="comma-separated model ids (env CURATOR_MODELS)")
-    p.add_argument("--models-from-catalog", action="store_true", help="list the provider's /models and exit")
     p.add_argument("--repeats", type=int, default=1)
     p.add_argument("--max-cost-usd", type=float, default=None, help="hard stop on the running cost estimate")
     p.add_argument("--prices", default=str(ROOT / "prices.json"))
@@ -217,7 +207,6 @@ def main(argv=None):
     p.add_argument("--max-tokens-assignment", type=int, default=600)
     p.add_argument("--max-tokens-extraction", type=int, default=4000)
     p.add_argument("--concurrency", type=int, default=4)
-    p.add_argument("--judge-model", default=None, help="enable the optional LLM judge (off by default)")
     p.set_defaults(fn=cmd_run)
 
     p = sub.add_parser("score", help="re-score a recorded run without calling anything")

@@ -1,5 +1,5 @@
 {
-  "_comment": "USD per 1M tokens (input / output). EDITABLE. 'models' are list prices shown by the provider used for the spike run (Nov 2026); check them against your provider before relying on the cost figures. 'classes' are typical OpenAI-like placeholders used for planning and as fallback: a model not listed here is priced at 'fallback_class' (the most expensive class, so the budget guard stays conservative).",
+  "_comment": "USD per 1M tokens (input / output). EDITABLE. 'models' are list prices measured in November 2026; check them against your provider before a real run, because the budget guard relies on them. 'classes' are typical OpenAI-like placeholders used for planning and as fallback: a model not listed here is priced at 'fallback_class' (the most expensive class, so the budget guard stays conservative).",
   "fallback_class": "strong",
   "classes": {
     "nano":   {"input": 0.05, "output": 0.40},

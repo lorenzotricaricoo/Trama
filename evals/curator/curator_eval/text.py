@@ -1,6 +1,6 @@
 """Text normalisation, approximate tokenizer and similarity used by the matcher.
 
-Everything here is deterministic and documented in the report:
+Everything here is deterministic:
 
 - ``normalize``: Unicode NFKD, accents removed, lower case, apostrophes and
   punctuation turned into spaces, whitespace collapsed.

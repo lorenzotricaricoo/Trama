@@ -47,7 +47,7 @@ class ChatClient:
     """Minimal OpenAI-compatible client: GET /models, POST /chat/completions."""
 
     def __init__(self, base_url: str, api_key: str | None, timeout: float = 180.0,
-                 max_retries: int = 4, user_agent: str = "curator-quality-spike/1.0"):
+                 max_retries: int = 4, user_agent: str = "trama-curator-eval/1.0"):
         self.base_url = base_url.rstrip("/")
         self._api_key = api_key
         self.timeout = timeout

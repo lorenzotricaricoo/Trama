@@ -78,9 +78,7 @@ def confidence_table(pairs: list[tuple]) -> list[dict]:
     return rows
 
 
-def score_run(calls: list[dict], sources: list[dict], judge_pairs: dict | None = None) -> dict:
-    """judge_pairs: {(model, source_id, repeat, type): [(pred_idx, truth_idx), ...]}"""
-    judge_pairs = judge_pairs or {}
+def score_run(calls: list[dict], sources: list[dict]) -> dict:
     by_src = {s["id"]: s for s in sources}
     latest = {}
     for c in calls:  # last record wins (resume / re-runs)
@@ -150,8 +148,7 @@ def score_run(calls: list[dict], sources: list[dict], judge_pairs: dict | None =
                     stp = sfp = sfn = 0
                     for typ in ENTITY_TYPES:
                         preds = (parsed or {}).get(typ, [])
-                        res = match_type(typ, preds, truth["entities"][typ], names,
-                                         judge_pairs.get((model, sid, rep, typ)))
+                        res = match_type(typ, preds, truth["entities"][typ], names)
                         cn = counts[typ]
                         for k in ("tp", "fp", "fn", "tp_lenient", "fp_lenient", "fn_lenient", "absorbed"):
                             cn[k] += getattr(res, k)

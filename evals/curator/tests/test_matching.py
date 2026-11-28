@@ -104,11 +104,6 @@ class MatchTypeTests(unittest.TestCase):
         r = match_type("actions", preds, self.truths[:1], self.roster)
         self.assertEqual((r.tp, r.fp, r.fn), (1, 1, 0))
 
-    def test_judge_pairs_added(self):
-        preds = [{"text": "Qualcosa di diverso", "owner": "Elena", "status": "closed"}]
-        r = match_type("actions", preds, self.truths[1:2], self.roster, extra_pairs=[(0, 0)])
-        self.assertEqual((r.tp, r.fp, r.fn), (1, 0, 0))
-
     def test_prf(self):
         self.assertEqual(prf(0, 0, 0), (None, None, None))
         p, r, f = prf(3, 1, 2)
