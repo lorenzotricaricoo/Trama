@@ -70,6 +70,41 @@ def load_calls(out_dir: Path) -> list[dict]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+def check_calls(calls: list[dict], source_ids: set[str], project_ids: set[str]) -> tuple[list[dict], list[str]]:
+    """Check recorded calls, from this runner or from another implementation of the
+    curator (see docs/development/curator-eval.md), and bring every ``parsed`` reply to
+    the shape the scoring expects. Returns (calls, problems)."""
+    out, problems = [], []
+    for n, c in enumerate(calls, 1):
+        where = f"line {n}"
+        if not isinstance(c, dict):
+            problems.append(f"{where}: not a JSON object")
+            continue
+        missing = [k for k in ("model", "source_id", "repeat", "task", "ok") if k not in c]
+        if missing:
+            problems.append(f"{where}: missing {', '.join(missing)}")
+            continue
+        if c["task"] not in TASKS:
+            problems.append(f"{where}: unknown task {c['task']!r}")
+            continue
+        if c["source_id"] not in source_ids:
+            problems.append(f"{where}: unknown source {c['source_id']!r}")
+            continue
+        if not isinstance(c["repeat"], int) or isinstance(c["repeat"], bool) or not isinstance(c["ok"], bool):
+            problems.append(f"{where}: 'repeat' must be an integer and 'ok' a boolean")
+            continue
+        c = dict(c)
+        if c["ok"]:
+            if not isinstance(c.get("parsed"), dict):
+                problems.append(f"{where}: 'ok' is true but 'parsed' is not an object")
+                continue
+            c["parsed"], warnings = coerce(c["task"], c["parsed"], project_ids)
+            c.setdefault("warnings", warnings)
+            c.setdefault("degenerate", degenerate(c["task"], c["parsed"]))
+        out.append(c)
+    return out, problems
+
+
 def filter_candidates(extraction_call: dict) -> dict | None:
     """The actions and requirements of a successful extraction, or None when there is
     nothing for the filter to check."""

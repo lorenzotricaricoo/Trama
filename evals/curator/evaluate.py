@@ -157,12 +157,38 @@ def max_tokens(args):
 def cmd_score(args):
     out_dir = Path(args.run_dir)
     sources = dataset.load_sources(DATA)
+    projects = dataset.load_projects(DATA)
     calls = runner.load_calls(out_dir)
     if not calls:
         raise SystemExit(f"no calls.jsonl in {out_dir}")
+    calls, problems = runner.check_calls(calls, {s["id"] for s in sources}, {p["id"] for p in projects})
+    if problems:
+        print("\n".join(problems[:50]))
+        raise SystemExit(f"{len(problems)} problem(s) in {out_dir / 'calls.jsonl'}")
     mock = any(c.get("mock") for c in calls)
     note = "**MOCK RUN** — pipeline test only." if mock else ""
     print(write_summary(out_dir, calls, sources, note))
+
+
+def cmd_cases(args):
+    """Everything another implementation needs to run the curator on the test set, as
+    one JSON file: the projects, the sources in processing order and, per source, the
+    linking case (known items, new items; the expected links are left out)."""
+    projects = dataset.load_projects(DATA)
+    sources = dataset.ordered(dataset.load_sources(DATA))
+    cases = linking_cases(sources)
+    doc = {
+        "projects": projects,
+        "sources": [{"id": s["id"], "type": s["type"], "date": s["date"],
+                     "file": str(Path("data") / s["truth"]["file"]), "text": s["text"]} for s in sources],
+        "linking": {sid: {"known": c["known"], "new": c["new"]} for sid, c in cases.items() if c["new"]},
+    }
+    text = json.dumps(doc, ensure_ascii=False, indent=1)
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+        print(f"{len(doc['sources'])} sources, {len(doc['linking'])} linking cases -> {args.out}")
+    else:
+        print(text)
 
 
 def cmd_estimate(args):
@@ -234,9 +260,13 @@ def main(argv=None):
     p.add_argument("--concurrency", type=int, default=4)
     p.set_defaults(fn=cmd_run)
 
-    p = sub.add_parser("score", help="re-score a recorded run without calling anything")
+    p = sub.add_parser("score", help="score a recorded run (calls.jsonl) without calling anything")
     p.add_argument("run_dir")
     p.set_defaults(fn=cmd_score)
+
+    p = sub.add_parser("cases", help="dump the inputs of every step as JSON, for another implementation")
+    p.add_argument("--out", help="output file (default: stdout)")
+    p.set_defaults(fn=cmd_cases)
 
     p = sub.add_parser("estimate", help="token and cost estimate, no calls")
     p.add_argument("--prices", default=str(ROOT / "prices.json"))

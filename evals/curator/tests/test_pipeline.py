@@ -282,6 +282,34 @@ class MockRunTests(unittest.TestCase):
         self.assertGreater(good["linking"]["f1"][0], scores["mock-bad"]["agg"]["linking"]["f1"][0])
         self.assertGreater(sum(scores["mock-bad"]["degenerate"].values()), 0)  # counted, not hidden
 
+    def test_external_calls_minimal_format(self):
+        """Another implementation (the Rust curator, #78) only has to write the minimal
+        record: model, source_id, repeat, task, ok, parsed."""
+        projects = dataset.load_projects(DATA)
+        sources = dataset.load_sources(DATA, ["S07", "S12"])
+        kit = PromptKit(ROOT, projects)
+        pricing = Pricing(ROOT / "prices.json")
+        cases = cases_for(sources)
+        with tempfile.TemporaryDirectory() as d:
+            runner.run(MockClient(sources, [p["id"] for p in projects]), sources, projects, kit, pricing,
+                       ["mock-good"], 1, Path(d), linking_cases=cases, is_mock=True, log=quiet)
+            full = runner.load_calls(Path(d))
+        keys = ("model", "source_id", "repeat", "task", "ok", "parsed")
+        minimal = [{k: c[k] for k in keys if k in c} for c in full]
+        ids, pids = {s["id"] for s in sources}, {p["id"] for p in projects}
+        checked, problems = runner.check_calls(minimal, ids, pids)
+        self.assertEqual(problems, [])
+        a = scoring.score_run(full, sources, cases)["mock-good"]["agg"]
+        b = scoring.score_run(checked, sources, cases)["mock-good"]["agg"]
+        self.assertEqual(a["core_f1_filtered"], b["core_f1_filtered"])
+        self.assertEqual(a["linking"]["f1"], b["linking"]["f1"])
+        bad = [{"model": "m", "source_id": "S99", "repeat": 0, "task": "extraction", "ok": True, "parsed": {}},
+               {"model": "m", "source_id": "S07", "repeat": 0, "task": "summary", "ok": True},
+               {"model": "m", "source_id": "S07", "repeat": "0", "task": "linking", "ok": True, "parsed": {}},
+               {"model": "m", "source_id": "S07", "repeat": 0, "task": "linking", "ok": True}]
+        _, problems = runner.check_calls(bad, ids, pids)
+        self.assertEqual(len(problems), 4)
+
     def test_budget_stop(self):
         projects = dataset.load_projects(DATA)
         sources = dataset.load_sources(DATA, ["S01", "S02", "S03"])

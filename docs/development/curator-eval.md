@@ -45,7 +45,7 @@ matcher, not mapped to segments).
 
 | Path | Content |
 |---|---|
-| `evaluate.py` | Command line: `validate`, `estimate`, `catalog`, `run`, `score` |
+| `evaluate.py` | Command line: `validate`, `estimate`, `catalog`, `run`, `score`, `cases` |
 | `curator_eval/` | Dataset, prompt building, HTTP client, mock provider, runner, matching, scoring |
 | `prompts/`, `schemas/` | One prompt and one JSON schema per step |
 | `data/projects.json` | The four fictional projects the assignment chooses from |
@@ -161,6 +161,51 @@ of one cheap model costs a few cents (see `estimate`).
    model, with the models, repeats and total cost. Keep `out/` local: it holds the raw
    replies. Never paste the provider's URL. If the review thresholds should change,
    update `thresholds.json` in the same pull request and say why.
+
+## Evaluating another implementation
+
+The curator of the app (`crates/core`) does not have to be rewritten in Python to be
+measured. It reads the inputs that `cases` dumps, writes its replies as `calls.jsonl`,
+and `score` does the rest. The prompts and schemas in `prompts/` and `schemas/` are the
+reference: an implementation that changes them should change them here too, so that
+`run` and the implementation measure the same thing.
+
+1. **Inputs.** `cases` writes one JSON file with the projects, the sources in processing
+   order (id, type, date, file, text) and, for every source with something to link, the
+   linking input: `known` (decisions in force and open actions, with id, type, text,
+   owner, status, source and date) and `new` (the source's decisions and actions). The
+   expected links are not in it.
+
+   ```sh
+   python3 -I evaluate.py cases --out out/cases.json
+   ```
+
+2. **Outputs.** For each step of each source, one line in `<dir>/calls.jsonl`:
+
+   ```json
+   {"model": "claude-haiku-5-5", "source_id": "S07", "repeat": 0, "task": "extraction", "ok": true, "parsed": {"people": [], "decisions": [], "actions": [], "requirements": [], "open_questions": []}}
+   ```
+
+   - `task` is `assignment`, `extraction`, `filter` or `linking`, and `parsed` follows
+     that step's schema in `schemas/`;
+   - the filter's `index` refers to the actions and requirements of the extraction
+     with the same `model`, `source_id` and `repeat`;
+   - `linking` answers the linking input of `cases`, with its ids;
+   - `ok: false` (and no `parsed`) records a failed step, which counts as wrong;
+   - `model` is a free label, for example `rust-fake` or the model id; `repeat` counts
+     from 0. Optional fields used in the summary when present: `cost_usd`,
+     `latency_s`, `tokens_in`, `tokens_out`, `format`.
+
+3. **Score.** `score` checks every line, names the ones it cannot use, and writes
+   `summary.md` and `scores.json` next to `calls.jsonl`:
+
+   ```sh
+   python3 -I evaluate.py score <dir>
+   ```
+
+A Rust test or command can do this against its own fake provider, which needs no
+network. When the fake provider answers from the ground truth like the mock here, the
+scores test the plumbing; with a real model they measure the implementation.
 
 ## Reading the summary
 
