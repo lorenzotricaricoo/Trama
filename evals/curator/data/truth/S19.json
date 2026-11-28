@@ -1,0 +1,31 @@
+{
+  "id": "S19",
+  "type": "meeting",
+  "date": "2026-10-26",
+  "file": "sources/S19.md",
+  "projects": ["faro"],
+  "hard_cases": ["action opened in S18 closed here (tracking codes sample)", "decision of S01 replaced here (pilot from twenty to thirty clients)", "action of S08 updated, not closed (resource plan, new deadline)", "a new action that looks like the closed one (codes of the foreign courier): no link", "a new decision on the magic link that does not replace the one of S07: no link"],
+  "entities": {
+    "people": [
+      {"name": "Elena Sartori", "aliases": ["Elena"], "role": null, "role_keywords": [], "evidence": "Ciao Elena, ciao Andrea, c'è anche Marco."},
+      {"name": "Andrea Fontana", "aliases": ["Andrea"], "role": null, "role_keywords": [], "evidence": "Parto io, Andrea: il campione dei codici di tracking ve l'ho mandato giovedì"},
+      {"name": "Marco Bellini", "aliases": ["Marco"], "role": null, "role_keywords": [], "evidence": "Confermo, ricevuto. Marco qui."}
+    ],
+    "decisions": [
+      {"id": "S19-d1", "links": [{"to": "S01-d2", "relation": "replaces"}], "text": "Il pilota passa da venti a trenta clienti", "keywords": ["trenta"], "date": "2026-10-26", "reason": "con venti clienti il campione è troppo piccolo per misurare il calo delle chiamate al customer care", "supersedes": "pilota con venti clienti selezionati (decisione del kickoff)", "evidence": "il pilota passa da venti a trenta clienti, per avere un campione misurabile"},
+      {"id": "S19-d2", "text": "Il magic link scade dopo ventiquattro ore", "keywords": ["ventiquattro"], "date": "2026-10-26", "reason": "indicazione della sicurezza", "supersedes": null, "evidence": "il link scade dopo ventiquattro ore"}
+    ],
+    "actions": [
+      {"id": "S19-a1", "links": [{"to": "S18-a1", "relation": "closes"}], "text": "Mandare un campione dei codici di tracking dei corrieri", "keywords": ["campione", "codici"], "owner": "Andrea Fontana", "status": "closed", "evidence": "il campione dei codici di tracking ve l'ho mandato giovedì"},
+      {"id": "S19-a2", "text": "Mandare i codici di esempio del corriere estero entro venerdì", "keywords": ["estero"], "owner": "Andrea Fontana", "status": "open", "evidence": "Vi mando anche i loro codici di esempio, entro venerdì."},
+      {"id": "S19-a3", "text": "Mandare i nomi dei dieci clienti in più del pilota entro mercoledì", "keywords": ["dieci", "nomi"], "owner": "Elena Sartori", "status": "open", "evidence": "Elena, ci mandi i dieci nomi in più?"},
+      {"id": "S19-a4", "links": [{"to": "S08-a3", "relation": "updates"}], "text": "Aggiornare il piano risorse entro venerdì tenendo conto dei clienti in più", "keywords": ["piano risorse"], "owner": "Io", "status": "open", "evidence": "lo aggiorno entro venerdì tenendo conto dei clienti in più"}
+    ],
+    "requirements": [
+      {"text": "I nuovi clienti devono ricevere l'invito al portale almeno una settimana prima della partenza", "keywords": ["invito", "settimana"], "vague": false, "evidence": "i nuovi clienti devono ricevere l'invito al portale almeno una settimana prima della partenza"}
+    ],
+    "open_questions": [
+      {"text": "Chi manda l'invito al portale ai clienti del pilota, Studio Corvino o Valmora?", "keywords": ["invito"], "evidence": "chi manda l'invito, noi o voi?"}
+    ]
+  }
+}

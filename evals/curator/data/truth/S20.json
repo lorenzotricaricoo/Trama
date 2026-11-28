@@ -1,0 +1,29 @@
+{
+  "id": "S20",
+  "type": "note",
+  "date": "2026-10-29",
+  "file": "sources/S20.md",
+  "projects": ["bussola"],
+  "hard_cases": ["project never named: 'onboarding', 'buddy', 'neoassunto' identify Bussola", "action opened in S06 closed here (buddy names)", "decision of S06 replaced here (buddy for three months, not one)", "a new action that looks like the closed one (buddies for the November hires): no link", "an idea for the future that is neither an action nor a decision"],
+  "entities": {
+    "people": [
+      {"name": "Sara Mancini", "aliases": ["Sara"], "role": null, "role_keywords": [], "evidence": "Call veloce con Sara stamattina"}
+    ],
+    "decisions": [
+      {"id": "S20-d1", "links": [{"to": "S06-d1", "relation": "replaces"}], "text": "Il buddy segue il neoassunto per i primi tre mesi, non più solo il primo", "keywords": ["buddy", "tre mesi"], "date": "2026-10-29", "reason": "con un mese il buddy sparisce proprio quando il neoassunto inizia a lavorare sul serio", "supersedes": "buddy per il primo mese", "evidence": "il buddy segue il neoassunto per i primi tre mesi, non più solo il primo"}
+    ],
+    "actions": [
+      {"id": "S20-a1", "links": [{"to": "S06-a2", "relation": "closes"}], "text": "Proporre a Sara tre nomi di buddy per i neoassunti di ottobre", "keywords": ["buddy", "nomi"], "owner": "Io", "status": "closed", "evidence": "I tre nomi di buddy li avevo mandati a Sara il 25 settembre"},
+      {"id": "S20-a2", "text": "Proporre a Sara due buddy per i neoassunti di novembre entro il 6 novembre", "keywords": ["buddy", "novembre"], "owner": "Io", "status": "open", "evidence": "devo proporre a Sara due buddy anche per loro, entro il 6 novembre"},
+      {"id": "S20-a3", "text": "Ordinare i kit di benvenuto per novembre", "keywords": ["kit"], "owner": "Sara Mancini", "status": "open", "evidence": "Sara ordina i kit di benvenuto per novembre"},
+      {"id": "S20-a4", "text": "Preparare il calendario della prima settimana dei neoassunti", "keywords": ["calendario"], "owner": "Io", "status": "open", "evidence": "Io preparo il calendario della prima settimana"}
+    ],
+    "requirements": [
+      {"text": "Il buddy deve avere almeno un anno di anzianità in azienda", "keywords": ["anzianita"], "vague": false, "evidence": "il buddy deve avere almeno un anno di anzianità in azienda"},
+      {"text": "Sondaggio ai neoassunti dopo i primi trenta giorni", "keywords": ["sondaggio"], "vague": false, "optional": true, "evidence": "un piccolo sondaggio dopo i primi trenta giorni"}
+    ],
+    "open_questions": [
+      {"text": "Il ruolo di buddy va riconosciuto nella valutazione di fine anno?", "keywords": ["valutazione"], "evidence": "il buddy va riconosciuto in qualche modo nella valutazione di fine anno?"}
+    ]
+  }
+}

@@ -1,0 +1,397 @@
+"""Metrics, dataset integrity and end-to-end runs (mock provider and a local fake
+OpenAI-compatible HTTP server on 127.0.0.1). No external network."""
+
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from curator_eval import dataset, runner, scoring  # noqa: E402
+from curator_eval.mock import MockClient  # noqa: E402
+from curator_eval.prompts import PromptKit, coerce, degenerate, parse_json_content  # noqa: E402
+from curator_eval.provider import Budget, BudgetExceeded, ChatClient, Pricing  # noqa: E402
+
+DATA = ROOT / "data"
+
+
+def quiet(*a, **k):
+    pass
+
+
+def cases_for(sources):
+    every = dataset.load_sources(DATA)
+    return {s["id"]: c for s in sources if (c := dataset.linking_case(every, s))}
+
+
+class MetricsTests(unittest.TestCase):
+    def test_score_assignment(self):
+        truth = {"projects": ["faro", "ghianda"]}
+        r = scoring.score_assignment({"assignments": [{"project_id": "faro", "confidence": 0.9}],
+                                      "decision_confidence": 0.5}, truth)
+        self.assertFalse(r["exact"])
+        self.assertAlmostEqual(r["jaccard"], 0.5)
+        self.assertEqual((r["tp"], r["fp"], r["fn"]), (1, 0, 1))
+        none = scoring.score_assignment({"assignments": [], "decision_confidence": 0.8}, {"projects": []})
+        self.assertTrue(none["exact"])
+        self.assertEqual(none["jaccard"], 1.0)
+        failed = scoring.score_assignment(None, {"projects": []})
+        self.assertFalse(failed["exact"])
+        self.assertEqual(failed["conf"], 0.0)
+
+    def test_acceptable_alternatives(self):
+        truth = {"projects": [], "acceptable_projects": [[], ["marea"]]}
+        r = scoring.score_assignment({"assignments": [{"project_id": "marea", "confidence": 0.4}],
+                                      "decision_confidence": 0.4}, truth)
+        self.assertTrue(r["exact"])
+
+    def test_confidence_table(self):
+        pairs = [(0.95, True), (0.9, True), (0.55, False), (0.85, False), (None, False)]
+        rows = {r["threshold"]: r for r in scoring.confidence_table(pairs)}
+        self.assertAlmostEqual(rows[0.6]["errors_caught"], 0.5)
+        self.assertAlmostEqual(rows[0.6]["correct_to_review"], 0.0)
+        self.assertAlmostEqual(rows[0.6]["review_load"], 0.25)
+        self.assertAlmostEqual(rows[0.9]["errors_caught"], 1.0)
+        self.assertAlmostEqual(rows[0.9]["correct_to_review"], 0.0)
+
+    def test_percentile(self):
+        self.assertIsNone(scoring.percentile([], 0.5))
+        self.assertEqual(scoring.percentile([3, 1, 2], 0.5), 2)
+        self.assertAlmostEqual(scoring.percentile([1, 2, 3, 4], 0.95), 3.85)
+
+
+class FilterAndLinkingScoreTests(unittest.TestCase):
+    truth_action = {"id": "X1-a1", "text": "Preparare la stima dell'effort per il pilota", "keywords": ["stima"],
+                    "owner": "Marco Bellini", "status": "open", "evidence": "riesci a preparare una stima"}
+
+    def source(self):
+        truth = {"id": "X1", "projects": ["faro"], "entities": {
+            "people": [{"name": "Marco Bellini", "aliases": [], "evidence": "Marco"}], "decisions": [],
+            "actions": [self.truth_action], "requirements": [], "open_questions": []}}
+        return {"id": "X1", "type": "meeting", "date": "2026-10-01", "text": "", "truth": truth}
+
+    def calls(self, verdicts):
+        parsed = {"people": [], "decisions": [], "requirements": [], "open_questions": [], "actions": [
+            {"text": "Preparare la stima dell'effort per il pilota", "owner": "Marco Bellini", "status": "open",
+             "evidence": "riesci a preparare una stima", "confidence": 0.9},
+            {"text": "Prima o poi rifare il sito", "owner": None, "status": "open", "evidence": "prima o poi",
+             "confidence": 0.7}]}
+        base = {"model": "m", "source_id": "X1", "repeat": 0, "ok": True}
+        out = [dict(base, task="extraction", parsed=parsed)]
+        if verdicts is not None:
+            out.append(dict(base, task="filter", parsed={"actions": verdicts, "requirements": []}))
+        return out
+
+    def test_filter_before_after(self):
+        verdicts = [{"index": 0, "keep": True, "confidence": 0.9}, {"index": 1, "keep": False, "confidence": 0.8}]
+        s = scoring.score_run(self.calls(verdicts), [self.source()])["m"]
+        self.assertAlmostEqual(s["agg"]["types"]["actions"]["p"][0], 0.5)
+        self.assertAlmostEqual(s["agg"]["filter"]["actions"]["p"][0], 1.0)
+        self.assertAlmostEqual(s["agg"]["filter"]["actions"]["r"][0], 1.0)
+        self.assertEqual((s["agg"]["filter"]["actions"]["dropped_true"],
+                          s["agg"]["filter"]["actions"]["dropped_false"]), (0, 1))
+        self.assertEqual(s["filter_missing"], 0)
+
+    def test_missing_filter_keeps_everything(self):
+        s = scoring.score_run(self.calls(None), [self.source()])["m"]
+        self.assertAlmostEqual(s["agg"]["filter"]["actions"]["p"][0], 0.5)
+        self.assertEqual(s["filter_missing"], 1)
+
+    def test_score_links(self):
+        case = {"known": [{"id": "A-a1"}, {"id": "A-a2"}, {"id": "A-d1"}],
+                "new": [{"id": "B-a1"}, {"id": "B-a2"}, {"id": "B-d1"}, {"id": "B-a3"}],
+                "links": [("B-a1", "A-a1", "closes"), ("B-d1", "A-d1", "replaces")],
+                "optional": [("B-a3", "A-a2", "closes")]}
+        pred = {"links": [
+            {"new_id": "B-a1", "known_id": "A-a1", "relation": "closes", "confidence": 0.9},
+            {"new_id": "B-d1", "known_id": "A-d1", "relation": "closes", "confidence": 0.6},   # wrong relation
+            {"new_id": "B-a3", "known_id": "A-a2", "relation": "updates", "confidence": 0.5},  # optional pair
+            {"new_id": "B-a2", "known_id": "Z-a9", "relation": "closes", "confidence": 0.4}]}  # unknown id
+        r = scoring.score_links(pred, case)
+        self.assertEqual((r["tp"], r["fp"], r["fn"], r["absorbed"], r["invalid"]), (1, 2, 1, 1, 1))
+        self.assertEqual((r["tp_pair"], r["fp_pair"], r["fn_pair"]), (2, 1, 0))
+        self.assertEqual(r["by_rel"]["closes"], [1, 1])
+        self.assertEqual(r["by_rel"]["replaces"], [0, 1])
+        failed = scoring.score_links(None, case)
+        self.assertEqual((failed["tp"], failed["fn"]), (0, 2))
+
+    def test_threshold_row(self):
+        pairs = [(0.95, True), (0.85, True), (0.85, False), (0.5, False)]
+        r = scoring.threshold_row(pairs, 0.8)
+        self.assertAlmostEqual(r["auto_share"], 0.75)
+        self.assertAlmostEqual(r["auto_precision"], 2 / 3)
+        self.assertAlmostEqual(r["errors_caught"], 0.5)
+        self.assertEqual(scoring.model_threshold("claude-haiku-5-5", {"default": 0.9,
+                                                                       "calibrated": {"claude-haiku-5-5": 0.8}}),
+                         (0.8, True))
+        self.assertEqual(scoring.model_threshold("other", {"default": 0.9}), (0.9, False))
+
+
+class ParsingTests(unittest.TestCase):
+    def test_parse_fenced_and_prose(self):
+        self.assertEqual(parse_json_content('```json\n{"a": 1}\n```')[0], {"a": 1})
+        self.assertEqual(parse_json_content('Ecco: {"a": 2} fine')[0], {"a": 2})
+        self.assertIsNotNone(parse_json_content("niente")[1])
+
+    def test_coerce_assignment(self):
+        out, w = coerce("assignment", {"assignments": [{"project_id": "faro", "confidence": 1.7},
+                                                       {"project_id": "boh", "confidence": 0.2}],
+                                       "decision_confidence": "0.8"}, {"faro"})
+        self.assertEqual(out["assignments"][0]["confidence"], 1.0)
+        self.assertEqual(len(out["assignments"]), 1)
+        self.assertEqual(out["decision_confidence"], 0.8)
+        self.assertTrue(w)
+
+    def test_coerce_filter_and_linking(self):
+        out, w = coerce("filter", {"actions": [{"index": "1", "keep": "false", "reason": "x", "confidence": 2}],
+                                   "requirements": [{"keep": True}]}, set())
+        self.assertEqual(out["actions"], [{"index": 1, "keep": False, "reason": "x", "confidence": 1.0}])
+        self.assertEqual(out["requirements"], [])
+        self.assertTrue(w)
+        out, w = coerce("linking", {"links": [{"new_id": " B-a1 ", "known_id": "A-a1", "relation": "Closes",
+                                               "confidence": 0.7, "reason": "x"},
+                                              {"new_id": "B-a2", "known_id": "A-a2", "relation": "merges"}]}, set())
+        self.assertEqual([(x["new_id"], x["relation"]) for x in out["links"]], [("B-a1", "closes")])
+        self.assertTrue(w)
+
+    def test_degenerate(self):
+        ok = {"people": [{"name": "Elena", "evidence": "Elena qui", "confidence": 0.9}], "decisions": [],
+              "actions": [], "requirements": [], "open_questions": []}
+        self.assertEqual(degenerate("extraction", ok), [])
+        bad = dict(ok, people=[{"name": "", "evidence": "", "confidence": 0.0}])
+        self.assertEqual(degenerate("extraction", bad), ["people: confidence 0", "people: empty text"])
+        self.assertTrue(degenerate("linking", {"links": [{"new_id": "a", "known_id": "b", "reason": "",
+                                                          "confidence": 0.5}]}))
+
+
+class DatasetTests(unittest.TestCase):
+    def test_dataset_valid(self):
+        self.assertEqual(dataset.validate(DATA), [])
+
+    def test_hard_cases_present(self):
+        srcs = dataset.load_sources(DATA)
+        self.assertGreaterEqual(len(srcs), 15)
+        self.assertTrue(any(not s["truth"]["projects"] for s in srcs))
+        self.assertTrue(any(len(s["truth"]["projects"]) > 1 for s in srcs))
+        self.assertTrue(any(s["truth"].get("ambiguous") for s in srcs))
+        sup = [d for s in srcs for d in s["truth"]["entities"]["decisions"] if d.get("supersedes")]
+        self.assertGreaterEqual(len(sup), 2)
+        closed = [a for s in srcs for a in s["truth"]["entities"]["actions"] if a["status"] == "closed"]
+        self.assertGreaterEqual(len(closed), 5)
+
+    def test_linking_cases(self):
+        srcs = dataset.load_sources(DATA)
+        cases = cases_for(srcs)
+        rels = [r for c in cases.values() for _, _, r in c["links"]]
+        for rel in ("closes", "updates", "replaces"):
+            self.assertIn(rel, rels)
+        self.assertTrue(any(c["new"] and not c["links"] for c in cases.values()))  # nothing to link
+        # what is closed or replaced is no longer known afterwards
+        s19 = cases["S19"]
+        known = {k["id"] for k in s19["known"]}
+        self.assertIn("S01-d2", known)
+        self.assertNotIn("S01-d1", known)  # replaced in S07
+        self.assertNotIn("S01-a1", known)  # closed in S07
+
+    def test_long_meetings(self):
+        import re
+        minutes = [int(m.group(1)) for s in dataset.load_sources(DATA)
+                   if (m := re.search(r"· (\d+) min", s["text"].splitlines()[0]))]
+        self.assertTrue(any(30 <= m <= 60 for m in minutes), minutes)
+
+    def test_link_validation(self):
+        def src(sid, date, projects, actions):
+            return {"id": sid, "date": date, "truth": {"projects": projects, "entities": {
+                "decisions": [], "actions": actions}}}
+        a1 = {"id": "A1-a1", "status": "open"}
+        bad = [src("A1", "2026-01-01", ["faro"], [a1]),
+               src("B1", "2026-01-02", ["marea"], [{"id": "B1-a1", "status": "open",
+                                                    "links": [{"to": "A1-a1", "relation": "closes"}]},
+                                                   {"id": "B1-x", "status": "open",
+                                                    "links": [{"to": "A1-a9", "relation": "replaces"}]}])]
+        problems = dataset._validate_links(bad)
+        self.assertTrue(any("no project in common" in p for p in problems))
+        self.assertTrue(any("status is not 'closed'" in p for p in problems))
+        self.assertTrue(any("must look like" in p for p in problems))
+
+
+class BudgetTests(unittest.TestCase):
+    def test_budget_cap(self):
+        b = Budget(1.0)
+        b.reserve(0.6)
+        b.settle(0.6, 0.5)
+        with self.assertRaises(BudgetExceeded):
+            b.reserve(0.6)
+        b.reserve(0.4)
+
+
+class MockRunTests(unittest.TestCase):
+    def test_end_to_end_mock_and_fallback(self):
+        projects = dataset.load_projects(DATA)
+        sources = dataset.load_sources(DATA, ["S01", "S08", "S11"])
+        kit = PromptKit(ROOT, projects)
+        pricing = Pricing(ROOT / "prices.json")
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            cases = cases_for(sources)
+            res = runner.run(MockClient(sources, [p["id"] for p in projects]), sources, projects, kit,
+                             pricing, ["mock-good", "mock-bad"], 2, out, linking_cases=cases, is_mock=True,
+                             log=quiet)
+            self.assertEqual(res["errors"], 0)
+            self.assertEqual(res["formats"]["mock-bad"], "json_object")  # fell back after a 400
+            calls = runner.load_calls(out)
+            per_task = {t: sum(1 for c in calls if c["task"] == t) for t in ("assignment", "extraction",
+                                                                             "filter", "linking")}
+            self.assertEqual(per_task["assignment"], 3 * 2 * 2)
+            self.assertEqual(per_task["extraction"], 3 * 2 * 2)
+            self.assertEqual(per_task["linking"], 1 * 2 * 2)  # only S08 has known items to link to
+            self.assertGreater(per_task["filter"], 0)
+            self.assertLessEqual(per_task["filter"], per_task["extraction"])
+            scores = scoring.score_run(calls, sources, cases, {"default": 0.9})
+            self.assertGreater(scores["mock-good"]["agg"]["core_f1"][0], scores["mock-bad"]["agg"]["core_f1"][0])
+            md = scoring.markdown_summary(scores)
+            for heading in ("| mock-good |", "### Filter pass", "### Linking across sources",
+                            "### Review threshold (ADR 0009)"):
+                self.assertIn(heading, md)
+            # resume: nothing left to do
+            res2 = runner.run(MockClient(sources, [p["id"] for p in projects]), sources, projects, kit,
+                              pricing, ["mock-good", "mock-bad"], 2, out, linking_cases=cases, is_mock=True,
+                              log=quiet)
+            self.assertEqual(res2["ok"] + res2["errors"], 0)
+
+    def test_full_mock_run_filter_and_linking(self):
+        """On the whole test set the good mock gains precision from the filter and links
+        better than the bad one: the pipeline measures what it claims to measure."""
+        projects = dataset.load_projects(DATA)
+        sources = dataset.load_sources(DATA)
+        kit = PromptKit(ROOT, projects)
+        pricing = Pricing(ROOT / "prices.json")
+        with tempfile.TemporaryDirectory() as d:
+            cases = cases_for(sources)
+            runner.run(MockClient(sources, [p["id"] for p in projects]), sources, projects, kit, pricing,
+                       ["mock-good", "mock-bad"], 1, Path(d), linking_cases=cases, is_mock=True, log=quiet)
+            scores = scoring.score_run(runner.load_calls(Path(d)), sources, cases)
+        good = scores["mock-good"]["agg"]
+        for typ in ("actions", "requirements"):
+            self.assertGreater(good["filter"][typ]["p"][0], good["types"][typ]["p"][0])
+        self.assertGreater(good["linking"]["f1"][0], scores["mock-bad"]["agg"]["linking"]["f1"][0])
+        self.assertGreater(sum(scores["mock-bad"]["degenerate"].values()), 0)  # counted, not hidden
+
+    def test_external_calls_minimal_format(self):
+        """Another implementation (the Rust curator, #78) only has to write the minimal
+        record: model, source_id, repeat, task, ok, parsed."""
+        projects = dataset.load_projects(DATA)
+        sources = dataset.load_sources(DATA, ["S07", "S12"])
+        kit = PromptKit(ROOT, projects)
+        pricing = Pricing(ROOT / "prices.json")
+        cases = cases_for(sources)
+        with tempfile.TemporaryDirectory() as d:
+            runner.run(MockClient(sources, [p["id"] for p in projects]), sources, projects, kit, pricing,
+                       ["mock-good"], 1, Path(d), linking_cases=cases, is_mock=True, log=quiet)
+            full = runner.load_calls(Path(d))
+        keys = ("model", "source_id", "repeat", "task", "ok", "parsed")
+        minimal = [{k: c[k] for k in keys if k in c} for c in full]
+        ids, pids = {s["id"] for s in sources}, {p["id"] for p in projects}
+        checked, problems = runner.check_calls(minimal, ids, pids)
+        self.assertEqual(problems, [])
+        a = scoring.score_run(full, sources, cases)["mock-good"]["agg"]
+        b = scoring.score_run(checked, sources, cases)["mock-good"]["agg"]
+        self.assertEqual(a["core_f1_filtered"], b["core_f1_filtered"])
+        self.assertEqual(a["linking"]["f1"], b["linking"]["f1"])
+        bad = [{"model": "m", "source_id": "S99", "repeat": 0, "task": "extraction", "ok": True, "parsed": {}},
+               {"model": "m", "source_id": "S07", "repeat": 0, "task": "summary", "ok": True},
+               {"model": "m", "source_id": "S07", "repeat": "0", "task": "linking", "ok": True, "parsed": {}},
+               {"model": "m", "source_id": "S07", "repeat": 0, "task": "linking", "ok": True}]
+        _, problems = runner.check_calls(bad, ids, pids)
+        self.assertEqual(len(problems), 4)
+
+    def test_budget_stop(self):
+        projects = dataset.load_projects(DATA)
+        sources = dataset.load_sources(DATA, ["S01", "S02", "S03"])
+        kit = PromptKit(ROOT, projects)
+        pricing = Pricing(ROOT / "prices.json")
+        with tempfile.TemporaryDirectory() as d:
+            res = runner.run(MockClient(sources, [p["id"] for p in projects]), sources, projects, kit,
+                             pricing, ["claude-opus-5-5"], 3, Path(d), max_cost_usd=0.05,
+                             is_mock=True, concurrency=1, log=quiet)
+            self.assertTrue(res["stopped"])
+            self.assertLessEqual(res["spent_usd"], 0.05)
+
+
+class FakeOpenAI(BaseHTTPRequestHandler):
+    """Rejects json_schema and max_tokens like some real endpoints, then answers."""
+    seen = []
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self._send(200, {"data": [{"id": "fake-model", "object": "model"}]})
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        req = json.loads(self.rfile.read(n))
+        FakeOpenAI.seen.append({"auth": self.headers.get("Authorization"), "keys": sorted(req)})
+        if req.get("response_format", {}).get("type") == "json_schema":
+            return self._send(400, {"error": {"message": "response_format.json_schema is not supported"}})
+        if "max_tokens" in req:
+            return self._send(400, {"error": {"message": "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens'."}})
+        system = req["messages"][0]["content"]
+        if "which of the user's projects" in system:
+            content = {"assignments": [{"project_id": "faro", "confidence": 0.9, "reason": "x"}],
+                       "decision_confidence": 0.85}
+        else:
+            content = {"people": [{"name": "Elena Sartori", "role": "IT", "evidence": "", "confidence": 0.9}],
+                       "decisions": [], "actions": [], "requirements": [], "open_questions": []}
+        self._send(200, {"choices": [{"index": 0, "finish_reason": "stop",
+                                      "message": {"role": "assistant", "content": json.dumps(content)}}],
+                         "usage": {"prompt_tokens": 1000, "completion_tokens": 100,
+                                   "completion_tokens_details": {"reasoning_tokens": 20}}})
+
+
+class HttpClientTests(unittest.TestCase):
+    def test_http_client_with_adaptation(self):
+        srv = HTTPServer(("127.0.0.1", 0), FakeOpenAI)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            client = ChatClient(f"http://127.0.0.1:{srv.server_port}/v1", "test-key-not-secret", timeout=10)
+            self.assertNotIn("test-key", repr(client))
+            self.assertEqual(client.list_models()[0]["id"], "fake-model")
+            projects = dataset.load_projects(DATA)
+            sources = dataset.load_sources(DATA, ["S01"])
+            kit = PromptKit(ROOT, projects)
+            pricing = Pricing(ROOT / "prices.json")
+            with tempfile.TemporaryDirectory() as d:
+                res = runner.run(client, sources, projects, kit, pricing, ["gpt-5-nano"], 1, Path(d),
+                                 max_cost_usd=1.0, concurrency=1, log=quiet)
+                self.assertEqual(res["errors"], 0)
+                self.assertEqual(res["formats"]["gpt-5-nano"], "json_object")
+                self.assertEqual(res["token_param"]["gpt-5-nano"], "max_completion_tokens")
+                calls = runner.load_calls(Path(d))
+                self.assertTrue(all(c["ok"] for c in calls))
+                self.assertEqual(calls[0]["reasoning_tokens"], 20)
+                self.assertAlmostEqual(calls[0]["cost_usd"], (1000 * 0.055 + 100 * 0.44) / 1e6)
+                raw = (Path(d) / "calls.jsonl").read_text()
+                self.assertNotIn("test-key-not-secret", raw)
+            self.assertTrue(all(s["auth"] == "Bearer test-key-not-secret" for s in FakeOpenAI.seen))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "properties": {
+    "actions": {
+      "type": "array",
+      "description": "One verdict per candidate action.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "index": {"type": "integer", "description": "Index of the candidate."},
+          "keep": {"type": "boolean"},
+          "reason": {"type": "string", "description": "Short reason in Italian."},
+          "confidence": {"type": "number", "description": "0 to 1: confidence that the verdict is right."}
+        },
+        "required": ["index", "keep", "reason", "confidence"],
+        "additionalProperties": false
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "description": "One verdict per candidate requirement.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "index": {"type": "integer", "description": "Index of the candidate."},
+          "keep": {"type": "boolean"},
+          "reason": {"type": "string", "description": "Short reason in Italian."},
+          "confidence": {"type": "number", "description": "0 to 1: confidence that the verdict is right."}
+        },
+        "required": ["index", "keep", "reason", "confidence"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["actions", "requirements"],
+  "additionalProperties": false
+}
