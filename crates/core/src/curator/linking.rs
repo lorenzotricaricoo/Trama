@@ -163,7 +163,7 @@ pub fn link(
         .min(limits.max_output_tokens.unwrap_or(u32::MAX))
         .min(context / 4)
         .max(1);
-    let header = prompt::source_header(source.source_type.as_str(), &source.date, None);
+    let header = prompt::source_header(source, None);
     let notes_tokens: u32 = notes.iter().map(|n| estimate_tokens(n) + 2).sum();
     let overhead = estimate_tokens(&prompt::system(Step::Linking, language, &[]))
         .saturating_add(estimate_tokens(

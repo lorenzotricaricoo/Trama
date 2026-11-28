@@ -481,7 +481,7 @@ fn a_meeting_from_the_library_is_curated_with_anchored_evidence() {
     )
     .unwrap();
     assert_eq!(curation.model, MODEL);
-    assert_eq!(curation.prompt_version, "curator-v2");
+    assert_eq!(curation.prompt_version, "curator-v3");
     assert_eq!(curation.parts, 1);
     assert_eq!(progress.lock().unwrap().last(), Some(&1.0));
 

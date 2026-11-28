@@ -66,6 +66,34 @@ pub(crate) struct Line {
     pub start: usize,
 }
 
+/// The user's names, as the curator's requests say them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserName {
+    pub name: String,
+    /// A short name, a nickname or another spelling.
+    pub aliases: Vec<String>,
+}
+
+impl UserName {
+    /// The user of a library; `None` while they have no name.
+    pub fn of(library: &Library) -> Result<Option<Self>, StorageError> {
+        let me = library.me()?;
+        let name = me.name.trim();
+        if name.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            name: name.to_owned(),
+            aliases: me
+                .aliases
+                .iter()
+                .map(|alias| alias.trim().to_owned())
+                .filter(|alias| !alias.is_empty())
+                .collect(),
+        }))
+    }
+}
+
 /// A source ready for the curator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceText {
@@ -77,6 +105,10 @@ pub struct SourceText {
     /// The version the text was read from; `None` for a text from outside the library
     /// (the evaluation set).
     pub version_id: Option<Id>,
+    /// Who the user ("Io") is: the name and other names of the person with `is_me`, so the
+    /// model knows them when someone names them. `None` until the user gives a name, and
+    /// for a text from outside the library.
+    pub user: Option<UserName>,
     pub(crate) lines: Vec<Line>,
 }
 
@@ -126,6 +158,7 @@ impl SourceText {
             date: date.to_owned(),
             language: language.to_owned(),
             version_id: None,
+            user: None,
             lines,
         }
     }
@@ -172,6 +205,7 @@ impl SourceText {
             return Err(SourceError::Empty(source_id));
         }
         text.version_id = Some(version.id);
+        text.user = UserName::of(library)?;
         Ok(text)
     }
 
@@ -193,6 +227,7 @@ impl SourceText {
             date: date.to_owned(),
             language: language.to_owned(),
             version_id: None,
+            user: None,
             lines,
         }
     }
@@ -276,6 +311,7 @@ impl SourceText {
             date: date.to_owned(),
             language: language.to_owned(),
             version_id: None,
+            user: None,
             lines,
         }
     }

@@ -25,6 +25,10 @@ pub mod setting_key {
     pub const BUDGET_WARN_PERCENT: &str = "budget.warn_percent";
     /// `true` when calls are refused once the month's spend reaches the budget.
     pub const BUDGET_ENFORCE: &str = "budget.enforce";
+    /// `true` once the user has answered or skipped the phase 2 welcome of a library
+    /// upgraded from 0.1.0: the sources it already had may be queued for the curator
+    /// ([`super::Library::curator_backlog_ready`]).
+    pub const CURATOR_BACKLOG_READY: &str = "curator.backlog_ready";
 }
 
 text_enum! {
@@ -217,6 +221,45 @@ impl Library {
         // A raised or lifted budget lets the paused jobs run again (ADR 0009, "Models").
         self.resume_budget_paused_jobs()?;
         self.library_settings()
+    }
+
+    /// Whether the sources the library had before the curator may be queued for it
+    /// (#87): the user has answered or skipped the phase 2 welcome
+    /// ([`setting_key::CURATOR_BACKLOG_READY`]). Queued sources still wait while the
+    /// `extraction` task has no model.
+    pub fn curator_backlog_ready(&self) -> Result<bool> {
+        Ok(self
+            .setting(setting_key::CURATOR_BACKLOG_READY)?
+            .is_some_and(|value| value == "true"))
+    }
+
+    /// Records that the phase 2 welcome was answered or skipped: it is not shown again,
+    /// and the backlog may start.
+    pub fn set_curator_backlog_ready(&mut self) -> Result<()> {
+        self.set_setting(setting_key::CURATOR_BACKLOG_READY, "true")
+    }
+
+    /// Whether to show the phase 2 welcome, which asks once for the user's name and the
+    /// curator's models. It is for a library upgraded from 0.1.0: one with sources, no
+    /// name for the user and no model for `extraction`, whose welcome was never answered
+    /// or skipped. A new library is empty, and its onboarding asks the same things; it
+    /// shows the welcome only if it gets sources while both answers are still missing.
+    pub fn needs_curator_welcome(&self) -> Result<bool> {
+        if self.curator_backlog_ready()? {
+            return Ok(false);
+        }
+        if !self.me()?.name.trim().is_empty() {
+            return Ok(false);
+        }
+        if self.task_model(super::ModelTask::Extraction)?.is_some() {
+            return Ok(false);
+        }
+        let has_sources: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM source WHERE deleted_at IS NULL)",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(has_sources)
     }
 }
 
