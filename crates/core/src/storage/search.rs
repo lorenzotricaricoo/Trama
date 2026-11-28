@@ -1,12 +1,13 @@
-//! Full-text search over transcripts, notes, notes typed while recording and titles.
+//! Full-text search over transcripts, notes, notes typed while recording and titles, and
+//! over the knowledge: project and person names (and their other names) and item text.
 
 use std::collections::HashMap;
 
 use rusqlite::params;
 
 use super::{
-    HIGHLIGHT_END, HIGHLIGHT_START, HitTarget, Id, Library, Result, SearchHit, SourceKind,
-    SourceResult, StorageError, parse_id,
+    HIGHLIGHT_END, HIGHLIGHT_START, HitTarget, Id, Item, Library, Person, Project, Result,
+    SearchHit, SourceKind, SourceResult, StorageError, parse_id,
 };
 
 /// Words of context around a match in an excerpt.
@@ -17,6 +18,52 @@ pub const HITS_PER_SOURCE: usize = 3;
 
 /// Hits read before grouping them by source in [`Library::search_sources`].
 const GROUPED_HITS: u32 = 400;
+
+/// Index entries read by [`Library::search_knowledge`] before grouping them by record.
+const KNOWLEDGE_HITS: u32 = 400;
+
+/// How far a chain of merges is followed (a cycle is not possible, but a corrupt library
+/// must not hang a search).
+const MAX_MERGE_DEPTH: usize = 32;
+
+/// Which text of a record matched a search.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchedField {
+    /// The name of a project or a person.
+    Name,
+    /// One of their other names.
+    Alias,
+    /// The text of an item.
+    Text,
+}
+
+/// A project, a person or an item found by [`Library::search_knowledge`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct KnowledgeMatch<T> {
+    /// The record, with merges followed: a search for a merged person finds the person
+    /// they were merged into.
+    pub record: T,
+    pub field: MatchedField,
+    /// The text that matched, with matches between [`HIGHLIGHT_START`] and
+    /// [`HIGHLIGHT_END`]; for a long item text, an excerpt around them.
+    pub excerpt: String,
+}
+
+/// What [`Library::search_knowledge`] found, best first in each kind.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct KnowledgeResults {
+    pub projects: Vec<KnowledgeMatch<Project>>,
+    pub people: Vec<KnowledgeMatch<Person>>,
+    pub items: Vec<KnowledgeMatch<Item>>,
+}
+
+/// One entry of the knowledge index that matched.
+struct KnowledgeEntry {
+    kind: String,
+    reference: String,
+    field: MatchedField,
+    excerpt: String,
+}
 
 /// The words of a search, as [`fts_query`] reads them.
 fn terms(input: &str) -> Vec<String> {
@@ -273,6 +320,149 @@ impl Library {
             }
         }
         Ok(results)
+    }
+
+    /// Projects, people and items whose name, other name or text contains every word
+    /// typed (as word prefixes, ignoring case and accents), best first, at most `limit` of
+    /// each kind. Removed records are left out and merged ones are read as the record
+    /// they were merged into. A project or a person found by its name shows the name,
+    /// otherwise the other name that matched.
+    pub fn search_knowledge(&self, input: &str, limit: u32) -> Result<KnowledgeResults> {
+        let mut results = KnowledgeResults::default();
+        let Some(query) = fts_query(input) else {
+            return Ok(results);
+        };
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT kind, ref, field,
+                    CASE field
+                        WHEN 'text' THEN snippet(knowledge_search, 0, char(2), char(3), '…', {EXCERPT_TOKENS})
+                        ELSE highlight(knowledge_search, 0, char(2), char(3))
+                    END,
+                    text
+             FROM knowledge_search
+             WHERE knowledge_search MATCH ?1
+             ORDER BY rank, CASE field WHEN 'alias' THEN 1 ELSE 0 END, kind, ref
+             LIMIT ?2"
+        ))?;
+        let rows = stmt.query_map(params![query, KNOWLEDGE_HITS], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })?;
+        let typed = terms(input);
+        let mut entries = Vec::new();
+        for row in rows {
+            let (kind, reference, field, highlighted, text) = row?;
+            // A name is marked like a title: only the start of each word typed.
+            let excerpt = match field.as_str() {
+                "text" => highlighted,
+                _ => title_excerpt(&text, &typed).unwrap_or(highlighted),
+            };
+            let field = match field.as_str() {
+                "name" => MatchedField::Name,
+                "alias" => MatchedField::Alias,
+                "text" => MatchedField::Text,
+                other => {
+                    return Err(StorageError::Corrupt(format!(
+                        "invalid knowledge search field {other:?}"
+                    )));
+                }
+            };
+            entries.push(KnowledgeEntry {
+                kind,
+                reference,
+                field,
+                excerpt,
+            });
+        }
+
+        let limit = limit as usize;
+        for entry in entries {
+            let id = parse_id(&entry.reference)?;
+            match entry.kind.as_str() {
+                "project" => {
+                    if let Some(project) = self.live(id, Library::project, |p: &Project| {
+                        (p.removed_at.is_some(), p.merged_into_id)
+                    })? {
+                        keep(&mut results.projects, project, &entry, limit, |p| p.id);
+                    }
+                }
+                "person" => {
+                    if let Some(person) = self.live(id, Library::person, |p: &Person| {
+                        (p.removed_at.is_some(), p.merged_into_id)
+                    })? {
+                        keep(&mut results.people, person, &entry, limit, |p| p.id);
+                    }
+                }
+                "item" => {
+                    let item = |library: &Library, id: Id| library.item(id).map(|i| i.item);
+                    if let Some(item) = self.live(id, item, |i: &Item| {
+                        (i.removed_at.is_some(), i.merged_into_id)
+                    })? {
+                        keep(&mut results.items, item, &entry, limit, |i| i.id);
+                    }
+                }
+                other => {
+                    return Err(StorageError::Corrupt(format!(
+                        "invalid knowledge search kind {other:?}"
+                    )));
+                }
+            }
+        }
+        Ok(results)
+    }
+
+    /// The record `id` now is, following merges, or `None` if it was removed (or is
+    /// missing). `state` gives whether a record is removed, and what it was merged into.
+    fn live<T>(
+        &self,
+        id: Id,
+        load: impl Fn(&Library, Id) -> Result<T>,
+        state: impl Fn(&T) -> (bool, Option<Id>),
+    ) -> Result<Option<T>> {
+        let mut record = match load(self, id) {
+            Ok(record) => record,
+            Err(StorageError::NotFound { .. }) => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        for _ in 0..MAX_MERGE_DEPTH {
+            match state(&record) {
+                (true, _) => return Ok(None),
+                (false, None) => return Ok(Some(record)),
+                (false, Some(into)) => record = load(self, into)?,
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// Adds a record found by the knowledge search, once: a record already found keeps its
+/// best entry, except that its name replaces another name found first.
+fn keep<T>(
+    found: &mut Vec<KnowledgeMatch<T>>,
+    record: T,
+    entry: &KnowledgeEntry,
+    limit: usize,
+    id: impl Fn(&T) -> Id,
+) {
+    let key = id(&record);
+    if let Some(known) = found.iter_mut().find(|known| id(&known.record) == key) {
+        if known.field == MatchedField::Alias && entry.field == MatchedField::Name {
+            known.field = MatchedField::Name;
+            known.excerpt = entry.excerpt.clone();
+        }
+        return;
+    }
+    if found.len() < limit {
+        found.push(KnowledgeMatch {
+            record,
+            field: entry.field,
+            excerpt: entry.excerpt.clone(),
+        });
     }
 }
 
