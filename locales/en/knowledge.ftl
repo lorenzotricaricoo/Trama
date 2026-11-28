@@ -43,6 +43,30 @@ project-overview-meta = written by the curator from { $sources ->
    *[other] { $sources } sources
 } · updated { $date }
 project-overview-hint = a number opens its source at the minute or passage quoted
+overview-updating = being updated with the latest sources
+overview-versions = { $count ->
+    [one] 1 version
+   *[other] { $count } versions
+}
+# Why a project or a person has no overview yet.
+overview-no-model = No overview yet: choose a model for Pages in Settings › Providers and models, and the curator writes one, with a citation for every statement.
+overview-writing = The curator is writing the overview from the latest sources.
+overview-empty-project = No overview yet: the curator writes one once this project's sources hold decisions, requirements or actions.
+overview-empty-person = No overview yet: the curator writes one once the sources mention this person or give them actions.
+# The version history of an overview.
+overview-versions-title = Versions of the overview of { $name }
+overview-versions-heading = Versions of the overview
+overview-versions-list = Versions
+overview-version = Version { $number }
+overview-version-current = current
+overview-version-statements = { $count ->
+    [one] 1 statement
+   *[other] { $count } statements
+}
+overview-version-written = written by { $model } · { $date }
+overview-version-gone = Every source this version cited is in the trash.
+overview-versions-failed = The versions cannot be read. Try again.
+overview-versions-close = Close
 project-decisions = Decisions
 project-no-decisions = No decisions yet.
 project-requirements = Requirements

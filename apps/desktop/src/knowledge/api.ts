@@ -87,16 +87,62 @@ export interface OverviewSentence {
   citations: Citation[];
 }
 
-/** The overview the page writer keeps for a project (#86); absent until it writes one. */
-export interface Overview {
+/** A part of an overview: a project's goal and state; a person's role, work and actions. */
+export interface OverviewSection {
+  key: 'goal' | 'state' | 'role' | 'work' | 'actions';
   sentences: OverviewSentence[];
+}
+
+/**
+ * A version of the overview the page writer keeps for a project or a person (#86). Every
+ * statement cites the items or quotes it comes from.
+ */
+export interface Overview {
+  pageId: string;
+  versionId: string;
+  /** From 1, in the order they were written. */
+  number: number;
+  /** How many versions the page has. */
+  versions: number;
   writtenAt: number;
+  /** The language it is written in, such as `it`. */
+  language: string;
+  model: string;
+  /** Something changed since: a newer version is on its way. */
+  stale: boolean;
+  sections: OverviewSection[];
+  /** Every statement, in reading order. */
+  sentences: OverviewSentence[];
+}
+
+/**
+ * Why a page shows no overview: `no_model` when no model writes pages, `writing` while the
+ * next version is on its way, `empty` when there is nothing cited to write about yet.
+ */
+export type OverviewStatus = 'ready' | 'no_model' | 'writing' | 'empty';
+
+/** A row of the version list of a page. */
+export interface PageVersionRow {
+  id: string;
+  number: number;
+  writtenAt: number;
+  model: string;
+  language: string;
+  /** How many statements it has. */
+  sentences: number;
+}
+
+/** A version of a page with the sources it cites, oldest first. */
+export interface PageVersion {
+  overview: Overview;
+  sources: SourceRow[];
 }
 
 /** Everything the project page shows. */
 export interface ProjectPage {
   project: Project;
-  overview?: Overview | null;
+  overview: Overview | null;
+  overviewStatus: OverviewStatus;
   /** Oldest first: a citation shows its source's position in this list. */
   sources: SourceRow[];
   items: Item[];
@@ -105,6 +151,14 @@ export interface ProjectPage {
   /** How many changes the page's history holds. */
   history: number;
 }
+
+/** The versions of a page, the newest first. */
+export const listPageVersions = (pageId: string) =>
+  invoke<PageVersionRow[]>('list_page_versions', { pageId });
+
+/** A version of a page, current or past. */
+export const getPageVersion = (versionId: string) =>
+  invoke<PageVersion>('get_page_version', { versionId });
 
 export const listProjects = () => invoke<ProjectRow[]>('list_projects');
 
@@ -142,6 +196,8 @@ export interface PersonRow extends Person {
 /** Everything the page of a person shows. */
 export interface PersonPage {
   person: Person;
+  overview: Overview | null;
+  overviewStatus: OverviewStatus;
   /** Projects of their actions and of the sources that mention them, by name. */
   projects: Project[];
   /** The actions they own, open and closed. */

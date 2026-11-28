@@ -63,6 +63,7 @@ job-summarize = Summarizing
 job-delete_audio = Deleting audio
 job-curate = The curator is reading
 job-maintain = The curator is tidying up
+job-write_page = The curator is writing a page
 job-queued = Waiting
 # The curator's sources wait for its model (Settings › Providers and models).
 job-waiting-curator-model = Choose a model for the curator

@@ -43,6 +43,30 @@ project-overview-meta = scritta dal curatore da { $sources ->
    *[other] { $sources } fonti
 } · aggiornata il { $date }
 project-overview-hint = un clic su un numero apre la fonte al minuto o al passaggio citato
+overview-updating = in aggiornamento con le ultime fonti
+overview-versions = { $count ->
+    [one] 1 versione
+   *[other] { $count } versioni
+}
+# Perché un progetto o una persona non ha ancora una panoramica.
+overview-no-model = Nessuna panoramica per ora: scegli un modello per Pagine in Impostazioni › Provider e modelli e il curatore ne scrive una, con una citazione per ogni affermazione.
+overview-writing = Il curatore sta scrivendo la panoramica dalle ultime fonti.
+overview-empty-project = Nessuna panoramica per ora: il curatore la scrive quando le fonti del progetto contengono decisioni, requisiti o azioni.
+overview-empty-person = Nessuna panoramica per ora: il curatore la scrive quando le fonti citano questa persona o le assegnano azioni.
+# La cronologia delle versioni di una panoramica.
+overview-versions-title = Versioni della panoramica di { $name }
+overview-versions-heading = Versioni della panoramica
+overview-versions-list = Versioni
+overview-version = Versione { $number }
+overview-version-current = attuale
+overview-version-statements = { $count ->
+    [one] 1 affermazione
+   *[other] { $count } affermazioni
+}
+overview-version-written = scritta da { $model } · { $date }
+overview-version-gone = Tutte le fonti citate da questa versione sono nel cestino.
+overview-versions-failed = Non riesco a leggere le versioni. Riprova.
+overview-versions-close = Chiudi
 project-decisions = Decisioni
 project-no-decisions = Nessuna decisione registrata.
 project-requirements = Requisiti

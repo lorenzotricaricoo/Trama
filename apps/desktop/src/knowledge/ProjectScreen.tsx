@@ -16,7 +16,6 @@ import {
   DotsThreeIcon,
   FoldersIcon,
   PencilSimpleIcon,
-  SparkleIcon,
 } from '../ui/icons';
 import {
   getProjectPage,
@@ -34,6 +33,7 @@ import { CuratorNotes, type CuratorNotesHandle } from './CuratorNotes';
 import { inForce, useDay } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
 import { MergeDialog } from './MergeDialog';
+import { Overview } from './Overview';
 import { PersonLine } from './PersonLine';
 import { ProjectStylePicker } from './ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from './projectIcons';
@@ -278,35 +278,15 @@ export default function ProjectScreen({
       </motion.header>
 
       <div className="pj-body">
-        <motion.section className="pj-wiki" variants={rise} aria-label={t('project-overview')}>
-          {page.overview && page.overview.sentences.length > 0 ? (
-            <>
-              <p className="pj-wiki-text">
-                {page.overview.sentences.map((sentence, index) => (
-                  <span key={index} className="pj-sent">
-                    {sentence.text}
-                    {cites(sentence)}{' '}
-                  </span>
-                ))}
-              </p>
-              <p className="pj-wiki-meta">
-                <SparkleIcon aria-hidden />
-                <span>
-                  {t('project-overview-meta', {
-                    sources: sources.length,
-                    date: day(page.overview.writtenAt),
-                  })}
-                </span>
-                <span className="pj-dot" aria-hidden>
-                  ·
-                </span>
-                <span>{t('project-overview-hint')}</span>
-              </p>
-            </>
-          ) : (
-            project.description && <p className="pj-wiki-text">{project.description}</p>
-          )}
-        </motion.section>
+        <Overview
+          overview={page.overview}
+          status={page.overviewStatus}
+          subject="project"
+          name={project.name}
+          sources={sources}
+          onOpenCitation={onOpenCitation}
+          fallback={project.description || undefined}
+        />
 
         <div className="pj-grid">
           <div className="pj-col">

@@ -8,7 +8,7 @@ import { findPassage } from '../notes/NoteScreen';
 import { citationOpener } from '../screens/screens';
 import type { Navigation } from '../shell/navigation';
 import { Sidebar } from '../shell/Sidebar';
-import type { Item, ProjectPage, ProjectRow } from './api';
+import type { Citation, Item, Overview, ProjectPage, ProjectRow } from './api';
 import { projectBrief } from './brief';
 import ProjectScreen from './ProjectScreen';
 import { ProjectsScreen } from './ProjectsScreen';
@@ -17,6 +17,8 @@ import { ProjectsScreen } from './ProjectsScreen';
 const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   page: null as unknown,
+  versions: [] as unknown[],
+  version: {} as Record<string, unknown>,
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -26,6 +28,10 @@ vi.mock('@tauri-apps/api/core', () => ({
     switch (cmd) {
       case 'get_project_page':
         return Promise.resolve(core.page);
+      case 'list_page_versions':
+        return Promise.resolve(core.versions);
+      case 'get_page_version':
+        return Promise.resolve(core.version[args.versionId as string]);
       case 'update_project_details':
         return Promise.resolve('change-1');
       case 'merge_projects':
@@ -92,6 +98,8 @@ const ATLAS = {
 function page(overrides: Partial<ProjectPage> = {}): ProjectPage {
   return {
     project: ATLAS,
+    overview: null,
+    overviewStatus: 'no_model',
     sources: [KICKOFF, ROLES],
     items: [
       item({
@@ -154,6 +162,47 @@ const HOSTING: ProjectRow = {
   sources: 2,
 };
 
+const AT_KICKOFF: Citation = {
+  sourceId: 'kickoff',
+  role: 'mentioned',
+  atMs: 200_000,
+  quote: 'the portal',
+  charStart: null,
+  charEnd: null,
+};
+const IN_ROLES: Citation = {
+  sourceId: 'roles',
+  role: 'opened',
+  atMs: null,
+  quote: 'groups in the token',
+  charStart: 10,
+  charEnd: 29,
+};
+
+/** The overview as the page writer leaves it: a goal and a state, every statement cited. */
+function overview(overrides: Partial<Overview> = {}): Overview {
+  const sections = overrides.sections ?? [
+    {
+      key: 'goal',
+      sentences: [{ text: 'Atlas is the customer portal.', citations: [AT_KICKOFF] }],
+    },
+    { key: 'state', sentences: [{ text: 'The SSO goes through OAuth.', citations: [IN_ROLES] }] },
+  ];
+  return {
+    pageId: 'page-atlas',
+    versionId: 'v2',
+    number: 2,
+    versions: 2,
+    writtenAt: NOV(27),
+    language: 'en',
+    model: 'strong',
+    stale: false,
+    ...overrides,
+    sections,
+    sentences: sections.flatMap((section) => section.sentences),
+  };
+}
+
 function renderProject(props: Partial<Parameters<typeof ProjectScreen>[0]> = {}) {
   const handlers = {
     onNotice: vi.fn(),
@@ -180,6 +229,8 @@ function renderProject(props: Partial<Parameters<typeof ProjectScreen>[0]> = {})
 beforeEach(() => {
   core.calls = [];
   core.page = page();
+  core.versions = [];
+  core.version = {};
 });
 
 describe('Projects list', () => {
@@ -327,33 +378,96 @@ describe('Project page', () => {
   });
 
   it('shows the overview with numbered citations once the curator writes one', async () => {
-    core.page = page({
-      overview: {
-        writtenAt: NOV(27),
-        sentences: [
-          {
-            text: 'Atlas is the customer portal.',
-            citations: [
-              {
-                sourceId: 'kickoff',
-                role: 'mentioned',
-                atMs: 200_000,
-                quote: 'the portal',
-                charStart: null,
-                charEnd: null,
-              },
-            ],
-          },
-        ],
-      },
-    });
-    renderProject();
+    core.page = page({ overview: overview(), overviewStatus: 'ready' });
+    const { user, onOpenCitation } = renderProject();
     expect(await screen.findByText('Atlas is the customer portal.')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Citation 1: Atlas kickoff · opens at 03:20' }),
-    ).toBeInTheDocument();
+    expect(screen.getByText('The SSO goes through OAuth.')).toBeInTheDocument();
     // The description gives way to the overview.
     expect(screen.queryByText('Customer portal with company SSO.')).not.toBeInTheDocument();
+    const overviewRegion = screen.getByRole('region', { name: 'Overview' });
+    expect(
+      within(overviewRegion).getByText('written by the curator from 2 sources · updated Nov 27'),
+    ).toBeInTheDocument();
+    await user.click(
+      within(overviewRegion).getByRole('button', {
+        name: 'Citation 2: Notes on roles · opens the quoted passage',
+      }),
+    );
+    expect(onOpenCitation).toHaveBeenCalledWith(expect.objectContaining({ charStart: 10 }), ROLES);
+  });
+
+  it('reads the past versions of the overview from its history', async () => {
+    const current = overview();
+    const first = overview({
+      versionId: 'v1',
+      number: 1,
+      writtenAt: NOV(20),
+      sections: [{ key: 'goal', sentences: [{ text: 'Atlas starts.', citations: [AT_KICKOFF] }] }],
+    });
+    core.page = page({ overview: current, overviewStatus: 'ready' });
+    core.versions = [
+      { id: 'v2', number: 2, writtenAt: NOV(27), model: 'strong', language: 'en', sentences: 2 },
+      { id: 'v1', number: 1, writtenAt: NOV(20), model: 'strong', language: 'en', sentences: 1 },
+    ];
+    core.version = {
+      v2: { overview: current, sources: [KICKOFF, ROLES] },
+      v1: { overview: first, sources: [KICKOFF] },
+    };
+    const { user, onOpenCitation } = renderProject();
+    await user.click(await screen.findByRole('button', { name: '2 versions' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Versions of the overview of Atlas',
+    });
+    const versions = within(dialog).getByRole('listbox', { name: 'Versions' });
+    await waitFor(() =>
+      expect(within(versions).getByRole('option', { name: /Version 2/ })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      ),
+    );
+    expect(await within(dialog).findByText('The SSO goes through OAuth.')).toBeInTheDocument();
+
+    // The keyboard moves to the older version, and shows it as it was written.
+    await user.keyboard('{ArrowDown}');
+    expect(await within(dialog).findByText('Atlas starts.')).toBeInTheDocument();
+    expect(commands('get_page_version').map((call) => call.args.versionId)).toEqual(['v2', 'v1']);
+
+    // A citation of a past version opens its source, and the history closes.
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Citation 1: Atlas kickoff · opens at 03:20' }),
+    );
+    expect(onOpenCitation).toHaveBeenCalledWith(AT_KICKOFF, KICKOFF);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('says why there is no overview yet', async () => {
+    renderProject();
+    expect(
+      await screen.findByText(/No overview yet: choose a model for Pages in Settings/),
+    ).toBeInTheDocument();
+    // Until then the description stands in.
+    expect(screen.getByText('Customer portal with company SSO.')).toBeInTheDocument();
+  });
+
+  it('says when the curator is writing the overview, in Italian too', async () => {
+    core.page = page({ overviewStatus: 'writing' });
+    render(
+      <I18nProvider locale="it">
+        <ProjectScreen
+          projectId="atlas"
+          revision={0}
+          projects={[]}
+          onNotice={vi.fn()}
+          onChanged={vi.fn()}
+          onOpenCitation={vi.fn()}
+          onOpenSource={vi.fn()}
+          onOpenProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      await screen.findByText('Il curatore sta scrivendo la panoramica dalle ultime fonti.'),
+    ).toBeInTheDocument();
   });
 });
 

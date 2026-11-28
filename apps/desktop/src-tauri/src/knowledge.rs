@@ -12,11 +12,13 @@ use tauri::State;
 use trama_core::jobs::lock;
 use trama_core::storage::{
     Actor, ChangeOutcome, CuratorNote, Evidence, Fields, Id, Item, ItemFilter, ItemKind, ItemState,
-    ItemWithEvidence, Library, NewChange, Person, Project, ProjectColor, TargetKind, Timestamp,
+    ItemWithEvidence, Library, NewChange, PageSubject, Person, Project, ProjectColor, TargetKind,
+    Timestamp,
 };
 
 use crate::jobs::Core;
 use crate::notes::{SourcePayload, source_payload};
+use crate::pages::{OverviewPayload, keep_sources};
 
 /// Longest project or person name kept, in characters.
 const MAX_NAME_CHARS: usize = 80;
@@ -148,6 +150,10 @@ pub struct PersonPagePayload {
     pub notes: Vec<CuratorNotePayload>,
     /// How many changes the person's history holds.
     pub history: u32,
+    /// The overview the page writer keeps (#86), absent until it writes one.
+    pub overview: Option<OverviewPayload>,
+    /// Why there is no overview: see `pages::overview_status`.
+    pub overview_status: &'static str,
 }
 
 /// Everything the project page shows.
@@ -165,6 +171,10 @@ pub struct ProjectPagePayload {
     pub notes: Vec<CuratorNotePayload>,
     /// How many changes the page's history holds (the project and its items).
     pub history: u32,
+    /// The overview the page writer keeps (#86), absent until it writes one.
+    pub overview: Option<OverviewPayload>,
+    /// Why there is no overview: see `pages::overview_status`.
+    pub overview_status: &'static str,
 }
 
 pub(crate) fn project_payload(project: &Project) -> ProjectPayload {
@@ -468,6 +478,9 @@ pub fn project_page(library: &Library, id: Id) -> Result<ProjectPagePayload, Str
         item.citations
             .retain(|citation| live.contains(citation.source_id.as_str()));
     }
+    let (mut overview, mut overview_status) =
+        crate::pages::overview(library, &mut citations, PageSubject::Project, project.id)?;
+    keep_sources(&mut overview, &mut overview_status, &live);
 
     // The people of the project: owners of its actions, then anyone its sources mention.
     let mut people: Vec<Person> = Vec::new();
@@ -512,6 +525,8 @@ pub fn project_page(library: &Library, id: Id) -> Result<ProjectPagePayload, Str
         people: people.iter().map(person_payload).collect(),
         notes: notes.iter().map(note_payload).collect(),
         history: history as u32,
+        overview,
+        overview_status,
     })
 }
 
@@ -724,6 +739,10 @@ pub fn person_page(library: &Library, id: Id) -> Result<PersonPagePayload, Strin
         .map(|(index, source)| (source.id.as_str(), index))
         .collect();
     mentions.retain(|citation| order.contains_key(citation.source_id.as_str()));
+    let (mut overview, mut overview_status) =
+        crate::pages::overview(library, &mut citations, PageSubject::Person, person.id)?;
+    let live: HashSet<&str> = order.keys().copied().collect();
+    keep_sources(&mut overview, &mut overview_status, &live);
     for action in &mut actions {
         action
             .citations
@@ -791,6 +810,8 @@ pub fn person_page(library: &Library, id: Id) -> Result<PersonPagePayload, Strin
         meetings,
         notes: notes.iter().map(note_payload).collect(),
         history: history as u32,
+        overview,
+        overview_status,
     })
 }
 
