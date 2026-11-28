@@ -550,6 +550,11 @@ button {
   animation: pulse 1.6s var(--e-out) infinite;
 }
 
+.job-pulse-paused {
+  background: var(--mute);
+  animation: none;
+}
+
 .job-pct {
   min-width: 30px;
   text-align: right;

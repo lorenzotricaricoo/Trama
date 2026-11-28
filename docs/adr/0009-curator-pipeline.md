@@ -169,6 +169,9 @@ change is shown in the page's history, by the curator with its source or "by you
 - Progress is shown with the other jobs. The budget limit applies.
 - At the prices measured in the spike this costs roughly 1–3 cents per 45-minute
   meeting with the extraction model, plus the page writing.
+- They start once the "What's new" sheet of an upgraded library is answered or skipped,
+  and are fed one at a time when no other job is due, so new sources go first
+  ([data model](../architecture/data-model.md#jobs-tasks-and-settings-of-phase-2)).
 
 ### Evaluation
 

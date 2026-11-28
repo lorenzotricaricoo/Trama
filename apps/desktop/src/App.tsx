@@ -5,6 +5,7 @@ import { Onboarding } from './onboarding/Onboarding';
 import type { Step } from './onboarding/steps';
 import { CuratorWelcome } from './profile/CuratorWelcome';
 import { useModelStatus } from './settings/TranscriptionSection';
+import { useCuratorBacklog } from './jobs/useCuratorBacklog';
 import { useJobs } from './jobs/useJobs';
 import { updateProject } from './knowledge/api';
 import { useProjects } from './knowledge/useProjects';
@@ -89,6 +90,7 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
   const [collapsed, toggleSidebar] = useSidebarCollapsed();
   const bar = useCommandBar();
   const jobs = useJobs();
+  const backlog = useCuratorBacklog(jobs);
   const notice = useNotice();
   const projects = useProjects();
   const doubts = useDoubtCount();
@@ -302,6 +304,7 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
             onBack={nav.back}
             // Home shows the work in progress itself.
             jobs={nav.screen === 'home' ? [] : jobs}
+            backlog={nav.screen === 'home' ? null : backlog}
             recordingClock={recording.status ? formatClock(elapsed) : undefined}
             onShowRecording={showPanel}
           />

@@ -211,6 +211,7 @@ Keychain and the database keeps only a reference.
 | `budget.warn_percent` | Share of the budget (1–100) from which the interface warns | `80` |
 | `budget.enforce` | `true` to refuse model calls once the month's spend reaches the budget | `false` |
 | `curator.backlog_ready` | `true` once the user has answered or skipped the phase 2 welcome (#91). From then on the sources the library had before the curator may be queued for it (#87); they still wait while `extraction` has no model. Not part of `LibrarySettings` | absent |
+| `curator.since` | When a build with the curator first opened the library (UTC milliseconds), written once when the library is opened. The live sources created before are the curator's backlog ([phase 2](#jobs-tasks-and-settings-of-phase-2)): every source of a library upgraded from 0.1.0, none of a new one. Not part of `LibrarySettings` | set on open |
 
 Preferences of the app on one Mac (interface language, theme, microphone, global
 shortcut, library location) are not library settings: they live in the
@@ -255,6 +256,9 @@ so they survive a restart, and run one at a time.
   runner asks each job kind which sources are due when it starts, every 15 minutes, and
   right after the retention setting changes, and queues a job for each. A deletion that
   failed or was cancelled is not queued again on its own; the user can retry it.
+- Some work only fills the time the queue is idle, like the curator's backlog: whenever
+  no job is due, the runner asks each job kind for one more target and queues it. Jobs
+  queued meanwhile go first.
 
 ### Provider
 
@@ -741,7 +745,31 @@ source and a `reason`, so the history says which source caused it, and can be un
 - **Phase 1 sources** are queued for curation, oldest first (`occurred_at`), once
   `curator.backlog_ready` is set: a library upgraded from 0.1.0 (sources, no name for the
   user, no `extraction` model) shows a "What's new" sheet once, which asks for the name
-  and the curator's models, and sets the flag when it is answered or skipped.
+  and the curator's models, and sets the flag when it is answered or skipped. How the
+  **backlog** works (#87):
+  - It is the live sources created before `curator.since`. Nothing else is stored: a
+    backlog source waits while it never had a `curate` job, is read once one is `done`,
+    and is given up on when its jobs failed or were cancelled with none done. So the
+    progress survives a restart, and nothing is queued twice.
+  - It is fed **one source at a time**, and only when no other job is due. A source
+    recorded meanwhile goes first, behind at most the backlog job already queued; the
+    next backlog source is queued only once the previous job is over, so within the
+    backlog an older source is always read before a newer one.
+  - A backlog job that waits (the monthly budget reached, no `extraction` model) holds
+    the rest. Budget pauses end the next month or when the budget changes, also after a
+    restart. A job given up on does not: the backlog goes on, and the source can be
+    retried.
+  - Notes of the backlog are left out of the idle-note sweep until the backlog has
+    queued them; after that an edited note is curated again as usual.
+  - Sources in the trash are left out, and their jobs do not hold the backlog; restored,
+    they join it again.
+  - A source is linked only to items first said in sources that took place at or before
+    it: an older source read after a newer one never closes an action or replaces a
+    decision that did not exist yet. The reverse is not repaired: a source read before
+    an older one could not see that one's items, so an action it says is done stays open
+    until the user closes it.
+  - Progress (read, given up on, total, and why it waits) is read with the
+    `curator_backlog_progress` command and shown by the processing indicator.
 
 ### Maintenance pass
 

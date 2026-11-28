@@ -29,6 +29,10 @@ pub mod setting_key {
     /// upgraded from 0.1.0: the sources it already had may be queued for the curator
     /// ([`super::Library::curator_backlog_ready`]).
     pub const CURATOR_BACKLOG_READY: &str = "curator.backlog_ready";
+    /// When a build with the curator first opened the library (UTC milliseconds), set
+    /// once when the library is opened: the sources created before are the curator's
+    /// backlog ([`super::Library::curator_backlog`]).
+    pub const CURATOR_SINCE: &str = "curator.since";
 }
 
 text_enum! {

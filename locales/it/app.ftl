@@ -66,6 +66,10 @@ job-maintain = Il curatore sta riordinando
 job-queued = In attesa
 # Le fonti del curatore aspettano il suo modello (Impostazioni › Provider e modelli).
 job-waiting-curator-model = Scegli un modello per il curatore
+# Il curatore legge le fonti registrate prima di lui, dalla più vecchia (lette o abbandonate, sul totale).
+job-backlog = Lettura delle fonti precedenti: { $done } di { $total }
+# Lo stesso, in pausa fino al mese prossimo o finché il budget non viene alzato (Impostazioni › Provider e modelli › Consumi e budget).
+job-backlog-paused-budget = Budget raggiunto: fonti precedenti in pausa a { $done } di { $total }
 # Altre elaborazioni in corso oltre a quella mostrata.
 job-more = +{ $count }
 
