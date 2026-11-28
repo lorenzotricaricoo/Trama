@@ -37,7 +37,7 @@ fn language_rule(language: &str) -> String {
 }
 
 /// English name of a language, for the prompt; the tag itself when unknown.
-fn language_name(tag: &str) -> String {
+pub(crate) fn language_name(tag: &str) -> String {
     let primary = tag.split(['-', '_']).next().unwrap_or(tag).to_lowercase();
     let name = match primary.as_str() {
         "en" => "English",

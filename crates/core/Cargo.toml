@@ -13,6 +13,7 @@ fluent-langneg = "0.13"
 fs4 = "1.1"
 hound = "3.5"
 httpdate = "1"
+memchr = "2.8"
 memory-stats = "1.2"
 rusqlite = { version = "0.43", features = ["bundled"] }
 rtrb = "0.4"

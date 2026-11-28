@@ -466,6 +466,49 @@ describe('SettingsScreen safeguards', () => {
     ).toBeInTheDocument();
   });
 
+  it('offers the curator task, recommends its model and flags an uncalibrated one', async () => {
+    const model = (modelId: string) => ({
+      modelId,
+      listed: true,
+      catalogContextTokens: 200_000,
+      catalogMaxOutputTokens: 8192,
+      contextTokensOverride: null,
+      maxOutputTokensOverride: null,
+      inputPriceMicros: null,
+      outputPriceMicros: null,
+    });
+    const provider: Provider = {
+      id: '0190b1c2-0000-7000-8000-000000000003',
+      name: 'Gateway',
+      baseUrl: 'https://gateway.example.com/v1',
+      needsKey: true,
+      hasKey: true,
+      catalogFetchedAt: null,
+      models: [model('claude-haiku-5-5'), model('other-model')],
+    };
+    const calls = mockShell({
+      list_providers: () => [provider],
+      task_models: () => [{ task: 'extraction', providerId: provider.id, modelId: 'other-model' }],
+    });
+    const user = renderSettings();
+    await user.click(await screen.findByRole('tab', { name: 'Providers and models' }));
+    expect(await screen.findByText('Curator')).toBeInTheDocument();
+    expect(screen.getByText(/claude-haiku-5-5 is recommended/)).toBeInTheDocument();
+    expect(screen.getByText(/other-model is not calibrated for the curator/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /other-model/ }));
+    await user.click(await screen.findByRole('option', { name: 'Gateway › claude-haiku-5-5' }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.cmd === 'set_task_model')?.args).toEqual({
+        task: 'extraction',
+        choice: { task: 'extraction', providerId: provider.id, modelId: 'claude-haiku-5-5' },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/is not calibrated for the curator/)).not.toBeInTheDocument(),
+    );
+  });
+
   it('ignores an older answer that arrives after a newer change', async () => {
     const answers: ((value: unknown) => void)[] = [];
     mockShell({

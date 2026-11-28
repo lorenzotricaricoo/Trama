@@ -18,8 +18,8 @@
 //! the last attempt the meeting is ready anyway (the summary is optional) and the failed
 //! job stays visible for the user to retry; a cancelled job stores nothing.
 
-mod prompt;
-mod split;
+pub(crate) mod prompt;
+pub(crate) mod split;
 
 use std::sync::Arc;
 
@@ -326,7 +326,7 @@ impl Budget {
 
 /// Whether the provider refused a request because it was too long for the model (HTTP
 /// 413, or a 400 or 422 that says so): worth one more try with smaller parts.
-fn is_too_long(err: &JobError) -> bool {
+pub(crate) fn is_too_long(err: &JobError) -> bool {
     if err.code != providers::error_code::BAD_REQUEST {
         return false;
     }

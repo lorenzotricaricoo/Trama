@@ -110,9 +110,20 @@ export interface ModelSettings {
   outputPriceMicros: number | null;
 }
 
-/** Tasks that need a language model; phase 1 has the summary. */
-export const TASKS = ['summary'] as const;
+/** Tasks that need a language model: the summary, and the curator's extraction (ADR 0009). */
+export const TASKS = ['summary', 'extraction'] as const;
 export type Task = (typeof TASKS)[number];
+
+/** The model recommended for a task, where there is one (spike #12). */
+export const RECOMMENDED_MODELS: Partial<Record<Task, string>> = {
+  extraction: 'claude-haiku-5-5',
+};
+
+/**
+ * Models whose review threshold was calibrated on the curator's evaluation. Any other
+ * extraction model uses a stricter threshold, and Settings says so (ADR 0009).
+ */
+export const CALIBRATED_EXTRACTION_MODELS: readonly string[] = ['claude-haiku-5-5'];
 
 export interface TaskModel {
   task: Task;

@@ -118,7 +118,10 @@ settings-tasks-desc = Ogni attività usa il modello che scegli per lei.
 settings-task-summary = Riassunti
 settings-task-summary-desc = Titolo, riassunto e punti chiave di ogni riunione. Basta un modello piccolo ed economico.
 settings-task-no-model = Nessun modello
+settings-task-extraction = Curatore
+settings-task-extraction-desc = Assegna ogni fonte ai progetti e trova persone, decisioni, azioni, requisiti e domande aperte. Basta un modello piccolo ed economico: si consiglia { $model }.
 settings-task-model-option = { $provider } › { $model }
+settings-task-uncalibrated = { $model } non è ancora calibrato per il curatore: applica da solo solo le modifiche di cui è più sicuro e ne manda di più alla tua revisione.
 
 settings-group-budget = Consumi e budget
 settings-budget-desc = Quanto costano i modelli linguistici questo mese, secondo i prezzi che imposti. Il mese inizia il giorno 1 (UTC).

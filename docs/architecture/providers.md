@@ -23,9 +23,9 @@ described in the [data model](data-model.md#provider). The code is in
 - The **model catalogue** is read with `GET /models`. Limits (context window, longest
   reply) come from the catalogue when the provider exposes them; otherwise the user sets
   them by hand. A model whose context window is unknown can't be used for a task.
-- Each **task** uses the model the user chose for it. Phase 1 has one task, `summary`;
-  phase 2 adds the curator's `extraction` (assignment, extraction, filter and linking, on a
-  cheap model) and `page_writing` (on a strong model), see
+- Each **task** uses the model the user chose for it: `summary`, and the curator's
+  `extraction` (assignment, extraction, filter and linking, on a cheap model); phase 2
+  will add `page_writing` (on a strong model), see
   [ADR 0009](../adr/0009-curator-pipeline.md#models). The review threshold depends on the
   extraction model: Settings › Models says when a model was not calibrated. Spike
   [#12](https://github.com/lorenzotricaricoo/Trama/issues/12) found that cheap models are
@@ -138,6 +138,39 @@ timestamps ([data model](data-model.md#summary)). The code is in
   part again: notes on the parts are not kept between attempts.
 - **Desktop commands**: `source_summary`, `regenerate_summary` (returns the job) and
   `set_source_title`; progress and failures arrive through the `job` event.
+
+## The curator
+
+The `extraction` task runs steps 1–3 of the [curator](../adr/0009-curator-pipeline.md)
+on a source: assignment to projects, extraction of people and items, and a second filter
+pass. The code is in `crates/core/src/curator/`; `curator::curate` returns typed
+proposals and writes nothing, so linking and applying them
+([#79](https://github.com/lorenzotricaricoo/Trama/issues/79)) decide what reaches the
+library.
+
+- **Text**: a meeting is rendered as in the evaluation (a header, then
+  `[HH:MM:SS] Io|Altri: …` per segment and `[HH:MM:SS] Appunto di Io: …` per note taken
+  during the call); a note or document is its version body.
+- **Steps**: assignment (a confidence per known project, plus a proposed new project),
+  extraction (people, decisions, actions, requirements and open questions, each with
+  evidence and confidence), filter (an action needs an owner and a commitment, a
+  requirement a stated need; dropped items stay in the result with their reason).
+- **Evidence**: every quote must be found in the source (case, punctuation and spacing
+  ignored; `...` joins pieces of one passage) and is mapped to a segment, a note taken
+  during the call or a character span of the version body, matching the anchors of
+  [evidence](data-model.md#evidence). An item whose quote isn't found is kept apart as
+  unsupported and never proposed.
+- **Bad replies**: on top of the client's checks, a reply with a confidence of 0 or
+  less, a text without words, or a filter that leaves a candidate without a verdict is
+  degenerate and asked for again.
+- **Long sources** are split on line boundaries, with the header repeated and a 10%
+  overlap, so that the largest step fits the context window with a 20% reserve. Parts
+  are merged: items with overlapping evidence or the same text once, at their highest
+  confidence; people once by name; projects at their highest confidence. A truncated
+  extraction or filter is split in half and asked again, up to three times.
+- **Prompts and schemas** live in `crates/core/src/curator/prompts/` and `schemas/`,
+  versioned as `curator-v1` (`PROMPT_VERSION`). They are those of `evals/curator`, plus
+  the new-project proposal of the assignment; a test keeps them in sync.
 
 ## Trying a real provider
 
