@@ -1,8 +1,9 @@
 # Data model
 
-How Trama stores what the user records and writes. This document covers **phase 1** of
-the [MVP](../vision.md#mvp) in full and says where the later layers of the
-[knowledge model](../vision.md#knowledge-model) attach. It follows principles
+How Trama stores what the user records and writes. This document covers **phases 1
+and 2** of the [MVP](../vision.md#mvp): the sources, and the
+[knowledge](#phase-2-knowledge) the curator builds on them. The index and the chat of
+phase 3 are added later. It follows principles
 [A2](../principles.md#a2--one-owner-of-the-data) and
 [A3](../principles.md#a3--the-data-model-is-designed-up-front),
 [ADR 0004](../adr/0004-layered-knowledge-model.md) and [ADR 0007](../adr/0007-tech-stack.md).
@@ -226,7 +227,7 @@ so they survive a restart, and run one at a time.
 | Field | Meaning |
 |-------|---------|
 | `id` | UUIDv7 |
-| `kind` | `transcribe`, `summarize` or `delete_audio` |
+| `kind` | `transcribe`, `summarize` or `delete_audio`; phase 2 adds `curate`, `write_page` and `maintain` ([phase 2](#jobs-tasks-and-settings-of-phase-2)) |
 | `target_id` | The source the job works on |
 | `state` | `queued`, `running`, `done`, `failed` or `cancelled`. At most one queued or running job of each kind per source |
 | `attempts`, `max_attempts` | Attempts started so far, and the limit (5) |
@@ -299,7 +300,7 @@ The model chosen for each task.
 
 | Field | Meaning |
 |-------|---------|
-| `task` | The task: `summary` in phase 1; the curator's tasks (extraction, page writing, chat) are added in phase 2 without a migration, because the core checks the names |
+| `task` | The task: `summary` in phase 1, `extraction` and `page_writing` in phase 2, `chat` in phase 3. New tasks need no migration, because the core checks the names |
 | `provider_id`, `model_id` | The model; removing it (or its provider) leaves the task without a model |
 | `updated_at` | Bookkeeping |
 
@@ -373,8 +374,8 @@ forget to update it.
 - Each result points to the source and to the exact segment, note or recording note,
   with a highlighted excerpt.
 
-Search by meaning (vectors with sqlite-vec) arrives with the curator in phase 2 and
-records the embedding model of each vector ([ADR 0003](../adr/0003-hybrid-ai-providers.md)).
+Search by meaning (vectors with sqlite-vec) arrives with the chat in phase 3
+([ADR 0009](../adr/0009-curator-pipeline.md#scope-of-phase-2)) and records the embedding model of each vector ([ADR 0003](../adr/0003-hybrid-ai-providers.md)).
 
 ## Trash and audio
 
@@ -410,21 +411,222 @@ database records the last one applied (`PRAGMA user_version`).
 - Tests run every migration on a fresh database and upgrade an older one.
 - Foreign keys are enforced; a migration that breaks them fails.
 
-## How phase 2 attaches
+## Phase 2: knowledge
 
 Phase 2 adds the layers above the sources ([ADR 0004](../adr/0004-layered-knowledge-model.md))
-without changing the tables above:
+without changing the tables above. They are written by the curator
+([ADR 0009](../adr/0009-curator-pipeline.md)) and by the user.
 
-- **Index**: text chunks with embeddings, each pointing to a source version (and to the
-  segments it covers).
-- **Entities and relations**: projects, people, decisions, actions, requirements, open
-  questions and terms, each with **evidence** that points to a source version and to a
-  segment, a stretch of note text or a recording note.
-- **Changes**: every change made by the curator, with its confidence, the source
-  version that caused it, and what is needed to undo it. Uncertain changes become
-  **doubts**.
-- **Wiki pages**: one per project, person and topic, versioned like sources, each
-  statement citing entities and source versions.
+- The **index** (text chunks with embeddings) arrives in phase 3, together with the chat.
+- **Terms** and **topic pages** come after phase 2.
+
+```mermaid
+erDiagram
+    SOURCE ||--o{ ASSIGNMENT : "belongs to projects through"
+    PROJECT ||--o{ ASSIGNMENT : "has"
+    PROJECT ||--o{ ITEM : "has"
+    PERSON ||--o{ ITEM : "owns actions"
+    SOURCE_VERSION ||--o{ CURATION : "is processed by"
+    CURATION ||--o{ CHANGE : "proposes"
+    CURATION ||--o{ DOUBT : "asks"
+    ITEM ||--|{ EVIDENCE : "is backed by"
+    PERSON ||--o{ EVIDENCE : "is mentioned in"
+    EVIDENCE }o--|| SOURCE_VERSION : "quotes"
+    CURATOR_NOTE }o--o| PROJECT : "is about"
+    PAGE ||--|{ PAGE_VERSION : "has versions"
+    PAGE_VERSION ||--o{ PAGE_CITATION : "cites"
+```
+
+### How the tables work together
+
+- **Rows hold the current state; changes hold the history.** A project, a person or an
+  item is a row that the interface reads directly. Every write to those rows, by the
+  curator or by the user, goes through a [change](#change), which records the values
+  before and after. Undoing a change writes the values before back, and is itself a change.
+- **Nothing is deleted while a change points to it.** Removing an item or merging two
+  people sets `removed_at` or `merged_into_id`, so an undo can bring them back.
+- **Items belong to sources, and through them to projects.** An item has the project of
+  the source it was found in. When a source has more than one project, the extraction
+  says which one, and when it can't tell, the item has no project.
+- **Everything the curator says points to a version** ([source version](#source-version)),
+  so a source transcribed again is processed again and the two runs can be compared.
+
+### Project
+
+| Field | Meaning |
+|-------|---------|
+| `id` | UUIDv7 |
+| `name` | Shown everywhere |
+| `description` | One line on what the project is about. The curator writes it, the user can edit it, and it is sent to the model with the name and aliases for the assignment |
+| `icon`, `color` | A Phosphor icon name and one of the six project colours ([visual direction](../design/visual-direction.md#reserved-colours)) |
+| `merged_into_id` | Set when the project was merged into another one |
+| `archived_at` | Set when the user archives the project: it leaves the sidebar, and the curator no longer assigns sources to it |
+| `created_at`, `updated_at` | Bookkeeping |
+
+A project exists only once the user confirms it: before that, it is a
+[doubt](#doubt) of kind `new_project`.
+
+**Project alias**: `project_id`, `alias`. Other names of the project as they are said in
+meetings (an abbreviation, a client's name, a code name). The curator adds them, and so
+can the user.
+
+### Person
+
+| Field | Meaning |
+|-------|---------|
+| `id` | UUIDv7 |
+| `name` | The fullest name known |
+| `role` | Role or company, as found in the sources; empty when unknown |
+| `is_me` | `true` for the user, whose voice is the microphone track. There is exactly one |
+| `merged_into_id` | Set when the person was merged into another one |
+| `created_at`, `updated_at` | Bookkeeping |
+
+**Person alias**: `person_id`, `alias`. A first name, a nickname or another spelling.
+Two people with the same first name are told apart by their projects and their role. When
+the curator can't tell, it asks with a doubt of kind `same_person`.
+
+### Assignment
+
+A source belongs to zero, one or more projects.
+
+| Field | Meaning |
+|-------|---------|
+| `source_id`, `project_id` | The pair is unique |
+| `confidence` | The curator's confidence; empty when the user made the assignment |
+| `created_at` | Bookkeeping |
+
+### Item
+
+A decision, an action, a requirement or an open question.
+
+| Field | Meaning |
+|-------|---------|
+| `id` | UUIDv7 |
+| `kind` | `decision`, `action`, `requirement` or `open_question` |
+| `text` | The item in one sentence, in the language of the source |
+| `project_id` | The project, or empty |
+| `state` | For actions `open`, `done` or `dropped`; for decisions `active` or `replaced`; for open questions `open` or `answered`; for requirements `active` or `dropped` |
+| `owner_id` | For actions: the person who committed to it |
+| `due_on` | For actions: the date mentioned, as a calendar date (`YYYY-MM-DD`), if any |
+| `decided_on` | For decisions: when it was taken (the date of the source, unless the source says otherwise) |
+| `replaced_by_id` | For a decision that was replaced: the decision that replaces it |
+| `closed_by` | For an action that is `done` or `dropped`: `curator` (with evidence) or `user` ("closed by you") |
+| `removed_at` | Set when the item was removed (undone, rejected or merged) |
+| `created_at`, `updated_at` | Bookkeeping |
+
+### Evidence
+
+What backs an item or a person: a quote from a source version.
+
+| Field | Meaning |
+|-------|---------|
+| `id` | UUIDv7 |
+| `item_id` or `person_id` | What the evidence is for (exactly one of the two) |
+| `role` | `opened` (the item was first said here), `updated`, `closed` (an action done, a question answered, a decision replaced) or `mentioned` |
+| `version_id` | The source version quoted |
+| `segment_id` | For a meeting: the transcript segment that contains the quote |
+| `recording_note_id` | Or the note taken while recording |
+| `char_start`, `char_end` | For a note: the stretch of text, in characters of the version |
+| `quote` | The quote as the model returned it, found in the text before it is stored ([ADR 0009](../adr/0009-curator-pipeline.md#what-it-does-with-a-source)) |
+
+A citation in the interface opens the source at the segment's minute or at the stretch
+of the note.
+
+### Curation
+
+One run of the curator on a source version.
+
+| Field | Meaning |
+|-------|---------|
+| `id` | UUIDv7 |
+| `version_id` | The version processed |
+| `job_id` | The `curate` job that ran it |
+| `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v1`) |
+| `state` | `running`, `done` or `failed` |
+| `started_at`, `finished_at` | Bookkeeping |
+
+### Change
+
+One entry in the history.
+
+| Field | Meaning |
+|-------|---------|
+| `id` | UUIDv7 |
+| `at` | When it was applied |
+| `actor` | `curator` or `user` |
+| `operation` | What was done: `create`, `update`, `remove`, `merge`, `assign`, `unassign`, `close` or `note` |
+| `target_kind`, `target_id` | `project`, `person`, `item`, `assignment` or `curator_note`, and its id |
+| `before`, `after` | The values of the fields that changed, as JSON; `before` is empty for a creation |
+| `curation_id` | The run that proposed it; empty for a change by the user |
+| `confidence` | The curator's confidence |
+| `doubt_id` | The doubt whose answer applied it |
+| `depends_on_id` | The change it depends on: undoing a change also undoes the changes that depend on it (the items brought to a project by a wrong assignment) |
+| `undoes_id` | For an undo: the change it reverts. Undoing an undo is a redo |
+| `state` | `applied` or `undone` |
+| `fingerprint` | A hash of the target, the operation and the values after. The curator never applies again a change whose fingerprint was undone by the user, and never changes a field the user changed last |
+
+### Doubt
+
+A question the curator asks instead of applying a change it is not sure of.
+
+| Field | Meaning |
+|-------|---------|
+| `id` | UUIDv7 |
+| `kind` | `new_project`, `assignment`, `same_person`, `item`, `close_action` or `replace_decision` |
+| `curation_id` | The run that asked it |
+| `question` | The proposed changes and the options, as JSON, with the curator's proposal and its confidence |
+| `evidence` | The quotes, as JSON, with their version and segment, so the card shows them with their minute |
+| `state` | `open`, `answered`, `skipped` or `obsolete` (the question no longer applies, for example because the user already merged those people) |
+| `answer` | The chosen option, as JSON. For `new_project` it can carry another name, icon or colour ("yes, but") |
+| `created_at`, `answered_at` | Bookkeeping |
+
+Answering applies the chosen changes as changes by the user, with `doubt_id` set.
+
+### Curator note
+
+A correction or some context the user writes for the curator.
+
+| Field | Meaning |
+|-------|---------|
+| `id` | UUIDv7 |
+| `target_kind`, `target_id` | `project`, `person` or `item`, and its id |
+| `text` | What the user wants the curator to know, for example "Marco left the project in October" |
+| `removed_at` | Set when the user removes it |
+| `created_at`, `updated_at` | Bookkeeping |
+
+The curator sends the notes of every project, person and item it touches with its
+requests. Writing, editing and removing a note are changes, so they appear in the page's
+history.
+
+### Page
+
+The written overview of a project or a person.
+
+| Field | Meaning |
+|-------|---------|
+| `id` | UUIDv7 |
+| `subject_kind`, `subject_id` | `project` or `person`, and its id. One page per subject |
+| `stale_since` | Set when an item of the page changed after the current version was written: a `write_page` job is queued |
+
+**Page version**: `id`, `page_id`, `number`, `body` (Markdown, one section per heading),
+`language` (the app's language when it was written), `model`, `prompt_version`,
+`created_at`. A new version rewrites only the sections whose items changed and copies the
+others.
+
+**Page citation**: `id`, `page_version_id`, `item_id` or `evidence_id`. The body marks each
+statement with the ids of its citations. A statement without a citation is not stored.
+
+### Jobs, tasks and settings of phase 2
+
+- **Job kinds**: `curate` (on a source version), `write_page` (on a page, so
+  `target_id` is a page id) and `maintain` (the periodic pass that looks for duplicates
+  and conflicts, with no target).
+- **Tasks**: `extraction` and `page_writing` ([AI providers](providers.md)).
+- **Review thresholds** are part of the core, per model id and item kind, from the
+  calibration runs ([ADR 0009](../adr/0009-curator-pipeline.md#what-it-may-do-on-its-own)).
+  There is no setting for them in phase 2.
+- **Phase 1 sources** are queued for curation on the first start after migration `0006`, oldest first
+  (`occurred_at`).
 
 Because derived data points to versions, the curator can process a phase 1 source
 again (after a new transcription, or with a better model) and compare its results with

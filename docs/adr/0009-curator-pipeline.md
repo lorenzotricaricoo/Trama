@@ -1,0 +1,201 @@
+# 0009. The curator pipeline
+
+- **Status:** Accepted
+- **Date:** 2026-11-28
+
+## Context
+
+[ADR 0004](0004-layered-knowledge-model.md) introduced the automatic curator that keeps
+projects, people and their items up to date from the sources. Phase 2 of the
+[MVP](../vision.md#mvp) builds it. Spike
+[#12](https://github.com/lorenzotricaricoo/Trama/issues/12) measured cheap models on 18
+synthetic sources:
+
+- assigning sources to projects was exact and stable;
+- people (F1 ≈ 0.98) and decisions (0.87–0.99) were reliable;
+- actions and requirements were over-extracted (precision 54–65%), because plans, wishes
+  and checklist lines became actions or requirements;
+- only `claude-haiku-5-5` gave a confidence that separates errors from correct items;
+- some replies were valid JSON matching the schema but empty;
+- linking an item to one found in an earlier source (an action closed later, a decision
+  changed later) was not measured.
+
+What was still open: when the curator runs, what it may do on its own, how it handles
+actions and requirements, how its changes are undone, and what happens to the sources
+recorded in phase 1.
+
+## Decision
+
+### Scope of phase 2
+
+- The curator handles **projects, people, decisions, actions, requirements and open
+  questions**.
+- **Terms** (a glossary) come after phase 2, together with topic pages. The spike did
+  not measure them.
+- The **index** (text chunks with embeddings, layer 2 of ADR 0004) and search by meaning
+  move to phase 3, where the chat uses them. In phase 2 the curator finds known items by
+  name, alias and full-text search.
+- Pages are written in the **app's language**. Quotes and evidence stay in the language
+  of the source.
+
+### When it runs
+
+- A **curate** job is queued for every new source version, in the same queue as the
+  summary ([jobs](../architecture/data-model.md#job)):
+  - meetings: right after the summary of a sealed transcription;
+  - notes: when the open version has not changed for 10 minutes. The curator seals it,
+    so what it cites can no longer change;
+  - imported notes: right away, since their first version is already sealed.
+- A source transcribed again gets a new version. The curator processes it again and
+  compares the result with the previous run ([data model](../architecture/data-model.md#how-phase-2-attaches)).
+
+### What it does with a source
+
+Each step is a separate model call with structured output, so a failed step is retried
+alone:
+
+1. **Assignment.** The source belongs to zero, one or more projects, chosen from the
+   known projects (name, aliases, a one-line description), with a confidence for each.
+   It can also propose a project that does not exist yet.
+2. **Extraction.** People, decisions, actions, requirements and open questions. Each
+   item has a verbatim **evidence** quote and a confidence.
+3. **Filter.** A second pass with the same cheap model checks only actions and
+   requirements:
+   - an action needs an owner and a commitment;
+   - a requirement needs a stated need, not a wish or an idea.
+
+   Candidates that fail are dropped.
+4. **Linking.** The items are compared with the open items of the same projects and with
+   the known people:
+   - a person matches someone already known, or is new;
+   - an action may close or update an open one;
+   - a decision may replace an earlier one.
+5. **Apply.** Every result becomes a **change**:
+   - confident changes are applied at once;
+   - uncertain ones become **doubts** in the review queue.
+6. **Pages.** The project and person pages touched by the changes are marked to be
+   rewritten. Page writing is a separate job ([below](#pages)).
+
+Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-are-robust-from-day-one)):
+
+- **Degenerate replies.** A reply with empty fields, a confidence of 0 or text that is
+  not a sentence is retried, and after the last attempt the job fails visibly. A
+  degenerate reply is never stored.
+- **Evidence.** Every quote must be found in the source text, allowing for small
+  differences in spacing and punctuation. The quote is then mapped to its transcript
+  segment, stretch of note text or recording note. An item whose quote is not found is
+  dropped.
+- **Long sources.** A source longer than the model's context window (read from the
+  catalogue) is split on segment boundaries, with some overlap, and the results are
+  merged.
+
+### What it may do on its own
+
+| Change | Applied on its own | Becomes a doubt |
+|---|---|---|
+| New project | Never | Always, with the proposed name and the evidence. The user can accept it as it is, accept it with another name, icon or colour, or reject it |
+| Assignment to a known project | Confidence at or above the threshold | Below the threshold |
+| New person | Always | — |
+| Two people who may be the same person | Never | Always |
+| Decisions, actions, requirements, open questions | Confidence at or above the threshold | Below the threshold |
+| Closing an action, replacing a decision | Confidence at or above the threshold | Below the threshold |
+
+- The **threshold** depends on the model and on the type of item:
+  - the defaults are calibrated on the evaluation set for the recommended model
+    (0.8 for `claude-haiku-5-5`);
+  - a model that was not calibrated uses a conservative 0.9, and Settings › Models says
+    so next to it;
+  - both values are **provisional**: more calibration runs follow, and the values are
+    updated from their results.
+- The **user's answers win.** Answering a doubt, undoing a change or editing an item is
+  recorded as a change by the user. The curator never applies the same change again over
+  the user's decision.
+
+### What the user can do
+
+The curator is the main operator of items: it opens, updates and closes them from the
+sources. The user can still act on them:
+
+- **Close an action by hand**, for work that never comes up in a meeting (someone did the
+  task and nobody said so). The action shows "closed by you".
+- **Undo** any change made by the curator.
+- **Write a note to the curator** on a project, a person or an item. It is like a doubt,
+  but written by the user: it corrects something or adds context, and the curator takes
+  it into account in every later run that touches that project, person or item.
+- **Edit, rename and merge** projects, people and items.
+
+Whatever the user does is a change by the user. A later run never overrides it. Every
+change is shown in the page's history, by the curator with its source or "by you".
+
+### Changes and undo
+
+- Every change records:
+  - what it changed, with the values before and after;
+  - the source version and the job that caused it;
+  - the model, its confidence and the prompt version.
+- **Undo** reverts a change and the changes that depend on it, such as the actions
+  extracted from a source assigned to the wrong project. It is itself a change, so it
+  can be redone.
+- Changes are kept forever. They are small, and they are the history of every page.
+
+### Pages
+
+- A **page-writing** job uses the strong model.
+- It rewrites only the sections whose items changed, not the whole page.
+- Every statement cites the items and source versions it comes from.
+- Pages are versioned like sources, so their history can be read and compared.
+
+### Models
+
+- The curator adds two tasks to Settings › Models
+  ([providers](../architecture/providers.md)):
+  - **extraction**, for assignment, extraction, the filter and linking. It is cheap and
+    `claude-haiku-5-5` is recommended;
+  - **page writing**, which uses a strong model.
+- Usage and cost are recorded as for the summary. When a budget limit is reached, the
+  curator's jobs pause and resume the next month or when the limit is raised.
+
+### Sources recorded in phase 1
+
+- On the first launch of a version with the curator, every existing source is queued
+  **automatically, without asking**, in the background.
+- They are processed from the oldest to the newest, so actions open and close in the
+  order they happened.
+- Progress is shown with the other jobs. The budget limit applies.
+- At the prices measured in the spike this costs roughly 1–3 cents per 45-minute
+  meeting with the extraction model, plus the page writing.
+
+### Evaluation
+
+- The spike's test set and evaluation script move into the repository, under
+  `evals/curator/`, with synthetic data only.
+- New cases are added for linking across sources and for longer meetings.
+- CI runs the evaluation against a fake provider.
+- Real runs are manual, with a budget guard, and are repeated when a prompt or a
+  default model changes. The results are written in the pull request.
+
+## Consequences
+
+- Projects stay clean, because they are created only after the user confirms them.
+  Everything else fills in on its own.
+- Actions and requirements cost two calls instead of one, but those extra calls are
+  short.
+- The doubts queue is where the user does most of the organizing. Notes to the curator
+  and closing an action by hand cover what the sources do not say. The size of the queue
+  depends on the threshold, which can be calibrated per model.
+- The first launch of phase 2 calls the provider for every source already recorded.
+- Every page can be traced back to its sources and every change can be undone, so a
+  wrong model reply can always be repaired.
+
+## Alternatives considered
+
+- **Curator only on request**: more control, but against the product goal that Trama
+  organizes itself.
+- **One batch a day**: fewer calls, but projects and pages would lag behind the
+  meetings.
+- **Creating projects on its own**: no interruptions, but a wrong or duplicate project
+  spreads into assignments and pages.
+- **One extraction pass with a higher threshold**: no extra call, but many more doubts
+  for actions and requirements.
+- **Asking before processing the phase 1 sources**: rejected by the maintainer in favour
+  of automatic processing.

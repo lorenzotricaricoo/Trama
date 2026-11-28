@@ -23,8 +23,11 @@ described in the [data model](data-model.md#provider). The code is in
 - The **model catalogue** is read with `GET /models`. Limits (context window, longest
   reply) come from the catalogue when the provider exposes them; otherwise the user sets
   them by hand. A model whose context window is unknown can't be used for a task.
-- Each **task** uses the model the user chose for it. Phase 1 has one task, `summary`; the
-  curator's tasks are added in phase 2. Spike
+- Each **task** uses the model the user chose for it. Phase 1 has one task, `summary`;
+  phase 2 adds the curator's `extraction` (assignment, extraction, filter and linking, on a
+  cheap model) and `page_writing` (on a strong model), see
+  [ADR 0009](../adr/0009-curator-pipeline.md#models). The review threshold depends on the
+  extraction model: Settings › Models says when a model was not calibrated. Spike
   [#12](https://github.com/lorenzotricaricoo/Trama/issues/12) found that cheap models are
   enough for the curator; the recommended default is `claude-haiku-5-5`, where the
   provider offers it.
