@@ -15,8 +15,6 @@
     "gpt-oss-120b":                {"input": 0.20,  "output": 0.79,  "class": "mini"},
     "qwen3-235b":                  {"input": 0.22,  "output": 0.88,  "class": "mini"},
     "nemotron-3-super-120b":       {"input": 0.18,  "output": 0.78,  "class": "mini"},
-    "deepseek-v4-flash-sovereign": {"input": 0.0,   "output": 0.0,   "class": "free"},
-    "qwen-3.6-35b-sovereign":      {"input": 0.0,   "output": 0.0,   "class": "free"},
     "claude-sonnet-5-5":           {"input": 2.20,  "output": 11.00, "class": "strong"},
     "gpt-6.2-sol":                 {"input": 2.40,  "output": 12.00, "class": "strong"},
     "gemini-4-hydrogen":           {"input": 1.65,  "output": 8.25,  "class": "strong"},
