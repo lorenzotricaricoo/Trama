@@ -336,6 +336,12 @@ doubts-open-passage = Open { $source } at the passage
 doubts-why = Why I have a doubt
 doubts-proposal = my proposal
 doubts-new-project-kind = New project proposed by the curator
+doubts-project-no-description = No description
+doubts-project-kept = Stays
+doubts-stale-quiet = { $days ->
+    [one] Nobody has mentioned it for a day
+   *[other] Nobody has mentioned it for { $days } days
+}
 doubts-stamp-skip = Skip
 doubts-skip = Skip for now
 doubts-undo = Undo
@@ -375,6 +381,8 @@ doubt-q-item = Add { $kind ->
 doubt-q-item-update = Does “{ $text }” update “{ $other }”?
 doubt-q-close-action = Is the action “{ $text }” done?
 doubt-q-replace = Does “{ $text }” replace “{ $other }”?
+doubt-q-same-project = Are “{ $name }” and “{ $other }” the same project?
+doubt-q-stale-action = Is “{ $text }” still open?
 
 ## The answers
 
@@ -395,6 +403,11 @@ doubt-a-close = Yes, close it
 doubt-a-keep-open = No, it's still open
 doubt-a-replace = Yes, the new one holds
 doubt-a-keep-both = No, keep both
+doubt-a-merge-project = Yes, merge into “{ $name }”
+doubt-a-two-projects = No, they're two projects
+doubt-a-still-open = Yes, still open
+doubt-a-done = No, it's done
+doubt-a-dropped = No, it was dropped
 
 ## "Yes, but": the new project with another name, icon or colour
 

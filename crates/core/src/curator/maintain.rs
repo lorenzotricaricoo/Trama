@@ -9,8 +9,8 @@
 //!   project where the newer may replace the older.
 //! - **Stale actions** (`close_action`): an action open for [`STALE_ACTION_DAYS`] days
 //!   without a new quote or a change by the user, while its project (or, without one,
-//!   the library) has had newer sources. Answering "yes" closes it as done; "no" keeps it
-//!   open and starts the count again.
+//!   the library) has had newer sources. The doubt asks whether it is still open: `open`
+//!   keeps it open and starts the count again, `done` and `dropped` close it that way.
 //!
 //! How it finds them, so the cost stays bounded:
 //!
@@ -88,6 +88,8 @@ const STRONG_SCORE: f64 = 0.9;
 const CONFLICT_OVERLAP: f64 = 0.25;
 /// Confidence of a stale-action doubt: the pass does not know, it asks.
 const STALE_CONFIDENCE: f64 = 0.5;
+/// The answer to a stale-action doubt that keeps the action open.
+pub const STALE_OPEN: &str = "open";
 /// Quotes of each record shown to the model and on the doubt.
 const QUOTES_PER_RECORD: usize = 2;
 /// Characters of a quote sent to the model.
@@ -844,6 +846,19 @@ impl Writer<'_> {
         let Some(proposal) = options.first().map(|o| o.key.clone()) else {
             return Ok(());
         };
+        self.ask_with(kind, &proposal, confidence, options, evidence)
+    }
+
+    /// Asks a doubt whose proposal is `proposal`, one of its option keys.
+    fn ask_with(
+        &mut self,
+        kind: DoubtKind,
+        proposal: &str,
+        confidence: f64,
+        options: Vec<DoubtOption>,
+        evidence: Vec<NewEvidence>,
+    ) -> Result<()> {
+        let proposal = proposal.to_owned();
         self.library.add_doubt(NewDoubt {
             kind,
             curation_id: None,
@@ -1027,22 +1042,26 @@ impl Writer<'_> {
         if !self.worth_asking(&close)? {
             return Ok(());
         }
+        // "Is it still open?": still open, done, or dropped. The proposal is "done".
+        let close = |state: ItemState| DoubtOption {
+            key: state.as_str().into(),
+            changes: vec![proposed(NewChange::close(
+                Actor::User,
+                action.item.id,
+                state,
+            ))],
+        };
         let options = vec![
             DoubtOption {
-                key: "yes".into(),
-                changes: vec![proposed(NewChange::close(
-                    Actor::User,
-                    action.item.id,
-                    ItemState::Done,
-                ))],
-            },
-            DoubtOption {
-                key: "no".into(),
+                key: STALE_OPEN.into(),
                 changes: Vec::new(),
             },
+            close(ItemState::Done),
+            close(ItemState::Dropped),
         ];
-        self.ask(
+        self.ask_with(
             DoubtKind::CloseAction,
+            ItemState::Done.as_str(),
             STALE_CONFIDENCE,
             options,
             last_quotes(&action.quotes),

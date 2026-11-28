@@ -31,15 +31,20 @@ export function question(t: Translate, card: DoubtCard): string {
         ? t('doubt-q-same-person-many', { name: subject.text })
         : t('doubt-q-same-person', { name: subject.text, other: q(people[0]?.person ?? null) });
     }
+    case 'sameProject':
+      return subject.text && subject.other
+        ? t('doubt-q-same-project', { name: subject.text, other: subject.other })
+        : t('doubt-q-generic');
     case 'item':
       if (!subject.text) return t('doubt-q-generic');
       return subject.updates && subject.other
         ? t('doubt-q-item-update', { text: subject.text, other: subject.other })
         : t('doubt-q-item', { kind: subject.itemKind ?? 'decision', text: subject.text });
     case 'closeAction':
-      return subject.text
-        ? t('doubt-q-close-action', { text: subject.text })
-        : t('doubt-q-generic');
+      if (!subject.text) return t('doubt-q-generic');
+      return subject.stale
+        ? t('doubt-q-stale-action', { text: subject.text })
+        : t('doubt-q-close-action', { text: subject.text });
     case 'replaceDecision':
       return subject.text && subject.other
         ? t('doubt-q-replace', { text: subject.text, other: subject.other })
@@ -47,8 +52,16 @@ export function question(t: Translate, card: DoubtCard): string {
   }
 }
 
+/** The answers to a stale action ("is it still open?"), by option key. */
+const STALE_LABELS: Record<string, string> = {
+  open: 'doubt-a-still-open',
+  done: 'doubt-a-done',
+  dropped: 'doubt-a-dropped',
+};
+
 function optionLabel(t: Translate, card: DoubtCard, key: string, many: boolean): string {
-  const person = card.options.find((option) => option.key === key)?.person;
+  const option = card.options.find((candidate) => candidate.key === key);
+  const person = option?.person;
   const yes = key === 'yes';
   switch (card.kind) {
     case 'newProject':
@@ -60,11 +73,18 @@ function optionLabel(t: Translate, card: DoubtCard, key: string, many: boolean):
     case 'samePerson':
       if (person) return many ? t('doubt-a-is-person', { name: person }) : t('doubt-a-merge');
       return many ? t('doubt-a-new-person') : t('doubt-a-two-people');
+    case 'sameProject':
+      return option?.project
+        ? t('doubt-a-merge-project', { name: option.project })
+        : t('doubt-a-two-projects');
     case 'item':
       if (card.subject.updates) return yes ? t('doubt-a-update') : t('doubt-a-keep-both-items');
       return yes ? t('doubt-a-add') : t('doubt-a-skip-item');
-    case 'closeAction':
+    case 'closeAction': {
+      const stale = card.subject.stale ? STALE_LABELS[key] : undefined;
+      if (stale) return t(stale);
       return yes ? t('doubt-a-close') : t('doubt-a-keep-open');
+    }
     case 'replaceDecision':
       return yes ? t('doubt-a-replace') : t('doubt-a-keep-both');
   }

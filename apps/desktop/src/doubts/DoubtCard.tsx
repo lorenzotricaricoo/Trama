@@ -2,13 +2,13 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, Input, Link, TextField } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { OpenCitation } from '../knowledge/Citations';
-import type { ProjectColor } from '../knowledge/api';
+import type { Citation, ProjectColor } from '../knowledge/api';
 import { ProjectStyleFields } from '../knowledge/ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import type { SourceRow } from '../notes/api';
 import { formatClock, minutes } from '../recording/format';
 import { useSourceFormat } from '../screens/sources';
-import type { DoubtCard, ProjectOverrides } from './api';
+import type { DoubtCard, ProjectOverrides, ProjectSide } from './api';
 import { question, type Choice } from './choices';
 
 /** Where the source of a card was said: its name, when, and how long for a meeting. */
@@ -48,6 +48,88 @@ function SourceLine({
   );
 }
 
+const DAY_MS = 86_400_000;
+
+/** Whole days from a moment to now. */
+function daysSince(at: number): number {
+  return Math.max(1, Math.floor((Date.now() - at) / DAY_MS));
+}
+
+/** The source a quote comes from: one of the card's sources, or the card's own. */
+function quoteSource(card: DoubtCard, quote: Citation): SourceRow | null {
+  return card.sources.find((source) => source.id === quote.sourceId) ?? card.source;
+}
+
+interface QuoteProps {
+  quote: Citation;
+  card: DoubtCard;
+  top: boolean;
+  onOpenCitation: OpenCitation;
+}
+
+/** A quote, with the moment or passage that opens its source. */
+function Quote({ quote, card, top, onOpenCitation }: QuoteProps) {
+  const { t } = useI18n();
+  const format = useSourceFormat();
+  const source = quoteSource(card, quote);
+  const at = quote.atMs === null ? null : formatClock(quote.atMs);
+  return (
+    <div className="ds-quote">
+      <q>{quote.quote}</q>
+      {source && (
+        <Button
+          className="ds-ts"
+          isDisabled={!top}
+          aria-label={
+            at === null
+              ? t('doubts-open-passage', { source: format.name(source) })
+              : t('history-open-source-at', { source: format.name(source), at })
+          }
+          onPress={() => {
+            onOpenCitation(quote, source);
+          }}
+        >
+          {at ?? t('history-passage')}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+interface ProjectPairProps {
+  /** The project that would be merged, then the one it would join. */
+  sides: readonly ProjectSide[];
+  card: DoubtCard;
+  top: boolean;
+  onOpenCitation: OpenCitation;
+}
+
+/** Two projects that may be the same, side by side, each with a quote of its own. */
+function ProjectPair({ sides, card, top, onOpenCitation }: ProjectPairProps) {
+  const { t } = useI18n();
+  return (
+    <div className="ds-pair">
+      {sides.map((side, index) => (
+        <div key={side.id} className="ds-side" data-kept={index === 1 || undefined}>
+          <div className="ds-sideh">
+            <span className={`pj-big ${projectColorClass(side.color)}`} aria-hidden>
+              <ProjectIcon name={side.icon} />
+            </span>
+            <div className="ds-sidet">
+              <div className="ds-npn">{side.name}</div>
+              <div className="ds-npd">{side.description || t('doubts-project-no-description')}</div>
+            </div>
+            {index === 1 && <span className="ds-kept">{t('doubts-project-kept')}</span>}
+          </div>
+          {side.quotes.slice(0, 1).map((quote, at) => (
+            <Quote key={at} quote={quote} card={card} top={top} onOpenCitation={onOpenCitation} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 interface CardBodyProps {
   card: DoubtCard;
   choices: readonly Choice[];
@@ -68,11 +150,19 @@ export function CardBody({
   onOpenCitation,
 }: CardBodyProps) {
   const { t } = useI18n();
-  const format = useSourceFormat();
   const project = card.kind === 'newProject' ? card.subject.project : null;
+  const pair =
+    card.kind === 'sameProject' && card.subject.projects.length === 2
+      ? card.subject.projects
+      : null;
+  // The quotes go with their project when each side has its own.
+  const pairQuotes = pair?.some((side) => side.quotes.length > 0) ?? false;
+  const quiet = card.kind === 'closeAction' && card.subject.stale ? card.subject.quietSince : null;
+  // Quotes from several sources (a doubt of the maintenance pass): no single source to name.
+  const source = card.sources.length > 1 ? null : card.source;
   return (
     <>
-      <SourceLine source={card.source} onOpen={onOpenSource} focusable={top} />
+      <SourceLine source={source} onOpen={onOpenSource} focusable={top} />
       <h2 className="ds-q" id={`doubt-q-${card.id}`} tabIndex={top ? -1 : undefined}>
         {question(t, card)}
       </h2>
@@ -87,34 +177,22 @@ export function CardBody({
           </div>
         </div>
       )}
-      {card.quotes.length > 0 && (
+      {pair && <ProjectPair sides={pair} card={card} top={top} onOpenCitation={onOpenCitation} />}
+      {quiet !== null && (
+        <p className="ds-quiet">{t('doubts-stale-quiet', { days: daysSince(quiet) })}</p>
+      )}
+      {card.quotes.length > 0 && !pairQuotes && (
         <div className="ds-ev">
           <div className="ds-label">{t('doubts-why')}</div>
-          {card.quotes.slice(0, 2).map((quote, index) => {
-            const source = card.source;
-            const at = quote.atMs === null ? null : formatClock(quote.atMs);
-            return (
-              <div key={index} className="ds-quote">
-                <q>{quote.quote}</q>
-                {source && (
-                  <Button
-                    className="ds-ts"
-                    isDisabled={!top}
-                    aria-label={
-                      at === null
-                        ? t('doubts-open-passage', { source: format.name(source) })
-                        : t('history-open-source-at', { source: format.name(source), at })
-                    }
-                    onPress={() => {
-                      onOpenCitation(quote, source);
-                    }}
-                  >
-                    {at ?? t('history-passage')}
-                  </Button>
-                )}
-              </div>
-            );
-          })}
+          {card.quotes.slice(0, 2).map((quote, index) => (
+            <Quote
+              key={index}
+              quote={quote}
+              card={card}
+              top={top}
+              onOpenCitation={onOpenCitation}
+            />
+          ))}
         </div>
       )}
       <div className={choices.length > 3 ? 'ds-opts ds-opts2' : 'ds-opts'}>

@@ -36,6 +36,17 @@ pub struct ProposedProjectPayload {
     pub color: Option<String>,
 }
 
+/// One of two projects that may be the same (`same_project`), with the quotes from its
+/// sources.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSidePayload {
+    pub id: String,
+    #[serde(flatten)]
+    pub project: ProposedProjectPayload,
+    pub quotes: Vec<CitationPayload>,
+}
+
 /// What a doubt is about, read from the changes its proposal would make.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -51,16 +62,27 @@ pub struct DoubtSubjectPayload {
     pub updates: bool,
     /// For a new project, or the project of an assignment.
     pub project: Option<ProposedProjectPayload>,
+    /// For two projects that may be the same: the one that would be merged, then the one
+    /// it would be merged into.
+    pub projects: Vec<ProjectSidePayload>,
+    /// For an action: the maintenance pass asks because nobody mentions it any more (is it
+    /// still open?), rather than because a source says it is done.
+    pub stale: bool,
+    /// For a stale action: when the newest source quoting it happened.
+    pub quiet_since: Option<i64>,
 }
 
 /// One answer on a card.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DoubtOptionPayload {
-    /// `yes`, `no` or `person:<id>`.
+    /// `yes`, `no`, `person:<id>`, `project:<id>`, or for a stale action `open`, `done`
+    /// and `dropped`.
     pub key: String,
     /// For `person:<id>`: their name.
     pub person: Option<String>,
+    /// For `project:<id>`: its name.
+    pub project: Option<String>,
 }
 
 /// A card of the Doubts screen.
@@ -68,7 +90,7 @@ pub struct DoubtOptionPayload {
 #[serde(rename_all = "camelCase")]
 pub struct DoubtCardPayload {
     pub id: String,
-    /// `newProject`, `assignment`, `samePerson`, `item`, `closeAction` or
+    /// `newProject`, `assignment`, `samePerson`, `sameProject`, `item`, `closeAction` or
     /// `replaceDecision`.
     pub kind: &'static str,
     /// `open` or `skipped`.
@@ -78,6 +100,9 @@ pub struct DoubtCardPayload {
     pub source: Option<SourcePayload>,
     /// Why the curator has a doubt: the quotes, with their moment or passage.
     pub quotes: Vec<CitationPayload>,
+    /// The sources of the quotes, which may be several for a doubt of the maintenance
+    /// pass.
+    pub sources: Vec<SourcePayload>,
     /// The key of the option the curator proposes.
     pub proposal: String,
     pub options: Vec<DoubtOptionPayload>,
@@ -98,6 +123,7 @@ const fn kind_name(kind: DoubtKind) -> &'static str {
         DoubtKind::NewProject => "newProject",
         DoubtKind::Assignment => "assignment",
         DoubtKind::SamePerson => "samePerson",
+        DoubtKind::SameProject => "sameProject",
         DoubtKind::Item => "item",
         DoubtKind::CloseAction => "closeAction",
         DoubtKind::ReplaceDecision => "replaceDecision",
@@ -161,7 +187,55 @@ fn item_text(library: &Library, id: Option<Id>) -> Option<(String, &'static str)
     Some((item.text, kind_str(item.kind)))
 }
 
-fn subject(library: &Library, doubt: &Doubt) -> DoubtSubjectPayload {
+/// The projects a source belongs to, merges followed.
+fn source_projects(library: &Library, source_id: &str) -> Vec<Id> {
+    let Ok(source) = Id::parse_str(source_id) else {
+        return Vec::new();
+    };
+    library
+        .assignments(source)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|a| library.project_root(a.project_id).ok())
+        .collect()
+}
+
+/// The two projects of a `same_project` doubt, each with the quotes from its own
+/// sources.
+fn project_sides(
+    library: &Library,
+    change: &ProposedChange,
+    quotes: &[CitationPayload],
+) -> Vec<ProjectSidePayload> {
+    let (Some(merged), Some(into)) = (change.target_id, id_of(change, "merged_into_id")) else {
+        return Vec::new();
+    };
+    let mut sides = Vec::new();
+    for id in [merged, into] {
+        let Some(project) = project_preview(library, id) else {
+            return Vec::new();
+        };
+        sides.push(ProjectSidePayload {
+            id: id.to_string(),
+            project,
+            quotes: Vec::new(),
+        });
+    }
+    for quote in quotes {
+        let projects = source_projects(library, &quote.source_id);
+        if let Some(side) = [merged, into].iter().position(|id| projects.contains(id)) {
+            sides[side].quotes.push(quote.clone());
+        }
+    }
+    sides
+}
+
+fn subject(
+    library: &Library,
+    doubt: &Doubt,
+    quotes: &[CitationPayload],
+    sources: &[SourcePayload],
+) -> DoubtSubjectPayload {
     let mut subject = DoubtSubjectPayload::default();
     let Some(change) = proposal(doubt) else {
         return subject;
@@ -182,6 +256,11 @@ fn subject(library: &Library, doubt: &Doubt) -> DoubtSubjectPayload {
         DoubtKind::SamePerson => {
             subject.text = change.target_id.and_then(|id| person_name(library, id));
             subject.other = id_of(change, "merged_into_id").and_then(|id| person_name(library, id));
+        }
+        DoubtKind::SameProject => {
+            subject.projects = project_sides(library, change, quotes);
+            subject.text = subject.projects.first().map(|p| p.project.name.clone());
+            subject.other = subject.projects.get(1).map(|p| p.project.name.clone());
         }
         DoubtKind::Item => {
             if change.operation == Operation::Create {
@@ -205,7 +284,12 @@ fn subject(library: &Library, doubt: &Doubt) -> DoubtSubjectPayload {
             let known = item_text(library, change.target_id);
             subject.item_kind = Some("action");
             subject.text = known.map(|(text, _)| text);
-            subject.other = first(doubt, "no").and_then(|own| text_of(own, "text"));
+            subject.stale = doubt.curation_id.is_none();
+            if subject.stale {
+                subject.quiet_since = sources.iter().map(|s| s.occurred_at).max();
+            } else {
+                subject.other = first(doubt, "no").and_then(|own| text_of(own, "text"));
+            }
         }
         DoubtKind::ReplaceDecision => {
             subject.item_kind = Some("decision");
@@ -224,15 +308,22 @@ fn option_payload(library: &Library, option: &DoubtOption) -> DoubtOptionPayload
         .strip_prefix("person:")
         .and_then(|id| Id::parse_str(id).ok())
         .and_then(|id| person_name(library, id));
+    let project = option
+        .key
+        .strip_prefix("project:")
+        .and_then(|id| Id::parse_str(id).ok())
+        .and_then(|id| project_preview(library, id))
+        .map(|project| project.name);
     DoubtOptionPayload {
         key: option.key.clone(),
         person,
+        project,
     }
 }
 
 fn card(library: &Library, doubt: &Doubt) -> Result<DoubtCardPayload, String> {
     let mut citations = Citations::new(library);
-    let quotes = doubt
+    let quotes: Vec<CitationPayload> = doubt
         .evidence
         .iter()
         .filter_map(|quote| {
@@ -260,6 +351,21 @@ fn card(library: &Library, doubt: &Doubt) -> Result<DoubtCardPayload, String> {
             .map(source_payload),
         None => None,
     };
+    let mut ids: Vec<Id> = Vec::new();
+    for quote in &quotes {
+        if let Ok(id) = Id::parse_str(&quote.source_id)
+            && !ids.contains(&id)
+        {
+            ids.push(id);
+        }
+    }
+    let sources: Vec<SourcePayload> = library
+        .source_items(&ids)
+        .map_err(storage_error)?
+        .iter()
+        .map(source_payload)
+        .collect();
+    let subject = subject(library, doubt, &quotes, &sources);
     Ok(DoubtCardPayload {
         id: doubt.id.to_string(),
         kind: kind_name(doubt.kind),
@@ -272,6 +378,7 @@ fn card(library: &Library, doubt: &Doubt) -> Result<DoubtCardPayload, String> {
         confidence: doubt.question.confidence,
         source,
         quotes,
+        sources,
         proposal: doubt.question.proposal.clone(),
         options: doubt
             .question
@@ -279,7 +386,7 @@ fn card(library: &Library, doubt: &Doubt) -> Result<DoubtCardPayload, String> {
             .iter()
             .map(|option| option_payload(library, option))
             .collect(),
-        subject: subject(library, doubt),
+        subject,
     })
 }
 
@@ -409,11 +516,18 @@ fn notification_text(l10n: &Localizer, count: u32, title: Option<String>) -> (St
     (heading, body)
 }
 
-/// Called for every job change: when a run of the curator ends, tells the frontend how
-/// many doubts are waiting and, if it asked new ones while the window is in the
-/// background, shows a notification (unless turned off in Settings).
+/// Whether a job change may have asked doubts: a run of the curator or a maintenance pass
+/// that ended.
+fn may_ask(job: &Job) -> bool {
+    matches!(job.kind, JobKind::Curate | JobKind::Maintain)
+        && matches!(job.state, JobState::Done | JobState::Failed)
+}
+
+/// Called for every job change: when a run of the curator or a maintenance pass ends,
+/// tells the frontend how many doubts are waiting and, if a run asked new ones while the
+/// window is in the background, shows a notification (unless turned off in Settings).
 pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
-    if job.kind != JobKind::Curate || !matches!(job.state, JobState::Done | JobState::Failed) {
+    if !may_ask(job) {
         return;
     }
     let (job_id, source_id) = (job.id, job.target_id);
@@ -428,9 +542,8 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
             let library = lock(&core.library);
             let waiting = library.pending_doubt_count().unwrap_or(0);
             let new = library.open_doubts_of_job(job_id).unwrap_or(0);
-            let title = library
-                .source(source_id)
-                .ok()
+            let title = source_id
+                .and_then(|id| library.source(id).ok())
                 .map(|source| source.title)
                 .filter(|title| !title.is_empty());
             (waiting, new, title)
@@ -710,6 +823,186 @@ mod tests {
 
         answer(&mut library, doubt.id, &format!("person:{known}"), None).unwrap();
         assert_eq!(library.person(new).unwrap().merged_into_id, Some(known));
+    }
+
+    /// A note assigned to a project, and a quote of its whole text.
+    fn quoted_note(library: &mut Library, project: Id, text: &str) -> NewEvidence {
+        let source = library.create_note("Weekly", text).unwrap();
+        library
+            .apply_change(NewChange::assign(Actor::User, source.id, project, None))
+            .unwrap();
+        let version = library.current_version(source.id).unwrap().unwrap();
+        NewEvidence {
+            role: EvidenceRole::Opened,
+            version_id: version.id,
+            segment_id: None,
+            recording_note_id: None,
+            char_start: Some(0),
+            char_end: Some(u32::try_from(text.chars().count()).unwrap()),
+            quote: text.into(),
+        }
+    }
+
+    #[test]
+    fn same_project_cards_show_both_projects_with_their_quotes() {
+        let (_dir, mut library) = open();
+        let mut project = |name: &str, description: &str| {
+            library
+                .apply_change(NewChange::create(
+                    Actor::User,
+                    TargetKind::Project,
+                    fields(json!({"name": name, "description": description, "icon": "compass", "color": "pc3"})),
+                ))
+                .unwrap()
+                .applied()
+                .unwrap()
+                .target_id
+        };
+        let orsa = project("Orsa", "The mobile app");
+        let orsa_app = project("Orsa app", "");
+        let first = quoted_note(&mut library, orsa_app, "Orsa app goes to beta in March.");
+        let second = quoted_note(&mut library, orsa, "Orsa needs the login screens.");
+        let doubt = ask(
+            &mut library,
+            DoubtKind::SameProject,
+            vec![
+                DoubtOption {
+                    key: format!("project:{orsa}"),
+                    changes: vec![proposed(
+                        Operation::Merge,
+                        TargetKind::Project,
+                        Some(orsa_app),
+                        json!({"merged_into_id": orsa.to_string()}),
+                    )],
+                },
+                DoubtOption {
+                    key: "no".into(),
+                    changes: vec![],
+                },
+            ],
+            vec![first, second],
+        );
+        let card = &cards(&library).unwrap()[0];
+        assert_eq!(card.kind, "sameProject");
+        assert_eq!(card.subject.text.as_deref(), Some("Orsa app"));
+        assert_eq!(card.subject.other.as_deref(), Some("Orsa"));
+        let sides = &card.subject.projects;
+        assert_eq!(sides.len(), 2);
+        assert_eq!(
+            (sides[0].id.as_str(), sides[0].project.name.as_str()),
+            (orsa_app.to_string().as_str(), "Orsa app")
+        );
+        assert_eq!(sides[1].project.description, "The mobile app");
+        assert_eq!(sides[1].project.icon.as_deref(), Some("compass"));
+        assert_eq!(sides[1].project.color.as_deref(), Some("pc3"));
+        assert_eq!(sides[0].quotes[0].quote, "Orsa app goes to beta in March.");
+        assert_eq!(sides[1].quotes[0].quote, "Orsa needs the login screens.");
+        assert_eq!(card.options[0].project.as_deref(), Some("Orsa"));
+        assert_eq!(card.options[1].project, None);
+        // The quotes come from two sources: the card knows both.
+        assert_eq!(card.sources.len(), 2);
+        let json = serde_json::to_value(card).unwrap();
+        assert_eq!(json["subject"]["projects"][1]["name"], "Orsa");
+        assert_eq!(
+            json["subject"]["projects"][1]["quotes"][0]["quote"],
+            "Orsa needs the login screens."
+        );
+
+        answer(&mut library, doubt.id, &format!("project:{orsa}"), None).unwrap();
+        assert_eq!(
+            library.project(orsa_app).unwrap().merged_into_id,
+            Some(orsa)
+        );
+    }
+
+    #[test]
+    fn a_stale_action_card_asks_whether_it_is_still_open() {
+        let (_dir, mut library) = open();
+        let project = library
+            .apply_change(NewChange::create(
+                Actor::User,
+                TargetKind::Project,
+                fields(json!({"name": "Orsa"})),
+            ))
+            .unwrap()
+            .applied()
+            .unwrap()
+            .target_id;
+        let action = library
+            .apply_change(NewChange::create(
+                Actor::Curator,
+                TargetKind::Item,
+                fields(json!({"kind": "action", "text": "Send the press kit"})),
+            ))
+            .unwrap()
+            .applied()
+            .unwrap()
+            .target_id;
+        let quote = quoted_note(&mut library, project, "I'll send the press kit.");
+        let close = |state: &str| DoubtOption {
+            key: state.into(),
+            changes: vec![proposed(
+                Operation::Close,
+                TargetKind::Item,
+                Some(action),
+                json!({"state": state}),
+            )],
+        };
+        let doubt = library
+            .add_doubt(NewDoubt {
+                kind: DoubtKind::CloseAction,
+                curation_id: None,
+                question: DoubtQuestion {
+                    proposal: "done".into(),
+                    confidence: Some(0.5),
+                    options: vec![
+                        DoubtOption {
+                            key: "open".into(),
+                            changes: vec![],
+                        },
+                        close("done"),
+                        close("dropped"),
+                    ],
+                },
+                evidence: vec![quote],
+            })
+            .unwrap();
+        let card = &cards(&library).unwrap()[0];
+        assert_eq!(card.kind, "closeAction");
+        assert!(card.subject.stale);
+        assert_eq!(card.subject.text.as_deref(), Some("Send the press kit"));
+        assert_eq!(card.subject.quiet_since, Some(card.sources[0].occurred_at));
+        assert_eq!(card.proposal, "done");
+
+        answer(&mut library, doubt.id, "dropped", None).unwrap();
+        assert_eq!(
+            library.item(action).unwrap().item.state,
+            trama_core::storage::ItemState::Dropped
+        );
+    }
+
+    #[test]
+    fn the_count_follows_curations_and_maintenance_passes_that_end() {
+        let job = |kind, state, target_id| Job {
+            id: Id::now_v7(),
+            kind,
+            target_id,
+            state,
+            attempts: 1,
+            max_attempts: 3,
+            run_after: 0,
+            error_code: None,
+            error_detail: None,
+            created_at: 0,
+            updated_at: 0,
+            finished_at: None,
+        };
+        let source = Some(Id::now_v7());
+        assert!(may_ask(&job(JobKind::Curate, JobState::Done, source)));
+        assert!(may_ask(&job(JobKind::Maintain, JobState::Done, None)));
+        assert!(may_ask(&job(JobKind::Maintain, JobState::Failed, None)));
+        assert!(!may_ask(&job(JobKind::Maintain, JobState::Running, None)));
+        assert!(!may_ask(&job(JobKind::Summarize, JobState::Done, source)));
     }
 
     #[test]

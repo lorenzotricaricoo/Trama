@@ -48,6 +48,17 @@ const SYNC: SourceRow = {
   durationMs: 32 * 60_000,
 };
 
+const SUBJECT: DoubtCard['subject'] = {
+  text: null,
+  other: null,
+  itemKind: null,
+  updates: false,
+  project: null,
+  projects: [],
+  stale: false,
+  quietSince: null,
+};
+
 function doubt(overrides: Partial<DoubtCard> & Pick<DoubtCard, 'id' | 'kind'>): DoubtCard {
   return {
     state: 'open',
@@ -55,12 +66,13 @@ function doubt(overrides: Partial<DoubtCard> & Pick<DoubtCard, 'id' | 'kind'>): 
     confidence: 0.6,
     source: SYNC,
     quotes: [],
+    sources: [],
     proposal: 'yes',
     options: [
-      { key: 'yes', person: null },
-      { key: 'no', person: null },
+      { key: 'yes', person: null, project: null },
+      { key: 'no', person: null, project: null },
     ],
-    subject: { text: null, other: null, itemKind: null, updates: false, project: null },
+    subject: { ...SUBJECT },
     ...overrides,
   };
 }
@@ -79,10 +91,7 @@ const NEW_PROJECT = doubt({
     },
   ],
   subject: {
-    text: null,
-    other: null,
-    itemKind: null,
-    updates: false,
+    ...SUBJECT,
     project: { name: 'Contract renewals', description: '', icon: 'book-open', color: 'pc4' },
   },
 });
@@ -92,15 +101,88 @@ const SAME_PERSON = doubt({
   kind: 'samePerson',
   proposal: 'person:marco',
   options: [
-    { key: 'person:marco', person: 'Marco Bassi' },
-    { key: 'no', person: null },
+    { key: 'person:marco', person: 'Marco Bassi', project: null },
+    { key: 'no', person: null, project: null },
+  ],
+  subject: { ...SUBJECT, text: 'Marco B.', other: 'Marco Bassi' },
+});
+
+const BRIEF: SourceRow = {
+  ...SYNC,
+  id: 'brief',
+  kind: 'note',
+  title: 'Orsa brief',
+  occurredAt: new Date(2026, 9, 2, 9).getTime(),
+  durationMs: null,
+};
+
+const quote = (sourceId: string, text: string, atMs: number | null) => ({
+  sourceId,
+  role: 'opened' as const,
+  atMs,
+  quote: text,
+  charStart: atMs === null ? 0 : null,
+  charEnd: atMs === null ? text.length : null,
+});
+
+const SAME_PROJECT = doubt({
+  id: 'd3',
+  kind: 'sameProject',
+  source: SYNC,
+  sources: [SYNC, BRIEF],
+  quotes: [
+    quote('sync', 'the Orsa app goes to beta in March', 125_000),
+    quote('brief', 'Orsa needs the new login screens', null),
+  ],
+  proposal: 'project:orsa',
+  options: [
+    { key: 'project:orsa', person: null, project: 'Orsa' },
+    { key: 'no', person: null, project: null },
   ],
   subject: {
-    text: 'Marco B.',
-    other: 'Marco Bassi',
-    itemKind: null,
-    updates: false,
-    project: null,
+    ...SUBJECT,
+    text: 'Orsa app',
+    other: 'Orsa',
+    projects: [
+      {
+        id: 'orsa-app',
+        name: 'Orsa app',
+        description: '',
+        icon: 'rocket-launch',
+        color: 'pc2',
+        quotes: [quote('sync', 'the Orsa app goes to beta in March', 125_000)],
+      },
+      {
+        id: 'orsa',
+        name: 'Orsa',
+        description: 'The loyalty app for the bakeries',
+        icon: 'cube',
+        color: 'pc5',
+        quotes: [quote('brief', 'Orsa needs the new login screens', null)],
+      },
+    ],
+  },
+});
+
+const STALE_ACTION = doubt({
+  id: 'd4',
+  kind: 'closeAction',
+  confidence: 0.5,
+  source: BRIEF,
+  sources: [BRIEF],
+  quotes: [quote('brief', "I'll prepare the press kit", null)],
+  proposal: 'done',
+  options: [
+    { key: 'open', person: null, project: null },
+    { key: 'done', person: null, project: null },
+    { key: 'dropped', person: null, project: null },
+  ],
+  subject: {
+    ...SUBJECT,
+    text: 'Prepare the press kit',
+    itemKind: 'action',
+    stale: true,
+    quietSince: Date.now() - 44 * 86_400_000,
   },
 });
 
@@ -299,6 +381,80 @@ describe('Doubts (flow F5)', () => {
   });
 });
 
+describe('Doubts of the maintenance pass', () => {
+  it('shows two projects side by side, each with its own quote', async () => {
+    core.doubts = [SAME_PROJECT];
+    const { user, onOpenCitation } = renderScreen();
+    const card = (await heading('Are “Orsa app” and “Orsa” the same project?')).closest('article');
+    const top = within(card as HTMLElement);
+    expect(top.getByText('Orsa app')).toBeInTheDocument();
+    expect(top.getByText('No description')).toBeInTheDocument();
+    expect(top.getByText('The loyalty app for the bakeries')).toBeInTheDocument();
+    expect(top.getByText('Stays')).toBeInTheDocument();
+    expect(top.queryByText('Why I have a doubt')).not.toBeInTheDocument();
+    // The quotes come from two sources: the card names none of them.
+    expect(top.getByText('Asked by the curator')).toBeInTheDocument();
+    expect(top.getByRole('button', { name: /Yes, merge into “Orsa”/ })).toHaveTextContent(
+      'my proposal',
+    );
+    expect(top.getByRole('button', { name: /No, they're two projects/ })).toBeInTheDocument();
+
+    // Each quote opens its own source.
+    await user.click(top.getByRole('button', { name: 'Open Orsa brief at the passage' }));
+    expect(onOpenCitation).toHaveBeenCalledWith(SAME_PROJECT.quotes[1], BRIEF);
+    await user.click(top.getByRole('button', { name: 'Open Weekly sync at 02:05' }));
+    expect(onOpenCitation).toHaveBeenCalledWith(SAME_PROJECT.quotes[0], SYNC);
+
+    await user.keyboard('1');
+    expect(await heading('All clear')).toBeInTheDocument();
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    expect(commands('answer_doubt')[0]?.args).toEqual({
+      id: 'd3',
+      option: 'project:orsa',
+      project: null,
+    });
+  });
+
+  it('asks whether a forgotten action is still open', async () => {
+    core.doubts = [STALE_ACTION];
+    const { user } = renderScreen();
+    const card = (await heading('Is “Prepare the press kit” still open?')).closest('article');
+    const top = within(card as HTMLElement);
+    expect(top.getByText('Nobody has mentioned it for 44 days')).toBeInTheDocument();
+    expect(top.getByText("I'll prepare the press kit")).toBeInTheDocument();
+    const labels = top
+      .getAllByRole('button')
+      .filter((button) => button.classList.contains('ds-opt'))
+      .map((button) => button.querySelector('.ds-ol')?.textContent);
+    expect(labels).toEqual(['Yes, still open', "No, it's done", 'No, it was dropped']);
+    expect(top.getByRole('button', { name: /No, it's done/ })).toHaveTextContent('my proposal');
+
+    await user.keyboard('3');
+    expect(await heading('All clear')).toBeInTheDocument();
+    await waitFor(() => expect(commands('answer_doubt')[0]?.args.option).toBe('dropped'));
+  });
+
+  it('read the same in Italian', () => {
+    const tIt = createTranslate(createBundle('it'));
+    expect(question(tIt, SAME_PROJECT)).toBe('«Orsa app» e «Orsa» sono lo stesso progetto?');
+    expect(choices(tIt, SAME_PROJECT).map((choice) => choice.label)).toEqual([
+      'Sì, uniscilo a «Orsa»',
+      'No, sono due progetti',
+    ]);
+    expect(question(tIt, STALE_ACTION)).toBe('«Prepare the press kit» è ancora aperta?');
+    expect(choices(tIt, STALE_ACTION).map((choice) => choice.label)).toEqual([
+      'Sì, è ancora aperta',
+      'No, è fatta',
+      'No, è stata abbandonata',
+    ]);
+  });
+
+  it('keep the old wording for an action a source says is done', () => {
+    const closed = doubt({ ...STALE_ACTION, subject: { ...STALE_ACTION.subject, stale: false } });
+    expect(question(t, closed)).toBe('Is the action “Prepare the press kit” done?');
+  });
+});
+
 describe('Doubt cards', () => {
   it('ask about items, updates, closed actions and replaced decisions', () => {
     const item = (subject: Partial<DoubtCard['subject']>, kind: DoubtCard['kind'] = 'item') =>
@@ -329,9 +485,9 @@ describe('Doubt cards', () => {
     const many = doubt({
       ...SAME_PERSON,
       options: [
-        { key: 'person:a', person: 'Marco Bassi' },
-        { key: 'person:b', person: 'Marco Bianchi' },
-        { key: 'no', person: null },
+        { key: 'person:a', person: 'Marco Bassi', project: null },
+        { key: 'person:b', person: 'Marco Bianchi', project: null },
+        { key: 'no', person: null, project: null },
       ],
     });
     expect(question(t, many)).toBe('Is “Marco B.” someone you already know?');

@@ -766,8 +766,9 @@ never changes anything on its own: everything it finds becomes a doubt with an e
     marks the older one replaced by the newer one;
   - **actions nobody mentions** (`close_action`): open for at least 30 days since the last
     quote or change by the user, not due later, while newer sources of the same project
-    (or of the library, for an action without a project) say nothing of it. "Yes" closes
-    it as done; the confidence is 0.5.
+    (or of the library, for an action without a project) say nothing of it. It asks
+    whether the action is still open, with the options `open` (it stays open, and the
+    count starts again), `done` (the proposal) and `dropped`; the confidence is 0.5.
 - **Limits per pass**: 8 pairs of people, 4 of projects, 6 of decisions and 10 actions,
   the strongest first. A pair of people or projects that is nearly certain (the same
   name, or a close name backed by shared projects or people and the same role) is asked

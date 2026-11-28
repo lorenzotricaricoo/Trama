@@ -574,9 +574,16 @@ fn an_action_never_mentioned_again_is_asked_about_after_thirty_days() {
     assert_eq!(doubts.len(), 1, "{doubts:#?}");
     assert_eq!(doubts[0].kind, DoubtKind::CloseAction);
     assert_eq!(doubts[0].question.confidence, Some(0.5));
-    let close = &doubts[0].question.options[0].changes[0];
+    let question = &doubts[0].question;
+    let keys: Vec<&str> = question.options.iter().map(|o| o.key.as_str()).collect();
+    assert_eq!(keys, ["open", "done", "dropped"]);
+    assert_eq!(question.proposal, "done");
+    assert!(question.options[0].changes.is_empty());
+    let close = &question.options[1].changes[0];
     assert_eq!(close.operation, Operation::Close);
     assert_eq!(close.target_id, Some(action));
+    assert_eq!(close.after["state"], "done");
+    assert_eq!(question.options[2].changes[0].after["state"], "dropped");
     assert_eq!(
         doubts[0].evidence[0].quote,
         "Preparo io il piano di comunicazione"
@@ -585,7 +592,7 @@ fn an_action_never_mentioned_again_is_asked_about_after_thirty_days() {
     // "Still open": not asked again for another thirty days.
     setup
         .lib()
-        .answer_doubt(doubts[0].id, DoubtAnswer::choose("no"))
+        .answer_doubt(doubts[0].id, DoubtAnswer::choose("open"))
         .unwrap();
     setup.clock.advance(2 * DAY);
     setup.pass();

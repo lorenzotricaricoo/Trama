@@ -354,6 +354,82 @@
   font-size: 11.5px;
 }
 
+/* Two projects that may be the same (#88): side by side, the one that stays on the right. */
+.ds-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ds-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+
+.ds-side[data-kept] {
+  border-color: color-mix(in srgb, var(--acc) 55%, var(--edge));
+}
+
+.ds-sideh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ds-sideh .pj-big {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 18px;
+}
+
+.ds-sidet {
+  flex: 1;
+  min-width: 0;
+}
+
+.ds-sidet .ds-npn,
+.ds-sidet .ds-npd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-kept {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--acc-soft);
+  color: var(--acc-t);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ds-side .ds-quote {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.ds-side .ds-ts {
+  justify-self: start;
+  margin-left: -5px;
+}
+
+/* A stale action: when it was last heard of. */
+.ds-quiet {
+  margin: -4px 0 0;
+  color: var(--mute);
+  font-size: 12.5px;
+}
+
 /* ---------- "Yes, but": name, icon and colour of the new project */
 
 .ds-edit {

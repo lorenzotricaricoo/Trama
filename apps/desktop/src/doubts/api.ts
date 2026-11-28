@@ -6,7 +6,13 @@ import type { SourceRow } from '../notes/api';
 export const DOUBTS_EVENT = 'doubts';
 
 export type DoubtKind =
-  'newProject' | 'assignment' | 'samePerson' | 'item' | 'closeAction' | 'replaceDecision';
+  | 'newProject'
+  | 'assignment'
+  | 'samePerson'
+  | 'sameProject'
+  | 'item'
+  | 'closeAction'
+  | 'replaceDecision';
 
 /** A project as a doubt proposes it. */
 export interface ProposedProject {
@@ -14,6 +20,12 @@ export interface ProposedProject {
   description: string;
   icon: string | null;
   color: ProjectColor | null;
+}
+
+/** One of two projects that may be the same, with the quotes from its own sources. */
+export interface ProjectSide extends ProposedProject {
+  id: string;
+  quotes: Citation[];
 }
 
 /** What a doubt is about (see `src-tauri/src/doubts.rs`). */
@@ -26,13 +38,23 @@ export interface DoubtSubject {
   /** For an item: the proposal updates a known item. */
   updates: boolean;
   project: ProposedProject | null;
+  /** For `sameProject`: the project that would be merged, then the one it would join. */
+  projects: ProjectSide[];
+  /** For `closeAction`: asked by the maintenance pass because nobody mentions the action
+   * any more ("is it still open?"), not because a source says it is done. */
+  stale: boolean;
+  /** For a stale action: when the newest source quoting it happened. */
+  quietSince: number | null;
 }
 
 export interface DoubtOption {
-  /** `yes`, `no` or `person:<id>`. */
+  /** `yes`, `no`, `person:<id>`, `project:<id>`, or for a stale action `open`, `done` and
+   * `dropped`. */
   key: string;
   /** For `person:<id>`: their name. */
   person: string | null;
+  /** For `project:<id>`: its name. */
+  project: string | null;
 }
 
 /** A card of the Doubts screen. */
@@ -44,6 +66,8 @@ export interface DoubtCard {
   confidence: number | null;
   source: SourceRow | null;
   quotes: Citation[];
+  /** The sources of the quotes: several for a doubt of the maintenance pass. */
+  sources: SourceRow[];
   /** The key of the option the curator proposes. */
   proposal: string;
   options: DoubtOption[];

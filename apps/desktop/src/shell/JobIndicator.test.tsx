@@ -44,6 +44,11 @@ describe('JobIndicator', () => {
     expect(status).toHaveTextContent('+2');
   });
 
+  it('shows the maintenance pass, which works on no source', () => {
+    renderWith([job('a', { kind: 'maintain', targetId: null })]);
+    expect(screen.getByRole('status')).toHaveTextContent('The curator is tidying up');
+  });
+
   it('shows a queued job as waiting', () => {
     renderWith([job('a', { state: 'queued' })]);
     expect(screen.getByRole('status')).toHaveTextContent('Waiting');
