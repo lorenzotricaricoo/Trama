@@ -5,6 +5,15 @@ import { useAppearance } from '../appearance';
 import { useI18n } from '../i18n/I18nProvider';
 import { duration, ease } from '../motion';
 import { useFlushBeforeQuit } from '../notes/flush';
+import {
+  cleanProfile,
+  EMPTY_PROFILE,
+  profileApi,
+  profileOf,
+  sameProfile,
+  type Profile,
+} from '../profile/api';
+import { ProfileFields } from '../profile/ProfileFields';
 import { AccentPicker } from '../settings/AppearanceSection';
 import { api, errorCode, type AppSettings, type LibrarySettings } from '../settings/api';
 import { languageName, OpenAtLoginToggle } from '../settings/GeneralSection';
@@ -114,9 +123,20 @@ export function Onboarding({
   const providers = useProviders();
   const model = useModelStatus().status;
   const libraryRequest = useRef(0);
+  // Who the user is: the draft of the "Who are you" step, and what is saved.
+  const [profile, setProfile] = useState<Profile>(EMPTY_PROFILE);
+  const savedProfile = useRef<Profile>(EMPTY_PROFILE);
 
   useEffect(() => {
     let active = true;
+    profileApi
+      .get()
+      .then((person) => {
+        if (!active) return;
+        savedProfile.current = profileOf(person);
+        setProfile(profileOf(person));
+      })
+      .catch((error: unknown) => console.error('Cannot read the profile', error));
     Promise.all([api.appSettings(), api.librarySettings()])
       .then(([appSettings, librarySettings]) => {
         if (!active) return;
@@ -161,8 +181,20 @@ export function Onboarding({
     });
   };
 
+  // The profile is saved as the user leaves a field, and when they leave the step.
+  const saveProfile = (next: Profile) => {
+    if (sameProfile(next, savedProfile.current)) return;
+    const previous = savedProfile.current;
+    savedProfile.current = cleanProfile(next);
+    profileApi.update(next).catch((error: unknown) => {
+      savedProfile.current = previous;
+      console.error('Cannot save the profile', error);
+    });
+  };
+
   const go = (next: Step) => {
     if (next === step) return;
+    if (step === 'you') saveProfile(profile);
     setForward(stepIndex(next) > stepIndex(step));
     setFurthest((reached) => Math.max(reached, stepIndex(next)));
     setStep(next);
@@ -171,14 +203,17 @@ export function Onboarding({
 
   // Stored as done before leaving: an answer that never comes must not trap the user here.
   const finish = () => {
+    if (step === 'you') saveProfile(profile);
     store(DONE);
     onFinish();
   };
 
+  const name = cleanProfile(profile).name;
   const summaryChosen = providers.tasks.some((task) => task.task === 'summary');
   const modelBusy = model?.state === 'downloading' || model?.state === 'verifying';
   const complete: Record<Step, boolean> = {
     welcome: furthest > 0,
+    you: name !== '',
     language: furthest > stepIndex('language'),
     permissions: permissions.microphone === 'granted' && permissions.systemAudio === 'granted',
     provider: summaryChosen,
@@ -215,6 +250,9 @@ export function Onboarding({
       case 'welcome':
         content = <WelcomeStep app={app} onApp={setApp} />;
         break;
+      case 'you':
+        content = <YouStep profile={profile} onChange={setProfile} onCommit={saveProfile} />;
+        break;
       case 'language':
         content = <LanguageStep library={library} onLibrary={updateLibrary} />;
         break;
@@ -234,6 +272,7 @@ export function Onboarding({
         content = (
           <ReadyStep
             app={app}
+            name={name}
             library={library}
             permissions={permissions}
             summaryChosen={summaryChosen}
@@ -438,6 +477,24 @@ function WelcomeStep({ app, onApp }: { app: AppSettings; onApp: (app: AppSetting
       >
         <AccentPicker app={app} onApp={onApp} preview={false} />
       </Group>
+    </>
+  );
+}
+
+function YouStep({
+  profile,
+  onChange,
+  onCommit,
+}: {
+  profile: Profile;
+  onChange: (profile: Profile) => void;
+  onCommit: (profile: Profile) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <ProfileFields value={profile} onChange={onChange} onCommit={onCommit} autoFocus />
+      <Note>{t('onboarding-you-note')}</Note>
     </>
   );
 }
@@ -702,6 +759,7 @@ function EverydayStep({ app, onApp }: { app: AppSettings; onApp: (app: AppSettin
 
 function ReadyStep({
   app,
+  name,
   library,
   permissions,
   summaryChosen,
@@ -709,6 +767,8 @@ function ReadyStep({
   onGo,
 }: {
   app: AppSettings;
+  /** The user's name; empty if they gave none. */
+  name: string;
   library: LibrarySettings;
   permissions: Permissions;
   summaryChosen: boolean;
@@ -729,6 +789,12 @@ function ReadyStep({
           }
         : { ok: false, text: t('onboarding-check-model-missing') };
   const rows: { id: string; step: Step; ok: boolean; busy?: boolean; text: string }[] = [
+    {
+      id: 'you',
+      step: 'you',
+      ok: name !== '',
+      text: name || t('onboarding-check-no-name'),
+    },
     {
       id: 'language',
       step: 'language',

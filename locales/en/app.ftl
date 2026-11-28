@@ -63,6 +63,8 @@ job-summarize = Summarizing
 job-delete_audio = Deleting audio
 job-curate = The curator is reading
 job-queued = Waiting
+# The curator's sources wait for its model (Settings › Providers and models).
+job-waiting-curator-model = Choose a model for the curator
 # Further background jobs after the one shown.
 job-more = +{ $count }
 

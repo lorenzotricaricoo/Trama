@@ -14,6 +14,7 @@ onboarding-continue = Continue
 onboarding-finish = Start using Trama
 
 onboarding-step-welcome = Welcome
+onboarding-step-you = Who you are
 onboarding-step-language = Meeting language
 onboarding-step-permissions = Permissions
 onboarding-step-provider = Summaries
@@ -31,6 +32,10 @@ onboarding-welcome-summary = Summaries by your provider
 onboarding-welcome-summary-desc = A local model or a cloud one, with your own key.
 onboarding-welcome-accent = Pick a colour
 onboarding-welcome-accent-desc = For buttons, selections and the tint of the window. Settings › Appearance has the rest.
+
+onboarding-you-title = Who are you?
+onboarding-you-desc = Trama records your voice on a track of its own. With your name, it knows that “I'll do it” is you, and it recognises you when others say your name.
+onboarding-you-note = It stays on this Mac, in your library. You can change it in Settings › Profile.
 
 onboarding-language-title = What language are your meetings in?
 onboarding-language-desc = One language for every meeting: Trama transcribes in it and writes the summaries in it.
@@ -81,6 +86,8 @@ onboarding-ready-desc = Record the first meeting with { $shortcut }, with the bu
 onboarding-ready-later = What's missing is explained where it's needed, and Home keeps a reminder until it's set up.
 onboarding-ready-import = Already have notes in Markdown? Drop the files on the window, or use File › Import Notes… ({ $shortcut }).
 onboarding-checks = Setup
+onboarding-check-you = Your name
+onboarding-check-no-name = Not given
 onboarding-check-language = Meeting language
 onboarding-check-microphone = Microphone
 onboarding-check-system = System audio
@@ -106,3 +113,26 @@ onboarding-home-continue = Continue setup
 onboarding-home-hide = Hide
 onboarding-command = Set up Trama…
 onboarding-record-without-model = The transcription model isn't downloaded: this meeting is recorded, and you can transcribe it from its page once the model is downloaded.
+
+# What's new in phase 2: once, in a library upgraded from 0.1.0.
+curator-welcome-kicker = What's new
+curator-welcome-title = Meet the curator
+curator-welcome-desc = Trama now reads your meetings and notes and keeps your projects and people up to date. Two answers and it starts, beginning with the sources you already have.
+curator-welcome-point-pages = Projects and people
+curator-welcome-point-pages-desc = A page for each, written from your sources.
+curator-welcome-point-items = Decisions and actions
+curator-welcome-point-items-desc = Each with the quote it comes from, opened and closed meeting after meeting.
+curator-welcome-point-doubts = You have the last word
+curator-welcome-point-doubts-desc = When it isn't sure, it asks. Every change can be undone.
+curator-welcome-you = Who are you?
+curator-welcome-you-note = Your voice is the microphone track: when you say “I'll do it”, the action is yours.
+curator-welcome-models = The curator's models
+curator-welcome-task-extraction = Reads every source. A small, cheap model is enough.
+curator-welcome-task-page_writing = Writes the pages. A stronger model is better; it can wait.
+curator-welcome-proposed = { $model } proposed: it is the one calibrated for the curator.
+curator-welcome-no-provider = Add a provider in Settings › Providers and models, then choose the curator's model there.
+curator-welcome-wait-note = Without a model for the curator, your sources wait, and the processing indicator says so.
+curator-welcome-later-hint = All of this is in Settings.
+curator-welcome-skip = Not now
+curator-welcome-save = Save
+curator-welcome-start = Start the curator

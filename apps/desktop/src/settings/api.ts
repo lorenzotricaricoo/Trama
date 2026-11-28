@@ -112,8 +112,11 @@ export interface ModelSettings {
   outputPriceMicros: number | null;
 }
 
-/** Tasks that need a language model: the summary, and the curator's extraction (ADR 0009). */
-export const TASKS = ['summary', 'extraction'] as const;
+/**
+ * Tasks that need a language model: the summary, and the curator's extraction and page
+ * writing (ADR 0009).
+ */
+export const TASKS = ['summary', 'extraction', 'page_writing'] as const;
 export type Task = (typeof TASKS)[number];
 
 /** The model recommended for a task, where there is one (spike #12). */

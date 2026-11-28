@@ -94,3 +94,6 @@ export { GavelIcon } from '@phosphor-icons/react/dist/csr/Gavel';
 export { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
 export { QuestionIcon } from '@phosphor-icons/react/dist/csr/Question';
 export { UserIcon } from '@phosphor-icons/react/dist/csr/User';
+// Profile and the phase 2 welcome
+export { BrainIcon } from '@phosphor-icons/react/dist/csr/Brain';
+export { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';

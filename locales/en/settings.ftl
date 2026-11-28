@@ -10,6 +10,7 @@ settings-section-recording = Recording
 settings-section-data = Data and privacy
 settings-section-appearance = Appearance
 settings-section-claude = Claude (MCP)
+settings-section-profile = Profile
 settings-cancel = Cancel
 settings-save = Save
 settings-edit = Edit
@@ -125,6 +126,28 @@ settings-task-extraction = Curator
 settings-task-extraction-desc = Assigns each source to projects and finds people, decisions, actions, requirements and open questions. A small, cheap model is enough: { $model } is recommended.
 settings-task-model-option = { $provider } › { $model }
 settings-task-uncalibrated = { $model } is not calibrated for the curator yet: it applies on its own only the changes it is surest of, and sends more of them to your review.
+settings-task-page_writing = Pages
+settings-task-page_writing-desc = Writes the project and person pages from what the curator found. A stronger model writes better pages.
+
+# Profile: the user, the person with `is_me`.
+settings-group-profile = Who you are
+settings-profile-desc = Your name and the other names people use for you. You are listed on the People page like everyone else.
+settings-profile-curator = Your voice is the microphone track: when you say “I'll do it” in a meeting, the curator gives the action to you, and it recognises you by these names.
+settings-profile-save = Save
+settings-profile-revert = Discard changes
+settings-profile-saved = Saved
+profile-name = Name
+profile-name-placeholder = First and last name
+profile-role = Role
+profile-role-placeholder = For example, product manager
+profile-aliases = Other names
+profile-aliases-empty = None yet
+profile-aliases-desc = A short name, a nickname, or how colleagues spell your name. Press Return to add it.
+profile-alias-new = New other name
+profile-alias-placeholder = Nickname or short name
+profile-alias-add = Add
+# React Aria reads the name of the tag after it.
+profile-alias-remove = Remove
 
 settings-group-budget = Usage and budget
 settings-budget-desc = What language models cost this month, from the prices you set. The month starts on the 1st (UTC).

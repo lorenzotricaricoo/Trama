@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useI18n } from './i18n/I18nProvider';
 import { Onboarding } from './onboarding/Onboarding';
 import type { Step } from './onboarding/steps';
+import { CuratorWelcome } from './profile/CuratorWelcome';
 import { useModelStatus } from './settings/TranscriptionSection';
 import { useJobs } from './jobs/useJobs';
 import { updateProject } from './knowledge/api';
@@ -56,14 +57,28 @@ const stage: Variants = {
 
 /**
  * The window: the onboarding at first launch (or when reopened), otherwise the shell.
- * `onboarding` is the step it starts at, read before the first render.
+ * `onboarding` is the step it starts at, read before the first render; `curatorWelcome`
+ * shows the phase 2 welcome over the shell (a library upgraded from 0.1.0).
  */
-export function App({ onboarding: initial = null }: { onboarding?: Step | null }) {
+export function App({
+  onboarding: initial = null,
+  curatorWelcome = false,
+}: {
+  onboarding?: Step | null;
+  curatorWelcome?: boolean;
+}) {
   const [onboarding, setOnboarding] = useState<Step | null>(initial);
+  // The onboarding asks the same things: once it ran, the welcome is not needed.
+  const [welcome, setWelcome] = useState(curatorWelcome && initial === null);
   if (onboarding !== null) {
     return <Onboarding initialStep={onboarding} onFinish={() => setOnboarding(null)} />;
   }
-  return <Shell onSetup={setOnboarding} />;
+  return (
+    <>
+      <Shell onSetup={setOnboarding} />
+      {welcome && <CuratorWelcome isOpen onClose={() => setWelcome(false)} />}
+    </>
+  );
 }
 
 function Shell({ onSetup }: { onSetup: (step: Step) => void }) {

@@ -2,6 +2,8 @@
 
 nav-projects = Progetti
 person-me = Tu
+# Accanto al nome dell'utente nell'elenco delle persone.
+person-you-tag = tu
 
 ## Elenco dei progetti
 

@@ -48,4 +48,9 @@ describe('JobIndicator', () => {
     renderWith([job('a', { state: 'queued' })]);
     expect(screen.getByRole('status')).toHaveTextContent('Waiting');
   });
+
+  it('says when the curator waits for a model to be chosen', () => {
+    renderWith([job('a', { state: 'queued', kind: 'curate', errorCode: 'no_model_for_task' })]);
+    expect(screen.getByRole('status')).toHaveTextContent('Choose a model for the curator');
+  });
 });

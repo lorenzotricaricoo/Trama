@@ -6,12 +6,14 @@ import {
   MicrophoneIcon,
   SparkleIcon,
   TranslateIcon,
+  UserCircleIcon,
   WaveformIcon,
 } from '../ui/icons';
 
 /** The steps of flow F1, in order. Every one can be left for later. */
 export const STEPS = [
   'welcome',
+  'you',
   'language',
   'permissions',
   'provider',
@@ -26,6 +28,7 @@ export const DONE = 'done';
 
 export const STEP_ICONS: Record<Step, Icon> = {
   welcome: HandWavingIcon,
+  you: UserCircleIcon,
   language: TranslateIcon,
   permissions: MicrophoneIcon,
   provider: SparkleIcon,

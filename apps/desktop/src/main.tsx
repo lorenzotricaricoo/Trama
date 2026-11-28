@@ -12,6 +12,7 @@ import { I18nProvider } from './i18n/I18nProvider';
 import { requestedLocales } from './i18n/locale';
 import { onboardingApi } from './onboarding/api';
 import { resumeStep } from './onboarding/steps';
+import { profileApi } from './profile/api';
 import { RecordingPanel } from './recording/RecordingPanel';
 
 const root = document.getElementById('root');
@@ -34,19 +35,31 @@ async function loadOnboarding() {
   }
 }
 
-// The language, the appearance and the onboarding are read before the first render, so
-// nothing flashes.
-const [requested, , onboarding] = await Promise.all([
+/** Whether to show the phase 2 welcome (a library upgraded from 0.1.0). */
+async function loadCuratorWelcome() {
+  if (!isTauri() || panel) return false;
+  try {
+    return (await profileApi.welcome()).needed;
+  } catch (error) {
+    console.error('Cannot read the curator welcome', error);
+    return false;
+  }
+}
+
+// The language, the appearance, the onboarding and the welcome are read before the first
+// render, so nothing flashes.
+const [requested, , onboarding, curatorWelcome] = await Promise.all([
   requestedLocales(),
   loadAppearance(),
   loadOnboarding(),
+  loadCuratorWelcome(),
 ]);
 const locale = negotiateLocale(requested);
 
 createRoot(root).render(
   <StrictMode>
     <I18nProvider locale={locale}>
-      {panel ? <RecordingPanel /> : <App onboarding={onboarding} />}
+      {panel ? <RecordingPanel /> : <App onboarding={onboarding} curatorWelcome={curatorWelcome} />}
     </I18nProvider>
   </StrictMode>,
 );
