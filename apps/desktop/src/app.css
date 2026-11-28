@@ -783,9 +783,13 @@ button {
 
 .src-frow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
+}
+
+.src-frow-fill {
+  flex: 1;
 }
 
 .seg {
@@ -851,7 +855,7 @@ button {
 .src-head,
 .src-row {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 96px 64px;
+  grid-template-columns: 22px minmax(0, 1fr) minmax(0, 250px) 96px 64px;
   align-items: center;
   gap: 12px;
   padding: 0 14px;
@@ -999,6 +1003,126 @@ button {
   left: 0;
   height: 2px;
   overflow: hidden;
+}
+
+/* The projects of a source: chips with the project's icon in its colour. */
+.src-projects {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.src-hit .src-projects {
+  padding-top: 1px;
+}
+
+/* `.chip` comes later and does not shrink: long names give way to an ellipsis. */
+.chip.src-pchip {
+  flex: 0 1 auto;
+  gap: 5px;
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.src-pchip-none {
+  color: var(--faint);
+}
+
+.src-pmore {
+  flex: none;
+  color: var(--mute);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.src-pic {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--pc);
+  font-size: 12px;
+}
+
+.src-pname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.src-pdot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--edge);
+}
+
+/* The project filter, next to the segments. */
+.src-proj-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--mute);
+  font: inherit;
+  font-weight: 500;
+  transition:
+    border-color var(--d2),
+    color var(--d2),
+    background-color var(--d2);
+}
+
+.src-proj-btn[data-hovered] {
+  color: var(--ink);
+}
+
+.src-proj-btn[data-active] {
+  border-color: color-mix(in oklch, var(--acc) 50%, var(--line));
+  background: var(--acc-soft);
+  color: var(--acc-t);
+}
+
+.src-proj-btn[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
+}
+
+.src-proj-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.src-proj-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.src-proj-caret {
+  flex: none;
+  font-size: 12px;
+}
+
+.src-proj-pop {
+  min-width: max(var(--trigger-width), 200px);
+}
+
+.src-proj-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .src-empty {
@@ -1648,6 +1772,40 @@ button {
   color: var(--faint);
   font-family: var(--font-mono);
   font-size: 11px;
+}
+
+.cmd-pic,
+.cmd-item[data-focused] .cmd-pic {
+  display: inline-grid;
+  place-items: center;
+  color: var(--pc);
+}
+
+.cmd-hit-meta {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An item found by the command bar, highlighted on its page for a moment. */
+[data-item] {
+  transition:
+    background-color var(--d4) var(--e-soft),
+    box-shadow var(--d4) var(--e-soft);
+}
+
+[data-item][data-found] {
+  border-radius: 6px;
+  background: var(--acc-soft);
+  box-shadow: 0 0 0 6px var(--acc-soft);
+}
+
+[data-item]:focus {
+  outline: none;
 }
 
 .cmd-item-label {

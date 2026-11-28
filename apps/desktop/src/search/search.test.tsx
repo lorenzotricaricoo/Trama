@@ -1,0 +1,248 @@
+import { act, render, renderHook, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { I18nProvider } from '../i18n/I18nProvider';
+import type { Item, Person, Project } from '../knowledge/api';
+import { ITEM_FOCUS_MS, useItemFocus } from '../knowledge/useItemFocus';
+import type { SourceRow } from '../notes/api';
+import { itemOpener } from '../screens/screens';
+import { CommandBar, type CommandBarState } from '../shell/CommandBar';
+import { useNavigation, type Navigation } from '../shell/navigation';
+import type { ItemHit, KnowledgeResults } from './api';
+
+/** A core in memory, behind the same commands as `search.rs` and `notes.rs`. */
+const core = vi.hoisted(() => ({
+  calls: [] as { cmd: string; args: Record<string, unknown> }[],
+  knowledge: { projects: [], people: [], items: [] } as KnowledgeResults,
+}));
+
+vi.mock('@tauri-apps/api/core', () => ({
+  isTauri: () => true,
+  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
+    core.calls.push({ cmd, args });
+    switch (cmd) {
+      case 'search_sources':
+        return Promise.resolve([]);
+      case 'search_knowledge':
+        return Promise.resolve(core.knowledge);
+      default:
+        return Promise.reject(new Error(`unexpected command ${cmd}`));
+    }
+  }),
+}));
+
+const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+
+const NOW = Date.UTC(2026, 10, 20, 10, 0);
+
+const ATLAS: Project = {
+  id: 'atlas',
+  name: 'Atlas',
+  description: '',
+  icon: 'rocket-launch',
+  color: 'pc2',
+  aliases: ['ATL'],
+  archived: false,
+  createdAt: NOW,
+  updatedAt: NOW,
+};
+
+const GIULIA: Person = {
+  id: 'giulia',
+  name: 'Giulia Ricci',
+  role: 'Product, client side',
+  isMe: false,
+  aliases: ['Gigi'],
+};
+
+function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): Item {
+  return {
+    state: overrides.kind === 'decision' || overrides.kind === 'requirement' ? 'active' : 'open',
+    projectId: null,
+    ownerId: null,
+    dueOn: null,
+    decidedOn: null,
+    closedBy: null,
+    createdAt: NOW,
+    citations: [],
+    ...overrides,
+  };
+}
+
+const DECISION: ItemHit = {
+  item: item({ id: 'd1', kind: 'decision', text: 'Giulia signs off the launch plan' }),
+  excerpt: '\u0002Giulia\u0003 signs off the launch plan',
+  project: ATLAS,
+  opens: { page: 'project', id: 'atlas' },
+};
+
+function bar(): CommandBarState {
+  return {
+    state: 'open',
+    isOpen: true,
+    open: vi.fn(),
+    close: vi.fn(),
+    toggle: vi.fn(),
+    closed: vi.fn(),
+  };
+}
+
+beforeEach(() => {
+  core.calls.length = 0;
+  core.knowledge = {
+    projects: [{ project: ATLAS, field: 'alias', excerpt: '\u0002ATL\u0003' }],
+    people: [{ person: GIULIA, field: 'name', excerpt: '\u0002Giul\u0003ia Ricci' }],
+    items: [DECISION],
+  };
+});
+
+function showBar(locale: 'en' | 'it' = 'en') {
+  const user = userEvent.setup();
+  const handlers = {
+    onOpenSource: vi.fn(),
+    onOpenProject: vi.fn(),
+    onOpenPerson: vi.fn(),
+    onOpenItem: vi.fn(),
+  };
+  const state = bar();
+  render(
+    <I18nProvider locale={locale}>
+      <CommandBar bar={state} commands={[]} {...handlers} />
+    </I18nProvider>,
+  );
+  return { user, state, ...handlers };
+}
+
+describe('Command bar: projects, people and items', () => {
+  it('opens the page of a person typed by name', async () => {
+    const { user, state, onOpenPerson } = showBar();
+    await user.type(screen.getByRole('textbox', { name: 'Search or type a command' }), 'giul');
+    const person = await screen.findByRole('menuitem', { name: /Giulia Ricci/ });
+    expect(person).toHaveTextContent('Product, client side');
+    expect(within(person).getByText('Giul').tagName).toBe('MARK');
+    expect(commands('search_knowledge').at(-1)?.args).toEqual({ query: 'giul', limit: 5 });
+
+    // People come right after the projects, before the items and the sources.
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onOpenPerson).toHaveBeenCalledWith('giulia');
+    expect(state.close).toHaveBeenCalled();
+  });
+
+  it('groups the results by kind, with the other name that matched', async () => {
+    const { user, onOpenProject, onOpenItem } = showBar();
+    await user.type(screen.getByRole('textbox', { name: 'Search or type a command' }), 'atl');
+    const project = await screen.findByRole('menuitem', { name: /Atlas, also called ATL/ });
+    expect(project).toHaveTextContent('Project');
+    const groups = screen.getAllByRole('group');
+    expect(groups).toEqual([
+      screen.getByRole('group', { name: 'Projects' }),
+      screen.getByRole('group', { name: 'People' }),
+      screen.getByRole('group', { name: 'Found by the curator' }),
+    ]);
+    const decision = screen.getByRole('menuitem', { name: /^Decision: Giulia signs off/ });
+    expect(decision).toHaveTextContent('Decision · Atlas');
+
+    await user.click(decision);
+    expect(onOpenItem).toHaveBeenCalledWith(DECISION);
+    expect(onOpenProject).not.toHaveBeenCalled();
+  });
+
+  it('opens a project from its result', async () => {
+    const { user, onOpenProject } = showBar();
+    await user.type(screen.getByRole('textbox', { name: 'Search or type a command' }), 'atl');
+    await user.click(await screen.findByRole('menuitem', { name: /^Atlas,/ }));
+    expect(onOpenProject).toHaveBeenCalledWith('atlas');
+  });
+
+  it('speaks Italian', async () => {
+    const { user } = showBar('it');
+    await user.type(screen.getByRole('textbox', { name: 'Cerca o scrivi un comando' }), 'atl');
+    expect(
+      await screen.findByRole('menuitem', { name: /Atlas, detto anche ATL/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Ricavato dal curatore' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /^Decisione:/ })).toBeInTheDocument();
+  });
+});
+
+describe('Opening an item found', () => {
+  function navigation(): Navigation {
+    return { navigate: vi.fn() } as unknown as Navigation;
+  }
+
+  it('shows it on its project page, its owner page, or at its quote', () => {
+    const nav = navigation();
+    const openCitation = vi.fn();
+    const open = itemOpener(nav, openCitation);
+
+    open(DECISION);
+    expect(nav.navigate).toHaveBeenLastCalledWith('project', 'atlas', { itemId: 'd1' });
+
+    const action = item({ id: 'a1', kind: 'action', text: 'Send the quote' });
+    open({ item: action, excerpt: '', project: null, opens: { page: 'person', id: 'giulia' } });
+    expect(nav.navigate).toHaveBeenLastCalledWith('people', 'giulia', { itemId: 'a1' });
+
+    const source: SourceRow = {
+      id: 'n1',
+      kind: 'note',
+      title: 'Ideas',
+      occurredAt: NOW,
+      updatedAt: NOW,
+      preview: null,
+      status: null,
+      durationMs: null,
+    };
+    const citation = {
+      sourceId: 'n1',
+      role: 'opened' as const,
+      atMs: null,
+      quote: 'the quote',
+      charStart: 4,
+      charEnd: 13,
+    };
+    open({ item: action, excerpt: '', project: null, opens: { page: 'source', source, citation } });
+    expect(openCitation).toHaveBeenCalledWith(citation, source);
+  });
+
+  it('remembers the item in the navigation of a project or person page', () => {
+    const { result } = renderHook(() => useNavigation());
+    act(() => result.current.navigate('project', 'atlas', { itemId: 'd1' }));
+    expect(result.current.projectId).toBe('atlas');
+    expect(result.current.focusItemId).toBe('d1');
+    expect(result.current.notePassage).toBeUndefined();
+    act(() => result.current.navigate('people', 'giulia', { itemId: 'a1' }));
+    expect(result.current.personId).toBe('giulia');
+    expect(result.current.focusItemId).toBe('a1');
+    act(() => result.current.navigate('project', 'atlas'));
+    expect(result.current.focusItemId).toBeUndefined();
+    act(() => result.current.navigate('note', 'n1', { quote: 'q', start: 0, end: 1 }));
+    expect(result.current.notePassage).toEqual({ quote: 'q', start: 0, end: 1 });
+    expect(result.current.focusItemId).toBeUndefined();
+  });
+
+  it('highlights the row of the item and moves the focus to it', () => {
+    vi.useFakeTimers();
+    try {
+      function Page({ ready }: { ready: boolean }) {
+        useItemFocus('d1', ready);
+        return (
+          <ul>
+            <li data-item="d0">Other</li>
+            <li data-item="d1">Found</li>
+          </ul>
+        );
+      }
+      const { rerender } = render(<Page ready={false} />);
+      const row = screen.getByText('Found');
+      expect(row).not.toHaveAttribute('data-found');
+      rerender(<Page ready />);
+      expect(row).toHaveAttribute('data-found');
+      expect(row).toHaveFocus();
+      expect(screen.getByText('Other')).not.toHaveAttribute('data-found');
+      act(() => vi.advanceTimersByTime(ITEM_FOCUS_MS));
+      expect(row).not.toHaveAttribute('data-found');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -10,8 +10,8 @@ use tauri::{AppHandle, State};
 use trama_core::import::{ImportReport, MARKDOWN_EXTENSIONS, import_files};
 use trama_core::jobs::lock;
 use trama_core::storage::{
-    HitTarget, Id, Library, SearchHit, Source, SourceCursor, SourceKind, SourceListItem,
-    SourceResult, Timestamp, TitleOrigin, Version,
+    HitTarget, Id, Library, ProjectFilter, SearchHit, Source, SourceCursor, SourceKind,
+    SourceListItem, SourceResult, Timestamp, TitleOrigin, Version,
 };
 
 use crate::jobs::Core;
@@ -86,6 +86,10 @@ pub struct SourcePayload {
     pub status: Option<&'static str>,
     /// For a meeting: its length, once known.
     pub duration_ms: Option<i64>,
+    /// The projects the source belongs to, by name; only in the Sources list and its
+    /// search results (see [`with_projects`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_ids: Option<Vec<String>>,
 }
 
 /// One place a search found, in a source.
@@ -114,6 +118,8 @@ pub struct SearchResultPayload {
 pub struct SourceCountsPayload {
     pub meetings: u32,
     pub notes: u32,
+    /// Sources of every kind that belong to no project.
+    pub without_project: u32,
 }
 
 /// Where a page of sources ends; passed back as `before` to get the next page.
@@ -161,6 +167,49 @@ pub(crate) fn source_payload(item: &SourceListItem) -> SourcePayload {
         preview: item.text_start.as_deref().and_then(preview),
         status: item.meeting.map(|meeting| meeting.status.as_str()),
         duration_ms: item.meeting.and_then(|meeting| meeting.duration_ms),
+        project_ids: None,
+    }
+}
+
+/// Fills in the projects of each source, read in one query.
+pub(crate) fn with_projects<'a>(
+    library: &Library,
+    sources: impl IntoIterator<Item = &'a mut SourcePayload>,
+) -> Result<(), String> {
+    let mut sources: Vec<&mut SourcePayload> = sources.into_iter().collect();
+    let ids: Vec<Id> = sources
+        .iter()
+        .filter_map(|source| Id::parse_str(&source.id).ok())
+        .collect();
+    let projects = library
+        .source_projects(&ids)
+        .map_err(|err| err.to_string())?;
+    for source in &mut sources {
+        let of_source = Id::parse_str(&source.id)
+            .ok()
+            .and_then(|id| projects.get(&id));
+        source.project_ids = Some(
+            of_source
+                .map(|ids| ids.iter().map(Id::to_string).collect())
+                .unwrap_or_default(),
+        );
+    }
+    Ok(())
+}
+
+/// A project filter as the Sources screen sends it: a project's id, or sources without
+/// a project.
+fn project_filter(
+    project: Option<String>,
+    without_project: Option<bool>,
+) -> Result<ProjectFilter, String> {
+    match (project, without_project.unwrap_or(false)) {
+        (Some(_), true) => Err("invalid_project_filter".to_owned()),
+        (Some(id), false) => Ok(ProjectFilter::In(
+            Id::parse_str(&id).map_err(|_| format!("invalid project id {id:?}"))?,
+        )),
+        (None, true) => Ok(ProjectFilter::Without),
+        (None, false) => Ok(ProjectFilter::Any),
     }
 }
 
@@ -290,13 +339,16 @@ pub fn get_note(core: State<'_, Core>, id: String) -> Result<NotePayload, String
 
 /// Sources not in the trash, newest first: all of them, or one `kind` (`meeting` or
 /// `note`), a page of at most `limit`. `before` is the `next` cursor of the previous page.
-/// Used by the Sources screen.
+/// `project` keeps the sources of one project, `withoutProject` those of none. Each source
+/// comes with its projects. Used by the Sources screen.
 #[tauri::command]
 pub fn list_sources(
     core: State<'_, Core>,
     kind: Option<String>,
     before: Option<CursorPayload>,
     limit: Option<u32>,
+    project: Option<String>,
+    without_project: Option<bool>,
 ) -> Result<SourcePagePayload, String> {
     let kind = kind
         .map(|kind| kind.parse::<SourceKind>())
@@ -310,12 +362,15 @@ pub fn list_sources(
             })
         })
         .transpose()?;
+    let project = project_filter(project, without_project)?;
     let limit = limit.unwrap_or(MAX_SOURCES).clamp(1, MAX_SOURCES);
-    // One query under the lock; the payloads are built after releasing it.
-    let items = lock(&core.library)
-        .list_source_items(kind, before, limit)
+    let library = lock(&core.library);
+    let items = library
+        .list_source_items_in(kind, project, before, limit)
         .map_err(|err| err.to_string())?;
-    Ok(page(&items, limit))
+    let mut page = page(&items, limit);
+    with_projects(&library, &mut page.sources)?;
+    Ok(page)
 }
 
 /// Sources containing every word of `query` (in the title, the text, the transcript or the
@@ -334,21 +389,37 @@ pub fn search_sources(
         .map_err(|err| err.to_string())?;
     let query: String = query.chars().take(MAX_QUERY_CHARS).collect();
     let limit = limit.unwrap_or(MAX_RESULTS).clamp(1, MAX_RESULTS);
-    let results = lock(&core.library)
+    let library = lock(&core.library);
+    let results = library
         .search_sources(&query, kind, limit)
         .map_err(|err| err.to_string())?;
-    Ok(results.iter().map(result_payload).collect())
+    let mut results: Vec<SearchResultPayload> = results.iter().map(result_payload).collect();
+    with_projects(
+        &library,
+        results.iter_mut().map(|result| &mut result.source),
+    )?;
+    Ok(results)
 }
 
-/// How many meetings and notes are not in the trash.
+/// How many meetings and notes are not in the trash (of one `project`, when given), and
+/// how many sources belong to no project.
 #[tauri::command]
-pub fn source_counts(core: State<'_, Core>) -> Result<SourceCountsPayload, String> {
-    let counts = lock(&core.library)
-        .source_counts()
+pub fn source_counts(
+    core: State<'_, Core>,
+    project: Option<String>,
+) -> Result<SourceCountsPayload, String> {
+    let project = project_filter(project, None)?;
+    let library = lock(&core.library);
+    let counts = library
+        .source_counts_in(project)
+        .map_err(|err| err.to_string())?;
+    let without = library
+        .source_counts_in(ProjectFilter::Without)
         .map_err(|err| err.to_string())?;
     Ok(SourceCountsPayload {
         meetings: counts.meetings,
         notes: counts.notes,
+        without_project: without.meetings + without.notes,
     })
 }
 
@@ -504,6 +575,47 @@ mod tests {
     }
 
     #[test]
+    fn sources_come_with_their_projects() {
+        use trama_core::storage::{Actor, ChangeOutcome, NewChange, TargetKind};
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let kickoff = library.create_note("Kickoff", "").unwrap();
+        library.create_note("Ideas", "").unwrap();
+        let mut fields = serde_json::Map::new();
+        fields.insert("name".into(), "Atlas".into());
+        let ChangeOutcome::Applied(created) = library
+            .apply_change(NewChange::create(Actor::User, TargetKind::Project, fields))
+            .unwrap()
+        else {
+            panic!("project not created");
+        };
+        let atlas = created.target_id;
+        library
+            .apply_change(NewChange::assign(Actor::User, kickoff.id, atlas, None))
+            .unwrap();
+
+        let items = library
+            .list_source_items_in(None, ProjectFilter::Any, None, 10)
+            .unwrap();
+        let mut rows: Vec<SourcePayload> = items.iter().map(source_payload).collect();
+        assert_eq!(rows[0].project_ids, None);
+        with_projects(&library, &mut rows).unwrap();
+        assert_eq!(rows[0].title, "Ideas");
+        assert_eq!(rows[0].project_ids, Some(vec![]));
+        assert_eq!(rows[1].project_ids, Some(vec![atlas.to_string()]));
+
+        assert_eq!(project_filter(None, None), Ok(ProjectFilter::Any));
+        assert_eq!(project_filter(None, Some(true)), Ok(ProjectFilter::Without));
+        assert_eq!(
+            project_filter(Some(atlas.to_string()), Some(false)),
+            Ok(ProjectFilter::In(atlas))
+        );
+        assert!(project_filter(Some(atlas.to_string()), Some(true)).is_err());
+        assert!(project_filter(Some("nope".into()), None).is_err());
+    }
+
+    #[test]
     fn titles_are_kept_on_one_short_line() {
         assert_eq!(clean_title("  Weekly\n sync\t "), "Weekly sync");
         assert_eq!(clean_title("   "), "");
@@ -575,9 +687,11 @@ mod tests {
             preview: Some("Weekly sync".into()),
             status: Some("ready"),
             duration_ms: Some(60_000),
+            project_ids: Some(vec!["p".into()]),
         })
         .unwrap();
         assert_eq!(source["durationMs"], 60_000);
+        assert_eq!(source["projectIds"][0], "p");
         assert_eq!(source["status"], "ready");
         assert_eq!(source["occurredAt"], 1);
         assert_eq!(source["updatedAt"], 2);

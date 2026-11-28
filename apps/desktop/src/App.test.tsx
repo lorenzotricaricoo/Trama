@@ -207,7 +207,7 @@ describe('App shell', () => {
     const { user } = renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
     const dialog = await screen.findByRole('dialog', { name: 'Command bar' });
-    expect(within(dialog).getByRole('textbox', { name: 'Type a command' })).toHaveFocus();
+    expect(within(dialog).getByRole('textbox', { name: 'Search or type a command' })).toHaveFocus();
     expect(within(dialog).getByRole('menuitem', { name: /Sources/ })).toBeInTheDocument();
     expect(within(dialog).getByRole('menuitem', { name: /Record meeting/ })).toBeInTheDocument();
 

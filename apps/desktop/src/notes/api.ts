@@ -33,6 +33,8 @@ export interface SourceRow {
   status: 'recording' | 'processing' | 'ready' | 'failed' | null;
   /** For a meeting: its length, once known. */
   durationMs: number | null;
+  /** The projects it belongs to, by name; only in the Sources list and its search. */
+  projectIds?: string[];
 }
 
 /** Where a search found the words, in a source. */
@@ -54,7 +56,12 @@ export interface SearchResult {
 export interface SourceCounts {
   meetings: number;
   notes: number;
+  /** Sources of every kind that belong to no project. */
+  withoutProject: number;
 }
+
+/** Which sources a list keeps by project: those of one project, or those of none. */
+export type ProjectFilter = { project: string } | 'without';
 
 /** Where a page of sources ends: pass it as `before` to get the next page. */
 export interface SourceCursor {
@@ -86,14 +93,24 @@ export const saveNote = (id: string, body: string) => invoke<Saved>('save_note',
 /** A note with the text of its current version. */
 export const getNote = (id: string) => invoke<Note>('get_note', { id });
 
-/** A page of sources not in the trash, newest first, optionally of one kind. */
+/**
+ * A page of sources not in the trash, newest first, optionally of one kind and of one
+ * project (or of none), each with its projects.
+ */
 export const listSources = (
-  options: { kind?: SourceRow['kind']; before?: SourceCursor; limit?: number } = {},
+  options: {
+    kind?: SourceRow['kind'];
+    project?: ProjectFilter;
+    before?: SourceCursor;
+    limit?: number;
+  } = {},
 ) =>
   invoke<SourcePage>('list_sources', {
     kind: options.kind ?? null,
     before: options.before ?? null,
     limit: options.limit ?? null,
+    project: typeof options.project === 'object' ? options.project.project : null,
+    withoutProject: options.project === 'without',
   });
 
 /** Sources containing every word typed, best first, optionally of one kind. */
@@ -107,5 +124,9 @@ export const searchSources = (
     limit: options.limit ?? null,
   });
 
-/** How many meetings and notes are not in the trash. */
-export const sourceCounts = () => invoke<SourceCounts>('source_counts');
+/**
+ * How many meetings and notes are not in the trash (of one project, when given), and how
+ * many sources belong to no project.
+ */
+export const sourceCounts = (project?: string) =>
+  invoke<SourceCounts>('source_counts', { project: project ?? null });

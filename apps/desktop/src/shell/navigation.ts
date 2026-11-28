@@ -22,6 +22,14 @@ export interface NotePassage {
   end: number | null;
 }
 
+/** An item to show highlighted on a project or person page, found by the command bar. */
+export interface ItemFocus {
+  itemId: string;
+}
+
+/** Where a screen opens: a meeting's moment, a note's passage, a page's item. */
+type Place = number | NotePassage | ItemFocus;
+
 export interface NavItem {
   id: Exclude<ScreenId, 'note' | 'meeting' | 'project'>;
   /** Message id of the label in the catalogs. */
@@ -71,6 +79,8 @@ export interface Navigation {
   projectId: string | undefined;
   /** The person picked on the People screen; undefined for the first of the list. */
   personId: string | undefined;
+  /** The item the project or person page shows highlighted, from the command bar. */
+  focusItemId: string | undefined;
   /** Changes at every navigation, even between two notes: a key for the screen transition. */
   entry: number;
   direction: Direction;
@@ -79,9 +89,9 @@ export interface Navigation {
    * Goes to a screen; for the note screen, to a note or (without an id) to a new one,
    * optionally at a passage; for the meeting screen, to a meeting, optionally at a moment
    * (`at`, in milliseconds); for the project screen, to a project; for People, to a
-   * person.
+   * person; for these two, optionally at an item.
    */
-  navigate: (screen: ScreenId, id?: string, at?: number | NotePassage) => void;
+  navigate: (screen: ScreenId, id?: string, at?: Place) => void;
   back: () => void;
   /**
    * Records the id of a new note once it is saved, in the navigation entry that created it
@@ -96,8 +106,8 @@ interface Route {
   screen: ScreenId;
   /** The source shown by the note or meeting screen. */
   id?: string;
-  /** The moment a meeting opens at, or the passage a note opens at. */
-  at?: number | NotePassage;
+  /** The moment a meeting opens at, the passage a note opens at, or a page's item. */
+  at?: Place;
   entry: number;
 }
 
@@ -122,7 +132,7 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     direction: 'down',
   }));
 
-  const navigate = useCallback((screen: ScreenId, id?: string, at?: number | NotePassage) => {
+  const navigate = useCallback((screen: ScreenId, id?: string, at?: Place) => {
     setState((current) => {
       // The same source again only moves to a new moment.
       if (current.screen === screen && current.id === id && at === undefined) return current;
@@ -167,9 +177,18 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     noteId: state.screen === 'note' ? state.id : undefined,
     meetingId: state.screen === 'meeting' ? state.id : undefined,
     meetingAt: state.screen === 'meeting' && typeof state.at === 'number' ? state.at : undefined,
-    notePassage: state.screen === 'note' && typeof state.at === 'object' ? state.at : undefined,
+    notePassage:
+      state.screen === 'note' && typeof state.at === 'object' && 'quote' in state.at
+        ? state.at
+        : undefined,
     projectId: state.screen === 'project' ? state.id : undefined,
     personId: state.screen === 'people' ? state.id : undefined,
+    focusItemId:
+      (state.screen === 'project' || state.screen === 'people') &&
+      typeof state.at === 'object' &&
+      'itemId' in state.at
+        ? state.at.itemId
+        : undefined,
     entry: state.entry,
     direction: state.direction,
     canGoBack: state.history.length > 0,

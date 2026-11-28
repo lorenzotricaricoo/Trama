@@ -5,6 +5,7 @@ import { ProjectsScreen } from '../knowledge/ProjectsScreen';
 import type { Projects } from '../knowledge/useProjects';
 import type { SourceRow } from '../notes/api';
 import type { Step } from '../onboarding/steps';
+import type { ItemHit } from '../search/api';
 import type { Navigation, ScreenId } from '../shell/navigation';
 import type { ShowNotice } from '../shell/Notice';
 import { SettingsScreen } from '../settings/SettingsScreen';
@@ -35,6 +36,18 @@ export function citationOpener(nav: Navigation): OpenCitation {
         end: citation.charEnd,
       });
     }
+  };
+}
+
+/**
+ * Shows an item found by the command bar: highlighted on its project's page or its
+ * owner's page, else at its quote in the source it was found in.
+ */
+export function itemOpener(nav: Navigation, openCitation: OpenCitation): (hit: ItemHit) => void {
+  return ({ item, opens }) => {
+    if (opens.page === 'project') nav.navigate('project', opens.id, { itemId: item.id });
+    else if (opens.page === 'person') nav.navigate('people', opens.id, { itemId: item.id });
+    else openCitation(opens.citation, opens.source);
   };
 }
 
@@ -78,6 +91,7 @@ export function Screen({
           onOpenNote={(noteId) => nav.navigate('note', noteId)}
           onOpenMeeting={(meetingId, atMs) => nav.navigate('meeting', meetingId, atMs)}
           onNewNote={() => nav.navigate('note')}
+          projects={projects.list}
         />
       );
     case 'projects':
@@ -100,6 +114,7 @@ export function Screen({
             onOpenSource={(source) => openSource(nav, source)}
             onOpenProject={(projectId) => nav.navigate('project', projectId)}
             onOpenPerson={(personId) => nav.navigate('people', personId)}
+            focusItemId={nav.focusItemId}
           />
         </Suspense>
       );
@@ -112,6 +127,7 @@ export function Screen({
             onOpenPerson={(personId) => nav.navigate('people', personId)}
             onOpenProject={(projectId) => nav.navigate('project', projectId)}
             onOpenCitation={citationOpener(nav)}
+            focusItemId={nav.focusItemId}
           />
         </Suspense>
       );

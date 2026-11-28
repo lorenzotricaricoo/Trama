@@ -37,6 +37,7 @@ import { MergeDialog } from './MergeDialog';
 import { ProjectStylePicker } from './ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { useChangeNotice } from './useChangeNotice';
+import { useItemFocus } from './useItemFocus';
 import './knowledge.css';
 
 interface ProjectScreenProps {
@@ -55,6 +56,8 @@ interface ProjectScreenProps {
   onOpenHistory?: (projectId: string) => void;
   /** Opens the page of a person, once people have pages. */
   onOpenPerson?: (personId: string) => void;
+  /** An item to show highlighted, found by the command bar. */
+  focusItemId?: string;
 }
 
 type Loaded = { state: 'loading' } | { state: 'ready'; page: ProjectPage } | { state: 'failed' };
@@ -81,6 +84,7 @@ export default function ProjectScreen({
   onOpenProject,
   onOpenHistory,
   onOpenPerson,
+  focusItemId,
 }: ProjectScreenProps) {
   const { t } = useI18n();
   const format = useSourceFormat();
@@ -91,6 +95,7 @@ export default function ProjectScreen({
   const [merging, setMerging] = useState(false);
   const title = useRef<EditableTitleHandle>(null);
   const announce = useChangeNotice(onNotice, onChanged);
+  useItemFocus(focusItemId, loaded.state === 'ready');
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -300,7 +305,7 @@ export default function ProjectScreen({
               ) : (
                 <ul className="pj-rows">
                   {decisions.map((item) => (
-                    <li key={item.id} className="pj-row pj-dec">
+                    <li key={item.id} className="pj-row pj-dec" data-item={item.id}>
                       <span className="pj-text pj-strong">
                         {item.text}
                         {cites(item)}
@@ -317,7 +322,7 @@ export default function ProjectScreen({
               ) : (
                 <ul className="pj-rows">
                   {requirements.map((item) => (
-                    <li key={item.id} className="pj-row pj-dec">
+                    <li key={item.id} className="pj-row pj-dec" data-item={item.id}>
                       <span className="pj-text">
                         {item.text}
                         {cites(item)}
@@ -352,7 +357,7 @@ export default function ProjectScreen({
               <Tile title={t('project-questions')} count={String(questions.length)}>
                 <ul className="pj-rows">
                   {questions.map((item) => (
-                    <li key={item.id} className="pj-row pj-dec">
+                    <li key={item.id} className="pj-row pj-dec" data-item={item.id}>
                       <span className="pj-text">
                         {item.text}
                         {cites(item)}
@@ -541,7 +546,11 @@ export function ActionRow({
           : t('action-closed-by-curator');
   const ownerName = owner ? personName(t, owner) : '';
   return (
-    <li className="pj-row pj-act" data-closed={item.state !== 'open' || undefined}>
+    <li
+      className="pj-row pj-act"
+      data-item={item.id}
+      data-closed={item.state !== 'open' || undefined}
+    >
       <span className="pj-check" aria-hidden>
         <CheckIcon />
       </span>

@@ -70,12 +70,23 @@ job-more = +{ $count }
 
 command-open = Commands
 command-bar-label = Command bar
-command-input = Type a command
+command-input = Search or type a command
 command-group-navigate = Go to
 command-group-actions = Actions
+command-group-projects = Projects
+command-group-people = People
+command-group-items = Found by the curator
 command-group-sources = In your sources
 command-empty-title = No results
-command-empty-body = Try the name of a screen or an action.
+command-empty-body = Try the name of a project, a person or a meeting.
+# Next to a project found by the search.
+command-hint-project = Project
+# Under a project or a person found by another of their names.
+command-also-called = also called { $name }
+command-item-decision = Decision
+command-item-action = Action
+command-item-requirement = Requirement
+command-item-question = Open question
 command-hint-move = to move
 command-hint-run = to run
 command-hint-close = to close
@@ -102,6 +113,9 @@ sources-filter = Show
 sources-filter-all = All
 sources-filter-meetings = Meetings
 sources-filter-notes = Notes
+sources-filter-without-project = Without project
+sources-project-filter = Project
+sources-project-any = All projects
 sources-count = { $count ->
     [one] 1 source
    *[other] { $count } sources
@@ -112,9 +126,16 @@ sources-results = { $count ->
 }
 sources-results-label = Search results
 sources-column-title = TITLE
+sources-column-projects = PROJECTS
 sources-column-when = WHEN
 sources-column-length = LENGTH
 sources-none-of-kind = Nothing of this kind yet.
+sources-none-without-project = Every source belongs to a project.
+sources-none-in-project = Nothing of this kind in this project.
+# In the projects column, for a source that belongs to none.
+sources-no-project = no project
+# More projects than the chips shown.
+sources-projects-more = +{ $count }
 sources-no-results = Nothing found for “{ $query }”
 sources-no-results-body = Try another word, or clear the filters.
 sources-reset = Clear filters

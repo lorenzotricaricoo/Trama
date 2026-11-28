@@ -16,6 +16,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0004_model_usage.sql"),
     include_str!("migrations/0005_audio_retention.sql"),
     include_str!("migrations/0006_knowledge.sql"),
+    include_str!("migrations/0007_knowledge_search.sql"),
 ];
 
 /// Schema version written by this build.
@@ -116,6 +117,7 @@ mod tests {
             "page",
             "page_version",
             "page_citation",
+            "knowledge_search",
         ] {
             assert!(tables.iter().any(|t| t == table), "missing table {table}");
         }
@@ -356,6 +358,143 @@ mod tests {
             )
             .unwrap();
         assert_eq!(jobs, 0);
+    }
+
+    /// Search entries of the knowledge index matching an FTS query, as `kind:field:text`.
+    fn knowledge_entries(conn: &Connection, query: &str) -> Vec<String> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT kind || ':' || field || ':' || text FROM knowledge_search
+                 WHERE knowledge_search MATCH ?1 ORDER BY kind, field, text",
+            )
+            .unwrap();
+        stmt.query_map([query], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_phase_2_library_gets_its_knowledge_indexed() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let mut conn = Connection::open(dir.path().join(super::super::DATABASE_FILE)).unwrap();
+            conn.pragma_update(None, "foreign_keys", true).unwrap();
+            migrate(&mut conn, &MIGRATIONS[..6]).unwrap();
+            conn.execute_batch(PHASE_1_DATA).unwrap();
+            conn.execute_batch(
+                "INSERT INTO project (id, name, color, created_at, updated_at)
+                 VALUES ('01900000-0000-7000-8000-0000000000a1', 'Città Nuova', 'pc2', 1, 1),
+                        ('01900000-0000-7000-8000-0000000000a2', 'Vecchio', NULL, 1, 1);
+                 UPDATE project SET removed_at = 5 WHERE id = '01900000-0000-7000-8000-0000000000a2';
+                 INSERT INTO project_alias (project_id, alias) VALUES ('01900000-0000-7000-8000-0000000000a1', 'CN');
+                 INSERT INTO person (id, name, is_me, created_at, updated_at)
+                 VALUES ('01900000-0000-7000-8000-0000000000a3', '', 1, 1, 1), ('01900000-0000-7000-8000-0000000000a4', 'Giulia Ricci', 0, 1, 1);
+                 INSERT INTO person_alias (person_id, alias) VALUES ('01900000-0000-7000-8000-0000000000a4', 'Gigi');
+                 INSERT INTO item (id, kind, text, project_id, state, created_at, updated_at)
+                 VALUES ('01900000-0000-7000-8000-0000000000a5', 'decision', 'Si approva il perché del budget', '01900000-0000-7000-8000-0000000000a1', 'active', 1, 1);
+                 INSERT INTO assignment (id, source_id, project_id, confidence, created_at, updated_at)
+                 VALUES ('01900000-0000-7000-8000-0000000000a6', '01900000-0000-7000-8000-000000000001', '01900000-0000-7000-8000-0000000000a1', 0.9, 1, 1);",
+            )
+            .unwrap();
+        }
+
+        let mut library = super::super::Library::open(dir.path()).unwrap();
+        assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
+        let integrity: String = library
+            .conn
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(integrity, "ok");
+
+        // What was there before is indexed, the user's empty name is not.
+        assert_eq!(
+            knowledge_entries(&library.conn, "\"citta\"*"),
+            ["project:name:Città Nuova"]
+        );
+        assert_eq!(
+            knowledge_entries(&library.conn, "\"cn\""),
+            ["project:alias:CN"]
+        );
+        assert_eq!(
+            knowledge_entries(&library.conn, "\"gigi\" OR \"giulia\""),
+            ["person:alias:Gigi", "person:name:Giulia Ricci"]
+        );
+        assert_eq!(
+            knowledge_entries(&library.conn, "\"perche\""),
+            ["item:text:Si approva il perché del budget"]
+        );
+        let indexed: i64 = library
+            .conn
+            .query_row("SELECT COUNT(*) FROM knowledge_search", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(indexed, 6);
+
+        // The search reads it, leaving out the removed project.
+        let found = library.search_knowledge("citta", 10).unwrap();
+        assert_eq!(found.projects.len(), 1);
+        assert_eq!(found.items.len(), 0);
+        assert!(
+            library
+                .search_knowledge("vecchio", 10)
+                .unwrap()
+                .projects
+                .is_empty()
+        );
+        assert_eq!(
+            library.search_knowledge("gigi", 10).unwrap().people.len(),
+            1
+        );
+        let id = |text: &str| super::super::parse_id(text).unwrap();
+        assert_eq!(
+            library
+                .list_source_items_in(None, super::super::ProjectFilter::Without, None, 10)
+                .unwrap()
+                .into_iter()
+                .map(|item| item.source.id)
+                .collect::<Vec<_>>(),
+            [id("01900000-0000-7000-8000-000000000002")]
+        );
+
+        // The triggers keep it up to date from now on.
+        library
+            .conn
+            .execute_batch(
+                "UPDATE person SET name = 'Lorena' WHERE id = '01900000-0000-7000-8000-0000000000a3';
+                 UPDATE project SET name = 'Orione' WHERE id = '01900000-0000-7000-8000-0000000000a1';
+                 DELETE FROM person_alias WHERE person_id = '01900000-0000-7000-8000-0000000000a4';
+                 UPDATE item SET text = 'Si rinvia il budget' WHERE id = '01900000-0000-7000-8000-0000000000a5';",
+            )
+            .unwrap();
+        assert_eq!(
+            knowledge_entries(&library.conn, "\"lorena\""),
+            ["person:name:Lorena"]
+        );
+        assert!(knowledge_entries(&library.conn, "\"citta\"*").is_empty());
+        assert_eq!(
+            knowledge_entries(&library.conn, "\"orione\""),
+            ["project:name:Orione"]
+        );
+        assert!(knowledge_entries(&library.conn, "\"gigi\"").is_empty());
+        assert!(knowledge_entries(&library.conn, "\"perche\"").is_empty());
+        assert_eq!(
+            knowledge_entries(&library.conn, "\"rinvia\""),
+            ["item:text:Si rinvia il budget"]
+        );
+        let tx = library.conn.transaction().unwrap();
+        tx.execute_batch(
+            "DELETE FROM assignment; DELETE FROM project_alias; DELETE FROM item;
+             DELETE FROM project; DELETE FROM person WHERE id = '01900000-0000-7000-8000-0000000000a4';",
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        let left: Vec<String> = knowledge_entries(
+            &library.conn,
+            "\"lorena\" OR \"orione\" OR \"giulia\" OR \"rinvia\" OR \"cn\"",
+        );
+        assert_eq!(left, ["person:name:Lorena"]);
     }
 
     #[test]

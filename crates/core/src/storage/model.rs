@@ -295,6 +295,20 @@ impl SourceCursor {
     }
 }
 
+/// Which sources a list keeps, by the projects they belong to. A source assigned to a
+/// project merged into another one belongs to the other one; a removed project counts as
+/// no project.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ProjectFilter {
+    /// Every source.
+    #[default]
+    Any,
+    /// Sources that belong to no project.
+    Without,
+    /// Sources of this project (or of a project merged into it).
+    In(Id),
+}
+
 /// A source in a list, with the start of its current text for a preview.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourceListItem {

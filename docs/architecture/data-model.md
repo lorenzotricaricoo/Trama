@@ -374,6 +374,22 @@ forget to update it.
 - Each result points to the source and to the exact segment, note or recording note,
   with a highlighted excerpt.
 
+From phase 2 a second index (`knowledge_search`, migration `0007`) covers the
+[knowledge](#phase-2-knowledge): project and person names, their other names (aliases)
+and the text of items. It works the same way (triggers, case and accents ignored, word
+prefixes) and feeds the command bar:
+
+- Removed records are left out, and a merged one is read as the record it was merged
+  into, so a person's old name still finds them.
+- A project or a person found by its name shows the name; found by another name, it
+  shows that name too ("also called …").
+- An item opens highlighted on its project's page; an action without a project on its
+  owner's page; an item no page lists (a replaced decision, an answered question) at its
+  quote in the source.
+
+Sources can also be listed by project: those of one project (merges followed) or those
+of none, where an assignment to a removed project counts as none.
+
 Search by meaning (vectors with sqlite-vec) arrives with the chat in phase 3
 ([ADR 0009](../adr/0009-curator-pipeline.md#scope-of-phase-2)) and records the embedding model of each vector ([ADR 0003](../adr/0003-hybrid-ai-providers.md)).
 

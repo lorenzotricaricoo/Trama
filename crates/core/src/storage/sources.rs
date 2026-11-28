@@ -1,14 +1,15 @@
 //! Sources, their versions, notes and the trash.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
     Id, KeyPoint, LIST_TEXT_CHARS, Library, MeetingBrief, NOTE_VERSION_PAUSE_MS, NewSummary,
-    Purged, Result, Source, SourceCounts, SourceCursor, SourceKind, SourceListItem, StorageError,
-    Summary, Timestamp, TitleOrigin, USER_SUMMARY_MODEL, Version, VersionOrigin, enum_column,
-    id_column, new_id, parse_id,
+    ProjectFilter, Purged, Result, Source, SourceCounts, SourceCursor, SourceKind, SourceListItem,
+    StorageError, Summary, Timestamp, TitleOrigin, USER_SUMMARY_MODEL, Version, VersionOrigin,
+    enum_column, id_column, new_id, parse_id,
 };
 
 const SOURCE_COLUMNS: &str =
@@ -28,6 +29,35 @@ const ITEM_SELECT: &str = "SELECT s.id, s.kind, s.title, s.title_origin, s.langu
      LEFT JOIN source_version v ON v.source_id = s.id
          AND v.number = (SELECT MAX(number) FROM source_version WHERE source_id = s.id)
      LEFT JOIN meeting m ON m.source_id = s.id";
+
+/// Every project that is not removed, with the project it lives in now (itself, or the
+/// project it was merged into, following the merges): `live_project (id, final)`.
+const LIVE_PROJECTS: &str = "WITH RECURSIVE live_project (id, final) AS (
+         SELECT id, id FROM project WHERE merged_into_id IS NULL AND removed_at IS NULL
+         UNION
+         SELECT p.id, l.final FROM project p JOIN live_project l ON p.merged_into_id = l.id
+     )";
+
+/// Keeps the sources `s` that match a [`ProjectFilter`], given as `?{filter}` (`any`,
+/// `without` or `in`) and `?{project}` (the project's id for `in`). Needs [`LIVE_PROJECTS`].
+fn project_condition(filter: usize, project: usize) -> String {
+    format!(
+        "(?{filter} = 'any'
+          OR (?{filter} = 'without') = NOT EXISTS (
+              SELECT 1 FROM assignment a JOIN live_project l ON l.id = a.project_id
+              WHERE a.source_id = s.id AND a.removed_at IS NULL
+                AND (?{project} IS NULL OR l.final = ?{project})))"
+    )
+}
+
+/// The two parameters of [`project_condition`].
+fn project_params(filter: ProjectFilter) -> (&'static str, Option<String>) {
+    match filter {
+        ProjectFilter::Any => ("any", None),
+        ProjectFilter::Without => ("without", None),
+        ProjectFilter::In(id) => ("in", Some(id.to_string())),
+    }
+}
 
 fn item_row(row: &Row<'_>) -> rusqlite::Result<SourceListItem> {
     let text_start: Option<String> = row.get(9)?;
@@ -209,25 +239,67 @@ impl Library {
         before: Option<SourceCursor>,
         limit: u32,
     ) -> Result<Vec<SourceListItem>> {
+        self.list_source_items_in(kind, ProjectFilter::Any, before, limit)
+    }
+
+    /// Like [`Library::list_source_items`], keeping only the sources that match `project`.
+    pub fn list_source_items_in(
+        &self,
+        kind: Option<SourceKind>,
+        project: ProjectFilter,
+        before: Option<SourceCursor>,
+        limit: u32,
+    ) -> Result<Vec<SourceListItem>> {
         let mut stmt = self.conn.prepare_cached(&format!(
-            "{ITEM_SELECT}
+            "{LIVE_PROJECTS}
+             {ITEM_SELECT}
              WHERE s.deleted_at IS NULL
                AND (?1 IS NULL OR s.kind = ?1)
                AND (?2 IS NULL OR (s.occurred_at, s.id) < (?2, ?3))
+               AND {}
              ORDER BY s.occurred_at DESC, s.id DESC
-             LIMIT ?4"
+             LIMIT ?4",
+            project_condition(6, 7)
         ))?;
+        let (filter, project) = project_params(project);
         let rows = stmt.query_map(
             params![
                 kind.map(SourceKind::as_str),
                 before.map(|cursor| cursor.occurred_at),
                 before.map(|cursor| cursor.id.to_string()),
                 limit,
-                LIST_TEXT_CHARS
+                LIST_TEXT_CHARS,
+                filter,
+                project
             ],
             item_row,
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The projects each of these sources belongs to (merges followed, removed projects
+    /// left out), by name. Sources with no project are left out of the map.
+    pub fn source_projects(&self, ids: &[Id]) -> Result<HashMap<Id, Vec<Id>>> {
+        let mut projects: HashMap<Id, Vec<Id>> = HashMap::new();
+        if ids.is_empty() {
+            return Ok(projects);
+        }
+        let list = serde_json::to_string(&ids.iter().map(Id::to_string).collect::<Vec<_>>())
+            .map_err(|err| StorageError::Corrupt(err.to_string()))?;
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "{LIVE_PROJECTS}
+             SELECT DISTINCT a.source_id, l.final, p.name FROM assignment a
+             JOIN live_project l ON l.id = a.project_id
+             JOIN project p ON p.id = l.final
+             WHERE a.removed_at IS NULL AND a.source_id IN (SELECT value FROM json_each(?1))
+             ORDER BY a.source_id, p.name COLLATE NOCASE, l.final"
+        ))?;
+        let rows = stmt.query_map([list], |row| Ok((id_column(row, 0)?, id_column(row, 1)?)))?;
+        for row in rows {
+            let (source, project) = row?;
+            projects.entry(source).or_default().push(project);
+        }
+        Ok(projects)
     }
 
     /// The list items of these sources, in the same order; sources in the trash or
@@ -254,10 +326,20 @@ impl Library {
 
     /// How many meetings and notes are not in the trash.
     pub fn source_counts(&self) -> Result<SourceCounts> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT kind, COUNT(*) FROM source WHERE deleted_at IS NULL GROUP BY kind",
-        )?;
-        let rows = stmt.query_map([], |row| {
+        self.source_counts_in(ProjectFilter::Any)
+    }
+
+    /// How many meetings and notes are not in the trash and match `project`.
+    pub fn source_counts_in(&self, project: ProjectFilter) -> Result<SourceCounts> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "{LIVE_PROJECTS}
+             SELECT s.kind, COUNT(*) FROM source s
+             WHERE s.deleted_at IS NULL AND {}
+             GROUP BY s.kind",
+            project_condition(1, 2)
+        ))?;
+        let (filter, project) = project_params(project);
+        let rows = stmt.query_map(params![filter, project], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
         })?;
         let mut counts = SourceCounts::default();

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
+import type { Project } from '../knowledge/api';
 import type { SearchResult, SourceRow } from '../notes/api';
 import { CommandBar, type CommandBarState } from '../shell/CommandBar';
 import { HomeScreen } from './HomeScreen';
@@ -22,19 +23,33 @@ vi.mock('@tauri-apps/api/core', () => ({
     switch (cmd) {
       case 'list_sources': {
         const kind = args.kind as string | null;
-        const rows = core.rows.filter((row) => !kind || row.kind === kind);
+        const project = args.project as string | null;
+        const rows = core.rows.filter(
+          (row) =>
+            (!kind || row.kind === kind) &&
+            (!project || (row.projectIds ?? []).includes(project)) &&
+            (!args.withoutProject || (row.projectIds ?? []).length === 0),
+        );
         return Promise.resolve({
           sources: rows.slice(0, Number(args.limit ?? 100)),
           next: null,
         });
       }
-      case 'source_counts':
+      case 'source_counts': {
+        const project = args.project as string | null;
+        const rows = core.rows.filter(
+          (row) => !project || (row.projectIds ?? []).includes(project),
+        );
         return Promise.resolve({
-          meetings: core.rows.filter((row) => row.kind === 'meeting').length,
-          notes: core.rows.filter((row) => row.kind === 'note').length,
+          meetings: rows.filter((row) => row.kind === 'meeting').length,
+          notes: rows.filter((row) => row.kind === 'note').length,
+          withoutProject: core.rows.filter((row) => (row.projectIds ?? []).length === 0).length,
         });
+      }
       case 'search_sources':
         return Promise.resolve(core.results.slice(0, Number(args.limit ?? 100)));
+      case 'search_knowledge':
+        return Promise.resolve({ projects: [], people: [], items: [] });
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));
     }
@@ -67,7 +82,25 @@ beforeEach(() => {
   core.results = [];
 });
 
-function showSources(jobs: Job[] = []) {
+function project(id: string, name: string, color: Project['color']): Project {
+  return {
+    id,
+    name,
+    description: '',
+    icon: 'rocket-launch',
+    color,
+    aliases: [],
+    archived: false,
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+}
+
+const ATLAS = project('atlas', 'Atlas', 'pc2');
+const ORION = project('orion', 'Orion', 'pc4');
+const VEGA = project('vega', 'Vega', 'pc5');
+
+function showSources(jobs: Job[] = [], projects: Project[] | null = null) {
   const user = userEvent.setup();
   const onOpenMeeting = vi.fn();
   const onOpenNote = vi.fn();
@@ -78,6 +111,7 @@ function showSources(jobs: Job[] = []) {
         onOpenMeeting={onOpenMeeting}
         onOpenNote={onOpenNote}
         onNewNote={vi.fn()}
+        projects={projects}
       />
     </I18nProvider>,
   );
@@ -162,6 +196,101 @@ describe('Sources', () => {
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await screen.findByRole('grid', { name: 'Sources' })).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'Search sources' })).toHaveValue('');
+  });
+
+  it('shows the projects of each source and filters by project', async () => {
+    core.rows = [
+      { ...SYNC, projectIds: ['atlas'] },
+      { ...BUSY, projectIds: ['atlas', 'orion', 'vega'] },
+      { ...NOTE, projectIds: [] },
+    ];
+    const { user } = showSources([], [ATLAS, ORION, VEGA]);
+    const list = await screen.findByRole('grid', { name: 'Sources' });
+    expect(screen.getByText('PROJECTS')).toBeInTheDocument();
+    const rows = within(list).getAllByRole('row');
+    expect(rows[0]).toHaveTextContent('Atlas');
+    // Two chips, then how many more.
+    expect(rows[1]).toHaveTextContent(/Atlas.*Orion.*\+1/);
+    expect(rows[1]).not.toHaveTextContent('Vega');
+    expect(rows[2]).toHaveTextContent('no project');
+
+    // Only the sources without a project.
+    const without = screen.getByRole('radio', { name: /^Without project\s*1$/ });
+    await user.click(without);
+    expect(without).toBeChecked();
+    expect(commands('list_sources').at(-1)?.args).toMatchObject({
+      kind: null,
+      project: null,
+      withoutProject: true,
+    });
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('grid', { name: 'Sources' })).getAllByRole('row'),
+      ).toHaveLength(1),
+    );
+    expect(screen.getByRole('row', { name: 'Ideas for the launch' })).toBeInTheDocument();
+    expect(screen.getByText('1 source')).toBeInTheDocument();
+
+    // A project, with the keyboard: the segments go back to every source.
+    const picker = screen.getByRole('button', { name: /All projects/ });
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: 'Orion' }));
+    expect(screen.getByRole('radio', { name: /^All\s*1$/ })).toBeChecked();
+    expect(commands('list_sources').at(-1)?.args).toMatchObject({
+      project: 'orion',
+      withoutProject: false,
+    });
+    expect(commands('source_counts').at(-1)?.args).toEqual({ project: 'orion' });
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('grid', { name: 'Sources' })).getAllByRole('row'),
+      ).toHaveLength(1),
+    );
+    expect(screen.getByRole('row', { name: 'Weekly' })).toBeInTheDocument();
+
+    // Back to every project.
+    await user.click(screen.getByRole('button', { name: /Orion/ }));
+    await user.click(await screen.findByRole('option', { name: 'All projects' }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('grid', { name: 'Sources' })).getAllByRole('row'),
+      ).toHaveLength(3),
+    );
+  });
+
+  it('filters search results by project too', async () => {
+    core.rows = [
+      { ...SYNC, projectIds: ['atlas'] },
+      { ...NOTE, projectIds: [] },
+    ];
+    core.results = [
+      {
+        source: { ...SYNC, projectIds: ['atlas'] },
+        hits: [{ kind: 'transcript', excerpt: 'the \u0002launch\u0003', atMs: 1000 }],
+      },
+      {
+        source: { ...NOTE, projectIds: [] },
+        hits: [{ kind: 'note', excerpt: 'Ideas for the \u0002launch\u0003', atMs: null }],
+      },
+    ];
+    const { user } = showSources([], [ATLAS]);
+    await screen.findByRole('grid', { name: 'Sources' });
+    await user.type(screen.getByRole('searchbox', { name: 'Search sources' }), 'launch');
+    const results = await screen.findByRole('grid', { name: 'Search results' });
+    expect(within(results).getAllByRole('row')).toHaveLength(2);
+    await user.click(screen.getByRole('radio', { name: /^Without project\s*1$/ }));
+    expect(within(results).getAllByRole('row')).toHaveLength(1);
+    expect(within(results).getByRole('row')).toHaveTextContent('no project');
+  });
+
+  it('says when every source has a project', async () => {
+    core.rows = [{ ...SYNC, projectIds: ['atlas'] }];
+    const { user } = showSources([], [ATLAS]);
+    await screen.findByRole('grid', { name: 'Sources' });
+    await user.click(screen.getByRole('radio', { name: /^Without project\s*0$/ }));
+    expect(await screen.findByText('Every source belongs to a project.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByRole('radio', { name: /^All\s*1$/ })).toBeChecked();
   });
 
   it('invites to start when the library is empty', async () => {
@@ -254,12 +383,12 @@ describe('Command bar search', () => {
         <CommandBar bar={bar} commands={[]} onOpenSource={onOpenSource} />
       </I18nProvider>,
     );
-    await user.type(screen.getByRole('textbox', { name: 'Type a command' }), 'b');
+    await user.type(screen.getByRole('textbox', { name: 'Search or type a command' }), 'b');
     // One letter searches nothing.
     await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
     expect(commands('search_sources')).toHaveLength(0);
 
-    await user.type(screen.getByRole('textbox', { name: 'Type a command' }), 'udget');
+    await user.type(screen.getByRole('textbox', { name: 'Search or type a command' }), 'udget');
     const item = await screen.findByRole('menuitem', { name: /Roadmap sync/ });
     expect(item).toHaveTextContent('01:05');
     expect(commands('search_sources').at(-1)?.args).toEqual({

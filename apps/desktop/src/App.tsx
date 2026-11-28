@@ -8,7 +8,7 @@ import { useJobs } from './jobs/useJobs';
 import { updateProject } from './knowledge/api';
 import { useProjects } from './knowledge/useProjects';
 import { duration, ease } from './motion';
-import { Screen } from './screens/screens';
+import { Screen, citationOpener, itemOpener } from './screens/screens';
 import { useStartupNotices } from './settings/useStartupNotices';
 import { CommandBar, useCommandBar, type Command } from './shell/CommandBar';
 import { NAV_ITEMS, navItemOf, useNavigation, type Direction } from './shell/navigation';
@@ -326,6 +326,9 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
               ? nav.navigate('meeting', source.id, atMs)
               : nav.navigate('note', source.id)
           }
+          onOpenProject={(projectId) => nav.navigate('project', projectId)}
+          onOpenPerson={(personId) => nav.navigate('people', personId)}
+          onOpenItem={itemOpener(nav, citationOpener(nav))}
         />
       </div>
     </MotionConfig>

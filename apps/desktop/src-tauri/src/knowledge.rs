@@ -164,7 +164,7 @@ pub struct ProjectPagePayload {
     pub history: u32,
 }
 
-fn project_payload(project: &Project) -> ProjectPayload {
+pub(crate) fn project_payload(project: &Project) -> ProjectPayload {
     ProjectPayload {
         id: project.id.to_string(),
         name: project.name.clone(),
