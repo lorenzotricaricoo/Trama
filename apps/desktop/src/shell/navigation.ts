@@ -1,16 +1,32 @@
 import { useCallback, useState } from 'react';
-import { FoldersIcon, GearIcon, HouseIcon, StackIcon, UsersIcon, type Icon } from '../ui/icons';
+import {
+  FoldersIcon,
+  GearIcon,
+  HouseIcon,
+  SealQuestionIcon,
+  StackIcon,
+  UsersIcon,
+  type Icon,
+} from '../ui/icons';
 
 /**
  * Screens of the app (see docs/design/information-architecture.md). Phase 2 adds Projects
- * and the page of each project, and People (a list with the page of the person picked);
- * Doubts joins with its issue, Chat in phase 3.
+ * and the page of each project, People (a list with the page of the person picked) and
+ * Doubts (the review queue); Chat comes in phase 3.
  * A note is opened from Sources or with ⌘N, a meeting from Sources or when its recording
  * stops; neither from the sidebar. A project page opens from Projects or from the projects
  * listed in the sidebar.
  */
 export type ScreenId =
-  'home' | 'sources' | 'projects' | 'people' | 'settings' | 'note' | 'meeting' | 'project';
+  | 'home'
+  | 'sources'
+  | 'projects'
+  | 'people'
+  | 'doubts'
+  | 'settings'
+  | 'note'
+  | 'meeting'
+  | 'project';
 
 /** Screens that show one record, just below their list in the sidebar. */
 const DETAIL_SCREENS: readonly ScreenId[] = ['note', 'meeting', 'project'];
@@ -45,6 +61,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: 'sources', label: 'nav-sources', icon: StackIcon, place: 'main' },
   { id: 'projects', label: 'nav-projects', icon: FoldersIcon, place: 'main' },
   { id: 'people', label: 'nav-people', icon: UsersIcon, place: 'main' },
+  { id: 'doubts', label: 'nav-doubts', icon: SealQuestionIcon, place: 'main' },
   { id: 'settings', label: 'nav-settings', icon: GearIcon, place: 'bottom' },
 ];
 

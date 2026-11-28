@@ -10,6 +10,7 @@
 mod model;
 
 mod changes;
+mod doubts;
 mod error;
 mod history;
 mod jobs;

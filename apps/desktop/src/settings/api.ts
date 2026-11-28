@@ -20,6 +20,8 @@ export interface AppSettings {
   accent: Accent;
   reduceTransparency: boolean;
   reduceMotion: boolean;
+  /** A system notification when the curator asks new doubts. */
+  notifyDoubts: boolean;
   microphone: string | null;
   globalShortcut: string;
   defaultGlobalShortcut: string;
@@ -168,6 +170,7 @@ export const api = {
     invoke<void>('set_appearance', { theme, accent }),
   setReduceTransparency: (enabled: boolean) => invoke<void>('set_reduce_transparency', { enabled }),
   setReduceMotion: (enabled: boolean) => invoke<void>('set_reduce_motion', { enabled }),
+  setNotifyDoubts: (enabled: boolean) => invoke<void>('set_notify_doubts', { enabled }),
   setMicrophone: (device: string | null) => invoke<void>('set_microphone', { device }),
   setGlobalShortcut: (shortcut: string) => invoke<void>('set_global_shortcut', { shortcut }),
   openAtLogin: () => invoke<boolean>('open_at_login'),

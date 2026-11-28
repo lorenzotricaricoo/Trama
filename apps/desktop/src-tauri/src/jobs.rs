@@ -65,6 +65,7 @@ pub fn event_sink<R: Runtime>(app: AppHandle<R>) -> Arc<dyn trama_core::jobs::Ev
         }
         crate::recording::on_job(&app, &event.job);
         crate::activity::on_job(&app, &event.job, event.progress);
+        crate::doubts::on_job(&app, &event.job);
     })
 }
 

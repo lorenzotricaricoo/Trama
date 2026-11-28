@@ -862,10 +862,10 @@ fn note_row(row: &Row<'_>) -> rusqlite::Result<CuratorNote> {
     })
 }
 
-const DOUBT_COLUMNS: &str =
+pub(super) const DOUBT_COLUMNS: &str =
     "id, kind, curation_id, question, evidence, state, answer, created_at, answered_at";
 
-fn doubt_row(row: &Row<'_>) -> rusqlite::Result<Doubt> {
+pub(super) fn doubt_row(row: &Row<'_>) -> rusqlite::Result<Doubt> {
     Ok(Doubt {
         id: id_column(row, 0)?,
         kind: enum_column(row, 1)?,
@@ -946,7 +946,7 @@ fn visible_evidence(conn: &Connection, column: &str, id: Id) -> Result<Vec<Evide
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn load_doubt(conn: &Connection, id: Id) -> Result<Doubt> {
+pub(super) fn load_doubt(conn: &Connection, id: Id) -> Result<Doubt> {
     conn.query_row(
         &format!("SELECT {DOUBT_COLUMNS} FROM doubt WHERE id = ?1"),
         [id.to_string()],
@@ -996,7 +996,7 @@ fn folded(name: &str) -> String {
 }
 
 /// The name of the project a `new_project` doubt proposes, folded.
-fn proposed_project_name(question: &DoubtQuestion) -> Option<String> {
+pub(super) fn proposed_project_name(question: &DoubtQuestion) -> Option<String> {
     question
         .options
         .iter()
@@ -1481,7 +1481,9 @@ impl Library {
         let mut overrides = answer.project.clone();
         let mut applied: Vec<Option<Id>> = Vec::with_capacity(option.changes.len());
         let mut changes = Vec::new();
-        for proposed in &option.changes {
+        // An answer taken back leaves the records it created: answering again makes new ones.
+        let proposals = super::doubts::with_fresh_ids(&tx, &option.changes)?;
+        for proposed in &proposals {
             let mut after = proposed.after.clone();
             if proposed.operation == Operation::Create
                 && proposed.target_kind == TargetKind::Project
@@ -1535,8 +1537,9 @@ impl Library {
             params![id.to_string(), to_json(&answer)?, now],
         )?;
         if doubt.kind == DoubtKind::NewProject {
-            let created = option
-                .changes
+            // The id the project was created with, which is new if an earlier answer was
+            // taken back.
+            let created = proposals
                 .iter()
                 .zip(&applied)
                 .find(|(proposed, _)| {

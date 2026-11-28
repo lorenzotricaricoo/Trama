@@ -1,0 +1,572 @@
+/* Doubts: the review queue, one card at a time (#83). Shapes from the prototype
+   (DubbiStack, prefix ds-), on the tokens of docs/design/tokens.css. */
+
+.ds-screen {
+  min-height: 100%;
+}
+
+.ds-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 18px 28px 28px;
+}
+
+.ds-root {
+  --ds-w: min(600px, 100%);
+  --ds-h: 428px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+/* ---------- Progress */
+
+.ds-prog {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 18px;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.ds-progl {
+  font-family: var(--font-mono);
+}
+
+.ds-steps {
+  display: flex;
+  gap: 4px;
+}
+
+.ds-step {
+  width: 16px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  transition:
+    width var(--d4) var(--e-soft),
+    background-color var(--d3);
+}
+
+.ds-step[data-step='done'] {
+  background: var(--acc);
+}
+
+.ds-step[data-step='cur'] {
+  width: 30px;
+  background: color-mix(in oklch, var(--acc) 50%, transparent);
+}
+
+.ds-step[data-step='skip'] {
+  background: var(--faint);
+}
+
+/* ---------- The stack */
+
+.ds-stage {
+  position: relative;
+  flex: none;
+  width: var(--ds-w);
+  height: calc(var(--ds-h) + 28px);
+  outline: none;
+}
+
+.ds-card {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--ds-h);
+  transform-origin: 50% 100%;
+}
+
+.ds-lift {
+  height: 100%;
+  transform-origin: 50% 100%;
+}
+
+.ds-face {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 22px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 12px 32px oklch(0 0 0 / 0.2);
+  transform-origin: 50% 100%;
+}
+
+.t-light .ds-face {
+  box-shadow: 0 12px 32px oklch(0.3 0.02 270 / 0.12);
+}
+
+.ds-card[data-top] .ds-face {
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.ds-card[data-top] .ds-face:active {
+  cursor: grabbing;
+}
+
+.ds-dim {
+  position: absolute;
+  inset: -1px;
+  z-index: 3;
+  border-radius: inherit;
+  background: var(--sheet);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ds-stamp {
+  position: absolute;
+  top: 16px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 62%;
+  box-sizing: border-box;
+  padding: 5px 12px;
+  border: 2px solid currentColor;
+  border-radius: 9px;
+  background: var(--card);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ds-stamp span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-yes {
+  left: 16px;
+  color: var(--acc-t);
+  rotate: -7deg;
+}
+
+.ds-no {
+  right: 16px;
+  color: var(--mute);
+  rotate: 7deg;
+}
+
+/* ---------- A card */
+
+.ds-src {
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.ds-srca {
+  color: var(--acc-t);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  outline: none;
+}
+
+.ds-srca[data-hovered] {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ds-srca[data-focus-visible] {
+  border-radius: 3px;
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+.ds-q {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  text-wrap: pretty;
+  outline: none;
+}
+
+.ds-label {
+  margin-bottom: 6px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ds-ev {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ds-ev .ds-label {
+  margin-bottom: 0;
+}
+
+.ds-quote {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.ds-quote q {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  quotes: '«' '»';
+}
+
+.ds-ts {
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--acc-t);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  cursor: pointer;
+  outline: none;
+}
+
+.ds-ts[data-hovered],
+.ds-ts[data-focus-visible] {
+  background: var(--acc-soft);
+}
+
+.ds-ts[data-focus-visible] {
+  outline: 2px solid var(--acc);
+}
+
+.ds-opts {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.ds-opts2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ds-opt {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition:
+    transform var(--d1) var(--e-out),
+    border-color var(--d2),
+    background-color var(--d2);
+}
+
+.ds-opt[data-hovered] {
+  border-color: color-mix(in oklch, var(--edge), var(--ink) 22%);
+  background: var(--panel-2);
+  transform: translateY(-1px);
+}
+
+.ds-opt[data-pressed] {
+  transform: scale(0.98);
+}
+
+.ds-opt[data-proposal] {
+  border-color: var(--acc);
+  box-shadow: inset 0 0 0 1px var(--acc);
+}
+
+.ds-opt[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+.ds-ol {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-pn {
+  color: var(--acc-t);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* A new project: the proposal, previewed. */
+.ds-np {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 8px;
+  border: 1px dashed var(--edge);
+  border-radius: 10px;
+}
+
+.ds-np .pj-big {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 18px;
+}
+
+.ds-npn {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ds-npd {
+  color: var(--mute);
+  font-size: 11.5px;
+}
+
+/* ---------- "Yes, but": name, icon and colour of the new project */
+
+.ds-edit {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: ds-rise var(--d3) var(--e-out) both;
+}
+
+@keyframes ds-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.ds-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 12px 0 6px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--panel);
+  transition:
+    border-color var(--d2),
+    box-shadow var(--d2);
+}
+
+.ds-name:focus-within {
+  border-color: var(--acc);
+  box-shadow: 0 0 0 3px var(--acc-soft);
+}
+
+.ds-name .pj-big {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 18px;
+  transition:
+    color var(--d2),
+    background-color var(--d2);
+}
+
+.ds-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  user-select: text;
+}
+
+.pj-pop-icons.ds-icons {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+
+.ds-label-col {
+  margin-top: 12px;
+}
+
+.pj-pop-colors.ds-cols {
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 4px 2px;
+  border-top: 0;
+}
+
+.ds-eacts {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ds-eacts .ds-hint {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kbd.ds-kbd-pri {
+  background: oklch(0.2 0.02 270 / 0.16);
+  color: inherit;
+}
+
+/* ---------- Below the stack */
+
+.ds-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: var(--ds-w);
+}
+
+.ds-acts .btn svg {
+  font-size: 14px;
+}
+
+.ds-hint {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--mute);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* ---------- Nothing left */
+
+.ds-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.ds-ok {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--acc);
+  color: var(--acc-ink);
+  font-size: 30px;
+  animation: ds-pop var(--d4) var(--e-spring) both;
+}
+
+.ds-ring {
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--acc);
+  border-radius: 50%;
+  opacity: 0;
+  animation: ds-ring 1.4s var(--e-out) 0.15s both;
+}
+
+.ds-ring2 {
+  animation-delay: 0.42s;
+}
+
+.ds-chk {
+  animation: ds-check var(--d4) var(--e-out) 0.2s both;
+}
+
+@keyframes ds-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes ds-ring {
+  from {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.5);
+  }
+}
+
+@keyframes ds-check {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.ds-et {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  animation: ds-rise var(--d4) var(--e-out) 0.12s both;
+}
+
+.ds-ed {
+  max-width: 380px;
+  margin: 0;
+  color: var(--mute);
+  line-height: 1.5;
+  text-wrap: pretty;
+  animation: ds-rise var(--d4) var(--e-out) 0.18s both;
+}
+
+.ds-ea {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  animation: ds-rise var(--d4) var(--e-out) 0.24s both;
+}

@@ -41,6 +41,7 @@ import {
 } from './ui/icons';
 import { useAppearance } from './appearance';
 import { useThemeClasses } from './useThemeClasses';
+import { useDoubtCount } from './doubts/useDoubtCount';
 
 // Screens leave quickly towards where they came from and enter from the direction of travel.
 const stage: Variants = {
@@ -75,6 +76,7 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
   const jobs = useJobs();
   const notice = useNotice();
   const projects = useProjects();
+  const doubts = useDoubtCount();
   useStartupNotices(notice.show);
   // A note that could not be saved keeps the app open, with a way out.
   useFlushBeforeQuit(() => notice.show(t('quit-unsaved')));
@@ -257,6 +259,7 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
           active={navItemOf(nav.screen)}
           activeProjectId={nav.projectId}
           collapsed={collapsed}
+          counts={{ doubts: doubts.count }}
           onNavigate={nav.navigate}
           projects={pinned}
           onOpenProject={(projectId) => nav.navigate('project', projectId)}
@@ -311,6 +314,7 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
                   revision={revision}
                   onSetup={onSetup}
                   projects={projects}
+                  onDoubtsChanged={doubts.refresh}
                 />
               </motion.div>
             </AnimatePresence>

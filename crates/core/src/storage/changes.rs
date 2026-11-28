@@ -912,7 +912,7 @@ fn table_name(kind: TargetKind) -> &'static str {
 }
 
 /// The first change of the chain `id` belongs to.
-fn root_of(conn: &Connection, mut id: Id) -> Result<Id> {
+pub(super) fn root_of(conn: &Connection, mut id: Id) -> Result<Id> {
     loop {
         match load_change(conn, id)?.undoes_id {
             Some(undone) => id = undone,
@@ -983,13 +983,13 @@ fn revert(conn: &Connection, now: Timestamp, change: &Change) -> Result<(Fields,
 
 /// Who undoes or redoes a chain: the user, or the curator because a source changed.
 #[derive(Debug, Clone, Copy)]
-struct Toggler {
+pub(super) struct Toggler {
     actor: Actor,
     source_id: Option<Id>,
     reason: Option<ChangeReason>,
 }
 
-const BY_USER: Toggler = Toggler {
+pub(super) const BY_USER: Toggler = Toggler {
     actor: Actor::User,
     source_id: None,
     reason: None,
@@ -997,7 +997,7 @@ const BY_USER: Toggler = Toggler {
 
 /// Undoes the effect of a chain if it is in place, or redoes it if it is not, then does
 /// the same to the changes that depend on it. Records the new changes in `out`.
-fn toggle(
+pub(super) fn toggle(
     conn: &Connection,
     now: Timestamp,
     root: Id,

@@ -7,6 +7,14 @@ meeting-ready-title = Meeting ready
 meeting-ready-body = The transcript and the summary are ready.
 meeting-failed-title = Transcription failed
 meeting-failed-body = Open the meeting in { -brand } to try again.
+# When the curator, reading a source, asks about what it isn't sure of.
+doubts-new-title = { $count ->
+    [one] The curator has a doubt
+   *[other] The curator has { $count } doubts
+}
+# $title is the source the curator read.
+doubts-new-body-source = From “{ $title }”. Answer in Doubts.
+doubts-new-body = Answer in Doubts, one card at a time.
 
 ## Menu bar item. Record, New Note, Settings and Quit use the labels of menu.ftl.
 

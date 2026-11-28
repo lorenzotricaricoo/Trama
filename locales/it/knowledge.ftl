@@ -326,3 +326,92 @@ brief-aliases = Chiamato anche: { $aliases }
 brief-due = entro il { $date }
 brief-meeting = meeting
 brief-note = nota
+
+## Dubbi: la coda di revisione, una carta alla volta
+
+nav-doubts = Dubbi
+# Una voce della barra laterale con un numero, per VoiceOver: "Dubbi, 3 in attesa".
+nav-count = { $label }, { $count } in attesa
+doubts-title = Dubbi
+doubts-desc = Una carta alla volta: a destra accetti la proposta del curatore, a sinistra salti.
+doubts-progress = { $current } di { $total }
+doubts-progress-done = { $done } su { $total } risolti
+# Il ruolo della carta in cima, per VoiceOver.
+doubts-card = dubbio { $current } di { $total }
+doubts-source = Fonte:
+doubts-source-none = Chiesto dal curatore
+doubts-source-meeting = { $when } · { $minutes } min
+doubts-source-note = { $when } · nota
+doubts-open-passage = Apri { $source } al passaggio
+doubts-why = Perché ho un dubbio
+doubts-proposal = la mia proposta
+doubts-new-project-kind = Nuovo progetto proposto dal curatore
+doubts-stamp-skip = Salta
+doubts-skip = Salta per ora
+doubts-undo = Annulla
+doubts-hint = Trascina o premi
+doubts-accept = Accetta la proposta
+doubts-empty-title = Tutto in ordine
+doubts-empty-body = Il curatore non ha altre domande. Ogni risposta è nella cronologia e si può annullare.
+doubts-paused-title = Per ora è tutto
+doubts-paused-body = { $count ->
+    [one] Hai saltato 1 dubbio: resta qui finché non decidi.
+   *[other] Hai saltato { $count } dubbi: restano qui finché non decidi.
+} Le altre risposte sono già nella cronologia.
+doubts-review = { $count ->
+    [one] Riprendi il dubbio saltato
+   *[other] Riprendi i { $count } saltati
+}
+doubts-undo-last = Annulla l’ultima scelta
+doubts-announce-answered = Risposto: { $answer }
+doubts-announce-skipped = Saltato per ora
+doubts-announce-undone = Scelta annullata: la carta è tornata
+doubts-failed = Non riesco a salvare la risposta. Riprova.
+doubts-load-failed = Non riesco a leggere i dubbi.
+
+## Le domande. $text e $other sono frasi, nomi o azioni come li ha letti il curatore.
+
+doubt-q-generic = Il curatore non è sicuro di questo cambiamento.
+doubt-q-new-project = Creo il progetto «{ $name }»?
+doubt-q-assignment = Questa fonte appartiene a «{ $project }»?
+doubt-q-same-person = «{ $name }» e «{ $other }» sono la stessa persona?
+doubt-q-same-person-many = «{ $name }» è una persona che conosci già?
+doubt-q-item = Aggiungo { $kind ->
+    [action] l’azione
+    [requirement] il requisito
+    [openQuestion] la domanda aperta
+   *[decision] la decisione
+} «{ $text }»?
+doubt-q-item-update = «{ $text }» aggiorna «{ $other }»?
+doubt-q-close-action = L’azione «{ $text }» è fatta?
+doubt-q-replace = «{ $text }» sostituisce «{ $other }»?
+
+## Le risposte
+
+doubt-a-create = Sì, crea il progetto
+doubt-a-yes-but = Sì, ma cambio nome o aspetto…
+doubt-a-not-project = No, non è un progetto
+doubt-a-assign = Sì, è di { $project }
+doubt-a-not-assign = No, è di un altro
+doubt-a-merge = Sì, unisci le due schede
+doubt-a-two-people = No, sono due persone
+doubt-a-is-person = Sì, è { $name }
+doubt-a-new-person = No, è una persona nuova
+doubt-a-add = Sì, aggiungi
+doubt-a-skip-item = No, lascia stare
+doubt-a-update = Sì, aggiorna
+doubt-a-keep-both-items = No, è una cosa nuova
+doubt-a-close = Sì, chiudila
+doubt-a-keep-open = No, è ancora aperta
+doubt-a-replace = Sì, vale la nuova
+doubt-a-keep-both = No, tienile entrambe
+
+## «Sì, ma…»: il nuovo progetto con un altro nome, icona o colore
+
+doubts-edit-title = Sì, ma così
+doubts-edit-group = Nuovo progetto con nome, icona e colore
+doubts-edit-name = Nome del progetto
+doubts-edit-back = Indietro
+doubts-edit-hint = Si cambiano anche dopo, dalla barra laterale
+doubts-edit-create = Crea «{ $name }»
+doubts-edit-unnamed = senza nome

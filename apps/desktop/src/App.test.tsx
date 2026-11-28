@@ -36,12 +36,11 @@ describe('App shell', () => {
       link('Sources'),
       link('Projects'),
       link('People'),
+      link('Doubts'),
       link('Settings'),
     ]);
-    // Screens of later issues and phases stay hidden.
-    for (const later of ['Doubts', 'Chat']) {
-      expect(screen.queryByRole('link', { name: later })).not.toBeInTheDocument();
-    }
+    // Screens of later phases stay hidden.
+    expect(screen.queryByRole('link', { name: 'Chat' })).not.toBeInTheDocument();
   });
 
   it('starts on Home', async () => {
@@ -78,6 +77,8 @@ describe('App shell', () => {
     await user.keyboard('{ArrowDown}');
     expect(link('People')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
+    expect(link('Doubts')).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
     expect(link('Settings')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
     expect(link('Home')).toHaveFocus();
@@ -97,6 +98,7 @@ describe('App shell', () => {
       link('Sources'),
       link('Projects'),
       link('People'),
+      link('Doubts'),
       link('Settings'),
     ];
     for (const control of order) {

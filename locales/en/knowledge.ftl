@@ -314,3 +314,92 @@ brief-aliases = Also called: { $aliases }
 brief-due = due { $date }
 brief-meeting = meeting
 brief-note = note
+
+## Doubts: the review queue, one card at a time
+
+nav-doubts = Doubts
+# A sidebar item with a count, for VoiceOver: "Doubts, 3 waiting".
+nav-count = { $label }, { $count } waiting
+doubts-title = Doubts
+doubts-desc = One card at a time: right accepts the curator's proposal, left skips.
+doubts-progress = { $current } of { $total }
+doubts-progress-done = { $done } of { $total } resolved
+# The role of the card on top, for VoiceOver.
+doubts-card = doubt { $current } of { $total }
+doubts-source = Source:
+doubts-source-none = Asked by the curator
+doubts-source-meeting = { $when } · { $minutes } min
+doubts-source-note = { $when } · note
+doubts-open-passage = Open { $source } at the passage
+doubts-why = Why I have a doubt
+doubts-proposal = my proposal
+doubts-new-project-kind = New project proposed by the curator
+doubts-stamp-skip = Skip
+doubts-skip = Skip for now
+doubts-undo = Undo
+doubts-hint = Drag or press
+doubts-accept = Accept the proposal
+doubts-empty-title = All clear
+doubts-empty-body = The curator has no more questions. Every answer is in the history and can be undone.
+doubts-paused-title = That's all for now
+doubts-paused-body = { $count ->
+    [one] You skipped 1 doubt: it stays here until you decide.
+   *[other] You skipped { $count } doubts: they stay here until you decide.
+} The other answers are already in the history.
+doubts-review = { $count ->
+    [one] Go back to the skipped doubt
+   *[other] Go back to the { $count } skipped
+}
+doubts-undo-last = Undo the last choice
+doubts-announce-answered = Answered: { $answer }
+doubts-announce-skipped = Skipped for now
+doubts-announce-undone = Choice undone: the card is back
+doubts-failed = Couldn't save the answer. Try again.
+doubts-load-failed = Couldn't read the doubts.
+
+## The questions. $text and $other are statements, names or actions as the curator read them.
+
+doubt-q-generic = The curator isn't sure about this change.
+doubt-q-new-project = Create the project “{ $name }”?
+doubt-q-assignment = Does this source belong to “{ $project }”?
+doubt-q-same-person = Are “{ $name }” and “{ $other }” the same person?
+doubt-q-same-person-many = Is “{ $name }” someone you already know?
+doubt-q-item = Add { $kind ->
+    [action] the action
+    [requirement] the requirement
+    [openQuestion] the open question
+   *[decision] the decision
+} “{ $text }”?
+doubt-q-item-update = Does “{ $text }” update “{ $other }”?
+doubt-q-close-action = Is the action “{ $text }” done?
+doubt-q-replace = Does “{ $text }” replace “{ $other }”?
+
+## The answers
+
+doubt-a-create = Yes, create the project
+doubt-a-yes-but = Yes, but change the name or look…
+doubt-a-not-project = No, it isn't a project
+doubt-a-assign = Yes, it's { $project }
+doubt-a-not-assign = No, it belongs elsewhere
+doubt-a-merge = Yes, merge the two
+doubt-a-two-people = No, they're two people
+doubt-a-is-person = Yes, it's { $name }
+doubt-a-new-person = No, someone new
+doubt-a-add = Yes, add it
+doubt-a-skip-item = No, leave it out
+doubt-a-update = Yes, update it
+doubt-a-keep-both-items = No, it's something new
+doubt-a-close = Yes, close it
+doubt-a-keep-open = No, it's still open
+doubt-a-replace = Yes, the new one holds
+doubt-a-keep-both = No, keep both
+
+## "Yes, but": the new project with another name, icon or colour
+
+doubts-edit-title = Yes, but like this
+doubts-edit-group = New project with name, icon and colour
+doubts-edit-name = Project name
+doubts-edit-back = Back
+doubts-edit-hint = They can change later too, from the sidebar
+doubts-edit-create = Create “{ $name }”
+doubts-edit-unnamed = untitled

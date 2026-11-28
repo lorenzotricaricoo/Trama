@@ -1,0 +1,648 @@
+import { isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useDragControls,
+  useMotionValue,
+  useReducedMotionConfig,
+  useTransform,
+  type MotionValue,
+  type PanInfo,
+  type Variants,
+} from 'motion/react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import { Button } from 'react-aria-components';
+import { useI18n } from '../i18n/I18nProvider';
+import type { OpenCitation } from '../knowledge/Citations';
+import type { SourceRow } from '../notes/api';
+import type { ShowNotice } from '../shell/Notice';
+import { spring } from '../motion';
+import { ArrowCounterClockwiseIcon, CheckIcon } from '../ui/icons';
+import {
+  DOUBTS_EVENT,
+  answerDoubt,
+  listDoubts,
+  reopenDoubt,
+  skipDoubt,
+  unanswerDoubt,
+  type DoubtCard,
+  type ProjectOverrides,
+} from './api';
+import {
+  answeredWith,
+  choices as choicesOf,
+  dragOutcome,
+  proposalIndex,
+  type Choice,
+} from './choices';
+import { CardBody, ProjectEditor } from './DoubtCard';
+import './doubts.css';
+
+/** The key that takes the last step back, shown on its buttons. */
+const UNDO_KEY = 'Z';
+/** Cards seen in the stack. */
+const STACK = 3;
+
+type Direction = 1 | -1;
+
+/** A step of the session that Undo takes back. */
+interface Step {
+  id: string;
+  type: 'answer' | 'skip';
+  direction: Direction;
+  /** The cards answered with this one (the same new project), back with it on undo. */
+  with: string[];
+}
+
+/** How cards come and go: the direction of the last move, and whether it was an undo. */
+interface Flow {
+  direction: Direction;
+  undo: boolean;
+  reduced: boolean;
+}
+
+const pose = (index: number) => ({ y: 14 * index, scale: 1 - 0.045 * index });
+
+const cardVariants = (index: number): Variants => ({
+  enter: (flow: Flow) =>
+    index === 0 && flow.undo && !flow.reduced
+      ? { x: flow.direction * 700, y: -40, rotate: flow.direction * 22, opacity: 0 }
+      : { ...pose(STACK), opacity: 0 },
+  pose: { x: 0, ...pose(index), rotate: 0, opacity: 1, transition: spring.soft },
+  exit: (flow: Flow) =>
+    flow.reduced
+      ? { opacity: 0, transition: { duration: 0.14 } }
+      : {
+          x: flow.direction * 900,
+          y: -50,
+          rotate: flow.direction * 18,
+          opacity: 0,
+          transition: { duration: 0.42, ease: [0.2, 0.6, 0.4, 1] },
+        },
+});
+
+interface StackCardProps {
+  card: DoubtCard;
+  index: number;
+  choices: readonly Choice[];
+  label: string;
+  editing: boolean;
+  flow: Flow;
+  /** How far the top card is dragged, from 0 to 1: the cards below rise with it. */
+  lift: MotionValue<number>;
+  reduced: boolean;
+  onChoose: (index: number, dragged?: boolean) => void;
+  onSkip: (dragged?: boolean) => void;
+  onEdit: (on: boolean) => void;
+  onConfirmEdit: (overrides: ProjectOverrides) => void;
+  onOpenSource: (source: SourceRow) => void;
+  onOpenCitation: OpenCitation;
+}
+
+function StackCard({
+  card,
+  index,
+  choices,
+  label,
+  editing,
+  flow,
+  lift,
+  reduced,
+  onChoose,
+  onSkip,
+  onEdit,
+  onConfirmEdit,
+  onOpenSource,
+  onOpenCitation,
+}: StackCardProps) {
+  const { t } = useI18n();
+  const top = index === 0;
+  const x = useMotionValue(0);
+  const grip = useRef(1);
+  const left = useRef(false);
+  const controls = useDragControls();
+  const rotate = useTransform(x, (value) =>
+    reduced ? 0 : Math.max(-16, Math.min(16, (value / 600) * 26)) * grip.current,
+  );
+  const yes = useTransform(x, [0, 100], [0, 1]);
+  const no = useTransform(x, [-100, 0], [1, 0]);
+  // The cards below follow the drag of the top one.
+  const liftY = useTransform(lift, (p) => (top ? 0 : -14 * p));
+  const liftScale = useTransform(lift, (p) => (top ? 1 : 1 + 0.045 * p));
+  const proposal = choices[proposalIndex(choices)];
+
+  useEffect(() => {
+    if (!top) return;
+    return x.on('change', (value) => {
+      if (!left.current) lift.set(Math.min(Math.abs(value) / 150, 1));
+    });
+  }, [top, x, lift]);
+
+  const startDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (!top || editing) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if ((event.target as HTMLElement).closest('button, a, input, [role="link"]')) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    // Held low, the card turns the other way, as a real card would.
+    grip.current = event.clientY - box.top > box.height * 0.6 ? -1 : 1;
+    controls.start(event);
+  };
+
+  const endDrag = (_: unknown, info: PanInfo) => {
+    const outcome = dragOutcome(info.offset.x, info.velocity.x);
+    if (outcome === 'accept') {
+      left.current = true;
+      onChoose(proposalIndex(choices), true);
+      return;
+    }
+    if (outcome === 'skip') {
+      left.current = true;
+      onSkip(true);
+      return;
+    }
+    if (reduced) {
+      x.set(0);
+    } else {
+      void animate(x, 0, spring.soft);
+    }
+    void animate(lift, 0, reduced ? { duration: 0 } : spring.soft);
+  };
+
+  return (
+    <motion.article
+      className="ds-card"
+      data-top={top || undefined}
+      style={{ zIndex: STACK - index }}
+      custom={flow}
+      variants={cardVariants(index)}
+      initial="enter"
+      animate="pose"
+      exit="exit"
+      aria-hidden={top ? undefined : true}
+      inert={!top}
+      aria-labelledby={top ? `doubt-q-${card.id}` : undefined}
+      aria-roledescription={top ? label : undefined}
+    >
+      <motion.div className="ds-lift" style={{ y: liftY, scale: liftScale }}>
+        <motion.section
+          className="ds-face"
+          style={{ x, rotate }}
+          drag={top && !editing ? 'x' : false}
+          dragControls={controls}
+          dragListener={false}
+          dragMomentum={false}
+          onPointerDown={startDrag}
+          onDragEnd={endDrag}
+        >
+          {top && (
+            <>
+              <motion.div className="ds-stamp ds-yes" style={{ opacity: yes }} aria-hidden>
+                <CheckIcon />
+                <span>{proposal?.label}</span>
+              </motion.div>
+              <motion.div className="ds-stamp ds-no" style={{ opacity: no }} aria-hidden>
+                <span>{t('doubts-stamp-skip')}</span>
+              </motion.div>
+            </>
+          )}
+          {top && editing ? (
+            <ProjectEditor
+              card={card}
+              onBack={() => {
+                onEdit(false);
+              }}
+              onConfirm={onConfirmEdit}
+            />
+          ) : (
+            <CardBody
+              card={card}
+              choices={choices}
+              top={top}
+              onChoose={(choice) => {
+                onChoose(choice);
+              }}
+              onOpenSource={onOpenSource}
+              onOpenCitation={onOpenCitation}
+            />
+          )}
+          <motion.span
+            className="ds-dim"
+            aria-hidden
+            initial={false}
+            animate={{ opacity: Math.min(0.85, 0.3 * index) }}
+          />
+        </motion.section>
+      </motion.div>
+    </motion.article>
+  );
+}
+
+interface DoubtsScreenProps {
+  onNotice: ShowNotice;
+  /** The doubts waiting changed: the sidebar counts them again. */
+  onCountChange: () => void;
+  onOpenSource: (source: SourceRow) => void;
+  onOpenCitation: OpenCitation;
+}
+
+/** Whether a key press belongs to a field, a menu or a dialog rather than to the cards. */
+function elsewhere(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) {
+    return true;
+  }
+  return target.closest('[role="dialog"], [role="menu"], [role="listbox"]') !== null;
+}
+
+/**
+ * The review queue (flow F5): one card at a time. Dragging right or → accepts the
+ * curator's proposal, left or ← skips for now, 1–5 picks an answer, Z takes the last one
+ * back. A new project can be accepted with another name, icon or colour.
+ */
+export default function DoubtsScreen({
+  onNotice,
+  onCountChange,
+  onOpenSource,
+  onOpenCitation,
+}: DoubtsScreenProps) {
+  const { t } = useI18n();
+  const reduced = useReducedMotionConfig() ?? false;
+  const [cards, setCards] = useState<Map<string, DoubtCard> | null>(null);
+  const [queue, setQueue] = useState<string[]>([]);
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [log, setLog] = useState<Step[]>([]);
+  /** The doubts of this visit, in order, for the progress steps. */
+  const [session, setSession] = useState<string[]>([]);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [flow, setFlow] = useState<Flow>({ direction: 1, undo: false, reduced });
+  const [status, setStatus] = useState('');
+  const lift = useMotionValue(0);
+  const stage = useRef<HTMLDivElement>(null);
+  // Answers reach the core in the order they were given.
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+
+  const merge = useCallback((list: DoubtCard[], initial: boolean) => {
+    setCards((current) => {
+      const next = new Map(initial ? [] : (current ?? []));
+      for (const card of list) next.set(card.id, card);
+      return next;
+    });
+    const known = (ids: readonly string[]) => new Set(ids);
+    setSession((current) => {
+      const seen = known(current);
+      return [...current, ...list.map((card) => card.id).filter((id) => !seen.has(id))];
+    });
+    setQueue((current) => {
+      const seen = known(current);
+      const open = list.filter((card) => card.state === 'open').map((card) => card.id);
+      return initial ? open : [...current, ...open.filter((id) => !seen.has(id))];
+    });
+    if (initial) {
+      setSkipped(list.filter((card) => card.state === 'skipped').map((card) => card.id));
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    listDoubts()
+      .then((list) => {
+        if (active) merge(list, true);
+      })
+      .catch((error: unknown) => {
+        console.error('Cannot load the doubts', error);
+        if (active) {
+          setCards(new Map());
+          onNotice(t('doubts-load-failed'));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [merge, onNotice, t]);
+
+  // New doubts from the curator join the end of the queue.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const unlisten = listen<number>(DOUBTS_EVENT, () => {
+      listDoubts()
+        .then((list) => {
+          merge(list, false);
+        })
+        .catch((error: unknown) => {
+          console.error('Cannot load the new doubts', error);
+        });
+    });
+    return () => {
+      void unlisten.then((stop) => {
+        stop();
+      });
+    };
+  }, [merge]);
+
+  const run = useCallback(
+    (work: () => Promise<void>, undo: () => void) => {
+      chain.current = chain.current
+        .then(work)
+        .then(onCountChange)
+        .catch((error: unknown) => {
+          console.error('Cannot save the answer to a doubt', error);
+          undo();
+          onNotice(t('doubts-failed'));
+        });
+    },
+    [onCountChange, onNotice, t],
+  );
+
+  const headId = queue[0];
+  const head = headId === undefined ? undefined : cards?.get(headId);
+  const headChoices = useMemo(() => (head ? choicesOf(t, head) : []), [head, t]);
+
+  // Focus follows the stack: after an answer, the question of the next card.
+  const refocus = useCallback(() => {
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && stage.current?.contains(active) !== true) return;
+      const heading = stage.current?.querySelector<HTMLElement>('[data-top] .ds-q');
+      (heading ?? stage.current)?.focus();
+    });
+  }, []);
+
+  const leave = (id: string, direction: Direction) => {
+    lift.set(0);
+    setFlow({ direction, undo: false, reduced });
+    setEditing(null);
+    setQueue((current) => current.filter((other) => other !== id));
+    refocus();
+  };
+
+  const choose = (index: number, overrides?: ProjectOverrides) => {
+    if (!head) return;
+    const choice = headChoices[index];
+    if (!choice) return;
+    if (choice.edit && overrides === undefined) {
+      setEditing(head.id);
+      return;
+    }
+    const { id } = head;
+    const together = cards ? answeredWith(head, [...queue, ...skipped], cards) : [];
+    const gone = new Set(together);
+    leave(id, 1);
+    setQueue((current) => current.filter((other) => !gone.has(other)));
+    setSkipped((current) => current.filter((other) => !gone.has(other)));
+    setLog((current) => [
+      ...current.filter((step) => !gone.has(step.id)),
+      { id, type: 'answer', direction: 1, with: together },
+    ]);
+    setStatus(t('doubts-announce-answered', { answer: overrides?.name ?? choice.label }));
+    run(
+      () => answerDoubt(id, choice.option, overrides),
+      () => {
+        setQueue((current) => [id, ...together, ...current]);
+        setLog((current) => current.filter((step) => step.id !== id));
+      },
+    );
+  };
+
+  const skip = () => {
+    if (!head) return;
+    const { id } = head;
+    leave(id, -1);
+    setSkipped((current) => [...current, id]);
+    setLog((current) => [...current, { id, type: 'skip', direction: -1, with: [] }]);
+    setStatus(t('doubts-announce-skipped'));
+    run(
+      () => skipDoubt(id),
+      () => {
+        setSkipped((current) => current.filter((other) => other !== id));
+        setQueue((current) => [id, ...current]);
+      },
+    );
+  };
+
+  const undo = () => {
+    const last = log.at(-1);
+    if (!last) return;
+    setLog((current) => current.slice(0, -1));
+    setFlow({ direction: last.direction, undo: true, reduced });
+    setEditing(null);
+    setSkipped((current) => current.filter((id) => id !== last.id));
+    // The cards answered with it open again too, right after it.
+    const back = [last.id, ...last.with];
+    setQueue((current) => [...back, ...current.filter((id) => !back.includes(id))]);
+    setStatus(t('doubts-announce-undone'));
+    refocus();
+    run(
+      () => (last.type === 'answer' ? unanswerDoubt(last.id) : reopenDoubt(last.id)),
+      () => {
+        setQueue((current) => current.filter((id) => !back.includes(id)));
+        if (last.type === 'skip') setSkipped((current) => [...current, last.id]);
+      },
+    );
+  };
+
+  const review = () => {
+    const ids = skipped;
+    if (ids.length === 0) return;
+    setFlow({ direction: -1, undo: true, reduced });
+    setSkipped([]);
+    setQueue((current) => [...ids, ...current]);
+    setLog((current) => current.filter((step) => step.type !== 'skip'));
+    refocus();
+    run(
+      () => Promise.all(ids.map((id) => reopenDoubt(id))).then(() => undefined),
+      () => undefined,
+    );
+  };
+
+  // Keys: 1–9 answer, → accepts, ← or S skips, Z takes the last step back.
+  const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  const onKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (editing !== null || elsewhere(event.target)) return;
+    const key = event.key;
+    if (key === 'z' || key === 'Z') {
+      if (log.length > 0) {
+        event.preventDefault();
+        undo();
+      }
+      return;
+    }
+    if (!head) return;
+    if (/^[1-9]$/.test(key)) {
+      const index = Number(key) - 1;
+      if (headChoices[index]) {
+        event.preventDefault();
+        choose(index);
+      }
+    } else if (key === 'ArrowRight') {
+      event.preventDefault();
+      choose(proposalIndex(headChoices));
+    } else if (key === 'ArrowLeft' || key === 's' || key === 'S') {
+      event.preventDefault();
+      skip();
+    }
+  };
+  // The latest handler, so the listener is added once.
+  useEffect(() => {
+    keys.current = onKey;
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => {
+      keys.current(event);
+    };
+    window.addEventListener('keydown', listener);
+    return () => {
+      window.removeEventListener('keydown', listener);
+    };
+  }, []);
+
+  const steps = session
+    .filter((id) => cards?.has(id))
+    .map((id) =>
+      id === headId ? 'cur' : queue.includes(id) ? 'todo' : skipped.includes(id) ? 'skip' : 'done',
+    );
+  const total = steps.length;
+  const done = steps.filter((step) => step === 'done').length;
+  const current = steps.indexOf('cur') + 1;
+  const visible = queue
+    .slice(0, STACK)
+    .map((id) => cards?.get(id))
+    .filter((card): card is DoubtCard => card !== undefined);
+  const empty = cards !== null && visible.length === 0;
+
+  return (
+    <div className="screen ds-screen">
+      <header className="screen-top">
+        <h1 className="screen-title">{t('doubts-title')}</h1>
+        <p className="screen-desc">{t('doubts-desc')}</p>
+      </header>
+      <div className="ds-wrap">
+        {cards !== null && (
+          <div className="ds-root">
+            <div className="ds-prog">
+              <span className="ds-steps" aria-hidden>
+                {steps.map((step, index) => (
+                  <span key={session[index]} className="ds-step" data-step={step} />
+                ))}
+              </span>
+              <span className="ds-progl">
+                {empty
+                  ? t('doubts-progress-done', { done, total })
+                  : t('doubts-progress', { current, total })}
+              </span>
+            </div>
+            <div className="ds-stage" ref={stage} tabIndex={-1}>
+              {empty && (
+                <div className="ds-empty">
+                  <span className="ds-ok" aria-hidden>
+                    <span className="ds-ring" />
+                    <span className="ds-ring ds-ring2" />
+                    <CheckIcon className="ds-chk" />
+                  </span>
+                  <h2 className="ds-et">
+                    {skipped.length > 0 ? t('doubts-paused-title') : t('doubts-empty-title')}
+                  </h2>
+                  <p className="ds-ed">
+                    {skipped.length > 0
+                      ? t('doubts-paused-body', { count: skipped.length })
+                      : t('doubts-empty-body')}
+                  </p>
+                  <div className="ds-ea">
+                    {skipped.length > 0 && (
+                      <Button className="btn pj-primary" onPress={review}>
+                        {t('doubts-review', { count: skipped.length })}
+                      </Button>
+                    )}
+                    {log.length > 0 && (
+                      <Button className="btn" onPress={undo}>
+                        {t('doubts-undo-last')}
+                        <kbd className="kbd" aria-hidden>
+                          {UNDO_KEY}
+                        </kbd>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+              <AnimatePresence initial={false} custom={flow}>
+                {visible.map((card, index) => (
+                  <StackCard
+                    key={card.id}
+                    card={card}
+                    index={index}
+                    choices={index === 0 ? headChoices : choicesOf(t, card)}
+                    label={t('doubts-card', { current: current + index, total })}
+                    editing={editing === card.id}
+                    flow={flow}
+                    lift={lift}
+                    reduced={reduced}
+                    onChoose={(choice) => {
+                      choose(choice);
+                    }}
+                    onSkip={skip}
+                    onEdit={(on) => {
+                      setEditing(on ? card.id : null);
+                      if (!on) refocus();
+                    }}
+                    onConfirmEdit={(overrides) => {
+                      choose(
+                        headChoices.findIndex((choice) => choice.edit),
+                        overrides,
+                      );
+                    }}
+                    onOpenSource={onOpenSource}
+                    onOpenCitation={onOpenCitation}
+                  />
+                ))}
+              </AnimatePresence>
+            </div>
+            {!empty && (
+              <div className="ds-acts">
+                <Button className="btn" onPress={skip}>
+                  <kbd className="kbd" aria-hidden>
+                    ←
+                  </kbd>
+                  {t('doubts-skip')}
+                </Button>
+                <Button className="btn" isDisabled={log.length === 0} onPress={undo}>
+                  <ArrowCounterClockwiseIcon aria-hidden />
+                  {t('doubts-undo')}
+                  <kbd className="kbd" aria-hidden>
+                    {UNDO_KEY}
+                  </kbd>
+                </Button>
+                <span className="ds-hint">
+                  {t('doubts-hint')} <kbd className="kbd">1</kbd>–
+                  <kbd className="kbd">{Math.max(1, Math.min(9, headChoices.length))}</kbd>
+                </span>
+                <Button
+                  className="btn pj-primary"
+                  onPress={() => {
+                    choose(proposalIndex(headChoices));
+                  }}
+                >
+                  {t('doubts-accept')}
+                  <kbd className="kbd ds-kbd-pri" aria-hidden>
+                    →
+                  </kbd>
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="visually-hidden" role="status" aria-live="polite">
+        {status}
+      </div>
+    </div>
+  );
+}

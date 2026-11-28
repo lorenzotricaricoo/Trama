@@ -7,6 +7,14 @@ meeting-ready-title = Meeting pronto
 meeting-ready-body = La trascrizione e il riassunto sono pronti.
 meeting-failed-title = Trascrizione non riuscita
 meeting-failed-body = Apri il meeting in { -brand } per riprovare.
+# Quando il curatore, leggendo una fonte, chiede ciò di cui non è sicuro.
+doubts-new-title = { $count ->
+    [one] Il curatore ha un dubbio
+   *[other] Il curatore ha { $count } dubbi
+}
+# $title è la fonte letta dal curatore.
+doubts-new-body-source = Da «{ $title }». Rispondi in Dubbi.
+doubts-new-body = Rispondi in Dubbi, una carta alla volta.
 
 ## Elemento della barra dei menu. Registra, Nuova nota, Impostazioni ed Esci usano le
 ## etichette di menu.ftl.
