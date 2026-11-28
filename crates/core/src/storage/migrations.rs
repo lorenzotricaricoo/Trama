@@ -18,6 +18,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0006_knowledge.sql"),
     include_str!("migrations/0007_knowledge_search.sql"),
     include_str!("migrations/0008_change_source.sql"),
+    include_str!("migrations/0009_maintenance.sql"),
 ];
 
 /// Schema version written by this build.
@@ -298,7 +299,7 @@ mod tests {
         assert_eq!(queued.len(), 1);
         assert_eq!(
             queued[0].target_id,
-            id("01900000-0000-7000-8000-000000000002")
+            Some(id("01900000-0000-7000-8000-000000000002"))
         );
         assert_eq!(
             library
@@ -562,6 +563,63 @@ mod tests {
             .unwrap();
         let note = Some("01900000-0000-7000-8000-0000000000a1".to_owned());
         assert_eq!(rows, vec![(note.clone(), None), (note, None), (None, None)]);
+    }
+
+    #[test]
+    fn doubts_gain_same_project_and_keep_their_changes() {
+        let mut conn = memory();
+        migrate(&mut conn, &MIGRATIONS[..8]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO doubt (id, kind, question, state, answer, created_at, answered_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a4', 'same_person', '{}', 'answered',
+                     '{}', 1, 2);
+             INSERT INTO doubt (id, kind, question, state, created_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a5', 'item', '{}', 'open', 3);
+             INSERT INTO change (id, at, actor, operation, target_kind, target_id, after,
+                                 doubt_id, state)
+             VALUES ('01900000-0000-7000-8000-0000000000b2', 1, 'user', 'merge', 'person',
+                     '01900000-0000-7000-8000-0000000000c2', '{}',
+                     '01900000-0000-7000-8000-0000000000a4', 'applied');",
+        )
+        .unwrap();
+        assert!(
+            conn.execute(
+                "INSERT INTO doubt (id, kind, question, state, created_at)
+                 VALUES ('x', 'same_project', '{}', 'open', 1)",
+                [],
+            )
+            .is_err()
+        );
+        migrate(&mut conn, MIGRATIONS).unwrap();
+        let doubt: Option<String> = conn
+            .query_row(
+                "SELECT doubt_id FROM change WHERE id = '01900000-0000-7000-8000-0000000000b2'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            doubt.as_deref(),
+            Some("01900000-0000-7000-8000-0000000000a4")
+        );
+        let doubts: i64 = conn
+            .query_row("SELECT COUNT(*) FROM doubt", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(doubts, 2);
+        conn.execute(
+            "INSERT INTO doubt (id, kind, question, state, created_at)
+             VALUES ('x', 'same_project', '{}', 'open', 1)",
+            [],
+        )
+        .unwrap();
+        let open: Vec<String> = conn
+            .prepare("SELECT id FROM doubt INDEXED BY doubt_open WHERE state = 'open'")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(open.len(), 2);
     }
 
     #[test]

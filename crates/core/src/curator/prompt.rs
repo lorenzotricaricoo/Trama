@@ -37,6 +37,12 @@ pub(crate) const ASSIGNMENT_SCHEMA: &str = include_str!("schemas/assignment.sche
 pub(crate) const EXTRACTION_SCHEMA: &str = include_str!("schemas/extraction.schema.json");
 pub(crate) const FILTER_SCHEMA: &str = include_str!("schemas/filter.schema.json");
 pub(crate) const LINKING_SCHEMA: &str = include_str!("schemas/linking.schema.json");
+pub(crate) const MAINTENANCE_PROMPT: &str = include_str!("prompts/maintenance.txt");
+pub(crate) const MAINTENANCE_SCHEMA: &str = include_str!("schemas/maintenance.schema.json");
+
+/// Version of the maintenance prompt, schema and input format, apart from the run on a
+/// source ([`PROMPT_VERSION`]): `maintenance-v1`.
+pub const MAINTENANCE_PROMPT_VERSION: &str = "maintenance-v1";
 
 /// The instruction that ends every system prompt. The client asks for the schema as a
 /// `json_schema` response format, and adds the schema to the prompt itself when a
@@ -311,6 +317,29 @@ pub(crate) fn messages(system: String, user: String) -> Vec<Message> {
     vec![Message::system(system), Message::user(user)]
 }
 
+/// The system prompt of the maintenance pass; reasons in `language`.
+pub(crate) fn maintenance_system(language: &str) -> String {
+    in_language(
+        &MAINTENANCE_PROMPT.replace("{format_hint}", FORMAT_HINT),
+        language,
+    )
+}
+
+/// The reply schema of the maintenance pass.
+pub(crate) fn maintenance_schema(language: &str) -> JsonSchema {
+    JsonSchema {
+        name: "curator_maintenance".to_owned(),
+        schema: serde_json::from_str(&in_language(MAINTENANCE_SCHEMA, language))
+            .expect("curator schemas are JSON"),
+        strict: true,
+    }
+}
+
+/// The user message of the maintenance pass: the candidates, as in the evaluation.
+pub(crate) fn maintenance_user<T: Serialize + ?Sized>(candidates: &T) -> String {
+    format!("CANDIDATES\n{}", python_json(candidates))
+}
+
 // Replies, following the schemas.
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -411,6 +440,21 @@ pub(crate) struct LinkRow {
     pub known_id: String,
     /// `closes`, `updates` or `replaces`.
     pub relation: String,
+    pub confidence: f64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub(crate) struct MaintenanceReply {
+    pub verdicts: Vec<MaintenanceVerdict>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub(crate) struct MaintenanceVerdict {
+    pub id: String,
+    /// The same person or project, or decision `b` replaces decision `a`.
+    #[serde(rename = "match")]
+    pub matches: bool,
     pub confidence: f64,
     pub reason: String,
 }
@@ -549,6 +593,23 @@ pub(crate) fn check_linking(value: &Value) -> Result<(), ProviderError> {
     problems.into_result()
 }
 
+/// The maintenance pass must judge every candidate of `ids`, as the filter does.
+pub(crate) fn check_maintenance(value: &Value, ids: &[String]) -> Result<(), ProviderError> {
+    let reply: MaintenanceReply = parse(value)?;
+    let mut problems = Problems::default();
+    for (i, row) in reply.verdicts.iter().enumerate() {
+        let path = format!("$.verdicts[{i}]");
+        problems.confidence(path.clone(), row.confidence);
+        problems.text(format!("{path}.reason"), &row.reason, MIN_TEXT_LETTERS);
+    }
+    for id in ids {
+        if !reply.verdicts.iter().any(|row| row.id.trim() == id) {
+            problems.0.push(format!("$.verdicts: no verdict for {id}"));
+        }
+    }
+    problems.into_result()
+}
+
 /// The filter must judge every candidate: a verdict missing for one of them is a
 /// degenerate reply too.
 pub(crate) fn check_filter(
@@ -619,6 +680,7 @@ mod tests {
             (EXTRACTION_PROMPT, "prompts/extraction.txt"),
             (FILTER_PROMPT, "prompts/filter.txt"),
             (LINKING_PROMPT, "prompts/linking.txt"),
+            (MAINTENANCE_PROMPT, "prompts/maintenance.txt"),
         ] {
             assert_eq!(ours, eval_file(theirs), "{theirs}");
         }
@@ -627,6 +689,7 @@ mod tests {
             (EXTRACTION_SCHEMA, "schemas/extraction.schema.json"),
             (FILTER_SCHEMA, "schemas/filter.schema.json"),
             (LINKING_SCHEMA, "schemas/linking.schema.json"),
+            (MAINTENANCE_SCHEMA, "schemas/maintenance.schema.json"),
         ] {
             let ours: Value = serde_json::from_str(ours).unwrap();
             let theirs: Value = serde_json::from_str(&eval_file(theirs)).unwrap();

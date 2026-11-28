@@ -110,6 +110,11 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
 - The **user's answers win.** Answering a doubt, undoing a change or editing an item is
   recorded as a change by the user. The curator never applies the same change again over
   the user's decision.
+- The **maintenance pass** (the `maintain` job, [data model](../architecture/data-model.md#maintenance-pass))
+  applies nothing on its own. It only asks: two people or two projects that may be the
+  same, two decisions in force that may contradict each other, and an action open for a
+  long time that nobody mentions any more. A merge the user refused or undid is never
+  asked again.
 
 ### What the user can do
 

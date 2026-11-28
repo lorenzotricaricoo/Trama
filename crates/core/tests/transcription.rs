@@ -711,13 +711,13 @@ fn a_completed_transcription_queues_the_summary() {
         .iter()
         .find(|e| e.job.kind == JobKind::Summarize)
         .expect("no event for the summary job");
-    assert_eq!(queued.job.target_id, id);
+    assert_eq!(queued.job.target_id, Some(id));
     assert_eq!(queued.job.state, JobState::Queued);
     let active = lock(&library).active_jobs().unwrap();
     assert!(
         active
             .iter()
-            .any(|job| job.kind == JobKind::Summarize && job.target_id == id),
+            .any(|job| job.kind == JobKind::Summarize && job.target_id == Some(id)),
         "{active:?}"
     );
 }
@@ -733,7 +733,7 @@ fn a_completed_transcription_queues_the_audio_deletion_only_when_due() {
         .iter()
         .find(|e| e.job.kind == JobKind::DeleteAudio)
         .expect("no event for the audio deletion");
-    assert_eq!(queued.job.target_id, id);
+    assert_eq!(queued.job.target_id, Some(id));
     drop(runner);
 
     // "7 days": nothing is queued yet.

@@ -192,7 +192,8 @@ impl JobHandler for Summarize {
     }
 
     fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
-        let result = self.attempt(job, ctx);
+        let source_id = job.target()?;
+        let result = self.attempt(job, source_id, ctx);
         let last_failure = match &result {
             Ok(()) => false,
             Err(err) => !ctx.should_stop() && (!err.retryable || job.attempts >= job.max_attempts),
@@ -201,33 +202,27 @@ impl JobHandler for Summarize {
             // This was the last attempt. The transcript is complete and the summary is
             // optional: the meeting is ready, and the failed job stays visible with its
             // code until the user retries it.
-            if let Err(storage) = mark_ready(&mut ctx.library(), job.target_id) {
-                eprintln!(
-                    "trama: cannot mark meeting {} as ready: {storage}",
-                    job.target_id
-                );
+            if let Err(storage) = mark_ready(&mut ctx.library(), source_id) {
+                eprintln!("trama: cannot mark meeting {source_id} as ready: {storage}");
             }
         }
         // The curator reads the meeting after its summary, or once there will be none
         // (ADR 0009, "When it runs"). It does not need the summary, so a failure to queue
         // it is only logged.
         if (result.is_ok() || last_failure)
-            && let Err(err) = crate::curator::job::enqueue_after_summary(ctx, job.target_id)
+            && let Err(err) = crate::curator::job::enqueue_after_summary(ctx, source_id)
         {
-            eprintln!(
-                "trama: cannot queue the curation of meeting {}: {err}",
-                job.target_id
-            );
+            eprintln!("trama: cannot queue the curation of meeting {source_id}: {err}");
         }
         result
     }
 }
 
 impl Summarize {
-    fn attempt(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
+    fn attempt(&self, job: &Job, source_id: Id, ctx: &JobContext) -> Result<(), JobError> {
         let mut prepared = {
             let library = ctx.library();
-            self.prepare(&library, job.target_id)?
+            self.prepare(&library, source_id)?
         };
         // Each call counts towards the month's spend and is checked against the budget.
         prepared.model = prepared.model.recording_usage(ctx.shared_library());
@@ -239,7 +234,7 @@ impl Summarize {
         if ctx.should_stop() || library.job(job.id)?.state != JobState::Running {
             return Err(JobError::stopped());
         }
-        store(&mut library, job.target_id, &prepared, &summary)?;
+        store(&mut library, source_id, &prepared, &summary)?;
         drop(library);
         ctx.progress(1.0);
         Ok(())

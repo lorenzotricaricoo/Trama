@@ -64,7 +64,6 @@ impl Transcribe {
         ctx: &JobContext,
     ) -> Result<TranscriptionReport, TranscriptionError> {
         let started = Instant::now();
-        let id = job.target_id;
         let storage = |err: StorageError| match err {
             // The meeting went to the trash: retrying cannot help, and nothing is written.
             StorageError::NotFound { .. } => {
@@ -72,6 +71,7 @@ impl Transcribe {
             }
             err => TranscriptionError::retryable(super::error_code::STORAGE, err),
         };
+        let id = job.target().map_err(storage)?;
         let (tracks, audio) = {
             let mut library = ctx.library();
             let source = library.source(id).map_err(storage)?;
@@ -168,7 +168,7 @@ impl Transcribe {
         ctx: &JobContext,
         err: &TranscriptionError,
     ) -> Result<(), JobError> {
-        let id = job.target_id;
+        let id = job.target()?;
         let code = if err.code == error_code::STOPPED {
             // Stopped by the user, or by the app shutting down (then it runs again).
             if ctx.library().job(job.id)?.state != JobState::Cancelled {
@@ -198,7 +198,7 @@ impl JobHandler for Transcribe {
     fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
         match self.transcribe(job, ctx) {
             Ok(report) => {
-                log_report(job.target_id, &report);
+                log_report(job.target()?, &report);
                 Ok(())
             }
             Err(err) => {

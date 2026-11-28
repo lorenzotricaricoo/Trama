@@ -374,7 +374,7 @@ fn jobs_survive_stopping_the_core_mid_way() {
         let done = library.job(job.id).unwrap();
         assert_eq!(
             (done.state, done.attempts, done.target_id),
-            (JobState::Done, 1, *target)
+            (JobState::Done, 1, Some(*target))
         );
     }
     assert_eq!(runs.load(Ordering::SeqCst), 4);

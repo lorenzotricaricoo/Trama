@@ -348,6 +348,12 @@ doubts-open-passage = Apri { $source } al passaggio
 doubts-why = Perché ho un dubbio
 doubts-proposal = la mia proposta
 doubts-new-project-kind = Nuovo progetto proposto dal curatore
+doubts-project-no-description = Nessuna descrizione
+doubts-project-kept = Resta
+doubts-stale-quiet = { $days ->
+    [one] Nessuno la cita da un giorno
+   *[other] Nessuno la cita da { $days } giorni
+}
 doubts-stamp-skip = Salta
 doubts-skip = Salta per ora
 doubts-undo = Annulla
@@ -387,6 +393,8 @@ doubt-q-item = Aggiungo { $kind ->
 doubt-q-item-update = «{ $text }» aggiorna «{ $other }»?
 doubt-q-close-action = L’azione «{ $text }» è fatta?
 doubt-q-replace = «{ $text }» sostituisce «{ $other }»?
+doubt-q-same-project = «{ $name }» e «{ $other }» sono lo stesso progetto?
+doubt-q-stale-action = «{ $text }» è ancora aperta?
 
 ## Le risposte
 
@@ -407,6 +415,11 @@ doubt-a-close = Sì, chiudila
 doubt-a-keep-open = No, è ancora aperta
 doubt-a-replace = Sì, vale la nuova
 doubt-a-keep-both = No, tienile entrambe
+doubt-a-merge-project = Sì, uniscilo a «{ $name }»
+doubt-a-two-projects = No, sono due progetti
+doubt-a-still-open = Sì, è ancora aperta
+doubt-a-done = No, è fatta
+doubt-a-dropped = No, è stata abbandonata
 
 ## «Sì, ma…»: il nuovo progetto con un altro nome, icona o colore
 

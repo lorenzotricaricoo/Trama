@@ -31,7 +31,7 @@ impl JobHandler for DeleteAudio {
     }
 
     fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
-        let id = job.target_id;
+        let id = job.target()?;
         let (root, files, retention) = {
             let library = ctx.library();
             if !library.is_audio_due(id)? {

@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "properties": {
+    "verdicts": {
+      "type": "array",
+      "description": "One verdict for every candidate.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "Id of the candidate."},
+          "match": {"type": "boolean", "description": "True when the two records are the same person or project, or when decision b changes or replaces decision a."},
+          "confidence": {"type": "number", "description": "0 to 1."},
+          "reason": {"type": "string", "description": "Short reason in Italian."}
+        },
+        "required": ["id", "match", "confidence", "reason"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["verdicts"],
+  "additionalProperties": false
+}
