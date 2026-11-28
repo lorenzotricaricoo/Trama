@@ -207,6 +207,44 @@ A Rust test or command can do this against its own fake provider, which needs no
 network. When the fake provider answers from the ground truth like the mock here, the
 scores test the plumbing; with a real model they measure the implementation.
 
+## Running the Rust curator
+
+The app's curator (`crates/core/src/curator/`) uses the same prompts and schemas,
+versioned as `curator-v1`, and writes `calls.jsonl` in the format above with
+`curator::eval::run`.
+
+- **Offline**, with a fake provider that answers from the ground truth (an invented
+  quote, a wish for the filter to drop and a degenerate reply included). It runs in
+  `cargo test`; to keep the output and score it:
+
+  ```sh
+  TRAMA_CURATOR_EVAL_OUT=/tmp/curator-rust cargo test -p trama-core --test curator
+  python3 -I evals/curator/evaluate.py score /tmp/curator-rust
+  ```
+
+  The scores test the plumbing, not a model.
+
+- **For real**, with the `curator_eval` example. It costs money, so the same rules as
+  [a real run](#a-real-run) apply: the key in the Keychain, the URL only in the shell,
+  a budget, and `out/` kept local.
+
+  ```sh
+  python3 -I evals/curator/evaluate.py cases --out evals/curator/out/cases.json
+  export CURATOR_BASE_URL='<OpenAI-compatible base URL, ending in /v1>'
+  export CURATOR_KEYCHAIN_SERVICE='<keychain-service>'
+  cargo run -p trama-core --example curator_eval -- \
+    --cases evals/curator/out/cases.json --out evals/curator/out/rust-haiku \
+    --model claude-haiku-5-5 --context 200000 \
+    --price-in 1 --price-out 5 --max-cost-usd 1
+  python3 -I evals/curator/evaluate.py score evals/curator/out/rust-haiku
+  ```
+
+  `--price-in` and `--price-out` are USD per million tokens and must match the
+  provider; `--max-cost-usd` stops the run before a call that could pass it. Other
+  options: `--repeats`, `--sources S07,S21`, `--label` (the `model` field,
+  `rust-<model id>` by default), `--max-output`, and `--no-auth` for a local server.
+  Running again with the same `--out` makes only the missing or failed sources.
+
 ## Reading the summary
 
 - **Filter pass**: precision should rise and recall drop as little as possible.

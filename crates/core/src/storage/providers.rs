@@ -13,16 +13,18 @@ pub const PROVIDER_KEY_SERVICE_PREFIX: &str = "trama-provider-";
 
 text_enum! {
     /// Work that needs a language model; each task uses the model the user chose for it.
-    /// The curator's tasks (phase 2) are added here.
+    /// `page_writing` (phase 2) is added with the page-writing job.
     ModelTask {
         /// Title, summary and key points of a source.
         Summary = "summary",
+        /// The curator's assignment, extraction and filter (ADR 0009), on a cheap model.
+        Extraction = "extraction",
     }
 }
 
 impl ModelTask {
     /// Every task, in the order the interface lists them.
-    pub const ALL: &[ModelTask] = &[ModelTask::Summary];
+    pub const ALL: &[ModelTask] = &[ModelTask::Summary, ModelTask::Extraction];
 }
 
 /// An OpenAI-compatible endpoint.

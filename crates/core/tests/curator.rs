@@ -1,0 +1,769 @@
+//! The curator's assignment, extraction and filter against a mock provider on localhost.
+//! Synthetic data only: the evaluation set of `evals/curator/` and made-up meetings and
+//! notes. No real provider is called.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::http::{MockServer, Recorded, Reply};
+use common::{ManualClock, library};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use trama_core::curator::eval::{self, CaseProject, CaseSource, Cases};
+use trama_core::curator::{
+    self, Anchor, KnownProject, Owner, PROMPT_VERSION, SourceText, SourceType,
+};
+use trama_core::providers::{
+    self, ClientConfig, MemorySecrets, RetryPolicy, Secret, TaskModelClient,
+};
+use trama_core::storage::*;
+
+const KEY: &str = "sk-test-curator-0123";
+const MODEL: &str = "cheap-model";
+
+fn config() -> ClientConfig {
+    ClientConfig {
+        timeout: Duration::from_secs(5),
+        connect_timeout: Duration::from_secs(5),
+        retry: RetryPolicy {
+            base_delay: Duration::from_millis(1),
+            max_delay: Duration::from_millis(5),
+            ..RetryPolicy::default()
+        },
+    }
+}
+
+/// A library whose extraction task uses `MODEL` on the mock server, and its client.
+fn configured(server: &MockServer, context: u32) -> (TempDir, Library, TaskModelClient) {
+    let (dir, _clock, mut library) = library();
+    let secrets = Arc::new(MemorySecrets::new());
+    let provider = providers::add_provider(
+        &mut library,
+        secrets.as_ref(),
+        &NewProvider {
+            name: "Mock".into(),
+            base_url: server.url(),
+            needs_key: true,
+        },
+        Some(&Secret::new(KEY)),
+    )
+    .unwrap();
+    library
+        .replace_catalog(
+            provider.id,
+            &[CatalogEntry {
+                model_id: MODEL.into(),
+                limits: ModelLimits {
+                    context_tokens: Some(context),
+                    max_output_tokens: None,
+                },
+            }],
+        )
+        .unwrap();
+    library
+        .set_task_model(ModelTask::Extraction, provider.id, MODEL)
+        .unwrap();
+    let client =
+        providers::task_client(&library, secrets.as_ref(), ModelTask::Extraction, config())
+            .unwrap();
+    (dir, library, client)
+}
+
+fn chat(content: &Value) -> Reply {
+    chat_finished(content, "stop")
+}
+
+fn chat_finished(content: &Value, finish_reason: &str) -> Reply {
+    Reply::json(
+        200,
+        json!({
+            "model": MODEL,
+            "choices": [{"message": {"content": content.to_string()}, "finish_reason": finish_reason}],
+            "usage": {"prompt_tokens": 500, "completion_tokens": 100}
+        })
+        .to_string(),
+    )
+}
+
+/// The step a request is for: `assignment`, `extraction` or `filter`.
+fn step(request: &Recorded) -> String {
+    request.json()["response_format"]["json_schema"]["name"]
+        .as_str()
+        .unwrap_or_default()
+        .trim_start_matches("curator_")
+        .to_owned()
+}
+
+fn message(request: &Recorded, index: usize) -> String {
+    request.json()["messages"][index]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// The candidates a filter request lists.
+fn candidates(request: &Recorded) -> Value {
+    let user = message(request, 1);
+    let (_, json) = user.split_once("\nCANDIDATES\n").expect("candidates");
+    serde_json::from_str(json).unwrap()
+}
+
+fn keep_all(request: &Recorded) -> Value {
+    let candidates = candidates(request);
+    let verdicts = |kind: &str| -> Vec<Value> {
+        candidates[kind]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| json!({"index": c["index"], "keep": true, "reason": "Impegno esplicito", "confidence": 0.9}))
+            .collect()
+    };
+    json!({"actions": verdicts("actions"), "requirements": verdicts("requirements")})
+}
+
+fn no_assignment() -> Value {
+    json!({"assignments": [], "decision_confidence": 0.8, "new_project": null})
+}
+
+// --- The evaluation set ---
+
+fn eval_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/curator")
+}
+
+/// The test set as `evaluate.py cases` writes it, with its ground truth.
+fn eval_cases() -> (Cases, Vec<Value>) {
+    let root = eval_root().join("data");
+    let projects: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("projects.json")).unwrap())
+            .unwrap();
+    let mut truths: Vec<Value> = std::fs::read_dir(root.join("truth"))
+        .unwrap()
+        .map(|entry| {
+            serde_json::from_str(&std::fs::read_to_string(entry.unwrap().path()).unwrap()).unwrap()
+        })
+        .collect();
+    truths.sort_by_key(|t| {
+        (
+            t["date"].as_str().unwrap().to_owned(),
+            t["id"].as_str().unwrap().to_owned(),
+        )
+    });
+    let sources = truths
+        .iter()
+        .map(|t| CaseSource {
+            id: t["id"].as_str().unwrap().into(),
+            source_type: t["type"].as_str().unwrap().into(),
+            date: t["date"].as_str().unwrap().into(),
+            text: std::fs::read_to_string(root.join(t["file"].as_str().unwrap())).unwrap(),
+        })
+        .collect();
+    let projects = projects["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| CaseProject {
+            id: p["id"].as_str().unwrap().into(),
+            name: p["name"].as_str().unwrap().into(),
+            description: p["description"].as_str().unwrap().into(),
+        })
+        .collect();
+    (Cases { projects, sources }, truths)
+}
+
+/// Truth items of a type that are not optional, in the extraction schema.
+fn truth_items(truth: &Value, kind: &str) -> Vec<Value> {
+    truth["entities"][kind]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["optional"] != true)
+        .map(|e| {
+            let mut item = match kind {
+                "people" => json!({"name": e["name"], "role": e["role"]}),
+                "decisions" => json!({"text": e["text"], "date": e["date"], "reason": e["reason"],
+                                      "supersedes": e["supersedes"]}),
+                "actions" => json!({"text": e["text"], "owner": e["owner"], "status": e["status"]}),
+                _ => json!({"text": e["text"]}),
+            };
+            item["evidence"] = e["evidence"].clone();
+            item["confidence"] = json!(0.9);
+            item
+        })
+        .collect()
+}
+
+const INVENTED: &str = "Questa frase non compare da nessuna parte nella fonte originale";
+const WISH: &str = "Prima o poi rifare tutto da capo";
+
+/// A fake model that answers from the ground truth, plus two wrong actions in every
+/// extraction (one with an invented quote, one the filter rejects), and a degenerate
+/// first reply to the extraction of S07.
+fn truth_responder(
+    cases: &Cases,
+    truths: &[Value],
+) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    let sources: Vec<(String, Value)> = cases
+        .sources
+        .iter()
+        .zip(truths)
+        .map(|(case, truth)| (case.text.trim().to_owned(), truth.clone()))
+        .collect();
+    let degenerate_sent = AtomicU32::new(0);
+    move |request| {
+        let user = message(request, 1);
+        let truth = &sources
+            .iter()
+            .find(|(text, _)| user.contains(text.as_str()))
+            .expect("a known source")
+            .1;
+        match step(request).as_str() {
+            "assignment" => {
+                let assignments: Vec<Value> = truth["projects"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|p| json!({"project_id": p, "confidence": 0.9, "reason": "Il progetto è citato in modo esplicito"}))
+                    .collect();
+                chat(
+                    &json!({"assignments": assignments, "decision_confidence": 0.85, "new_project": null}),
+                )
+            }
+            "extraction" => {
+                let mut actions = truth_items(truth, "actions");
+                // The wish quotes a real line of the source: only the filter can drop it.
+                let anchor = ["people", "actions", "decisions", "requirements"]
+                    .iter()
+                    .find_map(|kind| {
+                        truth_items(truth, kind)
+                            .first()
+                            .map(|i| i["evidence"].clone())
+                    })
+                    .expect("every source has an item");
+                actions.push(
+                    json!({"text": "Azione inventata", "owner": null, "status": "open",
+                                    "evidence": INVENTED, "confidence": 0.7}),
+                );
+                actions.push(json!({"text": WISH, "owner": null, "status": "open",
+                                    "evidence": anchor, "confidence": 0.6}));
+                let mut reply = json!({
+                    "people": truth_items(truth, "people"),
+                    "decisions": truth_items(truth, "decisions"),
+                    "actions": actions,
+                    "requirements": truth_items(truth, "requirements"),
+                    "open_questions": truth_items(truth, "open_questions"),
+                });
+                if truth["id"] == "S07" && degenerate_sent.fetch_add(1, Ordering::SeqCst) == 0 {
+                    for item in reply["actions"].as_array_mut().unwrap() {
+                        item["confidence"] = json!(0.0);
+                    }
+                }
+                chat(&reply)
+            }
+            "filter" => {
+                let mut verdicts = keep_all(request);
+                let listed = candidates(request);
+                for (verdict, candidate) in verdicts["actions"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .zip(listed["actions"].as_array().unwrap())
+                {
+                    if candidate["text"] == WISH {
+                        verdict["keep"] = json!(false);
+                        verdict["reason"] = json!("Un desiderio, senza impegno");
+                    }
+                }
+                chat(&verdicts)
+            }
+            other => panic!("unexpected step {other:?}"),
+        }
+    }
+}
+
+/// The Rust pipeline over the whole evaluation set, writing `calls.jsonl` as
+/// `evaluate.py score` reads it. Set `TRAMA_CURATOR_EVAL_OUT` to keep the file and score
+/// it: `python3 -I evals/curator/evaluate.py score "$TRAMA_CURATOR_EVAL_OUT"`.
+#[test]
+fn the_evaluation_set_runs_through_the_rust_pipeline() {
+    let (cases, truths) = eval_cases();
+    assert!(cases.sources.len() >= 22);
+    let server = MockServer::start_with(truth_responder(&cases, &truths));
+    let (_dir, _library, client) = configured(&server, 200_000);
+    let scratch = TempDir::new().unwrap();
+    let out = std::env::var_os("TRAMA_CURATOR_EVAL_OUT")
+        .map_or_else(|| scratch.path().to_path_buf(), PathBuf::from);
+    let _ = std::fs::remove_file(out.join("calls.jsonl"));
+    let options = eval::Options {
+        label: "rust-fake".into(),
+        ..eval::Options::default()
+    };
+
+    let summary = eval::run(&cases, &client, &options, &out, None, &|line| {
+        eprintln!("{line}")
+    })
+    .unwrap();
+    assert_eq!(summary.sources_ok, cases.sources.len());
+    assert_eq!(summary.sources_failed, 0);
+
+    let calls: Vec<Value> = std::fs::read_to_string(out.join("calls.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    for truth in &truths {
+        let id = truth["id"].as_str().unwrap();
+        let line = |task: &str| {
+            calls
+                .iter()
+                .find(|c| c["source_id"] == id && c["task"] == task)
+                .unwrap_or_else(|| panic!("{id} {task}"))
+        };
+        let assignment = line("assignment");
+        assert_eq!(assignment["ok"], true);
+        assert_eq!(assignment["model"], "rust-fake");
+        assert_eq!(assignment["repeat"], 0);
+        let projects: Vec<&Value> = assignment["parsed"]["assignments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| &a["project_id"])
+            .collect();
+        assert_eq!(
+            projects.len(),
+            truth["projects"].as_array().unwrap().len(),
+            "{id}"
+        );
+
+        // Every truth quote is verbatim, so every truth item survives the evidence check;
+        // the invented one does not.
+        let extraction = &line("extraction")["parsed"];
+        assert_eq!(line("extraction")["prompt_version"], PROMPT_VERSION);
+        for kind in ["people", "decisions", "requirements", "open_questions"] {
+            let expected = truth_items(truth, kind);
+            let got = extraction[kind].as_array().unwrap();
+            // People with the same name are merged.
+            assert!(
+                got.len() <= expected.len() && got.len() + 1 >= expected.len(),
+                "{id} {kind}"
+            );
+        }
+        let actions = extraction["actions"].as_array().unwrap();
+        assert_eq!(
+            actions.len(),
+            truth_items(truth, "actions").len() + 1,
+            "{id}"
+        );
+        assert!(actions.iter().all(|a| a["evidence"] != INVENTED));
+
+        // The filter judged every candidate and dropped the wish.
+        let filter = &line("filter")["parsed"];
+        let verdicts = filter["actions"].as_array().unwrap();
+        assert_eq!(verdicts.len(), actions.len(), "{id}");
+        for (verdict, action) in verdicts.iter().zip(actions) {
+            assert_eq!(verdict["keep"], action["text"] != WISH, "{id}");
+        }
+    }
+    // S07's first, degenerate extraction was asked again.
+    let s07 = server
+        .requests()
+        .iter()
+        .filter(|r| {
+            step(r) == "extraction" && message(r, 1).contains("magic link lo implementi tu")
+        })
+        .count();
+    assert_eq!(s07, 2);
+
+    // A second run in the same folder resumes: nothing left to do.
+    let again = eval::run(&cases, &client, &options, &out, None, &|_| {}).unwrap();
+    assert_eq!(again.skipped, cases.sources.len());
+}
+
+// --- Sources from the library ---
+
+/// A synthetic meeting about a made-up product, with a note taken while recording.
+fn library_meeting(library: &mut Library) -> (Id, Vec<Segment>, RecordingNote) {
+    let meeting = library.create_meeting("it", ManualClock::START).unwrap();
+    let lines = [
+        (
+            Role::Me,
+            0,
+            "Buongiorno, oggi decidiamo la data di lancio di Orsa.",
+        ),
+        (
+            Role::Others,
+            6_000,
+            "Il collaudo finisce a fine aprile, quindi propongo maggio.",
+        ),
+        (Role::Me, 65_000, "D'accordo, lanciamo il 12 maggio."),
+        (
+            Role::Others,
+            72_000,
+            "Sono Paola Neri, preparo io il piano di comunicazione entro venerdì.",
+        ),
+    ];
+    let segments: Vec<NewSegment> = lines
+        .into_iter()
+        .map(|(role, start_ms, text)| NewSegment {
+            role,
+            start_ms,
+            end_ms: start_ms + 5_000,
+            text: text.into(),
+        })
+        .collect();
+    let version = library
+        .add_transcription(meeting.id, "parakeet-test", &segments)
+        .unwrap();
+    let note = library
+        .add_recording_note(meeting.id, 70_000, "ricordarsi del budget per la fiera")
+        .unwrap();
+    (meeting.id, library.segments(version.id).unwrap(), note)
+}
+
+#[test]
+fn a_meeting_from_the_library_is_curated_with_anchored_evidence() {
+    let server = MockServer::start_with(|request: &Recorded| match step(request).as_str() {
+        "assignment" => chat(&json!({
+            "assignments": [{"project_id": "p1", "confidence": 0.92, "reason": "Si parla del lancio di Orsa"},
+                            {"project_id": "p1", "confidence": 0.5, "reason": "Ripetuto"}],
+            "decision_confidence": 0.9,
+            "new_project": {"name": "Fiera di primavera", "description": "Partecipazione alla fiera",
+                            "evidence": "budget per la fiera", "confidence": 0.55}
+        })),
+        "extraction" => chat(&json!({
+            "people": [{"name": "Paola Neri", "role": null, "evidence": "Sono Paola Neri", "confidence": 0.95}],
+            "decisions": [{"text": "Il lancio di Orsa è il 12 maggio", "date": null, "reason": "il collaudo finisce ad aprile",
+                           "supersedes": null, "evidence": "lanciamo il 12 maggio", "confidence": 0.9}],
+            "actions": [
+                {"text": "Preparare il piano di comunicazione entro venerdì", "owner": "Paola Neri", "status": "open",
+                 "evidence": "preparo io il piano di comunicazione entro venerdì", "confidence": 0.85},
+                {"text": "Ricordare il budget per la fiera", "owner": "Io", "status": "open",
+                 "evidence": "ricordarsi del budget per la fiera", "confidence": 0.6}
+            ],
+            "requirements": [],
+            "open_questions": []
+        })),
+        "filter" => {
+            let mut reply = keep_all(request);
+            reply["actions"][1]["keep"] = json!(false);
+            reply["actions"][1]["reason"] = json!("Un promemoria senza impegno");
+            chat(&reply)
+        }
+        other => panic!("{other}"),
+    });
+    let (_dir, mut library, client) = configured(&server, 100_000);
+    let (id, segments, note) = library_meeting(&mut library);
+    let source = SourceText::from_library(&library, id, 60).unwrap();
+    assert_eq!(source.source_type, SourceType::Meeting);
+    assert_eq!(source.language, "it");
+    let projects = [KnownProject {
+        id: "p1".into(),
+        name: "Orsa".into(),
+        aliases: vec!["il lancio".into()],
+        description: "Lancio del nuovo prodotto Orsa.".into(),
+    }];
+
+    let progress = Mutex::new(Vec::new());
+    let curation = curator::curate(
+        &client,
+        &source,
+        &projects,
+        &|share| progress.lock().unwrap().push(share),
+        &|| false,
+    )
+    .unwrap();
+    assert_eq!(curation.model, MODEL);
+    assert_eq!(curation.prompt_version, "curator-v1");
+    assert_eq!(curation.parts, 1);
+    assert_eq!(progress.lock().unwrap().last(), Some(&1.0));
+
+    // One assignment per project, with its best confidence.
+    let assignment = &curation.assignment;
+    assert_eq!(assignment.projects.len(), 1);
+    assert_eq!(assignment.projects[0].confidence, 0.92);
+    let new = assignment.new_project.as_ref().unwrap();
+    assert_eq!(new.name, "Fiera di primavera");
+    assert_eq!(new.evidence.anchor, Anchor::RecordingNote(note.id));
+
+    assert_eq!(
+        curation.people[0].evidence.anchor,
+        Anchor::Segment(segments[3].id)
+    );
+    let items: Vec<_> = curation.items().collect();
+    assert_eq!(items.len(), 2, "{items:?}");
+    assert_eq!(items[0].kind, ItemKind::Decision);
+    assert_eq!(items[0].decided_on.as_deref(), Some(source.date.as_str()));
+    assert_eq!(items[0].evidence.anchor, Anchor::Segment(segments[2].id));
+    assert_eq!(items[1].kind, ItemKind::Action);
+    assert_eq!(items[1].owner, Some(Owner::Named("Paola Neri".into())));
+    assert_eq!(items[1].state, ItemState::Open);
+    // The reminder was a candidate, owned by the user, and the filter dropped it.
+    let dropped = &curation.candidates[2];
+    assert_eq!(dropped.owner, Some(Owner::Me));
+    assert!(!dropped.kept());
+    let stored = items[1]
+        .evidence
+        .new_evidence(EvidenceRole::Opened, source.version_id.unwrap());
+    assert_eq!(stored.segment_id, Some(segments[3].id));
+
+    // What the model was sent: the meeting as in the evaluation, in time order.
+    let requests = server.requests();
+    let user = message(&requests[0], 1);
+    assert!(user.starts_with("SOURCE (type: meeting, date: "), "{user}");
+    assert!(user.contains(
+        "[00:01:05] Io: D'accordo, lanciamo il 12 maggio.\n[00:01:10] Appunto di Io: ricordarsi"
+    ));
+    assert!(
+        message(&requests[0], 0)
+            .contains("- p1: Orsa (also called: il lancio) — Lancio del nuovo prodotto Orsa.")
+    );
+    assert_eq!(requests.len(), 3);
+    assert_eq!(
+        requests[1].json()["max_tokens"],
+        curator::EXTRACTION_OUTPUT_TOKENS
+    );
+}
+
+#[test]
+fn note_quotes_map_to_characters_of_the_version() {
+    let body =
+        "# Fornitori\n\nServe un export dei fornitori in CSV entro marzo.\nLo chiedo a Bruno.";
+    let server = MockServer::start_with(|request: &Recorded| match step(request).as_str() {
+        "assignment" => chat(&no_assignment()),
+        "extraction" => chat(&json!({
+            "people": [], "decisions": [], "actions": [], "open_questions": [],
+            "requirements": [{"text": "Export dei fornitori in CSV entro marzo",
+                              "evidence": "un export dei fornitori in csv, entro marzo", "confidence": 0.8}]
+        })),
+        "filter" => chat(&keep_all(request)),
+        other => panic!("{other}"),
+    });
+    let (_dir, mut library, client) = configured(&server, 100_000);
+    let note = library.create_note("Fornitori", body).unwrap();
+    let source = SourceText::from_library(&library, note.id, 0).unwrap();
+    assert_eq!(source.source_type, SourceType::Note);
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    let item = curation.items().next().unwrap();
+    let Anchor::Text {
+        char_start,
+        char_end,
+    } = item.evidence.anchor
+    else {
+        panic!("{item:?}");
+    };
+    let quoted: String = body
+        .chars()
+        .skip(char_start as usize)
+        .take((char_end - char_start) as usize)
+        .collect();
+    assert_eq!(quoted, "un export dei fornitori in CSV entro marzo");
+    // Without known projects the schema lists no ids, and the prompt says so.
+    let requests = server.requests();
+    assert!(message(&requests[0], 0).contains("PROJECTS\n(no projects yet)"));
+}
+
+// --- Long sources ---
+
+/// A long synthetic meeting: `count` lines, each with a numbered task for "Marco".
+fn long_meeting(count: usize) -> String {
+    let mut text =
+        String::from("Meeting · 2026-11-04 10:00 · 60 min\nTracce: Io (microfono) · Altri\n\n");
+    for i in 0..count {
+        text.push_str(&format!(
+            "[{:02}:{:02}:{:02}] Altri: Marco si occupa del compito numero {i} del progetto Orsa e lo chiude entro la settimana prossima.\n",
+            i / 3600,
+            i / 60 % 60,
+            i % 60
+        ));
+    }
+    text
+}
+
+/// Answers the extraction of a part with one action per line it holds.
+fn per_line_responder(request: &Recorded) -> Reply {
+    match step(request).as_str() {
+        "assignment" => chat(&no_assignment()),
+        "extraction" => {
+            let user = message(request, 1);
+            let actions: Vec<Value> = user
+                .lines()
+                .filter_map(|line| line.split_once("] Altri: ").map(|(_, text)| text))
+                .map(|text| {
+                    let quote = text.split(" e lo chiude").next().unwrap();
+                    json!({"text": quote, "owner": "Marco", "status": "open", "evidence": quote, "confidence": 0.8})
+                })
+                .collect();
+            chat(
+                &json!({"people": [], "decisions": [], "actions": actions, "requirements": [], "open_questions": []}),
+            )
+        }
+        "filter" => chat(&keep_all(request)),
+        other => panic!("{other}"),
+    }
+}
+
+#[test]
+fn long_sources_are_split_with_overlap_and_merged() {
+    const LINES: usize = 120;
+    let server = MockServer::start_with(per_line_responder);
+    let (_dir, _library, client) = configured(&server, 8_000);
+    let source = SourceText::from_text(
+        SourceType::Meeting,
+        "2026-11-04",
+        "it",
+        &long_meeting(LINES),
+    );
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    assert!(curation.parts >= 3, "{} parts", curation.parts);
+    // One action per line: the copies from the overlaps are merged.
+    assert_eq!(curation.items().count(), LINES);
+    let mut segments: Vec<i64> = curation
+        .items()
+        .map(|i| match i.evidence.anchor {
+            Anchor::Segment(id) => id,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    segments.sort_unstable();
+    assert_eq!(segments, (1..=LINES as i64).collect::<Vec<_>>());
+
+    let requests = server.requests();
+    let extractions: Vec<&Recorded> = requests
+        .iter()
+        .filter(|r| step(r) == "extraction")
+        .collect();
+    assert_eq!(extractions.len(), curation.parts);
+    for (index, request) in extractions.iter().enumerate() {
+        let user = message(request, 1);
+        assert!(
+            user.contains(&format!("part {} of {}", index + 1, curation.parts)),
+            "{user}"
+        );
+        // Every part repeats the meeting's header.
+        assert!(user.contains("Tracce: Io (microfono) · Altri"));
+    }
+    for request in &requests {
+        let body = request.json();
+        let prompt: usize = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["content"].as_str().unwrap().chars().count().div_ceil(3) + 8)
+            .sum();
+        assert!(prompt + body["max_tokens"].as_u64().unwrap() as usize <= 8_000);
+    }
+    // The filter runs once per part, on the candidates found in it.
+    assert_eq!(
+        requests.iter().filter(|r| step(r) == "filter").count(),
+        curation.parts
+    );
+}
+
+#[test]
+fn a_part_whose_extraction_is_cut_off_is_halved() {
+    let server = MockServer::start_with(|request: &Recorded| {
+        let lines = message(request, 1).matches("] Altri: ").count();
+        if step(request) == "extraction" && lines > 10 {
+            return chat_finished(&json!({"people": []}), "length");
+        }
+        per_line_responder(request)
+    });
+    let (_dir, _library, client) = configured(&server, 100_000);
+    let source = SourceText::from_text(SourceType::Meeting, "2026-11-04", "it", &long_meeting(30));
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    assert_eq!(curation.parts, 1);
+    assert_eq!(curation.items().count(), 30);
+    // 30 lines, halved into 15 + 15, then into 7 + 8 + 7 + 8.
+    let extractions = server
+        .requests()
+        .iter()
+        .filter(|r| step(r) == "extraction")
+        .count();
+    assert_eq!(extractions, 1 + 2 + 4);
+}
+
+// --- Degenerate replies ---
+
+#[test]
+fn degenerate_replies_are_retried_then_fail_visibly() {
+    let server = MockServer::start_with(|request: &Recorded| match step(request).as_str() {
+        "assignment" => chat(&no_assignment()),
+        _ => chat(&json!({
+            "people": [{"name": "Anna", "role": null, "evidence": "Anna", "confidence": 0.0}],
+            "decisions": [], "actions": [], "requirements": [], "open_questions": []
+        })),
+    });
+    let (_dir, _library, client) = configured(&server, 100_000);
+    let source = SourceText::from_text(SourceType::Note, "2026-10-01", "it", "Anna porta i dati.");
+
+    let err = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap_err();
+    assert_eq!(err.code, "degenerate_output");
+    assert!(err.retryable);
+    let extractions = server
+        .requests()
+        .iter()
+        .filter(|r| step(r) == "extraction")
+        .count();
+    assert_eq!(
+        extractions,
+        RetryPolicy::default().content_attempts as usize
+    );
+}
+
+#[test]
+fn a_filter_that_skips_a_candidate_is_asked_again() {
+    let calls = Arc::new(AtomicU32::new(0));
+    let filter_calls = Arc::clone(&calls);
+    let server = MockServer::start_with(move |request: &Recorded| match step(request).as_str() {
+        "assignment" => chat(&no_assignment()),
+        "extraction" => chat(&json!({
+            "people": [], "decisions": [], "requirements": [], "open_questions": [],
+            "actions": [
+                {"text": "Portare i dati", "owner": "Anna", "status": "open", "evidence": "Anna porta i dati", "confidence": 0.8},
+                {"text": "Rivedere i conti", "owner": "Io", "status": "closed", "evidence": "ho rivisto i conti", "confidence": 0.8}
+            ]
+        })),
+        _ => {
+            if filter_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                // Only one verdict for two candidates.
+                chat(
+                    &json!({"actions": [{"index": 0, "keep": true, "reason": "Impegno esplicito", "confidence": 0.9}],
+                             "requirements": []}),
+                )
+            } else {
+                chat(&keep_all(request))
+            }
+        }
+    });
+    let (_dir, _library, client) = configured(&server, 100_000);
+    let source = SourceText::from_text(
+        SourceType::Note,
+        "2026-10-01",
+        "it",
+        "Anna porta i dati. Io ho rivisto i conti ieri.",
+    );
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    let items: Vec<_> = curation.items().collect();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[1].state, ItemState::Done);
+    assert_eq!(items[1].owner, Some(Owner::Me));
+}
+
+#[test]
+fn a_stop_between_calls_ends_the_run() {
+    let server = MockServer::start_with(|_: &Recorded| chat(&no_assignment()));
+    let (_dir, _library, client) = configured(&server, 100_000);
+    let source = SourceText::from_text(SourceType::Note, "2026-10-01", "it", "Anna porta i dati.");
+    let err = curator::curate(&client, &source, &[], &|_| {}, &|| true).unwrap_err();
+    assert_eq!(err.code, "stopped");
+    assert!(server.requests().is_empty());
+}

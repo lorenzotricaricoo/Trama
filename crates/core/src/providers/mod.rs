@@ -242,6 +242,23 @@ impl TaskModelClient {
         )
     }
 
+    /// A checked structured completion with the task's model and a check of the task's
+    /// own; see [`Client::chat_structured_checked`].
+    pub fn chat_structured_checked(
+        &self,
+        messages: Vec<Message>,
+        schema: &JsonSchema,
+        max_output_tokens: Option<u32>,
+        check: &dyn Fn(&serde_json::Value) -> Result<(), ProviderError>,
+    ) -> Result<StructuredReply, ProviderError> {
+        self.client.chat_structured_checked(
+            &self.request(messages, max_output_tokens),
+            schema,
+            self.limits(),
+            check,
+        )
+    }
+
     fn request(&self, messages: Vec<Message>, max_output_tokens: Option<u32>) -> ChatRequest {
         ChatRequest {
             model: self.model.model_id.clone(),

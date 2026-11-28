@@ -5277,6 +5277,7 @@ dependencies = [
  "fs4",
  "hound",
  "httpdate",
+ "memchr",
  "memory-stats",
  "objc2",
  "objc2-av-foundation",

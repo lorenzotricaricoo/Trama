@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
   Button,
   Checkbox,
@@ -28,8 +28,10 @@ import {
 } from '../ui/icons';
 import {
   api,
+  CALIBRATED_EXTRACTION_MODELS,
   errorCode,
   fromMicros,
+  RECOMMENDED_MODELS,
   TASKS,
   toMicros,
   type Budget,
@@ -198,7 +200,7 @@ export function ProvidersGroup({
   );
 }
 
-/** The model chosen for each task (phase 1: the summary). */
+/** The model chosen for each task: the summary and the curator's extraction. */
 export function TasksGroup({ state }: { state: ProvidersState }) {
   const { t } = useI18n();
   const { providers, tasks, setTasks } = state;
@@ -239,21 +241,36 @@ export function TasksGroup({ state }: { state: ProvidersState }) {
     <Group title={t('settings-group-tasks')} description={t('settings-tasks-desc')}>
       {TASKS.map((task) => {
         const choice = tasks.find((existing) => existing.task === task);
+        const recommended = RECOMMENDED_MODELS[task];
+        const uncalibrated =
+          task === 'extraction' &&
+          choice !== undefined &&
+          !CALIBRATED_EXTRACTION_MODELS.includes(choice.modelId);
         return (
-          <Row
-            key={task}
-            label={t(`settings-task-${task}`)}
-            description={t(`settings-task-${task}-desc`)}
-          >
-            <SelectField
+          <Fragment key={task}>
+            <Row
               label={t(`settings-task-${task}`)}
-              labelHidden
-              mono
-              options={modelOptions}
-              value={choice ? `${choice.providerId}${KEY_SEPARATOR}${choice.modelId}` : NO_MODEL}
-              onChange={(key) => void chooseTask(task, key)}
-            />
-          </Row>
+              description={t(
+                `settings-task-${task}-desc`,
+                recommended ? { model: recommended } : {},
+              )}
+            >
+              <SelectField
+                label={t(`settings-task-${task}`)}
+                labelHidden
+                mono
+                options={modelOptions}
+                value={choice ? `${choice.providerId}${KEY_SEPARATOR}${choice.modelId}` : NO_MODEL}
+                onChange={(key) => void chooseTask(task, key)}
+              />
+            </Row>
+            {uncalibrated && (
+              <p className="set-warn">
+                <WarningIcon aria-hidden />
+                {t('settings-task-uncalibrated', { model: choice.modelId })}
+              </p>
+            )}
+          </Fragment>
         );
       })}
       <ErrorText code={taskError} />

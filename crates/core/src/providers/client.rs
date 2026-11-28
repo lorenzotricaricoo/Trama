@@ -297,6 +297,20 @@ impl Client {
         schema: &JsonSchema,
         limits: ModelLimits,
     ) -> Result<StructuredReply, ProviderError> {
+        self.chat_structured_checked(request, schema, limits, &|_| Ok(()))
+    }
+
+    /// [`Self::chat_structured`] with a check of the task's own, run on the reply after
+    /// the schema and the generic degenerate checks. A reply the check refuses with a bad
+    /// content error (for example [`ErrorKind::Degenerate`]) is asked again, like an
+    /// invalid one; any other error from the check ends the call.
+    pub fn chat_structured_checked(
+        &self,
+        request: &ChatRequest,
+        schema: &JsonSchema,
+        limits: ModelLimits,
+        check: &dyn Fn(&Value) -> Result<(), ProviderError>,
+    ) -> Result<StructuredReply, ProviderError> {
         let mut format = Format::JsonSchema;
         self.with_content_retries(|| {
             loop {
@@ -312,6 +326,7 @@ impl Client {
                     Ok(reply) => {
                         let value = parse_structured(&reply.content, &schema.schema)
                             .map_err(|err| self.scrub(err))?;
+                        check(&value).map_err(|err| self.scrub(err))?;
                         return Ok(StructuredReply { value, reply });
                     }
                 }
