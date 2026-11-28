@@ -17,7 +17,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0005_audio_retention.sql"),
     include_str!("migrations/0006_knowledge.sql"),
     include_str!("migrations/0007_knowledge_search.sql"),
-    include_str!("migrations/0007_change_source.sql"),
+    include_str!("migrations/0008_change_source.sql"),
 ];
 
 /// Schema version written by this build.
@@ -521,9 +521,9 @@ mod tests {
     }
 
     #[test]
-    fn changes_made_before_migration_7_get_the_source_of_their_run() {
+    fn changes_made_before_migration_8_get_the_source_of_their_run() {
         let mut conn = memory();
-        migrate(&mut conn, &MIGRATIONS[..6]).unwrap();
+        migrate(&mut conn, &MIGRATIONS[..7]).unwrap();
         conn.execute_batch(
             "INSERT INTO source (id, kind, title, title_origin, occurred_at, created_at, updated_at)
              VALUES ('01900000-0000-7000-8000-0000000000a1', 'note', 'N', 'user', 1, 1, 1);
