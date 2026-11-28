@@ -1,6 +1,6 @@
 # 0009. The curator pipeline
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 
 ## Context
@@ -93,7 +93,7 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
 
 | Change | Applied on its own | Becomes a doubt |
 |---|---|---|
-| New project | Never | Always, with the proposed name and the evidence |
+| New project | Never | Always, with the proposed name and the evidence. The user can accept it as it is, accept it with another name, icon or colour, or reject it |
 | Assignment to a known project | Confidence at or above the threshold | Below the threshold |
 | New person | Always | — |
 | Two people who may be the same person | Never | Always |
@@ -104,10 +104,28 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   - the defaults are calibrated on the evaluation set for the recommended model
     (0.8 for `claude-haiku-5-5`);
   - a model that was not calibrated uses a conservative 0.9, and Settings › Models says
-    so next to it.
+    so next to it;
+  - both values are **provisional**: more calibration runs follow, and the values are
+    updated from their results.
 - The **user's answers win.** Answering a doubt, undoing a change or editing an item is
   recorded as a change by the user. The curator never applies the same change again over
   the user's decision.
+
+### What the user can do
+
+The curator is the main operator of items: it opens, updates and closes them from the
+sources. The user can still act on them:
+
+- **Close an action by hand**, for work that never comes up in a meeting (someone did the
+  task and nobody said so). The action shows "closed by you".
+- **Undo** any change made by the curator.
+- **Write a note to the curator** on a project, a person or an item. It is like a doubt,
+  but written by the user: it corrects something or adds context, and the curator takes
+  it into account in every later run that touches that project, person or item.
+- **Edit, rename and merge** projects, people and items.
+
+Whatever the user does is a change by the user. A later run never overrides it. Every
+change is shown in the page's history, by the curator with its source or "by you".
 
 ### Changes and undo
 
@@ -162,7 +180,8 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   Everything else fills in on its own.
 - Actions and requirements cost two calls instead of one, but those extra calls are
   short.
-- The doubts queue is the only place where the user organizes anything. Its size
+- The doubts queue is where the user does most of the organizing. Notes to the curator
+  and closing an action by hand cover what the sources do not say. The size of the queue
   depends on the threshold, which can be calibrated per model.
 - The first launch of phase 2 calls the provider for every source already recorded.
 - Every page can be traced back to its sources and every change can be undone, so a
