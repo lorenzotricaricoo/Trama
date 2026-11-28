@@ -34,6 +34,8 @@ text_enum! {
         Summarize = "summarize",
         /// Remove a meeting's audio from disk.
         DeleteAudio = "delete_audio",
+        /// Run the curator on a source's current sealed version (phase 2).
+        Curate = "curate",
     }
 }
 

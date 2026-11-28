@@ -228,7 +228,7 @@ so they survive a restart, and run one at a time.
 |-------|---------|
 | `id` | UUIDv7 |
 | `kind` | `transcribe`, `summarize` or `delete_audio`; phase 2 adds `curate`, `write_page` and `maintain` ([phase 2](#jobs-tasks-and-settings-of-phase-2)) |
-| `target_id` | The source the job works on |
+| `target_id` | The source the job works on; for `write_page` a page, and empty for `maintain` |
 | `state` | `queued`, `running`, `done`, `failed` or `cancelled`. At most one queued or running job of each kind per source |
 | `attempts`, `max_attempts` | Attempts started so far, and the limit (5) |
 | `run_after` | A queued job doesn't start before this time |
@@ -443,8 +443,16 @@ erDiagram
   item is a row that the interface reads directly. Every write to those rows, by the
   curator or by the user, goes through a [change](#change), which records the values
   before and after. Undoing a change writes the values before back, and is itself a change.
-- **Nothing is deleted while a change points to it.** Removing an item or merging two
-  people sets `removed_at` or `merged_into_id`, so an undo can bring them back.
+- **Nothing is deleted while a change points to it.** Removing a record or merging two
+  sets `removed_at` or `merged_into_id`, so an undo can bring it back. Every table a
+  change can write (project, person, item, assignment, curator note) has `removed_at`:
+  undoing a creation sets it.
+- **Merges are followed when reading.** The items of a project merged into another one
+  are read as the other project's, and so are the actions of a merged person. The merge
+  itself only sets `merged_into_id`, so undoing it is one field.
+- **Purging a source** from the trash removes what quotes it (its evidence,
+  assignments, curations and their doubts). Projects, people, items and changes stay: a
+  change of a purged run keeps its values and loses only its `curation_id`.
 - **Items belong to sources, and through them to projects.** An item has the project of
   the source it was found in. When a source has more than one project, the extraction
   says which one, and when it can't tell, the item has no project.
@@ -458,9 +466,10 @@ erDiagram
 | `id` | UUIDv7 |
 | `name` | Shown everywhere |
 | `description` | One line on what the project is about. The curator writes it, the user can edit it, and it is sent to the model with the name and aliases for the assignment |
-| `icon`, `color` | A Phosphor icon name and one of the six project colours ([visual direction](../design/visual-direction.md#reserved-colours)) |
+| `icon`, `color` | A Phosphor icon name and one of the six project colours ([visual direction](../design/visual-direction.md#reserved-colours)), stored as `pc1` … `pc6` like the tokens |
 | `merged_into_id` | Set when the project was merged into another one |
 | `archived_at` | Set when the user archives the project: it leaves the sidebar, and the curator no longer assigns sources to it |
+| `removed_at` | Set when the project was removed, or its creation undone |
 | `created_at`, `updated_at` | Bookkeeping |
 
 A project exists only once the user confirms it: before that, it is a
@@ -468,7 +477,8 @@ A project exists only once the user confirms it: before that, it is a
 
 **Project alias**: `project_id`, `alias`. Other names of the project as they are said in
 meetings (an abbreviation, a client's name, a code name). The curator adds them, and so
-can the user.
+can the user. Aliases ignore case. A change writes them as a whole list, `aliases`, like
+a field of the project.
 
 ### Person
 
@@ -477,8 +487,9 @@ can the user.
 | `id` | UUIDv7 |
 | `name` | The fullest name known |
 | `role` | Role or company, as found in the sources; empty when unknown |
-| `is_me` | `true` for the user, whose voice is the microphone track. There is exactly one |
+| `is_me` | `true` for the user, whose voice is the microphone track. There is exactly one: the core creates it when it opens a library that has none, with an empty name until the user gives one. It can't be merged or removed |
 | `merged_into_id` | Set when the person was merged into another one |
+| `removed_at` | Set when the person was removed (a name that is not a person), or its creation undone |
 | `created_at`, `updated_at` | Bookkeeping |
 
 **Person alias**: `person_id`, `alias`. A first name, a nickname or another spelling.
@@ -491,9 +502,11 @@ A source belongs to zero, one or more projects.
 
 | Field | Meaning |
 |-------|---------|
-| `source_id`, `project_id` | The pair is unique |
+| `id` | UUIDv7, so a change can point to it |
+| `source_id`, `project_id` | The pair is unique: assigning a source again to the same project brings the row back |
 | `confidence` | The curator's confidence; empty when the user made the assignment |
-| `created_at` | Bookkeeping |
+| `removed_at` | Set when the source was unassigned |
+| `created_at`, `updated_at` | Bookkeeping |
 
 ### Item
 
@@ -511,7 +524,8 @@ A decision, an action, a requirement or an open question.
 | `decided_on` | For decisions: when it was taken (the date of the source, unless the source says otherwise) |
 | `replaced_by_id` | For a decision that was replaced: the decision that replaces it |
 | `closed_by` | For an action that is `done` or `dropped`: `curator` (with evidence) or `user` ("closed by you") |
-| `removed_at` | Set when the item was removed (undone, rejected or merged) |
+| `merged_into_id` | Set when the item was merged into another one (the same action said twice) |
+| `removed_at` | Set when the item was removed, or its creation undone |
 | `created_at`, `updated_at` | Bookkeeping |
 
 ### Evidence
@@ -522,12 +536,14 @@ What backs an item or a person: a quote from a source version.
 |-------|---------|
 | `id` | UUIDv7 |
 | `item_id` or `person_id` | What the evidence is for (exactly one of the two) |
+| `change_id` | The change that added it. The quote is shown while that change is applied, so undoing the change hides it and redoing it shows it again |
 | `role` | `opened` (the item was first said here), `updated`, `closed` (an action done, a question answered, a decision replaced) or `mentioned` |
 | `version_id` | The source version quoted |
 | `segment_id` | For a meeting: the transcript segment that contains the quote |
-| `recording_note_id` | Or the note taken while recording |
+| `recording_note_id` | Or the note taken while recording. Recording notes stay editable: deleting one empties this field and keeps the quote |
 | `char_start`, `char_end` | For a note: the stretch of text, in characters of the version |
 | `quote` | The quote as the model returned it, found in the text before it is stored ([ADR 0009](../adr/0009-curator-pipeline.md#what-it-does-with-a-source)) |
+| `created_at` | Bookkeeping |
 
 A citation in the interface opens the source at the segment's minute or at the stretch
 of the note.
@@ -556,14 +572,35 @@ One entry in the history.
 | `actor` | `curator` or `user` |
 | `operation` | What was done: `create`, `update`, `remove`, `merge`, `assign`, `unassign`, `close` or `note` |
 | `target_kind`, `target_id` | `project`, `person`, `item`, `assignment` or `curator_note`, and its id |
-| `before`, `after` | The values of the fields that changed, as JSON; `before` is empty for a creation |
+| `before`, `after` | The values of the fields that changed, as JSON objects keyed by column (projects and people also have `aliases`); `before` is empty for a creation |
 | `curation_id` | The run that proposed it; empty for a change by the user |
 | `confidence` | The curator's confidence |
 | `doubt_id` | The doubt whose answer applied it |
 | `depends_on_id` | The change it depends on: undoing a change also undoes the changes that depend on it (the items brought to a project by a wrong assignment) |
 | `undoes_id` | For an undo: the change it reverts. Undoing an undo is a redo |
-| `state` | `applied` or `undone` |
-| `fingerprint` | A hash of the target, the operation and the values after. The curator never applies again a change whose fingerprint was undone by the user, and never changes a field the user changed last |
+| `state` | `applied` while the change's effect is in place, `undone` while it is not |
+| `fingerprint` | A hash of the target, the operation and the values after; empty for undos and redos. For a creation the target is left out (a new record has a new id each time), and so are the confidence and the time of a removal, which differ from one run to the next |
+
+How undo works:
+
+- **Undo** writes the values before back, but only for the fields that still hold the
+  values after: a field changed since keeps its newer value. Undoing a creation sets
+  `removed_at`. The undo is a new change by the user, and the undone change becomes
+  `undone`.
+- **Redo** is the undo of the undo. The changes of one chain (a change, its undo, its
+  redo…) alternate in state, so the first one says whether its effect is in place.
+- **Cascade.** Undoing a change also undoes the changes that depend on it that are in
+  place, newest first, and so on down; their undos depend on the first undo. Redoing it
+  redoes only what that undo took away: a dependent the user had undone on its own stays
+  undone.
+
+What the curator may not do (the user's decisions win, [ADR 0009](../adr/0009-curator-pipeline.md#what-it-may-do-on-its-own)):
+
+- apply again a change whose fingerprint the user undid, or whose record (an item, an
+  assignment…) the user removed;
+- change a field the user changed last. Undoing is a change by the user, and a record
+  the user created counts as changed by the user in every field. The other fields of the
+  same change are still applied.
 
 ### Doubt
 
@@ -574,13 +611,14 @@ A question the curator asks instead of applying a change it is not sure of.
 | `id` | UUIDv7 |
 | `kind` | `new_project`, `assignment`, `same_person`, `item`, `close_action` or `replace_decision` |
 | `curation_id` | The run that asked it |
-| `question` | The proposed changes and the options, as JSON, with the curator's proposal and its confidence |
+| `question` | The options, as JSON: `{"proposal": <option key>, "confidence": …, "options": [{"key": "yes", "changes": […]}, {"key": "no", "changes": []}]}`. Each proposed change has an `operation`, a `target_kind`, a `target_id` (the id a new record will get, so later changes can point to it), the values `after`, its `evidence`, and `depends_on`, the index of an earlier change of the same option |
 | `evidence` | The quotes, as JSON, with their version and segment, so the card shows them with their minute |
 | `state` | `open`, `answered`, `skipped` or `obsolete` (the question no longer applies, for example because the user already merged those people) |
-| `answer` | The chosen option, as JSON. For `new_project` it can carry another name, icon or colour ("yes, but") |
+| `answer` | The chosen option, as JSON: `{"option": <key>}`. For `new_project` it can carry `"project": {"name", "icon", "color"}`, applied to the project it creates ("yes, but") |
 | `created_at`, `answered_at` | Bookkeeping |
 
-Answering applies the chosen changes as changes by the user, with `doubt_id` set.
+Answering applies the chosen changes as changes by the user, with `doubt_id` set and
+the doubt's confidence. A skipped doubt can still be answered.
 
 ### Curator note
 
@@ -607,20 +645,24 @@ The written overview of a project or a person.
 | `id` | UUIDv7 |
 | `subject_kind`, `subject_id` | `project` or `person`, and its id. One page per subject |
 | `stale_since` | Set when an item of the page changed after the current version was written: a `write_page` job is queued |
+| `created_at` | Bookkeeping |
 
 **Page version**: `id`, `page_id`, `number`, `body` (Markdown, one section per heading),
 `language` (the app's language when it was written), `model`, `prompt_version`,
 `created_at`. A new version rewrites only the sections whose items changed and copies the
-others.
+others. A version never changes once written.
 
 **Page citation**: `id`, `page_version_id`, `item_id` or `evidence_id`. The body marks each
 statement with the ids of its citations. A statement without a citation is not stored.
 
 ### Jobs, tasks and settings of phase 2
 
-- **Job kinds**: `curate` (on a source version), `write_page` (on a page, so
-  `target_id` is a page id) and `maintain` (the periodic pass that looks for duplicates
-  and conflicts, with no target).
+- **Job kinds**: `curate` (on a source: it processes the current sealed version, which
+  the [curation](#curation) records), `write_page` (on a page, so `target_id` is a page
+  id) and `maintain` (the periodic pass that looks for duplicates and conflicts, with no
+  target, so `target_id` is empty). Since the target is no longer always a source,
+  `target_id` has no foreign key: deleting a source or a page removes its jobs with a
+  trigger.
 - **Tasks**: `extraction` and `page_writing` ([AI providers](providers.md)).
 - **Review thresholds** are part of the core, per model id and item kind, from the
   calibration runs ([ADR 0009](../adr/0009-curator-pipeline.md#what-it-may-do-on-its-own)).
