@@ -192,6 +192,9 @@ fn truth_items(truth: &Value, kind: &str) -> Vec<Value> {
             };
             item["evidence"] = e["evidence"].clone();
             item["confidence"] = json!(0.9);
+            if kind != "people" {
+                item["project"] = e.get("project").cloned().unwrap_or(Value::Null);
+            }
             item
         })
         .collect()
@@ -246,10 +249,10 @@ fn truth_responder(
                     .expect("every source has an item");
                 actions.push(
                     json!({"text": "Azione inventata", "owner": null, "status": "open",
-                                    "evidence": INVENTED, "confidence": 0.7}),
+                                    "evidence": INVENTED, "confidence": 0.7, "project": null}),
                 );
                 actions.push(json!({"text": WISH, "owner": null, "status": "open",
-                                    "evidence": anchor, "confidence": 0.6}));
+                                    "evidence": anchor, "confidence": 0.6, "project": null}));
                 let mut reply = json!({
                     "people": truth_items(truth, "people"),
                     "decisions": truth_items(truth, "decisions"),
@@ -437,12 +440,12 @@ fn a_meeting_from_the_library_is_curated_with_anchored_evidence() {
         "extraction" => chat(&json!({
             "people": [{"name": "Paola Neri", "role": null, "evidence": "Sono Paola Neri", "confidence": 0.95}],
             "decisions": [{"text": "Il lancio di Orsa è il 12 maggio", "date": null, "reason": "il collaudo finisce ad aprile",
-                           "supersedes": null, "evidence": "lanciamo il 12 maggio", "confidence": 0.9}],
+                           "supersedes": null, "evidence": "lanciamo il 12 maggio", "confidence": 0.9, "project": null}],
             "actions": [
                 {"text": "Preparare il piano di comunicazione entro venerdì", "owner": "Paola Neri", "status": "open",
-                 "evidence": "preparo io il piano di comunicazione entro venerdì", "confidence": 0.85},
+                 "evidence": "preparo io il piano di comunicazione entro venerdì", "confidence": 0.85, "project": null},
                 {"text": "Ricordare il budget per la fiera", "owner": "Io", "status": "open",
-                 "evidence": "ricordarsi del budget per la fiera", "confidence": 0.6}
+                 "evidence": "ricordarsi del budget per la fiera", "confidence": 0.6, "project": null}
             ],
             "requirements": [],
             "open_questions": []
@@ -465,6 +468,7 @@ fn a_meeting_from_the_library_is_curated_with_anchored_evidence() {
         name: "Orsa".into(),
         aliases: vec!["il lancio".into()],
         description: "Lancio del nuovo prodotto Orsa.".into(),
+        notes: vec![],
     }];
 
     let progress = Mutex::new(Vec::new());
@@ -477,7 +481,7 @@ fn a_meeting_from_the_library_is_curated_with_anchored_evidence() {
     )
     .unwrap();
     assert_eq!(curation.model, MODEL);
-    assert_eq!(curation.prompt_version, "curator-v1");
+    assert_eq!(curation.prompt_version, "curator-v2");
     assert_eq!(curation.parts, 1);
     assert_eq!(progress.lock().unwrap().last(), Some(&1.0));
 
@@ -537,7 +541,7 @@ fn note_quotes_map_to_characters_of_the_version() {
         "extraction" => chat(&json!({
             "people": [], "decisions": [], "actions": [], "open_questions": [],
             "requirements": [{"text": "Export dei fornitori in CSV entro marzo",
-                              "evidence": "un export dei fornitori in csv, entro marzo", "confidence": 0.8}]
+                              "evidence": "un export dei fornitori in csv, entro marzo", "confidence": 0.8, "project": null}]
         })),
         "filter" => chat(&keep_all(request)),
         other => panic!("{other}"),
@@ -595,7 +599,7 @@ fn per_line_responder(request: &Recorded) -> Reply {
                 .filter_map(|line| line.split_once("] Altri: ").map(|(_, text)| text))
                 .map(|text| {
                     let quote = text.split(" e lo chiude").next().unwrap();
-                    json!({"text": quote, "owner": "Marco", "status": "open", "evidence": quote, "confidence": 0.8})
+                    json!({"text": quote, "owner": "Marco", "status": "open", "evidence": quote, "confidence": 0.8, "project": null})
                 })
                 .collect();
             chat(
@@ -726,8 +730,8 @@ fn a_filter_that_skips_a_candidate_is_asked_again() {
         "extraction" => chat(&json!({
             "people": [], "decisions": [], "requirements": [], "open_questions": [],
             "actions": [
-                {"text": "Portare i dati", "owner": "Anna", "status": "open", "evidence": "Anna porta i dati", "confidence": 0.8},
-                {"text": "Rivedere i conti", "owner": "Io", "status": "closed", "evidence": "ho rivisto i conti", "confidence": 0.8}
+                {"text": "Portare i dati", "owner": "Anna", "status": "open", "evidence": "Anna porta i dati", "confidence": 0.8, "project": null},
+                {"text": "Rivedere i conti", "owner": "Io", "status": "closed", "evidence": "ho rivisto i conti", "confidence": 0.8, "project": null}
             ]
         })),
         _ => {

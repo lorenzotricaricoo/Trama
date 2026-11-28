@@ -2,15 +2,19 @@
 //! [`PROMPT_VERSION`].
 //!
 //! The prompts and schemas are those of the evaluation (`evals/curator/prompts/`,
-//! `evals/curator/schemas/`), so the evaluation measures what the app sends. Two
-//! differences, both tested:
+//! `evals/curator/schemas/`), byte for byte, so the evaluation measures what the app
+//! sends (tested). "Italian", the language the evaluation set is written in, becomes the
+//! language of the source.
 //!
-//! - the assignment can also propose a project that is not in the list (`new_project`,
-//!   one more rule in the prompt and one more property in the schema);
-//! - "Italian", the language the evaluation set is written in, becomes the language of
-//!   the source.
+//! What the app adds to the input and the evaluation leaves out, since its test set has
+//! none: the user's notes to the curator ("What the user can do" in ADR 0009), under
+//! their project in the project list and as a block of the linking request.
 //!
-//! Any change to a prompt, a schema or the way the input is written needs a new version.
+//! Any change to a prompt, a schema or the way the input is written needs a new version:
+//!
+//! - `curator-v1`: assignment, extraction and filter;
+//! - `curator-v2`: the extraction says the project of each item; linking; notes to the
+//!   curator.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -21,14 +25,16 @@ use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError};
 use crate::summary::prompt::language_name;
 
 /// Version of the prompts, schemas and input format below.
-pub const PROMPT_VERSION: &str = "curator-v1";
+pub const PROMPT_VERSION: &str = "curator-v2";
 
 pub(crate) const ASSIGNMENT_PROMPT: &str = include_str!("prompts/assignment.txt");
 pub(crate) const EXTRACTION_PROMPT: &str = include_str!("prompts/extraction.txt");
 pub(crate) const FILTER_PROMPT: &str = include_str!("prompts/filter.txt");
+pub(crate) const LINKING_PROMPT: &str = include_str!("prompts/linking.txt");
 pub(crate) const ASSIGNMENT_SCHEMA: &str = include_str!("schemas/assignment.schema.json");
 pub(crate) const EXTRACTION_SCHEMA: &str = include_str!("schemas/extraction.schema.json");
 pub(crate) const FILTER_SCHEMA: &str = include_str!("schemas/filter.schema.json");
+pub(crate) const LINKING_SCHEMA: &str = include_str!("schemas/linking.schema.json");
 
 /// The instruction that ends every system prompt. The client asks for the schema as a
 /// `json_schema` response format, and adds the schema to the prompt itself when a
@@ -41,6 +47,7 @@ pub enum Step {
     Assignment,
     Extraction,
     Filter,
+    Linking,
 }
 
 impl Step {
@@ -50,6 +57,7 @@ impl Step {
             Self::Assignment => "assignment",
             Self::Extraction => "extraction",
             Self::Filter => "filter",
+            Self::Linking => "linking",
         }
     }
 }
@@ -60,9 +68,10 @@ pub(crate) fn system(step: Step, language: &str, projects: &[KnownProject]) -> S
         Step::Assignment => ASSIGNMENT_PROMPT,
         Step::Extraction => EXTRACTION_PROMPT,
         Step::Filter => FILTER_PROMPT,
+        Step::Linking => LINKING_PROMPT,
     };
     let mut prompt = template.replace("{format_hint}", FORMAT_HINT);
-    if step == Step::Assignment {
+    if matches!(step, Step::Assignment | Step::Extraction) {
         prompt = prompt.replace("{projects}", &project_block(projects));
     }
     in_language(&prompt, language)
@@ -78,7 +87,8 @@ fn in_language(text: &str, language: &str) -> String {
     }
 }
 
-/// The known projects as the assignment prompt lists them.
+/// The known projects as the assignment and extraction prompts list them, each followed
+/// by the user's notes about it.
 pub(crate) fn project_block(projects: &[KnownProject]) -> String {
     if projects.is_empty() {
         return "(no projects yet)".to_owned();
@@ -97,18 +107,28 @@ pub(crate) fn project_block(projects: &[KnownProject]) -> String {
             } else {
                 format!(" (also called: {})", aliases.join(", "))
             };
-            format!(
+            let mut line = format!(
                 "- {}: {}{aliases} — {}",
                 p.id,
                 p.name.trim(),
                 one_line(&p.description)
-            )
+            );
+            for note in p
+                .notes
+                .iter()
+                .map(|n| one_line(n))
+                .filter(|n| !n.is_empty())
+            {
+                line.push_str("\n  Note from the user: ");
+                line.push_str(&note);
+            }
+            line
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -119,6 +139,7 @@ pub(crate) fn schema(step: Step, language: &str, projects: &[KnownProject]) -> J
         Step::Assignment => ("curator_assignment", ASSIGNMENT_SCHEMA),
         Step::Extraction => ("curator_extraction", EXTRACTION_SCHEMA),
         Step::Filter => ("curator_filter", FILTER_SCHEMA),
+        Step::Linking => ("curator_linking", LINKING_SCHEMA),
     };
     let mut schema: Value =
         serde_json::from_str(&in_language(text, language)).expect("curator schemas are JSON");
@@ -180,14 +201,78 @@ pub(crate) struct CandidatesView<'a> {
 /// The filter's user message: the source and the candidates, indented by one space like
 /// the evaluation's `json.dumps(..., indent=1)`.
 pub(crate) fn filter_user(header: &str, text: &str, candidates: &CandidatesView<'_>) -> String {
+    format!(
+        "{}\n\nCANDIDATES\n{}",
+        source_user(header, text),
+        python_json(candidates)
+    )
+}
+
+/// JSON indented by one space, like the evaluation's `json.dumps(..., indent=1)`.
+fn python_json<T: Serialize + ?Sized>(value: &T) -> String {
     let mut out = Vec::new();
     let formatter = serde_json::ser::PrettyFormatter::with_indent(b" ");
     let mut serializer = serde_json::Serializer::with_formatter(&mut out, formatter);
-    candidates
-        .serialize(&mut serializer)
-        .expect("candidates serialize");
-    let json = String::from_utf8(out).expect("JSON is UTF-8");
-    format!("{}\n\nCANDIDATES\n{json}", source_user(header, text))
+    value.serialize(&mut serializer).expect("views serialize");
+    String::from_utf8(out).expect("JSON is UTF-8")
+}
+
+/// An item as the linking step sees it, in the evaluation's order of fields: known items
+/// carry the date of the source they come from, new ones their evidence; actions also
+/// have an owner and a status.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub(crate) enum LinkView<'a> {
+    Action {
+        id: String,
+        #[serde(rename = "type")]
+        kind: &'static str,
+        text: &'a str,
+        owner: Option<&'a str>,
+        status: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from_source_of: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        evidence: Option<&'a str>,
+    },
+    Decision {
+        id: String,
+        #[serde(rename = "type")]
+        kind: &'static str,
+        text: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from_source_of: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        evidence: Option<&'a str>,
+    },
+}
+
+/// The linking step's user message, as in the evaluation, followed by the user's notes
+/// about the projects, people and known items involved, when there are any.
+pub(crate) fn linking_user(
+    header: &str,
+    known: &[LinkView<'_>],
+    new: &[LinkView<'_>],
+    notes: &[String],
+) -> String {
+    let mut user = format!(
+        "NEW {header}\n\nKNOWN ITEMS (decisions in force and open actions of the same projects)\n{}\n\nNEW ITEMS (from this source)\n{}",
+        python_json(known),
+        python_json(new)
+    );
+    let notes: Vec<String> = notes
+        .iter()
+        .map(|n| one_line(n))
+        .filter(|n| !n.is_empty())
+        .collect();
+    if !notes.is_empty() {
+        user.push_str("\n\nNOTES FROM THE USER");
+        for note in notes {
+            user.push_str("\n- ");
+            user.push_str(&note);
+        }
+    }
+    user
 }
 
 pub(crate) fn messages(system: String, user: String) -> Vec<Message> {
@@ -244,6 +329,9 @@ pub(crate) struct DecisionRow {
     pub supersedes: Option<String>,
     pub evidence: String,
     pub confidence: f64,
+    /// The id of the project the item is about, from the list, or none.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -253,6 +341,8 @@ pub(crate) struct ActionRow {
     pub status: String,
     pub evidence: String,
     pub confidence: f64,
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -260,6 +350,8 @@ pub(crate) struct TextRow {
     pub text: String,
     pub evidence: String,
     pub confidence: f64,
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
@@ -274,6 +366,21 @@ pub(crate) struct VerdictRow {
     pub keep: bool,
     pub reason: String,
     pub confidence: f64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub(crate) struct LinkingReply {
+    pub links: Vec<LinkRow>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub(crate) struct LinkRow {
+    pub new_id: String,
+    pub known_id: String,
+    /// `closes`, `updates` or `replaces`.
+    pub relation: String,
+    pub confidence: f64,
+    pub reason: String,
 }
 
 // Checks of the curator's own, on top of the client's (ADR 0009: a reply with empty
@@ -396,6 +503,20 @@ pub(crate) fn check_extraction(value: &Value) -> Result<(), ProviderError> {
     problems.into_result()
 }
 
+pub(crate) fn check_linking(value: &Value) -> Result<(), ProviderError> {
+    let reply: LinkingReply = parse(value)?;
+    let mut problems = Problems::default();
+    for (i, row) in reply.links.iter().enumerate() {
+        let path = format!("$.links[{i}]");
+        problems.confidence(path.clone(), row.confidence);
+        problems.text(format!("{path}.reason"), &row.reason, MIN_TEXT_LETTERS);
+        if row.new_id.trim().is_empty() || row.known_id.trim().is_empty() {
+            problems.0.push(format!("{path}: empty id"));
+        }
+    }
+    problems.into_result()
+}
+
 /// The filter must judge every candidate: a verdict missing for one of them is a
 /// degenerate reply too.
 pub(crate) fn check_filter(
@@ -440,12 +561,14 @@ mod tests {
                 name: "Portale Faro".into(),
                 aliases: vec![],
                 description: "Portale web\nself-service.".into(),
+                notes: vec![],
             },
             KnownProject {
                 id: "marea".into(),
                 name: "Marea".into(),
                 aliases: vec!["DWH".into(), " ".into()],
                 description: "Migrazione.".into(),
+                notes: vec![],
             },
         ]
     }
@@ -459,33 +582,24 @@ mod tests {
     /// only fails here. Change both, and the version.
     #[test]
     fn prompts_and_schemas_match_the_evaluation() {
-        assert_eq!(EXTRACTION_PROMPT, eval_file("prompts/extraction.txt"));
-        assert_eq!(FILTER_PROMPT, eval_file("prompts/filter.txt"));
-        let new_project_rule = ASSIGNMENT_PROMPT
-            .lines()
-            .find(|line| line.starts_with("- \"new_project\""))
-            .unwrap();
-        assert_eq!(
-            ASSIGNMENT_PROMPT.replace(&format!("{new_project_rule}\n"), ""),
-            eval_file("prompts/assignment.txt")
-        );
         for (ours, theirs) in [
+            (ASSIGNMENT_PROMPT, "prompts/assignment.txt"),
+            (EXTRACTION_PROMPT, "prompts/extraction.txt"),
+            (FILTER_PROMPT, "prompts/filter.txt"),
+            (LINKING_PROMPT, "prompts/linking.txt"),
+        ] {
+            assert_eq!(ours, eval_file(theirs), "{theirs}");
+        }
+        for (ours, theirs) in [
+            (ASSIGNMENT_SCHEMA, "schemas/assignment.schema.json"),
             (EXTRACTION_SCHEMA, "schemas/extraction.schema.json"),
             (FILTER_SCHEMA, "schemas/filter.schema.json"),
+            (LINKING_SCHEMA, "schemas/linking.schema.json"),
         ] {
             let ours: Value = serde_json::from_str(ours).unwrap();
             let theirs: Value = serde_json::from_str(&eval_file(theirs)).unwrap();
-            assert_eq!(ours, theirs);
+            assert_eq!(ours, theirs, "{theirs}");
         }
-        let mut ours: Value = serde_json::from_str(ASSIGNMENT_SCHEMA).unwrap();
-        ours["properties"]
-            .as_object_mut()
-            .unwrap()
-            .remove("new_project");
-        ours["required"] = json!(["assignments", "decision_confidence"]);
-        let theirs: Value =
-            serde_json::from_str(&eval_file("schemas/assignment.schema.json")).unwrap();
-        assert_eq!(ours, theirs);
     }
 
     #[test]
@@ -496,10 +610,68 @@ mod tests {
              - marea: Marea (also called: DWH) — Migrazione."
         );
         assert_eq!(project_block(&[]), "(no projects yet)");
-        let prompt = system(Step::Assignment, "it", &projects());
-        assert!(prompt.contains("PROJECTS\n- faro: Portale Faro"));
-        assert!(prompt.ends_with("Respond with the JSON object only."));
-        assert!(!prompt.contains('{'), "{prompt}");
+        for step in [Step::Assignment, Step::Extraction] {
+            let prompt = system(step, "it", &projects());
+            assert!(prompt.contains("PROJECTS\n- faro: Portale Faro"));
+            assert!(prompt.ends_with("Respond with the JSON object only."));
+            assert!(!prompt.contains("{projects}"), "{prompt}");
+        }
+        assert!(!system(Step::Assignment, "it", &projects()).contains('{'));
+    }
+
+    #[test]
+    fn notes_to_the_curator_follow_their_project() {
+        let mut projects = projects();
+        projects[1].notes = vec!["Marco ha lasciato\nil progetto.".into(), "  ".into()];
+        assert_eq!(
+            project_block(&projects),
+            "- faro: Portale Faro — Portale web self-service.\n\
+             - marea: Marea (also called: DWH) — Migrazione.\n  \
+             Note from the user: Marco ha lasciato il progetto."
+        );
+    }
+
+    #[test]
+    fn linking_requests_are_written_like_the_evaluation() {
+        let known = [LinkView::Action {
+            id: "k1".into(),
+            kind: "action",
+            text: "Preparare la stima",
+            owner: Some("Marco Bellini"),
+            status: "open",
+            from_source_of: Some("2026-09-07"),
+            evidence: None,
+        }];
+        let new = [LinkView::Decision {
+            id: "n1".into(),
+            kind: "decision",
+            text: "Lancio a maggio",
+            from_source_of: None,
+            evidence: Some("lanciamo a maggio"),
+        }];
+        let header = "SOURCE (type: meeting, date: 2026-09-10)";
+        assert_eq!(
+            linking_user(header, &known, &new, &[]),
+            "NEW SOURCE (type: meeting, date: 2026-09-10)\n\nKNOWN ITEMS (decisions in force and open actions of the same projects)\n[\n {\n  \"id\": \"k1\",\n  \"type\": \"action\",\n  \"text\": \"Preparare la stima\",\n  \"owner\": \"Marco Bellini\",\n  \"status\": \"open\",\n  \"from_source_of\": \"2026-09-07\"\n }\n]\n\nNEW ITEMS (from this source)\n[\n {\n  \"id\": \"n1\",\n  \"type\": \"decision\",\n  \"text\": \"Lancio a maggio\",\n  \"evidence\": \"lanciamo a maggio\"\n }\n]"
+        );
+        let with_notes = linking_user(header, &known, &new, &["Su Marco: è in ferie".into()]);
+        assert!(with_notes.ends_with("\n\nNOTES FROM THE USER\n- Su Marco: è in ferie"));
+        assert_eq!(schema(Step::Linking, "it", &[]).name, "curator_linking");
+        assert!(system(Step::Linking, "en", &[]).contains("short reason in English"));
+    }
+
+    #[test]
+    fn links_need_ids_a_confidence_and_a_reason() {
+        let ok = json!({"links": [{"new_id": "n1", "known_id": "k1", "relation": "closes",
+            "confidence": 0.9, "reason": "Stessa stima"}]});
+        assert!(check_linking(&ok).is_ok());
+        assert!(check_linking(&json!({"links": []})).is_ok());
+        let bad = json!({"links": [{"new_id": " ", "known_id": "k1", "relation": "closes",
+            "confidence": 0.0, "reason": ""}]});
+        let ErrorKind::Degenerate { fields } = check_linking(&bad).unwrap_err().kind else {
+            panic!()
+        };
+        assert_eq!(fields.len(), 3, "{fields:?}");
     }
 
     #[test]

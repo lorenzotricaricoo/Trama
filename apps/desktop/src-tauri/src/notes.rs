@@ -425,6 +425,15 @@ pub async fn import_notes(
             eprintln!("trama: cannot import notes: {err}");
             err.to_string()
         })?;
+    // Imported notes are sealed: the curator reads them right away (ADR 0009).
+    for note in &report.imported {
+        if let Err(err) = trama_core::curator::job::enqueue(&core.runner, note.id) {
+            eprintln!(
+                "trama: cannot queue the curation of note {}: {err}",
+                note.id
+            );
+        }
+    }
     Ok(import_payload(&report))
 }
 

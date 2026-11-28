@@ -15,8 +15,20 @@
         "additionalProperties": false
       }
     },
-    "decision_confidence": {"type": "number", "description": "0 to 1: confidence that the whole set is exactly right, including an empty set."}
+    "decision_confidence": {"type": "number", "description": "0 to 1: confidence that the whole set is exactly right, including an empty set."},
+    "new_project": {
+      "type": ["object", "null"],
+      "description": "A project that is not in the list and that the source is about, or null.",
+      "properties": {
+        "name": {"type": "string", "description": "Short name of the project."},
+        "description": {"type": "string", "description": "One line in Italian on what the project is about."},
+        "evidence": {"type": "string", "description": "Short verbatim quote from the source."},
+        "confidence": {"type": "number", "description": "0 to 1."}
+      },
+      "required": ["name", "description", "evidence", "confidence"],
+      "additionalProperties": false
+    }
   },
-  "required": ["assignments", "decision_confidence"],
+  "required": ["assignments", "decision_confidence", "new_project"],
   "additionalProperties": false
 }

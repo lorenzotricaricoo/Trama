@@ -1,0 +1,417 @@
+//! The `curate` job (ADR 0009, "When it runs"): the whole pipeline on one source.
+//!
+//! It runs on the current version of a source:
+//!
+//! - a **meeting**, after its summary (queued by the summary job, also when the summary
+//!   fails for good);
+//! - a **note**, once nobody has edited it for [`NOTE_VERSION_PAUSE_MS`]: the runner's
+//!   sweep finds it ([`JobHandler::due`]) and the job seals its version first, so the
+//!   text the curator read never changes;
+//! - an **imported note** right away (the import queues it; its version is sealed).
+//!
+//! A version already curated is not curated again; a new version (a meeting transcribed
+//! again) is, and compared with the previous run ([`super::apply`]). Each run is a
+//! `curation` row, `done` or `failed`. Model calls have the client's retries and record
+//! their usage; a call refused by the monthly budget pauses the job until the next month
+//! or until the budget changes (the runner does it for every job).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use super::apply::{self, Input, Report};
+use super::linking::{self, KnownItem};
+use super::{KnownProject, PROMPT_VERSION, SourceError, SourceText, curate};
+use crate::jobs::{JobContext, JobError, JobHandler};
+use crate::providers::{self, ClientConfig, SecretStore, TaskModelClient};
+use crate::storage::{
+    CurationState, Id, ItemFilter, ItemKind, ItemState, Job, JobKind, JobState, Library, ModelTask,
+    NOTE_VERSION_PAUSE_MS, Result, SourceKind, TargetKind, Timestamp,
+};
+
+/// Share of the progress bar taken by assignment, extraction and filter; linking and
+/// applying take the rest.
+const PIPELINE_SHARE: f32 = 0.85;
+
+/// Handler for [`JobKind::Curate`].
+pub struct Curate {
+    secrets: Arc<dyn SecretStore>,
+    config: ClientConfig,
+    /// The offset of the user's time zone at a time, in minutes, for the dates the model
+    /// reads.
+    utc_offset_minutes: fn(Timestamp) -> i32,
+}
+
+impl std::fmt::Debug for Curate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Curate")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The offset of this Mac's time zone at `at`, in minutes.
+#[cfg(target_os = "macos")]
+pub fn local_utc_offset_minutes(at: Timestamp) -> i32 {
+    use objc2_foundation::{NSDate, NSTimeZone};
+    let date = NSDate::dateWithTimeIntervalSince1970(at as f64 / 1000.0);
+    let seconds = NSTimeZone::localTimeZone().secondsFromGMTForDate(&date);
+    i32::try_from(seconds / 60).unwrap_or(0)
+}
+
+/// The offset of this computer's time zone at `at`, in minutes (UTC off macOS).
+#[cfg(not(target_os = "macos"))]
+pub fn local_utc_offset_minutes(at: Timestamp) -> i32 {
+    let _ = at;
+    0
+}
+
+/// Queues the curation of a source (for example an imported note), or returns the job
+/// already queued.
+pub fn enqueue(runner: &crate::jobs::Runner, source_id: Id) -> Result<Job> {
+    runner.enqueue(JobKind::Curate, source_id)
+}
+
+/// Queues the curation of a meeting after its summary.
+pub fn enqueue_after_summary(ctx: &JobContext, meeting_id: Id) -> Result<Job> {
+    ctx.enqueue(JobKind::Curate, meeting_id)
+}
+
+/// What the job reads before the first model call.
+struct Prepared {
+    text: SourceText,
+    version_id: Id,
+    model: TaskModelClient,
+    projects: Vec<KnownProject>,
+    /// The real id of each project, by its id in the prompts.
+    project_ids: HashMap<String, Id>,
+    curation_id: Id,
+}
+
+impl Curate {
+    pub fn new(secrets: Arc<dyn SecretStore>, config: ClientConfig) -> Self {
+        Self {
+            secrets,
+            config,
+            utc_offset_minutes: local_utc_offset_minutes,
+        }
+    }
+
+    /// The same handler with another time zone, for tests.
+    pub fn with_utc_offset(mut self, utc_offset_minutes: fn(Timestamp) -> i32) -> Self {
+        self.utc_offset_minutes = utc_offset_minutes;
+        self
+    }
+
+    /// Reads the source and starts a curation row; `None` when there is nothing to do.
+    fn prepare(&self, library: &mut Library, job: &Job) -> Result<Option<Prepared>, JobError> {
+        let source_id = job.target_id;
+        let source = library.source(source_id)?;
+        if source.deleted_at.is_some() {
+            return Ok(None);
+        }
+        if source.kind == SourceKind::Note {
+            let Some(version) = library.current_version(source_id)? else {
+                return Ok(None);
+            };
+            if !version.is_sealed() {
+                if library.now() - version.edited_at < NOTE_VERSION_PAUSE_MS {
+                    // Still being written: the sweep queues it again once it is idle.
+                    return Ok(None);
+                }
+                library.seal_current_version(source_id)?;
+            }
+        }
+        let offset = (self.utc_offset_minutes)(source.occurred_at);
+        let text = match SourceText::from_library(library, source_id, offset) {
+            Ok(text) => text,
+            // A meeting not transcribed yet, or a source without words.
+            Err(SourceError::NoText(_) | SourceError::Empty(_)) => return Ok(None),
+            Err(SourceError::Storage(err)) => return Err(err.into()),
+        };
+        let Some(version_id) = text.version_id else {
+            return Ok(None);
+        };
+        if library
+            .curations(version_id)?
+            .iter()
+            .any(|c| c.state == CurationState::Done)
+        {
+            return Ok(None);
+        }
+        let model = providers::task_client(
+            library,
+            self.secrets.as_ref(),
+            ModelTask::Extraction,
+            self.config.clone(),
+        )?;
+        let mut projects = Vec::new();
+        let mut project_ids = HashMap::new();
+        for project in library.projects()? {
+            if project.archived_at.is_some() {
+                continue;
+            }
+            let id = format!("p{}", projects.len() + 1);
+            let notes = library
+                .curator_notes(TargetKind::Project, project.id)?
+                .into_iter()
+                .map(|n| n.text)
+                .collect();
+            project_ids.insert(id.clone(), project.id);
+            projects.push(KnownProject {
+                id,
+                name: project.name,
+                aliases: project.aliases,
+                description: project.description,
+                notes,
+            });
+        }
+        let curation = library.start_curation(
+            version_id,
+            Some(job.id),
+            &model.model.model_id,
+            PROMPT_VERSION,
+        )?;
+        Ok(Some(Prepared {
+            text,
+            version_id,
+            model,
+            projects,
+            project_ids,
+            curation_id: curation.id,
+        }))
+    }
+
+    fn attempt(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
+        let Some(mut prepared) = self.prepare(&mut ctx.library(), job)? else {
+            return Ok(());
+        };
+        prepared.model = prepared.model.recording_usage(ctx.shared_library());
+        let result = self.run_pipeline(job, ctx, &prepared);
+        let state = if result.is_ok() {
+            CurationState::Done
+        } else {
+            CurationState::Failed
+        };
+        if let Err(err) = ctx.library().finish_curation(prepared.curation_id, state) {
+            eprintln!(
+                "trama: cannot finish curation {}: {err}",
+                prepared.curation_id
+            );
+        }
+        let report = result?;
+        eprintln!(
+            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} not found again, {} left to the user, {} doubts obsolete",
+            job.target_id,
+            report.applied,
+            report.doubts,
+            report.unchanged,
+            report.gone,
+            report.refused,
+            report.obsolete,
+        );
+        ctx.progress(1.0);
+        Ok(())
+    }
+
+    fn run_pipeline(
+        &self,
+        job: &Job,
+        ctx: &JobContext,
+        prepared: &Prepared,
+    ) -> Result<Report, JobError> {
+        let curation = curate(
+            &prepared.model,
+            &prepared.text,
+            &prepared.projects,
+            &|f| ctx.progress(f * PIPELINE_SHARE),
+            &|| ctx.should_stop(),
+        )?;
+
+        let (known, notes) = {
+            let library = ctx.library();
+            let mut projects: Vec<Id> = library
+                .assignments(job.target_id)?
+                .into_iter()
+                .map(|a| a.project_id)
+                .collect();
+            for proposal in &curation.assignment.projects {
+                if let Some(&id) = prepared.project_ids.get(&proposal.project_id)
+                    && !projects.contains(&id)
+                {
+                    projects.push(id);
+                }
+            }
+            known_items(&library, job.target_id, &projects, &curation)?
+        };
+        if ctx.should_stop() {
+            return Err(JobError::stopped());
+        }
+        let links = linking::link(
+            &prepared.model,
+            &prepared.text,
+            &curation,
+            &known,
+            &notes,
+            &|| ctx.should_stop(),
+        )?;
+        ctx.progress(0.95);
+
+        let mut library = ctx.library();
+        // Cancelled, or the app stopping: write nothing.
+        if ctx.should_stop() || library.job(job.id)?.state != JobState::Running {
+            return Err(JobError::stopped());
+        }
+        let report = apply::apply(
+            &mut library,
+            &Input {
+                source_id: job.target_id,
+                version_id: prepared.version_id,
+                curation_id: prepared.curation_id,
+                model: &prepared.model.model.model_id,
+                projects: &prepared.project_ids,
+                curation: &curation,
+                known: &known,
+                links: &links,
+            },
+        )?;
+        Ok(report)
+    }
+}
+
+/// The decisions in force and open actions of `projects` that come from other sources,
+/// oldest first, and the user's notes about the projects, people and items involved.
+fn known_items(
+    library: &Library,
+    source_id: Id,
+    projects: &[Id],
+    curation: &super::Curation,
+) -> Result<(Vec<KnownItem>, Vec<String>)> {
+    let own: HashSet<Id> = library
+        .items_from_source(source_id)?
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    let me = library.me()?.id;
+    let mut names: HashMap<Id, String> = HashMap::new();
+    let mut dates: HashMap<Id, String> = HashMap::new();
+    let mut seen = HashSet::new();
+    let mut known = Vec::new();
+    let mut notes = Vec::new();
+    for &project in projects {
+        notes.extend(
+            library
+                .curator_notes(TargetKind::Project, project)?
+                .into_iter()
+                .map(|n| n.text),
+        );
+        for (kind, state) in [
+            (ItemKind::Decision, ItemState::Active),
+            (ItemKind::Action, ItemState::Open),
+        ] {
+            let filter = ItemFilter {
+                project_id: Some(project),
+                kind: Some(kind),
+                state: Some(state),
+                ..ItemFilter::default()
+            };
+            for entry in library.items(&filter)? {
+                let item = entry.item;
+                if own.contains(&item.id) || !seen.insert(item.id) {
+                    continue;
+                }
+                let owner = match item.owner_id {
+                    Some(id) if id == me => Some("Io".to_owned()),
+                    Some(id) => Some(match names.get(&id) {
+                        Some(name) => name.clone(),
+                        None => {
+                            let name = library.person(id)?.name;
+                            names.insert(id, name.clone());
+                            name
+                        }
+                    }),
+                    None => None,
+                };
+                // The date of the source the item was first said in.
+                let first = entry
+                    .evidence
+                    .iter()
+                    .find(|e| e.role == crate::storage::EvidenceRole::Opened)
+                    .or(entry.evidence.first());
+                let date = match first {
+                    Some(evidence) => match dates.get(&evidence.version_id) {
+                        Some(date) => date.clone(),
+                        None => {
+                            let version = library.version(evidence.version_id)?;
+                            let source = library.source(version.source_id)?;
+                            let date = date_of(source.occurred_at);
+                            dates.insert(evidence.version_id, date.clone());
+                            date
+                        }
+                    },
+                    None => date_of(item.created_at),
+                };
+                notes.extend(
+                    library
+                        .curator_notes(TargetKind::Item, item.id)?
+                        .into_iter()
+                        .map(|n| n.text),
+                );
+                known.push((
+                    item.created_at,
+                    KnownItem {
+                        id: item.id,
+                        kind: item.kind,
+                        text: item.text,
+                        owner,
+                        project_id: item.project_id,
+                        date,
+                    },
+                ));
+            }
+        }
+    }
+    known.sort_by_key(|(created, _)| *created);
+    // Notes about the people the source names, when they are known by that name.
+    let names: HashSet<String> = curation
+        .people
+        .iter()
+        .map(|p| super::fold_name(&p.name))
+        .collect();
+    for person in library.people()? {
+        let mut all = vec![person.name.clone()];
+        all.extend(person.aliases.iter().cloned());
+        if all.iter().any(|n| names.contains(&super::fold_name(n))) {
+            notes.extend(
+                library
+                    .curator_notes(TargetKind::Person, person.id)?
+                    .into_iter()
+                    .map(|n| n.text),
+            );
+        }
+    }
+    let mut seen_notes = HashSet::new();
+    notes.retain(|note| seen_notes.insert(note.clone()));
+    Ok((known.into_iter().map(|(_, item)| item).collect(), notes))
+}
+
+/// `YYYY-MM-DD` of a time, in UTC.
+fn date_of(at: Timestamp) -> String {
+    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+    let (year, month, day) = crate::storage::civil_from_days(at.div_euclid(DAY_MS));
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+impl JobHandler for Curate {
+    fn kind(&self) -> JobKind {
+        JobKind::Curate
+    }
+
+    fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
+        self.attempt(job, ctx)
+    }
+
+    /// Notes nobody has edited for [`NOTE_VERSION_PAUSE_MS`] whose version is still open.
+    fn due(&self, library: &Library) -> Result<Vec<Id>> {
+        library.idle_open_notes(library.now() - NOTE_VERSION_PAUSE_MS)
+    }
+}

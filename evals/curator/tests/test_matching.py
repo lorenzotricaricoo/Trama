@@ -98,6 +98,18 @@ class MatchTypeTests(unittest.TestCase):
         self.assertIn((0.9, True), r.conf)
         self.assertIn((0.6, False), r.conf)
 
+    def test_project_of_an_item(self):
+        """Scored only where the truth item says its project (sources with more than one)."""
+        truths = [dict(self.truths[0], project="faro"), dict(self.truths[1], project=None)]
+        preds = [{"text": "Stima del pilota consegnata", "owner": "Marco", "status": "closed", "project": "faro"},
+                 {"text": "Inviare l'elenco clienti del pilota", "owner": "Elena", "status": "closed",
+                  "project": "marea"}]
+        r = match_type("actions", preds, truths, self.roster)
+        self.assertEqual(r.fields["project"], [1, 2])
+        self.assertEqual(r.tp, 2)  # a wrong project is a field error, not a wrong item
+        r = match_type("actions", preds, self.truths[:2], self.roster)
+        self.assertNotIn("project", r.fields)
+
     def test_one_to_one(self):
         preds = [{"text": "Preparare la stima", "owner": "Marco", "status": "closed"},
                  {"text": "Preparare la stima effort", "owner": "Marco", "status": "closed"}]

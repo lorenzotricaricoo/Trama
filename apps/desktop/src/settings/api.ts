@@ -119,12 +119,6 @@ export const RECOMMENDED_MODELS: Partial<Record<Task, string>> = {
   extraction: 'claude-haiku-5-5',
 };
 
-/**
- * Models whose review threshold was calibrated on the curator's evaluation. Any other
- * extraction model uses a stricter threshold, and Settings says so (ADR 0009).
- */
-export const CALIBRATED_EXTRACTION_MODELS: readonly string[] = ['claude-haiku-5-5'];
-
 export interface TaskModel {
   task: Task;
   providerId: string;
@@ -205,6 +199,12 @@ export const api = {
   setModelSettings: (input: ModelSettings) =>
     invoke<ProviderModel>('set_model_settings', { input }),
   taskModels: () => invoke<TaskModel[]>('task_models'),
+  /**
+   * Models whose review threshold was calibrated on the curator's evaluation, from the
+   * core. Any other extraction model uses a stricter threshold, and Settings says so
+   * (ADR 0009).
+   */
+  calibratedModels: () => invoke<string[]>('calibrated_models'),
   setTaskModel: (task: Task, choice: Omit<TaskModel, 'task'> | null) =>
     invoke<void>('set_task_model', { task, choice: choice && { task, ...choice } }),
   modelStatus: () => invoke<ModelStatus>('model_status'),

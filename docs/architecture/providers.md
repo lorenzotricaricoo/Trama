@@ -141,12 +141,12 @@ timestamps ([data model](data-model.md#summary)). The code is in
 
 ## The curator
 
-The `extraction` task runs steps 1–3 of the [curator](../adr/0009-curator-pipeline.md)
-on a source: assignment to projects, extraction of people and items, and a second filter
-pass. The code is in `crates/core/src/curator/`; `curator::curate` returns typed
-proposals and writes nothing, so linking and applying them
-([#79](https://github.com/lorenzotricaricoo/Trama/issues/79)) decide what reaches the
-library.
+The `extraction` task runs the [curator](../adr/0009-curator-pipeline.md) on a source:
+assignment to projects, extraction of people and items, a second filter pass, linking to
+what the library already holds, and applying the result. The code is in
+`crates/core/src/curator/`: `curator::curate` (steps 1–3) returns typed proposals and
+writes nothing; `curator::linking` and `curator::apply` (steps 4–5) decide what reaches
+the library; `curator::job` runs it all as the `curate` job.
 
 - **Text**: a meeting is rendered as in the evaluation (a header, then
   `[HH:MM:SS] Io|Altri: …` per segment and `[HH:MM:SS] Appunto di Io: …` per note taken
@@ -168,9 +168,41 @@ library.
   are merged: items with overlapping evidence or the same text once, at their highest
   confidence; people once by name; projects at their highest confidence. A truncated
   extraction or filter is split in half and asked again, up to three times.
+- **Item projects**: when the source has more than one project, the extraction says
+  which project each decision, action, requirement and open question is about (or
+  none); with one project, every item goes to it.
+- **Linking** (one call, prompt `linking`): the decisions in force and the open actions
+  of the source's projects, from other sources, are listed as `k1`, `k2`… with the date
+  of the source they come from; the new decisions and actions as `n1`, `n2`…. The reply
+  says which new action closes or updates a known one and which new decision replaces
+  one; an action links only to an action, a decision only to a decision, each item at
+  most once. With too many items, the most recent known ones are kept and the new ones
+  sent in several calls. The user's notes to the curator about the projects, the people
+  named and the known items are added to the request.
+- **Applying**: every write is a change by the curator, with the run and its confidence.
+  A change at or above the review threshold of the model and kind
+  (`curator::thresholds`: 0.8 for `claude-haiku-5-5`, 0.9 for any model not
+  calibrated) is applied; one below becomes a doubt. A new project is always a doubt; a
+  new person is created, with a `same_person` doubt when their name looks like a known
+  person's (one name's words all in the other's); every item depends on the assignment
+  that brought it, so undoing the assignment undoes them. A closed action keeps the quote
+  where it was opened and gets the one where it was closed. The curator never asks about,
+  nor applies again, a change the user undid, and leaves alone a field the user changed
+  last.
+- **When it runs**: after the summary of a meeting (also when the summary fails for
+  good), for a note once nobody has edited it for 10 minutes (the job seals its version;
+  the runner looks every 15 minutes), and for an imported note right away. A version
+  already curated is not curated again; a new version (a meeting transcribed again) is,
+  and items an earlier run found are recognised by their text, their original text or
+  their quote and left as they are; the earlier run's open doubts become obsolete. Each
+  run is a `curation` row, `done` or `failed`.
+- **Budget**: a call refused by an enforced monthly budget pauses its job (any job, not
+  only the curator's) until the first day of the next month, without using an attempt;
+  changing the budget settings makes paused jobs due again.
 - **Prompts and schemas** live in `crates/core/src/curator/prompts/` and `schemas/`,
-  versioned as `curator-v1` (`PROMPT_VERSION`). They are those of `evals/curator`, plus
-  the new-project proposal of the assignment; a test keeps them in sync.
+  versioned as `curator-v2` (`PROMPT_VERSION`). They are those of `evals/curator`; a test
+  keeps them in sync. Settings asks the core which models are calibrated
+  (`calibrated_models`).
 
 ## Trying a real provider
 

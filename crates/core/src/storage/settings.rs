@@ -214,6 +214,8 @@ impl Library {
             Some(usage.enforce_budget.to_string()),
         )?;
         tx.commit()?;
+        // A raised or lifted budget lets the paused jobs run again (ADR 0009, "Models").
+        self.resume_budget_paused_jobs()?;
         self.library_settings()
     }
 }

@@ -8,6 +8,7 @@ Find the new items that refer to a known item:
 RULES
 - Link only when the new item and the known item are clearly the same task or the same matter. Similar wording is not enough: a new task like an old one is a new task. When in doubt, do not link.
 - An action links only to an action and a decision only to a decision. A known item is linked at most once.
+- NOTES FROM THE USER, when present, correct or complete what the knowledge base holds: follow them.
 - Most new items link to nothing: return an empty list when nothing links.
 - For each link give the ids exactly as written, the relation, a confidence between 0 and 1 that the link is right (be calibrated) and a short reason in Italian.
 {format_hint}

@@ -1079,6 +1079,7 @@ fn new_project_doubt(
                                 after: fields(json!({"name": "Orion", "aliases": ["ORN"]})),
                                 evidence: vec![],
                                 depends_on: None,
+                                depends_on_id: None,
                             },
                             ProposedChange {
                                 operation: Operation::Assign,
@@ -1090,6 +1091,7 @@ fn new_project_doubt(
                                 })),
                                 evidence: vec![],
                                 depends_on: Some(0),
+                                depends_on_id: None,
                             },
                         ],
                     },
@@ -1200,6 +1202,7 @@ fn answering_a_same_person_doubt_merges_them() {
                             after: fields(json!({"merged_into_id": marco.id.to_string()})),
                             evidence: vec![],
                             depends_on: None,
+                            depends_on_id: None,
                         }],
                     },
                     DoubtOption {

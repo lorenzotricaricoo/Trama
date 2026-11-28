@@ -25,6 +25,11 @@ pub const JOB_RETRY_MAX_MS: i64 = 60 * 60 * 1000;
 /// Error code of a job that was running when the app stopped, after its last attempt.
 pub const JOB_ERROR_INTERRUPTED: &str = "interrupted";
 
+/// Error code of a job paused because the monthly budget is reached (the provider code
+/// `budget_exceeded`). It waits in the queue until the next month, or until the budget
+/// settings change ([`Library::set_library_settings`]).
+pub const JOB_ERROR_BUDGET_EXCEEDED: &str = "budget_exceeded";
+
 text_enum! {
     /// What a job does to its target source.
     JobKind {
@@ -370,6 +375,43 @@ impl Library {
             params![id.to_string(), now],
         )?;
         load_job(&self.conn, id)
+    }
+
+    /// Puts a running job back in the queue until `until`, without counting the attempt,
+    /// because something outside it must change first (the monthly budget). The error is
+    /// kept, so the interface can say why it waits.
+    pub fn pause_job(
+        &mut self,
+        id: Id,
+        until: Timestamp,
+        error_code: &str,
+        error_detail: &str,
+    ) -> Result<Job> {
+        let now = self.now();
+        self.conn.execute(
+            "UPDATE job SET state = 'queued', attempts = MAX(attempts - 1, 0), run_after = ?2,
+                 error_code = ?3, error_detail = ?4, updated_at = ?5
+             WHERE id = ?1 AND state = 'running'",
+            params![
+                id.to_string(),
+                until.max(now),
+                error_code,
+                error_detail,
+                now
+            ],
+        )?;
+        load_job(&self.conn, id)
+    }
+
+    /// Makes the jobs paused by the budget due now, after the budget settings changed:
+    /// they run again, and pause again if the budget still refuses them.
+    pub(super) fn resume_budget_paused_jobs(&mut self) -> Result<usize> {
+        let now = self.now();
+        Ok(self.conn.execute(
+            "UPDATE job SET run_after = ?2, updated_at = ?2
+             WHERE state = 'queued' AND error_code = ?1 AND run_after > ?2",
+            params![JOB_ERROR_BUDGET_EXCEEDED, now],
+        )?)
     }
 
     /// Cancels a queued or running job. A running job is told to stop by the runner.

@@ -157,6 +157,13 @@ def validate(data_dir: Path) -> list[str]:
                     problems.append(f"{sid}/{typ}[{i}]: missing {key}")
                 if typ != "people" and not e.get("keywords"):
                     problems.append(f"{sid}/{typ}[{i}]: no keywords")
+                if typ != "people" and len(t["projects"]) > 1:
+                    if "project" not in e:
+                        problems.append(f"{sid}/{typ}[{i}]: no project (the source has more than one)")
+                    elif e["project"] is not None and e["project"] not in t["projects"]:
+                        problems.append(f"{sid}/{typ}[{i}]: project {e['project']!r} is not a project of the source")
+                elif "project" in e:
+                    problems.append(f"{sid}/{typ}[{i}]: 'project' is only for sources with more than one project")
                 for kw in e.get("keywords", []):
                     if not normalize(kw):
                         problems.append(f"{sid}/{typ}[{i}]: empty keyword")

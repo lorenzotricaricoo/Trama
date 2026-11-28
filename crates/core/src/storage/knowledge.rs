@@ -574,6 +574,10 @@ pub struct ProposedChange {
     /// Index of an earlier change of the same option this one depends on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depends_on: Option<usize>,
+    /// Or a change made before the doubt, for example the assignment that brought the
+    /// item; used when `depends_on` is not given and that change is still applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depends_on_id: Option<Id>,
 }
 
 /// The user's answer to a doubt.
@@ -1298,7 +1302,13 @@ impl Library {
                 Some(index) => *applied.get(index).ok_or(StorageError::Invalid(
                     "a change can only depend on an earlier one",
                 ))?,
-                None => None,
+                None => match proposed.depends_on_id {
+                    Some(id) => changes::load_change(&tx, id)
+                        .ok()
+                        .filter(|change| change.state == ChangeState::Applied)
+                        .map(|change| change.id),
+                    None => None,
+                },
             };
             let change = NewChange {
                 actor: Actor::User,
@@ -1336,6 +1346,140 @@ impl Library {
     /// people).
     pub fn mark_doubt_obsolete(&mut self, id: Id) -> Result<Doubt> {
         self.close_doubt(id, DoubtState::Obsolete)
+    }
+
+    /// The runs of the curator on a version, oldest first.
+    pub fn curations(&self, version_id: Id) -> Result<Vec<Curation>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {CURATION_COLUMNS} FROM curation WHERE version_id = ?1
+             ORDER BY started_at, rowid"
+        ))?;
+        let rows = stmt.query_map([version_id.to_string()], curation_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Items first said in a version of this source (evidence `opened` whose change is
+    /// applied) that are neither removed nor merged, oldest first: what an earlier run of
+    /// the curator on the source found.
+    pub fn items_from_source(&self, source_id: Id) -> Result<Vec<Item>> {
+        let columns = ITEM_COLUMNS
+            .split(", ")
+            .map(|c| format!("i.{c}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {columns} FROM item i
+             WHERE i.removed_at IS NULL AND i.merged_into_id IS NULL
+               AND EXISTS (
+                   SELECT 1 FROM evidence e
+                   JOIN source_version v ON v.id = e.version_id
+                   LEFT JOIN change c ON c.id = e.change_id
+                   WHERE e.item_id = i.id AND v.source_id = ?1 AND e.role = 'opened'
+                     AND (e.change_id IS NULL OR c.state = 'applied'))
+             ORDER BY i.created_at, i.id"
+        ))?;
+        let rows = stmt.query_map([source_id.to_string()], item_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Items first said in a version of this source whose creation the user undid (or
+    /// that went with an assignment they undid): the curator does not bring them back.
+    pub fn undone_items_from_source(&self, source_id: Id) -> Result<Vec<Item>> {
+        let columns = ITEM_COLUMNS
+            .split(", ")
+            .map(|c| format!("i.{c}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {columns} FROM item i
+             WHERE EXISTS (
+                   SELECT 1 FROM evidence e
+                   JOIN source_version v ON v.id = e.version_id
+                   JOIN change c ON c.id = e.change_id
+                   WHERE e.item_id = i.id AND v.source_id = ?1 AND e.role = 'opened'
+                     AND c.state = 'undone')
+             ORDER BY i.created_at, i.id"
+        ))?;
+        let rows = stmt.query_map([source_id.to_string()], item_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// People with a quote from a version of this source that is shown.
+    pub fn source_people(&self, source_id: Id) -> Result<Vec<Id>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT DISTINCT e.person_id FROM evidence e
+             JOIN source_version v ON v.id = e.version_id
+             LEFT JOIN change c ON c.id = e.change_id
+             WHERE e.person_id IS NOT NULL AND v.source_id = ?1
+               AND (e.change_id IS NULL OR c.state = 'applied')",
+        )?;
+        let rows = stmt.query_map([source_id.to_string()], |row| id_column(row, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Open or skipped doubts asked by runs of the curator on any version of this source.
+    pub fn pending_source_doubts(&self, source_id: Id) -> Result<Vec<Doubt>> {
+        let columns = DOUBT_COLUMNS
+            .split(", ")
+            .map(|c| format!("d.{c}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {columns} FROM doubt d
+             JOIN curation c ON c.id = d.curation_id
+             JOIN source_version v ON v.id = c.version_id
+             WHERE v.source_id = ?1 AND d.state IN ('open', 'skipped')
+             ORDER BY d.created_at, d.id"
+        ))?;
+        let rows = stmt.query_map([source_id.to_string()], doubt_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Answered doubts of a kind, oldest first.
+    pub fn answered_doubts(&self, kind: DoubtKind) -> Result<Vec<Doubt>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {DOUBT_COLUMNS} FROM doubt WHERE kind = ?1 AND state = 'answered'
+             ORDER BY created_at, id"
+        ))?;
+        let rows = stmt.query_map([kind.as_str()], doubt_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The change that assigned a source to a project and whose effect is in place, so
+    /// that what the assignment brought can depend on it; `None` if the assignment is
+    /// removed or was never made.
+    pub fn assignment_change(&self, source_id: Id, project_id: Id) -> Result<Option<Id>> {
+        let id: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT c.id FROM change c JOIN assignment a ON a.id = c.target_id
+                 WHERE c.target_kind = 'assignment' AND a.source_id = ?1 AND a.project_id = ?2
+                   AND a.removed_at IS NULL AND c.operation = 'assign'
+                   AND c.undoes_id IS NULL AND c.state = 'applied'
+                 ORDER BY c.rowid DESC LIMIT 1",
+                params![source_id.to_string(), project_id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        id.map(|id| super::parse_id(&id)).transpose()
+    }
+
+    /// Notes whose current version is still open and was last edited at or before
+    /// `idle_since`, with no curate job queued or running: the curator seals and reads
+    /// them (ADR 0009, "When it runs"). Notes in the trash are left out.
+    pub fn idle_open_notes(&self, idle_since: Timestamp) -> Result<Vec<Id>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT s.id FROM source s
+             JOIN source_version v ON v.source_id = s.id
+                 AND v.number = (SELECT MAX(number) FROM source_version WHERE source_id = s.id)
+             WHERE s.kind = 'note' AND s.deleted_at IS NULL
+               AND v.sealed_at IS NULL AND v.edited_at <= ?1
+               AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = 'curate' AND j.target_id = s.id
+                                   AND j.state IN ('queued', 'running'))
+             ORDER BY v.edited_at, s.id",
+        )?;
+        let rows = stmt.query_map([idle_since], |row| id_column(row, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     fn close_doubt(&mut self, id: Id, state: DoubtState) -> Result<Doubt> {

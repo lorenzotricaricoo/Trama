@@ -1,0 +1,1029 @@
+//! The `curate` job end to end: the runner, the summary, the curator's five steps and
+//! the change API, against a fake provider on localhost. Synthetic meetings and notes
+//! only; no real provider is called.
+
+mod common;
+
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use common::http::{MockServer, Recorded, Reply};
+use common::{MINUTE, ManualClock, library};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use trama_core::curator::Curate;
+use trama_core::jobs::{EventSink, JobEvent, JobHandler, Runner, SharedLibrary, lock};
+use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::storage::*;
+use trama_core::summary::Summarize;
+
+const KEY: &str = "sk-test-curator-job-0123";
+/// Not calibrated: the review threshold is 0.9.
+const UNCALIBRATED: &str = "cheap-model";
+/// Calibrated: the review threshold is 0.8.
+const CALIBRATED: &str = "claude-haiku-5-5";
+const PATIENCE: Duration = Duration::from_secs(15);
+
+fn config() -> ClientConfig {
+    ClientConfig {
+        timeout: Duration::from_secs(5),
+        connect_timeout: Duration::from_secs(5),
+        retry: RetryPolicy {
+            base_delay: Duration::from_millis(1),
+            max_delay: Duration::from_millis(5),
+            ..RetryPolicy::default()
+        },
+    }
+}
+
+/// Events from a runner, and a way to wait for one.
+struct Events(Receiver<JobEvent>);
+
+impl Events {
+    fn sink() -> (Arc<dyn EventSink>, Self) {
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        let sink = move |event: JobEvent| {
+            let _ = tx.lock().unwrap().send(event);
+        };
+        (Arc::new(sink), Self(rx))
+    }
+
+    #[track_caller]
+    fn wait_for(&self, want: impl Fn(&JobEvent) -> bool) -> Vec<JobEvent> {
+        let deadline = Instant::now() + PATIENCE;
+        let mut seen = Vec::new();
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let Ok(event) = self.0.recv_timeout(left) else {
+                panic!("event not received; seen: {seen:#?}");
+            };
+            let done = want(&event);
+            seen.push(event);
+            if done {
+                return seen;
+            }
+        }
+    }
+
+    /// Waits until a curate job finishes or waits in the queue after an attempt.
+    #[track_caller]
+    fn curation_settles(&self) -> Job {
+        let seen = self.wait_for(|e| {
+            e.job.kind == JobKind::Curate
+                && e.progress.is_none()
+                && match e.job.state {
+                    JobState::Done | JobState::Failed => true,
+                    // Back in the queue after an attempt: retried later, or paused.
+                    JobState::Queued => e.job.error_code.is_some(),
+                    _ => false,
+                }
+        });
+        seen.last().unwrap().job.clone()
+    }
+}
+
+/// A library whose summary and extraction tasks use `model` on the mock server.
+struct Setup {
+    _dir: TempDir,
+    clock: ManualClock,
+    library: SharedLibrary,
+    provider: Id,
+    secrets: Arc<MemorySecrets>,
+}
+
+impl Setup {
+    fn new(server: &MockServer, model: &str) -> Self {
+        let (dir, clock, mut library) = library();
+        let secrets = Arc::new(MemorySecrets::new());
+        let provider = providers::add_provider(
+            &mut library,
+            secrets.as_ref(),
+            &NewProvider {
+                name: "Mock".into(),
+                base_url: server.url(),
+                needs_key: true,
+            },
+            Some(&Secret::new(KEY)),
+        )
+        .unwrap();
+        library
+            .replace_catalog(
+                provider.id,
+                &[CatalogEntry {
+                    model_id: model.into(),
+                    limits: ModelLimits {
+                        context_tokens: Some(100_000),
+                        max_output_tokens: None,
+                    },
+                }],
+            )
+            .unwrap();
+        for task in [ModelTask::Summary, ModelTask::Extraction] {
+            library.set_task_model(task, provider.id, model).unwrap();
+        }
+        Self {
+            _dir: dir,
+            clock,
+            library: Arc::new(Mutex::new(library)),
+            provider: provider.id,
+            secrets,
+        }
+    }
+
+    fn handlers(&self) -> Vec<Arc<dyn JobHandler>> {
+        vec![
+            Arc::new(Summarize::new(self.secrets.clone(), config())),
+            Arc::new(self.curate()),
+        ]
+    }
+
+    fn curate(&self) -> Curate {
+        Curate::new(self.secrets.clone(), config()).with_utc_offset(|_| 60)
+    }
+
+    fn start(&self) -> (Runner, Events) {
+        let (sink, events) = Events::sink();
+        let runner = Runner::start(Arc::clone(&self.library), self.handlers(), sink);
+        (runner, events)
+    }
+
+    fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
+        lock(&self.library)
+    }
+}
+
+fn fields(value: Value) -> Fields {
+    value.as_object().unwrap().clone()
+}
+
+fn user_project(library: &mut Library, name: &str, description: &str) -> Id {
+    library
+        .apply_change(NewChange::create(
+            Actor::User,
+            TargetKind::Project,
+            fields(json!({"name": name, "description": description})),
+        ))
+        .unwrap()
+        .applied()
+        .unwrap()
+        .target_id
+}
+
+/// A transcribed meeting with these lines from the other side.
+fn meeting(library: &mut Library, at: Timestamp, lines: &[&str]) -> Id {
+    let id = library.create_meeting("it", at).unwrap().id;
+    transcribe(library, id, lines);
+    id
+}
+
+fn transcribe(library: &mut Library, id: Id, lines: &[&str]) -> Version {
+    let segments: Vec<NewSegment> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, text)| NewSegment {
+            role: Role::Others,
+            start_ms: i as i64 * 10_000,
+            end_ms: i as i64 * 10_000 + 8_000,
+            text: (*text).into(),
+        })
+        .collect();
+    library
+        .add_transcription(id, "fake-engine", &segments)
+        .unwrap()
+}
+
+fn chat(content: &Value) -> Reply {
+    Reply::json(
+        200,
+        json!({
+            "model": "m",
+            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 400, "completion_tokens": 80}
+        })
+        .to_string(),
+    )
+}
+
+/// The schema a request asks for, without the `curator_` prefix.
+fn step(request: &Recorded) -> String {
+    request.json()["response_format"]["json_schema"]["name"]
+        .as_str()
+        .unwrap_or_default()
+        .trim_start_matches("curator_")
+        .to_owned()
+}
+
+fn user(request: &Recorded) -> String {
+    request.json()["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn system(request: &Recorded) -> String {
+    request.json()["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn summary() -> Reply {
+    chat(&json!({
+        "title": "Riunione",
+        "summary": "Il team fa il punto sul lavoro della settimana e sulle prossime scadenze.",
+        "key_points": [{"text": "Punto della situazione.", "time": "00:00:01"}]
+    }))
+}
+
+/// The filter keeps every candidate.
+fn keep_all(request: &Recorded) -> Reply {
+    let user = user(request);
+    let (_, list) = user.split_once("\nCANDIDATES\n").unwrap();
+    let candidates: Value = serde_json::from_str(list).unwrap();
+    let verdicts = |kind: &str| -> Vec<Value> {
+        candidates[kind]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| json!({"index": c["index"], "keep": true, "reason": "Impegno chiaro con un responsabile.", "confidence": 0.9}))
+            .collect()
+    };
+    chat(&json!({"actions": verdicts("actions"), "requirements": verdicts("requirements")}))
+}
+
+/// The id the assignment prompt gives the project called `name` (`p1`…).
+fn prompt_id(request: &Recorded, name: &str) -> String {
+    let system = system(request);
+    let line = system
+        .lines()
+        .find(|l| l.starts_with("- p") && l.contains(&format!(": {name}")))
+        .unwrap_or_else(|| panic!("{name} is not listed:\n{system}"));
+    line[2..].split(':').next().unwrap().to_owned()
+}
+
+fn assignment(projects: &[(String, f64)], new_project: Value) -> Reply {
+    let rows: Vec<Value> = projects
+        .iter()
+        .map(|(id, confidence)| json!({"project_id": id, "confidence": confidence, "reason": "Il progetto è citato in modo esplicito."}))
+        .collect();
+    chat(&json!({"assignments": rows, "decision_confidence": 0.9, "new_project": new_project}))
+}
+
+fn extraction(people: Value, decisions: Value, actions: Value) -> Reply {
+    chat(&json!({
+        "people": people,
+        "decisions": decisions,
+        "actions": actions,
+        "requirements": [],
+        "open_questions": []
+    }))
+}
+
+fn person(name: &str, evidence: &str) -> Value {
+    json!({"name": name, "role": null, "evidence": evidence, "confidence": 0.95})
+}
+
+fn action(
+    text: &str,
+    owner: &str,
+    status: &str,
+    evidence: &str,
+    confidence: f64,
+    project: Value,
+) -> Value {
+    json!({"text": text, "owner": owner, "status": status, "evidence": evidence,
+           "confidence": confidence, "project": project})
+}
+
+fn decision(text: &str, evidence: &str, confidence: f64, project: Value) -> Value {
+    json!({"text": text, "date": null, "reason": null, "supersedes": null, "evidence": evidence,
+           "confidence": confidence, "project": project})
+}
+
+/// The JSON list after a heading of the linking request.
+fn linking_list(request: &Recorded, heading: &str) -> Value {
+    let user = user(request);
+    let start = user.find(heading).unwrap() + heading.len();
+    let rest = &user[start..];
+    let rest = rest.split_once('\n').unwrap().1;
+    let end = rest.find("\n\n").unwrap_or(rest.len());
+    serde_json::from_str(&rest[..end]).unwrap()
+}
+
+fn links(rows: &[(&str, &str, &str, f64)]) -> Reply {
+    let links: Vec<Value> = rows
+        .iter()
+        .map(|(new, known, relation, confidence)| json!({"new_id": new, "known_id": known, "relation": relation,
+                                                          "confidence": confidence, "reason": "È la stessa attività."}))
+        .collect();
+    chat(&json!({"links": links}))
+}
+
+const PLAN: &str = "Sono Paola Neri, preparo io il piano di comunicazione di Orsa entro venerdì.";
+const DATE: &str = "Il lancio di Orsa è fissato al 12 maggio.";
+const PLAN_DONE: &str = "Paola: il piano di comunicazione di Orsa è pronto, l'ho mandato ieri.";
+const NEW_DATE: &str = "Il lancio di Orsa slitta al 19 maggio per il collaudo.";
+const FARO: &str = "Per il portale Faro decidiamo di usare Postgres.";
+
+/// The fake model for two meetings on Orsa: the first opens an action and takes a
+/// decision; the second closes the action and replaces the decision.
+fn two_meetings(request: &Recorded) -> Reply {
+    let user = user(request);
+    let first = user.contains("preparo io il piano");
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => {
+            let orsa = prompt_id(request, "Orsa");
+            let mut projects = vec![(orsa, 0.95)];
+            if first {
+                projects.push((prompt_id(request, "Faro"), 0.93));
+            }
+            assignment(&projects, Value::Null)
+        }
+        "extraction" if first => {
+            let orsa = prompt_id(request, "Orsa");
+            let faro = prompt_id(request, "Faro");
+            extraction(
+                json!([person("Paola Neri", "Sono Paola Neri")]),
+                json!([
+                    decision(
+                        "Il lancio di Orsa è il 12 maggio",
+                        "fissato al 12 maggio",
+                        0.95,
+                        json!(orsa)
+                    ),
+                    decision(
+                        "Il portale Faro usa Postgres",
+                        "decidiamo di usare Postgres",
+                        0.92,
+                        json!(faro)
+                    ),
+                ]),
+                json!([action(
+                    "Preparare il piano di comunicazione di Orsa",
+                    "Paola Neri",
+                    "open",
+                    "preparo io il piano di comunicazione di Orsa entro venerdì",
+                    0.92,
+                    json!(orsa),
+                )]),
+            )
+        }
+        "extraction" => extraction(
+            json!([person("Paola", "Paola")]),
+            json!([decision(
+                "Il lancio di Orsa slitta al 19 maggio",
+                "slitta al 19 maggio",
+                0.93,
+                Value::Null
+            )]),
+            json!([action(
+                "Il piano di comunicazione di Orsa è stato inviato",
+                "Paola",
+                "closed",
+                "il piano di comunicazione di Orsa è pronto",
+                0.94,
+                Value::Null,
+            )]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => {
+            let known = linking_list(request, "KNOWN ITEMS");
+            let new = linking_list(request, "NEW ITEMS");
+            let id_of = |list: &Value, text: &str| -> String {
+                list.as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|i| i["text"].as_str().unwrap().contains(text))
+                    .unwrap_or_else(|| panic!("{text} not in {list}"))["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            let plan = id_of(&known, "piano di comunicazione");
+            let date = id_of(&known, "12 maggio");
+            let sent = id_of(&new, "inviato");
+            let moved = id_of(&new, "19 maggio");
+            links(&[
+                (&sent, &plan, "closes", 0.93),
+                (&moved, &date, "replaces", 0.91),
+            ])
+        }
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+#[test]
+fn an_action_opened_in_one_meeting_is_closed_by_the_next_with_both_citations() {
+    let server = MockServer::start_with(two_meetings);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, faro, first, second) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let faro = user_project(&mut library, "Faro", "Portale web self-service.");
+        let first = meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO]);
+        let second = meeting(
+            &mut library,
+            ManualClock::START + 7 * common::DAY,
+            &[PLAN_DONE, NEW_DATE],
+        );
+        (orsa, faro, first, second)
+    };
+    let (runner, events) = setup.start();
+
+    // The summary queues the curator; nobody asks for it.
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.enqueue(JobKind::Summarize, second).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let library = setup.lib();
+    let actions = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(ItemKind::Action),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    assert_eq!(actions.len(), 1, "{actions:#?}");
+    let plan = &actions[0];
+    assert_eq!(plan.item.state, ItemState::Done);
+    assert_eq!(plan.item.closed_by, Some(Actor::Curator));
+    assert_eq!(
+        plan.item.text,
+        "Preparare il piano di comunicazione di Orsa"
+    );
+    // Both citations: where it was opened, and where it was closed.
+    let first_version = library.current_version(first).unwrap().unwrap().id;
+    let second_version = library.current_version(second).unwrap().unwrap().id;
+    let quotes: Vec<(EvidenceRole, Id)> = plan
+        .evidence
+        .iter()
+        .map(|e| (e.role, e.version_id))
+        .collect();
+    assert_eq!(
+        quotes,
+        vec![
+            (EvidenceRole::Opened, first_version),
+            (EvidenceRole::Closed, second_version)
+        ]
+    );
+    // One Paola, found by her first name the second time, owning the action.
+    let people = library.people().unwrap();
+    let paola: Vec<&Person> = people.iter().filter(|p| p.name.contains("Paola")).collect();
+    assert_eq!(paola.len(), 1, "{people:#?}");
+    assert_eq!(paola[0].aliases, vec!["Paola".to_owned()]);
+    assert_eq!(plan.item.owner_id, Some(paola[0].id));
+    assert_eq!(library.person_evidence(paola[0].id).unwrap().len(), 2);
+
+    // The decision of the first meeting is replaced by the second one's.
+    let decisions = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(ItemKind::Decision),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    let old = decisions
+        .iter()
+        .find(|d| d.item.text.contains("12 maggio"))
+        .unwrap();
+    let new = decisions
+        .iter()
+        .find(|d| d.item.text.contains("19 maggio"))
+        .unwrap();
+    assert_eq!(old.item.state, ItemState::Replaced);
+    assert_eq!(old.item.replaced_by_id, Some(new.item.id));
+    assert_eq!(new.item.state, ItemState::Active);
+    // In a meeting with two projects, each item goes to the one it is about.
+    let faro_items = library
+        .items(&ItemFilter {
+            project_id: Some(faro),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    assert_eq!(faro_items.len(), 1);
+    assert!(faro_items[0].item.text.contains("Postgres"));
+
+    // Nothing to review, one finished run per meeting, with this prompt version.
+    assert!(library.open_doubts().unwrap().is_empty());
+    for version in [first_version, second_version] {
+        let runs = library.curations(version).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].state, CurationState::Done);
+        assert_eq!(runs[0].prompt_version, "curator-v2");
+        assert_eq!(runs[0].model, UNCALIBRATED);
+    }
+    // The second linking request saw the open action and the decisions in force, with
+    // the date of the meeting they come from.
+    let linking: Vec<Recorded> = server
+        .requests()
+        .into_iter()
+        .filter(|r| step(r) == "linking")
+        .collect();
+    assert_eq!(linking.len(), 1, "the first meeting has nothing to link to");
+    let known = linking_list(&linking[0], "KNOWN ITEMS");
+    assert!(
+        known
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|k| k["from_source_of"] == "2027-01-15")
+    );
+    assert!(
+        !known.to_string().contains("Postgres"),
+        "Faro is not a project of the second meeting"
+    );
+    // Every call counted towards the month's spend.
+    let usage = library.usage_since(0).unwrap();
+    assert_eq!(usage.requests as usize, server.requests().len());
+}
+
+#[test]
+fn undoing_the_assignment_takes_its_items_away_and_a_new_run_respects_it() {
+    let server = MockServer::start_with(two_meetings);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, first) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        user_project(&mut library, "Faro", "Portale web self-service.");
+        let first = meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO]);
+        (orsa, first)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+
+    let orsa_items = |library: &Library| {
+        library
+            .items(&ItemFilter {
+                project_id: Some(orsa),
+                ..ItemFilter::default()
+            })
+            .unwrap()
+            .len()
+    };
+    let assign = {
+        let mut library = setup.lib();
+        assert_eq!(orsa_items(&library), 2);
+        let change = library.assignment_change(first, orsa).unwrap().unwrap();
+        library.undo_change(change).unwrap();
+        assert_eq!(
+            orsa_items(&library),
+            0,
+            "the items went with the assignment"
+        );
+        assert!(
+            library
+                .assignments(first)
+                .unwrap()
+                .iter()
+                .all(|a| a.project_id != orsa)
+        );
+        change
+    };
+
+    // Transcribed again: a new version, processed again and compared with the first run.
+    transcribe(&mut setup.lib(), first, &[PLAN, DATE, FARO]);
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let library = setup.lib();
+    assert_eq!(library.change(assign).unwrap().state, ChangeState::Undone);
+    assert!(
+        library
+            .assignments(first)
+            .unwrap()
+            .iter()
+            .all(|a| a.project_id != orsa)
+    );
+    assert_eq!(orsa_items(&library), 0);
+    let all = library.items(&ItemFilter::default()).unwrap();
+    assert_eq!(
+        all.len(),
+        1,
+        "only the Faro decision, found again: {all:#?}"
+    );
+    let versions = library.versions(first).unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(
+        library.curations(versions[1].id).unwrap()[0].state,
+        CurationState::Done
+    );
+}
+
+/// The fake model for a meeting with a new project, a person like a known one and an
+/// item it is unsure of.
+fn unsure(request: &Recorded) -> Reply {
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(
+            &[(prompt_id(request, "Orsa"), 0.95)],
+            json!({"name": "Fiera di primavera", "description": "Lo stand alla fiera di primavera.",
+                   "evidence": "lo stand alla fiera di primavera", "confidence": 0.97}),
+        ),
+        "extraction" => extraction(
+            json!([person("Marco", "Marco")]),
+            json!([decision(
+                "Lo stand sarà nel padiglione B",
+                "padiglione B",
+                0.6,
+                Value::Null
+            )]),
+            json!([action(
+                "Prenotare lo stand per la fiera",
+                "Marco",
+                "open",
+                "prenoto io lo stand",
+                0.95,
+                Value::Null,
+            )]),
+        ),
+        "filter" => keep_all(request),
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+#[test]
+fn new_projects_people_alike_and_unsure_items_become_doubts() {
+    let server = MockServer::start_with(unsure);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, marco_rossi, id) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let marco = library
+            .apply_change(NewChange::create(
+                Actor::User,
+                TargetKind::Person,
+                fields(json!({"name": "Marco Rossi"})),
+            ))
+            .unwrap()
+            .applied()
+            .unwrap()
+            .target_id;
+        let id = meeting(
+            &mut library,
+            ManualClock::START,
+            &[
+                "Sono Marco Bianchi, per Orsa prenoto io lo stand alla fiera di primavera.",
+                "Forse lo mettiamo nel padiglione B.",
+            ],
+        );
+        (orsa, marco, id)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, id).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let mut library = setup.lib();
+    let doubts = library.open_doubts().unwrap();
+    let kinds: Vec<DoubtKind> = doubts.iter().map(|d| d.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            DoubtKind::SamePerson,
+            DoubtKind::Item,
+            DoubtKind::NewProject
+        ],
+        "{doubts:#?}"
+    );
+    // A new project is never created on its own, however sure the model is.
+    assert_eq!(library.projects().unwrap().len(), 1);
+    // "Marco" is created, and the doubt asks whether they are Marco Rossi.
+    let marco = library
+        .people()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.name == "Marco")
+        .unwrap();
+    let same = &doubts[0];
+    assert_eq!(same.question.proposal, format!("person:{marco_rossi}"));
+    assert_eq!(same.question.options.len(), 2);
+    // The sure action is applied, owned by the new person, and depends on the assignment.
+    let actions = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(ItemKind::Action),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].item.owner_id, Some(marco.id));
+    let created = library
+        .history(TargetKind::Item, actions[0].item.id)
+        .unwrap();
+    let assign = library.assignment_change(id, orsa).unwrap();
+    assert_eq!(created[0].depends_on_id, assign);
+    // The unsure decision waits in a doubt.
+    assert!(
+        library
+            .items(&ItemFilter {
+                kind: Some(ItemKind::Decision),
+                ..ItemFilter::default()
+            })
+            .unwrap()
+            .is_empty()
+    );
+
+    // Saying yes to the new project creates it, assigns the meeting and (since it has
+    // another project already) leaves the items where they are.
+    let new_project = doubts[2].id;
+    library
+        .answer_doubt(new_project, DoubtAnswer::choose("yes"))
+        .unwrap();
+    let projects = library.projects().unwrap();
+    assert_eq!(projects.len(), 2);
+    let fiera = projects
+        .iter()
+        .find(|p| p.name == "Fiera di primavera")
+        .unwrap();
+    assert!(
+        library
+            .assignments(id)
+            .unwrap()
+            .iter()
+            .any(|a| a.project_id == fiera.id)
+    );
+    // Saying yes to the decision creates it in the meeting's project.
+    library
+        .answer_doubt(doubts[1].id, DoubtAnswer::choose("yes"))
+        .unwrap();
+    let decisions = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(ItemKind::Decision),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0].evidence[0].role, EvidenceRole::Opened);
+}
+
+#[test]
+fn a_calibrated_model_applies_more_on_its_own() {
+    let server = MockServer::start_with(unsure);
+    let setup = Setup::new(&server, CALIBRATED);
+    let id = {
+        let mut library = setup.lib();
+        user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        meeting(
+            &mut library,
+            ManualClock::START,
+            &[
+                "Sono Marco Bianchi, per Orsa prenoto io lo stand alla fiera di primavera.",
+                "Forse lo mettiamo nel padiglione B.",
+            ],
+        )
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, id).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let library = setup.lib();
+    // 0.6 is still below 0.8: the decision is a doubt; the project too, as always.
+    let kinds: Vec<DoubtKind> = library
+        .open_doubts()
+        .unwrap()
+        .iter()
+        .map(|d| d.kind)
+        .collect();
+    assert_eq!(kinds, vec![DoubtKind::Item, DoubtKind::NewProject]);
+    assert_eq!(
+        library
+            .curations(library.current_version(id).unwrap().unwrap().id)
+            .unwrap()[0]
+            .model,
+        CALIBRATED
+    );
+}
+
+#[test]
+fn a_budget_reached_pauses_the_curation_until_it_changes() {
+    let server = MockServer::start_with(unsure);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let id = {
+        let mut library = setup.lib();
+        user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        library
+            .set_model_prices(
+                setup.provider,
+                UNCALIBRATED,
+                ModelPrices {
+                    input_micros: Some(1_000_000),
+                    output_micros: Some(1_000_000),
+                },
+            )
+            .unwrap();
+        // A million tokens cost 1, over a budget of 0.5.
+        library
+            .record_usage(&UsageRecord {
+                provider_id: setup.provider,
+                model_id: UNCALIBRATED.into(),
+                task: Some(ModelTask::Summary),
+                input_tokens: 1_000_000,
+                output_tokens: 0,
+            })
+            .unwrap();
+        let mut settings = library.library_settings().unwrap();
+        settings.usage.monthly_budget_micros = Some(500_000);
+        settings.usage.enforce_budget = true;
+        library.set_library_settings(&settings).unwrap();
+        meeting(
+            &mut library,
+            ManualClock::START,
+            &[
+                "Sono Marco Bianchi, per Orsa prenoto io lo stand alla fiera di primavera.",
+                "Forse lo mettiamo nel padiglione B.",
+            ],
+        )
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Curate, id).unwrap();
+    let paused = events.curation_settles();
+    assert_eq!(paused.state, JobState::Queued);
+    assert_eq!(
+        paused.error_code.as_deref(),
+        Some(JOB_ERROR_BUDGET_EXCEEDED)
+    );
+    assert_eq!(paused.attempts, 0, "a pause does not use an attempt");
+    assert_eq!(
+        paused.run_after,
+        trama_core::jobs::next_month(setup.clock.now())
+    );
+    assert!(server.requests().is_empty(), "no call over the budget");
+
+    // Raising the budget lets it run again.
+    {
+        let mut library = setup.lib();
+        let mut settings = library.library_settings().unwrap();
+        settings.usage.monthly_budget_micros = Some(50_000_000);
+        library.set_library_settings(&settings).unwrap();
+    }
+    runner.notify();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+    assert_eq!(setup.lib().open_doubts().unwrap().len(), 2);
+}
+
+#[test]
+fn a_note_is_curated_once_nobody_edits_it_for_ten_minutes() {
+    let server = MockServer::start_with(|request: &Recorded| match step(request).as_str() {
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+        "extraction" => extraction(
+            json!([]),
+            json!([]),
+            json!([action(
+                "Scrivere a Paola",
+                "Io",
+                "open",
+                "scrivere a Paola",
+                0.95,
+                Value::Null
+            )]),
+        ),
+        "filter" => keep_all(request),
+        other => panic!("unexpected request {other}"),
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let curate = setup.curate();
+    let (orsa, note) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let note = library
+            .create_note("Orsa", "Per Orsa: scrivere a Paola.")
+            .unwrap()
+            .id;
+        (orsa, note)
+    };
+    // Still being written: not due.
+    setup.clock.advance(5 * MINUTE);
+    assert!(curate.due(&setup.lib()).unwrap().is_empty());
+    setup.clock.advance(5 * MINUTE);
+    assert_eq!(curate.due(&setup.lib()).unwrap(), vec![note]);
+
+    let (runner, events) = setup.start();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let library = setup.lib();
+    let version = library.current_version(note).unwrap().unwrap();
+    assert!(
+        version.is_sealed(),
+        "the curator reads a version that never changes"
+    );
+    assert_eq!(library.curations(version.id).unwrap().len(), 1);
+    let actions = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].item.owner_id, Some(library.me().unwrap().id));
+    assert!(actions[0].evidence[0].char_start.is_some());
+    // Done: not due again.
+    assert!(curate.due(&library).unwrap().is_empty());
+}
+
+#[test]
+fn an_imported_note_is_curated_right_away() {
+    let server = MockServer::start_with(|request: &Recorded| match step(request).as_str() {
+        "assignment" => assignment(&[], Value::Null),
+        "extraction" => extraction(
+            json!([person("Paola Neri", "Paola Neri")]),
+            json!([]),
+            json!([]),
+        ),
+        "filter" => keep_all(request),
+        other => panic!("unexpected request {other}"),
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let note = setup
+        .lib()
+        .import_note("Appunti", "Chiamata con Paola Neri.", ManualClock::START)
+        .unwrap()
+        .unwrap()
+        .id;
+    let (runner, events) = setup.start();
+    trama_core::curator::job::enqueue(&runner, note).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+    let library = setup.lib();
+    assert!(
+        library
+            .people()
+            .unwrap()
+            .iter()
+            .any(|p| p.name == "Paola Neri")
+    );
+    // A source with no project and no new one: nothing else to ask.
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+#[test]
+fn a_new_run_never_redoes_what_the_user_undid_nor_rewrites_what_they_edited() {
+    let server = MockServer::start_with(two_meetings);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, first) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        user_project(&mut library, "Faro", "Portale web self-service.");
+        let first = meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO]);
+        (orsa, first)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+
+    let of_kind = |library: &Library, kind: ItemKind| {
+        library
+            .items(&ItemFilter {
+                project_id: Some(orsa),
+                kind: Some(kind),
+                ..ItemFilter::default()
+            })
+            .unwrap()
+    };
+    let plan = {
+        let mut library = setup.lib();
+        // The user rewrites the action and undoes the decision.
+        let plan = of_kind(&library, ItemKind::Action)[0].item.id;
+        library
+            .apply_change(NewChange::update(
+                Actor::User,
+                TargetKind::Item,
+                plan,
+                fields(json!({"text": "Piano di comunicazione: bozza a Paola"})),
+            ))
+            .unwrap();
+        let decision = of_kind(&library, ItemKind::Decision)[0].item.id;
+        let created = library.history(TargetKind::Item, decision).unwrap()[0].id;
+        library.undo_change(created).unwrap();
+        plan
+    };
+
+    transcribe(&mut setup.lib(), first, &[PLAN, DATE, FARO]);
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let library = setup.lib();
+    let actions = of_kind(&library, ItemKind::Action);
+    assert_eq!(
+        actions.len(),
+        1,
+        "found again, not created twice: {actions:#?}"
+    );
+    assert_eq!(actions[0].item.id, plan);
+    assert_eq!(
+        actions[0].item.text,
+        "Piano di comunicazione: bozza a Paola"
+    );
+    assert!(of_kind(&library, ItemKind::Decision).is_empty());
+}

@@ -1,0 +1,451 @@
+//! Step 4 of the curator (ADR 0009): linking the new decisions and actions to what the
+//! knowledge base already holds for the same projects.
+//!
+//! One structured call with the `linking` prompt says which new action closes or updates
+//! a known open action, and which new decision replaces a known decision in force. The
+//! known items are named `k1`, `k2`… and the new ones `n1`, `n2`…, as in the evaluation;
+//! the reply is checked here: an action links only to an action and a decision only to
+//! a decision, ids must exist, and each item is linked at most once (the most confident
+//! link wins).
+//!
+//! When there are too many items for one request, the known items kept are the most
+//! recent ones, and the new items are sent in several requests.
+
+use std::collections::HashSet;
+
+use super::prompt::{self, LinkRow, LinkView, LinkingReply, Step};
+use super::{Curation, Owner, ProposedItem, SourceText, clamp};
+use crate::jobs::JobError;
+use crate::providers::{ErrorKind, ProviderError, TaskModelClient, estimate_tokens};
+use crate::storage::{Id, ItemKind, ItemState};
+
+/// Longest linking reply asked for, in tokens.
+pub const LINKING_OUTPUT_TOKENS: u32 = 2048;
+
+/// Tokens kept free for the framing of the request.
+const PROMPT_ALLOWANCE_TOKENS: u32 = 300;
+
+/// Share of the room left unused, in percent, as for the other steps.
+const INPUT_RESERVE_PERCENT: u32 = 20;
+
+/// A decision in force or an open action of a project of the source, from an earlier
+/// source.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KnownItem {
+    pub id: Id,
+    pub kind: ItemKind,
+    pub text: String,
+    /// For actions: the owner as the prompts write it (`Io` for the user).
+    pub owner: Option<String>,
+    pub project_id: Option<Id>,
+    /// Date of the source the item was first said in, `YYYY-MM-DD`.
+    pub date: String,
+}
+
+/// How a new item relates to a known one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Relation {
+    /// The new action says the known action is done.
+    Closes,
+    /// The new action changes the known one, which stays open.
+    Updates,
+    /// The new decision replaces the known one.
+    Replaces,
+}
+
+/// A link the model found, checked.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Link {
+    /// Index of the new item in [`Curation::candidates`].
+    pub candidate: usize,
+    /// Index of the known item in the list given to [`link`].
+    pub known: usize,
+    pub relation: Relation,
+    pub confidence: f64,
+    pub reason: String,
+}
+
+/// The new items the linking step looks at: kept decisions and actions.
+fn linkable(curation: &Curation) -> Vec<usize> {
+    curation
+        .candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            item.kept() && matches!(item.kind, ItemKind::Decision | ItemKind::Action)
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn known_view(index: usize, item: &KnownItem) -> LinkView<'_> {
+    let id = format!("k{}", index + 1);
+    match item.kind {
+        ItemKind::Action => LinkView::Action {
+            id,
+            kind: "action",
+            text: &item.text,
+            owner: item.owner.as_deref(),
+            status: "open",
+            from_source_of: Some(&item.date),
+            evidence: None,
+        },
+        _ => LinkView::Decision {
+            id,
+            kind: "decision",
+            text: &item.text,
+            from_source_of: Some(&item.date),
+            evidence: None,
+        },
+    }
+}
+
+fn new_view(index: usize, item: &ProposedItem) -> LinkView<'_> {
+    let id = format!("n{}", index + 1);
+    match item.kind {
+        ItemKind::Action => LinkView::Action {
+            id,
+            kind: "action",
+            text: &item.text,
+            owner: item.owner.as_ref().map(Owner::as_prompt),
+            status: if item.state == ItemState::Done {
+                "closed"
+            } else {
+                "open"
+            },
+            from_source_of: None,
+            evidence: Some(&item.evidence.quote),
+        },
+        _ => LinkView::Decision {
+            id,
+            kind: "decision",
+            text: &item.text,
+            from_source_of: None,
+            evidence: Some(&item.evidence.quote),
+        },
+    }
+}
+
+/// Tokens a view takes in the request, roughly.
+fn view_tokens(view: &LinkView<'_>) -> u32 {
+    estimate_tokens(&serde_json::to_string(view).unwrap_or_default()).saturating_add(8)
+}
+
+/// Links the kept decisions and actions of `curation` to `known` (oldest first), with
+/// the model of the `extraction` task. `notes` are the user's notes about the projects,
+/// people and known items involved. No call is made when there is nothing to link.
+pub fn link(
+    model: &TaskModelClient,
+    source: &SourceText,
+    curation: &Curation,
+    known: &[KnownItem],
+    notes: &[String],
+    should_stop: &dyn Fn() -> bool,
+) -> Result<Vec<Link>, JobError> {
+    let new = linkable(curation);
+    let has_kind = |kind: ItemKind| {
+        known.iter().any(|k| k.kind == kind)
+            && new.iter().any(|&i| curation.candidates[i].kind == kind)
+    };
+    if !has_kind(ItemKind::Action) && !has_kind(ItemKind::Decision) {
+        return Ok(Vec::new());
+    }
+
+    let language = &source.language;
+    let limits = model.limits();
+    let context = limits.context_tokens.ok_or_else(|| {
+        ProviderError::new(
+            ErrorKind::LimitsUnknown,
+            "context window of the model unknown",
+        )
+    })?;
+    let output = LINKING_OUTPUT_TOKENS
+        .min(limits.max_output_tokens.unwrap_or(u32::MAX))
+        .min(context / 4)
+        .max(1);
+    let header = prompt::source_header(source.source_type.as_str(), &source.date, None);
+    let notes_tokens: u32 = notes.iter().map(|n| estimate_tokens(n) + 2).sum();
+    let overhead = estimate_tokens(&prompt::system(Step::Linking, language, &[]))
+        .saturating_add(estimate_tokens(
+            &prompt::schema(Step::Linking, language, &[])
+                .schema
+                .to_string(),
+        ))
+        .saturating_add(estimate_tokens(&header))
+        .saturating_add(notes_tokens)
+        .saturating_add(PROMPT_ALLOWANCE_TOKENS);
+    let room = context.saturating_sub(overhead).saturating_sub(output);
+    let room = room - room * INPUT_RESERVE_PERCENT / 100;
+    // Half the room for the known items, the most recent first; the rest for the new
+    // ones, in as many requests as needed.
+    let mut kept_known: Vec<usize> = Vec::new();
+    let mut used = 0u32;
+    for index in (0..known.len()).rev() {
+        let tokens = view_tokens(&known_view(index, &known[index]));
+        if used.saturating_add(tokens) > room / 2 {
+            break;
+        }
+        used += tokens;
+        kept_known.push(index);
+    }
+    kept_known.reverse();
+    if kept_known.is_empty() {
+        return Ok(Vec::new());
+    }
+    let known_views: Vec<LinkView<'_>> = kept_known
+        .iter()
+        .map(|&index| known_view(index, &known[index]))
+        .collect();
+    let new_room = room.saturating_sub(used).max(1);
+
+    let mut chunks: Vec<Vec<usize>> = vec![Vec::new()];
+    let mut chunk_tokens = 0u32;
+    for &candidate in &new {
+        let tokens = view_tokens(&new_view(candidate, &curation.candidates[candidate]));
+        if chunk_tokens.saturating_add(tokens) > new_room && !chunks[chunks.len() - 1].is_empty() {
+            chunks.push(Vec::new());
+            chunk_tokens = 0;
+        }
+        chunk_tokens = chunk_tokens.saturating_add(tokens);
+        let last = chunks.len() - 1;
+        chunks[last].push(candidate);
+    }
+
+    let schema = prompt::schema(Step::Linking, language, &[]);
+    let system = prompt::system(Step::Linking, language, &[]);
+    let mut links = Vec::new();
+    for chunk in chunks {
+        if should_stop() {
+            return Err(JobError::stopped());
+        }
+        // The new items are numbered by their position in the request.
+        let new_views: Vec<LinkView<'_>> = chunk
+            .iter()
+            .enumerate()
+            .map(|(position, &candidate)| new_view(position, &curation.candidates[candidate]))
+            .collect();
+        let user = prompt::linking_user(&header, &known_views, &new_views, notes);
+        let reply = model.chat_structured_checked(
+            prompt::messages(system.clone(), user),
+            &schema,
+            Some(output),
+            &prompt::check_linking,
+        )?;
+        let reply: LinkingReply = serde_json::from_value::<LinkingReply>(reply.value)
+            .map_err(|err| ProviderError::new(ErrorKind::SchemaMismatch, err.to_string()))?;
+        for row in reply.links {
+            if let Some(link) = check(&row, &chunk, &kept_known, curation, known) {
+                links.push(link);
+            }
+        }
+    }
+    Ok(at_most_once(links))
+}
+
+/// The number after `prefix` in an id like `k3`, from 1.
+fn position(id: &str, prefix: char) -> Option<usize> {
+    let rest = id.trim().strip_prefix(prefix)?;
+    rest.parse::<usize>().ok()?.checked_sub(1)
+}
+
+/// A reply row as a [`Link`], if it makes sense.
+fn check(
+    row: &LinkRow,
+    chunk: &[usize],
+    kept_known: &[usize],
+    curation: &Curation,
+    known: &[KnownItem],
+) -> Option<Link> {
+    let candidate = *chunk.get(position(&row.new_id, 'n')?)?;
+    let known_index = *kept_known.get(position(&row.known_id, 'k')?)?;
+    let new_item = &curation.candidates[candidate];
+    let known_item = &known[known_index];
+    if new_item.kind != known_item.kind {
+        return None;
+    }
+    let relation = match (row.relation.trim(), new_item.kind) {
+        // An action said done closes; one still open updates, whatever the model said.
+        ("closes" | "updates", ItemKind::Action) if new_item.state == ItemState::Done => {
+            Relation::Closes
+        }
+        ("closes" | "updates", ItemKind::Action) => Relation::Updates,
+        ("replaces", ItemKind::Decision) => Relation::Replaces,
+        _ => return None,
+    };
+    Some(Link {
+        candidate,
+        known: known_index,
+        relation,
+        confidence: clamp(row.confidence),
+        reason: row.reason.trim().to_owned(),
+    })
+}
+
+/// Each new item and each known item in at most one link, the most confident first.
+fn at_most_once(mut links: Vec<Link>) -> Vec<Link> {
+    links.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+    let mut new = HashSet::new();
+    let mut known = HashSet::new();
+    links.retain(|link| new.insert(link.candidate) && known.insert(link.known));
+    links.sort_by_key(|link| link.candidate);
+    links
+}
+
+/// The JSON a mock reply for tests would send, kept here so the check above and the
+/// reply type stay in step.
+#[cfg(test)]
+pub(crate) fn reply(links: &[(&str, &str, &str, f64)]) -> serde_json::Value {
+    serde_json::json!({
+        "links": links
+            .iter()
+            .map(|(new, known, relation, confidence)| serde_json::json!({
+                "new_id": new,
+                "known_id": known,
+                "relation": relation,
+                "confidence": confidence,
+                "reason": "Stessa attività citata di nuovo.",
+            }))
+            .collect::<Vec<_>>()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::curator::{Anchor, AssignmentProposal, Evidence, Verdict};
+
+    fn item(kind: ItemKind, text: &str, state: ItemState) -> ProposedItem {
+        ProposedItem {
+            kind,
+            text: text.into(),
+            state,
+            owner: None,
+            decided_on: None,
+            reason: None,
+            supersedes: None,
+            project: None,
+            evidence: Evidence {
+                quote: text.into(),
+                anchor: Anchor::Text {
+                    char_start: 0,
+                    char_end: 1,
+                },
+                span: 0..1,
+            },
+            confidence: 0.9,
+            verdict: None,
+            part: 0,
+        }
+    }
+
+    fn known(kind: ItemKind, text: &str) -> KnownItem {
+        KnownItem {
+            id: crate::storage::new_id(),
+            kind,
+            text: text.into(),
+            owner: None,
+            project_id: None,
+            date: "2026-11-01".into(),
+        }
+    }
+
+    fn curation(candidates: Vec<ProposedItem>) -> Curation {
+        Curation {
+            model: "m".into(),
+            prompt_version: prompt::PROMPT_VERSION.into(),
+            parts: 1,
+            assignment: AssignmentProposal::default(),
+            people: vec![],
+            candidates,
+            unsupported: vec![],
+        }
+    }
+
+    fn row(new: &str, known: &str, relation: &str, confidence: f64) -> LinkRow {
+        LinkRow {
+            new_id: new.into(),
+            known_id: known.into(),
+            relation: relation.into(),
+            confidence,
+            reason: "Stessa cosa.".into(),
+        }
+    }
+
+    #[test]
+    fn links_are_checked() {
+        let curation = curation(vec![
+            item(
+                ItemKind::Action,
+                "Ho inviato il preventivo.",
+                ItemState::Done,
+            ),
+            item(
+                ItemKind::Action,
+                "Invio il preventivo entro venerdì.",
+                ItemState::Open,
+            ),
+            item(ItemKind::Decision, "Usiamo Postgres.", ItemState::Active),
+        ]);
+        let known = vec![
+            known(ItemKind::Action, "Inviare il preventivo."),
+            known(ItemKind::Decision, "Usiamo MySQL."),
+        ];
+        let chunk = [0, 1, 2];
+        let kept = [0, 1];
+        let at = |r: &LinkRow| check(r, &chunk, &kept, &curation, &known);
+        // A done action that "updates" closes; an open one that "closes" updates.
+        assert_eq!(
+            at(&row("n1", "k1", "updates", 0.9)).unwrap().relation,
+            Relation::Closes
+        );
+        assert_eq!(
+            at(&row("n2", "k1", "closes", 0.9)).unwrap().relation,
+            Relation::Updates
+        );
+        assert_eq!(
+            at(&row("n3", "k2", "replaces", 0.9)).unwrap().relation,
+            Relation::Replaces
+        );
+        // Kinds must match, relations must fit, ids must exist.
+        assert!(at(&row("n1", "k2", "closes", 0.9)).is_none());
+        assert!(at(&row("n3", "k2", "closes", 0.9)).is_none());
+        assert!(at(&row("n4", "k1", "closes", 0.9)).is_none());
+        assert!(at(&row("n1", "k0", "closes", 0.9)).is_none());
+        assert!(at(&row("x1", "k1", "closes", 0.9)).is_none());
+    }
+
+    #[test]
+    fn each_item_is_linked_once() {
+        let link = |candidate, known, confidence| Link {
+            candidate,
+            known,
+            relation: Relation::Closes,
+            confidence,
+            reason: String::new(),
+        };
+        let links = at_most_once(vec![link(0, 0, 0.6), link(1, 0, 0.9), link(0, 1, 0.8)]);
+        assert_eq!(links, vec![link(0, 1, 0.8), link(1, 0, 0.9)]);
+    }
+
+    #[test]
+    fn only_kept_decisions_and_actions_are_linked() {
+        let mut dropped = item(ItemKind::Action, "Forse ci penso.", ItemState::Open);
+        dropped.verdict = Some(Verdict {
+            keep: false,
+            reason: "Nessun impegno.".into(),
+            confidence: 0.9,
+        });
+        let curation = curation(vec![
+            item(ItemKind::Requirement, "Serve SSO.", ItemState::Active),
+            dropped,
+            item(ItemKind::Action, "Preparo la demo.", ItemState::Open),
+        ]);
+        assert_eq!(linkable(&curation), vec![2]);
+    }
+
+    #[test]
+    fn mock_replies_pass_the_check() {
+        let value = reply(&[("n1", "k1", "closes", 0.9)]);
+        assert!(prompt::check_linking(&value).is_ok());
+    }
+}

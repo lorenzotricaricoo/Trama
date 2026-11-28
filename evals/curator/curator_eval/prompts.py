@@ -49,7 +49,7 @@ class PromptKit:
             hint = ("\nRespond with a single JSON object (no prose, no code fences) that follows "
                     "this JSON schema exactly:\n" + json.dumps(self.schemas[task], ensure_ascii=False))
         system = self.templates[task].replace("{format_hint}", hint)
-        if task == "assignment":
+        if task in ("assignment", "extraction"):
             system = system.replace("{projects}", self.project_block())
         header = f"SOURCE (type: {source['type']}, date: {source['date']})"
         if task == "linking":
@@ -140,7 +140,7 @@ def _list(x) -> list:
 
 def _empty(task: str) -> dict:
     if task == "assignment":
-        return {"assignments": [], "decision_confidence": None}
+        return {"assignments": [], "decision_confidence": None, "new_project": None}
     if task == "extraction":
         return {k: [] for k in ENTITY_TYPES}
     if task == "filter":
@@ -167,7 +167,10 @@ def coerce(task: str, obj, project_ids: set[str]) -> tuple[dict, list[str]]:
                 continue
             seen.add(pid)
             out.append({"project_id": pid, "confidence": _num(a.get("confidence")), "reason": a.get("reason")})
-        return {"assignments": out, "decision_confidence": _num(obj.get("decision_confidence"))}, warnings
+        # A proposed new project is kept as it is: the scoring does not measure it.
+        new_project = obj.get("new_project") if isinstance(obj.get("new_project"), dict) else None
+        return {"assignments": out, "decision_confidence": _num(obj.get("decision_confidence")),
+                "new_project": new_project}, warnings
     if task == "filter":
         res = {}
         for k in FILTER_TYPES:
@@ -216,6 +219,12 @@ def coerce(task: str, obj, project_ids: set[str]) -> tuple[dict, list[str]]:
                 continue
             e = dict(e)
             e["confidence"] = _num(e.get("confidence"))
+            if k != "people":
+                pid = e.get("project")
+                if pid is not None and str(pid).strip() not in project_ids:
+                    warnings.append(f"unknown project id {pid!r} on an item")
+                    pid = None
+                e["project"] = None if pid is None else str(pid).strip()
             if k == "actions" and e.get("status") not in ("open", "closed"):
                 st = str(e.get("status") or "").strip().lower()
                 e["status"] = "closed" if st in ("closed", "done", "completed", "chiusa", "chiuso", "fatto") else "open"

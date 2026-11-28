@@ -16,7 +16,8 @@
 //! The work runs as a [`JobKind::Summarize`] job ([`Summarize`]): failures are job errors
 //! with a code the interface translates, retried with backoff when that may help. After
 //! the last attempt the meeting is ready anyway (the summary is optional) and the failed
-//! job stays visible for the user to retry; a cancelled job stores nothing.
+//! job stays visible for the user to retry; a cancelled job stores nothing. Either way,
+//! the curator's job is queued next ([`crate::curator::job`]).
 
 pub(crate) mod prompt;
 pub(crate) mod split;
@@ -192,10 +193,11 @@ impl JobHandler for Summarize {
 
     fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
         let result = self.attempt(job, ctx);
-        if let Err(err) = &result
-            && !ctx.should_stop()
-            && (!err.retryable || job.attempts >= job.max_attempts)
-        {
+        let last_failure = match &result {
+            Ok(()) => false,
+            Err(err) => !ctx.should_stop() && (!err.retryable || job.attempts >= job.max_attempts),
+        };
+        if last_failure {
             // This was the last attempt. The transcript is complete and the summary is
             // optional: the meeting is ready, and the failed job stays visible with its
             // code until the user retries it.
@@ -205,6 +207,17 @@ impl JobHandler for Summarize {
                     job.target_id
                 );
             }
+        }
+        // The curator reads the meeting after its summary, or once there will be none
+        // (ADR 0009, "When it runs"). It does not need the summary, so a failure to queue
+        // it is only logged.
+        if (result.is_ok() || last_failure)
+            && let Err(err) = crate::curator::job::enqueue_after_summary(ctx, job.target_id)
+        {
+            eprintln!(
+                "trama: cannot queue the curation of meeting {}: {err}",
+                job.target_id
+            );
         }
         result
     }

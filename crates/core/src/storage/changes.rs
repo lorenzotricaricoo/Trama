@@ -910,6 +910,17 @@ impl Library {
         Ok(outcome)
     }
 
+    /// What [`Self::apply_change`] would do with this change, without doing it: the
+    /// curator asks it before turning a change into a doubt, so that it never asks about
+    /// a change the user refused or one already in place.
+    pub fn preview_change(&mut self, change: NewChange) -> Result<ChangeOutcome> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let outcome = apply(&tx, now, change, None)?;
+        tx.rollback()?;
+        Ok(outcome)
+    }
+
     /// Undoes a change whose effect is in place, and the changes that depend on it. The
     /// undo is a change by the user; undoing an undo is a redo. Returns the new changes,
     /// the undo of `id` first.

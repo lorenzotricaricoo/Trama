@@ -157,6 +157,28 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(out["decision_confidence"], 0.8)
         self.assertTrue(w)
 
+    def test_coerce_keeps_new_project_and_item_projects(self):
+        new = {"name": "Fiera", "description": "La fiera", "evidence": "la fiera", "confidence": 0.6}
+        out, _ = coerce("assignment", {"assignments": [], "decision_confidence": 0.5, "new_project": new}, {"faro"})
+        self.assertEqual(out["new_project"], new)
+        out, w = coerce("extraction", {"actions": [{"text": "a", "project": "faro"}, {"text": "b", "project": "boh"},
+                                                   {"text": "c"}],
+                                       "people": [{"name": "Elena"}]}, {"faro"})
+        self.assertEqual([a["project"] for a in out["actions"]], ["faro", None, None])
+        self.assertNotIn("project", out["people"][0])
+        self.assertTrue(any("boh" in x for x in w))
+
+    def test_extraction_prompt_lists_the_projects(self):
+        projects = dataset.load_projects(DATA)
+        kit = PromptKit(ROOT, projects)
+        source = {"type": "note", "date": "2026-10-01", "text": "Testo."}
+        system = kit.messages("extraction", source, "json_schema")[0]["content"]
+        self.assertIn("PROJECTS\n- faro: Portale Faro", system)
+        self.assertNotIn("{projects}", system)
+        item = kit.schema("extraction")["properties"]["actions"]["items"]
+        self.assertIn("project", item["required"])
+        self.assertIn("new_project", kit.schema("assignment")["required"])
+
     def test_coerce_filter_and_linking(self):
         out, w = coerce("filter", {"actions": [{"index": "1", "keep": "false", "reason": "x", "confidence": 2}],
                                    "requirements": [{"keep": True}]}, set())
