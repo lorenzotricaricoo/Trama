@@ -128,9 +128,14 @@ def _num(x):
     if isinstance(x, bool):
         return None
     try:
-        return min(1.0, max(0.0, float(x)))
-    except (TypeError, ValueError):
+        v = float(x)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return None if v != v else min(1.0, max(0.0, v))  # NaN -> None
+
+
+def _list(x) -> list:
+    return x if isinstance(x, list) else []
 
 
 def _empty(task: str) -> dict:
@@ -150,7 +155,7 @@ def coerce(task: str, obj, project_ids: set[str]) -> tuple[dict, list[str]]:
         return _empty(task), ["reply is not an object"]
     if task == "assignment":
         out, seen = [], set()
-        for a in obj.get("assignments") or []:
+        for a in _list(obj.get("assignments")):
             if not isinstance(a, dict):
                 warnings.append("non-object assignment")
                 continue
@@ -167,13 +172,13 @@ def coerce(task: str, obj, project_ids: set[str]) -> tuple[dict, list[str]]:
         res = {}
         for k in FILTER_TYPES:
             clean = []
-            for v in obj.get(k) or []:
+            for v in _list(obj.get(k)):
                 if not isinstance(v, dict) or isinstance(v.get("index"), bool):
                     warnings.append(f"bad verdict in {k}")
                     continue
                 try:
                     idx = int(v.get("index"))
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     warnings.append(f"bad verdict index in {k}")
                     continue
                 keep = v.get("keep")
@@ -186,7 +191,7 @@ def coerce(task: str, obj, project_ids: set[str]) -> tuple[dict, list[str]]:
         return res, warnings
     if task == "linking":
         clean = []
-        for v in obj.get("links") or []:
+        for v in _list(obj.get("links")):
             if not isinstance(v, dict):
                 warnings.append("non-object link")
                 continue
@@ -212,8 +217,8 @@ def coerce(task: str, obj, project_ids: set[str]) -> tuple[dict, list[str]]:
             e = dict(e)
             e["confidence"] = _num(e.get("confidence"))
             if k == "actions" and e.get("status") not in ("open", "closed"):
-                st = str(e.get("status") or "").lower()
-                e["status"] = "closed" if st in ("done", "completed", "chiusa", "chiuso", "fatto") else "open"
+                st = str(e.get("status") or "").strip().lower()
+                e["status"] = "closed" if st in ("closed", "done", "completed", "chiusa", "chiuso", "fatto") else "open"
                 warnings.append("action status coerced")
             clean.append(e)
         res[k] = clean
@@ -229,7 +234,7 @@ def degenerate(task: str, parsed: dict) -> list[str]:
     def check(label, conf, *texts):
         if conf == 0.0:
             problems.append(f"{label}: confidence 0")
-        if any(not (t or "").strip() for t in texts):
+        if any(not isinstance(t, str) or not t.strip() for t in texts):
             problems.append(f"{label}: empty text")
 
     if task == "assignment":

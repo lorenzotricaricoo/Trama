@@ -87,11 +87,21 @@ def check_calls(calls: list[dict], source_ids: set[str], project_ids: set[str]) 
         if c["task"] not in TASKS:
             problems.append(f"{where}: unknown task {c['task']!r}")
             continue
+        if not isinstance(c["model"], str) or not c["model"] or not isinstance(c["source_id"], str):
+            problems.append(f"{where}: 'model' and 'source_id' must be strings")
+            continue
         if c["source_id"] not in source_ids:
             problems.append(f"{where}: unknown source {c['source_id']!r}")
             continue
         if not isinstance(c["repeat"], int) or isinstance(c["repeat"], bool) or not isinstance(c["ok"], bool):
             problems.append(f"{where}: 'repeat' must be an integer and 'ok' a boolean")
+            continue
+        bad = [k for k in ("cost_usd", "latency_s", "tokens_in", "tokens_out", "reasoning_tokens")
+               if c.get(k) is not None and (isinstance(c[k], bool) or not isinstance(c[k], (int, float)))]
+        if c.get("format") is not None and not isinstance(c["format"], str):
+            bad.append("format")
+        if bad:
+            problems.append(f"{where}: wrong type for {', '.join(bad)}")
             continue
         c = dict(c)
         if c["ok"]:
@@ -181,7 +191,10 @@ def run(client, sources: list[dict], projects: list[dict], kit: PromptKit, prici
             except BudgetExceeded as e:
                 stop.set()
                 log(f"STOP: {e}")
-                return None
+                if "cost_accum" not in rec:
+                    return None
+                rec["error"] = "budget cap reached during a retry"  # keep the cost already spent
+                break
             try:
                 resp, latency = client.chat(payload, meta={"source_id": src["id"], "task": task, "repeat": rep,
                                                            "context": context})
@@ -193,7 +206,7 @@ def run(client, sources: list[dict], projects: list[dict], kit: PromptKit, prici
                     continue
                 rec.update(error=str(e), error_body=e.body[:500], format=cur_fmt)
                 break
-            usage = resp.get("usage") or {}
+            usage = resp.get("usage") if isinstance(resp, dict) and isinstance(resp.get("usage"), dict) else {}
             tin = usage.get("prompt_tokens")
             tout = usage.get("completion_tokens")
             rec["usage_estimated"] = tin is None or tout is None
@@ -203,8 +216,10 @@ def run(client, sources: list[dict], projects: list[dict], kit: PromptKit, prici
                 ch = resp["choices"][0]
                 content = ch["message"].get("content")
                 finish = ch.get("finish_reason")
-            except (KeyError, IndexError, TypeError):
+            except (KeyError, IndexError, TypeError, AttributeError):
                 pass
+            if not isinstance(content, str):
+                content = None  # e.g. a list of content parts: treated as an empty reply
             if tin is None:
                 tin = est_in
             if tout is None:

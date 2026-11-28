@@ -100,7 +100,17 @@ class FilterAndLinkingScoreTests(unittest.TestCase):
     def test_missing_filter_keeps_everything(self):
         s = scoring.score_run(self.calls(None), [self.source()])["m"]
         self.assertAlmostEqual(s["agg"]["filter"]["actions"]["p"][0], 0.5)
+        self.assertEqual(s["filter_missing"], 0)  # the filter was not run at all (--tasks)
+        failed = self.calls(None) + [{"model": "m", "source_id": "X1", "repeat": 0, "task": "filter", "ok": False}]
+        s = scoring.score_run(failed, [self.source()])["m"]
+        self.assertAlmostEqual(s["agg"]["filter"]["actions"]["p"][0], 0.5)
         self.assertEqual(s["filter_missing"], 1)
+
+    def test_dropping_a_wrong_owner_is_a_gain(self):
+        calls = self.calls([{"index": 0, "keep": False, "confidence": 0.9}])
+        calls[0]["parsed"]["actions"][0]["owner"] = "Io"
+        f = scoring.score_run(calls, [self.source()])["m"]["agg"]["filter"]["actions"]
+        self.assertEqual((f["dropped_true"], f["dropped_false"]), (0, 1))
 
     def test_score_links(self):
         case = {"known": [{"id": "A-a1"}, {"id": "A-a2"}, {"id": "A-d1"}],
@@ -158,6 +168,23 @@ class ParsingTests(unittest.TestCase):
                                               {"new_id": "B-a2", "known_id": "A-a2", "relation": "merges"}]}, set())
         self.assertEqual([(x["new_id"], x["relation"]) for x in out["links"]], [("B-a1", "closes")])
         self.assertTrue(w)
+
+    def test_malformed_replies_do_not_crash(self):
+        out, _ = coerce("extraction", {"actions": [{"text": ["x"], "status": "Closed ", "confidence": "inf"}],
+                                       "people": 3}, set())
+        self.assertEqual(out["actions"][0]["status"], "closed")
+        self.assertEqual(out["people"], [])
+        self.assertTrue(degenerate("extraction", out))
+        out, _ = coerce("filter", {"actions": [{"index": float("inf"), "keep": True}], "requirements": 2}, set())
+        self.assertEqual(out, {"actions": [], "requirements": []})
+        self.assertEqual(coerce("linking", {"links": 3}, set())[0], {"links": []})
+        _, problems = runner.check_calls([{"model": ["m"], "source_id": "S01", "repeat": 0, "task": "assignment",
+                                           "ok": False},
+                                          {"model": "m", "source_id": ["S01"], "repeat": 0, "task": "assignment",
+                                           "ok": False},
+                                          {"model": "m", "source_id": "S01", "repeat": 0, "task": "assignment",
+                                           "ok": False, "cost_usd": "1"}], {"S01"}, set())
+        self.assertEqual(len(problems), 3)
 
     def test_degenerate(self):
         ok = {"people": [{"name": "Elena", "evidence": "Elena qui", "confidence": 0.9}], "decisions": [],
