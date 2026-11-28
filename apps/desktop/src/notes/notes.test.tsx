@@ -1,7 +1,7 @@
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { Note, SourceRow } from './api';
@@ -127,6 +127,13 @@ async function type(text: string) {
     view.dispatch({ changes: { from: view.state.doc.length, insert: text } });
   });
 }
+
+// The note screen is a lazy chunk. Loading it for the first time (transforming CodeMirror)
+// can take longer than a `findBy` waits when the whole suite runs in parallel, so load it
+// before the first test instead of inside it.
+beforeAll(async () => {
+  await import('./NoteScreen');
+}, 30_000);
 
 beforeEach(() => {
   core.notes.clear();
