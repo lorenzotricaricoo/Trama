@@ -7,6 +7,9 @@
     python3 -I evaluate.py catalog                     # needs CURATOR_BASE_URL + CURATOR_KEYCHAIN_SERVICE
     python3 -I evaluate.py run --models m1,m2 --repeats 3 --max-cost-usd 5
     python3 -I evaluate.py score out/<run-dir>
+    python3 -I evaluate.py pages --mock --models mock-good,mock-noisy,mock-bad --repeats 2
+    python3 -I evaluate.py pages --models m1 --max-cost-usd 1
+    python3 -I evaluate.py pages-score out/<pages-run-dir>
 
 Provider settings come from flags or environment variables, so no endpoint needs to be
 written in a committed file: CURATOR_BASE_URL, CURATOR_KEYCHAIN_SERVICE, CURATOR_MODELS.
@@ -25,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))  # `python3 -I` does not add the script directory
 
-from curator_eval import dataset, estimate, runner, scoring  # noqa: E402
+from curator_eval import dataset, estimate, pages, runner, scoring  # noqa: E402
 from curator_eval.mock import MockClient  # noqa: E402
 from curator_eval.prompts import TASKS, PromptKit  # noqa: E402
 from curator_eval.provider import ChatClient, Pricing, read_keychain_secret  # noqa: E402
@@ -72,6 +75,9 @@ def print_catalog(client):
 
 def cmd_validate(args):
     problems = dataset.validate(DATA)
+    page_cases = pages.load_cases(DATA)
+    problems += pages.validate(page_cases)
+    print(f"page cases: {len(page_cases)}")
     st = dataset.stats(DATA)
     print(json.dumps(st, indent=2, ensure_ascii=False))
     if problems:
@@ -232,6 +238,56 @@ def cmd_estimate(args):
         print(f"  TOTAL ${total:.3f} (reasoning ×3: ${total3:.3f}) of a {args.budget} USD budget")
 
 
+def write_pages_summary(out_dir, calls, cases, note="", min_cited=None):
+    scores = pages.score_run(calls, cases)
+    md = pages.markdown_summary(scores, note=note)
+    (out_dir / "summary.md").write_text(md, encoding="utf-8")
+    with open(out_dir / "scores.json", "w", encoding="utf-8") as f:
+        json.dump(scores, f, indent=1, ensure_ascii=False)
+    print(md)
+    if min_cited is not None:
+        low = {m: s["cited_rate"] for m, s in scores.items()
+               if s["cited_rate"] is None or s["cited_rate"] < min_cited}
+        if low:
+            raise SystemExit(f"cited rate below {min_cited}: {low}")
+
+
+def cmd_pages(args):
+    cases = pages.load_cases(DATA, _csv(args.cases) or None)
+    models = _csv(args.models or os.environ.get("CURATOR_MODELS", ""))
+    if not models:
+        raise SystemExit("--models is required")
+    out_dir = Path(args.out) if args.out else ROOT / "out" / time.strftime("pages-%Y%m%d-%H%M%S")
+    print(f"output: {out_dir}")
+    if args.mock:
+        n = pages.run_mock(cases, models, args.repeats, out_dir)
+        print(f"{n} pages written by the mock")
+        note = ("**MOCK RUN** — pages generated from the ground truth with controlled noise; "
+                "these numbers test the scoring, they say nothing about real models.")
+    else:
+        if args.max_cost_usd is None:
+            raise SystemExit("--max-cost-usd is required for real runs")
+        client = make_client(args, [], [])
+        res = pages.run_real(client, cases, ROOT, Pricing(Path(args.prices)), models, args.repeats,
+                             out_dir, args.max_cost_usd, args.max_tokens)
+        print(json.dumps(res, indent=1))
+        note = ""
+    write_pages_summary(out_dir, pages.load_calls(out_dir), cases, note, args.min_cited_rate)
+
+
+def cmd_pages_score(args):
+    out_dir = Path(args.run_dir)
+    calls = pages.load_calls(out_dir)
+    if not calls:
+        raise SystemExit(f"no page_writing calls in {out_dir / 'calls.jsonl'}")
+    cases = pages.load_cases(DATA)
+    unknown = sorted({c.get("case_id") for c in calls} - {c["id"] for c in cases})
+    if unknown:
+        raise SystemExit(f"unknown page cases in {out_dir}: {unknown}")
+    note = "**MOCK RUN** — pipeline test only." if any(c.get("mock") for c in calls) else ""
+    write_pages_summary(out_dir, calls, cases, note, args.min_cited_rate)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -263,6 +319,24 @@ def main(argv=None):
     p = sub.add_parser("score", help="score a recorded run (calls.jsonl) without calling anything")
     p.add_argument("run_dir")
     p.set_defaults(fn=cmd_score)
+
+    p = sub.add_parser("pages", help="write the page cases with the models and score them")
+    add_provider_args(p)
+    p.add_argument("--models", help="comma-separated model ids (env CURATOR_MODELS)")
+    p.add_argument("--repeats", type=int, default=1)
+    p.add_argument("--cases", help="subset of page case ids, e.g. P01,P05")
+    p.add_argument("--max-cost-usd", type=float, default=None, help="hard stop on the running cost estimate")
+    p.add_argument("--max-tokens", type=int, default=pages.DEFAULT_MAX_TOKENS)
+    p.add_argument("--prices", default=str(ROOT / "prices.json"))
+    p.add_argument("--out", help="output dir (default out/pages-<timestamp>, gitignored)")
+    p.add_argument("--min-cited-rate", type=float, default=None,
+                   help="fail when a model's cited rate is below this share")
+    p.set_defaults(fn=cmd_pages)
+
+    p = sub.add_parser("pages-score", help="score recorded page_writing calls without calling anything")
+    p.add_argument("run_dir")
+    p.add_argument("--min-cited-rate", type=float, default=None)
+    p.set_defaults(fn=cmd_pages_score)
 
     p = sub.add_parser("cases", help="dump the inputs of every step as JSON, for another implementation")
     p.add_argument("--out", help="output file (default: stdout)")

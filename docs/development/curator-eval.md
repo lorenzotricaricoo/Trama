@@ -46,11 +46,12 @@ matcher, not mapped to segments).
 
 | Path | Content |
 |---|---|
-| `evaluate.py` | Command line: `validate`, `estimate`, `catalog`, `run`, `score`, `cases` |
+| `evaluate.py` | Command line: `validate`, `estimate`, `catalog`, `run`, `score`, `cases`, `pages`, `pages-score` |
 | `curator_eval/` | Dataset, prompt building, HTTP client, mock provider, runner, matching, scoring |
 | `prompts/`, `schemas/` | One prompt and one JSON schema per step |
 | `data/projects.json` | The four fictional projects the assignment chooses from |
 | `data/sources/`, `data/truth/` | 22 sources and their ground truth |
+| `data/pages/` | Page-writing cases: the input of a page and its ground truth ([Page writing](#page-writing)) |
 | `prices.json` | Prices per model, for the budget guard and the cost columns |
 | `thresholds.json` | Review threshold per model |
 | `tests/` | Unit and end-to-end tests, no network |
@@ -105,8 +106,9 @@ numbers test the pipeline and the scoring; they say nothing about real models. E
 run writes `calls.jsonl` (every call and reply), `scores.json` and `summary.md` to its
 output folder.
 
-CI runs the same three steps in the **Curator eval** job and adds the mock summary to
-the job page. The job is not a required check.
+CI runs the same three steps in the **Curator eval** job, then a mock
+[page-writing](#page-writing) run, and adds both summaries to the job page. The job is
+not a required check.
 
 ## A real run
 
@@ -249,6 +251,61 @@ versioned as `curator-v3`, and writes `calls.jsonl` in the format above with
   options: `--repeats`, `--sources S07,S21`, `--label` (the `model` field,
   `rust-<model id>` by default), `--max-output`, and `--no-auth` for a local server.
   Running again with the same `--out` makes only the missing or failed sources.
+
+## Page writing
+
+The page writer (#86) turns what the curator knows about a project or a person into an
+overview: a project's goal and state, a person's role, what they work on and their open
+actions. Every statement must cite the facts or quotes it comes from, and the app drops
+a statement whose citations are missing or not among the facts of its section before it
+stores the page. The prompt and schema are `prompts/page_writing.txt` and
+`schemas/page_writing.schema.json`, versioned as `pages-v1` and identical to the app's
+copies in `crates/core/src/curator/` (a test checks it).
+
+Each case in `data/pages/` (`P01`…) holds the input of one page, in the format the app
+sends, with its ground truth: the facts the page must cite (`must_cite`), words a
+sentence citing a fact or quote should contain (`keywords`), and strings no sentence may
+contain (`forbidden`, the facts the input invites the model to make up). The cases cover
+projects and people, Italian and English, a note of the user to the curator, a section
+with closed actions only, and a person on two projects.
+
+The scoring is deterministic, without a model judging:
+
+| Metric | Meaning |
+|---|---|
+| Cited | sentences whose every citation is a fact or quote of their section |
+| Invalid citations | ids that are not facts or quotes of the section, invented ones included |
+| Supported | cited sentences sharing a keyword with what they cite |
+| Coverage | `must_cite` facts cited by some sentence (a quote counts for its fact) |
+| Forbidden | sentences containing a forbidden string |
+| Missing sections | requested sections left without a sentence |
+| Dropped by the app | sentences the Rust writer dropped (only in its runs) |
+
+From `evals/curator/`:
+
+```sh
+python3 -I evaluate.py pages --mock --models mock-good,mock-noisy,mock-bad --repeats 2 --out out/pages-mock
+python3 -I evaluate.py pages-score out/pages-mock
+```
+
+A real run asks the model through the same client and budget guard as
+[a real run](#a-real-run) and scores its raw reply, before the app drops anything: it
+measures the prompt and the model, not the app's safety net.
+
+```sh
+python3 -I evaluate.py pages --models <model-id> --repeats 2 --max-cost-usd 1
+```
+
+The Rust writer runs the same cases with a fake provider in `cargo test`; to keep and
+score its output:
+
+```sh
+TRAMA_PAGE_EVAL_OUT=/tmp/pages-rust cargo test -p trama-core --test pages
+python3 -I evals/curator/evaluate.py pages-score /tmp/pages-rust
+```
+
+`--min-cited-rate 0.9` on either command fails when a model cites less than that share
+of its sentences.
 
 ## Reading the summary
 
