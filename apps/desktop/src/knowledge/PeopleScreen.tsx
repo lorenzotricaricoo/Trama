@@ -43,6 +43,7 @@ import { MergeDialog } from './MergeDialog';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { ActionRow, Tile } from './ProjectScreen';
 import { useChangeNotice } from './useChangeNotice';
+import { useItemFocus } from './useItemFocus';
 import './knowledge.css';
 
 interface PeopleScreenProps {
@@ -54,6 +55,8 @@ interface PeopleScreenProps {
   onOpenCitation: OpenCitation;
   /** Opens the history drawer (#84); the button stays disabled without it. */
   onOpenHistory?: (personId: string) => void;
+  /** An action to show highlighted, found by the command bar. */
+  focusItemId?: string;
 }
 
 const list: Variants = { show: { transition: { staggerChildren: 0.05, delayChildren: 0.03 } } };
@@ -73,6 +76,7 @@ export default function PeopleScreen({
   onOpenProject,
   onOpenCitation,
   onOpenHistory,
+  focusItemId,
 }: PeopleScreenProps) {
   const { t } = useI18n();
   const [rows, setRows] = useState<PersonRow[] | null>(null);
@@ -154,6 +158,7 @@ export default function PeopleScreen({
                 onOpenProject={onOpenProject}
                 onOpenCitation={onOpenCitation}
                 onOpenHistory={onOpenHistory}
+                focusItemId={focusItemId}
               />
             )}
           </motion.div>
@@ -174,6 +179,7 @@ function PersonDetail({
   onOpenProject,
   onOpenCitation,
   onOpenHistory,
+  focusItemId,
 }: {
   personId: string;
   revision: number;
@@ -184,6 +190,7 @@ function PersonDetail({
   onOpenProject: (projectId: string) => void;
   onOpenCitation: OpenCitation;
   onOpenHistory?: (personId: string) => void;
+  focusItemId?: string;
 }) {
   const { t } = useI18n();
   const format = useSourceFormat();
@@ -192,6 +199,7 @@ function PersonDetail({
   const [dialog, setDialog] = useState<'alias' | 'merge' | null>(null);
   const title = useRef<EditableTitleHandle>(null);
   const announce = useChangeNotice(onNotice, onChanged);
+  useItemFocus(focusItemId, loaded.state === 'ready');
 
   useEffect(() => {
     let active = true;

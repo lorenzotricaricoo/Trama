@@ -16,6 +16,7 @@ mod onboarding;
 mod providers;
 mod quit;
 mod recording;
+mod search;
 mod settings;
 mod shortcut;
 mod summary;
@@ -351,6 +352,7 @@ pub fn run() {
             notes::list_sources,
             notes::search_sources,
             notes::source_counts,
+            search::search_knowledge,
             notes::import_notes,
             notes::choose_notes_to_import,
             meetings::get_meeting,

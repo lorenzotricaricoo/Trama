@@ -88,3 +88,8 @@ export { HandshakeIcon } from '@phosphor-icons/react/dist/csr/Handshake';
 export { LightningIcon } from '@phosphor-icons/react/dist/csr/Lightning';
 export { PuzzlePieceIcon } from '@phosphor-icons/react/dist/csr/PuzzlePiece';
 export { RocketLaunchIcon } from '@phosphor-icons/react/dist/csr/RocketLaunch';
+// Search
+export { GavelIcon } from '@phosphor-icons/react/dist/csr/Gavel';
+export { ListChecksIcon } from '@phosphor-icons/react/dist/csr/ListChecks';
+export { QuestionIcon } from '@phosphor-icons/react/dist/csr/Question';
+export { UserIcon } from '@phosphor-icons/react/dist/csr/User';

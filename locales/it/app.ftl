@@ -70,12 +70,23 @@ job-more = +{ $count }
 
 command-open = Comandi
 command-bar-label = Barra dei comandi
-command-input = Scrivi un comando
+command-input = Cerca o scrivi un comando
 command-group-navigate = Vai a
 command-group-actions = Azioni
+command-group-projects = Progetti
+command-group-people = Persone
+command-group-items = Ricavato dal curatore
 command-group-sources = Nelle fonti
 command-empty-title = Nessun risultato
-command-empty-body = Prova con il nome di una schermata o di un'azione.
+command-empty-body = Prova con il nome di un progetto, di una persona o di un meeting.
+# Accanto a un progetto trovato dalla ricerca.
+command-hint-project = Progetto
+# Sotto un progetto o una persona trovati con un altro nome.
+command-also-called = detto anche { $name }
+command-item-decision = Decisione
+command-item-action = Azione
+command-item-requirement = Requisito
+command-item-question = Domanda aperta
 command-hint-move = per muoverti
 command-hint-run = per eseguire
 command-hint-close = per chiudere
@@ -102,6 +113,9 @@ sources-filter = Mostra
 sources-filter-all = Tutte
 sources-filter-meetings = Meeting
 sources-filter-notes = Note
+sources-filter-without-project = Senza progetto
+sources-project-filter = Progetto
+sources-project-any = Tutti i progetti
 sources-count = { $count ->
     [one] 1 fonte
    *[other] { $count } fonti
@@ -112,9 +126,16 @@ sources-results = { $count ->
 }
 sources-results-label = Risultati della ricerca
 sources-column-title = TITOLO
+sources-column-projects = PROGETTI
 sources-column-when = QUANDO
 sources-column-length = DURATA
 sources-none-of-kind = Ancora niente di questo tipo.
+sources-none-without-project = Ogni fonte appartiene a un progetto.
+sources-none-in-project = Niente di questo tipo in questo progetto.
+# Nella colonna dei progetti, per una fonte che non ne ha.
+sources-no-project = nessun progetto
+# Altri progetti oltre a quelli mostrati.
+sources-projects-more = +{ $count }
 sources-no-results = Nessun risultato per «{ $query }»
 sources-no-results-body = Prova con un'altra parola o togli i filtri.
 sources-reset = Azzera filtri

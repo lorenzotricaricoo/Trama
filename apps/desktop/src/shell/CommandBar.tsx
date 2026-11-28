@@ -17,11 +17,31 @@ import {
   type Key,
 } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import type { ItemKind } from '../knowledge/api';
+import { personName } from '../knowledge/format';
+import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import { duration, ease, spring } from '../motion';
 import { searchSources, type SearchResult, type SourceRow } from '../notes/api';
 import { formatClock } from '../recording/format';
-import { Highlighted, useSourceFormat } from '../screens/sources';
-import { MagnifyingGlassIcon, NoteIcon, WaveformIcon, type Icon } from '../ui/icons';
+import { Highlighted, plainExcerpt, useSourceFormat } from '../screens/sources';
+import {
+  searchKnowledge,
+  type ItemHit,
+  type KnowledgeResults,
+  type PersonHit,
+  type ProjectHit,
+} from '../search/api';
+import {
+  CheckCircleIcon,
+  GavelIcon,
+  ListChecksIcon,
+  MagnifyingGlassIcon,
+  NoteIcon,
+  QuestionIcon,
+  UserIcon,
+  WaveformIcon,
+  type Icon,
+} from '../ui/icons';
 
 export interface Command {
   id: string;
@@ -60,40 +80,73 @@ const GROUPS = [
   { id: 'actions', label: 'command-group-actions' },
 ] as const;
 
-/** Key prefix of a search result in the list. */
-const HIT = 'hit:';
-/** Search results shown in the bar. */
+/** Key prefixes of the search results in the list, by kind. */
+const KEY = {
+  project: 'project:',
+  person: 'person:',
+  item: 'item:',
+  source: 'hit:',
+} as const;
+/** Sources shown in the bar. */
 const MAX_HITS = 6;
+/** Projects, people and items shown in the bar, of each kind. */
+const MAX_KNOWLEDGE_HITS = 5;
 /** Fewer characters than this search nothing: a single letter matches too much. */
 const MIN_QUERY = 2;
 /** Pause after typing before searching. */
 const SEARCH_DELAY_MS = 150;
 
-/** Sources whose text contains what is typed, read after a short pause. */
-function useSourceSearch(input: string): SearchResult[] {
+/** Icon and message id of each kind of item. */
+const ITEM_KINDS: Record<ItemKind, { icon: Icon; label: string }> = {
+  decision: { icon: GavelIcon, label: 'command-item-decision' },
+  action: { icon: CheckCircleIcon, label: 'command-item-action' },
+  requirement: { icon: ListChecksIcon, label: 'command-item-requirement' },
+  openQuestion: { icon: QuestionIcon, label: 'command-item-question' },
+};
+
+interface Found {
+  sources: SearchResult[];
+  knowledge: KnowledgeResults;
+}
+
+const NOTHING: Found = { sources: [], knowledge: { projects: [], people: [], items: [] } };
+
+/**
+ * Sources, projects, people and items that contain what is typed, read after a short
+ * pause. A search that fails leaves the other's results.
+ */
+function useSearch(input: string): Found {
   const words = input.trim();
   const searchable = words.length >= MIN_QUERY && isTauri();
   // The results of the last search done; kept while the next one runs.
-  const [found, setFound] = useState<SearchResult[]>([]);
+  const [found, setFound] = useState<Found>(NOTHING);
   useEffect(() => {
     if (!searchable) return;
     let active = true;
     const timer = window.setTimeout(() => {
-      searchSources(words, { limit: MAX_HITS })
-        .then((results) => {
-          if (active) setFound(results);
-        })
-        .catch((error: unknown) => {
-          console.error('Cannot search the sources', error);
-          if (active) setFound([]);
+      void Promise.allSettled([
+        searchSources(words, { limit: MAX_HITS }),
+        searchKnowledge(words, { limit: MAX_KNOWLEDGE_HITS }),
+      ]).then(([sources, knowledge]) => {
+        if (sources.status === 'rejected') {
+          console.error('Cannot search the sources', sources.reason);
+        }
+        if (knowledge.status === 'rejected') {
+          console.error('Cannot search the projects and people', knowledge.reason);
+        }
+        if (!active) return;
+        setFound({
+          sources: sources.status === 'fulfilled' ? sources.value : [],
+          knowledge: knowledge.status === 'fulfilled' ? knowledge.value : NOTHING.knowledge,
         });
+      });
     }, SEARCH_DELAY_MS);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
   }, [words, searchable]);
-  return searchable ? found : [];
+  return searchable ? found : NOTHING;
 }
 
 interface CommandBarProps {
@@ -101,24 +154,49 @@ interface CommandBarProps {
   commands: Command[];
   /** Opens a source found by the search, a meeting at the moment of its first hit. */
   onOpenSource: (source: SourceRow, atMs?: number) => void;
+  /** Opens the page of a project found by the search. */
+  onOpenProject?: (projectId: string) => void;
+  /** Opens the page of a person found by the search. */
+  onOpenPerson?: (personId: string) => void;
+  /** Shows an item found by the search where it lives (see `ItemHit.opens`). */
+  onOpenItem?: (hit: ItemHit) => void;
 }
 
 /**
  * Raycast-like bar (⌘K) to move around the app and run commands; what is typed also
- * searches the sources.
+ * finds projects, people (by any of their names), items and sources, grouped by kind.
  */
-export function CommandBar({ bar, commands, onOpenSource }: CommandBarProps) {
+export function CommandBar({
+  bar,
+  commands,
+  onOpenSource,
+  onOpenProject,
+  onOpenPerson,
+  onOpenItem,
+}: CommandBarProps) {
   const { t } = useI18n();
   const { contains } = useFilter({ sensitivity: 'base' });
   const format = useSourceFormat();
   const [input, setInput] = useState('');
-  const results = useSourceSearch(input);
+  const { sources: results, knowledge } = useSearch(input);
 
   const run = (key: Key) => {
     bar.close();
     const id = String(key);
-    if (id.startsWith(HIT)) {
-      const result = results.find((r) => r.source.id === id.slice(HIT.length));
+    const after = (prefix: string) => (id.startsWith(prefix) ? id.slice(prefix.length) : null);
+    const project = after(KEY.project);
+    if (project !== null) return onOpenProject?.(project);
+    const person = after(KEY.person);
+    if (person !== null) return onOpenPerson?.(person);
+    const item = after(KEY.item);
+    if (item !== null) {
+      const hit = knowledge.items.find((candidate) => candidate.item.id === item);
+      if (hit) onOpenItem?.(hit);
+      return;
+    }
+    const source = after(KEY.source);
+    if (source !== null) {
+      const result = results.find((r) => r.source.id === source);
       if (!result) return;
       const moment = result.hits.find((hit) => hit.atMs !== null)?.atMs ?? undefined;
       onOpenSource(result.source, moment);
@@ -126,6 +204,9 @@ export function CommandBar({ bar, commands, onOpenSource }: CommandBarProps) {
     }
     commands.find((c) => c.id === key)?.run();
   };
+
+  const isSearchKey = (key: Key) =>
+    Object.values(KEY).some((prefix) => String(key).startsWith(prefix));
 
   return (
     <ModalOverlay
@@ -176,9 +257,7 @@ export function CommandBar({ bar, commands, onOpenSource }: CommandBarProps) {
               inputValue={input}
               onInputChange={setInput}
               // Search results are already about what is typed; commands are filtered by name.
-              filter={(text, typed, node) =>
-                String(node.key).startsWith(HIT) || contains(text, typed)
-              }
+              filter={(text, typed, node) => isSearchKey(node.key) || contains(text, typed)}
             >
               <TextField className="cmd-field" aria-label={t('command-input')} autoFocus>
                 <MagnifyingGlassIcon className="cmd-field-ic" aria-hidden />
@@ -210,6 +289,30 @@ export function CommandBar({ bar, commands, onOpenSource }: CommandBarProps) {
                       ))}
                   </MenuSection>
                 ))}
+                {knowledge.projects.length > 0 && (
+                  <MenuSection id="projects" className="cmd-group">
+                    <Header className="cmd-group-title">{t('command-group-projects')}</Header>
+                    {knowledge.projects.map((hit) => (
+                      <ProjectResult key={hit.project.id} hit={hit} />
+                    ))}
+                  </MenuSection>
+                )}
+                {knowledge.people.length > 0 && (
+                  <MenuSection id="people" className="cmd-group">
+                    <Header className="cmd-group-title">{t('command-group-people')}</Header>
+                    {knowledge.people.map((hit) => (
+                      <PersonResult key={hit.person.id} hit={hit} />
+                    ))}
+                  </MenuSection>
+                )}
+                {knowledge.items.length > 0 && (
+                  <MenuSection id="items" className="cmd-group">
+                    <Header className="cmd-group-title">{t('command-group-items')}</Header>
+                    {knowledge.items.map((hit) => (
+                      <ItemResult key={hit.item.id} hit={hit} />
+                    ))}
+                  </MenuSection>
+                )}
                 {results.length > 0 && (
                   <MenuSection id="sources" className="cmd-group">
                     <Header className="cmd-group-title">{t('command-group-sources')}</Header>
@@ -222,7 +325,7 @@ export function CommandBar({ bar, commands, onOpenSource }: CommandBarProps) {
                       return (
                         <MenuItem
                           key={row.id}
-                          id={`${HIT}${row.id}`}
+                          id={`${KEY.source}${row.id}`}
                           className="cmd-item cmd-hit"
                           textValue={name}
                         >
@@ -266,5 +369,108 @@ export function CommandBar({ bar, commands, onOpenSource }: CommandBarProps) {
         </motion.div>
       </Modal>
     </ModalOverlay>
+  );
+}
+
+/** A project: its icon in its colour, its name, and the other name that matched. */
+function ProjectResult({ hit }: { hit: ProjectHit }) {
+  const { t } = useI18n();
+  const { project } = hit;
+  const alias = hit.field === 'alias';
+  const textValue = alias
+    ? `${project.name}, ${t('command-also-called', { name: plainExcerpt(hit.excerpt) })}`
+    : project.name;
+  return (
+    <MenuItem
+      id={`${KEY.project}${project.id}`}
+      className="cmd-item cmd-hit"
+      textValue={textValue}
+      aria-label={`${textValue}, ${project.archived ? t('project-archived') : t('command-hint-project')}`}
+    >
+      <span className={`cmd-item-ic cmd-pic ${projectColorClass(project.color)}`} aria-hidden>
+        <ProjectIcon name={project.icon} />
+      </span>
+      <span className="cmd-hit-text">
+        <span className="cmd-item-label">
+          {alias ? project.name : <Highlighted text={hit.excerpt} />}
+        </span>
+        {alias && <AlsoCalled excerpt={hit.excerpt} />}
+      </span>
+      <span className="cmd-hit-meta">
+        {project.archived ? t('project-archived') : t('command-hint-project')}
+      </span>
+    </MenuItem>
+  );
+}
+
+/** A person: their name, the other name that matched, and their role. */
+function PersonResult({ hit }: { hit: PersonHit }) {
+  const { t } = useI18n();
+  const { person } = hit;
+  const name = personName(t, person);
+  const alias = hit.field === 'alias';
+  const textValue = [
+    name,
+    alias ? t('command-also-called', { name: plainExcerpt(hit.excerpt) }) : '',
+    person.role,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return (
+    <MenuItem
+      id={`${KEY.person}${person.id}`}
+      className="cmd-item cmd-hit"
+      textValue={textValue}
+      aria-label={textValue}
+    >
+      <UserIcon className="cmd-item-ic" aria-hidden />
+      <span className="cmd-hit-text">
+        <span className="cmd-item-label">{alias ? name : <Highlighted text={hit.excerpt} />}</span>
+        {alias && <AlsoCalled excerpt={hit.excerpt} />}
+      </span>
+      {(person.role || person.isMe) && (
+        <span className="cmd-hit-meta">{person.isMe ? t('person-me') : person.role}</span>
+      )}
+    </MenuItem>
+  );
+}
+
+/** "also called Gigi", with the match marked. */
+function AlsoCalled({ excerpt }: { excerpt: string }) {
+  const { t } = useI18n();
+  // The name is set apart from the sentence so that its match can be marked.
+  const [before, after = ''] = t('command-also-called', { name: '\u0000' }).split('\u0000');
+  return (
+    <span className="cmd-hit-excerpt">
+      {before}
+      <Highlighted text={excerpt} />
+      {after}
+    </span>
+  );
+}
+
+/** An item: its kind, its text with the match marked, and its project. */
+function ItemResult({ hit }: { hit: ItemHit }) {
+  const { t } = useI18n();
+  const kind = ITEM_KINDS[hit.item.kind];
+  const KindIcon = kind.icon;
+  const meta = [t(kind.label), hit.project?.name].filter(Boolean).join(' · ');
+  return (
+    <MenuItem
+      id={`${KEY.item}${hit.item.id}`}
+      className="cmd-item cmd-hit"
+      textValue={`${t(kind.label)}: ${hit.item.text}`}
+      aria-label={[`${t(kind.label)}: ${hit.item.text}`, hit.project?.name]
+        .filter(Boolean)
+        .join(', ')}
+    >
+      <KindIcon className="cmd-item-ic" aria-hidden />
+      <span className="cmd-hit-text">
+        <span className="cmd-item-label cmd-item-text">
+          <Highlighted text={hit.excerpt} />
+        </span>
+      </span>
+      <span className="cmd-hit-meta">{meta}</span>
+    </MenuItem>
   );
 }
