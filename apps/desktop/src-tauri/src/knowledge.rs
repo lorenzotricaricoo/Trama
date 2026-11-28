@@ -636,12 +636,13 @@ fn editable_person(library: &Library, id: Id) -> Result<Person, String> {
     Ok(person)
 }
 
-/// The people found in the sources, by name, with their counts; not the user.
+/// The people found in the sources, by name, with their counts. The user comes first,
+/// like anyone else, once they have a name (Settings › Profile).
 pub fn person_rows(library: &Library) -> Result<Vec<PersonRowPayload>, String> {
     let mut citations = Citations::new(library);
     let mut rows = Vec::new();
     for person in library.people().map_err(storage_error)? {
-        if person.is_me {
+        if person.is_me && person.name.trim().is_empty() {
             continue;
         }
         let open_actions = library
@@ -1296,9 +1297,17 @@ mod tests {
         assert_eq!(page.sources.len(), 2);
 
         let rows = person_rows(&library).unwrap();
-        assert_eq!(rows.len(), 1, "the user is not listed");
+        assert_eq!(rows.len(), 1, "the user is not listed without a name");
         assert_eq!(rows[0].person.name, "Giulia Rossi");
         assert_eq!(rows[0].mentions, 2);
+
+        // With a name (Settings › Profile) the user is listed first, like anyone else.
+        let me = library.me().unwrap().id;
+        update_person(&mut library, me, Some("Sara Conti"), None).unwrap();
+        let rows = person_rows(&library).unwrap();
+        let names: Vec<_> = rows.iter().map(|r| r.person.name.as_str()).collect();
+        assert_eq!(names, ["Sara Conti", "Giulia Rossi"]);
+        assert!(rows[0].person.is_me);
     }
 
     #[test]

@@ -332,14 +332,22 @@ pub async fn set_task_model(
     blocking(app, move |app| {
         let task = parse_task(&task)?;
         let core = crate::jobs::core_state(app)?;
-        let mut library = lock(&core.library);
-        match choice {
-            Some(choice) => library
-                .set_task_model(task, parse_id(&choice.provider_id)?, &choice.model_id)
-                .map(drop),
-            None => library.clear_task_model(task),
+        let chosen = choice.is_some();
+        {
+            let mut library = lock(&core.library);
+            match choice {
+                Some(choice) => library
+                    .set_task_model(task, parse_id(&choice.provider_id)?, &choice.model_id)
+                    .map(drop),
+                None => library.clear_task_model(task),
+            }
+            .map_err(storage_code)?;
         }
-        .map_err(storage_code)
+        // Jobs that waited for a model (the curator's) run now, not at the next check.
+        if chosen {
+            core.runner.notify();
+        }
+        Ok(())
     })
     .await
 }
