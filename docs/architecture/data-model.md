@@ -688,7 +688,8 @@ gets none) and marks it stale. With a model chosen for `page_writing`, it also q
 `write_page` job two minutes later, or moves a queued one back to two minutes from now,
 but never further than fifteen minutes after the page went stale: a burst of curations
 writes the page once. Without a model nothing is queued and nothing fails; the pages
-stay stale, and choosing a model queues them.
+stay stale, and choosing a model queues them. A write that failed or was cancelled is not
+tried again on its own: the page waits until a change touches it again.
 
 **Page version**: `id`, `page_id`, `number`, `body` (Markdown, one section per heading),
 `language` (the app's language when it was written), `model`, `prompt_version`

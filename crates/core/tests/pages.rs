@@ -659,6 +659,57 @@ fn a_failed_write_leaves_the_page_stale() {
     assert!(library.page_versions(page.id).unwrap().is_empty());
 }
 
+#[test]
+fn a_failed_write_is_not_tried_again_until_the_page_is_touched() {
+    let server = MockServer::start_with(|_| Reply::json(400, r#"{"error":"bad request"}"#));
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (runner, events) = setup.start();
+    assert_eq!(events.page_written().state, JobState::Failed);
+    // Giulia's page fails too.
+    assert_eq!(events.page_written().state, JobState::Failed);
+    let calls = server.requests().len();
+    let page = setup
+        .lib()
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+
+    // Still stale, but the sweep leaves it alone: no paid retry on every pass.
+    setup.clock.advance(PAGE_WRITE_MAX_DELAY_MS * 4);
+    assert!(setup.lib().pages_to_write().unwrap().is_empty());
+    runner.request_sweep();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(server.requests().len(), calls);
+    let active = |lib: &Library| {
+        lib.jobs_for(page.id)
+            .unwrap()
+            .into_iter()
+            .filter(|j| j.state == JobState::Queued)
+            .count()
+    };
+    assert_eq!(active(&setup.lib()), 0);
+
+    // A change to one of its items marks it stale anew and queues it once more.
+    {
+        let mut library = setup.lib();
+        create_with(
+            &mut library,
+            TargetKind::Item,
+            json!({"kind": "requirement", "text": "Ruoli dai gruppi del provider",
+                   "project_id": atlas.project.to_string()}),
+            Vec::new(),
+        );
+    }
+    let library = setup.lib();
+    let stale = library.page(page.id).unwrap().stale_since.unwrap();
+    assert!(stale > page.stale_since.unwrap());
+    assert_eq!(active(&library), 1);
+    drop(library);
+    drop(runner);
+}
+
 // --- The evaluation's page cases ---
 
 fn page_cases_dir() -> PathBuf {

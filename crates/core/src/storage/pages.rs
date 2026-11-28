@@ -189,7 +189,12 @@ pub(super) fn touch_page(
         "INSERT INTO page (id, subject_kind, subject_id, stale_since, created_at)
          VALUES (?1, ?2, ?3, ?4, ?4)
          ON CONFLICT (subject_kind, subject_id)
-         DO UPDATE SET stale_since = ifnull(stale_since, excluded.stale_since)",
+         DO UPDATE SET stale_since = CASE
+             WHEN page.stale_since IS NULL OR EXISTS (
+                 SELECT 1 FROM job j WHERE j.kind = 'write_page' AND j.target_id = page.id
+                   AND j.state IN ('failed', 'cancelled') AND j.updated_at >= page.stale_since)
+             THEN excluded.stale_since
+             ELSE page.stale_since END",
     )?
     .execute(params![
         new_id().to_string(),
@@ -432,6 +437,10 @@ impl Library {
     /// Stale pages that waited [`PAGE_WRITE_DELAY_MS`] without a `write_page` job queued
     /// or running, oldest first: what the runner's sweep queues. None while no model is
     /// chosen for the `page_writing` task.
+    ///
+    /// A page whose write failed or was cancelled after it went stale is left out: each
+    /// try costs a model call, so it waits until a change touches it again, which marks it
+    /// stale anew ([`touch_page`]) and queues the job itself.
     pub fn pages_to_write(&self) -> Result<Vec<Id>> {
         if !page_writer_chosen(&self.conn)? {
             return Ok(Vec::new());
@@ -442,6 +451,9 @@ impl Library {
              WHERE p.stale_since IS NOT NULL AND p.stale_since <= ?1
                AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = 'write_page'
                                AND j.target_id = p.id AND j.state IN ('queued', 'running'))
+               AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = 'write_page'
+                               AND j.target_id = p.id AND j.state IN ('failed', 'cancelled')
+                               AND j.updated_at >= p.stale_since)
              ORDER BY p.stale_since, p.id",
         )?;
         let rows = stmt.query_map([settled], |row| row.get::<_, String>(0))?;
