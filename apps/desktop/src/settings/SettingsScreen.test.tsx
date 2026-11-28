@@ -88,6 +88,8 @@ function mockShell(overrides: Record<string, (args: Record<string, unknown>) => 
         return providers;
       case 'task_models':
         return [];
+      case 'calibrated_models':
+        return ['claude-haiku-5-5'];
       case 'model_status':
         return modelStatus;
       case 'startup_notices':
@@ -494,7 +496,9 @@ describe('SettingsScreen safeguards', () => {
     await user.click(await screen.findByRole('tab', { name: 'Providers and models' }));
     expect(await screen.findByText('Curator')).toBeInTheDocument();
     expect(screen.getByText(/claude-haiku-5-5 is recommended/)).toBeInTheDocument();
-    expect(screen.getByText(/other-model is not calibrated for the curator/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/other-model is not calibrated for the curator/),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /other-model/ }));
     await user.click(await screen.findByRole('option', { name: 'Gateway › claude-haiku-5-5' }));

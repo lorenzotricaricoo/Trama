@@ -392,7 +392,13 @@ impl Library {
             "UPDATE job SET state = 'queued', attempts = MAX(attempts - 1, 0), run_after = ?2,
                  error_code = ?3, error_detail = ?4, updated_at = ?5
              WHERE id = ?1 AND state = 'running'",
-            params![id.to_string(), until.max(now), error_code, error_detail, now],
+            params![
+                id.to_string(),
+                until.max(now),
+                error_code,
+                error_detail,
+                now
+            ],
         )?;
         load_job(&self.conn, id)
     }

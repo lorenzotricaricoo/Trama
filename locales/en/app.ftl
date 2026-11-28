@@ -61,6 +61,7 @@ notice-close = Close
 job-transcribe = Transcribing
 job-summarize = Summarizing
 job-delete_audio = Deleting audio
+job-curate = The curator is reading
 job-queued = Waiting
 # Further background jobs after the one shown.
 job-more = +{ $count }

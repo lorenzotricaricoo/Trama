@@ -195,9 +195,7 @@ impl JobHandler for Summarize {
         let result = self.attempt(job, ctx);
         let last_failure = match &result {
             Ok(()) => false,
-            Err(err) => {
-                !ctx.should_stop() && (!err.retryable || job.attempts >= job.max_attempts)
-            }
+            Err(err) => !ctx.should_stop() && (!err.retryable || job.attempts >= job.max_attempts),
         };
         if last_failure {
             // This was the last attempt. The transcript is complete and the summary is

@@ -24,8 +24,8 @@ use super::{KnownProject, PROMPT_VERSION, SourceError, SourceText, curate};
 use crate::jobs::{JobContext, JobError, JobHandler};
 use crate::providers::{self, ClientConfig, SecretStore, TaskModelClient};
 use crate::storage::{
-    CurationState, Id, ItemFilter, ItemKind, ItemState, Job, JobKind, JobState, Library,
-    ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind, TargetKind, Timestamp,
+    CurationState, Id, ItemFilter, ItemKind, ItemState, Job, JobKind, JobState, Library, ModelTask,
+    NOTE_VERSION_PAUSE_MS, Result, SourceKind, TargetKind, Timestamp,
 };
 
 /// Share of the progress bar taken by assignment, extraction and filter; linking and
@@ -389,6 +389,8 @@ fn known_items(
             );
         }
     }
+    let mut seen_notes = HashSet::new();
+    notes.retain(|note| seen_notes.insert(note.clone()));
     Ok((known.into_iter().map(|(_, item)| item).collect(), notes))
 }
 

@@ -294,6 +294,16 @@ pub async fn set_model_settings(
     .await
 }
 
+/// The extraction models whose review thresholds are calibrated (the core's table,
+/// `trama_core::curator::thresholds`); Settings warns about any other.
+#[tauri::command]
+pub fn calibrated_models() -> Vec<String> {
+    trama_core::curator::thresholds::calibrated_models()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The model chosen for each task that has one.
 #[tauri::command]
 pub async fn task_models(app: AppHandle) -> Result<Vec<TaskModelPayload>, String> {

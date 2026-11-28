@@ -298,7 +298,10 @@ impl<'a, 'l> Applier<'a, 'l> {
         }
 
         let mut people = People {
-            mentioned: library.source_people(input.source_id)?.into_iter().collect(),
+            mentioned: library
+                .source_people(input.source_id)?
+                .into_iter()
+                .collect(),
             ..People::default()
         };
         for person in library.people()? {
@@ -734,7 +737,11 @@ impl<'a, 'l> Applier<'a, 'l> {
 
     /// The assignment change a known item depends on in this source; `Err` when the
     /// source's assignment to its project is itself a doubt.
-    fn known_dependency(&self, plan: &Plan, known: &KnownItem) -> std::result::Result<Option<Id>, ()> {
+    fn known_dependency(
+        &self,
+        plan: &Plan,
+        known: &KnownItem,
+    ) -> std::result::Result<Option<Id>, ()> {
         match known.project_id.and_then(|p| plan.standing(p)) {
             Some(Standing::Assigned(change)) => Ok(change),
             Some(Standing::Asked(_)) => Err(()),
@@ -835,7 +842,13 @@ impl<'a, 'l> Applier<'a, 'l> {
     }
 
     /// Marking a known decision replaced by the new one `new_id`.
-    fn replace_change(&self, plan: &Plan, item: &ProposedItem, link: &Link, new_id: Id) -> NewChange {
+    fn replace_change(
+        &self,
+        plan: &Plan,
+        item: &ProposedItem,
+        link: &Link,
+        new_id: Id,
+    ) -> NewChange {
         let known = &self.input.known[link.known];
         let confidence = link.confidence.min(item.confidence);
         let after = fields([
@@ -898,7 +911,12 @@ impl<'a, 'l> Applier<'a, 'l> {
             );
             let mut yes = vec![proposed(&assign, None)];
             yes.extend(moves(placed, Some(project), project));
-            self.ask(DoubtKind::Assignment, confidence, Self::yes_no(yes), Vec::new())?;
+            self.ask(
+                DoubtKind::Assignment,
+                confidence,
+                Self::yes_no(yes),
+                Vec::new(),
+            )?;
         }
         Ok(())
     }
@@ -930,7 +948,12 @@ impl<'a, 'l> Applier<'a, 'l> {
             }
         }
         let quotes = vec![self.evidence(&new.evidence, EvidenceRole::Mentioned)];
-        self.ask(DoubtKind::NewProject, new.confidence, Self::yes_no(yes), quotes)
+        self.ask(
+            DoubtKind::NewProject,
+            new.confidence,
+            Self::yes_no(yes),
+            quotes,
+        )
     }
 }
 

@@ -113,7 +113,12 @@ pub(crate) fn project_block(projects: &[KnownProject]) -> String {
                 p.name.trim(),
                 one_line(&p.description)
             );
-            for note in p.notes.iter().map(|n| one_line(n)).filter(|n| !n.is_empty()) {
+            for note in p
+                .notes
+                .iter()
+                .map(|n| one_line(n))
+                .filter(|n| !n.is_empty())
+            {
                 line.push_str("\n  Note from the user: ");
                 line.push_str(&note);
             }

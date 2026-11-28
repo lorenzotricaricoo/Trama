@@ -71,7 +71,9 @@ fn linkable(curation: &Curation) -> Vec<usize> {
         .candidates
         .iter()
         .enumerate()
-        .filter(|(_, item)| item.kept() && matches!(item.kind, ItemKind::Decision | ItemKind::Action))
+        .filter(|(_, item)| {
+            item.kept() && matches!(item.kind, ItemKind::Decision | ItemKind::Action)
+        })
         .map(|(index, _)| index)
         .collect()
 }
@@ -165,7 +167,9 @@ pub fn link(
     let notes_tokens: u32 = notes.iter().map(|n| estimate_tokens(n) + 2).sum();
     let overhead = estimate_tokens(&prompt::system(Step::Linking, language, &[]))
         .saturating_add(estimate_tokens(
-            &prompt::schema(Step::Linking, language, &[]).schema.to_string(),
+            &prompt::schema(Step::Linking, language, &[])
+                .schema
+                .to_string(),
         ))
         .saturating_add(estimate_tokens(&header))
         .saturating_add(notes_tokens)
@@ -370,8 +374,16 @@ mod tests {
     #[test]
     fn links_are_checked() {
         let curation = curation(vec![
-            item(ItemKind::Action, "Ho inviato il preventivo.", ItemState::Done),
-            item(ItemKind::Action, "Invio il preventivo entro venerdì.", ItemState::Open),
+            item(
+                ItemKind::Action,
+                "Ho inviato il preventivo.",
+                ItemState::Done,
+            ),
+            item(
+                ItemKind::Action,
+                "Invio il preventivo entro venerdì.",
+                ItemState::Open,
+            ),
             item(ItemKind::Decision, "Usiamo Postgres.", ItemState::Active),
         ]);
         let known = vec![
@@ -382,9 +394,18 @@ mod tests {
         let kept = [0, 1];
         let at = |r: &LinkRow| check(r, &chunk, &kept, &curation, &known);
         // A done action that "updates" closes; an open one that "closes" updates.
-        assert_eq!(at(&row("n1", "k1", "updates", 0.9)).unwrap().relation, Relation::Closes);
-        assert_eq!(at(&row("n2", "k1", "closes", 0.9)).unwrap().relation, Relation::Updates);
-        assert_eq!(at(&row("n3", "k2", "replaces", 0.9)).unwrap().relation, Relation::Replaces);
+        assert_eq!(
+            at(&row("n1", "k1", "updates", 0.9)).unwrap().relation,
+            Relation::Closes
+        );
+        assert_eq!(
+            at(&row("n2", "k1", "closes", 0.9)).unwrap().relation,
+            Relation::Updates
+        );
+        assert_eq!(
+            at(&row("n3", "k2", "replaces", 0.9)).unwrap().relation,
+            Relation::Replaces
+        );
         // Kinds must match, relations must fit, ids must exist.
         assert!(at(&row("n1", "k2", "closes", 0.9)).is_none());
         assert!(at(&row("n3", "k2", "closes", 0.9)).is_none());

@@ -96,7 +96,11 @@ mod tests {
         }
         assert!(is_calibrated("claude-haiku-5-5"));
         assert!(!is_calibrated("claude-haiku"));
-        assert!(applies_on_its_own("claude-haiku-5-5", ReviewKind::Assignment, 0.8));
+        assert!(applies_on_its_own(
+            "claude-haiku-5-5",
+            ReviewKind::Assignment,
+            0.8
+        ));
         assert!(!applies_on_its_own("other", ReviewKind::Assignment, 0.89));
         assert_eq!(calibrated_models(), ["claude-haiku-5-5"]);
     }

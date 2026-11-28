@@ -28,7 +28,6 @@ import {
 } from '../ui/icons';
 import {
   api,
-  CALIBRATED_EXTRACTION_MODELS,
   errorCode,
   fromMicros,
   RECOMMENDED_MODELS,
@@ -205,6 +204,18 @@ export function TasksGroup({ state }: { state: ProvidersState }) {
   const { t } = useI18n();
   const { providers, tasks, setTasks } = state;
   const [taskError, setTaskError] = useState<string | null>(null);
+  // The calibrated models, from the core; no warning until they are known.
+  const [calibrated, setCalibrated] = useState<readonly string[] | null>(null);
+  useEffect(() => {
+    let current = true;
+    api.calibratedModels().then(
+      (models) => current && setCalibrated(models),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
 
   const modelOptions = [
     { id: NO_MODEL, label: t('settings-task-no-model') },
@@ -245,7 +256,8 @@ export function TasksGroup({ state }: { state: ProvidersState }) {
         const uncalibrated =
           task === 'extraction' &&
           choice !== undefined &&
-          !CALIBRATED_EXTRACTION_MODELS.includes(choice.modelId);
+          calibrated !== null &&
+          !calibrated.includes(choice.modelId);
         return (
           <Fragment key={task}>
             <Row

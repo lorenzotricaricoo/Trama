@@ -285,7 +285,14 @@ fn person(name: &str, evidence: &str) -> Value {
     json!({"name": name, "role": null, "evidence": evidence, "confidence": 0.95})
 }
 
-fn action(text: &str, owner: &str, status: &str, evidence: &str, confidence: f64, project: Value) -> Value {
+fn action(
+    text: &str,
+    owner: &str,
+    status: &str,
+    evidence: &str,
+    confidence: f64,
+    project: Value,
+) -> Value {
     json!({"text": text, "owner": owner, "status": status, "evidence": evidence,
            "confidence": confidence, "project": project})
 }
@@ -341,8 +348,18 @@ fn two_meetings(request: &Recorded) -> Reply {
             extraction(
                 json!([person("Paola Neri", "Sono Paola Neri")]),
                 json!([
-                    decision("Il lancio di Orsa è il 12 maggio", "fissato al 12 maggio", 0.95, json!(orsa)),
-                    decision("Il portale Faro usa Postgres", "decidiamo di usare Postgres", 0.92, json!(faro)),
+                    decision(
+                        "Il lancio di Orsa è il 12 maggio",
+                        "fissato al 12 maggio",
+                        0.95,
+                        json!(orsa)
+                    ),
+                    decision(
+                        "Il portale Faro usa Postgres",
+                        "decidiamo di usare Postgres",
+                        0.92,
+                        json!(faro)
+                    ),
                 ]),
                 json!([action(
                     "Preparare il piano di comunicazione di Orsa",
@@ -356,7 +373,12 @@ fn two_meetings(request: &Recorded) -> Reply {
         }
         "extraction" => extraction(
             json!([person("Paola", "Paola")]),
-            json!([decision("Il lancio di Orsa slitta al 19 maggio", "slitta al 19 maggio", 0.93, Value::Null)]),
+            json!([decision(
+                "Il lancio di Orsa slitta al 19 maggio",
+                "slitta al 19 maggio",
+                0.93,
+                Value::Null
+            )]),
             json!([action(
                 "Il piano di comunicazione di Orsa è stato inviato",
                 "Paola",
@@ -384,7 +406,10 @@ fn two_meetings(request: &Recorded) -> Reply {
             let date = id_of(&known, "12 maggio");
             let sent = id_of(&new, "inviato");
             let moved = id_of(&new, "19 maggio");
-            links(&[(&sent, &plan, "closes", 0.93), (&moved, &date, "replaces", 0.91)])
+            links(&[
+                (&sent, &plan, "closes", 0.93),
+                (&moved, &date, "replaces", 0.91),
+            ])
         }
         other => panic!("unexpected request {other}"),
     }
@@ -399,7 +424,11 @@ fn an_action_opened_in_one_meeting_is_closed_by_the_next_with_both_citations() {
         let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
         let faro = user_project(&mut library, "Faro", "Portale web self-service.");
         let first = meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO]);
-        let second = meeting(&mut library, ManualClock::START + 7 * common::DAY, &[PLAN_DONE, NEW_DATE]);
+        let second = meeting(
+            &mut library,
+            ManualClock::START + 7 * common::DAY,
+            &[PLAN_DONE, NEW_DATE],
+        );
         (orsa, faro, first, second)
     };
     let (runner, events) = setup.start();
@@ -423,7 +452,10 @@ fn an_action_opened_in_one_meeting_is_closed_by_the_next_with_both_citations() {
     let plan = &actions[0];
     assert_eq!(plan.item.state, ItemState::Done);
     assert_eq!(plan.item.closed_by, Some(Actor::Curator));
-    assert_eq!(plan.item.text, "Preparare il piano di comunicazione di Orsa");
+    assert_eq!(
+        plan.item.text,
+        "Preparare il piano di comunicazione di Orsa"
+    );
     // Both citations: where it was opened, and where it was closed.
     let first_version = library.current_version(first).unwrap().unwrap().id;
     let second_version = library.current_version(second).unwrap().unwrap().id;
@@ -494,8 +526,17 @@ fn an_action_opened_in_one_meeting_is_closed_by_the_next_with_both_citations() {
         .collect();
     assert_eq!(linking.len(), 1, "the first meeting has nothing to link to");
     let known = linking_list(&linking[0], "KNOWN ITEMS");
-    assert!(known.as_array().unwrap().iter().all(|k| k["from_source_of"] == "2027-01-15"));
-    assert!(!known.to_string().contains("Postgres"), "Faro is not a project of the second meeting");
+    assert!(
+        known
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|k| k["from_source_of"] == "2027-01-15")
+    );
+    assert!(
+        !known.to_string().contains("Postgres"),
+        "Faro is not a project of the second meeting"
+    );
     // Every call counted towards the month's spend.
     let usage = library.usage_since(0).unwrap();
     assert_eq!(usage.requests as usize, server.requests().len());
@@ -530,8 +571,18 @@ fn undoing_the_assignment_takes_its_items_away_and_a_new_run_respects_it() {
         assert_eq!(orsa_items(&library), 2);
         let change = library.assignment_change(first, orsa).unwrap().unwrap();
         library.undo_change(change).unwrap();
-        assert_eq!(orsa_items(&library), 0, "the items went with the assignment");
-        assert!(library.assignments(first).unwrap().iter().all(|a| a.project_id != orsa));
+        assert_eq!(
+            orsa_items(&library),
+            0,
+            "the items went with the assignment"
+        );
+        assert!(
+            library
+                .assignments(first)
+                .unwrap()
+                .iter()
+                .all(|a| a.project_id != orsa)
+        );
         change
     };
 
@@ -543,13 +594,26 @@ fn undoing_the_assignment_takes_its_items_away_and_a_new_run_respects_it() {
 
     let library = setup.lib();
     assert_eq!(library.change(assign).unwrap().state, ChangeState::Undone);
-    assert!(library.assignments(first).unwrap().iter().all(|a| a.project_id != orsa));
+    assert!(
+        library
+            .assignments(first)
+            .unwrap()
+            .iter()
+            .all(|a| a.project_id != orsa)
+    );
     assert_eq!(orsa_items(&library), 0);
     let all = library.items(&ItemFilter::default()).unwrap();
-    assert_eq!(all.len(), 1, "only the Faro decision, found again: {all:#?}");
+    assert_eq!(
+        all.len(),
+        1,
+        "only the Faro decision, found again: {all:#?}"
+    );
     let versions = library.versions(first).unwrap();
     assert_eq!(versions.len(), 2);
-    assert_eq!(library.curations(versions[1].id).unwrap()[0].state, CurationState::Done);
+    assert_eq!(
+        library.curations(versions[1].id).unwrap()[0].state,
+        CurationState::Done
+    );
 }
 
 /// The fake model for a meeting with a new project, a person like a known one and an
@@ -564,7 +628,12 @@ fn unsure(request: &Recorded) -> Reply {
         ),
         "extraction" => extraction(
             json!([person("Marco", "Marco")]),
-            json!([decision("Lo stand sarà nel padiglione B", "padiglione B", 0.6, Value::Null)]),
+            json!([decision(
+                "Lo stand sarà nel padiglione B",
+                "padiglione B",
+                0.6,
+                Value::Null
+            )]),
             json!([action(
                 "Prenotare lo stand per la fiera",
                 "Marco",
@@ -616,7 +685,11 @@ fn new_projects_people_alike_and_unsure_items_become_doubts() {
     let kinds: Vec<DoubtKind> = doubts.iter().map(|d| d.kind).collect();
     assert_eq!(
         kinds,
-        vec![DoubtKind::SamePerson, DoubtKind::Item, DoubtKind::NewProject],
+        vec![
+            DoubtKind::SamePerson,
+            DoubtKind::Item,
+            DoubtKind::NewProject
+        ],
         "{doubts:#?}"
     );
     // A new project is never created on its own, however sure the model is.
@@ -641,7 +714,9 @@ fn new_projects_people_alike_and_unsure_items_become_doubts() {
         .unwrap();
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].item.owner_id, Some(marco.id));
-    let created = library.history(TargetKind::Item, actions[0].item.id).unwrap();
+    let created = library
+        .history(TargetKind::Item, actions[0].item.id)
+        .unwrap();
     let assign = library.assignment_change(id, orsa).unwrap();
     assert_eq!(created[0].depends_on_id, assign);
     // The unsure decision waits in a doubt.
@@ -663,10 +738,21 @@ fn new_projects_people_alike_and_unsure_items_become_doubts() {
         .unwrap();
     let projects = library.projects().unwrap();
     assert_eq!(projects.len(), 2);
-    let fiera = projects.iter().find(|p| p.name == "Fiera di primavera").unwrap();
-    assert!(library.assignments(id).unwrap().iter().any(|a| a.project_id == fiera.id));
+    let fiera = projects
+        .iter()
+        .find(|p| p.name == "Fiera di primavera")
+        .unwrap();
+    assert!(
+        library
+            .assignments(id)
+            .unwrap()
+            .iter()
+            .any(|a| a.project_id == fiera.id)
+    );
     // Saying yes to the decision creates it in the meeting's project.
-    library.answer_doubt(doubts[1].id, DoubtAnswer::choose("yes")).unwrap();
+    library
+        .answer_doubt(doubts[1].id, DoubtAnswer::choose("yes"))
+        .unwrap();
     let decisions = library
         .items(&ItemFilter {
             project_id: Some(orsa),
@@ -701,9 +787,20 @@ fn a_calibrated_model_applies_more_on_its_own() {
 
     let library = setup.lib();
     // 0.6 is still below 0.8: the decision is a doubt; the project too, as always.
-    let kinds: Vec<DoubtKind> = library.open_doubts().unwrap().iter().map(|d| d.kind).collect();
+    let kinds: Vec<DoubtKind> = library
+        .open_doubts()
+        .unwrap()
+        .iter()
+        .map(|d| d.kind)
+        .collect();
     assert_eq!(kinds, vec![DoubtKind::Item, DoubtKind::NewProject]);
-    assert_eq!(library.curations(library.current_version(id).unwrap().unwrap().id).unwrap()[0].model, CALIBRATED);
+    assert_eq!(
+        library
+            .curations(library.current_version(id).unwrap().unwrap().id)
+            .unwrap()[0]
+            .model,
+        CALIBRATED
+    );
 }
 
 #[test]
@@ -750,9 +847,15 @@ fn a_budget_reached_pauses_the_curation_until_it_changes() {
     runner.enqueue(JobKind::Curate, id).unwrap();
     let paused = events.curation_settles();
     assert_eq!(paused.state, JobState::Queued);
-    assert_eq!(paused.error_code.as_deref(), Some(JOB_ERROR_BUDGET_EXCEEDED));
+    assert_eq!(
+        paused.error_code.as_deref(),
+        Some(JOB_ERROR_BUDGET_EXCEEDED)
+    );
     assert_eq!(paused.attempts, 0, "a pause does not use an attempt");
-    assert_eq!(paused.run_after, trama_core::jobs::next_month(setup.clock.now()));
+    assert_eq!(
+        paused.run_after,
+        trama_core::jobs::next_month(setup.clock.now())
+    );
     assert!(server.requests().is_empty(), "no call over the budget");
 
     // Raising the budget lets it run again.
@@ -775,7 +878,14 @@ fn a_note_is_curated_once_nobody_edits_it_for_ten_minutes() {
         "extraction" => extraction(
             json!([]),
             json!([]),
-            json!([action("Scrivere a Paola", "Io", "open", "scrivere a Paola", 0.95, Value::Null)]),
+            json!([action(
+                "Scrivere a Paola",
+                "Io",
+                "open",
+                "scrivere a Paola",
+                0.95,
+                Value::Null
+            )]),
         ),
         "filter" => keep_all(request),
         other => panic!("unexpected request {other}"),
@@ -785,7 +895,10 @@ fn a_note_is_curated_once_nobody_edits_it_for_ten_minutes() {
     let (orsa, note) = {
         let mut library = setup.lib();
         let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
-        let note = library.create_note("Orsa", "Per Orsa: scrivere a Paola.").unwrap().id;
+        let note = library
+            .create_note("Orsa", "Per Orsa: scrivere a Paola.")
+            .unwrap()
+            .id;
         (orsa, note)
     };
     // Still being written: not due.
@@ -800,7 +913,10 @@ fn a_note_is_curated_once_nobody_edits_it_for_ten_minutes() {
 
     let library = setup.lib();
     let version = library.current_version(note).unwrap().unwrap();
-    assert!(version.is_sealed(), "the curator reads a version that never changes");
+    assert!(
+        version.is_sealed(),
+        "the curator reads a version that never changes"
+    );
     assert_eq!(library.curations(version.id).unwrap().len(), 1);
     let actions = library
         .items(&ItemFilter {
@@ -819,7 +935,11 @@ fn a_note_is_curated_once_nobody_edits_it_for_ten_minutes() {
 fn an_imported_note_is_curated_right_away() {
     let server = MockServer::start_with(|request: &Recorded| match step(request).as_str() {
         "assignment" => assignment(&[], Value::Null),
-        "extraction" => extraction(json!([person("Paola Neri", "Paola Neri")]), json!([]), json!([])),
+        "extraction" => extraction(
+            json!([person("Paola Neri", "Paola Neri")]),
+            json!([]),
+            json!([]),
+        ),
         "filter" => keep_all(request),
         other => panic!("unexpected request {other}"),
     });
@@ -835,7 +955,13 @@ fn an_imported_note_is_curated_right_away() {
     assert_eq!(events.curation_settles().state, JobState::Done);
     runner.stop();
     let library = setup.lib();
-    assert!(library.people().unwrap().iter().any(|p| p.name == "Paola Neri"));
+    assert!(
+        library
+            .people()
+            .unwrap()
+            .iter()
+            .any(|p| p.name == "Paola Neri")
+    );
     // A source with no project and no new one: nothing else to ask.
     assert!(library.open_doubts().unwrap().is_empty());
 }
@@ -889,8 +1015,15 @@ fn a_new_run_never_redoes_what_the_user_undid_nor_rewrites_what_they_edited() {
 
     let library = setup.lib();
     let actions = of_kind(&library, ItemKind::Action);
-    assert_eq!(actions.len(), 1, "found again, not created twice: {actions:#?}");
+    assert_eq!(
+        actions.len(),
+        1,
+        "found again, not created twice: {actions:#?}"
+    );
     assert_eq!(actions[0].item.id, plan);
-    assert_eq!(actions[0].item.text, "Piano di comunicazione: bozza a Paola");
+    assert_eq!(
+        actions[0].item.text,
+        "Piano di comunicazione: bozza a Paola"
+    );
     assert!(of_kind(&library, ItemKind::Decision).is_empty());
 }

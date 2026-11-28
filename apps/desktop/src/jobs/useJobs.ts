@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 /** A background job, as sent by the core (see `src-tauri/src/jobs.rs`). */
 export interface Job {
   id: string;
-  kind: 'transcribe' | 'summarize' | 'delete_audio';
+  kind: 'transcribe' | 'summarize' | 'delete_audio' | 'curate';
   targetId: string;
   state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
   attempts: number;

@@ -29,8 +29,9 @@ On top of that the summary shows:
   at 0.5–0.9, for every step;
 - **degenerate replies**: valid JSON matching the schema, but with empty texts or
   confidence 0;
-- field accuracy (action owner and status, decision date, `supersedes`), cost, tokens
-  and latency per source.
+- field accuracy (action owner and status, decision date, `supersedes`, and the project
+  of each item in sources with more than one project), cost, tokens and latency per
+  source.
 
 Linking is measured **from the ground truth**: the model receives the true items of the
 source and what the knowledge base holds at that point, so its score does not depend on
@@ -77,11 +78,15 @@ verbatim `evidence` quote from the source; decisions, actions, requirements and 
 questions have `keywords` used by the matcher. Decisions and actions have an `id`
 (`S07-d1`, `S07-a2`); an item that closes, updates or replaces an earlier one has
 `"links": [{"to": "S01-a1", "relation": "closes"}]`. Items marked `"optional": true` are
-borderline: predicting them is neither right nor wrong.
+borderline: predicting them is neither right nor wrong. In a source with more than one
+project, every decision, action, requirement and open question also has a `project`:
+the id of the project it is about, or `null` when it is about none or several of them
+(the extraction is asked for the same, and scored on it as `items.project`).
 
 To add a case, write the source and its truth file with the next free id, then run
 `validate`. It checks that every evidence is a verbatim quote, that owners are people of
-the source, and that every link points to an earlier source with a project in common.
+the source, that items have a `project` exactly when the source has more than one, and
+that every link points to an earlier source with a project in common.
 
 ## Offline runs
 
@@ -210,7 +215,7 @@ scores test the plumbing; with a real model they measure the implementation.
 ## Running the Rust curator
 
 The app's curator (`crates/core/src/curator/`) uses the same prompts and schemas,
-versioned as `curator-v1`, and writes `calls.jsonl` in the format above with
+versioned as `curator-v2`, and writes `calls.jsonl` in the format above with
 `curator::eval::run`.
 
 - **Offline**, with a fake provider that answers from the ground truth (an invented

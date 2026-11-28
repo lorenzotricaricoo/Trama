@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tauri::{AppHandle, Manager, RunEvent, Runtime, State, WindowEvent};
 use trama_core::config::{AppConfig, CONFIG_FILE, config_notice};
+use trama_core::curator::Curate;
 use trama_core::i18n::{Catalog, Localizer, system_locales};
 use trama_core::jobs::{DeleteAudio, JobHandler, Runner, Transcribe};
 use trama_core::providers::{ClientConfig, Keychain};
@@ -255,6 +256,7 @@ fn start_core<R: Runtime>(
         Arc::new(DeleteAudio),
         Arc::new(transcribe),
         Arc::new(Summarize::new(Arc::new(Keychain), ClientConfig::default())),
+        Arc::new(Curate::new(Arc::new(Keychain), ClientConfig::default())),
     ];
     let runner = Runner::start(
         Arc::clone(&library),
@@ -334,6 +336,7 @@ pub fn run() {
             providers::set_model_settings,
             providers::task_models,
             providers::set_task_model,
+            providers::calibrated_models,
             settings::startup_notices,
             summary::source_summary,
             summary::regenerate_summary,

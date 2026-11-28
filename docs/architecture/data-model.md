@@ -557,7 +557,7 @@ One run of the curator on a source version.
 | `id` | UUIDv7 |
 | `version_id` | The version processed |
 | `job_id` | The `curate` job that ran it |
-| `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v1`) |
+| `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v2`) |
 | `state` | `running`, `done` or `failed` |
 | `started_at`, `finished_at` | Bookkeeping |
 
