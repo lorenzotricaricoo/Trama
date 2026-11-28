@@ -18,8 +18,8 @@ text_enum! {
         Summary = "summary",
         /// The curator's assignment, extraction and filter (ADR 0009), on a cheap model.
         Extraction = "extraction",
-        /// The project and person pages the curator writes (ADR 0009), on a strong model.
-        /// It can be chosen already; the page-writing job will read it.
+        /// The overviews of the project and person pages (ADR 0009, "Pages"), on a strong
+        /// model.
         PageWriting = "page_writing",
     }
 }

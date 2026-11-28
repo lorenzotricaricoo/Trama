@@ -1,0 +1,753 @@
+//! The `write_page` job end to end: changes mark pages stale and queue their writing,
+//! the runner writes cited versions with a fake provider on localhost, and the page
+//! cases of the evaluation run through the writer. Synthetic data only; no real provider
+//! is called.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use common::http::{MockServer, Recorded, Reply};
+use common::{MINUTE, ManualClock, library};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use trama_core::curator::pages::{self, PAGE_PROMPT_VERSION, WritePage, parse_body};
+use trama_core::jobs::{EventSink, JobEvent, JobHandler, Runner, SharedLibrary, lock};
+use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::storage::*;
+
+const KEY: &str = "sk-test-pages-0123";
+const WRITER: &str = "strong-model";
+const PATIENCE: Duration = Duration::from_secs(15);
+
+fn config() -> ClientConfig {
+    ClientConfig {
+        timeout: Duration::from_secs(5),
+        connect_timeout: Duration::from_secs(5),
+        retry: RetryPolicy {
+            base_delay: Duration::from_millis(1),
+            max_delay: Duration::from_millis(5),
+            ..RetryPolicy::default()
+        },
+    }
+}
+
+struct Events(Receiver<JobEvent>);
+
+impl Events {
+    fn sink() -> (Arc<dyn EventSink>, Self) {
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        let sink = move |event: JobEvent| {
+            let _ = tx.lock().unwrap().send(event);
+        };
+        (Arc::new(sink), Self(rx))
+    }
+
+    /// Waits until a `write_page` job is over (done, failed or back in the queue).
+    #[track_caller]
+    fn page_written(&self) -> Job {
+        let deadline = Instant::now() + PATIENCE;
+        let mut seen = Vec::new();
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let Ok(event) = self.0.recv_timeout(left) else {
+                panic!("write_page did not finish; seen: {seen:#?}");
+            };
+            let over = event.job.kind == JobKind::WritePage
+                && event.progress.is_none()
+                && match event.job.state {
+                    JobState::Done | JobState::Failed => true,
+                    JobState::Queued => event.job.error_code.is_some(),
+                    _ => false,
+                };
+            if over {
+                return event.job;
+            }
+            seen.push(event.job);
+        }
+    }
+}
+
+struct Setup {
+    _dir: TempDir,
+    clock: ManualClock,
+    library: SharedLibrary,
+    provider: Id,
+    secrets: Arc<MemorySecrets>,
+}
+
+impl Setup {
+    /// A library with a provider on `server`; the page writer is chosen when `writer`.
+    fn new(server: &MockServer, writer: bool) -> Self {
+        let (dir, clock, mut library) = library();
+        let secrets = Arc::new(MemorySecrets::new());
+        let provider = providers::add_provider(
+            &mut library,
+            secrets.as_ref(),
+            &NewProvider {
+                name: "Mock".into(),
+                base_url: server.url(),
+                needs_key: true,
+            },
+            Some(&Secret::new(KEY)),
+        )
+        .unwrap();
+        library
+            .replace_catalog(
+                provider.id,
+                &[CatalogEntry {
+                    model_id: WRITER.into(),
+                    limits: ModelLimits {
+                        context_tokens: Some(100_000),
+                        max_output_tokens: None,
+                    },
+                }],
+            )
+            .unwrap();
+        if writer {
+            library
+                .set_task_model(ModelTask::PageWriting, provider.id, WRITER)
+                .unwrap();
+        }
+        Self {
+            _dir: dir,
+            clock,
+            library: Arc::new(Mutex::new(library)),
+            provider: provider.id,
+            secrets,
+        }
+    }
+
+    fn start(&self) -> (Runner, Events) {
+        let (sink, events) = Events::sink();
+        let handler: Arc<dyn JobHandler> = Arc::new(WritePage::new(
+            self.secrets.clone(),
+            config(),
+            Arc::new(|| "it".to_owned()),
+        ));
+        let runner = Runner::start(Arc::clone(&self.library), vec![handler], sink);
+        (runner, events)
+    }
+
+    fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
+        lock(&self.library)
+    }
+}
+
+fn fields(value: Value) -> Fields {
+    value.as_object().unwrap().clone()
+}
+
+fn create(library: &mut Library, kind: TargetKind, values: Value) -> Id {
+    create_with(library, kind, values, Vec::new())
+}
+
+fn create_with(
+    library: &mut Library,
+    kind: TargetKind,
+    values: Value,
+    evidence: Vec<NewEvidence>,
+) -> Id {
+    library
+        .apply_change(
+            NewChange::create(Actor::Curator, kind, fields(values)).with_evidence(evidence),
+        )
+        .unwrap()
+        .applied()
+        .unwrap()
+        .target_id
+}
+
+/// A transcribed meeting; returns its version and the id of each segment.
+fn meeting(library: &mut Library, lines: &[&str]) -> (Version, Vec<i64>) {
+    let at = library.now();
+    let id = library.create_meeting("it", at).unwrap().id;
+    let segments: Vec<NewSegment> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, text)| NewSegment {
+            role: Role::Others,
+            start_ms: i as i64 * 60_000,
+            end_ms: i as i64 * 60_000 + 50_000,
+            text: (*text).into(),
+        })
+        .collect();
+    let version = library
+        .add_transcription(id, "fake-engine", &segments)
+        .unwrap();
+    let ids = library
+        .segments(version.id)
+        .unwrap()
+        .iter()
+        .map(|s| s.id)
+        .collect();
+    (version, ids)
+}
+
+fn quote(version: &Version, segment: i64, text: &str) -> NewEvidence {
+    NewEvidence {
+        role: EvidenceRole::Opened,
+        version_id: version.id,
+        segment_id: Some(segment),
+        recording_note_id: None,
+        char_start: None,
+        char_end: None,
+        quote: text.into(),
+    }
+}
+
+/// A project with a requirement, a decision and an open action owned by Giulia.
+struct Atlas {
+    project: Id,
+    giulia: Id,
+    action: Id,
+}
+
+fn atlas(library: &mut Library) -> Atlas {
+    let (version, segments) = meeting(
+        library,
+        &[
+            "Il portale si usa solo con l'SSO aziendale",
+            "Usiamo OAuth, con SAML come riserva",
+            "Giulia manda le chiavi di test entro venerdì",
+        ],
+    );
+    let project = create(
+        library,
+        TargetKind::Project,
+        json!({"name": "Atlas", "description": "Portale clienti"}),
+    );
+    let giulia = create(
+        library,
+        TargetKind::Person,
+        json!({"name": "Giulia Rossi", "role": "Sviluppatrice"}),
+    );
+    let p = project.to_string();
+    create_with(
+        library,
+        TargetKind::Item,
+        json!({"kind": "requirement", "text": "Accesso solo con l'SSO aziendale", "project_id": p}),
+        vec![quote(&version, segments[0], "solo con l'SSO aziendale")],
+    );
+    create_with(
+        library,
+        TargetKind::Item,
+        json!({"kind": "decision", "text": "OAuth per l'SSO, SAML come riserva", "project_id": p}),
+        vec![quote(
+            &version,
+            segments[1],
+            "Usiamo OAuth, con SAML come riserva",
+        )],
+    );
+    let action = create_with(
+        library,
+        TargetKind::Item,
+        json!({"kind": "action", "text": "Mandare le chiavi di test", "project_id": p,
+               "owner_id": giulia.to_string(), "due_on": "2026-12-04"}),
+        vec![quote(
+            &version,
+            segments[2],
+            "manda le chiavi di test entro venerdì",
+        )],
+    );
+    Atlas {
+        project,
+        giulia,
+        action,
+    }
+}
+
+fn chat(content: &Value) -> Reply {
+    Reply::json(
+        200,
+        json!({
+            "model": WRITER,
+            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 900, "completion_tokens": 120}
+        })
+        .to_string(),
+    )
+}
+
+/// The page input a request carries.
+fn request_input(request: &Recorded) -> Value {
+    let user = request.json()["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    serde_json::from_str(&user).unwrap()
+}
+
+fn keys(request: &Recorded) -> Vec<String> {
+    request_input(request)["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["key"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A reply that cites the first fact of each section, plus a sentence without a
+/// citation and one with an id that was never given: both must be dropped.
+fn good_reply(request: &Recorded) -> Value {
+    let input = request_input(request);
+    let sections: Vec<Value> = input["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|section| {
+            let fact = &section["facts"][0];
+            let mut citations = vec![fact["id"].clone()];
+            if let Some(quote) = fact["quotes"].get(0) {
+                citations.push(quote["id"].clone());
+            }
+            json!({"key": section["key"], "sentences": [
+                {"text": format!("Secondo le fonti: {}.", fact["text"].as_str().unwrap()),
+                 "citations": citations},
+                {"text": "Il progetto procede molto bene secondo tutti.", "citations": []},
+                {"text": "Il cliente ha già approvato il budget annuale.", "citations": ["f999"]}
+            ]})
+        })
+        .collect();
+    json!({"sections": sections})
+}
+
+#[test]
+fn changes_create_the_pages_they_touch_and_queue_one_debounced_job() {
+    let server = MockServer::start();
+    let setup = Setup::new(&server, true);
+    let start = setup.clock.now();
+    let atlas = atlas(&mut setup.lib());
+
+    let library = setup.lib();
+    let page = library
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .expect("the project has a page");
+    assert_eq!(page.stale_since, Some(start));
+    assert!(
+        library
+            .page_for(PageSubject::Person, atlas.giulia)
+            .unwrap()
+            .is_some()
+    );
+    // The user has no page.
+    let me = library.me().unwrap().id;
+    assert!(library.page_for(PageSubject::Person, me).unwrap().is_none());
+
+    let jobs: Vec<Job> = library
+        .active_jobs()
+        .unwrap()
+        .into_iter()
+        .filter(|j| j.kind == JobKind::WritePage)
+        .collect();
+    assert_eq!(jobs.len(), 2, "one per page: {jobs:#?}");
+    let project_job = jobs.iter().find(|j| j.target_id == Some(page.id)).unwrap();
+    assert_eq!(project_job.run_after, start + PAGE_WRITE_DELAY_MS);
+    drop(library);
+
+    // More changes keep pushing it back, up to the longest wait.
+    for minute in 1..=20 {
+        setup.clock.advance(MINUTE);
+        let mut library = setup.lib();
+        library
+            .apply_change(NewChange::update(
+                Actor::User,
+                TargetKind::Project,
+                atlas.project,
+                fields(json!({"description": format!("Portale clienti, giro {minute}")})),
+            ))
+            .unwrap();
+    }
+    let library = setup.lib();
+    let job = library.job(project_job.id).unwrap();
+    assert_eq!(job.state, JobState::Queued);
+    assert_eq!(job.run_after, start + PAGE_WRITE_MAX_DELAY_MS);
+    assert_eq!(
+        library
+            .active_jobs()
+            .unwrap()
+            .iter()
+            .filter(|j| j.target_id == Some(page.id))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_project_page_is_written_with_only_cited_sentences() {
+    let server = MockServer::start_with(|request| chat(&good_reply(request)));
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (_runner, events) = setup.start();
+    assert_eq!(events.page_written().state, JobState::Done);
+    assert_eq!(events.page_written().state, JobState::Done);
+
+    let library = setup.lib();
+    let page = library
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.stale_since, None);
+    let versions = library.page_versions(page.id).unwrap();
+    assert_eq!(versions.len(), 1);
+    let version = &versions[0];
+    assert_eq!(version.number, 1);
+    assert_eq!(version.language, "it");
+    assert_eq!(version.model, WRITER);
+    assert_eq!(version.prompt_version, PAGE_PROMPT_VERSION);
+    assert_eq!(
+        version.sections.keys().collect::<Vec<_>>(),
+        vec!["goal", "state"]
+    );
+
+    let body = parse_body(&version.body);
+    assert_eq!(
+        body.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
+        vec!["goal", "state"]
+    );
+    for section in &body {
+        assert_eq!(section.sentences.len(), 1, "{}", version.body);
+        assert!(!section.sentences[0].citations.is_empty());
+    }
+    assert!(!version.body.contains("budget"), "{}", version.body);
+    assert!(!version.body.contains("molto bene"), "{}", version.body);
+    // The goal cites the requirement and its quote.
+    let goal = &body[0].sentences[0];
+    assert!(goal.text.contains("SSO"), "{}", goal.text);
+    assert!(matches!(goal.citations[0], PageCitation::Item(_)));
+    assert!(matches!(goal.citations[1], PageCitation::Evidence(_)));
+    // Every citation of the body is stored once.
+    let stored = library.page_citations(version.id).unwrap();
+    assert_eq!(stored, pages::citations_of(&body));
+
+    // The system prompt asks for the app's language; the request lists the facts with
+    // short labels, never the ids of the library.
+    let request = &server.requests()[0];
+    let system = request.json()["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(system.contains("Write in Italian."));
+    let user = request.json()["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(!user.contains(&atlas.project.to_string()));
+    assert!(user.contains("\"id\":\"f1\""));
+}
+
+#[test]
+fn only_the_sections_whose_items_changed_are_rewritten() {
+    let server = MockServer::start_with(|request| chat(&good_reply(request)));
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (runner, events) = setup.start();
+    events.page_written();
+    events.page_written();
+    let page = setup
+        .lib()
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    let first = setup.lib().latest_page_version(page.id).unwrap().unwrap();
+    let requests = server.requests().len();
+
+    // Closing the action changes the state of the project, not its goal.
+    setup
+        .lib()
+        .apply_change(NewChange::close(Actor::User, atlas.action, ItemState::Done))
+        .unwrap();
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    runner.notify();
+    events.page_written();
+    events.page_written();
+
+    let library = setup.lib();
+    let versions = library.page_versions(page.id).unwrap();
+    assert_eq!(versions.len(), 2);
+    let second = &versions[0];
+    assert_eq!(second.number, 2);
+    let project_requests: Vec<Recorded> = server.requests()[requests..]
+        .iter()
+        .filter(|r| request_input(r)["page"]["kind"] == "project")
+        .cloned()
+        .collect();
+    assert_eq!(project_requests.len(), 1);
+    assert_eq!(keys(&project_requests[0]), vec!["state"]);
+    let (before, after) = (parse_body(&first.body), parse_body(&second.body));
+    assert_eq!(before[0], after[0], "the goal is copied");
+    assert_eq!(first.sections["goal"], second.sections["goal"]);
+    assert_ne!(first.sections["state"], second.sections["state"]);
+    // The first version is still there, unchanged.
+    assert_eq!(versions[1], first);
+}
+
+#[test]
+fn a_reply_without_a_valid_citation_is_asked_again() {
+    let calls = Arc::new(AtomicU32::new(0));
+    let counter = Arc::clone(&calls);
+    let server = MockServer::start_with(move |request| {
+        if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+            let sections: Vec<Value> = keys(request)
+                .iter()
+                .map(|key| {
+                    json!({"key": key, "sentences": [
+                        {"text": "Una frase che cita un fatto inventato.", "citations": ["f77"]}
+                    ]})
+                })
+                .collect();
+            chat(&json!({"sections": sections}))
+        } else {
+            chat(&good_reply(request))
+        }
+    });
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    // Only the project page: leave Giulia's page alone.
+    {
+        let library = setup.lib();
+        let giulia = library
+            .page_for(PageSubject::Person, atlas.giulia)
+            .unwrap()
+            .unwrap();
+        let job = library
+            .jobs_for(giulia.id)
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        drop(library);
+        setup.lib().cancel_job(job.id).unwrap();
+    }
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (_runner, events) = setup.start();
+    assert_eq!(events.page_written().state, JobState::Done);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    let library = setup.lib();
+    let page = library
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    let version = library.latest_page_version(page.id).unwrap().unwrap();
+    assert!(!version.body.contains("inventato"), "{}", version.body);
+}
+
+#[test]
+fn a_person_page_says_their_role_work_and_open_actions() {
+    let server = MockServer::start_with(|request| chat(&good_reply(request)));
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    {
+        let mut library = setup.lib();
+        let (version, segments) = meeting(&mut library, &["Giulia segue l'integrazione SSO"]);
+        library
+            .apply_change(
+                NewChange::update(
+                    Actor::Curator,
+                    TargetKind::Person,
+                    atlas.giulia,
+                    fields(json!({"role": "Sviluppatrice backend"})),
+                )
+                .with_evidence(vec![NewEvidence {
+                    role: EvidenceRole::Mentioned,
+                    ..quote(&version, segments[0], "Giulia segue l'integrazione SSO")
+                }]),
+            )
+            .unwrap();
+    }
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (_runner, events) = setup.start();
+    events.page_written();
+    events.page_written();
+    let library = setup.lib();
+    let page = library
+        .page_for(PageSubject::Person, atlas.giulia)
+        .unwrap()
+        .unwrap();
+    let version = library.latest_page_version(page.id).unwrap().unwrap();
+    let body = parse_body(&version.body);
+    assert_eq!(
+        body.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
+        vec!["role", "work", "actions"],
+        "{}",
+        version.body
+    );
+    let person_request = server
+        .requests()
+        .into_iter()
+        .find(|r| request_input(r)["page"]["kind"] == "person")
+        .unwrap();
+    let input = request_input(&person_request);
+    assert_eq!(input["page"]["description"], "Sviluppatrice backend");
+    let actions = &input["sections"][2]["facts"][0];
+    assert_eq!(actions["type"], "action");
+    assert_eq!(actions["project"], "Atlas");
+    assert_eq!(actions["due"], "2026-12-04");
+}
+
+#[test]
+fn without_a_page_writer_the_page_stays_absent_and_nothing_fails() {
+    let server = MockServer::start();
+    let setup = Setup::new(&server, false);
+    let atlas = atlas(&mut setup.lib());
+    let page = {
+        let library = setup.lib();
+        assert!(
+            library
+                .active_jobs()
+                .unwrap()
+                .iter()
+                .all(|j| j.kind != JobKind::WritePage),
+            "nothing is queued without a page writer"
+        );
+        assert!(library.pages_to_write().unwrap().is_empty());
+        library
+            .page_for(PageSubject::Project, atlas.project)
+            .unwrap()
+            .unwrap()
+    };
+    // A job queued anyway (an older build, a model removed since) ends quietly.
+    setup
+        .lib()
+        .enqueue_job(JobKind::WritePage, page.id)
+        .unwrap();
+    let (runner, events) = setup.start();
+    assert_eq!(events.page_written().state, JobState::Done);
+    assert!(server.requests().is_empty());
+    {
+        let library = setup.lib();
+        assert!(library.page_versions(page.id).unwrap().is_empty());
+        assert!(library.page(page.id).unwrap().stale_since.is_some());
+    }
+
+    // Once a writer is chosen, the sweep finds the stale pages.
+    {
+        let mut library = setup.lib();
+        library
+            .set_task_model(ModelTask::PageWriting, setup.provider, WRITER)
+            .unwrap();
+        setup.clock.advance(PAGE_WRITE_DELAY_MS);
+        let due = library.pages_to_write().unwrap();
+        assert!(due.contains(&page.id), "{due:?}");
+    }
+    drop(runner);
+}
+
+#[test]
+fn a_failed_write_leaves_the_page_stale() {
+    let server = MockServer::start_with(|_| Reply::json(400, r#"{"error":"bad request"}"#));
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (_runner, events) = setup.start();
+    let job = events.page_written();
+    assert_ne!(job.state, JobState::Done);
+    let library = setup.lib();
+    let page = library
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    assert!(page.stale_since.is_some());
+    assert!(library.page_versions(page.id).unwrap().is_empty());
+}
+
+// --- The evaluation's page cases ---
+
+fn page_cases_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/curator/data/pages")
+}
+
+/// A fake writer that answers from the ground truth: one sentence per fact the truth
+/// says the section must cite, plus an uncited sentence and a citation from another
+/// section, which the writer must drop.
+fn truth_reply(request: &Recorded, cases: &[Value]) -> Value {
+    let input = request_input(request);
+    let name = input["page"]["name"].as_str().unwrap();
+    let case = cases
+        .iter()
+        .find(|c| c["input"]["page"]["name"] == name)
+        .expect("a case for the page");
+    // The request carries labels: map them back through the order of the facts.
+    let sections: Vec<Value> = input["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(case["input"]["sections"].as_array().unwrap())
+        .map(|(asked, truth)| {
+            let mut sentences = Vec::new();
+            for (labelled, fact) in asked["facts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .zip(truth["facts"].as_array().unwrap())
+            {
+                let id = fact["id"].as_str().unwrap();
+                if case["truth"]["must_cite"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m == id)
+                {
+                    sentences.push(json!({"text": fact["text"], "citations": [labelled["id"]]}));
+                }
+            }
+            sentences
+                .push(json!({"text": "Una frase senza alcuna fonte citata.", "citations": []}));
+            json!({"key": asked["key"], "sentences": sentences})
+        })
+        .collect();
+    json!({"sections": sections})
+}
+
+#[test]
+fn the_page_cases_of_the_evaluation_run_through_the_writer() {
+    let dir = page_cases_dir();
+    let cases = pages::eval::load_cases(&dir).unwrap();
+    assert!(cases.len() >= 6, "{} cases", cases.len());
+    let raw: Vec<Value> = cases
+        .iter()
+        .map(|c| {
+            let text = std::fs::read_to_string(dir.join(format!("{}.json", c.id))).unwrap();
+            serde_json::from_str(&text).unwrap()
+        })
+        .collect();
+    let server = MockServer::start_with(move |request| chat(&truth_reply(request, &raw)));
+    let setup = Setup::new(&server, true);
+    let client = providers::task_client(
+        &setup.lib(),
+        setup.secrets.as_ref(),
+        ModelTask::PageWriting,
+        config(),
+    )
+    .unwrap();
+    let out = match std::env::var_os("TRAMA_PAGE_EVAL_OUT") {
+        Some(dir) => PathBuf::from(dir),
+        None => TempDir::new().unwrap().keep(),
+    };
+    let _ = std::fs::remove_file(out.join("calls.jsonl"));
+    let failed = pages::eval::run(&cases, &client, "rust-fake", 1, &out).unwrap();
+    assert_eq!(failed, 0);
+    let text = std::fs::read_to_string(out.join("calls.jsonl")).unwrap();
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), cases.len());
+    for line in &lines {
+        assert_eq!(line["ok"], true, "{line}");
+        assert!(line["dropped"].as_u64().unwrap() >= 1, "{line}");
+        for section in line["parsed"]["sections"].as_array().unwrap() {
+            for sentence in section["sentences"].as_array().unwrap() {
+                assert!(!sentence["citations"].as_array().unwrap().is_empty());
+            }
+        }
+    }
+}

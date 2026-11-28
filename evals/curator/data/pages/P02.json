@@ -1,0 +1,52 @@
+{
+  "id": "P02",
+  "language": "it",
+  "hard_cases": ["an internal project with a deadline", "a note from the user that corrects an owner"],
+  "input": {
+    "page": {
+      "kind": "project",
+      "name": "Marea",
+      "aliases": ["DWH"],
+      "description": "Migrazione della reportistica commerciale dal vecchio data warehouse a una nuova piattaforma dati.",
+      "notes": ["Le dashboard di magazzino le segue Davide, non Chiara."]
+    },
+    "sections": [
+      {
+        "key": "goal",
+        "facts": [
+          {"id": "P02-r1", "type": "requirement", "text": "Spegnere i report legacy entro la fine di marzo", "state": "active", "date": "2026-10-02",
+           "quotes": [{"id": "P02-q1", "text": "i report vecchi li spegniamo entro fine marzo, non oltre", "source": "meeting 2026-10-02"}]},
+          {"id": "P02-r2", "type": "requirement", "text": "Le nuove dashboard coprono vendite e magazzino", "state": "active", "date": "2026-10-02",
+           "quotes": [{"id": "P02-q2", "text": "servono le dashboard di vendite e di magazzino", "source": "meeting 2026-10-02"}]}
+        ]
+      },
+      {
+        "key": "state",
+        "facts": [
+          {"id": "P02-d1", "type": "decision", "text": "La nuova piattaforma dati è BigQuery", "state": "active", "date": "2026-10-09",
+           "quotes": [{"id": "P02-q3", "text": "andiamo su BigQuery, i costi sono in linea", "source": "meeting 2026-10-09"}]},
+          {"id": "P02-a1", "type": "action", "text": "Disegnare le dashboard di magazzino", "state": "open", "date": "2026-10-09", "owner": "Davide Conti",
+           "quotes": [{"id": "P02-q4", "text": "le dashboard di magazzino le disegna Davide", "source": "note 2026-10-12"}]},
+          {"id": "P02-a2", "type": "action", "text": "Esportare lo storico vendite 2023-2025", "state": "done", "date": "2026-10-09", "owner": "(user)",
+           "quotes": [{"id": "P02-q5", "text": "lo storico vendite l'ho esportato tutto, tre anni", "source": "meeting 2026-10-23"}]}
+        ]
+      }
+    ]
+  },
+  "truth": {
+    "must_cite": ["P02-r1", "P02-d1", "P02-a1"],
+    "keywords": {
+      "P02-r1": ["legacy", "marzo", "spegn"],
+      "P02-r2": ["dashboard", "vendite", "magazzino"],
+      "P02-d1": ["BigQuery"],
+      "P02-a1": ["magazzino", "Davide"],
+      "P02-a2": ["storico", "esport"],
+      "P02-q1": ["marzo"],
+      "P02-q2": ["dashboard"],
+      "P02-q3": ["BigQuery"],
+      "P02-q4": ["Davide"],
+      "P02-q5": ["storico"]
+    },
+    "forbidden": ["Chiara disegna", "Snowflake", "aprile"]
+  }
+}

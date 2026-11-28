@@ -38,6 +38,7 @@ mod evidence;
 pub mod job;
 pub mod linking;
 pub mod maintain;
+pub mod pages;
 mod prompt;
 mod source;
 mod split;

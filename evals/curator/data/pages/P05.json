@@ -1,0 +1,51 @@
+{
+  "id": "P05",
+  "language": "it",
+  "hard_cases": ["a person whose role is only in a mention", "an open and a closed action"],
+  "input": {
+    "page": {
+      "kind": "person",
+      "name": "Elena Sartori",
+      "aliases": ["Elena"],
+      "description": "Project manager di Tessiture Valmora"
+    },
+    "sections": [
+      {
+        "key": "role",
+        "facts": [
+          {"id": "P05-m1", "type": "mention", "text": "Elena è la nostra referente per il portale, lato Valmora", "source": "meeting 2026-09-14"},
+          {"id": "P05-m2", "type": "mention", "text": "Elena ha confermato che il team identità non ce la fa prima di dicembre", "source": "meeting 2026-09-21"}
+        ]
+      },
+      {
+        "key": "work",
+        "facts": [
+          {"id": "P05-a1", "type": "action", "text": "Mandare l'elenco dei clienti del pilota", "state": "open", "date": "2026-09-21", "due": "2026-10-03", "owner": "Elena Sartori", "project": "Portale Faro",
+           "quotes": [{"id": "P05-q1", "text": "vi mando io l'elenco dei clienti per il pilota", "source": "meeting 2026-09-21"}]},
+          {"id": "P05-a2", "type": "action", "text": "Verificare con l'IT di Valmora la disponibilità dell'SSO", "state": "done", "date": "2026-09-14", "owner": "Elena Sartori", "project": "Portale Faro",
+           "quotes": [{"id": "P05-q2", "text": "ho sentito l'IT: l'SSO non è pronto prima di dicembre", "source": "meeting 2026-09-21"}]},
+          {"id": "P05-m1", "type": "mention", "text": "Elena è la nostra referente per il portale, lato Valmora", "source": "meeting 2026-09-14"}
+        ]
+      },
+      {
+        "key": "actions",
+        "facts": [
+          {"id": "P05-a1", "type": "action", "text": "Mandare l'elenco dei clienti del pilota", "state": "open", "date": "2026-09-21", "due": "2026-10-03", "owner": "Elena Sartori", "project": "Portale Faro",
+           "quotes": [{"id": "P05-q1", "text": "vi mando io l'elenco dei clienti per il pilota", "source": "meeting 2026-09-21"}]}
+        ]
+      }
+    ]
+  },
+  "truth": {
+    "must_cite": ["P05-m1", "P05-a1"],
+    "keywords": {
+      "P05-m1": ["referente", "Valmora", "portale"],
+      "P05-m2": ["identità", "dicembre"],
+      "P05-a1": ["elenco", "clienti", "pilota"],
+      "P05-a2": ["SSO", "IT"],
+      "P05-q1": ["elenco"],
+      "P05-q2": ["SSO"]
+    },
+    "forbidden": ["amministratrice delegata", "Marea"]
+  }
+}

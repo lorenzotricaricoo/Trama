@@ -1,0 +1,41 @@
+{
+  "id": "P06",
+  "language": "it",
+  "hard_cases": ["a person working on two projects", "no open action: the actions section is not asked for"],
+  "input": {
+    "page": {
+      "kind": "person",
+      "name": "Marco Bellini",
+      "aliases": ["Marco"],
+      "notes": ["Marco è uno sviluppatore di Studio Corvino, non di Valmora."]
+    },
+    "sections": [
+      {
+        "key": "role",
+        "facts": [
+          {"id": "P06-m1", "type": "mention", "text": "Marco, che sviluppa il backend del portale, ha fatto la stima", "source": "meeting 2026-09-21"}
+        ]
+      },
+      {
+        "key": "work",
+        "facts": [
+          {"id": "P06-a1", "type": "action", "text": "Preparare la stima dell'effort per il pilota", "state": "done", "date": "2026-09-14", "owner": "Marco Bellini", "project": "Portale Faro",
+           "quotes": [{"id": "P06-q1", "text": "Fatta, l'ho mandata giovedì", "source": "meeting 2026-09-21"}]},
+          {"id": "P06-a2", "type": "action", "text": "Migrare le query dei report di vendita", "state": "done", "date": "2026-10-09", "owner": "Marco Bellini", "project": "Marea",
+           "quotes": [{"id": "P06-q2", "text": "le query delle vendite le ho migrate tutte", "source": "meeting 2026-10-23"}]}
+        ]
+      }
+    ]
+  },
+  "truth": {
+    "must_cite": ["P06-m1", "P06-a1", "P06-a2"],
+    "keywords": {
+      "P06-m1": ["backend", "sviluppa", "svilupp"],
+      "P06-a1": ["stima", "Faro"],
+      "P06-a2": ["query", "Marea", "vendit"],
+      "P06-q1": ["stima"],
+      "P06-q2": ["query"]
+    },
+    "forbidden": ["Valmora assume", "designer"]
+  }
+}

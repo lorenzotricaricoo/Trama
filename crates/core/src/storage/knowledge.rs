@@ -1194,6 +1194,25 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// A quote by id, unless its change was undone or its source is in the trash: what a
+    /// page cites.
+    pub fn visible_quote(&self, id: Id) -> Result<Option<Evidence>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {EVIDENCE_COLUMNS} FROM evidence e LEFT JOIN change c ON c.id = e.change_id
+                     JOIN source_version v ON v.id = e.version_id
+                     JOIN source s ON s.id = v.source_id
+                     WHERE e.id = ?1 AND (e.change_id IS NULL OR c.state = 'applied')
+                       AND s.deleted_at IS NULL"
+                ),
+                [id.to_string()],
+                evidence_row,
+            )
+            .optional()?)
+    }
+
     /// Items matching `filter` with their evidence, oldest first.
     pub fn items(&self, filter: &ItemFilter) -> Result<Vec<ItemWithEvidence>> {
         let mut sql = format!(

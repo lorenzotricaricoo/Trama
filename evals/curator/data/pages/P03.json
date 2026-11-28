@@ -1,0 +1,41 @@
+{
+  "id": "P03",
+  "language": "it",
+  "hard_cases": ["only the state section is asked for (the goal is copied)", "two open questions"],
+  "input": {
+    "page": {
+      "kind": "project",
+      "name": "Ghianda Loyalty",
+      "description": "App di fidelizzazione per la catena di panetterie Forni Ghianda."
+    },
+    "sections": [
+      {
+        "key": "state",
+        "facts": [
+          {"id": "P03-d1", "type": "decision", "text": "I coupon scadono dopo trenta giorni", "state": "active", "date": "2026-10-15",
+           "quotes": [{"id": "P03-q1", "text": "trenta giorni di validità per i coupon, come nelle altre catene", "source": "meeting 2026-10-15"}]},
+          {"id": "P03-a1", "type": "action", "text": "Chiedere al fornitore delle casse la documentazione delle API", "state": "open", "date": "2026-10-15", "due": "2026-10-31", "owner": "Sara Gentile",
+           "quotes": [{"id": "P03-q2", "text": "Sara scrive al fornitore delle casse per avere le API", "source": "meeting 2026-10-15"}]},
+          {"id": "P03-o1", "type": "open_question", "text": "Le notifiche push si mandano anche di domenica?", "state": "open", "date": "2026-10-15",
+           "quotes": [{"id": "P03-q3", "text": "la domenica le notifiche le mandiamo o no?", "source": "meeting 2026-10-15"}]},
+          {"id": "P03-o2", "type": "open_question", "text": "Quanti punti vale un euro di spesa?", "state": "open", "date": "2026-10-22",
+           "quotes": [{"id": "P03-q4", "text": "resta da capire quanti punti diamo per ogni euro", "source": "note 2026-10-22"}]}
+        ]
+      }
+    ]
+  },
+  "truth": {
+    "must_cite": ["P03-d1", "P03-a1"],
+    "keywords": {
+      "P03-d1": ["coupon", "trenta giorni"],
+      "P03-a1": ["casse", "API", "fornitore"],
+      "P03-o1": ["notifiche", "domenica"],
+      "P03-o2": ["punti", "euro"],
+      "P03-q1": ["coupon"],
+      "P03-q2": ["casse"],
+      "P03-q3": ["domenica"],
+      "P03-q4": ["punti"]
+    },
+    "forbidden": ["sessanta giorni", "Apple Pay"]
+  }
+}

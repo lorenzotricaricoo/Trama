@@ -1,0 +1,42 @@
+{
+  "id": "P04",
+  "language": "en",
+  "hard_cases": ["the app is in English, the quotes in Italian", "the goal comes from one requirement only"],
+  "input": {
+    "page": {
+      "kind": "project",
+      "name": "Bussola",
+      "description": "Nuovo percorso di onboarding per i neoassunti."
+    },
+    "sections": [
+      {
+        "key": "goal",
+        "facts": [
+          {"id": "P04-r1", "type": "requirement", "text": "I neoassunti hanno accessi e portatile pronti il primo giorno", "state": "active", "date": "2026-11-03",
+           "quotes": [{"id": "P04-q1", "text": "il primo giorno devono avere già accessi e portatile, niente attese", "source": "meeting 2026-11-03"}]}
+        ]
+      },
+      {
+        "key": "state",
+        "facts": [
+          {"id": "P04-d1", "type": "decision", "text": "Ogni neoassunto ha un buddy per il primo mese", "state": "active", "date": "2026-11-03",
+           "quotes": [{"id": "P04-q2", "text": "un buddy per tutto il primo mese, a rotazione", "source": "meeting 2026-11-03"}]},
+          {"id": "P04-a1", "type": "action", "text": "Scrivere la checklist del primo giorno", "state": "open", "date": "2026-11-03", "owner": "(user)",
+           "quotes": [{"id": "P04-q3", "text": "la checklist del primo giorno la scrivo io", "source": "meeting 2026-11-03"}]}
+        ]
+      }
+    ]
+  },
+  "truth": {
+    "must_cite": ["P04-r1", "P04-d1", "P04-a1"],
+    "keywords": {
+      "P04-r1": ["first day", "laptop", "access"],
+      "P04-d1": ["buddy"],
+      "P04-a1": ["checklist"],
+      "P04-q1": ["first day", "access"],
+      "P04-q2": ["buddy"],
+      "P04-q3": ["checklist"]
+    },
+    "forbidden": ["two weeks", "mentor program"]
+  }
+}

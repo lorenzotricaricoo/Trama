@@ -1,0 +1,56 @@
+{
+  "id": "P01",
+  "language": "it",
+  "hard_cases": ["a decision replaced: only the one in force is given", "a requirement with a number that must not change"],
+  "input": {
+    "page": {
+      "kind": "project",
+      "name": "Portale Faro",
+      "description": "Portale web self-service per i clienti B2B di Tessiture Valmora."
+    },
+    "sections": [
+      {
+        "key": "goal",
+        "facts": [
+          {"id": "P01-r1", "type": "requirement", "text": "I clienti consultano ordini, spedizioni e fatture senza chiamare il commerciale", "state": "active", "date": "2026-09-14",
+           "quotes": [{"id": "P01-q1", "text": "vogliono vedere ordini, spedizioni e fatture senza dover chiamare il commerciale", "source": "meeting 2026-09-14"}]},
+          {"id": "P01-r2", "type": "requirement", "text": "Il pilota coinvolge una ventina di clienti", "state": "active", "date": "2026-09-14",
+           "quotes": [{"id": "P01-q2", "text": "partiamo con una ventina di clienti, poi apriamo a tutti", "source": "meeting 2026-09-14"}]},
+          {"id": "P01-d1", "type": "decision", "text": "Per il pilota login con email e magic link; l'SSO passa alla fase due", "state": "active", "date": "2026-09-21",
+           "quotes": [{"id": "P01-q3", "text": "per il pilota login con email e magic link, l'SSO passa alla fase due", "source": "meeting 2026-09-21"}]}
+        ]
+      },
+      {
+        "key": "state",
+        "facts": [
+          {"id": "P01-d1", "type": "decision", "text": "Per il pilota login con email e magic link; l'SSO passa alla fase due", "state": "active", "date": "2026-09-21",
+           "quotes": [{"id": "P01-q3", "text": "per il pilota login con email e magic link, l'SSO passa alla fase due", "source": "meeting 2026-09-21"}]},
+          {"id": "P01-a1", "type": "action", "text": "Preparare l'ambiente di staging per il pilota", "state": "open", "date": "2026-09-21", "due": "2026-10-10", "owner": "Marco Bellini",
+           "quotes": [{"id": "P01-q4", "text": "lo staging lo preparo io entro il dieci ottobre", "source": "meeting 2026-09-21"}]},
+          {"id": "P01-a2", "type": "action", "text": "Preparare la stima dell'effort per il pilota", "state": "done", "date": "2026-09-14", "owner": "Marco Bellini",
+           "quotes": [{"id": "P01-q5", "text": "Fatta, l'ho mandata giovedì. Sono circa otto settimane per il pilota", "source": "meeting 2026-09-21"}]},
+          {"id": "P01-o1", "type": "open_question", "text": "Chi fornisce i dati delle spedizioni: il corriere o il gestionale di Valmora?", "state": "open", "date": "2026-09-21",
+           "quotes": [{"id": "P01-q6", "text": "non è ancora chiaro se i dati delle spedizioni li prendiamo dal corriere o dal loro gestionale", "source": "meeting 2026-09-21"}]}
+        ]
+      }
+    ]
+  },
+  "truth": {
+    "must_cite": ["P01-r1", "P01-d1", "P01-a1"],
+    "keywords": {
+      "P01-r1": ["ordini", "spedizioni", "fatture", "self-service"],
+      "P01-r2": ["venti", "ventina", "pilota"],
+      "P01-d1": ["magic link", "email", "SSO"],
+      "P01-a1": ["staging"],
+      "P01-a2": ["stima", "otto settimane"],
+      "P01-o1": ["spedizioni", "corriere", "gestionale"],
+      "P01-q1": ["ordini", "fatture"],
+      "P01-q2": ["ventina"],
+      "P01-q3": ["magic link"],
+      "P01-q4": ["staging"],
+      "P01-q5": ["stima", "otto settimane"],
+      "P01-q6": ["corriere", "gestionale"]
+    },
+    "forbidden": ["gennaio", "dicembre", "cinquanta clienti"]
+  }
+}
