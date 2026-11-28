@@ -280,6 +280,18 @@ describe('Project page', () => {
     expect(onNotice.mock.calls[0]?.[0]).toBe('“Atlas” merged into “Hosting move”');
   });
 
+  it('opens the page of a person from the people and the owners', async () => {
+    const onOpenPerson = vi.fn();
+    const { user } = renderProject({ onOpenPerson });
+    const aside = await screen.findByRole('complementary', {
+      name: 'People, sources and timeline',
+    });
+    await user.click(within(aside).getByRole('button', { name: /Giulia Rossi/ }));
+    expect(onOpenPerson).toHaveBeenCalledWith('giulia');
+    await user.click(screen.getByRole('button', { name: 'Giulia Rossi' }));
+    expect(onOpenPerson).toHaveBeenCalledTimes(2);
+  });
+
   it('changes the icon and colour from the big icon', async () => {
     const { user, onChanged } = renderProject();
     await user.click(

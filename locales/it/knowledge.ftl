@@ -105,6 +105,56 @@ project-brief-failed = Non riesco a copiare il brief.
 merge-choose = Scegli…
 merge-confirm = Unisci
 
+## Persone
+
+nav-people = Persone
+people-title = Persone
+people-desc = Chi compare nelle tue fonti, con quello che vi siete detti.
+people-list = Persone
+people-empty-title = Ancora nessuno
+people-empty-body = Il curatore aggiunge le persone citate nei meeting e nelle note. Compaiono qui, con le loro azioni e dove sono state citate.
+person-name-label = Nome della persona
+person-aliases = Chiamata anche { $aliases }
+# Un numero sopra ogni etichetta, nell'intestazione di una persona.
+person-stat-meetings = { $count ->
+    [one] meeting insieme
+   *[other] meeting insieme
+}
+person-stat-open-actions = { $count ->
+    [one] azione aperta
+   *[other] azioni aperte
+}
+person-projects = Progetti
+person-no-projects = Ancora in nessun progetto.
+person-actions = Azioni
+person-actions-count = { $open ->
+    [one] 1 aperta
+   *[other] { $open } aperte
+}
+person-no-actions = Nessuna azione a suo nome.
+person-mentions = Menzioni recenti
+person-no-mentions = Ancora nessuna citazione la nomina.
+# Il link di una menzione: dove apre.
+person-mention-open-at = Apri { $source } a { $at }
+person-mention-open-passage = Apri il passaggio in { $source }
+person-mention-passage = passaggio
+person-rename = Rinomina
+person-add-alias = Aggiungi un altro nome…
+person-merge = Unisci a un'altra persona…
+person-renamed = Rinominata «{ $name }»
+person-alias-added = «{ $alias }» aggiunto ai nomi di { $name }
+person-merged = «{ $name }» unita a «{ $into }»
+person-edit-failed = La modifica non è stata salvata. Riprova.
+person-alias-title = Un altro nome per { $name }
+person-alias-body = Un nome di battesimo, un soprannome o un'altra grafia: il curatore riconoscerà { $name } così nelle prossime fonti.
+person-alias-field = Nome
+person-alias-confirm = Aggiungi
+person-merge-title = Unisci «{ $name }» a un'altra persona
+person-merge-body = Azioni e menzioni passano alla persona che scegli, e «{ $name }» diventa uno dei suoi altri nomi. Puoi annullare.
+person-merge-into = A
+person-load-failed-title = Non riesco ad aprire questa persona
+person-load-failed-body = Potrebbe essere stata unita a un'altra o rimossa.
+
 ## Azioni
 
 action-open = aperta

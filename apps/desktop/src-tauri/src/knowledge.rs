@@ -116,6 +116,37 @@ pub struct CuratorNotePayload {
     pub updated_at: Timestamp,
 }
 
+/// A row of the People list: the person with their counts.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonRowPayload {
+    #[serde(flatten)]
+    pub person: PersonPayload,
+    pub open_actions: u32,
+    /// Quotes that mention them, in sources not in the trash.
+    pub mentions: u32,
+}
+
+/// Everything the page of a person shows.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonPagePayload {
+    pub person: PersonPayload,
+    /// Projects of their actions and of the sources that mention them, by name.
+    pub projects: Vec<ProjectPayload>,
+    /// The actions they own, open and closed, oldest first.
+    pub actions: Vec<ItemPayload>,
+    /// Quotes that mention them, the most recent source first.
+    pub mentions: Vec<CitationPayload>,
+    /// The sources of the mentions and of the actions' citations, oldest first.
+    pub sources: Vec<SourcePayload>,
+    /// Meetings among those sources: the meetings you had with them.
+    pub meetings: u32,
+    pub notes: Vec<CuratorNotePayload>,
+    /// How many changes the person's history holds.
+    pub history: u32,
+}
+
 /// Everything the project page shows.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -534,12 +565,13 @@ pub fn update_project(
     Ok(applied_id(outcome))
 }
 
-/// The aliases of `into` with the name and aliases of `merged` added, as the list a
-/// change writes.
-fn merged_aliases(into: &[String], merged_name: &str, merged: &[String]) -> Value {
+/// The aliases of `into` with the name and aliases of `merged` added (but not the name
+/// `into` already has), as the list a change writes.
+fn merged_aliases(into_name: &str, into: &[String], merged_name: &str, merged: &[String]) -> Value {
     let mut names: Vec<String> = into.to_vec();
     names.push(merged_name.to_owned());
     names.extend(merged.iter().cloned());
+    names.retain(|name| !name.trim().is_empty() && name.to_lowercase() != into_name.to_lowercase());
     json!(names)
 }
 
@@ -560,7 +592,7 @@ pub fn merge_project(library: &mut Library, id: Id, into: Id) -> Result<String, 
     let mut aliases = Fields::new();
     aliases.insert(
         "aliases".into(),
-        merged_aliases(&target.aliases, &merged.name, &merged.aliases),
+        merged_aliases(&target.name, &target.aliases, &merged.name, &merged.aliases),
     );
     library
         .apply_change(
@@ -577,6 +609,271 @@ pub fn undo(library: &mut Library, change_id: Id) -> Result<(), String> {
         .undo_change(change_id)
         .map(|_| ())
         .map_err(storage_error)
+}
+
+/// A person the user can still edit: neither removed nor merged.
+fn editable_person(library: &Library, id: Id) -> Result<Person, String> {
+    let person = library.person(id).map_err(storage_error)?;
+    if person.removed_at.is_some() || person.merged_into_id.is_some() {
+        return Err("person_not_found".to_owned());
+    }
+    Ok(person)
+}
+
+/// The people found in the sources, by name, with their counts; not the user.
+pub fn person_rows(library: &Library) -> Result<Vec<PersonRowPayload>, String> {
+    let mut citations = Citations::new(library);
+    let mut rows = Vec::new();
+    for person in library.people().map_err(storage_error)? {
+        if person.is_me {
+            continue;
+        }
+        let open_actions = library
+            .items(&ItemFilter {
+                owner_id: Some(person.id),
+                kind: Some(ItemKind::Action),
+                state: Some(ItemState::Open),
+                ..ItemFilter::default()
+            })
+            .map_err(storage_error)?
+            .len() as u32;
+        let quoted: Vec<Id> = library
+            .person_evidence(person.id)
+            .map_err(storage_error)?
+            .iter()
+            .filter_map(|quote| citations.source_of(quote.version_id))
+            .collect();
+        // Only the quotes from sources that are not in the trash.
+        let live: HashSet<Id> = library
+            .source_items(&quoted)
+            .map_err(storage_error)?
+            .iter()
+            .map(|item| item.source.id)
+            .collect();
+        let mentions = quoted.iter().filter(|id| live.contains(id)).count() as u32;
+        rows.push(PersonRowPayload {
+            person: person_payload(&person),
+            open_actions,
+            mentions,
+        });
+    }
+    Ok(rows)
+}
+
+/// Everything the page of a person shows. A person merged into another one reads as that
+/// one.
+pub fn person_page(library: &Library, id: Id) -> Result<PersonPagePayload, String> {
+    let person = live_person(library, id)?.ok_or_else(|| "person_not_found".to_owned())?;
+    let mut citations = Citations::new(library);
+
+    let entries = library
+        .items(&ItemFilter {
+            owner_id: Some(person.id),
+            kind: Some(ItemKind::Action),
+            ..ItemFilter::default()
+        })
+        .map_err(storage_error)?;
+    let mut actions = Vec::with_capacity(entries.len());
+    for entry in &entries {
+        actions.push(item_payload(
+            library,
+            &mut citations,
+            &entry.item,
+            &entry.evidence,
+        )?);
+    }
+    let mut mentions: Vec<CitationPayload> = library
+        .person_evidence(person.id)
+        .map_err(storage_error)?
+        .iter()
+        .filter_map(|quote| citations.citation(quote))
+        .collect();
+
+    // The sources quoted, read once; citations to sources in the trash are dropped.
+    let mut source_ids: Vec<Id> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for citation in mentions
+        .iter()
+        .chain(actions.iter().flat_map(|action| action.citations.iter()))
+    {
+        if seen.insert(citation.source_id.clone()) {
+            source_ids.push(parse_id(&citation.source_id)?);
+        }
+    }
+    let sources = sources_oldest_first(library, &source_ids)?;
+    let order: HashMap<&str, usize> = sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| (source.id.as_str(), index))
+        .collect();
+    mentions.retain(|citation| order.contains_key(citation.source_id.as_str()));
+    for action in &mut actions {
+        action
+            .citations
+            .retain(|citation| order.contains_key(citation.source_id.as_str()));
+    }
+    // The most recent source first, and within a meeting in the order said.
+    mentions.sort_by(|a, b| {
+        order[b.source_id.as_str()]
+            .cmp(&order[a.source_id.as_str()])
+            .then(a.at_ms.cmp(&b.at_ms))
+    });
+    let meetings = sources
+        .iter()
+        .filter(|source| source.kind == "meeting")
+        .count() as u32;
+
+    // The projects: those of their actions, then those of the sources that mention them.
+    let mut projects: Vec<Project> = Vec::new();
+    let mut add = |project: Option<Project>| {
+        if let Some(project) = project
+            && !projects.iter().any(|p| p.id == project.id)
+        {
+            projects.push(project);
+        }
+    };
+    for entry in &entries {
+        if let Some(project) = entry.item.project_id {
+            add(live_project(library, project)?);
+        }
+    }
+    let mentioned: HashSet<&str> = mentions
+        .iter()
+        .map(|citation| citation.source_id.as_str())
+        .collect();
+    for source in &sources {
+        if !mentioned.contains(source.id.as_str()) {
+            continue;
+        }
+        for assignment in library
+            .assignments(parse_id(&source.id)?)
+            .map_err(storage_error)?
+        {
+            add(live_project(library, assignment.project_id)?);
+        }
+    }
+    projects.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then(a.id.cmp(&b.id))
+    });
+
+    let history = library
+        .history(TargetKind::Person, person.id)
+        .map_err(storage_error)?
+        .len();
+    let notes = library
+        .curator_notes(TargetKind::Person, person.id)
+        .map_err(storage_error)?;
+
+    Ok(PersonPagePayload {
+        person: person_payload(&person),
+        projects: projects.iter().map(project_payload).collect(),
+        actions,
+        mentions,
+        sources,
+        meetings,
+        notes: notes.iter().map(note_payload).collect(),
+        history: history as u32,
+    })
+}
+
+/// Renames a person or changes their role. Returns the change to undo, or `None` when the
+/// values were already in place.
+pub fn update_person(
+    library: &mut Library,
+    id: Id,
+    name: Option<&str>,
+    role: Option<&str>,
+) -> Result<Option<String>, String> {
+    let person = editable_person(library, id)?;
+    let mut fields = Fields::new();
+    if let Some(name) = name {
+        let name = clean_name(name);
+        // Only the user may stay without a name.
+        if name.is_empty() && !person.is_me {
+            return Err("empty_name".to_owned());
+        }
+        fields.insert("name".into(), name.into());
+    }
+    if let Some(role) = role {
+        fields.insert("role".into(), clean_name(role).into());
+    }
+    if fields.is_empty() {
+        return Ok(None);
+    }
+    let outcome = library
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Person,
+            id,
+            fields,
+        ))
+        .map_err(storage_error)?;
+    Ok(applied_id(outcome))
+}
+
+/// Adds another name a person goes by. Returns the change to undo, or `None` when the
+/// name is already theirs.
+pub fn add_person_alias(
+    library: &mut Library,
+    id: Id,
+    alias: &str,
+) -> Result<Option<String>, String> {
+    let person = editable_person(library, id)?;
+    let alias = clean_name(alias);
+    if alias.is_empty() {
+        return Err("empty_name".to_owned());
+    }
+    let known = |name: &String| name.to_lowercase() == alias.to_lowercase();
+    if known(&person.name) || person.aliases.iter().any(known) {
+        return Ok(None);
+    }
+    let mut aliases = person.aliases.clone();
+    aliases.push(alias);
+    let mut fields = Fields::new();
+    fields.insert("aliases".into(), json!(aliases));
+    let outcome = library
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Person,
+            id,
+            fields,
+        ))
+        .map_err(storage_error)?;
+    Ok(applied_id(outcome))
+}
+
+/// Merges a person into another one: their actions and quotes are read as the other's,
+/// and their name becomes an alias of the other. The user can't be merged into someone
+/// else (others can be merged into the user). Returns the merge, the change to undo.
+pub fn merge_person(library: &mut Library, id: Id, into: Id) -> Result<String, String> {
+    if id == into {
+        return Err("same_person".to_owned());
+    }
+    let merged = editable_person(library, id)?;
+    if merged.is_me {
+        return Err("cannot_merge_me".to_owned());
+    }
+    let target = editable_person(library, into)?;
+    let merge = library
+        .apply_change(NewChange::merge(Actor::User, TargetKind::Person, id, into))
+        .map_err(storage_error)?
+        .applied()
+        .ok_or_else(|| "nothing_to_merge".to_owned())?;
+    let mut aliases = Fields::new();
+    aliases.insert(
+        "aliases".into(),
+        merged_aliases(&target.name, &target.aliases, &merged.name, &merged.aliases),
+    );
+    library
+        .apply_change(
+            NewChange::update(Actor::User, TargetKind::Person, into, aliases)
+                .depending_on(merge.id),
+        )
+        .map_err(storage_error)?;
+    Ok(merge.id.to_string())
 }
 
 /// Projects for the sidebar and the Projects list.
@@ -619,6 +916,50 @@ pub fn merge_projects(core: State<'_, Core>, id: String, into: String) -> Result
 #[tauri::command]
 pub fn undo_change(core: State<'_, Core>, change_id: String) -> Result<(), String> {
     undo(&mut lock(&core.library), parse_id(&change_id)?)
+}
+
+/// People for the People list.
+#[tauri::command]
+pub fn list_people(core: State<'_, Core>) -> Result<Vec<PersonRowPayload>, String> {
+    person_rows(&lock(&core.library))
+}
+
+/// The page of a person.
+#[tauri::command]
+pub fn get_person_page(core: State<'_, Core>, id: String) -> Result<PersonPagePayload, String> {
+    person_page(&lock(&core.library), parse_id(&id)?)
+}
+
+/// Renames a person or changes their role; returns the change to undo.
+#[tauri::command]
+pub fn update_person_details(
+    core: State<'_, Core>,
+    id: String,
+    name: Option<String>,
+    role: Option<String>,
+) -> Result<Option<String>, String> {
+    update_person(
+        &mut lock(&core.library),
+        parse_id(&id)?,
+        name.as_deref(),
+        role.as_deref(),
+    )
+}
+
+/// Adds another name of a person; returns the change to undo.
+#[tauri::command]
+pub fn add_person_name(
+    core: State<'_, Core>,
+    id: String,
+    alias: String,
+) -> Result<Option<String>, String> {
+    add_person_alias(&mut lock(&core.library), parse_id(&id)?, &alias)
+}
+
+/// Merges a person into another one; returns the change to undo.
+#[tauri::command]
+pub fn merge_people(core: State<'_, Core>, id: String, into: String) -> Result<String, String> {
+    merge_person(&mut lock(&core.library), parse_id(&id)?, parse_id(&into)?)
 }
 
 #[cfg(test)]
@@ -874,6 +1215,194 @@ mod tests {
         assert_eq!(project_page(&library, atlas).unwrap().items.len(), 0);
         assert_eq!(library.project(atlas).unwrap().aliases, ["Portal"]);
         assert_eq!(project_page(&library, sso).unwrap().items.len(), 1);
+    }
+
+    /// A person created by the curator with a quote that mentions them.
+    fn mentioned(library: &mut Library, name: &str, quote: NewEvidence) -> Id {
+        library
+            .apply_change(
+                NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Person,
+                    fields(json!({ "name": name })),
+                )
+                .with_evidence(vec![quote]),
+            )
+            .unwrap()
+            .applied()
+            .unwrap()
+            .target_id
+    }
+
+    /// One more quote that mentions a person.
+    fn mention(library: &mut Library, person: Id, quote: NewEvidence) {
+        library
+            .apply_change(
+                NewChange::update(
+                    Actor::Curator,
+                    TargetKind::Person,
+                    person,
+                    fields(json!({ "role": "Acme" })),
+                )
+                .with_evidence(vec![quote]),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_person_mentioned_in_two_projects_shows_both() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+        let hosting = create(
+            &mut library,
+            TargetKind::Project,
+            json!({"name": "Hosting move"}),
+        );
+        let (kickoff, v1) = meeting(&mut library, &["Hi", "Giulia has the keys"]);
+        assign(&mut library, kickoff, atlas);
+        let (review, v2) = meeting(&mut library, &["Giulia moves the servers"]);
+        assign(&mut library, review, hosting);
+
+        let quote = said(&library, &v1, 1, EvidenceRole::Mentioned);
+        let giulia = mentioned(&mut library, "Giulia Rossi", quote);
+        let quote = said(&library, &v2, 0, EvidenceRole::Mentioned);
+        mention(&mut library, giulia, quote);
+
+        let page = person_page(&library, giulia).unwrap();
+        let projects: Vec<_> = page.projects.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(projects, ["Atlas", "Hosting move"]);
+        assert_eq!(page.mentions.len(), 2);
+        // The most recent meeting first, each at its minute.
+        assert_eq!(page.mentions[0].source_id, review.to_string());
+        assert_eq!(page.mentions[0].at_ms, Some(60_000));
+        assert_eq!(page.mentions[1].source_id, kickoff.to_string());
+        assert_eq!(page.mentions[1].at_ms, Some(120_000));
+        assert_eq!(page.meetings, 2);
+        assert_eq!(page.sources.len(), 2);
+
+        let rows = person_rows(&library).unwrap();
+        assert_eq!(rows.len(), 1, "the user is not listed");
+        assert_eq!(rows[0].person.name, "Giulia Rossi");
+        assert_eq!(rows[0].mentions, 2);
+    }
+
+    #[test]
+    fn the_page_of_a_person_lists_their_actions_with_their_project() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+        let (call, version) = meeting(&mut library, &["Marco sends the spec"]);
+        assign(&mut library, call, atlas);
+        let marco = create(&mut library, TargetKind::Person, json!({"name": "Marco"}));
+        library
+            .apply_change(
+                NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Item,
+                    fields(json!({"kind": "action", "text": "Send the spec",
+                                  "project_id": atlas.to_string(),
+                                  "owner_id": marco.to_string()})),
+                )
+                .with_evidence(vec![said(
+                    &library,
+                    &version,
+                    0,
+                    EvidenceRole::Opened,
+                )]),
+            )
+            .unwrap();
+
+        let page = person_page(&library, marco).unwrap();
+        assert_eq!(page.actions.len(), 1);
+        assert_eq!(page.actions[0].project_id, Some(atlas.to_string()));
+        assert_eq!(page.actions[0].citations[0].at_ms, Some(60_000));
+        assert_eq!(page.projects[0].name, "Atlas");
+        assert!(page.mentions.is_empty());
+        assert_eq!(page.meetings, 1);
+        assert_eq!(person_rows(&library).unwrap()[0].open_actions, 1);
+        assert!(person_page(&library, Id::new_v4()).is_err());
+    }
+
+    #[test]
+    fn renaming_a_person_and_adding_a_name_can_be_undone() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let sara = create(&mut library, TargetKind::Person, json!({"name": "Sara"}));
+
+        let rename = update_person(&mut library, sara, Some(" Sara  Conti "), Some("Acme"))
+            .unwrap()
+            .expect("a change");
+        let person = library.person(sara).unwrap();
+        assert_eq!(
+            (person.name.as_str(), person.role.as_str()),
+            ("Sara Conti", "Acme")
+        );
+        undo(&mut library, parse_id(&rename).unwrap()).unwrap();
+        assert_eq!(library.person(sara).unwrap().name, "Sara");
+        assert_eq!(
+            update_person(&mut library, sara, Some("  "), None).unwrap_err(),
+            "empty_name"
+        );
+        // The user may clear their own name.
+        let me = library.me().unwrap().id;
+        update_person(&mut library, me, Some("Io"), None).unwrap();
+        update_person(&mut library, me, Some(""), None).unwrap();
+
+        let alias = add_person_alias(&mut library, sara, "S. Conti")
+            .unwrap()
+            .expect("a change");
+        assert_eq!(library.person(sara).unwrap().aliases, ["S. Conti"]);
+        // A name she already has changes nothing.
+        assert_eq!(
+            add_person_alias(&mut library, sara, "s. conti").unwrap(),
+            None
+        );
+        assert_eq!(add_person_alias(&mut library, sara, "SARA").unwrap(), None);
+        assert_eq!(
+            add_person_alias(&mut library, sara, " ").unwrap_err(),
+            "empty_name"
+        );
+        undo(&mut library, parse_id(&alias).unwrap()).unwrap();
+        assert!(library.person(sara).unwrap().aliases.is_empty());
+    }
+
+    #[test]
+    fn merging_people_joins_their_mentions_and_can_be_undone() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let (call, version) = meeting(&mut library, &["Giulia agrees", "G. Rossi objects"]);
+        let quote = said(&library, &version, 0, EvidenceRole::Mentioned);
+        let giulia = mentioned(&mut library, "Giulia Rossi", quote);
+        let quote = said(&library, &version, 1, EvidenceRole::Mentioned);
+        let short = mentioned(&mut library, "G. Rossi", quote);
+        let me = library.me().unwrap().id;
+
+        assert_eq!(
+            merge_person(&mut library, giulia, giulia).unwrap_err(),
+            "same_person"
+        );
+        assert_eq!(
+            merge_person(&mut library, me, giulia).unwrap_err(),
+            "cannot_merge_me"
+        );
+        let merge = merge_person(&mut library, short, giulia).unwrap();
+        let page = person_page(&library, giulia).unwrap();
+        assert_eq!(page.mentions.len(), 2);
+        assert_eq!(page.person.aliases, ["G. Rossi"]);
+        assert_eq!(page.sources[0].id, call.to_string());
+        // The merged person reads as the other one, and leaves the list.
+        assert_eq!(
+            person_page(&library, short).unwrap().person.id,
+            giulia.to_string()
+        );
+        assert_eq!(person_rows(&library).unwrap().len(), 1);
+        assert!(add_person_alias(&mut library, short, "Again").is_err());
+
+        undo(&mut library, parse_id(&merge).unwrap()).unwrap();
+        assert_eq!(person_rows(&library).unwrap().len(), 2);
+        assert_eq!(person_page(&library, giulia).unwrap().mentions.len(), 1);
+        assert!(library.person(giulia).unwrap().aliases.is_empty());
     }
 
     #[test]

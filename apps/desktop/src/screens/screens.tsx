@@ -15,6 +15,7 @@ import { SourcesScreen } from './SourcesScreen';
 const NoteScreen = lazy(() => import('../notes/NoteScreen'));
 const MeetingScreen = lazy(() => import('../meetings/MeetingScreen'));
 const ProjectScreen = lazy(() => import('../knowledge/ProjectScreen'));
+const PeopleScreen = lazy(() => import('../knowledge/PeopleScreen'));
 
 /** Opens a source from a list: a meeting from its start, a note at its top. */
 export function openSource(nav: Navigation, source: SourceRow) {
@@ -98,6 +99,19 @@ export function Screen({
             onOpenCitation={citationOpener(nav)}
             onOpenSource={(source) => openSource(nav, source)}
             onOpenProject={(projectId) => nav.navigate('project', projectId)}
+            onOpenPerson={(personId) => nav.navigate('people', personId)}
+          />
+        </Suspense>
+      );
+    case 'people':
+      return (
+        <Suspense fallback={null}>
+          <PeopleScreen
+            personId={nav.personId}
+            onNotice={onNotice}
+            onOpenPerson={(personId) => nav.navigate('people', personId)}
+            onOpenProject={(projectId) => nav.navigate('project', projectId)}
+            onOpenCitation={citationOpener(nav)}
           />
         </Suspense>
       );

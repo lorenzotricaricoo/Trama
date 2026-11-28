@@ -128,3 +128,43 @@ export const mergeProjects = (id: string, into: string) =>
 
 /** Undoes a change made by the user, and the changes that depend on it. */
 export const undoChange = (changeId: string) => invoke<void>('undo_change', { changeId });
+
+/** A row of the People list. */
+export interface PersonRow extends Person {
+  openActions: number;
+  /** Quotes that mention them. */
+  mentions: number;
+}
+
+/** Everything the page of a person shows. */
+export interface PersonPage {
+  person: Person;
+  /** Projects of their actions and of the sources that mention them, by name. */
+  projects: Project[];
+  /** The actions they own, open and closed. */
+  actions: Item[];
+  /** Quotes that mention them, the most recent source first. */
+  mentions: Citation[];
+  /** The sources of the mentions and of the actions' citations, oldest first. */
+  sources: SourceRow[];
+  /** The meetings among those sources. */
+  meetings: number;
+  notes: CuratorNote[];
+  history: number;
+}
+
+export const listPeople = () => invoke<PersonRow[]>('list_people');
+
+export const getPersonPage = (id: string) => invoke<PersonPage>('get_person_page', { id });
+
+/** Renames a person; resolves to the change to undo, or null when nothing changed. */
+export const renamePerson = (id: string, name: string) =>
+  invoke<string | null>('update_person_details', { id, name, role: null });
+
+/** Adds another name of a person; resolves to the change to undo, or null if known. */
+export const addPersonAlias = (id: string, alias: string) =>
+  invoke<string | null>('add_person_name', { id, alias });
+
+/** Merges a person into another one; resolves to the change to undo. */
+export const mergePeople = (id: string, into: string) =>
+  invoke<string>('merge_people', { id, into });

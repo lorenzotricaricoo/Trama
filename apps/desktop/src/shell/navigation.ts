@@ -1,15 +1,16 @@
 import { useCallback, useState } from 'react';
-import { FoldersIcon, GearIcon, HouseIcon, StackIcon, type Icon } from '../ui/icons';
+import { FoldersIcon, GearIcon, HouseIcon, StackIcon, UsersIcon, type Icon } from '../ui/icons';
 
 /**
  * Screens of the app (see docs/design/information-architecture.md). Phase 2 adds Projects
- * and the page of each project; People and Doubts join with their issues, Chat in phase 3.
+ * and the page of each project, and People (a list with the page of the person picked);
+ * Doubts joins with its issue, Chat in phase 3.
  * A note is opened from Sources or with ⌘N, a meeting from Sources or when its recording
  * stops; neither from the sidebar. A project page opens from Projects or from the projects
  * listed in the sidebar.
  */
 export type ScreenId =
-  'home' | 'sources' | 'projects' | 'settings' | 'note' | 'meeting' | 'project';
+  'home' | 'sources' | 'projects' | 'people' | 'settings' | 'note' | 'meeting' | 'project';
 
 /** Screens that show one record, just below their list in the sidebar. */
 const DETAIL_SCREENS: readonly ScreenId[] = ['note', 'meeting', 'project'];
@@ -35,6 +36,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: 'home', label: 'nav-home', icon: HouseIcon, place: 'main' },
   { id: 'sources', label: 'nav-sources', icon: StackIcon, place: 'main' },
   { id: 'projects', label: 'nav-projects', icon: FoldersIcon, place: 'main' },
+  { id: 'people', label: 'nav-people', icon: UsersIcon, place: 'main' },
   { id: 'settings', label: 'nav-settings', icon: GearIcon, place: 'bottom' },
 ];
 
@@ -67,6 +69,8 @@ export interface Navigation {
   notePassage: NotePassage | undefined;
   /** The project shown by the project screen. */
   projectId: string | undefined;
+  /** The person picked on the People screen; undefined for the first of the list. */
+  personId: string | undefined;
   /** Changes at every navigation, even between two notes: a key for the screen transition. */
   entry: number;
   direction: Direction;
@@ -74,7 +78,8 @@ export interface Navigation {
   /**
    * Goes to a screen; for the note screen, to a note or (without an id) to a new one,
    * optionally at a passage; for the meeting screen, to a meeting, optionally at a moment
-   * (`at`, in milliseconds); for the project screen, to a project.
+   * (`at`, in milliseconds); for the project screen, to a project; for People, to a
+   * person.
    */
   navigate: (screen: ScreenId, id?: string, at?: number | NotePassage) => void;
   back: () => void;
@@ -164,6 +169,7 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     meetingAt: state.screen === 'meeting' && typeof state.at === 'number' ? state.at : undefined,
     notePassage: state.screen === 'note' && typeof state.at === 'object' ? state.at : undefined,
     projectId: state.screen === 'project' ? state.id : undefined,
+    personId: state.screen === 'people' ? state.id : undefined,
     entry: state.entry,
     direction: state.direction,
     canGoBack: state.history.length > 0,

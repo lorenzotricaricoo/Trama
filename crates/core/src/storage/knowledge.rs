@@ -998,9 +998,17 @@ impl Library {
         load_person(&self.conn, super::parse_id(&id)?)
     }
 
-    /// Quotes that mention a person, oldest first.
+    /// Quotes that mention a person (or the people merged into them), oldest first.
     pub fn person_evidence(&self, id: Id) -> Result<Vec<Evidence>> {
-        visible_evidence(&self.conn, "person_id", id)
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "{} SELECT {EVIDENCE_COLUMNS} FROM evidence e LEFT JOIN change c ON c.id = e.change_id
+             WHERE e.person_id IN (SELECT id FROM family)
+               AND (e.change_id IS NULL OR c.state = 'applied')
+             ORDER BY e.created_at, e.rowid",
+            merged_family("person")
+        ))?;
+        let rows = stmt.query_map([id.to_string()], evidence_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Items matching `filter` with their evidence, oldest first.
