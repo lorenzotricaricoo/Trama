@@ -2,16 +2,26 @@ import { motion } from 'motion/react';
 import type { KeyboardEvent } from 'react';
 import { Button, Link } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import type { Project, ProjectColor } from '../knowledge/api';
+import { ProjectStylePicker } from '../knowledge/ProjectStylePicker';
+import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import { spring } from '../motion';
 import { Hint } from '../ui/Hint';
 import { MagnifyingGlassIcon, SidebarSimpleIcon } from '../ui/icons';
-import { NAV_ITEMS, type NavItem, type ScreenId } from './navigation';
+import { NAV_ITEMS, type NavItem } from './navigation';
 import { SHORTCUTS } from './shortcuts';
 
 interface SidebarProps {
-  active: ScreenId;
+  active: NavItem['id'];
+  /** The project whose page is open: its item in the list is the current one. */
+  activeProjectId?: string;
   collapsed: boolean;
-  onNavigate: (screen: ScreenId) => void;
+  onNavigate: (screen: NavItem['id']) => void;
+  /** Confirmed projects that are not archived, listed below the main items. */
+  projects?: readonly Project[];
+  onOpenProject?: (id: string) => void;
+  /** A new icon or colour picked for a project. */
+  onProjectStyle?: (id: string, changes: { icon?: string; color?: ProjectColor }) => void;
   onToggle: () => void;
   onRecord: () => void;
   /** While recording, the button stops it and shows the time. */
@@ -39,8 +49,12 @@ function onNavKeyDown(event: KeyboardEvent<HTMLElement>) {
 
 export function Sidebar({
   active,
+  activeProjectId,
   collapsed,
   onNavigate,
+  projects = [],
+  onOpenProject,
+  onProjectStyle,
   onToggle,
   onRecord,
   recording,
@@ -49,9 +63,11 @@ export function Sidebar({
   const { t } = useI18n();
   const toggleLabel = collapsed ? t('sidebar-expand') : t('sidebar-collapse');
 
+  // On a project listed here, that project is the current item rather than Projects.
+  const pinned = projects.some((project) => project.id === activeProjectId);
   const item = (nav: NavItem, shortcut?: string) => {
     const label = t(nav.label);
-    const current = nav.id === active;
+    const current = nav.id === active && !pinned;
     const Icon = nav.icon;
     return (
       <Hint key={nav.id} label={label} shortcut={shortcut} isDisabled={!collapsed}>
@@ -124,6 +140,54 @@ export function Sidebar({
         </Hint>
         <nav className="side-nav" aria-label={t('nav-label')} onKeyDown={onNavKeyDown}>
           {NAV_ITEMS.filter((nav) => nav.place === 'main').map((nav) => item(nav))}
+          {projects.length > 0 && (
+            <>
+              <div className="side-slabel" aria-hidden>
+                {t('nav-projects')}
+              </div>
+              {projects.map((project) => {
+                const current = project.id === activeProjectId;
+                const color = projectColorClass(project.color);
+                return (
+                  <div key={project.id} className="side-proj">
+                    <Hint label={project.name} isDisabled={!collapsed}>
+                      <Link
+                        className="side-item"
+                        data-nav-item
+                        aria-current={current ? 'page' : undefined}
+                        onPress={() => onOpenProject?.(project.id)}
+                      >
+                        {current && (
+                          <motion.span
+                            className="side-ind"
+                            layoutId="side-ind"
+                            transition={spring.soft}
+                          />
+                        )}
+                        <span className={`side-ic side-pic ${color}`} aria-hidden>
+                          <ProjectIcon name={project.icon} />
+                        </span>
+                        <span className="side-label">{project.name}</span>
+                      </Link>
+                    </Hint>
+                    {!collapsed && onProjectStyle && (
+                      <ProjectStylePicker
+                        project={project}
+                        onChange={(changes) => onProjectStyle(project.id, changes)}
+                      >
+                        <Button
+                          className={`side-pic-btn ${color}`}
+                          aria-label={t('project-style-open', { name: project.name })}
+                        >
+                          <ProjectIcon name={project.icon} />
+                        </Button>
+                      </ProjectStylePicker>
+                    )}
+                  </div>
+                );
+              })}
+            </>
+          )}
           <div className="side-grow" />
           {NAV_ITEMS.filter((nav) => nav.place === 'bottom').map((nav) =>
             item(nav, nav.id === 'settings' ? SHORTCUTS.settings.label : undefined),

@@ -64,3 +64,27 @@ export { PowerIcon } from '@phosphor-icons/react/dist/csr/Power';
 export { SpeakerHighIcon } from '@phosphor-icons/react/dist/csr/SpeakerHigh';
 export { TranslateIcon } from '@phosphor-icons/react/dist/csr/Translate';
 export { WrenchIcon } from '@phosphor-icons/react/dist/csr/Wrench';
+// Projects and people
+export { ArrowCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowCounterClockwise';
+export { ArrowSquareOutIcon } from '@phosphor-icons/react/dist/csr/ArrowSquareOut';
+export { ArrowsMergeIcon } from '@phosphor-icons/react/dist/csr/ArrowsMerge';
+export { ChatTeardropTextIcon } from '@phosphor-icons/react/dist/csr/ChatTeardropText';
+export { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
+export { CopyIcon } from '@phosphor-icons/react/dist/csr/Copy';
+export { DotsThreeIcon } from '@phosphor-icons/react/dist/csr/DotsThree';
+export { FoldersIcon } from '@phosphor-icons/react/dist/csr/Folders';
+export { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
+export { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
+// Project icons (the picker in the sidebar)
+export { BookOpenIcon } from '@phosphor-icons/react/dist/csr/BookOpen';
+export { ChartLineUpIcon } from '@phosphor-icons/react/dist/csr/ChartLineUp';
+export { CloudArrowUpIcon } from '@phosphor-icons/react/dist/csr/CloudArrowUp';
+export { CompassIcon } from '@phosphor-icons/react/dist/csr/Compass';
+export { CubeIcon } from '@phosphor-icons/react/dist/csr/Cube';
+export { FlaskIcon } from '@phosphor-icons/react/dist/csr/Flask';
+export { FolderSimpleIcon } from '@phosphor-icons/react/dist/csr/FolderSimple';
+export { GlobeHemisphereWestIcon } from '@phosphor-icons/react/dist/csr/GlobeHemisphereWest';
+export { HandshakeIcon } from '@phosphor-icons/react/dist/csr/Handshake';
+export { LightningIcon } from '@phosphor-icons/react/dist/csr/Lightning';
+export { PuzzlePieceIcon } from '@phosphor-icons/react/dist/csr/PuzzlePiece';
+export { RocketLaunchIcon } from '@phosphor-icons/react/dist/csr/RocketLaunch';

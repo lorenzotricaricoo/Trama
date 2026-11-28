@@ -5,6 +5,8 @@ import { Onboarding } from './onboarding/Onboarding';
 import type { Step } from './onboarding/steps';
 import { useModelStatus } from './settings/TranscriptionSection';
 import { useJobs } from './jobs/useJobs';
+import { updateProject } from './knowledge/api';
+import { useProjects } from './knowledge/useProjects';
 import { duration, ease } from './motion';
 import { Screen } from './screens/screens';
 import { useStartupNotices } from './settings/useStartupNotices';
@@ -72,6 +74,7 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
   const bar = useCommandBar();
   const jobs = useJobs();
   const notice = useNotice();
+  const projects = useProjects();
   useStartupNotices(notice.show);
   // A note that could not be saved keeps the app open, with a way out.
   useFlushBeforeQuit(() => notice.show(t('quit-unsaved')));
@@ -237,9 +240,13 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
       ? t('note-title')
       : nav.screen === 'meeting'
         ? t('meeting-title')
-        : current
-          ? t(current.label)
-          : '';
+        : nav.screen === 'project'
+          ? t('project-title')
+          : current
+            ? t(current.label)
+            : '';
+  // The sidebar lists the confirmed projects that are not archived.
+  const pinned = (projects.list ?? []).filter((project) => !project.archived);
 
   return (
     <MotionConfig reducedMotion={reduceMotion ? 'always' : 'user'}>
@@ -248,8 +255,19 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
         <div className="titlebar" data-tauri-drag-region />
         <Sidebar
           active={navItemOf(nav.screen)}
+          activeProjectId={nav.projectId}
           collapsed={collapsed}
           onNavigate={nav.navigate}
+          projects={pinned}
+          onOpenProject={(projectId) => nav.navigate('project', projectId)}
+          onProjectStyle={(projectId, changes) => {
+            updateProject(projectId, changes)
+              .then(() => projects.reload())
+              .catch((error: unknown) => {
+                console.error('Cannot change the project icon', error);
+                notice.show(t('project-edit-failed'));
+              });
+          }}
           onToggle={toggleSidebar}
           onRecord={record}
           recording={
@@ -274,7 +292,7 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
               <motion.div
                 // Every note gets its own transition, and its own editor.
                 key={
-                  nav.screen === 'note' || nav.screen === 'meeting'
+                  nav.screen === 'note' || nav.screen === 'meeting' || nav.screen === 'project'
                     ? `${nav.screen}-${nav.entry}`
                     : nav.screen
                 }
@@ -292,6 +310,7 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
                   onNotice={notice.show}
                   revision={revision}
                   onSetup={onSetup}
+                  projects={projects}
                 />
               </motion.div>
             </AnimatePresence>

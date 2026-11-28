@@ -3,6 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEv
 import { Button, ToggleButton, ToggleButtonGroup, Toolbar, type Key } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { duration, ease } from '../motion';
+import type { NotePassage } from '../shell/navigation';
 import { Hint } from '../ui/Hint';
 import {
   CheckSquareIcon,
@@ -35,6 +36,8 @@ interface NoteScreenProps {
   onCreated: (entry: number, noteId: string) => void;
   /** Shows a short message, for a link that can't be opened. */
   onNotice: (message: string) => void;
+  /** A passage to open at, from a citation: it is selected in the text. */
+  passage?: NotePassage;
 }
 
 type Loaded =
@@ -79,6 +82,24 @@ const decode = (text: string): Draft => {
   return { title, body };
 };
 
+/**
+ * Where a quoted passage is in the text: where the quote is found, else the stretch it was
+ * quoted from when that is still inside the text.
+ */
+export function findPassage(
+  body: string,
+  passage: NotePassage,
+): { from: number; to: number } | undefined {
+  const quote = passage.quote.trim();
+  const found = quote ? body.indexOf(quote) : -1;
+  if (found >= 0) return { from: found, to: found + quote.length };
+  const { start, end } = passage;
+  if (start !== null && end !== null && end > start && end <= body.length) {
+    return { from: start, to: end };
+  }
+  return undefined;
+}
+
 /** Words of a text, in any script; Markdown marks don't count. */
 function countWords(text: string): number {
   return text.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)?.length ?? 0;
@@ -90,7 +111,13 @@ function countWords(text: string): number {
  * short pause in the typing, and at once when the editor loses focus, the window is
  * hidden, the screen is left or the app quits.
  */
-export default function NoteScreen({ noteId, entry, onCreated, onNotice }: NoteScreenProps) {
+export default function NoteScreen({
+  noteId,
+  entry,
+  onCreated,
+  onNotice,
+  passage,
+}: NoteScreenProps) {
   const { t, locale } = useI18n();
   // What this screen opened with; a new note gets its id later without reloading.
   const [opened] = useState({ noteId, entry });
@@ -99,8 +126,11 @@ export default function NoteScreen({ noteId, entry, onCreated, onNotice }: NoteS
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  // A new note opens ready to type; an existing one opens as it reads.
-  const [mode, setMode] = useState<NoteMode>(noteId === undefined ? 'write' : 'read');
+  // A new note opens ready to type; an existing one opens as it reads, or on the text at
+  // the passage a citation points to.
+  const [mode, setMode] = useState<NoteMode>(
+    noteId === undefined || passage !== undefined ? 'write' : 'read',
+  );
   const preview = useDeferredValue(body);
   const editor = useRef<NoteEditorHandle>(null);
   const saver = useRef<Autosaver | null>(null);
@@ -347,6 +377,7 @@ export default function NoteScreen({ noteId, entry, onCreated, onNotice }: NoteS
               label={t('note-editor-label')}
               placeholder={t('note-placeholder')}
               autoFocus={opened.noteId === undefined}
+              selection={passage ? findPassage(loaded.body, passage) : undefined}
               onChange={(text) => {
                 setBody(text);
                 change({ body: text });

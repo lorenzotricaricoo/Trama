@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 
 describe('App shell', () => {
-  it('shows the phase 1 sidebar with accessible names', () => {
+  it('shows the sidebar with accessible names', () => {
     renderApp();
     expect(screen.getByRole('complementary', { name: 'Sidebar' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Record meeting' })).toBeInTheDocument();
@@ -34,10 +34,11 @@ describe('App shell', () => {
     expect(within(nav()).getAllByRole('link')).toEqual([
       link('Home'),
       link('Sources'),
+      link('Projects'),
       link('Settings'),
     ]);
-    // Later phases stay hidden.
-    for (const later of ['Projects', 'People', 'Doubts', 'Chat']) {
+    // Screens of later issues and phases stay hidden.
+    for (const later of ['People', 'Doubts', 'Chat']) {
       expect(screen.queryByRole('link', { name: later })).not.toBeInTheDocument();
     }
   });
@@ -72,6 +73,8 @@ describe('App shell', () => {
     await user.keyboard('{ArrowDown}');
     expect(link('Sources')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
+    expect(link('Projects')).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
     expect(link('Settings')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
     expect(link('Home')).toHaveFocus();
@@ -89,6 +92,7 @@ describe('App shell', () => {
       screen.getByRole('button', { name: 'Record meeting' }),
       link('Home'),
       link('Sources'),
+      link('Projects'),
       link('Settings'),
     ];
     for (const control of order) {

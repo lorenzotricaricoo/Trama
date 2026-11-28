@@ -23,6 +23,8 @@ interface NoteEditorProps {
   placeholder: string;
   /** Puts the caret at the end of the text when the editor opens. */
   autoFocus: boolean;
+  /** A stretch to select and scroll to when the editor opens (a cited passage). */
+  selection?: { from: number; to: number };
   onChange: (text: string) => void;
   onBlur: () => void;
   ref?: Ref<NoteEditorHandle>;
@@ -177,7 +179,7 @@ export function NoteEditor({ ref, ...props }: NoteEditorProps) {
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
-    const { initialText, label, placeholder, autoFocus } = latest.current;
+    const { initialText, label, placeholder, autoFocus, selection } = latest.current;
     const editor = new EditorView({
       parent,
       state: EditorState.create({
@@ -215,7 +217,14 @@ export function NoteEditor({ ref, ...props }: NoteEditorProps) {
       }),
     });
     view.current = editor;
-    if (autoFocus) {
+    if (selection) {
+      // The cited passage, selected and in view.
+      editor.dispatch({
+        selection: { anchor: selection.from, head: selection.to },
+        effects: EditorView.scrollIntoView(selection.from, { y: 'center' }),
+      });
+      editor.focus();
+    } else if (autoFocus) {
       // At the end of the text, ready to type.
       editor.dispatch({ selection: { anchor: editor.state.doc.length } });
       editor.focus();

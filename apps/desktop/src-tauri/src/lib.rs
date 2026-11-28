@@ -7,6 +7,7 @@ mod activity;
 mod background;
 mod dock_icon;
 mod jobs;
+mod knowledge;
 mod meetings;
 mod menu;
 mod models;
@@ -350,6 +351,11 @@ pub fn run() {
             notes::import_notes,
             notes::choose_notes_to_import,
             meetings::get_meeting,
+            knowledge::list_projects,
+            knowledge::get_project_page,
+            knowledge::update_project_details,
+            knowledge::merge_projects,
+            knowledge::undo_change,
             recording::start_recording,
             recording::stop_recording,
             recording::recording_status,
