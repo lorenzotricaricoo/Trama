@@ -1496,3 +1496,57 @@ fn people_carry_evidence_and_aliases() {
     );
     assert_eq!(library.project(atlas.id).unwrap().name, "Atlas");
 }
+
+#[test]
+fn quotes_of_a_merged_person_are_read_as_the_other_persons() {
+    let (_dir, _clock, mut library) = library();
+    let (_, version) = note(
+        &mut library,
+        "Giulia sends the keys. G. Bianchi owns the budget.",
+    );
+    let mention = |library: &mut Library, name: &str, text: &str| {
+        let change = applied(
+            library
+                .apply_change(
+                    NewChange::create(
+                        Actor::Curator,
+                        TargetKind::Person,
+                        fields(json!({ "name": name })),
+                    )
+                    .with_evidence(vec![quote(
+                        &version,
+                        EvidenceRole::Mentioned,
+                        text,
+                    )]),
+                )
+                .unwrap(),
+        );
+        change.target_id
+    };
+    let giulia = mention(&mut library, "Giulia Bianchi", "Giulia sends the keys");
+    let duplicate = mention(&mut library, "G. Bianchi", "G. Bianchi owns the budget");
+    let merge = applied(
+        library
+            .apply_change(NewChange::merge(
+                Actor::User,
+                TargetKind::Person,
+                duplicate,
+                giulia,
+            ))
+            .unwrap(),
+    );
+    let quotes = |library: &Library| -> Vec<String> {
+        library
+            .person_evidence(giulia)
+            .unwrap()
+            .into_iter()
+            .map(|evidence| evidence.quote)
+            .collect()
+    };
+    assert_eq!(
+        quotes(&library),
+        ["Giulia sends the keys", "G. Bianchi owns the budget"]
+    );
+    library.undo_change(merge.id).unwrap();
+    assert_eq!(quotes(&library), ["Giulia sends the keys"]);
+}

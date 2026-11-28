@@ -14,6 +14,8 @@ interface MeetingTitleProps {
   label?: string;
   /** Lets a menu item start the editing. */
   ref?: Ref<EditableTitleHandle>;
+  /** A second-level heading, for a record shown below the screen's own title. */
+  secondary?: boolean;
 }
 
 export interface EditableTitleHandle {
@@ -23,7 +25,14 @@ export interface EditableTitleHandle {
 const tidy = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
 
 /** The page title: a heading that turns into a field when pressed. */
-export function MeetingTitle({ title, placeholder, onRename, label, ref }: MeetingTitleProps) {
+export function MeetingTitle({
+  title,
+  placeholder,
+  onRename,
+  label,
+  ref,
+  secondary = false,
+}: MeetingTitleProps) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<string | null>(null);
   useImperativeHandle(ref, () => ({ edit: () => setDraft(title) }), [title]);
@@ -49,7 +58,7 @@ export function MeetingTitle({ title, placeholder, onRename, label, ref }: Meeti
   if (draft !== null) {
     return (
       <input
-        className="screen-title mt-title-input"
+        className={`screen-title mt-title-input${secondary ? ' mt-title-2' : ''}`}
         value={draft}
         placeholder={placeholder}
         aria-label={label ?? t('meeting-title-label')}
@@ -62,12 +71,16 @@ export function MeetingTitle({ title, placeholder, onRename, label, ref }: Meeti
     );
   }
 
+  const Heading = secondary ? 'h2' : 'h1';
   return (
-    <h1 className="screen-title mt-title" data-untitled={!title || undefined}>
+    <Heading
+      className={`screen-title mt-title${secondary ? ' mt-title-2' : ''}`}
+      data-untitled={!title || undefined}
+    >
       <Button className="mt-title-btn" onPress={() => setDraft(title)}>
         {title || placeholder}
         <PencilSimpleIcon className="mt-title-pen" aria-hidden />
       </Button>
-    </h1>
+    </Heading>
   );
 }

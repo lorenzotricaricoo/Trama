@@ -99,6 +99,53 @@ project-brief-failed = Cannot copy the brief.
 merge-choose = Choose…
 merge-confirm = Merge
 
+## People
+
+nav-people = People
+people-title = People
+people-desc = Who shows up in your sources, with what you said to each other.
+people-list = People
+people-empty-title = Nobody yet
+people-empty-body = The curator adds the people your meetings and notes mention. They show here, with their actions and where they were mentioned.
+person-name-label = Name of the person
+person-aliases = Also called { $aliases }
+# A number above each label, in the header of a person.
+person-stat-meetings = { $count ->
+    [one] meeting together
+   *[other] meetings together
+}
+person-stat-open-actions = { $count ->
+    [one] open action
+   *[other] open actions
+}
+person-projects = Projects
+person-no-projects = Not in a project yet.
+person-actions = Actions
+person-actions-count = { $open } open
+person-no-actions = No actions in their name.
+person-mentions = Recent mentions
+person-no-mentions = No quotes mention them yet.
+# The link of a mention: where it opens.
+person-mention-open-at = Open { $source } at { $at }
+person-mention-open-passage = Open the passage in { $source }
+person-mention-passage = passage
+person-rename = Rename
+person-add-alias = Add another name…
+person-merge = Merge into another person…
+person-renamed = Renamed “{ $name }”
+person-alias-added = “{ $alias }” added to the names of { $name }
+person-merged = “{ $name }” merged into “{ $into }”
+person-edit-failed = The change was not saved. Try again.
+person-alias-title = Another name for { $name }
+person-alias-body = A first name, a nickname or another spelling: the curator recognises { $name } by it in the next sources.
+person-alias-field = Name
+person-alias-confirm = Add
+person-merge-title = Merge “{ $name }” into another person
+person-merge-body = Their actions and mentions move to the person you choose, and “{ $name }” becomes one of their other names. You can undo it.
+person-merge-into = Into
+person-load-failed-title = Cannot open this person
+person-load-failed-body = They may have been merged or removed.
+
 ## Actions
 
 action-open = open

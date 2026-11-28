@@ -464,7 +464,7 @@ function sortKey(at: number | string): number {
   return typeof at === 'number' ? at : new Date(`${at}T12:00:00`).getTime();
 }
 
-function Tile({
+export function Tile({
   title,
   count,
   children,
@@ -484,7 +484,7 @@ function Tile({
   );
 }
 
-/** A person with their role; a link to their page once people have pages. */
+/** A person with their role; a link to their page when `onOpen` is given. */
 export function PersonLine({
   person,
   onOpen,
