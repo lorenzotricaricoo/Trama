@@ -52,6 +52,12 @@ The version is written in three places, and `npm run bundle` stops if they diffe
    steps and the SHA-256. Add `--prerelease` for a pre-release.
 7. Download the `.dmg` from the release page and open it once more: the download is
    quarantined, so this is the path users take, Gatekeeper step included.
+8. Open the **post-release review**: a new issue from the
+   [Post-release review](../../.github/ISSUE_TEMPLATE/post_release_review.yml) template,
+   with this version and the previous one, in the milestone the release closed. It looks
+   back at the slice of work just shipped (technical debt, duplicated and dead code,
+   consistency between the layers, docs and Wiki) and ends with a refactor plan; the
+   chosen refactors become their own issues.
 
 ## Manual checks
 
