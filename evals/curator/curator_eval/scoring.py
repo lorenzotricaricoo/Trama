@@ -14,8 +14,9 @@ Filter (actions and requirements)
     "before" scores the extraction as it is, "after" scores only the candidates the
     filter kept. A candidate without a verdict is kept. When the filter call is
     missing or failed, "after" equals "before" and the failure is counted. "Dropped"
-    splits the dropped candidates into right ones (they matched a truth item: a loss)
-    and wrong ones (a gain). The core F1 after the filter replaces actions and
+    splits the dropped candidates into right ones (a strict match: a loss) and wrong
+    ones (no match, or a match with a wrong owner or status: a gain); candidates
+    matching an optional truth item are in neither. The core F1 after the filter replaces actions and
     requirements with their filtered version.
 
 Linking (decisions and actions, oracle input: see dataset.linking_case)
@@ -164,6 +165,7 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
     out = {}
     for model in models:
         repeats = sorted({k[2] for k in latest if k[0] == model})
+        runs_filter = any(k[0] == model and k[3] == "filter" for k in latest)
         per_rep = []
         conf_assign, conf_assign_items, conf_extract, conf_filtered, conf_link = [], [], [], [], []
         conf_extract_type = defaultdict(list)
@@ -230,7 +232,7 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                     cf = latest.get((model, sid, rep, "filter"))
                     fparsed = cf.get("parsed") if cf and cf.get("ok") else None
                     has_cands = any((parsed or {}).get(t) for t in FILTER_TYPES)
-                    if has_cands and fparsed is None:
+                    if has_cands and fparsed is None and runs_filter:
                         filter_missing += 1
                     names = roster(truth)
                     stp = sfp = sfn = 0
@@ -251,9 +253,10 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                             fc = fcounts[typ]
                             for k in ("tp", "fp", "fn"):
                                 fc[k] += getattr(after, k)
-                            matched = {i for i, _, _, _ in res.pairs}
-                            fc["dropped_true"] += len(dropped & matched)
-                            fc["dropped_false"] += len(dropped & set(res.unmatched_pred))
+                            right = {i for i, _, _, ok in res.pairs if ok}
+                            wrong = {i for i, _, _, ok in res.pairs if not ok} | set(res.unmatched_pred)
+                            fc["dropped_true"] += len(dropped & right)
+                            fc["dropped_false"] += len(dropped & wrong)
                         if typ in CORE_TYPES:
                             conf_extract.extend(res.conf)
                             conf_filtered.extend(after.conf)

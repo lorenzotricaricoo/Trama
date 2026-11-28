@@ -122,6 +122,18 @@ def validate(data_dir: Path) -> list[str]:
     project_ids = {p["id"] for p in load_projects(data_dir)}
     sources = load_sources(data_dir)
     problems += _validate_links(sources)
+    if not problems:
+        for s in sources:  # every scored link must be reachable from the known items
+            case = linking_case(sources, s)
+            known = {k["id"] for k in case["known"]} if case else set()
+            for new_id, to, _ in (case["links"] if case else []):
+                if to not in known:
+                    problems.append(f"{new_id}: links to {to}, which is not known when {s['id']} arrives")
+            if not case:
+                for typ in LINK_TYPES:
+                    for e in s["truth"]["entities"][typ]:
+                        if e.get("links") and not e.get("optional"):
+                            problems.append(f"{e['id']}: has links but {s['id']} has no linking case")
     for s in sources:
         t, sid = s["truth"], s["id"]
         text = _squash(s["text"])
