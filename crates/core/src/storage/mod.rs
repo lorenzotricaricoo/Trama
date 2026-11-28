@@ -9,8 +9,10 @@
 #[macro_use]
 mod model;
 
+mod changes;
 mod error;
 mod jobs;
+mod knowledge;
 mod meetings;
 mod migrations;
 mod providers;
@@ -26,8 +28,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+pub use changes::Fields;
 pub use error::{Result, StorageError};
 pub use jobs::*;
+pub use knowledge::*;
 pub use migrations::SCHEMA_VERSION;
 pub use model::*;
 pub use providers::*;
@@ -131,6 +135,7 @@ impl Library {
         migrations::migrate(&mut conn, migrations::MIGRATIONS)?;
         conn.pragma_update(None, "foreign_keys", true)?;
         let recovery = jobs::recover(&mut conn, clock.now())?;
+        knowledge::ensure_me(&conn, clock.now())?;
 
         Ok(Self {
             root,

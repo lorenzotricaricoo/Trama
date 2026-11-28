@@ -1,0 +1,1027 @@
+//! Changes: every write to the knowledge, with its history, undo and redo.
+//!
+//! A change records the values of the fields it changed, before and after. Applying it
+//! writes the values after; undoing it writes the values before back, and is itself a
+//! change (`undoes_id`), so undoing an undo is a redo. The changes of one chain (a change,
+//! its undo, the redo…) alternate in state: `applied` means the change's effect is in
+//! place. Undoing a change also undoes the changes that depend on it (`depends_on_id`),
+//! and redoing it redoes those that the undo took away.
+//!
+//! The curator never overrides the user (ADR 0009):
+//! - a change whose fingerprint the user undid, or whose record the user removed, is not
+//!   applied again;
+//! - a field the user changed last is left alone.
+
+use std::collections::HashSet;
+
+use rusqlite::types::Value as SqlValue;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use super::knowledge::{
+    Actor, CHANGE_COLUMNS, Change, ChangeOutcome, ChangeState, ItemKind, NewChange, NewEvidence,
+    Operation, SkipReason, TargetKind, change_row,
+};
+use super::{Id, Library, Result, StorageError, Timestamp, new_id};
+
+/// Field values by column name, as stored in a change.
+pub type Fields = serde_json::Map<String, Value>;
+
+/// The pseudo-field with the aliases of a project or a person.
+const ALIASES: &str = "aliases";
+const REMOVED_AT: &str = "removed_at";
+
+/// How the fields of one kind of record are stored.
+struct Table {
+    name: &'static str,
+    /// Fields given only when the record is created.
+    create_only: &'static [&'static str],
+    /// Fields a change may write.
+    mutable: &'static [&'static str],
+    /// Table and column of the aliases, for projects and people.
+    aliases: Option<(&'static str, &'static str)>,
+}
+
+fn table(kind: TargetKind) -> &'static Table {
+    match kind {
+        TargetKind::Project => &Table {
+            name: "project",
+            create_only: &[],
+            mutable: &[
+                "name",
+                "description",
+                "icon",
+                "color",
+                "merged_into_id",
+                "archived_at",
+                REMOVED_AT,
+            ],
+            aliases: Some(("project_alias", "project_id")),
+        },
+        TargetKind::Person => &Table {
+            name: "person",
+            create_only: &[],
+            mutable: &["name", "role", "merged_into_id", REMOVED_AT],
+            aliases: Some(("person_alias", "person_id")),
+        },
+        TargetKind::Item => &Table {
+            name: "item",
+            create_only: &["kind"],
+            mutable: &[
+                "text",
+                "project_id",
+                "state",
+                "owner_id",
+                "due_on",
+                "decided_on",
+                "replaced_by_id",
+                "closed_by",
+                "merged_into_id",
+                REMOVED_AT,
+            ],
+            aliases: None,
+        },
+        TargetKind::Assignment => &Table {
+            name: "assignment",
+            create_only: &["source_id", "project_id"],
+            mutable: &["confidence", REMOVED_AT],
+            aliases: None,
+        },
+        TargetKind::CuratorNote => &Table {
+            name: "curator_note",
+            create_only: &["target_kind", "target_id"],
+            mutable: &["text", REMOVED_AT],
+            aliases: None,
+        },
+    }
+}
+
+/// Which operations apply to which records.
+fn check_operation(operation: Operation, kind: TargetKind) -> Result<()> {
+    use Operation as O;
+    use TargetKind as K;
+    let ok = match operation {
+        O::Create => matches!(kind, K::Project | K::Person | K::Item),
+        O::Update => true,
+        O::Remove => kind != K::Assignment,
+        O::Merge => matches!(kind, K::Project | K::Person | K::Item),
+        O::Close => kind == K::Item,
+        O::Assign | O::Unassign => kind == K::Assignment,
+        O::Note => kind == K::CuratorNote,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(StorageError::Invalid(
+            "this operation does not apply to this record",
+        ))
+    }
+}
+
+/// Checks that `fields` holds exactly the keys of `allowed`.
+fn only_keys(fields: &Fields, allowed: &[&str]) -> Result<()> {
+    if fields.keys().all(|key| allowed.contains(&key.as_str())) {
+        Ok(())
+    } else {
+        Err(StorageError::Invalid("unexpected field for this operation"))
+    }
+}
+
+fn to_sql(value: &Value) -> Result<SqlValue> {
+    Ok(match value {
+        Value::Null => SqlValue::Null,
+        Value::Bool(flag) => SqlValue::Integer(i64::from(*flag)),
+        Value::Number(number) => match number.as_i64() {
+            Some(int) => SqlValue::Integer(int),
+            None => SqlValue::Real(
+                number
+                    .as_f64()
+                    .ok_or(StorageError::Invalid("number out of range"))?,
+            ),
+        },
+        Value::String(text) => SqlValue::Text(text.clone()),
+        Value::Array(_) | Value::Object(_) => {
+            return Err(StorageError::Invalid("field values are scalars"));
+        }
+    })
+}
+
+fn from_sql(value: SqlValue) -> Value {
+    match value {
+        SqlValue::Null => Value::Null,
+        SqlValue::Integer(int) => int.into(),
+        SqlValue::Real(real) => real.into(),
+        SqlValue::Text(text) => text.into(),
+        SqlValue::Blob(_) => Value::Null,
+    }
+}
+
+/// Trims, drops empty and duplicate (ignoring case) aliases, and sorts them.
+fn normalize_aliases(value: &Value) -> Result<Value> {
+    let Value::Array(list) = value else {
+        return Err(StorageError::Invalid("aliases are a list of names"));
+    };
+    let mut names: Vec<String> = Vec::new();
+    for entry in list {
+        let name = entry
+            .as_str()
+            .ok_or(StorageError::Invalid("aliases are a list of names"))?
+            .trim();
+        if !name.is_empty()
+            && !names
+                .iter()
+                .any(|n| n.to_lowercase() == name.to_lowercase())
+        {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort_by_key(|name| name.to_lowercase());
+    Ok(Value::Array(names.into_iter().map(Value::from).collect()))
+}
+
+/// The current values of `keys` of a record.
+fn read_fields<'a>(
+    conn: &Connection,
+    kind: TargetKind,
+    id: Id,
+    keys: impl IntoIterator<Item = &'a String>,
+) -> Result<Fields> {
+    let table = table(kind);
+    let mut fields = Fields::new();
+    for key in keys {
+        let value = if key == ALIASES {
+            let (alias_table, column) = table
+                .aliases
+                .ok_or(StorageError::Invalid("this record has no aliases"))?;
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT alias FROM {alias_table} WHERE {column} = ?1 ORDER BY alias COLLATE NOCASE"
+            ))?;
+            let names = stmt
+                .query_map([id.to_string()], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            normalize_aliases(&Value::Array(names.into_iter().map(Value::from).collect()))?
+        } else {
+            let value: SqlValue = conn
+                .query_row(
+                    &format!("SELECT \"{key}\" FROM {} WHERE id = ?1", table.name),
+                    [id.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| StorageError::not_found(table.name, id))?;
+            from_sql(value)
+        };
+        fields.insert(key.clone(), value);
+    }
+    Ok(fields)
+}
+
+fn write_aliases(conn: &Connection, kind: TargetKind, id: Id, value: &Value) -> Result<()> {
+    let (alias_table, column) = table(kind)
+        .aliases
+        .ok_or(StorageError::Invalid("this record has no aliases"))?;
+    conn.execute(
+        &format!("DELETE FROM {alias_table} WHERE {column} = ?1"),
+        [id.to_string()],
+    )?;
+    for name in normalize_aliases(value)?.as_array().into_iter().flatten() {
+        conn.execute(
+            &format!("INSERT INTO {alias_table} ({column}, alias) VALUES (?1, ?2)"),
+            params![id.to_string(), name.as_str()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Writes field values to an existing record.
+fn write_fields(
+    conn: &Connection,
+    kind: TargetKind,
+    id: Id,
+    fields: &Fields,
+    now: Timestamp,
+) -> Result<()> {
+    let table = table(kind);
+    let mut sets = Vec::new();
+    let mut values = Vec::new();
+    for (key, value) in fields {
+        if key == ALIASES {
+            write_aliases(conn, kind, id, value)?;
+        } else {
+            values.push(to_sql(value)?);
+            sets.push(format!("\"{key}\" = ?{}", values.len()));
+        }
+    }
+    values.push(SqlValue::Integer(now));
+    sets.push(format!("updated_at = ?{}", values.len()));
+    values.push(SqlValue::Text(id.to_string()));
+    conn.execute(
+        &format!(
+            "UPDATE {} SET {} WHERE id = ?{}",
+            table.name,
+            sets.join(", "),
+            values.len()
+        ),
+        rusqlite::params_from_iter(values),
+    )?;
+    Ok(())
+}
+
+fn insert_record(
+    conn: &Connection,
+    kind: TargetKind,
+    id: Id,
+    fields: &Fields,
+    now: Timestamp,
+) -> Result<()> {
+    let table = table(kind);
+    let mut columns = vec!["id".to_owned(), "created_at".into(), "updated_at".into()];
+    let mut values = vec![
+        SqlValue::Text(id.to_string()),
+        SqlValue::Integer(now),
+        SqlValue::Integer(now),
+    ];
+    for (key, value) in fields {
+        if key != ALIASES {
+            columns.push(format!("\"{key}\""));
+            values.push(to_sql(value)?);
+        }
+    }
+    let placeholders: Vec<String> = (1..=values.len()).map(|n| format!("?{n}")).collect();
+    conn.execute(
+        &format!(
+            "INSERT INTO {} ({}) VALUES ({})",
+            table.name,
+            columns.join(", "),
+            placeholders.join(", ")
+        ),
+        rusqlite::params_from_iter(values),
+    )?;
+    if let Some(aliases) = fields.get(ALIASES) {
+        write_aliases(conn, kind, id, aliases)?;
+    }
+    Ok(())
+}
+
+fn record_exists(conn: &Connection, kind: TargetKind, id: Id) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT 1 FROM {} WHERE id = ?1", table(kind).name),
+            [id.to_string()],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// JSON with object keys sorted, so equal values hash the same.
+fn canonical(value: &Value) -> String {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let body: Vec<String> = keys
+                .into_iter()
+                .map(|key| format!("{}:{}", Value::from(key.as_str()), canonical(&map[key])))
+                .collect();
+            format!("{{{}}}", body.join(","))
+        }
+        Value::Array(list) => {
+            let body: Vec<String> = list.iter().map(canonical).collect();
+            format!("[{}]", body.join(","))
+        }
+        other => other.to_string(),
+    }
+}
+
+/// A hash of the target, the operation and the values after. For a creation the target
+/// is left out (a new record gets a new id each time); so are the confidence and the
+/// times of removal or archiving, which differ from one run to the next.
+fn fingerprint(
+    kind: TargetKind,
+    operation: Operation,
+    target_id: Option<Id>,
+    after: &Fields,
+) -> String {
+    let mut values = Fields::new();
+    for (key, value) in after {
+        match key.as_str() {
+            "confidence" => {}
+            REMOVED_AT | "archived_at" => {
+                values.insert(key.clone(), Value::Bool(!value.is_null()));
+            }
+            _ => {
+                values.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    let mut subject = Fields::new();
+    subject.insert("kind".into(), kind.as_str().into());
+    subject.insert("operation".into(), operation.as_str().into());
+    if let Some(id) = target_id {
+        subject.insert("target".into(), id.to_string().into());
+    }
+    subject.insert("after".into(), Value::Object(values));
+    let digest = Sha256::digest(canonical(&Value::Object(subject)).as_bytes());
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Who changed `key` of a record last. A creation counts as changing every field.
+fn last_actor(conn: &Connection, kind: TargetKind, id: Id, key: &str) -> Result<Option<Actor>> {
+    let actor: Option<String> = conn
+        .query_row(
+            "SELECT actor FROM change
+             WHERE target_kind = ?1 AND target_id = ?2
+               AND (before IS NULL
+                    OR EXISTS (SELECT 1 FROM json_each(change.after) WHERE json_each.key = ?3))
+             ORDER BY rowid DESC LIMIT 1",
+            params![kind.as_str(), id.to_string(), key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    actor.map(|actor| actor.parse()).transpose()
+}
+
+/// Whether the user refused a change with this fingerprint: they undid it, or removed
+/// the record it created.
+fn refused_by_user(conn: &Connection, fingerprint: &str) -> Result<bool> {
+    let earlier: Vec<Change> = {
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {CHANGE_COLUMNS} FROM change WHERE fingerprint = ?1 AND undoes_id IS NULL"
+        ))?;
+        stmt.query_map([fingerprint], change_row)?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for change in earlier {
+        if change.state == ChangeState::Undone {
+            return Ok(true);
+        }
+        let creates = matches!(
+            change.operation,
+            Operation::Create | Operation::Assign | Operation::Note
+        );
+        if creates {
+            let removed = read_fields(
+                conn,
+                change.target_kind,
+                change.target_id,
+                [&REMOVED_AT.to_owned()],
+            )?;
+            if !removed[REMOVED_AT].is_null()
+                && last_actor(conn, change.target_kind, change.target_id, REMOVED_AT)?
+                    == Some(Actor::User)
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn id_field(fields: &Fields, key: &str) -> Result<Id> {
+    fields
+        .get(key)
+        .and_then(Value::as_str)
+        .and_then(|text| Id::parse_str(text).ok())
+        .ok_or(StorageError::Invalid("missing or invalid id field"))
+}
+
+fn json_text(fields: &Fields) -> String {
+    Value::Object(fields.clone()).to_string()
+}
+
+pub(super) fn load_change(conn: &Connection, id: Id) -> Result<Change> {
+    conn.query_row(
+        &format!("SELECT {CHANGE_COLUMNS} FROM change WHERE id = ?1"),
+        [id.to_string()],
+        change_row,
+    )
+    .optional()?
+    .ok_or_else(|| StorageError::not_found("change", id))
+}
+
+struct ChangeRow<'a> {
+    id: Id,
+    now: Timestamp,
+    actor: Actor,
+    operation: Operation,
+    kind: TargetKind,
+    target_id: Id,
+    before: Option<&'a Fields>,
+    after: &'a Fields,
+    curation_id: Option<Id>,
+    confidence: Option<f64>,
+    doubt_id: Option<Id>,
+    depends_on_id: Option<Id>,
+    undoes_id: Option<Id>,
+    fingerprint: Option<String>,
+}
+
+fn insert_change(conn: &Connection, row: ChangeRow<'_>) -> Result<()> {
+    let opt = |id: Option<Id>| id.map(|id| id.to_string());
+    conn.execute(
+        "INSERT INTO change (id, at, actor, operation, target_kind, target_id, before, after,
+             curation_id, confidence, doubt_id, depends_on_id, undoes_id, state, fingerprint)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'applied', ?14)",
+        params![
+            row.id.to_string(),
+            row.now,
+            row.actor.as_str(),
+            row.operation.as_str(),
+            row.kind.as_str(),
+            row.target_id.to_string(),
+            row.before.map(json_text),
+            json_text(row.after),
+            opt(row.curation_id),
+            row.confidence,
+            opt(row.doubt_id),
+            opt(row.depends_on_id),
+            opt(row.undoes_id),
+            row.fingerprint,
+        ],
+    )?;
+    Ok(())
+}
+
+fn insert_evidence(
+    conn: &Connection,
+    kind: TargetKind,
+    target_id: Id,
+    change_id: Id,
+    evidence: &[NewEvidence],
+    now: Timestamp,
+) -> Result<()> {
+    let column = match kind {
+        TargetKind::Item => "item_id",
+        TargetKind::Person => "person_id",
+        _ if evidence.is_empty() => return Ok(()),
+        _ => {
+            return Err(StorageError::Invalid("only items and people have evidence"));
+        }
+    };
+    for quote in evidence {
+        conn.execute(
+            &format!(
+                "INSERT INTO evidence (id, {column}, change_id, role, version_id, segment_id,
+                     recording_note_id, char_start, char_end, quote, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+            ),
+            params![
+                new_id().to_string(),
+                target_id.to_string(),
+                change_id.to_string(),
+                quote.role.as_str(),
+                quote.version_id.to_string(),
+                quote.segment_id,
+                quote.recording_note_id.map(|id| id.to_string()),
+                quote.char_start,
+                quote.char_end,
+                quote.quote,
+                now
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// Applies a change inside the caller's transaction.
+pub(super) fn apply(
+    conn: &Connection,
+    now: Timestamp,
+    change: NewChange,
+    doubt_id: Option<Id>,
+) -> Result<ChangeOutcome> {
+    let NewChange {
+        actor,
+        operation,
+        target_kind,
+        target_id,
+        mut after,
+        evidence,
+        curation_id,
+        confidence,
+        depends_on_id,
+    } = change;
+    check_operation(operation, target_kind)?;
+    if confidence.is_some_and(|c| !(0.0..=1.0).contains(&c)) {
+        return Err(StorageError::Invalid("a confidence is between 0 and 1"));
+    }
+    let table = table(target_kind);
+
+    // What the operation writes.
+    match operation {
+        Operation::Remove | Operation::Unassign => {
+            only_keys(&after, &[])?;
+            after.insert(REMOVED_AT.into(), now.into());
+        }
+        Operation::Merge => {
+            only_keys(&after, &["merged_into_id"])?;
+            id_field(&after, "merged_into_id")?;
+        }
+        Operation::Close => {
+            only_keys(&after, &["state"])?;
+            after.insert("closed_by".into(), actor.as_str().into());
+        }
+        Operation::Assign => {
+            only_keys(&after, &["source_id", "project_id"])?;
+            id_field(&after, "source_id")?;
+            id_field(&after, "project_id")?;
+        }
+        Operation::Note => {
+            only_keys(&after, &["target_kind", "target_id", "text"])?;
+            let kind: TargetKind = after
+                .get("target_kind")
+                .and_then(Value::as_str)
+                .ok_or(StorageError::Invalid("a note needs a target"))?
+                .parse()
+                .map_err(|_| StorageError::Invalid("a note needs a target"))?;
+            if !matches!(
+                kind,
+                TargetKind::Project | TargetKind::Person | TargetKind::Item
+            ) {
+                return Err(StorageError::Invalid(
+                    "notes are about projects, people and items",
+                ));
+            }
+            let about = id_field(&after, "target_id")?;
+            if !record_exists(conn, kind, about)? {
+                return Err(StorageError::not_found(table_name(kind), about));
+            }
+        }
+        Operation::Create | Operation::Update => {}
+    }
+    if let Some(aliases) = after.get(ALIASES) {
+        let normalized = normalize_aliases(aliases)?;
+        after.insert(ALIASES.into(), normalized);
+    }
+
+    let creates = matches!(
+        operation,
+        Operation::Create | Operation::Assign | Operation::Note
+    );
+    let fingerprint = Some(fingerprint(
+        target_kind,
+        operation,
+        if creates { None } else { target_id },
+        &after,
+    ));
+
+    // The record: a new one, or an existing one (an assignment made before is revived).
+    let (target_id, creating) = match operation {
+        Operation::Create | Operation::Note => (target_id.unwrap_or_else(new_id), true),
+        Operation::Assign => {
+            let existing: Option<String> = conn
+                .query_row(
+                    "SELECT id FROM assignment WHERE source_id = ?1 AND project_id = ?2",
+                    params![
+                        id_field(&after, "source_id")?.to_string(),
+                        id_field(&after, "project_id")?.to_string()
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let user_value = |c: Option<f64>| match actor {
+                Actor::User => Value::Null,
+                Actor::Curator => c.map_or(Value::Null, Value::from),
+            };
+            match existing {
+                Some(id) => {
+                    after = Fields::new();
+                    after.insert(REMOVED_AT.into(), Value::Null);
+                    after.insert("confidence".into(), user_value(confidence));
+                    (super::parse_id(&id)?, false)
+                }
+                None => {
+                    after.insert("confidence".into(), user_value(confidence));
+                    (new_id(), true)
+                }
+            }
+        }
+        _ => (
+            target_id.ok_or(StorageError::Invalid("this change needs a target"))?,
+            false,
+        ),
+    };
+
+    let allowed = |key: &str, creating: bool| {
+        table.mutable.contains(&key)
+            || (creating && table.create_only.contains(&key))
+            || (key == ALIASES && table.aliases.is_some())
+    };
+    if let Some(key) = after.keys().find(|key| !allowed(key, creating)) {
+        return Err(if table.create_only.contains(&key.as_str()) {
+            StorageError::Invalid("this field is set when the record is created")
+        } else {
+            StorageError::Invalid("unknown field")
+        });
+    }
+
+    if actor == Actor::Curator
+        && let Some(fingerprint) = &fingerprint
+        && refused_by_user(conn, fingerprint)?
+    {
+        return Ok(ChangeOutcome::Skipped(SkipReason::RefusedByUser));
+    }
+
+    let mut before = None;
+    if creating {
+        if record_exists(conn, target_kind, target_id)? {
+            return Err(StorageError::Invalid(
+                "a record with this id already exists",
+            ));
+        }
+        if target_kind == TargetKind::Item && !after.contains_key("state") {
+            let kind: ItemKind = after
+                .get("kind")
+                .and_then(Value::as_str)
+                .ok_or(StorageError::Invalid("an item needs a kind"))?
+                .parse()
+                .map_err(|_| StorageError::Invalid("unknown item kind"))?;
+            after.insert("state".into(), kind.initial_state().as_str().into());
+        }
+    } else {
+        if !record_exists(conn, target_kind, target_id)? {
+            return Err(StorageError::not_found(table.name, target_id));
+        }
+        let current = read_fields(conn, target_kind, target_id, after.keys())?;
+        after.retain(|key, value| current[key] != *value);
+        let mut dropped = false;
+        if actor == Actor::Curator {
+            let keys: Vec<String> = after.keys().cloned().collect();
+            for key in keys {
+                if last_actor(conn, target_kind, target_id, &key)? == Some(Actor::User) {
+                    after.remove(&key);
+                    dropped = true;
+                    if operation == Operation::Assign && key == REMOVED_AT {
+                        // The user removed this assignment: the curator does not bring it back.
+                        return Ok(ChangeOutcome::Skipped(SkipReason::ChangedByUser));
+                    }
+                }
+            }
+        }
+        if after.is_empty() && evidence.is_empty() {
+            return Ok(ChangeOutcome::Skipped(if dropped {
+                SkipReason::ChangedByUser
+            } else {
+                SkipReason::NoChange
+            }));
+        }
+        before = Some(
+            after
+                .keys()
+                .map(|key| (key.clone(), current[key].clone()))
+                .collect::<Fields>(),
+        );
+    }
+
+    if creating {
+        insert_record(conn, target_kind, target_id, &after, now)?;
+    } else if !after.is_empty() {
+        write_fields(conn, target_kind, target_id, &after, now)?;
+    }
+    let change_id = new_id();
+    insert_change(
+        conn,
+        ChangeRow {
+            id: change_id,
+            now,
+            actor,
+            operation,
+            kind: target_kind,
+            target_id,
+            before: before.as_ref(),
+            after: &after,
+            curation_id,
+            confidence,
+            doubt_id,
+            depends_on_id,
+            undoes_id: None,
+            fingerprint,
+        },
+    )?;
+    insert_evidence(conn, target_kind, target_id, change_id, &evidence, now)?;
+    Ok(ChangeOutcome::Applied(Box::new(load_change(
+        conn, change_id,
+    )?)))
+}
+
+fn table_name(kind: TargetKind) -> &'static str {
+    table(kind).name
+}
+
+/// The first change of the chain `id` belongs to.
+fn root_of(conn: &Connection, mut id: Id) -> Result<Id> {
+    loop {
+        match load_change(conn, id)?.undoes_id {
+            Some(undone) => id = undone,
+            None => return Ok(id),
+        }
+    }
+}
+
+/// A change and the changes that undo it, in order.
+fn chain_of(conn: &Connection, root: Id) -> Result<Vec<Change>> {
+    let mut chain = vec![load_change(conn, root)?];
+    loop {
+        let last = chain.last().map(|change| change.id).unwrap_or(root);
+        let next: Option<Change> = conn
+            .query_row(
+                &format!("SELECT {CHANGE_COLUMNS} FROM change WHERE undoes_id = ?1"),
+                [last.to_string()],
+                change_row,
+            )
+            .optional()?;
+        match next {
+            Some(change) => chain.push(change),
+            None => return Ok(chain),
+        }
+    }
+}
+
+/// Writes back the values before `change`, for the fields that still hold its values
+/// after (a field changed since keeps its newer value). Returns the fields reverted,
+/// with their values before and after the revert.
+fn revert(conn: &Connection, now: Timestamp, change: &Change) -> Result<(Fields, Fields)> {
+    let mut was = Fields::new();
+    let mut now_is = Fields::new();
+    match &change.before {
+        // A creation is reverted by removing the record.
+        None => {
+            let key = REMOVED_AT.to_owned();
+            let current = read_fields(conn, change.target_kind, change.target_id, [&key])?;
+            if current[REMOVED_AT].is_null() {
+                was.insert(key.clone(), Value::Null);
+                now_is.insert(key, now.into());
+            }
+        }
+        Some(before) => {
+            let current = read_fields(
+                conn,
+                change.target_kind,
+                change.target_id,
+                change.after.keys(),
+            )?;
+            for (key, value) in &change.after {
+                if current[key] == *value {
+                    was.insert(key.clone(), value.clone());
+                    now_is.insert(key.clone(), before.get(key).cloned().unwrap_or(Value::Null));
+                }
+            }
+        }
+    }
+    if !now_is.is_empty() {
+        write_fields(conn, change.target_kind, change.target_id, &now_is, now)?;
+    }
+    Ok((was, now_is))
+}
+
+/// Undoes the effect of a chain if it is in place, or redoes it if it is not, then does
+/// the same to the changes that depend on it. Records the new changes in `out`.
+fn toggle(
+    conn: &Connection,
+    now: Timestamp,
+    root: Id,
+    parent: Option<Id>,
+    out: &mut Vec<Change>,
+) -> Result<()> {
+    let chain = chain_of(conn, root)?;
+    let restoring = chain[0].state == ChangeState::Undone;
+    let head = chain.last().expect("a chain has its root").clone();
+    let (was, now_is) = revert(conn, now, &head)?;
+    for change in &chain {
+        conn.execute(
+            "UPDATE change SET state = CASE state WHEN 'applied' THEN 'undone' ELSE 'applied' END
+             WHERE id = ?1",
+            [change.id.to_string()],
+        )?;
+    }
+    let id = new_id();
+    insert_change(
+        conn,
+        ChangeRow {
+            id,
+            now,
+            actor: Actor::User,
+            operation: head.operation,
+            kind: head.target_kind,
+            target_id: head.target_id,
+            before: Some(&was),
+            after: &now_is,
+            curation_id: None,
+            confidence: None,
+            doubt_id: None,
+            depends_on_id: parent,
+            undoes_id: Some(head.id),
+            fingerprint: None,
+        },
+    )?;
+    out.push(load_change(conn, id)?);
+
+    // The changes that depend on this chain, newest first.
+    let chain_ids: HashSet<Id> = chain.iter().map(|change| change.id).collect();
+    let mut found: Vec<(i64, String)> = Vec::new();
+    for member in &chain_ids {
+        let mut stmt =
+            conn.prepare_cached("SELECT rowid, id FROM change WHERE depends_on_id = ?1")?;
+        let rows = stmt.query_map([member.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        found.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+    }
+    found.sort_by_key(|(rowid, _)| std::cmp::Reverse(*rowid));
+    let dependents = found
+        .iter()
+        .map(|(_, id)| super::parse_id(id))
+        .collect::<Result<Vec<_>>>()?;
+    let mut seen = HashSet::new();
+    for dependent in dependents {
+        let root = root_of(conn, dependent)?;
+        if chain_ids.contains(&root) || !seen.insert(root) {
+            continue;
+        }
+        let dependent_chain = chain_of(conn, root)?;
+        let in_place = dependent_chain[0].state == ChangeState::Applied;
+        let go = if restoring {
+            // Redo only what the undo of this chain took away.
+            let head = dependent_chain.last().expect("a chain has its root");
+            !in_place && head.depends_on_id.is_some_and(|d| chain_ids.contains(&d))
+        } else {
+            in_place
+        };
+        if go {
+            toggle(conn, now, root, Some(id), out)?;
+        }
+    }
+    Ok(())
+}
+
+impl Library {
+    /// Applies a change to a project, a person, an item, an assignment or a curator note,
+    /// and records it in the history with its values before and after.
+    ///
+    /// A change by the curator is skipped when the user refused it before (they undid a
+    /// change with the same fingerprint, or removed the record it created), and leaves
+    /// alone the fields the user changed last. Fields that already hold the given values
+    /// are left out; a change that would change nothing is skipped.
+    pub fn apply_change(&mut self, change: NewChange) -> Result<ChangeOutcome> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let outcome = apply(&tx, now, change, None)?;
+        tx.commit()?;
+        Ok(outcome)
+    }
+
+    /// Undoes a change whose effect is in place, and the changes that depend on it. The
+    /// undo is a change by the user; undoing an undo is a redo. Returns the new changes,
+    /// the undo of `id` first.
+    pub fn undo_change(&mut self, id: Id) -> Result<Vec<Change>> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        if load_change(&tx, id)?.state != ChangeState::Applied {
+            return Err(StorageError::Invalid("this change is already undone"));
+        }
+        let root = root_of(&tx, id)?;
+        let mut out = Vec::new();
+        toggle(&tx, now, root, None, &mut out)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Redoes a change that was undone, and the changes its undo took away. Returns the
+    /// new changes, the redo of `id` first.
+    pub fn redo_change(&mut self, id: Id) -> Result<Vec<Change>> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let change = load_change(&tx, id)?;
+        if change.undoes_id.is_some() {
+            return Err(StorageError::Invalid(
+                "redo the original change, or undo this one",
+            ));
+        }
+        if change.state != ChangeState::Undone {
+            return Err(StorageError::Invalid("this change is not undone"));
+        }
+        let mut out = Vec::new();
+        toggle(&tx, now, id, None, &mut out)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// A change by id.
+    pub fn change(&self, id: Id) -> Result<Change> {
+        load_change(&self.conn, id)
+    }
+
+    /// The history of a record, oldest first.
+    pub fn history(&self, target_kind: TargetKind, target_id: Id) -> Result<Vec<Change>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {CHANGE_COLUMNS} FROM change WHERE target_kind = ?1 AND target_id = ?2
+             ORDER BY rowid"
+        ))?;
+        let rows = stmt.query_map(
+            params![target_kind.as_str(), target_id.to_string()],
+            change_row,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_json_sorts_keys() {
+        let a: Value =
+            serde_json::from_str(r#"{"b":1,"a":{"d":[1,{"z":0,"y":1}],"c":null}}"#).unwrap();
+        let b: Value =
+            serde_json::from_str(r#"{"a":{"c":null,"d":[1,{"y":1,"z":0}]},"b":1}"#).unwrap();
+        assert_eq!(canonical(&a), canonical(&b));
+        assert_eq!(
+            canonical(&a),
+            r#"{"a":{"c":null,"d":[1,{"y":1,"z":0}]},"b":1}"#
+        );
+    }
+
+    #[test]
+    fn fingerprints_ignore_volatile_values() {
+        let mut first = Fields::new();
+        first.insert("text".into(), "Ship it".into());
+        first.insert("confidence".into(), 0.81.into());
+        let mut second = first.clone();
+        second.insert("confidence".into(), 0.93.into());
+        let a = fingerprint(TargetKind::Item, Operation::Create, None, &first);
+        assert_eq!(
+            a,
+            fingerprint(TargetKind::Item, Operation::Create, None, &second)
+        );
+        assert_eq!(a.len(), 64);
+        let mut removed = Fields::new();
+        removed.insert(REMOVED_AT.into(), 5.into());
+        let mut later = Fields::new();
+        later.insert(REMOVED_AT.into(), 9.into());
+        let id = new_id();
+        assert_eq!(
+            fingerprint(TargetKind::Item, Operation::Remove, Some(id), &removed),
+            fingerprint(TargetKind::Item, Operation::Remove, Some(id), &later)
+        );
+        assert_ne!(
+            fingerprint(TargetKind::Item, Operation::Remove, Some(id), &removed),
+            fingerprint(
+                TargetKind::Item,
+                Operation::Remove,
+                Some(new_id()),
+                &removed
+            )
+        );
+    }
+
+    #[test]
+    fn aliases_are_trimmed_deduplicated_and_sorted() {
+        let value = serde_json::json!([" Zeta ", "alpha", "ALPHA", "", "Beta"]);
+        assert_eq!(
+            normalize_aliases(&value).unwrap(),
+            serde_json::json!(["alpha", "Beta", "Zeta"])
+        );
+        assert!(normalize_aliases(&serde_json::json!("x")).is_err());
+    }
+}

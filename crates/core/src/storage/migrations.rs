@@ -15,6 +15,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0003_providers.sql"),
     include_str!("migrations/0004_model_usage.sql"),
     include_str!("migrations/0005_audio_retention.sql"),
+    include_str!("migrations/0006_knowledge.sql"),
 ];
 
 /// Schema version written by this build.
@@ -101,6 +102,20 @@ mod tests {
             "model_usage",
             "segment_search",
             "text_search",
+            "project",
+            "project_alias",
+            "person",
+            "person_alias",
+            "assignment",
+            "item",
+            "evidence",
+            "curation",
+            "change",
+            "doubt",
+            "curator_note",
+            "page",
+            "page_version",
+            "page_citation",
         ] {
             assert!(tables.iter().any(|t| t == table), "missing table {table}");
         }
@@ -152,6 +167,217 @@ mod tests {
         )
         .unwrap();
         assert!(!hold("new"));
+    }
+
+    /// Phase 1 data in every table of schema version 5.
+    const PHASE_1_DATA: &str = "
+        INSERT INTO source (id, kind, title, title_origin, language, occurred_at, created_at, updated_at)
+        VALUES ('01900000-0000-7000-8000-000000000001', 'meeting', 'Kickoff', 'auto', 'it', 10, 10, 20),
+               ('01900000-0000-7000-8000-000000000002', 'note', 'Ideas', 'user', NULL, 30, 30, 40);
+        INSERT INTO source (id, kind, occurred_at, created_at, updated_at, deleted_at)
+        VALUES ('01900000-0000-7000-8000-000000000003', 'note', 50, 50, 50, 60);
+        INSERT INTO meeting (source_id, status, duration_ms, audio_deleted_at, error_code, audio_on_hold)
+        VALUES ('01900000-0000-7000-8000-000000000001', 'ready', 120000, NULL, NULL, 1);
+        INSERT INTO track (id, meeting_id, role, audio_path, timing_path, device)
+        VALUES ('01900000-0000-7000-8000-000000000004', '01900000-0000-7000-8000-000000000001', 'me', 'audio/m1/me.wav', 'audio/m1/me.timing', 'Mic'),
+               ('01900000-0000-7000-8000-000000000005', '01900000-0000-7000-8000-000000000001', 'others', 'audio/m1/others.wav', NULL, NULL);
+        INSERT INTO source_version (id, source_id, number, origin, engine, body, created_at, edited_at)
+        VALUES ('01900000-0000-7000-8000-000000000006', '01900000-0000-7000-8000-000000000001', 1, 'transcription', 'parakeet-ultra-fp32', NULL, 11, 11);
+        INSERT INTO transcript_segment (id, version_id, seq, role, start_ms, end_ms, text)
+        VALUES (1, '01900000-0000-7000-8000-000000000006', 0, 'me', 0, 1500, 'Approviamo il budget'),
+               (2, '01900000-0000-7000-8000-000000000006', 1, 'others', 1500, 3000, 'Perfetto, procediamo');
+        UPDATE source_version SET sealed_at = 12 WHERE id = '01900000-0000-7000-8000-000000000006';
+        INSERT INTO source_version (id, source_id, number, origin, engine, body, created_at, edited_at, sealed_at)
+        VALUES ('01900000-0000-7000-8000-000000000007', '01900000-0000-7000-8000-000000000002', 1, 'editor', NULL, 'Una nota sul budget', 31, 32, 33),
+               ('01900000-0000-7000-8000-000000000008', '01900000-0000-7000-8000-000000000002', 2, 'editor', NULL, 'Una nota aperta', 41, 42, NULL);
+        INSERT INTO recording_note (id, meeting_id, at_ms, text, created_at, updated_at)
+        VALUES ('01900000-0000-7000-8000-000000000009', '01900000-0000-7000-8000-000000000001', 900, 'Budget!', 10, 10);
+        INSERT INTO summary (id, version_id, title, body, key_points, language, model, prompt_version, created_at)
+        VALUES ('01900000-0000-7000-8000-000000000010', '01900000-0000-7000-8000-000000000006', 'Kickoff', 'Si approva il budget', '[{\"text\":\"Budget\",\"at_ms\":0}]',
+                'it', 'model', 'summary-v1', 13);
+        INSERT INTO setting (key, value) VALUES ('meeting.language', 'it'), ('audio.retention', '7_days');
+        INSERT INTO job (id, kind, target_id, state, attempts, max_attempts, run_after,
+                         error_code, error_detail, created_at, updated_at, finished_at)
+        VALUES ('01900000-0000-7000-8000-000000000011', 'transcribe', '01900000-0000-7000-8000-000000000001', 'done', 1, 5, 10, NULL, NULL, 10, 11, 11),
+               ('01900000-0000-7000-8000-000000000012', 'summarize', '01900000-0000-7000-8000-000000000001', 'failed', 5, 5, 10, 'network', 'timeout', 10, 12, 12),
+               ('01900000-0000-7000-8000-000000000013', 'summarize', '01900000-0000-7000-8000-000000000002', 'queued', 0, 5, 45, NULL, NULL, 45, 45, NULL);
+        INSERT INTO provider (id, name, base_url, key_ref, catalog_fetched_at, created_at, updated_at)
+        VALUES ('01900000-0000-7000-8000-000000000014', 'Local', 'http://localhost:1234/v1', NULL, 5, 1, 2);
+        INSERT INTO provider_model (provider_id, model_id, listed, context_tokens, max_output_tokens,
+                                    context_tokens_override, max_output_tokens_override, updated_at,
+                                    input_price_micros, output_price_micros)
+        VALUES ('01900000-0000-7000-8000-000000000014', 'qwen', 1, 32768, 4096, NULL, 2048, 3, 100000, 200000);
+        INSERT INTO task_model (task, provider_id, model_id, updated_at) VALUES ('summary', '01900000-0000-7000-8000-000000000014', 'qwen', 4);
+        INSERT INTO model_usage (id, at, provider_id, model_id, task, input_tokens, output_tokens, cost_micros)
+        VALUES (1, 13, '01900000-0000-7000-8000-000000000014', 'qwen', 'summary', 1200, 300, 180);
+    ";
+
+    /// The phase 1 tables, and the column that orders their rows.
+    const PHASE_1_TABLES: &[(&str, &str)] = &[
+        ("source", "id"),
+        ("source_version", "id"),
+        ("meeting", "source_id"),
+        ("track", "id"),
+        ("transcript_segment", "id"),
+        ("recording_note", "id"),
+        ("summary", "id"),
+        ("setting", "key"),
+        ("job", "id"),
+        ("provider", "id"),
+        ("provider_model", "model_id"),
+        ("task_model", "task"),
+        ("model_usage", "id"),
+    ];
+
+    /// Every row of the phase 1 tables, column by column.
+    fn dump(conn: &Connection) -> Vec<(String, Vec<Vec<rusqlite::types::Value>>)> {
+        PHASE_1_TABLES
+            .iter()
+            .map(|(table, order)| {
+                let mut stmt = conn
+                    .prepare(&format!("SELECT * FROM {table} ORDER BY {order}"))
+                    .unwrap();
+                let columns = stmt.column_count();
+                let rows = stmt
+                    .query_map([], |row| {
+                        (0..columns)
+                            .map(|i| row.get(i))
+                            .collect::<rusqlite::Result<Vec<_>>>()
+                    })
+                    .unwrap()
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .unwrap();
+                (table.to_string(), rows)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_phase_1_library_upgrades_without_losing_anything() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = {
+            let mut conn = Connection::open(dir.path().join(super::super::DATABASE_FILE)).unwrap();
+            conn.pragma_update(None, "foreign_keys", true).unwrap();
+            migrate(&mut conn, &MIGRATIONS[..5]).unwrap();
+            conn.execute_batch(PHASE_1_DATA).unwrap();
+            dump(&conn)
+        };
+        assert!(before.iter().all(|(_, rows)| !rows.is_empty()));
+
+        let library = super::super::Library::open(dir.path()).unwrap();
+        assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(dump(&library.conn), before);
+        let integrity: String = library
+            .conn
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(integrity, "ok");
+        let broken: i64 = library
+            .conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(broken, 0);
+
+        // Search, jobs and sealed versions behave as before.
+        let found: i64 = library
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM segment_search WHERE segment_search MATCH 'budget'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(found, 1);
+        let id = |text: &str| super::super::parse_id(text).unwrap();
+        let queued = library.active_jobs().unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(
+            queued[0].target_id,
+            id("01900000-0000-7000-8000-000000000002")
+        );
+        assert_eq!(
+            library
+                .jobs_for(id("01900000-0000-7000-8000-000000000001"))
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            library
+                .source(id("01900000-0000-7000-8000-000000000001"))
+                .unwrap()
+                .title,
+            "Kickoff"
+        );
+        assert_eq!(
+            library
+                .segments(id("01900000-0000-7000-8000-000000000006"))
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(
+            library
+                .conn
+                .execute("UPDATE source_version SET body = 'x' WHERE id = '01900000-0000-7000-8000-000000000007'", [])
+                .is_err()
+        );
+        assert!(
+            library
+                .conn
+                .execute(
+                    "INSERT INTO job (id, kind, target_id, state, max_attempts, run_after, created_at, updated_at)
+                     VALUES ('j4', 'summarize', '01900000-0000-7000-8000-000000000002', 'queued', 5, 0, 0, 0)",
+                    [],
+                )
+                .is_err(),
+            "one active job of a kind per source"
+        );
+        // The user exists, and the knowledge starts empty.
+        assert!(library.me().unwrap().is_me);
+        assert!(library.projects().unwrap().is_empty());
+
+        // Purging a source still removes its jobs.
+        library
+            .conn
+            .execute(
+                "DELETE FROM source WHERE id = '01900000-0000-7000-8000-000000000001'",
+                [],
+            )
+            .unwrap();
+        let jobs: i64 = library
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM job WHERE target_id = '01900000-0000-7000-8000-000000000001'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(jobs, 0);
+    }
+
+    #[test]
+    fn jobs_accept_the_curator_kinds() {
+        let mut conn = memory();
+        migrate(&mut conn, MIGRATIONS).unwrap();
+        let insert = |id: &str, kind: &str, target: Option<&str>| {
+            conn.execute(
+                "INSERT INTO job (id, kind, target_id, state, max_attempts, run_after, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, 'queued', 5, 0, 0, 0)",
+                rusqlite::params![id, kind, target],
+            )
+        };
+        assert!(insert("a", "write_page", Some("page")).is_ok());
+        assert!(insert("b", "maintain", None).is_ok());
+        assert!(
+            insert("c", "maintain", None).is_err(),
+            "one maintain pass at a time"
+        );
+        assert!(insert("d", "maintain", Some("x")).is_err());
+        assert!(insert("e", "curate", None).is_err());
+        assert!(insert("f", "index", Some("x")).is_err());
     }
 
     #[test]
