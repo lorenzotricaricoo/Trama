@@ -1,0 +1,247 @@
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { Button } from 'react-aria-components';
+import { useI18n } from '../i18n/I18nProvider';
+import type { ShowNotice } from '../shell/Notice';
+import { onMac } from '../shell/shortcuts';
+import { ChatTeardropTextIcon, CheckIcon, XIcon } from '../ui/icons';
+import {
+  addCuratorNote,
+  editCuratorNote,
+  removeCuratorNote,
+  type CuratorNote,
+  type Item,
+} from './api';
+import { useDay } from './format';
+import { Tile } from './Tile';
+import { useChangeNotice } from './useChangeNotice';
+import './history.css';
+
+/** What a note is about: the page, or one of its items. */
+export type NoteTargetRef =
+  | { kind: 'project' | 'person'; id: string; name: string }
+  | { kind: 'item'; id: string; text: string; itemKind: Item['kind'] };
+
+/** Opens the composer from elsewhere on the page (the header button, an item's menu). */
+export interface CuratorNotesHandle {
+  write: (target?: NoteTargetRef) => void;
+}
+
+interface Composer {
+  target: NoteTargetRef;
+  /** The note being edited, or null for a new one. */
+  editing: string | null;
+  text: string;
+}
+
+/**
+ * The notes for the curator on a project or person page (ADR 0009): the opposite of a
+ * doubt, the user tells the curator something. Writing, editing and removing a note are
+ * changes, shown in the history and undone like any other.
+ */
+export function CuratorNotes({
+  ref,
+  page,
+  notes,
+  items,
+  onNotice,
+  onChanged,
+}: {
+  ref?: Ref<CuratorNotesHandle>;
+  page: { kind: 'project' | 'person'; id: string; name: string };
+  notes: readonly CuratorNote[];
+  /** The page's items, to name the item a note is about. */
+  items: readonly Item[];
+  onNotice: ShowNotice;
+  onChanged: () => void;
+}) {
+  const { t } = useI18n();
+  const day = useDay();
+  const announce = useChangeNotice(onNotice, onChanged);
+  const [composer, setComposer] = useState<Composer | null>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const tile = useRef<HTMLDivElement>(null);
+  const pageTarget: NoteTargetRef = { kind: page.kind, id: page.id, name: page.name };
+
+  useImperativeHandle(ref, () => ({
+    write: (target) => setComposer({ target: target ?? pageTarget, editing: null, text: '' }),
+  }));
+
+  // The composer takes the focus when it opens, and shows in the page.
+  const open = composer !== null;
+  const targetKey = composer ? `${composer.target.id}-${composer.editing}` : '';
+  useEffect(() => {
+    if (!open) return;
+    area.current?.focus();
+    tile.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, targetKey]);
+
+  const itemOf = (note: CuratorNote) =>
+    note.targetKind === 'item' ? items.find((item) => item.id === note.targetId) : undefined;
+  const targetOf = (note: CuratorNote): NoteTargetRef => {
+    const item = itemOf(note);
+    return item ? { kind: 'item', id: item.id, text: item.text, itemKind: item.kind } : pageTarget;
+  };
+
+  const fail = (error: unknown) => {
+    console.error('Cannot save the note', error);
+    onNotice(t('note-failed'));
+  };
+  const save = () => {
+    if (!composer) return;
+    const text = composer.text.trim();
+    if (!text) return;
+    const { target, editing } = composer;
+    setComposer(null);
+    if (editing) {
+      editCuratorNote(editing, text)
+        .then((change) => announce(t('note-edited'), change))
+        .catch(fail);
+    } else {
+      addCuratorNote(target.kind, target.id, text)
+        .then((change) => announce(t('note-saved'), change))
+        .catch(fail);
+    }
+  };
+  const remove = (note: CuratorNote) => {
+    removeCuratorNote(note.id)
+      .then((change) => announce(t('note-removed'), change))
+      .catch(fail);
+  };
+
+  const chip = (target: NoteTargetRef) =>
+    target.kind === 'item'
+      ? t('note-item-chip', { kind: target.itemKind, text: target.text })
+      : target.name;
+  const placeholder = (target: NoteTargetRef) =>
+    target.kind === 'item'
+      ? t('note-placeholder-item')
+      : t(target.kind === 'project' ? 'note-placeholder-project' : 'note-placeholder-person', {
+          name: target.name,
+        });
+  const shortcut = onMac() ? '⌘↵' : 'Ctrl ↵';
+
+  return (
+    <div ref={tile} className="nt-wrap">
+      <Tile
+        title={
+          <span className="pj-notes-h">
+            <ChatTeardropTextIcon aria-hidden />
+            {t('project-notes')}
+          </span>
+        }
+        count={notes.length > 0 ? String(notes.length) : undefined}
+        action={
+          !open && (
+            <Button
+              className="nt-write"
+              onPress={() => setComposer({ target: pageTarget, editing: null, text: '' })}
+            >
+              {t('note-write-short')}
+            </Button>
+          )
+        }
+      >
+        {composer && (
+          <div className="nt-comp">
+            <div className="nt-ctop">
+              <span>{t('note-composer-target')}</span>
+              <span className="chip nt-target">{chip(composer.target)}</span>
+              {composer.target.kind === 'item' && composer.editing === null && (
+                <Button
+                  className="icon-btn nt-cx"
+                  aria-label={t('note-composer-whole-page')}
+                  onPress={() => setComposer({ ...composer, target: pageTarget })}
+                >
+                  <XIcon aria-hidden />
+                </Button>
+              )}
+            </div>
+            <textarea
+              ref={area}
+              className="nt-ta"
+              aria-label={t('note-label')}
+              placeholder={placeholder(composer.target)}
+              value={composer.text}
+              rows={3}
+              onChange={(event) => setComposer({ ...composer, text: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault();
+                  save();
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setComposer(null);
+                }
+              }}
+            />
+            <p className="nt-hint">
+              {t('note-hint', {
+                scope: composer.target.kind === 'item' ? t('note-scope-item') : page.name,
+              })}
+            </p>
+            <div className="nt-acts">
+              <Button className="btn" onPress={() => setComposer(null)}>
+                {t('note-cancel')}
+              </Button>
+              <Button className="btn pj-primary" isDisabled={!composer.text.trim()} onPress={save}>
+                {composer.editing ? t('note-save-edit') : t('note-save')}
+                <kbd className="kbd nt-kbd" aria-hidden>
+                  {shortcut}
+                </kbd>
+              </Button>
+            </div>
+          </div>
+        )}
+        {notes.length === 0 && !open ? (
+          <p className="pj-none nt-empty">{t('note-empty')}</p>
+        ) : (
+          <ul className="pj-rows">
+            {notes.map((note) => {
+              const item = itemOf(note);
+              return (
+                <li
+                  key={note.id}
+                  className="pj-note"
+                  data-editing={composer?.editing === note.id || undefined}
+                >
+                  <q className="pj-note-q">{note.text}</q>
+                  {item && (
+                    <span className="chip nt-item">
+                      {t('note-item-chip', { kind: item.kind, text: item.text })}
+                    </span>
+                  )}
+                  <span className="pj-note-m">
+                    <span className="pj-note-ok">
+                      <CheckIcon aria-hidden />
+                      {t('project-note-taken')}
+                    </span>
+                    <span>{t('project-note-by-you', { date: day(note.createdAt) })}</span>
+                    <span className="nt-na">
+                      <Button
+                        className="nt-link"
+                        aria-label={t('note-edit-label', { text: note.text })}
+                        onPress={() =>
+                          setComposer({ target: targetOf(note), editing: note.id, text: note.text })
+                        }
+                      >
+                        {t('note-edit')}
+                      </Button>
+                      <Button
+                        className="nt-link"
+                        aria-label={t('note-remove-label', { text: note.text })}
+                        onPress={() => remove(note)}
+                      >
+                        {t('note-remove')}
+                      </Button>
+                    </span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Tile>
+    </div>
+  );
+}

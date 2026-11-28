@@ -338,14 +338,13 @@
 }
 
 /* Actions: a check that shows the state, the text, the owner and the state in words. */
+/* The check and the text take their columns; owner, project, state and menu follow. */
 .pj-act {
-  grid-template-columns: 18px minmax(0, 1fr) auto auto;
+  grid-template-columns: 18px minmax(0, 1fr);
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
   align-items: center;
   gap: 12px;
-}
-
-.pj-act:has(.pj-act-project) {
-  grid-template-columns: 18px minmax(0, 1fr) auto auto auto;
 }
 
 .pj-check {

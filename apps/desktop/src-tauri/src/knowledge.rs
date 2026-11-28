@@ -12,7 +12,7 @@ use tauri::State;
 use trama_core::jobs::lock;
 use trama_core::storage::{
     Actor, ChangeOutcome, CuratorNote, Evidence, Fields, Id, Item, ItemFilter, ItemKind, ItemState,
-    Library, NewChange, Person, Project, ProjectColor, TargetKind, Timestamp,
+    ItemWithEvidence, Library, NewChange, Person, Project, ProjectColor, TargetKind, Timestamp,
 };
 
 use crate::jobs::Core;
@@ -111,6 +111,9 @@ pub struct PersonPayload {
 #[serde(rename_all = "camelCase")]
 pub struct CuratorNotePayload {
     pub id: String,
+    /// What the note is about: `project`, `person` or `item`.
+    pub target_kind: &'static str,
+    pub target_id: String,
     pub text: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -188,16 +191,18 @@ pub(crate) fn person_payload(person: &Person) -> PersonPayload {
     }
 }
 
-fn note_payload(note: &CuratorNote) -> CuratorNotePayload {
+pub(crate) fn note_payload(note: &CuratorNote) -> CuratorNotePayload {
     CuratorNotePayload {
         id: note.id.to_string(),
+        target_kind: note.target_kind.as_str(),
+        target_id: note.target_id.to_string(),
         text: note.text.clone(),
         created_at: note.created_at,
         updated_at: note.updated_at,
     }
 }
 
-const fn kind_str(kind: ItemKind) -> &'static str {
+pub(crate) const fn kind_str(kind: ItemKind) -> &'static str {
     match kind {
         ItemKind::Decision => "decision",
         ItemKind::Action => "action",
@@ -206,11 +211,11 @@ const fn kind_str(kind: ItemKind) -> &'static str {
     }
 }
 
-fn parse_id(id: &str) -> Result<Id, String> {
+pub(crate) fn parse_id(id: &str) -> Result<Id, String> {
     Id::parse_str(id).map_err(|_| "invalid_id".to_owned())
 }
 
-fn storage_error(err: impl std::fmt::Display) -> String {
+pub(crate) fn storage_error(err: impl std::fmt::Display) -> String {
     err.to_string()
 }
 
@@ -494,19 +499,11 @@ pub fn project_page(library: &Library, id: Id) -> Result<ProjectPagePayload, Str
         }
     }
 
-    let mut history = library
-        .history(TargetKind::Project, project.id)
+    let history = library
+        .project_history(project.id)
         .map_err(storage_error)?
         .len();
-    for entry in &entries {
-        history += library
-            .history(TargetKind::Item, entry.item.id)
-            .map_err(storage_error)?
-            .len();
-    }
-    let notes = library
-        .curator_notes(TargetKind::Project, project.id)
-        .map_err(storage_error)?;
+    let notes = page_notes(library, TargetKind::Project, project.id, &entries)?;
 
     Ok(ProjectPagePayload {
         project: project_payload(&project),
@@ -518,8 +515,27 @@ pub fn project_page(library: &Library, id: Id) -> Result<ProjectPagePayload, Str
     })
 }
 
+/// The notes about a page and about its items, oldest first.
+fn page_notes(
+    library: &Library,
+    kind: TargetKind,
+    id: Id,
+    entries: &[ItemWithEvidence],
+) -> Result<Vec<CuratorNote>, String> {
+    let mut notes = library.curator_notes(kind, id).map_err(storage_error)?;
+    for entry in entries {
+        notes.extend(
+            library
+                .curator_notes(TargetKind::Item, entry.item.id)
+                .map_err(storage_error)?,
+        );
+    }
+    notes.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+    Ok(notes)
+}
+
 /// The id of the change applied, or `None` when nothing changed.
-fn applied_id(outcome: ChangeOutcome) -> Option<String> {
+pub(crate) fn applied_id(outcome: ChangeOutcome) -> Option<String> {
     outcome.applied().map(|change| change.id.to_string())
 }
 
@@ -760,12 +776,10 @@ pub fn person_page(library: &Library, id: Id) -> Result<PersonPagePayload, Strin
     });
 
     let history = library
-        .history(TargetKind::Person, person.id)
+        .person_history(person.id)
         .map_err(storage_error)?
         .len();
-    let notes = library
-        .curator_notes(TargetKind::Person, person.id)
-        .map_err(storage_error)?;
+    let notes = page_notes(library, TargetKind::Person, person.id, &entries)?;
 
     Ok(PersonPagePayload {
         person: person_payload(&person),

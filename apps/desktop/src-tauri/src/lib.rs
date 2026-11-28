@@ -6,6 +6,7 @@
 mod activity;
 mod background;
 mod dock_icon;
+mod history;
 mod jobs;
 mod knowledge;
 mod meetings;
@@ -366,6 +367,13 @@ pub fn run() {
             knowledge::update_person_details,
             knowledge::add_person_name,
             knowledge::merge_people,
+            history::get_project_history,
+            history::get_person_history,
+            history::redo_change,
+            history::set_action_closed,
+            history::add_curator_note,
+            history::edit_curator_note,
+            history::remove_curator_note,
             recording::start_recording,
             recording::stop_recording,
             recording::recording_status,

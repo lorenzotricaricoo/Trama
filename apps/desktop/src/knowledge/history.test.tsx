@@ -1,0 +1,364 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { I18nProvider } from '../i18n/I18nProvider';
+import type { SourceRow } from '../notes/api';
+import type { CuratorNote, HistoryEntry, Item, ProjectPage } from './api';
+import ProjectScreen from './ProjectScreen';
+
+/** A core in memory, behind the same commands as `knowledge.rs` and `history.rs`. */
+const core = vi.hoisted(() => ({
+  calls: [] as { cmd: string; args: Record<string, unknown> }[],
+  page: null as unknown,
+  history: [] as unknown[],
+}));
+
+vi.mock('@tauri-apps/api/core', () => ({
+  isTauri: () => true,
+  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
+    core.calls.push({ cmd, args });
+    switch (cmd) {
+      case 'get_project_page':
+        return Promise.resolve(core.page);
+      case 'get_project_history':
+        return Promise.resolve(core.history);
+      case 'set_action_closed':
+        return Promise.resolve('close-1');
+      case 'add_curator_note':
+        return Promise.resolve('note-1');
+      case 'edit_curator_note':
+        return Promise.resolve('edit-1');
+      case 'remove_curator_note':
+        return Promise.resolve('remove-1');
+      case 'undo_change':
+      case 'redo_change':
+        return Promise.resolve();
+      default:
+        return Promise.reject(new Error(`unexpected command ${cmd}`));
+    }
+  }),
+}));
+
+const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+
+const at = (hour: number) => new Date(2026, 10, 27, hour, 5).getTime();
+
+const KICKOFF: SourceRow = {
+  id: 'kickoff',
+  kind: 'meeting',
+  title: 'Atlas kickoff',
+  occurredAt: at(9),
+  updatedAt: at(9),
+  preview: null,
+  status: 'ready',
+  durationMs: 40 * 60_000,
+};
+
+function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): Item {
+  return {
+    state: 'open',
+    projectId: 'atlas',
+    ownerId: null,
+    dueOn: null,
+    decidedOn: null,
+    closedBy: null,
+    createdAt: at(9),
+    citations: [],
+    ...overrides,
+  };
+}
+
+const KEYS = item({
+  id: 'a1',
+  kind: 'action',
+  text: 'Send the test keys',
+  citations: [
+    {
+      sourceId: 'kickoff',
+      role: 'opened',
+      atMs: 754_000,
+      quote: 'Giulia sends the keys',
+      charStart: null,
+      charEnd: null,
+    },
+  ],
+});
+
+function page(notes: CuratorNote[] = []): ProjectPage {
+  return {
+    project: {
+      id: 'atlas',
+      name: 'Atlas',
+      description: '',
+      icon: 'globe-hemisphere-west',
+      color: 'pc2',
+      aliases: [],
+      archived: false,
+      createdAt: at(9),
+      updatedAt: at(9),
+    },
+    sources: [KICKOFF],
+    items: [KEYS, item({ id: 'a2', kind: 'action', text: 'Share the spec', state: 'done' })],
+    people: [],
+    notes,
+    history: 3,
+  };
+}
+
+function entry(overrides: Partial<HistoryEntry> & Pick<HistoryEntry, 'id'>): HistoryEntry {
+  return {
+    at: at(10),
+    actor: 'user',
+    operation: 'create',
+    targetKind: 'item',
+    targetId: 'a1',
+    state: 'applied',
+    subject: 'Send the test keys',
+    itemKind: 'action',
+    about: null,
+    fields: [],
+    citation: null,
+    source: null,
+    fromDoubt: false,
+    ...overrides,
+  };
+}
+
+const HISTORY: HistoryEntry[] = [
+  entry({ id: 'c3', at: at(12), operation: 'close' }),
+  entry({
+    id: 'c2',
+    at: at(11),
+    operation: 'update',
+    targetKind: 'project',
+    targetId: 'atlas',
+    subject: 'Atlas',
+    itemKind: null,
+    fields: [{ key: 'name', before: 'Portal', after: 'Atlas' }],
+    state: 'undone',
+  }),
+  entry({
+    id: 'c1',
+    actor: 'curator',
+    citation: KEYS.citations[0] ?? null,
+    source: KICKOFF,
+  }),
+];
+
+function renderProject() {
+  const handlers = {
+    onNotice: vi.fn(),
+    onChanged: vi.fn(),
+    onOpenCitation: vi.fn(),
+    onOpenSource: vi.fn(),
+    onOpenProject: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(
+    <I18nProvider locale="en">
+      <ProjectScreen projectId="atlas" revision={0} projects={[]} {...handlers} />
+    </I18nProvider>,
+  );
+  return { user, ...handlers };
+}
+
+beforeEach(() => {
+  core.calls = [];
+  core.page = page();
+  core.history = HISTORY;
+});
+
+describe('History drawer', () => {
+  it('lists the changes, the curator with its source and the user as “by you”', async () => {
+    const { user, onOpenCitation } = renderProject();
+    await user.click(await screen.findByRole('button', { name: /History/ }));
+    const drawer = await screen.findByRole('dialog', { name: 'History' });
+    expect(commands('get_project_history')[0]?.args).toEqual({ id: 'atlas' });
+    expect(within(drawer).getByText('Atlas · 3 changes · 2 by you')).toBeInTheDocument();
+
+    const rows = within(drawer).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]!).getByText('Action closed')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('by you')).toBeInTheDocument();
+    // An undone change is struck through and offers Redo.
+    expect(within(rows[1]!).getByText('undone')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Portal')).toHaveClass('hd-was');
+    expect(
+      within(rows[1]!).getByRole('button', { name: 'Redo: Project renamed · Atlas' }),
+    ).toBeInTheDocument();
+    // The curator's change opens its source at the minute.
+    expect(within(rows[2]!).getByText('New action')).toBeInTheDocument();
+    await user.click(within(rows[2]!).getByRole('button', { name: 'Open Atlas kickoff at 12:34' }));
+    expect(onOpenCitation).toHaveBeenCalledWith(KEYS.citations[0], KICKOFF);
+  });
+
+  it('filters by who made the change', async () => {
+    const { user } = renderProject();
+    await user.click(await screen.findByRole('button', { name: /History/ }));
+    const drawer = await screen.findByRole('dialog', { name: 'History' });
+    await user.click(within(drawer).getByRole('radio', { name: /By the curator/ }));
+    expect(within(drawer).getAllByRole('listitem')).toHaveLength(1);
+    core.history = [HISTORY[0]!];
+    await user.click(within(drawer).getByRole('radio', { name: /All/ }));
+    expect(within(drawer).getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('shows an empty state when the filter leaves nothing', async () => {
+    core.history = [HISTORY[0]!];
+    const { user } = renderProject();
+    await user.click(await screen.findByRole('button', { name: /History/ }));
+    const drawer = await screen.findByRole('dialog', { name: 'History' });
+    await user.click(within(drawer).getByRole('radio', { name: /By the curator/ }));
+    expect(within(drawer).getByText('Nothing here')).toBeInTheDocument();
+  });
+
+  it('undoes and redoes a change from its row, with a notice that offers the opposite', async () => {
+    const { user, onNotice, onChanged } = renderProject();
+    await user.click(await screen.findByRole('button', { name: /History/ }));
+    const drawer = await screen.findByRole('dialog', { name: 'History' });
+    await user.click(
+      within(drawer).getByRole('button', { name: 'Undo: Action closed · Send the test keys' }),
+    );
+    await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'c3' }));
+    expect(onChanged).toHaveBeenCalled();
+    const [text, action] = onNotice.mock.lastCall as [string, { label: string; run: () => void }];
+    expect(text).toBe('Change undone');
+    expect(action.label).toBe('Redo');
+    action.run();
+    await waitFor(() => expect(commands('redo_change')[0]?.args).toEqual({ changeId: 'c3' }));
+
+    await user.click(within(drawer).getByRole('button', { name: 'Redo: Project renamed · Atlas' }));
+    await waitFor(() => expect(commands('redo_change')[1]?.args).toEqual({ changeId: 'c2' }));
+  });
+
+  it('closes with Escape', async () => {
+    const { user } = renderProject();
+    await user.click(await screen.findByRole('button', { name: /History/ }));
+    await screen.findByRole('dialog', { name: 'History' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
+describe('Actions', () => {
+  it('closes an action by hand with its checkbox, with Undo', async () => {
+    const { user, onNotice } = renderProject();
+    const check = await screen.findByRole('checkbox', { name: 'Closed: Send the test keys' });
+    expect(check).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Closed: Share the spec' })).toBeChecked();
+    await user.click(check);
+    await waitFor(() =>
+      expect(commands('set_action_closed')[0]?.args).toEqual({ id: 'a1', closed: true }),
+    );
+    const [text, action] = onNotice.mock.lastCall as [string, { label: string }];
+    expect(text).toBe('Action closed by you');
+    expect(action.label).toBe('Undo');
+  });
+
+  it('reopens a closed action from its menu', async () => {
+    const { user, onNotice } = renderProject();
+    const row = (await screen.findByText('Share the spec')).closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'More on this action' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reopen the action' }));
+    await waitFor(() =>
+      expect(commands('set_action_closed')[0]?.args).toEqual({ id: 'a2', closed: false }),
+    );
+    expect(onNotice.mock.lastCall?.[0]).toBe('Action reopened');
+  });
+
+  it('opens the source of an action from its menu', async () => {
+    const { user, onOpenCitation } = renderProject();
+    const row = (await screen.findByText('Send the test keys')).closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'More on this action' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Open the source/ }));
+    expect(onOpenCitation).toHaveBeenCalledWith(KEYS.citations[0], KICKOFF);
+  });
+});
+
+describe('Notes for the curator', () => {
+  it('writes a note on the page with ⌘↵', async () => {
+    const { user, onNotice } = renderProject();
+    await screen.findByText('Send the test keys');
+    expect(screen.getByText(/The opposite of a doubt/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    const field = screen.getByRole('textbox', { name: 'Note for the curator' });
+    expect(field).toHaveFocus();
+    await user.type(field, 'Atlas is also called Portal');
+    await user.keyboard('{Meta>}{Enter}{/Meta}');
+    await waitFor(() =>
+      expect(commands('add_curator_note')[0]?.args).toEqual({
+        targetKind: 'project',
+        targetId: 'atlas',
+        text: 'Atlas is also called Portal',
+      }),
+    );
+    const [text, action] = onNotice.mock.lastCall as [string, { label: string }];
+    expect(text).toBe('Note for the curator saved');
+    expect(action.label).toBe('Undo');
+  });
+
+  it('writes a note on an action from its menu, or on the whole page instead', async () => {
+    const { user } = renderProject();
+    const row = (await screen.findByText('Send the test keys')).closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'More on this action' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Note for the curator…' }));
+    expect(screen.getByText('Action · Send the test keys')).toBeInTheDocument();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Note for the curator' }),
+      'Marco sends them',
+    );
+    await user.click(screen.getByRole('button', { name: /Save the note/ }));
+    await waitFor(() =>
+      expect(commands('add_curator_note')[0]?.args).toEqual({
+        targetKind: 'item',
+        targetId: 'a1',
+        text: 'Marco sends them',
+      }),
+    );
+  });
+
+  it('cancels the composer with Escape', async () => {
+    const { user } = renderProject();
+    await screen.findByText('Send the test keys');
+    await user.click(screen.getByRole('button', { name: 'Note for the curator' }));
+    await user.keyboard('Something{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'Note for the curator' })).not.toBeInTheDocument();
+    expect(commands('add_curator_note')).toHaveLength(0);
+  });
+
+  it('edits and removes a note, and marks the action it is about', async () => {
+    core.page = page([
+      {
+        id: 'n1',
+        targetKind: 'item',
+        targetId: 'a1',
+        text: 'Marco sends them',
+        createdAt: at(10),
+        updatedAt: at(10),
+      },
+    ]);
+    const { user, onNotice } = renderProject();
+    expect(
+      await screen.findByRole('img', { name: 'Has a note for the curator' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Action · Send the test keys')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Edit the note: Marco sends them' }));
+    const field = screen.getByRole('textbox', { name: 'Note for the curator' });
+    expect(field).toHaveValue('Marco sends them');
+    await user.clear(field);
+    await user.type(field, 'Marco sends them on Monday');
+    await user.click(screen.getByRole('button', { name: /Save the change/ }));
+    await waitFor(() =>
+      expect(commands('edit_curator_note')[0]?.args).toEqual({
+        id: 'n1',
+        text: 'Marco sends them on Monday',
+      }),
+    );
+    expect(onNotice.mock.lastCall?.[0]).toBe('Note edited');
+
+    await user.click(screen.getByRole('button', { name: 'Remove the note: Marco sends them' }));
+    await waitFor(() => expect(commands('remove_curator_note')[0]?.args).toEqual({ id: 'n1' }));
+    expect(onNotice.mock.lastCall?.[0]).toBe('Note removed');
+  });
+});
