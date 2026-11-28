@@ -1,0 +1,132 @@
+name: Post-release review
+description: Look back at a release once it is out, and plan the refactors (maintainer).
+title: "Post-release review of "
+labels: ["chore"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Opened as the last step of [releasing](https://github.com/lorenzotricaricoo/Trama/blob/main/docs/development/releasing.md).
+        Fill in the two versions; the prompt below is the work to do and can be handed to an
+        agent as it is. Add the issue to the milestone the release closed.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release just published.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: previous
+    attributes:
+      label: Previous version
+      description: The release before it; the review starts from the changes in between.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: prompt
+    attributes:
+      label: Prompt
+      description: Change it only if this release needs something more.
+      value: |
+        You are reviewing Trama after the release in **Version** above. Your job is to find
+        what to clean up and turn it into a refactor plan the maintainer can decide on (P2).
+        **Do not change code, the docs or the Wiki, do not open issues or pull requests.**
+        The whole result is one comment on this issue.
+
+        ### Context to read first
+
+        - `docs/principles.md`: every finding is weighed against these principles, A1–A5
+          above all.
+        - `docs/architecture/` and `docs/adr/`: what the code is supposed to look like.
+        - `CHANGELOG.md`, the section of this version: what the release added.
+        - `git log --oneline v<previous>..v<version>`: what changed. It is the **priority**;
+          the rest of the repository is reviewed where the release touched it or depends
+          on it.
+
+        ### Areas
+
+        | Area | Where |
+        |------|-------|
+        | Core (headless) | `crates/core` |
+        | Desktop backend (Tauri) | `apps/desktop/src-tauri` |
+        | Frontend (React/TS) | `apps/desktop/src` |
+        | Localization | `locales/` |
+        | Evaluations | `evals/` |
+        | Docs | `docs/`, `README.md`, `CHANGELOG.md` |
+        | GitHub Wiki | `git clone https://github.com/lorenzotricaricoo/Trama.wiki.git` |
+        | Issue templates and CI | `.github/` |
+
+        ### What to look for
+
+        1. **Technical debt**
+           - Workarounds and lint suppressions (`#[allow(...)]`, `eslint-disable`): are they
+             still needed?
+           - `unwrap`/`expect`, `let _ =`, `.ok()`, empty `catch` outside tests: errors
+             ignored instead of handled or surfaced (A4).
+           - Limits or model names hard-coded instead of coming from the catalogue (A4).
+           - User-facing strings, dates or numbers not localized (A5).
+           - Files too large to read (rule of thumb: over ~800 lines) and how to split them.
+        2. **Duplicated code**
+           - Logic repeated between `crates/core` and `apps/desktop/src-tauri`, starting
+             from the modules with the same name.
+           - Repeated components, hooks or types in the frontend; types redefined by hand on
+             both sides of the Tauri boundary.
+           - Repeated test helpers and fixtures.
+        3. **Dead code**
+           - Unused `pub` items, Tauri commands the frontend never invokes, unused TS
+             exports, unused dependencies (Rust and npm), i18n keys never used or missing in
+             one language.
+           - Use tools where they help (`cargo machete`, `knip`, a script over the i18n
+             keys) and **check every hit by hand**: a tool hit alone is not a finding.
+        4. **Consistency between the layers**
+           - Business logic in the Tauri crate or the frontend that belongs in the core (A1).
+           - Database access outside its single owner (A2).
+           - Schema migrations without tests (A3).
+           - Error types, naming, module layout and async patterns that differ for no
+             reason.
+        5. **Docs and Wiki that drifted**: ADRs, `docs/architecture/*`, `docs/development/*`,
+           the README and the Wiki pages (project state, labels, milestones, workflow,
+           repository settings) describing something that is no longer true.
+        6. **Tests**: code of this release without tests, slow or duplicated tests, tests of
+           the implementation rather than the behaviour.
+
+        ### Rules
+
+        - Every finding has **evidence**: `path:line`, a Wiki page, or a command and its
+          output. No evidence, no finding.
+        - Say what you **verified** and what you only **suspect**.
+        - No rewrites for taste: a refactor needs a concrete benefit (fewer bugs, less code,
+          easier to change, a principle respected again).
+        - Behaviour must not change. Something that is actually a bug goes in its own list.
+        - Run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+          `cargo test --workspace` and, in `apps/desktop`, `npm run lint`,
+          `npm run typecheck` and `npm test`; report anything that already fails.
+
+        ### Output: one comment on this issue
+
+        1. **Summary**: 5–10 lines on the state of the code after this release.
+        2. **Findings**: a table per area with
+           `ID | Category | Evidence | Problem | Proposal | Impact (H/M/L) | Effort (S/M/L) | Verified?`
+        3. **Bugs** found along the way, if any.
+        4. **Refactor plan**: the findings grouped into proposed issues, ordered by
+           impact/effort, each in the repository's format so it can be opened as is (title,
+           findings covered, **Depends on**, **Tasks**, **Done when**). Docs and Wiki fixes
+           can be grouped into one issue.
+        5. **Not worth doing**: what you looked at and left, and why.
+        6. **Next time**: what to check, or automate in CI, at the next review.
+    validations:
+      required: true
+  - type: textarea
+    id: tasks
+    attributes:
+      label: Tasks
+      value: |
+        - [ ] Review done following the prompt, posted as a comment
+        - [ ] The maintainer has chosen which proposed issues to open, and opened them
+
+        ### Done when
+        The review is posted, every finding has evidence, and the chosen refactors are
+        open issues. Nothing in the repository or the Wiki has changed.
