@@ -19,6 +19,7 @@ mod providers;
 mod retention;
 mod search;
 mod settings;
+mod source_changes;
 mod sources;
 mod usage;
 

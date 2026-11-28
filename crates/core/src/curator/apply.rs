@@ -13,9 +13,23 @@
 //! - the change API leaves alone a change the user undid and a field the user changed
 //!   last, and the curator never asks about such a change either
 //!   ([`Library::preview_change`]), nor asks again a question the user answered;
-//! - a source processed again (transcribed again, say) is compared with the previous
-//!   run: items found again are left as they are, and the earlier run's open doubts
-//!   are marked obsolete.
+//! - a source processed again (a note edited after the curator read it, a meeting
+//!   transcribed again) is compared with the earlier runs, and the earlier runs' open
+//!   doubts are marked obsolete:
+//!   - an item found again is left as it is;
+//!   - an item not found again whose quote the new version still has is kept;
+//!   - an item whose quote is gone is updated to the new wording when the new version
+//!     says something close (same kind, mostly the same words), and taken back
+//!     otherwise ([`Library::retract_change`]);
+//!   - what earlier runs did to items of other sources (closing an action, replacing a
+//!     decision, updating an action) is taken back when its quote is gone;
+//!   - an item the user acted on ([`Library::item_is_users`]) is never taken back, and
+//!     the change API leaves alone the fields the user changed last.
+//!
+//!   Those changes record the source and the reason [`ChangeReason::SourceEdited`].
+//! - When several sources propose the same new project, each run stores its own doubt;
+//!   the review queue lists one, and accepting it assigns every one of those sources
+//!   ([`Library::answer_doubt`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,12 +37,16 @@ use serde_json::Value;
 
 use super::linking::{KnownItem, Link, Relation};
 use super::thresholds::{ReviewKind, applies_on_its_own};
-use super::{Curation, Evidence, Owner, ProposedItem, fold_name};
+use super::{Curation, Evidence, Owner, ProposedItem, SourceText, evidence, fold_name};
 use crate::storage::{
-    Actor, ChangeOutcome, DoubtKind, DoubtOption, DoubtQuestion, EvidenceRole, Fields, Id,
-    ItemKind, ItemState, Library, NewChange, NewDoubt, NewEvidence, Operation, ProposedChange,
-    Result, SkipReason, TargetKind, new_id,
+    Actor, ChangeOutcome, ChangeReason, DoubtKind, DoubtOption, DoubtQuestion, EvidenceRole,
+    Fields, Id, ItemKind, ItemState, Library, NewChange, NewDoubt, NewEvidence, Operation,
+    ProposedChange, Result, SkipReason, TargetKind, new_id,
 };
+
+/// How close a new item must be to one an earlier version said, in shared words (their
+/// share of all the words of both), to be that item reworded.
+const REWORDED: f64 = 0.5;
 
 /// What [`apply`] works from.
 #[derive(Debug, Clone, Copy)]
@@ -43,6 +61,8 @@ pub(crate) struct Input<'a> {
     pub curation: &'a Curation,
     pub known: &'a [KnownItem],
     pub links: &'a [Link],
+    /// The text the run read, to tell whether what earlier versions said is still there.
+    pub text: &'a SourceText,
 }
 
 /// What a run changed, for the log and the tests.
@@ -54,8 +74,13 @@ pub struct Report {
     pub doubts: usize,
     /// Items an earlier run on the source already found.
     pub unchanged: usize,
-    /// Items an earlier run found and this one did not (left as they are).
-    pub gone: usize,
+    /// Items an earlier run found and this one did not, whose quote is still there.
+    pub kept: usize,
+    /// Items an earlier run found, updated to the new version's wording.
+    pub reworded: usize,
+    /// Changes of earlier runs taken back: items, closings and replacements the new
+    /// version no longer says.
+    pub retracted: usize,
     /// Changes left out because the user refused them or changed those fields.
     pub refused: usize,
     /// Doubts of an earlier run on the source marked obsolete.
@@ -78,13 +103,38 @@ pub(crate) fn apply(library: &mut Library, input: &Input<'_>) -> Result<Report> 
     let placed = applier.items(&plan)?;
     applier.ask_assignments(&plan, &placed)?;
     applier.ask_new_project(&plan, &placed)?;
-    let mut report = applier.report;
-    report.gone = applier
-        .previous
-        .values()
-        .filter(|item| !applier.found_again.contains(&item.0))
-        .count();
-    Ok(report)
+    applier.retract_changes_to_other_items()?;
+    Ok(applier.report)
+}
+
+/// An item an earlier run on the source found.
+#[derive(Debug, Clone)]
+struct Previous {
+    id: Id,
+    kind: ItemKind,
+    text: String,
+    project: Option<Id>,
+    /// The quotes from where it was first said.
+    quotes: Vec<String>,
+}
+
+/// The share of words two texts have in common, out of all their words.
+fn shared_words(a: &str, b: &str) -> f64 {
+    let a: HashSet<String> = fold_name(a).split(' ').map(str::to_owned).collect();
+    let b: HashSet<String> = fold_name(b).split(' ').map(str::to_owned).collect();
+    let all = a.union(&b).filter(|w| !w.is_empty()).count();
+    if all == 0 {
+        return 0.0;
+    }
+    a.intersection(&b).filter(|w| !w.is_empty()).count() as f64 / all as f64
+}
+
+/// Whether one folded text holds the other as whole words.
+fn holds(a: &str, b: &str) -> bool {
+    !a.is_empty()
+        && !b.is_empty()
+        && (format!(" {a} ").contains(&format!(" {b} "))
+            || format!(" {b} ").contains(&format!(" {a} ")))
 }
 
 /// How a project of the source stands.
@@ -146,9 +196,10 @@ struct Applier<'a, 'l> {
     asked: HashMap<DoubtKind, HashSet<String>>,
     /// Items of earlier runs on the source, by kind and folded text: (id, project).
     previous: HashMap<(ItemKind, String), (Id, Option<Id>)>,
+    /// The same items, in order.
+    previous_items: Vec<Previous>,
     /// Items of earlier runs on the source that the user undid, by kind and folded text.
     undone: HashSet<(ItemKind, String)>,
-    found_again: HashSet<Id>,
     people: People,
 }
 
@@ -265,7 +316,10 @@ impl<'a, 'l> Applier<'a, 'l> {
     fn new(library: &'l mut Library, input: &'a Input<'a>) -> Result<Self> {
         let mut asked: HashMap<DoubtKind, HashSet<String>> = HashMap::new();
         for doubt in library.open_doubts()? {
+            // Every source that proposes a new project keeps its own doubt, so that
+            // accepting the project assigns all of them; the queue lists one.
             if doubt.curation_id != Some(input.curation_id)
+                && doubt.kind != DoubtKind::NewProject
                 && let Some(subject) = subject(&doubt.question)
             {
                 asked.entry(doubt.kind).or_default().insert(subject);
@@ -287,10 +341,25 @@ impl<'a, 'l> Applier<'a, 'l> {
         }
 
         let mut previous = HashMap::new();
+        let mut previous_items = Vec::new();
         for item in library.items_from_source(input.source_id)? {
             for key in item_keys(library, &item)? {
                 previous.entry(key).or_insert((item.id, item.project_id));
             }
+            let quotes = library
+                .item(item.id)?
+                .evidence
+                .into_iter()
+                .filter(|e| e.role == EvidenceRole::Opened)
+                .map(|e| e.quote)
+                .collect();
+            previous_items.push(Previous {
+                id: item.id,
+                kind: item.kind,
+                text: item.text,
+                project: item.project_id,
+                quotes,
+            });
         }
         let mut undone = HashSet::new();
         for item in library.undone_items_from_source(input.source_id)? {
@@ -320,8 +389,8 @@ impl<'a, 'l> Applier<'a, 'l> {
             report: Report::default(),
             asked,
             previous,
+            previous_items,
             undone,
-            found_again: HashSet::new(),
             people,
         })
     }
@@ -641,10 +710,63 @@ impl<'a, 'l> Applier<'a, 'l> {
         Ok(change)
     }
 
-    /// Places the kept items: links to known items first, then new items.
+    /// Places the kept items: links to known items first, then new items. Items of
+    /// earlier runs on the source are compared with them (see the module documentation).
     fn items(&mut self, plan: &Plan) -> Result<Vec<Placed>> {
         let input = self.input;
         let links: HashMap<usize, &Link> = input.links.iter().map(|l| (l.candidate, l)).collect();
+        let own: Vec<(usize, &ProposedItem)> = input
+            .curation
+            .candidates
+            .iter()
+            .enumerate()
+            .filter(|(index, item)| {
+                item.kept()
+                    && !matches!(
+                        links.get(index).map(|l| l.relation),
+                        Some(Relation::Closes | Relation::Updates)
+                    )
+            })
+            .collect();
+
+        // The earlier items each new one finds again.
+        let mut again: HashMap<usize, (Id, Option<Id>)> = HashMap::new();
+        for &(index, item) in &own {
+            if let Some(found) = self.find_previous(item) {
+                again.insert(index, found);
+            }
+        }
+        let found: HashSet<Id> = again.values().map(|(id, _)| *id).collect();
+        // The earlier items not found again: kept while their quote is still there.
+        let mut unsaid = Vec::new();
+        for previous in &self.previous_items {
+            if found.contains(&previous.id) {
+                continue;
+            }
+            if previous.quotes.iter().any(|q| self.still_said(q)) {
+                self.report.kept += 1;
+            } else {
+                unsaid.push(previous.clone());
+            }
+        }
+        // A new item close to one no longer said is that item, reworded.
+        let mut reworded: HashMap<usize, Previous> = HashMap::new();
+        for &(index, item) in &own {
+            if again.contains_key(&index) {
+                continue;
+            }
+            let best = unsaid
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.kind == item.kind)
+                .map(|(at, p)| (at, shared_words(&p.text, &item.text)))
+                .filter(|(_, share)| *share >= REWORDED)
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((at, _)) = best {
+                reworded.insert(index, unsaid.remove(at));
+            }
+        }
+
         let mut placed = Vec::new();
         for (index, item) in input.curation.candidates.iter().enumerate() {
             if !item.kept() {
@@ -655,13 +777,127 @@ impl<'a, 'l> Applier<'a, 'l> {
                 Some(Relation::Closes) => self.close(plan, item, link.expect("a link"))?,
                 Some(Relation::Updates) => self.update(plan, item, link.expect("a link"))?,
                 _ => {
-                    if let Some(p) = self.create(plan, item, link)? {
-                        placed.push(p);
-                    }
+                    let placement = if let Some(previous) = reworded.get(&index) {
+                        self.reword(plan, item, previous)?
+                    } else {
+                        self.create(plan, item, link, again.get(&index).copied())?
+                    };
+                    placed.extend(placement);
                 }
             }
         }
+        for previous in unsaid {
+            self.retract_item(&previous)?;
+        }
         Ok(placed)
+    }
+
+    /// The item of an earlier run that a new one is: the same text or quote, or a quote
+    /// that holds the other.
+    fn find_previous(&self, item: &ProposedItem) -> Option<(Id, Option<Id>)> {
+        let quote = fold_name(&item.evidence.quote);
+        let keys = [
+            (item.kind, fold_name(&item.text)),
+            (item.kind, quote.clone()),
+        ];
+        if let Some(found) = keys.iter().find_map(|key| self.previous.get(key)) {
+            return Some(*found);
+        }
+        self.previous_items
+            .iter()
+            .find(|p| p.kind == item.kind && p.quotes.iter().any(|q| holds(&fold_name(q), &quote)))
+            .map(|p| (p.id, p.project))
+    }
+
+    /// Whether the text the run read still has this quote.
+    fn still_said(&self, quote: &str) -> bool {
+        evidence::find(self.input.text, quote).is_some()
+    }
+
+    /// Updates an item of an earlier run to the new version's wording, with a quote from
+    /// it. Below the threshold, it asks.
+    fn reword(
+        &mut self,
+        plan: &Plan,
+        item: &ProposedItem,
+        previous: &Previous,
+    ) -> Result<Option<Placed>> {
+        let (_, depends_on, pending) = self.place(plan, item);
+        let mut after = fields([("text", Value::from(item.text.as_str()))]);
+        if item.kind == ItemKind::Action
+            && let Some(owner) = self.owner(item)?
+        {
+            after.insert("owner_id".into(), owner.to_string().into());
+        }
+        if let Some(date) = &item.decided_on {
+            after.insert("decided_on".into(), date.as_str().into());
+        }
+        let mut change = self
+            .by_this_run(
+                NewChange::update(Actor::Curator, TargetKind::Item, previous.id, after)
+                    .with_evidence(vec![self.evidence(&item.evidence, EvidenceRole::Updated)]),
+                item.confidence,
+            )
+            .because(self.input.source_id, ChangeReason::SourceEdited);
+        change.depends_on_id = depends_on;
+        let placed = Placed {
+            item_id: previous.id,
+            pending_project: pending,
+            without_project: previous.project.is_none(),
+        };
+        if self.on_its_own(ReviewKind::Item(item.kind), item.confidence) {
+            if self.apply(change)?.is_some() {
+                self.report.reworded += 1;
+            }
+        } else if self.worth_asking(&change)? {
+            let quotes = change.evidence.clone();
+            let yes = vec![proposed(&change, None)];
+            self.ask(DoubtKind::Item, item.confidence, Self::yes_no(yes), quotes)?;
+        }
+        Ok(Some(placed))
+    }
+
+    /// Takes back an item of an earlier run that the new version no longer says, unless
+    /// the user acted on it.
+    fn retract_item(&mut self, previous: &Previous) -> Result<()> {
+        if self.library.item_is_users(previous.id)? {
+            self.report.refused += 1;
+            return Ok(());
+        }
+        let Some(creation) = self.library.creation(TargetKind::Item, previous.id)? else {
+            return Ok(());
+        };
+        let source = self.input.source_id;
+        if !self
+            .library
+            .retract_change(creation.id, source, ChangeReason::SourceEdited)?
+            .is_empty()
+        {
+            self.report.retracted += 1;
+        }
+        Ok(())
+    }
+
+    /// Takes back what earlier runs on the source did to items of other sources when
+    /// the new version no longer has its quote.
+    fn retract_changes_to_other_items(&mut self) -> Result<()> {
+        let input = self.input;
+        let earlier = self
+            .library
+            .changes_to_other_items(input.source_id, Some(input.curation_id))?;
+        for (change, quotes) in earlier {
+            if quotes.is_empty() || quotes.iter().any(|q| self.still_said(&q.quote)) {
+                continue;
+            }
+            if !self
+                .library
+                .retract_change(change.id, input.source_id, ChangeReason::SourceEdited)?
+                .is_empty()
+            {
+                self.report.retracted += 1;
+            }
+        }
+        Ok(())
     }
 
     /// The project of an item and the change it depends on: (project now, change,
@@ -676,22 +912,21 @@ impl<'a, 'l> Applier<'a, 'l> {
         }
     }
 
-    /// Creates a new item, or leaves it as it is when an earlier run found it; with a
-    /// `replaces` link, the known decision it replaces is marked replaced.
+    /// Creates a new item, or leaves it as it is when an earlier run found it (`found`);
+    /// with a `replaces` link, the known decision it replaces is marked replaced.
     fn create(
         &mut self,
         plan: &Plan,
         item: &ProposedItem,
         link: Option<&Link>,
+        found: Option<(Id, Option<Id>)>,
     ) -> Result<Option<Placed>> {
         let (project, depends_on, pending) = self.place(plan, item);
         let keys = [
             (item.kind, fold_name(&item.text)),
             (item.kind, fold_name(&item.evidence.quote)),
         ];
-        let found = keys.iter().find_map(|key| self.previous.get(key)).copied();
         if let Some((id, current_project)) = found {
-            self.found_again.insert(id);
             self.report.unchanged += 1;
             if let Some(link) = link {
                 self.replace(plan, item, link, id, None)?;

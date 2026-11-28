@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use super::source_changes;
 use super::{
     Id, KeyPoint, LIST_TEXT_CHARS, Library, MeetingBrief, NOTE_VERSION_PAUSE_MS, NewSummary,
     ProjectFilter, Purged, Result, Source, SourceCounts, SourceCursor, SourceKind, SourceListItem,
@@ -596,16 +597,21 @@ impl Library {
             .optional()?)
     }
 
-    /// Moves a source to the trash. It disappears from lists and search.
+    /// Moves a source to the trash. It disappears from lists and search, and the curator
+    /// hides what only it backs ([`super::source_changes`]).
     pub fn trash(&mut self, id: Id) -> Result<()> {
         let now = self.now();
-        let changed = self.conn.execute(
+        let tx = self.conn.transaction()?;
+        let changed = tx.execute(
             "UPDATE source SET deleted_at = ?2 WHERE id = ?1 AND deleted_at IS NULL",
             params![id.to_string(), now],
         )?;
         if changed == 0 {
-            load_source(&self.conn, id)?;
+            load_source(&tx, id)?;
+            return Ok(());
         }
+        source_changes::hide(&tx, now, id)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -616,14 +622,18 @@ impl Library {
     /// `processing` with no transcription job left to settle it would stay that way for
     /// good, so it comes back `failed` with
     /// [`crate::transcription::error_code::MEETING_DELETED`], ready to transcribe again.
+    ///
+    /// What trashing it hid comes back ([`super::source_changes`]).
     pub fn restore(&mut self, id: Id) -> Result<()> {
+        let now = self.now();
         let tx = self.conn.transaction()?;
-        let changed = tx.execute(
+        let was_trashed = load_source(&tx, id)?.deleted_at.is_some();
+        tx.execute(
             "UPDATE source SET deleted_at = NULL WHERE id = ?1",
             [id.to_string()],
         )?;
-        if changed == 0 {
-            return Err(StorageError::not_found("source", id));
+        if was_trashed {
+            source_changes::bring_back(&tx, now, id)?;
         }
         tx.execute(
             "UPDATE meeting SET status = 'failed', error_code = ?2
@@ -653,7 +663,10 @@ impl Library {
 
     /// Removes for good the sources trashed before `cutoff`, with everything that belongs
     /// to them. Returns their audio paths, which the caller deletes from disk.
+    ///
+    /// The curator removes the items left without evidence ([`super::source_changes`]).
     pub fn purge_trash(&mut self, cutoff: Timestamp) -> Result<Purged> {
+        let now = self.now();
         let tx = self.conn.transaction()?;
         let sources: Vec<Id> = {
             let mut stmt = tx.prepare(
@@ -664,30 +677,55 @@ impl Library {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             ids.iter().map(|id| parse_id(id)).collect::<Result<_>>()?
         };
-        let mut audio_paths = Vec::new();
-        for id in &sources {
-            let mut stmt = tx.prepare(
-                "SELECT audio_path, timing_path FROM track WHERE meeting_id = ?1 ORDER BY role",
-            )?;
-            let rows = stmt.query_map([id.to_string()], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-            })?;
-            for row in rows {
-                let (audio, timing) = row?;
-                audio_paths.push(PathBuf::from(audio));
-                audio_paths.extend(timing.map(PathBuf::from));
-            }
-            if load_source(&tx, *id)?.kind == SourceKind::Meeting {
-                audio_paths.push(Library::meeting_audio_dir(*id));
-            }
-            tx.execute("DELETE FROM source WHERE id = ?1", [id.to_string()])?;
-        }
+        let purged = purge(&tx, now, sources)?;
         tx.commit()?;
-        Ok(Purged {
-            sources,
-            audio_paths,
-        })
+        Ok(purged)
     }
+
+    /// Removes for good, now, a source in the trash ("delete for good" in the trash),
+    /// like [`Library::purge_trash`] does after 30 days. A source not in the trash is
+    /// refused.
+    pub fn delete_for_good(&mut self, id: Id) -> Result<Purged> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        if load_source(&tx, id)?.deleted_at.is_none() {
+            return Err(StorageError::Invalid(
+                "only a source in the trash can be deleted for good",
+            ));
+        }
+        let purged = purge(&tx, now, vec![id])?;
+        tx.commit()?;
+        Ok(purged)
+    }
+}
+
+/// Deletes these sources with everything that belongs to them, inside the caller's
+/// transaction, and returns their audio paths.
+fn purge(tx: &Connection, now: Timestamp, sources: Vec<Id>) -> Result<Purged> {
+    let mut audio_paths = Vec::new();
+    for id in &sources {
+        let mut stmt = tx.prepare(
+            "SELECT audio_path, timing_path FROM track WHERE meeting_id = ?1 ORDER BY role",
+        )?;
+        let rows = stmt.query_map([id.to_string()], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?;
+        for row in rows {
+            let (audio, timing) = row?;
+            audio_paths.push(PathBuf::from(audio));
+            audio_paths.extend(timing.map(PathBuf::from));
+        }
+        if load_source(tx, *id)?.kind == SourceKind::Meeting {
+            audio_paths.push(Library::meeting_audio_dir(*id));
+        }
+        let touched = source_changes::before_purge(tx, *id)?;
+        tx.execute("DELETE FROM source WHERE id = ?1", [id.to_string()])?;
+        source_changes::after_purge(tx, now, *id, touched)?;
+    }
+    Ok(Purged {
+        sources,
+        audio_paths,
+    })
 }
 
 fn seal(conn: &Connection, version_id: Id, at: Timestamp) -> Result<()> {

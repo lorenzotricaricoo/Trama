@@ -17,6 +17,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0005_audio_retention.sql"),
     include_str!("migrations/0006_knowledge.sql"),
     include_str!("migrations/0007_knowledge_search.sql"),
+    include_str!("migrations/0008_change_source.sql"),
 ];
 
 /// Schema version written by this build.
@@ -517,6 +518,50 @@ mod tests {
         assert!(insert("d", "maintain", Some("x")).is_err());
         assert!(insert("e", "curate", None).is_err());
         assert!(insert("f", "index", Some("x")).is_err());
+    }
+
+    #[test]
+    fn changes_made_before_migration_8_get_the_source_of_their_run() {
+        let mut conn = memory();
+        migrate(&mut conn, &MIGRATIONS[..7]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO source (id, kind, title, title_origin, occurred_at, created_at, updated_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a1', 'note', 'N', 'user', 1, 1, 1);
+             INSERT INTO source_version (id, source_id, number, origin, body, created_at, edited_at, sealed_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a2', '01900000-0000-7000-8000-0000000000a1',
+                     1, 'editor', 'Atlas', 1, 1, 1);
+             INSERT INTO curation (id, version_id, model, prompt_version, state, started_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a3', '01900000-0000-7000-8000-0000000000a2',
+                     'm', 'curator-v2', 'done', 1);
+             INSERT INTO doubt (id, kind, curation_id, question, state, answer, created_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a4', 'new_project',
+                     '01900000-0000-7000-8000-0000000000a3', '{}', 'answered', '{}', 1);
+             INSERT INTO change (id, at, actor, operation, target_kind, target_id, after,
+                                 curation_id, state)
+             VALUES ('01900000-0000-7000-8000-0000000000b1', 1, 'curator', 'create', 'person',
+                     '01900000-0000-7000-8000-0000000000c1', '{}',
+                     '01900000-0000-7000-8000-0000000000a3', 'applied');
+             INSERT INTO change (id, at, actor, operation, target_kind, target_id, after,
+                                 doubt_id, state)
+             VALUES ('01900000-0000-7000-8000-0000000000b2', 1, 'user', 'create', 'project',
+                     '01900000-0000-7000-8000-0000000000c2', '{}',
+                     '01900000-0000-7000-8000-0000000000a4', 'applied');
+             INSERT INTO change (id, at, actor, operation, target_kind, target_id, after, state)
+             VALUES ('01900000-0000-7000-8000-0000000000b3', 1, 'user', 'create', 'project',
+                     '01900000-0000-7000-8000-0000000000c3', '{}', 'applied');",
+        )
+        .unwrap();
+        migrate(&mut conn, MIGRATIONS).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT source_id, reason FROM change ORDER BY id")
+            .unwrap();
+        let rows: Vec<(Option<String>, Option<String>)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let note = Some("01900000-0000-7000-8000-0000000000a1".to_owned());
+        assert_eq!(rows, vec![(note.clone(), None), (note, None), (None, None)]);
     }
 
     #[test]

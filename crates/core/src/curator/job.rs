@@ -200,12 +200,14 @@ impl Curate {
         }
         let report = result?;
         eprintln!(
-            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} not found again, {} left to the user, {} doubts obsolete",
+            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete",
             job.target_id,
             report.applied,
             report.doubts,
             report.unchanged,
-            report.gone,
+            report.kept,
+            report.reworded,
+            report.retracted,
             report.refused,
             report.obsolete,
         );
@@ -272,6 +274,7 @@ impl Curate {
                 curation: &curation,
                 known: &known,
                 links: &links,
+                text: &prepared.text,
             },
         )?;
         Ok(report)

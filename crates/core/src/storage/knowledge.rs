@@ -9,6 +9,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use super::changes::{self, Fields};
+use super::source_changes;
 use super::{Id, Library, Result, StorageError, Timestamp, enum_column, id_column, new_id};
 
 /// Implements serde for stored enums with their text form, for the JSON of doubts.
@@ -105,6 +106,21 @@ text_enum! {
         Item = "item",
         Assignment = "assignment",
         CuratorNote = "curator_note",
+    }
+}
+
+text_enum! {
+    /// Why the curator made a change outside a run on the text of a source: the source
+    /// changed state. The change records the source too ([`Change::source_id`]).
+    ChangeReason {
+        /// The source was moved to the trash: what only it backs is hidden.
+        SourceTrashed = "source_trashed",
+        /// The source was taken out of the trash: what hiding it took away comes back.
+        SourceRestored = "source_restored",
+        /// The source was purged: items left without evidence are removed.
+        SourcePurged = "source_purged",
+        /// A new version of the source no longer says what an earlier one said.
+        SourceEdited = "source_edited",
     }
 }
 
@@ -333,6 +349,12 @@ pub struct Change {
     pub state: ChangeState,
     /// See [`Library::apply_change`]; `None` for undos and redos.
     pub fingerprint: Option<String>,
+    /// The source that caused the change: the one its run (or the doubt it answers) read,
+    /// or the one that changed state. It is kept when the source is purged. `None` for a
+    /// change by the user that is not an answer.
+    pub source_id: Option<Id>,
+    /// Why the curator made it, when it is not a run on the text of the source.
+    pub reason: Option<ChangeReason>,
 }
 
 /// A change to apply with [`Library::apply_change`].
@@ -352,6 +374,9 @@ pub struct NewChange {
     pub curation_id: Option<Id>,
     pub confidence: Option<f64>,
     pub depends_on_id: Option<Id>,
+    /// The source that caused it; filled in from the run when `curation_id` is given.
+    pub source_id: Option<Id>,
+    pub reason: Option<ChangeReason>,
 }
 
 impl NewChange {
@@ -372,6 +397,8 @@ impl NewChange {
             curation_id: None,
             confidence: None,
             depends_on_id: None,
+            source_id: None,
+            reason: None,
         }
     }
 
@@ -474,6 +501,13 @@ impl NewChange {
     pub fn from_curation(mut self, curation_id: Id, confidence: f64) -> Self {
         self.curation_id = Some(curation_id);
         self.confidence = Some(confidence);
+        self
+    }
+
+    /// Records the source that caused the change and why.
+    pub fn because(mut self, source_id: Id, reason: ChangeReason) -> Self {
+        self.source_id = Some(source_id);
+        self.reason = Some(reason);
         self
     }
 
@@ -789,7 +823,8 @@ fn curation_row(row: &Row<'_>) -> rusqlite::Result<Curation> {
 }
 
 pub(super) const CHANGE_COLUMNS: &str = "id, at, actor, operation, target_kind, target_id, before, \
-     after, curation_id, confidence, doubt_id, depends_on_id, undoes_id, state, fingerprint";
+     after, curation_id, confidence, doubt_id, depends_on_id, undoes_id, state, fingerprint, \
+     source_id, reason";
 
 pub(super) fn change_row(row: &Row<'_>) -> rusqlite::Result<Change> {
     Ok(Change {
@@ -808,6 +843,8 @@ pub(super) fn change_row(row: &Row<'_>) -> rusqlite::Result<Change> {
         undoes_id: opt_id(row, 12)?,
         state: enum_column(row, 13)?,
         fingerprint: row.get(14)?,
+        source_id: opt_id(row, 15)?,
+        reason: opt_enum(row, 16)?,
     })
 }
 
@@ -895,11 +932,14 @@ fn load_item(conn: &Connection, id: Id) -> Result<Item> {
 }
 
 /// Quotes shown for an item or a person: those added by a change that is applied, or
-/// by no change.
+/// by no change, from sources that are not in the trash.
 fn visible_evidence(conn: &Connection, column: &str, id: Id) -> Result<Vec<Evidence>> {
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {EVIDENCE_COLUMNS} FROM evidence e LEFT JOIN change c ON c.id = e.change_id
+         JOIN source_version v ON v.id = e.version_id
+         JOIN source s ON s.id = v.source_id
          WHERE e.{column} = ?1 AND (e.change_id IS NULL OR c.state = 'applied')
+           AND s.deleted_at IS NULL
          ORDER BY e.created_at, e.rowid"
     ))?;
     let rows = stmt.query_map([id.to_string()], evidence_row)?;
@@ -935,6 +975,139 @@ pub(super) fn ensure_me(conn: &Connection, now: Timestamp) -> Result<()> {
         params![new_id().to_string(), now],
     )?;
     Ok(())
+}
+
+/// The columns of a list, each with a table alias.
+fn prefixed(columns: &str, alias: &str) -> String {
+    columns
+        .split(", ")
+        .map(|c| format!("{alias}.{c}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A name as compared across sources: its words, in lower case.
+fn folded(name: &str) -> String {
+    name.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The name of the project a `new_project` doubt proposes, folded.
+fn proposed_project_name(question: &DoubtQuestion) -> Option<String> {
+    question
+        .options
+        .iter()
+        .flat_map(|option| &option.changes)
+        .find(|c| c.operation == Operation::Create && c.target_kind == TargetKind::Project)
+        .and_then(|c| c.after.get("name"))
+        .and_then(serde_json::Value::as_str)
+        .map(folded)
+        .filter(|name| !name.is_empty())
+}
+
+/// Answers the other open or skipped `new_project` doubts proposing the same project as
+/// `doubt` (other sources whose run proposed it) like `doubt` was answered. When it was
+/// accepted (`created` is the proposed project id and the change that created it), each
+/// of their sources is assigned to the new project at the confidence of its run, with
+/// the items that go with it: changes by the curator, recorded with that run and
+/// depending on the creation of the project.
+fn answer_siblings(
+    conn: &Connection,
+    now: Timestamp,
+    doubt: &Doubt,
+    answer: &DoubtAnswer,
+    created: Option<(Id, Id)>,
+) -> Result<Vec<Change>> {
+    let Some(name) = proposed_project_name(&doubt.question) else {
+        return Ok(Vec::new());
+    };
+    let siblings: Vec<Doubt> = {
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {DOUBT_COLUMNS} FROM doubt
+             WHERE kind = 'new_project' AND state IN ('open', 'skipped') AND id <> ?1
+             ORDER BY created_at, id"
+        ))?;
+        stmt.query_map([doubt.id.to_string()], doubt_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let mut out = Vec::new();
+    for sibling in siblings {
+        if proposed_project_name(&sibling.question).as_deref() != Some(name.as_str()) {
+            continue;
+        }
+        let option = sibling
+            .question
+            .options
+            .iter()
+            .find(|option| option.key == answer.option);
+        if let (Some(option), Some((project, created_change))) = (option, created) {
+            let proposed_project = option
+                .changes
+                .iter()
+                .find(|c| c.operation == Operation::Create && c.target_kind == TargetKind::Project)
+                .and_then(|c| c.target_id);
+            if let Some(proposed_project) = proposed_project {
+                let swap = |value: &serde_json::Value| match value.as_str() {
+                    Some(text) if text == proposed_project.to_string() => {
+                        serde_json::Value::from(project.to_string())
+                    }
+                    _ => value.clone(),
+                };
+                let mut applied: Vec<Option<Id>> = Vec::with_capacity(option.changes.len());
+                for proposed in &option.changes {
+                    if proposed.operation == Operation::Create
+                        && proposed.target_kind == TargetKind::Project
+                    {
+                        applied.push(Some(created_change));
+                        continue;
+                    }
+                    let depends_on_id = match proposed.depends_on {
+                        Some(index) => applied.get(index).copied().flatten(),
+                        None => proposed.depends_on_id,
+                    };
+                    let confidence = sibling.question.confidence.map(|c| c.clamp(0.0, 1.0));
+                    let change = NewChange {
+                        actor: Actor::Curator,
+                        operation: proposed.operation,
+                        target_kind: proposed.target_kind,
+                        target_id: proposed
+                            .target_id
+                            .map(|id| if id == proposed_project { project } else { id }),
+                        after: proposed
+                            .after
+                            .iter()
+                            .map(|(key, value)| (key.clone(), swap(value)))
+                            .collect(),
+                        evidence: proposed.evidence.clone(),
+                        curation_id: sibling.curation_id,
+                        confidence,
+                        depends_on_id,
+                        source_id: None,
+                        reason: None,
+                    };
+                    match changes::apply(conn, now, change, Some(sibling.id))? {
+                        ChangeOutcome::Applied(change) => {
+                            applied.push(Some(change.id));
+                            out.push(*change);
+                        }
+                        ChangeOutcome::Skipped(_) => applied.push(None),
+                    }
+                }
+            }
+        }
+        conn.execute(
+            "UPDATE doubt SET state = 'answered', answer = ?2, answered_at = ?3 WHERE id = ?1",
+            params![
+                sibling.id.to_string(),
+                to_json(&DoubtAnswer::choose(answer.option.clone()))?,
+                now
+            ],
+        )?;
+    }
+    Ok(out)
 }
 
 /// A record and every record merged into it, directly or through others.
@@ -1002,12 +1175,16 @@ impl Library {
         load_person(&self.conn, super::parse_id(&id)?)
     }
 
-    /// Quotes that mention a person (or the people merged into them), oldest first.
+    /// Quotes that mention a person (or the people merged into them), oldest first. Quotes
+    /// from sources in the trash are not shown.
     pub fn person_evidence(&self, id: Id) -> Result<Vec<Evidence>> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "{} SELECT {EVIDENCE_COLUMNS} FROM evidence e LEFT JOIN change c ON c.id = e.change_id
+             JOIN source_version v ON v.id = e.version_id
+             JOIN source s ON s.id = v.source_id
              WHERE e.person_id IN (SELECT id FROM family)
                AND (e.change_id IS NULL OR c.state = 'applied')
+               AND s.deleted_at IS NULL
              ORDER BY e.created_at, e.rowid",
             merged_family("person")
         ))?;
@@ -1249,13 +1426,35 @@ impl Library {
         load_doubt(&self.conn, id)
     }
 
-    /// Open doubts, oldest first.
+    /// Open doubts for the review queue, oldest first.
+    ///
+    /// The doubts of a source in the trash wait until it is restored. When several sources
+    /// propose the same new project, only the oldest doubt is listed: answering it answers
+    /// the others too ([`Library::answer_doubt`]).
     pub fn open_doubts(&self) -> Result<Vec<Doubt>> {
+        let columns = prefixed(DOUBT_COLUMNS, "d");
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {DOUBT_COLUMNS} FROM doubt WHERE state = 'open' ORDER BY created_at, id"
+            "SELECT {columns} FROM doubt d
+             LEFT JOIN curation c ON c.id = d.curation_id
+             LEFT JOIN source_version v ON v.id = c.version_id
+             LEFT JOIN source s ON s.id = v.source_id
+             WHERE d.state = 'open' AND s.deleted_at IS NULL
+             ORDER BY d.created_at, d.id"
         ))?;
         let rows = stmt.query_map([], doubt_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut names = std::collections::HashSet::new();
+        let mut doubts = Vec::new();
+        for doubt in rows {
+            let doubt = doubt?;
+            if doubt.kind == DoubtKind::NewProject
+                && let Some(name) = proposed_project_name(&doubt.question)
+                && !names.insert(name)
+            {
+                continue;
+            }
+            doubts.push(doubt);
+        }
+        Ok(doubts)
     }
 
     /// Answers a doubt: applies the changes of the chosen option as changes by the user,
@@ -1320,6 +1519,8 @@ impl Library {
                 curation_id: None,
                 confidence: doubt.question.confidence,
                 depends_on_id,
+                source_id: None,
+                reason: None,
             };
             match changes::apply(&tx, now, change, Some(id))? {
                 ChangeOutcome::Applied(change) => {
@@ -1333,6 +1534,18 @@ impl Library {
             "UPDATE doubt SET state = 'answered', answer = ?2, answered_at = ?3 WHERE id = ?1",
             params![id.to_string(), to_json(&answer)?, now],
         )?;
+        if doubt.kind == DoubtKind::NewProject {
+            let created = option
+                .changes
+                .iter()
+                .zip(&applied)
+                .find(|(proposed, _)| {
+                    proposed.operation == Operation::Create
+                        && proposed.target_kind == TargetKind::Project
+                })
+                .and_then(|(proposed, change)| Some((proposed.target_id?, (*change)?)));
+            changes.extend(answer_siblings(&tx, now, &doubt, &answer, created)?);
+        }
         tx.commit()?;
         Ok(changes)
     }
@@ -1384,12 +1597,10 @@ impl Library {
 
     /// Items first said in a version of this source whose creation the user undid (or
     /// that went with an assignment they undid): the curator does not bring them back.
+    /// Items the curator took back itself (the source no longer said them) are not
+    /// among them.
     pub fn undone_items_from_source(&self, source_id: Id) -> Result<Vec<Item>> {
-        let columns = ITEM_COLUMNS
-            .split(", ")
-            .map(|c| format!("i.{c}"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let columns = prefixed(ITEM_COLUMNS, "i");
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {columns} FROM item i
              WHERE EXISTS (
@@ -1398,6 +1609,12 @@ impl Library {
                    JOIN change c ON c.id = e.change_id
                    WHERE e.item_id = i.id AND v.source_id = ?1 AND e.role = 'opened'
                      AND c.state = 'undone')
+               AND (SELECT ch.actor FROM change ch
+                    WHERE ch.target_kind = 'item' AND ch.target_id = i.id
+                      AND (ch.before IS NULL
+                           OR EXISTS (SELECT 1 FROM json_each(ch.after) j
+                                      WHERE j.key = 'removed_at'))
+                    ORDER BY ch.rowid DESC LIMIT 1) = 'user'
              ORDER BY i.created_at, i.id"
         ))?;
         let rows = stmt.query_map([source_id.to_string()], item_row)?;
@@ -1433,6 +1650,54 @@ impl Library {
         ))?;
         let rows = stmt.query_map([source_id.to_string()], doubt_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether the user acted on an item: created it (also by answering a doubt), changed
+    /// one of its fields (other than moving it to a project by answering a doubt), undid
+    /// one of the curator's changes to it, or wrote a note to the curator about it. The
+    /// curator never removes such an item because of what happened to a source.
+    pub fn item_is_users(&self, item_id: Id) -> Result<bool> {
+        source_changes::user_owned_item(&self.conn, item_id)
+    }
+
+    /// The curator's changes from earlier runs on a source to items first said in another
+    /// source (closing an action, replacing a decision, updating an action) whose effect
+    /// is in place, oldest first, with the quotes they added; `except` is the current run.
+    pub fn changes_to_other_items(
+        &self,
+        source_id: Id,
+        except: Option<Id>,
+    ) -> Result<Vec<(Change, Vec<Evidence>)>> {
+        let mut out = Vec::new();
+        for id in source_changes::changes_to_other_items(&self.conn, source_id, except)? {
+            let change = changes::load_change(&self.conn, id)?;
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT {EVIDENCE_COLUMNS} FROM evidence e WHERE e.change_id = ?1
+                 ORDER BY e.created_at, e.rowid"
+            ))?;
+            let quotes = stmt
+                .query_map([id.to_string()], evidence_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            out.push((change, quotes));
+        }
+        Ok(out)
+    }
+
+    /// The change that created a record, if any.
+    pub fn creation(&self, target_kind: TargetKind, target_id: Id) -> Result<Option<Change>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {CHANGE_COLUMNS} FROM change
+                     WHERE target_kind = ?1 AND target_id = ?2 AND before IS NULL
+                       AND undoes_id IS NULL
+                     ORDER BY rowid LIMIT 1"
+                ),
+                params![target_kind.as_str(), target_id.to_string()],
+                change_row,
+            )
+            .optional()?)
     }
 
     /// Answered doubts of a kind, oldest first.
