@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import {
   Dialog,
   DialogTrigger,
@@ -24,6 +24,76 @@ const first = (keys: Set<Key>) => {
   return key === undefined ? undefined : String(key);
 };
 
+interface ProjectStyleFieldsProps {
+  icon: string | null;
+  color: ProjectColor | null;
+  onChange: (changes: { icon?: string; color?: ProjectColor }) => void;
+  /** Extra classes for the two groups, to lay them out elsewhere. */
+  iconsClassName?: string;
+  colorsClassName?: string;
+  /** Shown between the two groups, e.g. a visible "Colour" label. */
+  colorsLabel?: ReactNode;
+}
+
+/** The twelve icons and the six project colours, as two groups of toggle buttons. */
+export function ProjectStyleFields({
+  icon,
+  color,
+  onChange,
+  iconsClassName = '',
+  colorsClassName = '',
+  colorsLabel,
+}: ProjectStyleFieldsProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      <ToggleButtonGroup
+        className={`pj-pop-icons ${projectColorClass(color)} ${iconsClassName}`}
+        aria-label={t('project-style-icon')}
+        selectionMode="single"
+        disallowEmptySelection
+        selectedKeys={icon ? [icon] : []}
+        onSelectionChange={(keys) => {
+          const picked = first(keys);
+          if (picked && picked !== icon) onChange({ icon: picked });
+        }}
+      >
+        {PROJECT_ICONS.map((entry) => (
+          <ToggleButton
+            key={entry.name}
+            id={entry.name}
+            className="pj-pop-icon"
+            aria-label={t(entry.label)}
+          >
+            <entry.icon aria-hidden />
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+      {colorsLabel}
+      <ToggleButtonGroup
+        className={`pj-pop-colors ${colorsClassName}`}
+        aria-label={t('project-style-color')}
+        selectionMode="single"
+        disallowEmptySelection
+        selectedKeys={color ? [color] : []}
+        onSelectionChange={(keys) => {
+          const picked = first(keys) as ProjectColor | undefined;
+          if (picked && picked !== color) onChange({ color: picked });
+        }}
+      >
+        {PROJECT_COLORS.map((entry) => (
+          <ToggleButton
+            key={entry}
+            id={entry}
+            className={`pj-pop-color t-${entry}`}
+            aria-label={t(COLOR_LABELS[entry])}
+          />
+        ))}
+      </ToggleButtonGroup>
+    </>
+  );
+}
+
 /**
  * The icon and colour of a project, chosen in a popover: twelve icons and the six project
  * colours. Each choice applies at once, as a change the user can undo from the history.
@@ -39,48 +109,7 @@ export function ProjectStylePicker({ project, children, onChange }: ProjectStyle
           <div className="pj-pop-title" aria-hidden>
             {title}
           </div>
-          <ToggleButtonGroup
-            className={`pj-pop-icons ${projectColorClass(project.color)}`}
-            aria-label={t('project-style-icon')}
-            selectionMode="single"
-            disallowEmptySelection
-            selectedKeys={project.icon ? [project.icon] : []}
-            onSelectionChange={(keys) => {
-              const icon = first(keys);
-              if (icon && icon !== project.icon) onChange({ icon });
-            }}
-          >
-            {PROJECT_ICONS.map((entry) => (
-              <ToggleButton
-                key={entry.name}
-                id={entry.name}
-                className="pj-pop-icon"
-                aria-label={t(entry.label)}
-              >
-                <entry.icon aria-hidden />
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-          <ToggleButtonGroup
-            className="pj-pop-colors"
-            aria-label={t('project-style-color')}
-            selectionMode="single"
-            disallowEmptySelection
-            selectedKeys={project.color ? [project.color] : []}
-            onSelectionChange={(keys) => {
-              const color = first(keys) as ProjectColor | undefined;
-              if (color && color !== project.color) onChange({ color });
-            }}
-          >
-            {PROJECT_COLORS.map((color) => (
-              <ToggleButton
-                key={color}
-                id={color}
-                className={`pj-pop-color t-${color}`}
-                aria-label={t(COLOR_LABELS[color])}
-              />
-            ))}
-          </ToggleButtonGroup>
+          <ProjectStyleFields icon={project.icon} color={project.color} onChange={onChange} />
         </Dialog>
       </Popover>
     </DialogTrigger>

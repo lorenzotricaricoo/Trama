@@ -17,10 +17,21 @@ interface Props {
   onApp: (app: AppSettings) => void;
 }
 
-/** General: the interface language and opening at login. */
+/** General: the interface language, opening at login and notifications. */
 export function GeneralSection({ app, onApp }: Props) {
   const { t, setLocale } = useI18n();
   const [languageError, setLanguageError] = useState<string | null>(null);
+  const [notifyError, setNotifyError] = useState<string | null>(null);
+
+  const changeNotifyDoubts = async (enabled: boolean) => {
+    setNotifyError(null);
+    try {
+      await api.setNotifyDoubts(enabled);
+      onApp({ ...app, notifyDoubts: enabled });
+    } catch (error) {
+      setNotifyError(errorCode(error));
+    }
+  };
 
   // Each interface language is written in itself, so it can be found in any language.
   const options = [
@@ -57,6 +68,15 @@ export function GeneralSection({ app, onApp }: Props) {
       </Group>
       <Group title={t('settings-group-startup')}>
         <OpenAtLoginToggle />
+      </Group>
+      <Group title={t('settings-group-notifications')}>
+        <ToggleRow
+          label={t('settings-notify-doubts')}
+          description={t('settings-notify-doubts-desc')}
+          isSelected={app.notifyDoubts}
+          onChange={(enabled) => void changeNotifyDoubts(enabled)}
+        />
+        <ErrorText code={notifyError} />
       </Group>
     </>
   );

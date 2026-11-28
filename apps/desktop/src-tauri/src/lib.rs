@@ -6,6 +6,7 @@
 mod activity;
 mod background;
 mod dock_icon;
+mod doubts;
 mod history;
 mod jobs;
 mod knowledge;
@@ -318,6 +319,7 @@ pub fn run() {
             settings::set_appearance,
             settings::set_reduce_transparency,
             settings::set_reduce_motion,
+            settings::set_notify_doubts,
             settings::set_microphone,
             settings::set_global_shortcut,
             settings::input_devices,
@@ -374,6 +376,12 @@ pub fn run() {
             history::add_curator_note,
             history::edit_curator_note,
             history::remove_curator_note,
+            doubts::list_doubts,
+            doubts::doubt_count,
+            doubts::answer_doubt,
+            doubts::skip_doubt,
+            doubts::reopen_doubt,
+            doubts::unanswer_doubt,
             recording::start_recording,
             recording::stop_recording,
             recording::recording_status,

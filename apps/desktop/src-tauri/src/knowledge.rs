@@ -227,7 +227,7 @@ pub fn clean_name(name: &str) -> String {
 }
 
 /// A Phosphor icon name: lowercase words joined by hyphens.
-fn valid_icon(icon: &str) -> bool {
+pub(crate) fn valid_icon(icon: &str) -> bool {
     !icon.is_empty()
         && icon.len() <= MAX_ICON_CHARS
         && icon.split('-').all(|word| {

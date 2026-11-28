@@ -17,6 +17,7 @@ const NoteScreen = lazy(() => import('../notes/NoteScreen'));
 const MeetingScreen = lazy(() => import('../meetings/MeetingScreen'));
 const ProjectScreen = lazy(() => import('../knowledge/ProjectScreen'));
 const PeopleScreen = lazy(() => import('../knowledge/PeopleScreen'));
+const DoubtsScreen = lazy(() => import('../doubts/DoubtsScreen'));
 
 /** Opens a source from a list: a meeting from its start, a note at its top. */
 export function openSource(nav: Navigation, source: SourceRow) {
@@ -59,6 +60,7 @@ export function Screen({
   revision = 0,
   onSetup,
   projects,
+  onDoubtsChanged,
 }: {
   id: ScreenId;
   nav: Navigation;
@@ -69,6 +71,8 @@ export function Screen({
   /** Changes when sources arrive from outside the screen (an import): lists read again. */
   revision?: number;
   onSetup?: (step: Step) => void;
+  /** An answer to a doubt: the sidebar counts them again, the projects may change. */
+  onDoubtsChanged?: () => void;
 }) {
   switch (id) {
     case 'home':
@@ -128,6 +132,20 @@ export function Screen({
             onOpenProject={(projectId) => nav.navigate('project', projectId)}
             onOpenCitation={citationOpener(nav)}
             focusItemId={nav.focusItemId}
+          />
+        </Suspense>
+      );
+    case 'doubts':
+      return (
+        <Suspense fallback={null}>
+          <DoubtsScreen
+            onNotice={onNotice}
+            onCountChange={() => {
+              onDoubtsChanged?.();
+              projects.reload();
+            }}
+            onOpenSource={(source) => openSource(nav, source)}
+            onOpenCitation={citationOpener(nav)}
           />
         </Suspense>
       );

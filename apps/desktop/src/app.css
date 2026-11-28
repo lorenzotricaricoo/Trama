@@ -289,6 +289,39 @@ button {
   margin-left: auto;
 }
 
+/* A count on an item (the doubts waiting); on the rail it sits on the icon. */
+.side-cnt {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--acc);
+  color: var(--acc-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 17px;
+  animation: side-cnt-pop var(--d3) var(--e-spring);
+  transition:
+    transform var(--d4) var(--e-soft),
+    font-size var(--d2);
+}
+
+@keyframes side-cnt-pop {
+  from {
+    transform: scale(1.5);
+  }
+}
+
+.app[data-collapsed] .side-cnt {
+  position: absolute;
+  top: 1px;
+  left: 30px;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 9.5px;
+  line-height: 14px;
+}
+
 .side-rec .kbd {
   background: oklch(0.2 0.02 270 / 0.16);
   color: inherit;

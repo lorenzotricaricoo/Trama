@@ -17,6 +17,7 @@ const appSettings: AppSettings = {
   accent: 'lime',
   reduceTransparency: false,
   reduceMotion: false,
+  notifyDoubts: true,
   microphone: null,
   globalShortcut: 'Alt+Super+KeyR',
   defaultGlobalShortcut: 'Alt+Super+KeyR',
@@ -588,6 +589,19 @@ describe('global shortcut and startup', () => {
     await waitFor(() => expect(toggle).toBeChecked());
     expect(calls.find((call) => call.cmd === 'set_open_at_login')?.args).toEqual({
       enabled: true,
+    });
+  });
+
+  it('turns the notification of new doubts off', async () => {
+    const calls = mockShell();
+    const user = renderSettings();
+    await user.click(await screen.findByRole('tab', { name: 'General' }));
+    const toggle = await screen.findByRole('switch', { name: /Tell me about new doubts/ });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(calls.find((call) => call.cmd === 'set_notify_doubts')?.args).toEqual({
+      enabled: false,
     });
   });
 

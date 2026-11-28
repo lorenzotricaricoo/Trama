@@ -153,6 +153,8 @@ pub struct AppConfig {
     /// No transitions, even when macOS keeps motion on (macOS's own Reduce motion always
     /// wins).
     pub reduce_motion: bool,
+    /// A system notification when the curator asks new doubts.
+    pub notify_doubts: bool,
     /// Microphone by device id; `None` follows the system default.
     pub microphone: Option<String>,
     /// Global shortcut to start and stop recording, as `Modifier+…+Code` with
@@ -175,6 +177,7 @@ impl Default for AppConfig {
             accent: ACCENTS[0].to_owned(),
             reduce_transparency: false,
             reduce_motion: false,
+            notify_doubts: true,
             microphone: None,
             global_shortcut: DEFAULT_GLOBAL_SHORTCUT.to_owned(),
             onboarding: None,
@@ -189,6 +192,7 @@ const KEY_THEME: &str = "theme";
 const KEY_ACCENT: &str = "accent";
 const KEY_REDUCE_TRANSPARENCY: &str = "reduceTransparency";
 const KEY_REDUCE_MOTION: &str = "reduceMotion";
+const KEY_NOTIFY_DOUBTS: &str = "notifyDoubts";
 const KEY_MICROPHONE: &str = "microphone";
 const KEY_GLOBAL_SHORTCUT: &str = "globalShortcut";
 const KEY_ONBOARDING: &str = "onboarding";
@@ -199,6 +203,7 @@ const KNOWN_KEYS: &[&str] = &[
     KEY_ACCENT,
     KEY_REDUCE_TRANSPARENCY,
     KEY_REDUCE_MOTION,
+    KEY_NOTIFY_DOUBTS,
     KEY_MICROPHONE,
     KEY_GLOBAL_SHORTCUT,
     KEY_ONBOARDING,
@@ -287,6 +292,10 @@ impl AppConfig {
                 .get(KEY_REDUCE_MOTION)
                 .and_then(Value::as_bool)
                 .unwrap_or(defaults.reduce_motion),
+            notify_doubts: map
+                .get(KEY_NOTIFY_DOUBTS)
+                .and_then(Value::as_bool)
+                .unwrap_or(defaults.notify_doubts),
             microphone: string(&map, KEY_MICROPHONE).filter(|id| !id.is_empty()),
             global_shortcut: string(&map, KEY_GLOBAL_SHORTCUT)
                 .filter(|shortcut| is_valid_shortcut(shortcut))
@@ -328,6 +337,10 @@ impl AppConfig {
         map.insert(
             KEY_REDUCE_MOTION.to_owned(),
             Value::Bool(self.reduce_motion),
+        );
+        map.insert(
+            KEY_NOTIFY_DOUBTS.to_owned(),
+            Value::Bool(self.notify_doubts),
         );
         let mut text =
             serde_json::to_string_pretty(&Value::Object(map)).unwrap_or_else(|_| "{}".to_owned());
@@ -600,6 +613,7 @@ mod tests {
         config.microphone = Some("BuiltInMicrophoneDevice".into());
         config.reduce_transparency = true;
         config.reduce_motion = true;
+        config.notify_doubts = false;
         config.library_dir = Some(PathBuf::from("/Volumes/Data/Trama"));
         config.set_onboarding("permissions").unwrap();
         config.save(&path).unwrap();
@@ -641,6 +655,7 @@ mod tests {
         );
         assert!(!config.reduce_transparency);
         assert!(!config.reduce_motion);
+        assert!(config.notify_doubts, "on unless turned off");
         assert_eq!(config.theme, "system");
         assert_eq!(config.accent, "blue");
         assert_eq!(config.interface_language, None);

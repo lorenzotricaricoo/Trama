@@ -18,6 +18,7 @@ const appSettings: AppSettings = {
   accent: 'lime',
   reduceTransparency: false,
   reduceMotion: true,
+  notifyDoubts: true,
   microphone: null,
   globalShortcut: 'Alt+Super+KeyR',
   defaultGlobalShortcut: 'Alt+Super+KeyR',
