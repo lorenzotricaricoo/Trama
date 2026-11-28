@@ -75,3 +75,30 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+
+  # Quality gate of the curator's prompts (ADR 0009): dataset checks, unit tests and
+  # a run against the mock provider. Standard library only, no network, no secrets,
+  # a few seconds, so it runs on every pull request. Not a required check.
+  curator-eval:
+    name: Curator eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: evals/curator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the test set
+        run: python3 -I evaluate.py validate
+
+      - name: Unit tests
+        run: python3 -I -m unittest discover -s tests -v
+
+      - name: Mock run
+        run: |
+          python3 -I evaluate.py run --mock --models mock-good,mock-noisy,mock-bad \
+            --repeats 2 --out "$RUNNER_TEMP/curator-mock"
+          cat "$RUNNER_TEMP/curator-mock/summary.md" >> "$GITHUB_STEP_SUMMARY"
