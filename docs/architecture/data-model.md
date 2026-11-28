@@ -373,8 +373,8 @@ forget to update it.
 - Each result points to the source and to the exact segment, note or recording note,
   with a highlighted excerpt.
 
-Search by meaning (vectors with sqlite-vec) arrives with the curator in phase 2 and
-records the embedding model of each vector ([ADR 0003](../adr/0003-hybrid-ai-providers.md)).
+Search by meaning (vectors with sqlite-vec) arrives with the chat in phase 3
+([ADR 0009](../adr/0009-curator-pipeline.md#scope-of-phase-2)) and records the embedding model of each vector ([ADR 0003](../adr/0003-hybrid-ai-providers.md)).
 
 ## Trash and audio
 
@@ -412,8 +412,9 @@ database records the last one applied (`PRAGMA user_version`).
 
 ## How phase 2 attaches
 
-Phase 2 adds the layers above the sources ([ADR 0004](../adr/0004-layered-knowledge-model.md))
-without changing the tables above:
+Phase 2 adds the layers above the sources ([ADR 0004](../adr/0004-layered-knowledge-model.md),
+[ADR 0009](../adr/0009-curator-pipeline.md)) without changing the tables above. The index
+arrives in phase 3, and terms after phase 2:
 
 - **Index**: text chunks with embeddings, each pointing to a source version (and to the
   segments it covers).
