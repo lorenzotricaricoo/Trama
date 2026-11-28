@@ -294,6 +294,59 @@ button {
   color: inherit;
 }
 
+/* Projects listed below the main items: their icon in their colour opens the picker. */
+.side-slabel {
+  padding: 16px 10px 4px;
+  color: var(--fmute);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transition: opacity var(--d2);
+}
+
+.app[data-collapsed] .side-slabel {
+  opacity: 0;
+}
+
+.side-proj {
+  position: relative;
+}
+
+.side-pic {
+  display: inline-grid;
+  place-items: center;
+  height: 18px;
+  color: var(--pc);
+  font-size: 16px;
+}
+
+.side-pic-btn {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--pc);
+  font-size: 16px;
+  transform: translateY(-50%);
+  transition:
+    background-color var(--d2),
+    box-shadow var(--d2);
+}
+
+.side-pic-btn[data-hovered],
+.side-pic-btn[data-pressed] {
+  background: var(--fhover);
+  box-shadow: 0 0 0 3px var(--fhover);
+}
+
 /* Collapsed: the icon rail. Labels fade, icons slide to the middle of the rail. */
 .app[data-collapsed] .side-label,
 .app[data-collapsed] .side-kbd {
@@ -1371,6 +1424,27 @@ button {
 
 .notice-text {
   font-weight: 500;
+}
+
+.notice-act {
+  flex: none;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--panel-2);
+  color: var(--acc-t);
+  font-weight: 600;
+  transition:
+    background-color var(--d2),
+    transform var(--d1) var(--e-out);
+}
+
+.notice-act[data-hovered] {
+  background: var(--acc-soft);
+}
+
+.notice-act[data-pressed] {
+  transform: scale(0.95);
 }
 
 /* ---------- Drop to import */

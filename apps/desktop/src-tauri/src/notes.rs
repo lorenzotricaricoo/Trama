@@ -150,7 +150,7 @@ pub fn preview(body: &str) -> Option<String> {
     Some(text)
 }
 
-fn source_payload(item: &SourceListItem) -> SourcePayload {
+pub(crate) fn source_payload(item: &SourceListItem) -> SourcePayload {
     let source = &item.source;
     SourcePayload {
         id: source.id.to_string(),

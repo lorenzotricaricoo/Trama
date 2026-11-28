@@ -1,19 +1,28 @@
 import { useCallback, useState } from 'react';
-import { GearIcon, HouseIcon, StackIcon, type Icon } from '../ui/icons';
+import { FoldersIcon, GearIcon, HouseIcon, StackIcon, type Icon } from '../ui/icons';
 
 /**
- * Screens of the app (see docs/design/information-architecture.md). Only phase 1 screens
- * exist: Projects, People and Doubts join in phase 2, Chat in phase 3, each added here when
- * its phase ships. A note is opened from Sources or with ⌘N, a meeting from Sources or when
- * its recording stops; neither from the sidebar.
+ * Screens of the app (see docs/design/information-architecture.md). Phase 2 adds Projects
+ * and the page of each project; People and Doubts join with their issues, Chat in phase 3.
+ * A note is opened from Sources or with ⌘N, a meeting from Sources or when its recording
+ * stops; neither from the sidebar. A project page opens from Projects or from the projects
+ * listed in the sidebar.
  */
-export type ScreenId = 'home' | 'sources' | 'settings' | 'note' | 'meeting';
+export type ScreenId =
+  'home' | 'sources' | 'projects' | 'settings' | 'note' | 'meeting' | 'project';
 
-/** Screens that show one source, below Sources in the sidebar. */
-const SOURCE_SCREENS: readonly ScreenId[] = ['note', 'meeting'];
+/** Screens that show one record, just below their list in the sidebar. */
+const DETAIL_SCREENS: readonly ScreenId[] = ['note', 'meeting', 'project'];
+
+/** A passage of a note to open at: the quote, and where it was when quoted. */
+export interface NotePassage {
+  quote: string;
+  start: number | null;
+  end: number | null;
+}
 
 export interface NavItem {
-  id: Exclude<ScreenId, 'note' | 'meeting'>;
+  id: Exclude<ScreenId, 'note' | 'meeting' | 'project'>;
   /** Message id of the label in the catalogs. */
   label: string;
   icon: Icon;
@@ -25,19 +34,22 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { id: 'home', label: 'nav-home', icon: HouseIcon, place: 'main' },
   { id: 'sources', label: 'nav-sources', icon: StackIcon, place: 'main' },
+  { id: 'projects', label: 'nav-projects', icon: FoldersIcon, place: 'main' },
   { id: 'settings', label: 'nav-settings', icon: GearIcon, place: 'bottom' },
 ];
 
 /** The sidebar item a screen belongs to: a note or a meeting is a source. */
 export function navItemOf(screen: ScreenId): NavItem['id'] {
-  return screen === 'note' || screen === 'meeting' ? 'sources' : screen;
+  if (screen === 'note' || screen === 'meeting') return 'sources';
+  if (screen === 'project') return 'projects';
+  return screen;
 }
 
 /** Position of a screen in the sidebar, used for the direction of the screen transition. */
 function order(screen: ScreenId): number {
   const index = NAV_ITEMS.findIndex((item) => item.id === navItemOf(screen));
-  // A source sits just below Sources.
-  return SOURCE_SCREENS.includes(screen) ? index + 0.5 : index;
+  // A source sits just below Sources, a project just below Projects.
+  return DETAIL_SCREENS.includes(screen) ? index + 0.5 : index;
 }
 
 /** Direction of a transition: down when moving further down the sidebar, up otherwise. */
@@ -51,15 +63,20 @@ export interface Navigation {
   meetingId: string | undefined;
   /** The moment the meeting screen opens at, in milliseconds from the start. */
   meetingAt: number | undefined;
+  /** The passage the note screen opens at, from a citation. */
+  notePassage: NotePassage | undefined;
+  /** The project shown by the project screen. */
+  projectId: string | undefined;
   /** Changes at every navigation, even between two notes: a key for the screen transition. */
   entry: number;
   direction: Direction;
   canGoBack: boolean;
   /**
-   * Goes to a screen; for the note screen, to a note or (without an id) to a new one; for
-   * the meeting screen, to a meeting, optionally at a moment (`at`, in milliseconds).
+   * Goes to a screen; for the note screen, to a note or (without an id) to a new one,
+   * optionally at a passage; for the meeting screen, to a meeting, optionally at a moment
+   * (`at`, in milliseconds); for the project screen, to a project.
    */
-  navigate: (screen: ScreenId, id?: string, at?: number) => void;
+  navigate: (screen: ScreenId, id?: string, at?: number | NotePassage) => void;
   back: () => void;
   /**
    * Records the id of a new note once it is saved, in the navigation entry that created it
@@ -74,8 +91,8 @@ interface Route {
   screen: ScreenId;
   /** The source shown by the note or meeting screen. */
   id?: string;
-  /** The moment a meeting opens at. */
-  at?: number;
+  /** The moment a meeting opens at, or the passage a note opens at. */
+  at?: number | NotePassage;
   entry: number;
 }
 
@@ -100,7 +117,7 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     direction: 'down',
   }));
 
-  const navigate = useCallback((screen: ScreenId, id?: string, at?: number) => {
+  const navigate = useCallback((screen: ScreenId, id?: string, at?: number | NotePassage) => {
     setState((current) => {
       // The same source again only moves to a new moment.
       if (current.screen === screen && current.id === id && at === undefined) return current;
@@ -144,7 +161,9 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     screen: state.screen,
     noteId: state.screen === 'note' ? state.id : undefined,
     meetingId: state.screen === 'meeting' ? state.id : undefined,
-    meetingAt: state.screen === 'meeting' ? state.at : undefined,
+    meetingAt: state.screen === 'meeting' && typeof state.at === 'number' ? state.at : undefined,
+    notePassage: state.screen === 'note' && typeof state.at === 'object' ? state.at : undefined,
+    projectId: state.screen === 'project' ? state.id : undefined,
     entry: state.entry,
     direction: state.direction,
     canGoBack: state.history.length > 0,

@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useImperativeHandle, useState, type KeyboardEvent, type Ref } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { PencilSimpleIcon } from '../ui/icons';
@@ -10,14 +10,23 @@ interface MeetingTitleProps {
   placeholder: string;
   /** Saves the title; an empty one gives the title back to the summaries. */
   onRename: (title: string) => Promise<void>;
+  /** Accessible name of the field; the meeting title's by default. */
+  label?: string;
+  /** Lets a menu item start the editing. */
+  ref?: Ref<EditableTitleHandle>;
+}
+
+export interface EditableTitleHandle {
+  edit: () => void;
 }
 
 const tidy = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
 
 /** The page title: a heading that turns into a field when pressed. */
-export function MeetingTitle({ title, placeholder, onRename }: MeetingTitleProps) {
+export function MeetingTitle({ title, placeholder, onRename, label, ref }: MeetingTitleProps) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<string | null>(null);
+  useImperativeHandle(ref, () => ({ edit: () => setDraft(title) }), [title]);
 
   const commit = () => {
     if (draft === null) return;
@@ -43,7 +52,7 @@ export function MeetingTitle({ title, placeholder, onRename }: MeetingTitleProps
         className="screen-title mt-title-input"
         value={draft}
         placeholder={placeholder}
-        aria-label={t('meeting-title-label')}
+        aria-label={label ?? t('meeting-title-label')}
         maxLength={200}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKey}

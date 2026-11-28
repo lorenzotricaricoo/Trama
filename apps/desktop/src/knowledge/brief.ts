@@ -1,0 +1,105 @@
+import type { Translate } from '../i18n/catalogs';
+import type { SourceRow } from '../notes/api';
+import { formatClock } from '../recording/format';
+import type { Citation, Item, ProjectPage } from './api';
+import { citationNumber, distinctCitations, inForce, personName } from './format';
+
+interface BriefFormat {
+  t: Translate;
+  /** The name of a source as lists show it. */
+  sourceName: (source: SourceRow) => string;
+  /** A day, as the page shows it. */
+  day: (at: number | string) => string;
+}
+
+/** `[2 · 12:44]`: the source's number, and the minute in a meeting. */
+function cite(sources: readonly SourceRow[], citation: Citation): string {
+  const n = citationNumber(sources, citation);
+  if (n === 0) return '';
+  return citation.atMs === null ? `[${n}]` : `[${n} · ${formatClock(citation.atMs)}]`;
+}
+
+function cites(sources: readonly SourceRow[], citations: readonly Citation[]): string {
+  const marks = distinctCitations(citations)
+    .map((citation) => cite(sources, citation))
+    .filter(Boolean);
+  return marks.length === 0 ? '' : ` ${marks.join(' ')}`;
+}
+
+/** A Markdown line can't start a heading or a list by accident: keep items on one line. */
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/**
+ * The project as Markdown for an assistant such as Claude: the overview, the items in force
+ * with their citations, the people and the numbered sources the citations point to.
+ */
+export function projectBrief(page: ProjectPage, format: BriefFormat): string {
+  const { t, sourceName, day } = format;
+  const { project, sources } = page;
+  const people = new Map(page.people.map((person) => [person.id, person]));
+  const lines: string[] = [`# ${oneLine(project.name)}`, ''];
+
+  const overview = page.overview?.sentences ?? [];
+  if (overview.length > 0) {
+    lines.push(
+      overview
+        .map((sentence) => oneLine(sentence.text) + cites(sources, sentence.citations))
+        .join(' '),
+      '',
+    );
+  } else if (project.description.trim()) {
+    lines.push(oneLine(project.description), '');
+  }
+  if (project.aliases.length > 0) {
+    lines.push(t('brief-aliases', { aliases: project.aliases.join(', ') }), '');
+  }
+
+  const section = (title: string, items: Item[], line: (item: Item) => string) => {
+    if (items.length === 0) return;
+    lines.push(`## ${title}`, '');
+    for (const item of items) lines.push(line(item) + cites(sources, item.citations));
+    lines.push('');
+  };
+  section(t('project-decisions'), inForce(page.items, 'decision'), (item) => {
+    const when = item.decidedOn ?? item.createdAt;
+    return `- ${oneLine(item.text)} (${day(when)})`;
+  });
+  section(t('project-requirements'), inForce(page.items, 'requirement'), (item) => {
+    return `- ${oneLine(item.text)}`;
+  });
+  section(t('project-actions'), inForce(page.items, 'action'), (item) => {
+    const owner = item.ownerId ? people.get(item.ownerId) : undefined;
+    const details = [
+      owner ? personName(t, owner) : '',
+      item.dueOn ? t('brief-due', { date: day(item.dueOn) }) : '',
+      item.state === 'dropped' ? t('action-dropped') : '',
+    ].filter(Boolean);
+    const box = item.state === 'open' ? '[ ]' : '[x]';
+    return `- ${box} ${oneLine(item.text)}${details.length ? ` — ${details.join(' · ')}` : ''}`;
+  });
+  section(t('project-questions'), inForce(page.items, 'openQuestion'), (item) => {
+    return `- ${oneLine(item.text)}`;
+  });
+
+  if (page.people.length > 0) {
+    lines.push(`## ${t('project-people')}`, '');
+    for (const person of page.people) {
+      const name = personName(t, person);
+      lines.push(person.role ? `- ${name} — ${oneLine(person.role)}` : `- ${name}`);
+    }
+    lines.push('');
+  }
+
+  if (sources.length > 0) {
+    lines.push(`## ${t('project-sources')}`, '');
+    sources.forEach((source, index) => {
+      const kind = source.kind === 'meeting' ? t('brief-meeting') : t('brief-note');
+      lines.push(
+        `${index + 1}. ${oneLine(sourceName(source))} — ${kind}, ${day(source.occurredAt)}`,
+      );
+    });
+    lines.push('');
+  }
+
+  return `${lines.join('\n').trimEnd()}\n`;
+}
