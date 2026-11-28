@@ -215,7 +215,7 @@ scores test the plumbing; with a real model they measure the implementation.
 ## Running the Rust curator
 
 The app's curator (`crates/core/src/curator/`) uses the same prompts and schemas,
-versioned as `curator-v2`, and writes `calls.jsonl` in the format above with
+versioned as `curator-v3`, and writes `calls.jsonl` in the format above with
 `curator::eval::run`.
 
 - **Offline**, with a fake provider that answers from the ground truth (an invented

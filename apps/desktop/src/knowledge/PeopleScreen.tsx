@@ -135,7 +135,10 @@ export default function PeopleScreen({
                       {initials(name)}
                     </span>
                     <span className="pj-pers-text">
-                      <span className="pj-pers-name">{name}</span>
+                      <span className="pj-pers-name">
+                        {name}
+                        {row.isMe && <span className="pp-you">{t('person-you-tag')}</span>}
+                      </span>
                       {row.role && <span className="pj-role">{row.role}</span>}
                     </span>
                   </ListBoxItem>

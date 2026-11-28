@@ -63,6 +63,8 @@ job-summarize = Riassunto
 job-delete_audio = Eliminazione dell'audio
 job-curate = Il curatore sta leggendo
 job-queued = In attesa
+# Le fonti del curatore aspettano il suo modello (Impostazioni › Provider e modelli).
+job-waiting-curator-model = Scegli un modello per il curatore
 # Altre elaborazioni in corso oltre a quella mostrata.
 job-more = +{ $count }
 

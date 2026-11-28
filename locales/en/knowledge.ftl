@@ -2,6 +2,8 @@
 
 nav-projects = Projects
 person-me = You
+# Beside the user's name in the People list.
+person-you-tag = you
 
 ## Projects list
 

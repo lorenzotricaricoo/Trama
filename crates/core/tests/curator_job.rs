@@ -514,7 +514,7 @@ fn an_action_opened_in_one_meeting_is_closed_by_the_next_with_both_citations() {
         let runs = library.curations(version).unwrap();
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].state, CurationState::Done);
-        assert_eq!(runs[0].prompt_version, "curator-v2");
+        assert_eq!(runs[0].prompt_version, trama_core::curator::PROMPT_VERSION);
         assert_eq!(runs[0].model, UNCALIBRATED);
     }
     // The second linking request saw the open action and the decisions in force, with
@@ -1417,4 +1417,150 @@ fn two_meetings_proposing_the_same_new_project_ask_once_and_both_join_it() {
         .unwrap();
     assert_eq!(actions.len(), 2, "{actions:#?}");
     assert!(library.open_doubts().unwrap().is_empty());
+}
+
+/// Gives the user a name and other names, as Settings › Profile does.
+fn name_the_user(library: &mut Library, name: &str, aliases: &[&str]) {
+    let me = library.me().unwrap().id;
+    library
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Person,
+            me,
+            fields(json!({"name": name, "aliases": aliases})),
+        ))
+        .unwrap();
+}
+
+const USER_LINE: &str = "THE USER (\"Io\"): Giulia Conti (also called: Giuli)";
+const ASKED: &str = "Giulia, il preventivo per Orsa lo mandi tu?";
+const TAKEN: &str = "Sì, lo faccio io entro giovedì.";
+
+#[test]
+fn an_action_taken_on_the_microphone_track_is_owned_by_the_user() {
+    // The fake model gives the action to "Io" only when the request says who "Io" is;
+    // otherwise to "Giulia", as a model that doesn't know the user would.
+    let server = MockServer::start_with(|request: &Recorded| {
+        let knows = user(request).contains(&format!("\n{USER_LINE}\n"));
+        match step(request).as_str() {
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+            "extraction" => extraction(
+                if knows {
+                    json!([])
+                } else {
+                    json!([person("Giulia", "Giulia")])
+                },
+                json!([]),
+                json!([action(
+                    "Mandare il preventivo per Orsa",
+                    if knows { "Io" } else { "Giulia" },
+                    "open",
+                    "lo faccio io entro giovedì",
+                    0.95,
+                    Value::Null
+                )]),
+            ),
+            "filter" => keep_all(request),
+            other => panic!("unexpected request {other}"),
+        }
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, id) = {
+        let mut library = setup.lib();
+        name_the_user(&mut library, "Giulia Conti", &["Giuli"]);
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let id = library.create_meeting("it", ManualClock::START).unwrap().id;
+        library
+            .add_transcription(
+                id,
+                "fake-engine",
+                &[
+                    NewSegment {
+                        role: Role::Others,
+                        start_ms: 0,
+                        end_ms: 4_000,
+                        text: ASKED.into(),
+                    },
+                    NewSegment {
+                        role: Role::Me,
+                        start_ms: 5_000,
+                        end_ms: 8_000,
+                        text: TAKEN.into(),
+                    },
+                ],
+            )
+            .unwrap();
+        (orsa, id)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Curate, id).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    // Every request said who "Io" is.
+    let requests = server.requests();
+    assert!(!requests.is_empty());
+    for request in requests {
+        assert!(user(&request).contains(USER_LINE), "{}", user(&request));
+    }
+    let library = setup.lib();
+    let me = library.me().unwrap();
+    let actions = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(ItemKind::Action),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    assert_eq!(actions.len(), 1, "{actions:#?}");
+    assert_eq!(actions[0].item.owner_id, Some(me.id));
+    // Nobody else called Giulia.
+    let people = library.people().unwrap();
+    assert_eq!(people.len(), 1, "{people:#?}");
+    assert!(people[0].is_me);
+    let version = library.current_version(id).unwrap().unwrap().id;
+    let runs = library.curations(version).unwrap();
+    assert_eq!(runs[0].prompt_version, trama_core::curator::PROMPT_VERSION);
+}
+
+#[test]
+fn without_a_curator_model_a_source_waits_instead_of_failing() {
+    let server = MockServer::start_with(|request: &Recorded| match step(request).as_str() {
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+        "extraction" => extraction(json!([]), json!([]), json!([])),
+        "filter" => keep_all(request),
+        other => panic!("unexpected request {other}"),
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let id = {
+        let mut library = setup.lib();
+        library.clear_task_model(ModelTask::Extraction).unwrap();
+        user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        meeting(&mut library, ManualClock::START, &[DATE])
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Curate, id).unwrap();
+    let waiting = events.curation_settles();
+    assert_eq!(waiting.state, JobState::Queued);
+    assert_eq!(waiting.error_code.as_deref(), Some(JOB_ERROR_NO_MODEL));
+    assert_eq!(waiting.attempts, 0, "waiting does not use an attempt");
+    assert_eq!(waiting.run_after, JOB_WAITS_FOR_USER);
+    assert!(server.requests().is_empty());
+    {
+        let library = setup.lib();
+        let version = library.current_version(id).unwrap().unwrap().id;
+        assert!(
+            library.curations(version).unwrap().is_empty(),
+            "no failed run"
+        );
+    }
+
+    // Choosing the model lets it run.
+    setup
+        .lib()
+        .set_task_model(ModelTask::Extraction, setup.provider, UNCALIBRATED)
+        .unwrap();
+    runner.notify();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
 }

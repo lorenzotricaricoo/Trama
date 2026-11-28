@@ -97,6 +97,16 @@ function mockShell(overrides: Record<string, (args: Record<string, unknown>) => 
         return [];
       case 'input_devices':
         return { devices: [{ id: 'mic-1', name: 'Built-in Microphone' }], defaultId: 'mic-1' };
+      case 'get_profile':
+        return {
+          id: 'me',
+          name: 'Giulia Conti',
+          role: 'Product lead',
+          isMe: true,
+          aliases: ['Giuli'],
+        };
+      case 'update_profile_details':
+        return 'change-1';
       case 'open_at_login':
         return false;
       case 'plugin:event|listen':
@@ -135,6 +145,7 @@ describe('SettingsScreen', () => {
     const user = renderSettings();
     const tabs = within(await sections()).getAllByRole('tab');
     expect(tabs.map((tab) => tab.textContent)).toEqual([
+      'Profile',
       'Providers and models',
       'Transcription',
       'Recording',

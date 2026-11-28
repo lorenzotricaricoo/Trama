@@ -63,6 +63,7 @@ type Calls = { cmd: string; args: Record<string, unknown> }[];
 function mockShell(shell: Shell = {}) {
   const calls: Calls = [];
   let microphone = shell.microphone ?? 'not_determined';
+  let me: Record<string, unknown> = { id: 'me', name: '', role: '', isMe: true, aliases: [] };
   mockIPC((cmd, payload) => {
     const args = (payload ?? {}) as Record<string, unknown>;
     calls.push({ cmd, args });
@@ -86,6 +87,11 @@ function mockShell(shell: Shell = {}) {
         return shell.tasks ?? [];
       case 'model_status':
         return shell.model ?? missingModel;
+      case 'get_profile':
+        return me;
+      case 'update_profile_details':
+        me = { ...me, ...args };
+        return 'change-1';
       case 'open_at_login':
         return false;
       case 'plugin:event|listen':
@@ -127,7 +133,7 @@ describe('steps', () => {
   });
 
   it('moves one step at a time and stays at the ends', () => {
-    expect(nextStep('welcome')).toBe('language');
+    expect(nextStep('welcome')).toBe('you');
     expect(nextStep('ready')).toBe('ready');
     expect(previousStep('welcome')).toBe('welcome');
     expect(previousStep('ready')).toBe('everyday');
@@ -157,9 +163,11 @@ describe('Onboarding', () => {
     const calls = mockShell({ model: { ...missingModel, state: 'ready' } });
     const { user, onFinish } = renderOnboarding();
     expect(await heading('Welcome to Trama')).toBeInTheDocument();
-    expect(screen.getByText('Step 1 of 7')).toBeInTheDocument();
+    expect(screen.getByText('Step 1 of 8')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Get started' }));
+    expect(await heading('Who are you?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Not now' }));
     expect(await heading('What language are your meetings in?')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await heading('Let Trama hear the meeting')).toBeInTheDocument();
@@ -255,6 +263,20 @@ describe('Onboarding', () => {
 
     await user.click(within(row('Transcription model')!).getByRole('button', { name: 'Set up' }));
     expect(await heading('Download the transcription model')).toBeInTheDocument();
+  });
+
+  it('asks who the user is and saves the name when moving on', async () => {
+    const calls = mockShell();
+    const { user } = renderOnboarding('you');
+    expect(await heading('Who are you?')).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Giulia Conti');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await heading('What language are your meetings in?')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call.cmd === 'update_profile_details').map((call) => call.args),
+      ).toEqual([{ name: 'Giulia Conti', role: '', aliases: [] }]),
+    );
   });
 
   it('saves the meeting language', async () => {

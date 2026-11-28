@@ -10,6 +10,7 @@ settings-section-recording = Registrazione
 settings-section-data = Dati e privacy
 settings-section-appearance = Aspetto
 settings-section-claude = Claude (MCP)
+settings-section-profile = Profilo
 settings-cancel = Annulla
 settings-save = Salva
 settings-edit = Modifica
@@ -125,6 +126,28 @@ settings-task-extraction = Curatore
 settings-task-extraction-desc = Assegna ogni fonte ai progetti e trova persone, decisioni, azioni, requisiti e domande aperte. Basta un modello piccolo ed economico: si consiglia { $model }.
 settings-task-model-option = { $provider } › { $model }
 settings-task-uncalibrated = { $model } non è ancora calibrato per il curatore: applica da solo solo le modifiche di cui è più sicuro e ne manda di più alla tua revisione.
+settings-task-page_writing = Pagine
+settings-task-page_writing-desc = Scrive le pagine dei progetti e delle persone da quello che il curatore ha trovato. Un modello più potente scrive pagine migliori.
+
+# Profilo: l'utente, la persona con `is_me`.
+settings-group-profile = Chi sei
+settings-profile-desc = Il tuo nome e gli altri nomi con cui ti chiamano. Compari nella pagina Persone come tutti gli altri.
+settings-profile-curator = La tua voce è la traccia del microfono: quando in un meeting dici «lo faccio io», il curatore assegna l'azione a te, e ti riconosce da questi nomi.
+settings-profile-save = Salva
+settings-profile-revert = Annulla le modifiche
+settings-profile-saved = Salvato
+profile-name = Nome
+profile-name-placeholder = Nome e cognome
+profile-role = Ruolo
+profile-role-placeholder = Per esempio, product manager
+profile-aliases = Altri nomi
+profile-aliases-empty = Ancora nessuno
+profile-aliases-desc = Un nome breve, un soprannome o come i colleghi scrivono il tuo nome. Premi Invio per aggiungerlo.
+profile-alias-new = Nuovo altro nome
+profile-alias-placeholder = Soprannome o nome breve
+profile-alias-add = Aggiungi
+# React Aria legge il nome dopo questa etichetta.
+profile-alias-remove = Rimuovi
 
 settings-group-budget = Consumi e budget
 settings-budget-desc = Quanto costano i modelli linguistici questo mese, secondo i prezzi che imposti. Il mese inizia il giorno 1 (UTC).

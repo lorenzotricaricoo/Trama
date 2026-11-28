@@ -9,6 +9,7 @@ import {
   ShieldCheckIcon,
   SlidersHorizontalIcon,
   SparkleIcon,
+  UserCircleIcon,
   WarningIcon,
   WaveformIcon,
   type Icon,
@@ -17,6 +18,7 @@ import { AppearanceSection } from './AppearanceSection';
 import { api, errorCode, type AppSettings, type LibrarySettings, type StartupNotice } from './api';
 import { DataSection } from './DataSection';
 import { GeneralSection } from './GeneralSection';
+import { ProfileSection } from './ProfileSection';
 import { ProvidersSection } from './ProvidersSection';
 import { RecordingSection } from './RecordingSection';
 import './settings.css';
@@ -24,7 +26,14 @@ import { TranscriptionSection } from './TranscriptionSection';
 import { ErrorText, useNoticeText } from './ui';
 
 type SectionId =
-  'providers' | 'transcription' | 'recording' | 'data' | 'appearance' | 'claude' | 'general';
+  | 'profile'
+  | 'providers'
+  | 'transcription'
+  | 'recording'
+  | 'data'
+  | 'appearance'
+  | 'claude'
+  | 'general';
 
 interface SectionDef {
   id: SectionId;
@@ -35,9 +44,10 @@ interface SectionDef {
 }
 
 /** The phase this build ships; the Claude (MCP) section arrives with phase 3. */
-const CURRENT_PHASE = 1;
+const CURRENT_PHASE = 2;
 
 const SECTIONS: readonly SectionDef[] = [
+  { id: 'profile', label: 'settings-section-profile', icon: UserCircleIcon, phase: 2 },
   { id: 'providers', label: 'settings-section-providers', icon: SparkleIcon, phase: 1 },
   { id: 'transcription', label: 'settings-section-transcription', icon: WaveformIcon, phase: 1 },
   { id: 'recording', label: 'settings-section-recording', icon: MicrophoneIcon, phase: 1 },
@@ -61,7 +71,10 @@ export type UpdateLibrary = (
   options?: { confirmAudioDeletion?: boolean },
 ) => Promise<string | null>;
 
-/** Settings: providers and models, transcription, recording, data and privacy, appearance, general. */
+/**
+ * Settings: profile, providers and models, transcription, recording, data and privacy,
+ * appearance, general.
+ */
 export function SettingsScreen() {
   const { t } = useI18n();
   const noticeText = useNoticeText();
@@ -148,6 +161,9 @@ export function SettingsScreen() {
                 </Tab>
               ))}
             </TabList>
+            <TabPanel id="profile" className="set-panel">
+              <ProfileSection />
+            </TabPanel>
             <TabPanel id="providers" className="set-panel">
               <ProvidersSection library={library} onLibrary={updateLibrary} />
             </TabPanel>

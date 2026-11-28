@@ -210,6 +210,7 @@ Keychain and the database keeps only a reference.
 | `budget.monthly_micros` | Monthly budget for language models, in millionths of the currency unit; absent for no budget | absent |
 | `budget.warn_percent` | Share of the budget (1–100) from which the interface warns | `80` |
 | `budget.enforce` | `true` to refuse model calls once the month's spend reaches the budget | `false` |
+| `curator.backlog_ready` | `true` once the user has answered or skipped the phase 2 welcome (#91). From then on the sources the library had before the curator may be queued for it (#87); they still wait while `extraction` has no model. Not part of `LibrarySettings` | absent |
 
 Preferences of the app on one Mac (interface language, theme, microphone, global
 shortcut, library location) are not library settings: they live in the
@@ -505,7 +506,7 @@ a field of the project.
 | `id` | UUIDv7 |
 | `name` | The fullest name known |
 | `role` | Role or company, as found in the sources; empty when unknown |
-| `is_me` | `true` for the user, whose voice is the microphone track. There is exactly one: the core creates it when it opens a library that has none, with an empty name until the user gives one. It can't be merged or removed |
+| `is_me` | `true` for the user, whose voice is the microphone track. There is exactly one: the core creates it when it opens a library that has none, with an empty name until the user gives one. It can't be merged or removed. The user edits it in Settings › Profile, the onboarding step "Who are you" or the phase 2 welcome, as a change by the user; it is listed on the People page once it has a name. The curator reads its name and other names, so that "Io" in a meeting is the user |
 | `merged_into_id` | Set when the person was merged into another one |
 | `removed_at` | Set when the person was removed (a name that is not a person), or its creation undone |
 | `created_at`, `updated_at` | Bookkeeping |
@@ -575,7 +576,7 @@ One run of the curator on a source version.
 | `id` | UUIDv7 |
 | `version_id` | The version processed |
 | `job_id` | The `curate` job that ran it |
-| `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v2`) |
+| `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v3`) |
 | `state` | `running`, `done` or `failed` |
 | `started_at`, `finished_at` | Bookkeeping |
 
@@ -735,8 +736,10 @@ source and a `reason`, so the history says which source caused it, and can be un
 - **Review thresholds** are part of the core, per model id and item kind, from the
   calibration runs ([ADR 0009](../adr/0009-curator-pipeline.md#what-it-may-do-on-its-own)).
   There is no setting for them in phase 2.
-- **Phase 1 sources** are queued for curation on the first start after migration `0006`, oldest first
-  (`occurred_at`).
+- **Phase 1 sources** are queued for curation, oldest first (`occurred_at`), once
+  `curator.backlog_ready` is set: a library upgraded from 0.1.0 (sources, no name for the
+  user, no `extraction` model) shows a "What's new" sheet once, which asks for the name
+  and the curator's models, and sets the flag when it is answered or skipped.
 
 Because derived data points to versions, the curator can process a phase 1 source
 again (after a new transcription, or with a better model) and compare its results with

@@ -484,6 +484,17 @@ button.pj-pers[data-hovered] {
   font-size: 12px;
 }
 
+/* The user, in the People list. */
+.pp-you {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--acc-soft);
+  color: var(--acc-t);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
 /* Sources */
 .pj-src {
   display: grid;

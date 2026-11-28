@@ -1,0 +1,115 @@
+import { useEffect, useState } from 'react';
+import { Button } from 'react-aria-components';
+import { useI18n } from '../i18n/I18nProvider';
+import { cleanProfile, profileApi, profileOf, sameProfile, type Profile } from '../profile/api';
+import { ProfileFields } from '../profile/ProfileFields';
+import { CheckIcon, InfoIcon } from '../ui/icons';
+import { errorCode } from './api';
+import { ErrorText, Group } from './ui';
+
+/**
+ * Profile: who the user is. It is the person with `isMe`, listed on the People page like
+ * anyone else; the curator reads the name to know who speaks on the microphone track.
+ * Saving is one change in the history, which can be undone.
+ */
+export function ProfileSection() {
+  const { t } = useI18n();
+  const [saved, setSaved] = useState<Profile | null>(null);
+  const [draft, setDraft] = useState<Profile | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    profileApi
+      .get()
+      .then((person) => {
+        if (!active) return;
+        setSaved(profileOf(person));
+        setDraft(profileOf(person));
+      })
+      .catch((err: unknown) => {
+        if (active) setError(errorCode(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (draft === null || saved === null) {
+    return error === null ? (
+      <p className="set-load" role="status">
+        {t('settings-loading')}
+      </p>
+    ) : (
+      <ErrorText code={error} />
+    );
+  }
+
+  const dirty = !sameProfile(draft, saved);
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await profileApi.update(draft);
+      const clean = cleanProfile(draft);
+      setSaved(clean);
+      setDraft(clean);
+      setJustSaved(true);
+    } catch (err) {
+      setError(errorCode(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Group title={t('settings-group-profile')} description={t('settings-profile-desc')}>
+      <ProfileFields
+        value={draft}
+        onChange={(next) => {
+          setDraft(next);
+          setJustSaved(false);
+        }}
+      />
+      <p className="prof-note">
+        <InfoIcon aria-hidden />
+        <span>{t('settings-profile-curator')}</span>
+      </p>
+      <ErrorText code={error} />
+      <div className="set-actions prof-actions">
+        <Button
+          className="set-btn"
+          data-variant="primary"
+          isDisabled={!dirty}
+          isPending={saving}
+          onPress={() => void save()}
+        >
+          {t('settings-profile-save')}
+        </Button>
+        {dirty && (
+          <Button
+            className="set-btn"
+            data-variant="quiet"
+            onPress={() => {
+              setDraft(saved);
+              setError(null);
+            }}
+          >
+            {t('settings-profile-revert')}
+          </Button>
+        )}
+        <span className="set-status" data-tone="ok" role="status">
+          {justSaved && !dirty && (
+            <>
+              <CheckIcon aria-hidden />
+              {t('settings-profile-saved')}
+            </>
+          )}
+        </span>
+      </div>
+    </Group>
+  );
+}

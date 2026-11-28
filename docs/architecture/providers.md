@@ -24,8 +24,8 @@ described in the [data model](data-model.md#provider). The code is in
   reply) come from the catalogue when the provider exposes them; otherwise the user sets
   them by hand. A model whose context window is unknown can't be used for a task.
 - Each **task** uses the model the user chose for it: `summary`, and the curator's
-  `extraction` (assignment, extraction, filter and linking, on a cheap model); phase 2
-  will add `page_writing` (on a strong model), see
+  `extraction` (assignment, extraction, filter and linking, on a cheap model) and
+  `page_writing` (on a strong model; its job comes later in phase 2), see
   [ADR 0009](../adr/0009-curator-pipeline.md#models). The review threshold depends on the
   extraction model: Settings › Models says when a model was not calibrated. Spike
   [#12](https://github.com/lorenzotricaricoo/Trama/issues/12) found that cheap models are
@@ -200,8 +200,14 @@ the library; `curator::job` runs it all as the `curate` job.
   only the curator's) until the first day of the next month, without using an attempt;
   changing the budget settings makes paused jobs due again.
 - **Prompts and schemas** live in `crates/core/src/curator/prompts/` and `schemas/`,
-  versioned as `curator-v2` (`PROMPT_VERSION`). They are those of `evals/curator`; a test
-  keeps them in sync. Settings asks the core which models are calibrated
+  versioned as `curator-v3` (`PROMPT_VERSION`). They are those of `evals/curator`; a test
+  keeps them in sync. The user's identity is not in them: once the user has a name
+  (Settings › Profile), the header of the source gets a line `THE USER ("Io"): name (also
+  called: …)`, so that the microphone track and "I'll do it" are the user. Without a name
+  the header is as in the evaluation.
+- **No model**: a `curate` job whose `extraction` task has no model waits, without using
+  an attempt, with the error `no_model_for_task`; the processing indicator asks to choose
+  a model for the curator, and choosing one makes the waiting jobs due again. Settings asks the core which models are calibrated
   (`calibrated_models`).
 
 ## Trying a real provider

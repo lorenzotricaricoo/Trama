@@ -30,6 +30,15 @@ pub const JOB_ERROR_INTERRUPTED: &str = "interrupted";
 /// settings change ([`Library::set_library_settings`]).
 pub const JOB_ERROR_BUDGET_EXCEEDED: &str = "budget_exceeded";
 
+/// Error code of a job paused because its task has no model (the provider code
+/// `no_model_for_task`), like a `curate` job before the user chooses the curator's
+/// model. It waits in the queue, without a date, until a task gets a model
+/// ([`Library::set_task_model`]).
+pub const JOB_ERROR_NO_MODEL: &str = "no_model_for_task";
+
+/// `run_after` of a job that waits for something the user does, not for a time.
+pub const JOB_WAITS_FOR_USER: Timestamp = Timestamp::MAX;
+
 text_enum! {
     /// What a job does to its target source.
     JobKind {
@@ -411,6 +420,17 @@ impl Library {
             "UPDATE job SET run_after = ?2, updated_at = ?2
              WHERE state = 'queued' AND error_code = ?1 AND run_after > ?2",
             params![JOB_ERROR_BUDGET_EXCEEDED, now],
+        )?)
+    }
+
+    /// Makes the jobs that waited for a task's model due now, after a model was chosen:
+    /// they run again, and wait again if their own task still has none.
+    pub(super) fn resume_jobs_waiting_for_model(&mut self) -> Result<usize> {
+        let now = self.now();
+        Ok(self.conn.execute(
+            "UPDATE job SET run_after = ?2, updated_at = ?2
+             WHERE state = 'queued' AND error_code = ?1 AND run_after > ?2",
+            params![JOB_ERROR_NO_MODEL, now],
         )?)
     }
 

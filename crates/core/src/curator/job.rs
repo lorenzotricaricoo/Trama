@@ -13,7 +13,9 @@
 //! again) is, and compared with the previous run ([`super::apply`]). Each run is a
 //! `curation` row, `done` or `failed`. Model calls have the client's retries and record
 //! their usage; a call refused by the monthly budget pauses the job until the next month
-//! or until the budget changes (the runner does it for every job).
+//! or until the budget changes (the runner does it for every job). Without a model for
+//! the `extraction` task the job waits in the queue, with the error `no_model_for_task`,
+//! until the user chooses one.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -22,10 +24,11 @@ use super::apply::{self, Input, Report};
 use super::linking::{self, KnownItem};
 use super::{KnownProject, PROMPT_VERSION, SourceError, SourceText, curate};
 use crate::jobs::{JobContext, JobError, JobHandler};
-use crate::providers::{self, ClientConfig, SecretStore, TaskModelClient};
+use crate::providers::{self, ClientConfig, ProviderError, SecretStore, TaskModelClient};
 use crate::storage::{
-    CurationState, Id, ItemFilter, ItemKind, ItemState, Job, JobKind, JobState, Library, ModelTask,
-    NOTE_VERSION_PAUSE_MS, Result, SourceKind, TargetKind, Timestamp,
+    CurationState, Id, ItemFilter, ItemKind, ItemState, JOB_ERROR_NO_MODEL, JOB_WAITS_FOR_USER,
+    Job, JobKind, JobState, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind,
+    TargetKind, Timestamp,
 };
 
 /// Share of the progress bar taken by assignment, extraction and filter; linking and
@@ -143,7 +146,8 @@ impl Curate {
             self.secrets.as_ref(),
             ModelTask::Extraction,
             self.config.clone(),
-        )?;
+        )
+        .map_err(wait_for_model)?;
         let mut projects = Vec::new();
         let mut project_ids = HashMap::new();
         for project in library.projects()? {
@@ -395,6 +399,19 @@ fn known_items(
     let mut seen_notes = HashSet::new();
     notes.retain(|note| seen_notes.insert(note.clone()));
     Ok((known.into_iter().map(|(_, item)| item).collect(), notes))
+}
+
+/// Without a model for `extraction` the source waits in the queue instead of failing,
+/// until the user chooses one (#91): the processing indicator says why it waits, and the
+/// job runs as soon as a model is set ([`Library::set_task_model`]).
+fn wait_for_model(err: ProviderError) -> JobError {
+    let waits = err.code() == JOB_ERROR_NO_MODEL;
+    let err = JobError::from(err);
+    if waits {
+        err.paused_until(JOB_WAITS_FOR_USER)
+    } else {
+        err
+    }
 }
 
 /// `YYYY-MM-DD` of a time, in UTC.

@@ -15,6 +15,7 @@ mod menu;
 mod models;
 mod notes;
 mod onboarding;
+mod profile;
 mod providers;
 mod quit;
 mod recording;
@@ -382,6 +383,10 @@ pub fn run() {
             doubts::skip_doubt,
             doubts::reopen_doubt,
             doubts::unanswer_doubt,
+            profile::get_profile,
+            profile::update_profile_details,
+            profile::curator_welcome_state,
+            profile::finish_curator_welcome,
             recording::start_recording,
             recording::stop_recording,
             recording::recording_status,

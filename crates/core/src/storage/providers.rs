@@ -13,18 +13,24 @@ pub const PROVIDER_KEY_SERVICE_PREFIX: &str = "trama-provider-";
 
 text_enum! {
     /// Work that needs a language model; each task uses the model the user chose for it.
-    /// `page_writing` (phase 2) is added with the page-writing job.
     ModelTask {
         /// Title, summary and key points of a source.
         Summary = "summary",
         /// The curator's assignment, extraction and filter (ADR 0009), on a cheap model.
         Extraction = "extraction",
+        /// The project and person pages the curator writes (ADR 0009), on a strong model.
+        /// It can be chosen already; the page-writing job will read it.
+        PageWriting = "page_writing",
     }
 }
 
 impl ModelTask {
     /// Every task, in the order the interface lists them.
-    pub const ALL: &[ModelTask] = &[ModelTask::Summary, ModelTask::Extraction];
+    pub const ALL: &[ModelTask] = &[
+        ModelTask::Summary,
+        ModelTask::Extraction,
+        ModelTask::PageWriting,
+    ];
 }
 
 /// An OpenAI-compatible endpoint.
@@ -585,6 +591,8 @@ impl Library {
             params![task.as_str(), provider_id.to_string(), model_id, now],
         )?;
         tx.commit()?;
+        // Jobs that waited for a model of this task can run now.
+        self.resume_jobs_waiting_for_model()?;
         Ok(TaskModel {
             task,
             provider_id,

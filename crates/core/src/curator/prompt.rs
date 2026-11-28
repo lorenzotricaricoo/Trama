@@ -8,24 +8,26 @@
 //!
 //! What the app adds to the input and the evaluation leaves out, since its test set has
 //! none: the user's notes to the curator ("What the user can do" in ADR 0009), under
-//! their project in the project list and as a block of the linking request.
+//! their project in the project list and as a block of the linking request; and the
+//! user's name and other names, in the header of the source ([`source_header`]).
 //!
 //! Any change to a prompt, a schema or the way the input is written needs a new version:
 //!
 //! - `curator-v1`: assignment, extraction and filter;
 //! - `curator-v2`: the extraction says the project of each item; linking; notes to the
-//!   curator.
+//!   curator;
+//! - `curator-v3`: the user's name, when they gave one, in the header of every request.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::KnownProject;
+use super::{KnownProject, SourceText, UserName};
 use crate::providers::structured::is_placeholder;
 use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError};
 use crate::summary::prompt::language_name;
 
 /// Version of the prompts, schemas and input format below.
-pub const PROMPT_VERSION: &str = "curator-v2";
+pub const PROMPT_VERSION: &str = "curator-v3";
 
 pub(crate) const ASSIGNMENT_PROMPT: &str = include_str!("prompts/assignment.txt");
 pub(crate) const EXTRACTION_PROMPT: &str = include_str!("prompts/extraction.txt");
@@ -161,12 +163,42 @@ pub(crate) fn schema(step: Step, language: &str, projects: &[KnownProject]) -> J
 }
 
 /// The header of the user message. `part` is (index from 1, count) for a long source.
-pub(crate) fn source_header(source_type: &str, date: &str, part: Option<(usize, usize)>) -> String {
-    match part {
+///
+/// When the user has a name, a second line says who "Io" is, so that "Giulia, can you
+/// do it?" answered on the microphone track gives the action to "Io", and the user is
+/// not listed among the people. The evaluation set has no such line.
+pub(crate) fn source_header(source: &SourceText, part: Option<(usize, usize)>) -> String {
+    let source_type = source.source_type.as_str();
+    let date = &source.date;
+    let mut header = match part {
         Some((index, count)) => {
             format!("SOURCE (type: {source_type}, date: {date}, part {index} of {count})")
         }
         None => format!("SOURCE (type: {source_type}, date: {date})"),
+    };
+    if let Some(user) = &source.user {
+        header.push('\n');
+        header.push_str(&user_line(user));
+    }
+    header
+}
+
+/// Who "Io" is, as the header says it.
+pub(crate) fn user_line(user: &UserName) -> String {
+    let name = one_line(&user.name);
+    let aliases: Vec<String> = user
+        .aliases
+        .iter()
+        .map(|a| one_line(a))
+        .filter(|a| !a.is_empty())
+        .collect();
+    if aliases.is_empty() {
+        format!("THE USER (\"Io\"): {name}")
+    } else {
+        format!(
+            "THE USER (\"Io\"): {name} (also called: {})",
+            aliases.join(", ")
+        )
     }
 }
 
@@ -761,5 +793,37 @@ mod tests {
         let bad = json!({"assignments": [{"project_id": "faro", "confidence": 0, "reason": "..."}],
             "decision_confidence": 0.9, "new_project": null});
         assert!(check_assignment(&bad).is_err());
+    }
+
+    #[test]
+    fn the_header_says_who_the_user_is_once_they_have_a_name() {
+        let mut source = SourceText::from_text(
+            crate::curator::SourceType::Meeting,
+            "2026-11-04",
+            "it",
+            "Meeting\n\n[00:00:01] Io: Ciao.",
+        );
+        // As in the evaluation set.
+        assert_eq!(
+            source_header(&source, Some((1, 2))),
+            "SOURCE (type: meeting, date: 2026-11-04, part 1 of 2)"
+        );
+        source.user = Some(UserName {
+            name: " Giulia  Conti ".into(),
+            aliases: vec!["Giuli".into(), " ".into(), "G. Conti".into()],
+        });
+        assert_eq!(
+            source_header(&source, None),
+            "SOURCE (type: meeting, date: 2026-11-04)\n\
+             THE USER (\"Io\"): Giulia Conti (also called: Giuli, G. Conti)"
+        );
+        source.user = Some(UserName {
+            name: "Giulia".into(),
+            aliases: vec![],
+        });
+        assert_eq!(
+            user_line(source.user.as_ref().unwrap()),
+            "THE USER (\"Io\"): Giulia"
+        );
     }
 }

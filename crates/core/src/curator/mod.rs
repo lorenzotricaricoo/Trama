@@ -51,7 +51,7 @@ pub use apply::Report;
 pub use evidence::{Anchor, Evidence};
 pub use job::Curate;
 pub use prompt::{PROMPT_VERSION, Step};
-pub use source::{SourceError, SourceText, SourceType};
+pub use source::{SourceError, SourceText, SourceType, UserName};
 
 use crate::jobs::JobError;
 use crate::providers::{
@@ -417,11 +417,7 @@ impl Run<'_> {
     }
 
     fn header(&self, index: usize, count: usize) -> String {
-        prompt::source_header(
-            self.source.source_type.as_str(),
-            &self.source.date,
-            (count > 1).then_some((index + 1, count)),
-        )
+        prompt::source_header(self.source, (count > 1).then_some((index + 1, count)))
     }
 
     fn ask<T: DeserializeOwned>(

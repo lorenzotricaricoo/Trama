@@ -412,3 +412,81 @@ fn spend_is_kept_when_the_provider_is_removed() {
     let totals = library.usage_since(month_start(clock.now())).unwrap();
     assert_eq!(totals.cost_micros, 3000);
 }
+
+/// A library as 0.1.0 left it: a note, a user without a name, no curator model.
+fn upgraded_library() -> (tempfile::TempDir, ManualClock, Library) {
+    let (dir, clock, mut library) = library();
+    library
+        .create_note("Idee", "Appunti sul lancio di primavera.")
+        .unwrap();
+    (dir, clock, library)
+}
+
+#[test]
+fn an_upgraded_library_shows_the_curator_welcome_once() {
+    // A new, empty library: its onboarding asks instead.
+    let (_dir, _clock, library) = library();
+    assert!(!library.needs_curator_welcome().unwrap());
+
+    let (_dir, _clock, mut library) = upgraded_library();
+    assert!(library.needs_curator_welcome().unwrap());
+    assert!(!library.curator_backlog_ready().unwrap());
+
+    // Answered or skipped: never again, and the backlog may start.
+    library.set_curator_backlog_ready().unwrap();
+    assert!(!library.needs_curator_welcome().unwrap());
+    assert!(library.curator_backlog_ready().unwrap());
+    assert_eq!(
+        library
+            .setting(setting_key::CURATOR_BACKLOG_READY)
+            .unwrap()
+            .as_deref(),
+        Some("true")
+    );
+}
+
+#[test]
+fn a_name_or_a_curator_model_means_the_library_is_set_up() {
+    let (_dir, _clock, mut library) = upgraded_library();
+    let me = library.me().unwrap().id;
+    let mut name = trama_core::storage::Fields::new();
+    name.insert("name".into(), json!("Giulia Conti"));
+    library
+        .apply_change(trama_core::storage::NewChange::update(
+            trama_core::storage::Actor::User,
+            trama_core::storage::TargetKind::Person,
+            me,
+            name,
+        ))
+        .unwrap();
+    assert!(!library.needs_curator_welcome().unwrap());
+
+    let (_dir, _clock, mut library) = upgraded_library();
+    let provider = library
+        .add_provider(&NewProvider {
+            name: "Local".into(),
+            base_url: "http://127.0.0.1:1234/v1".into(),
+            needs_key: false,
+        })
+        .unwrap();
+    library
+        .replace_catalog(
+            provider.id,
+            &[CatalogEntry {
+                model_id: "small".into(),
+                limits: ModelLimits::default(),
+            }],
+        )
+        .unwrap();
+    library
+        .set_task_model(ModelTask::PageWriting, provider.id, "small")
+        .unwrap();
+    assert!(
+        library.needs_curator_welcome().unwrap(),
+        "only the extraction model counts"
+    );
+    library
+        .set_task_model(ModelTask::Extraction, provider.id, "small")
+        .unwrap();
+    assert!(!library.needs_curator_welcome().unwrap());
+}
