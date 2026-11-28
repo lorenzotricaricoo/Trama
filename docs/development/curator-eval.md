@@ -1,0 +1,176 @@
+# Curator evaluation
+
+The evaluation in [`evals/curator/`](../../evals/curator/) measures the curator's prompts
+and models on a synthetic test set. It is the quality gate of
+[ADR 0009](../adr/0009-curator-pipeline.md): CI runs it against a fake provider on every
+pull request, and a real run is repeated by hand when a prompt or a default model
+changes. It started as spike [#12](https://github.com/lorenzotricaricoo/Trama/issues/12).
+
+It needs only Python 3 and its standard library. Always run it with `python3 -I`.
+
+## What it measures
+
+Each step of the pipeline is one model call with structured output, as in the ADR:
+
+| Step | Input | Scored on |
+|---|---|---|
+| Assignment | the source and the known projects | exact set of projects, Jaccard, stability across repeats |
+| Extraction | the source | precision, recall and F1 per type: people, decisions, actions, requirements, open questions |
+| Filter | the source and the extracted actions and requirements | precision, recall and F1 of actions and requirements **before and after** the filter, and how many right and wrong candidates it dropped |
+| Linking | the source's decisions and actions, and the decisions in force and open actions of the same projects | links (new item, known item, relation): precision, recall, F1, recall per relation (`closes`, `updates`, `replaces`) |
+
+On top of that the summary shows:
+
+- **review threshold**: with the threshold of each model in
+  [`thresholds.json`](../../evals/curator/thresholds.json) (0.8 calibrated for
+  `claude-haiku-5-5`, 0.9 for every other model), the share of items applied on their
+  own, their precision and the share of errors sent to review;
+- **threshold calibration**: errors caught, correct items sent to review and review load
+  at 0.5–0.9, for every step;
+- **degenerate replies**: valid JSON matching the schema, but with empty texts or
+  confidence 0;
+- field accuracy (action owner and status, decision date, `supersedes`), cost, tokens
+  and latency per source.
+
+Linking is measured **from the ground truth**: the model receives the true items of the
+source and what the knowledge base holds at that point, so its score does not depend on
+extraction errors. Matching extracted items to known ones by name, alias and full-text
+search, before the call, is the app's job and is not measured here.
+
+Not measured yet: matching people to known people, splitting sources longer than the
+context window, and the evidence check (quotes are compared with the source by the
+matcher, not mapped to segments).
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `evaluate.py` | Command line: `validate`, `estimate`, `catalog`, `run`, `score` |
+| `curator_eval/` | Dataset, prompt building, HTTP client, mock provider, runner, matching, scoring |
+| `prompts/`, `schemas/` | One prompt and one JSON schema per step |
+| `data/projects.json` | The four fictional projects the assignment chooses from |
+| `data/sources/`, `data/truth/` | 22 sources and their ground truth |
+| `prices.json` | Prices per model, for the budget guard and the cost columns |
+| `thresholds.json` | Review threshold per model |
+| `tests/` | Unit and end-to-end tests, no network |
+| `out/` | Run outputs, ignored by git |
+
+## The test set
+
+Everything in it is invented: a fictional agency (Studio Corvino), its clients, projects
+and people. **Never add real meetings, real notes or real people**, not even
+anonymized. Sources are in Italian with English work jargon: two-track meeting
+transcripts (`Io` is the user, `Altri` everybody else), notes and documents.
+
+- 22 sources from September to November 2026: 15 meetings, 5 notes, 2 documents
+  (`python3 -I evaluate.py validate` prints the current counts).
+- Hard cases: no project, a project named only as an example, an ambiguous source (S11),
+  two projects, projects named only indirectly, people with the same first name, vague
+  requirements, requirements in tables and checklists, owners reported by a third person.
+- Linking: actions closed in a later source, an action updated (new deadline) without
+  being closed, decisions replaced, and look-alike new items that must not be linked
+  (S07, S10, S12, S16, S17, S19, S20, S21, S22).
+- Two long meetings: S21 (36 minutes) and S22 (48 minutes). The others last 1–4 minutes.
+
+Each `data/truth/Sxx.json` holds the expected projects and items. Every item has a
+verbatim `evidence` quote from the source; decisions, actions, requirements and open
+questions have `keywords` used by the matcher. Decisions and actions have an `id`
+(`S07-d1`, `S07-a2`); an item that closes, updates or replaces an earlier one has
+`"links": [{"to": "S01-a1", "relation": "closes"}]`. Items marked `"optional": true` are
+borderline: predicting them is neither right nor wrong.
+
+To add a case, write the source and its truth file with the next free id, then run
+`validate`. It checks that every evidence is a verbatim quote, that owners are people of
+the source, and that every link points to an earlier source with a project in common.
+
+## Offline runs
+
+From `evals/curator/`:
+
+```sh
+python3 -I evaluate.py validate                  # test set integrity and counts
+python3 -I -m unittest discover -s tests -v      # unit and end-to-end tests, no network
+python3 -I evaluate.py run --mock --models mock-good,mock-noisy,mock-bad --repeats 2 --out out/mock
+python3 -I evaluate.py score out/mock            # score recorded calls again, no calls
+```
+
+The mock provider answers from the ground truth with controlled noise (missed items,
+extra actions and requirements, wrong owners, wrong links, degenerate replies). Its
+numbers test the pipeline and the scoring; they say nothing about real models. Every
+run writes `calls.jsonl` (every call and reply), `scores.json` and `summary.md` to its
+output folder.
+
+CI runs the same three steps in the **Curator eval** job and adds the mock summary to
+the job page. The job is not a required check.
+
+## A real run
+
+A real run calls a provider and costs money: run it only when a prompt, a schema or a
+default model changes, or when you decide to calibrate the thresholds again. A full run
+of one cheap model costs a few cents (see `estimate`).
+
+1. **Store the provider's API key in the Keychain.** The key is asked at the prompt, so
+   it never reaches the shell history:
+
+   ```sh
+   security add-generic-password -U -a "$USER" -s <keychain-service> -w
+   ```
+
+2. **Point the evaluation at the provider** with two variables, in the shell only. Never
+   write the URL or the key in a file of the repository:
+
+   ```sh
+   export CURATOR_BASE_URL='<OpenAI-compatible base URL, ending in /v1>'
+   export CURATOR_KEYCHAIN_SERVICE='<keychain-service>'
+   ```
+
+   The key is read from the Keychain at run time, kept in memory and sent only in the
+   `Authorization` header. It is never printed, logged or written to `out/`, and the
+   endpoint is not recorded in `run.json`. For a local server without a key, pass
+   `--no-auth` instead of the Keychain service.
+
+3. **Check the models and prices.** `catalog` lists the provider's models. Prices in
+   `prices.json` must match the provider: a model that is not listed is priced as the
+   most expensive class, so the budget guard stays on the safe side.
+
+   ```sh
+   python3 -I evaluate.py catalog
+   python3 -I evaluate.py estimate --models claude-haiku-5-5 --plan claude-haiku-5-5:3
+   ```
+
+4. **Run with a budget.** `--max-cost-usd` is required for a real run. Before each call
+   the guard reserves its worst case (estimated input plus the maximum output tokens)
+   and refuses the call if the total could pass the limit; the run then stops and says
+   so. Example: three repeats of the recommended model, at most one dollar:
+
+   ```sh
+   python3 -I evaluate.py run --models claude-haiku-5-5 --repeats 3 \
+     --max-cost-usd 1 --out out/real-$(date +%Y%m%d)
+   ```
+
+   Useful options: `--tasks assignment,extraction,filter` to run only some steps (the
+   filter needs the extraction), `--sources S07,S21` for a subset, `--concurrency` (4 by
+   default). The client falls back from `json_schema` to `json_object` or plain JSON when
+   a model refuses structured output, and retries truncated replies with more tokens.
+
+5. **Resume or score again.** Running again with the same `--out` makes only the calls
+   that are missing or failed, and the money already spent counts towards the budget.
+   `score` rebuilds `summary.md` from `calls.jsonl` without calling anything.
+
+6. **Report.** Paste `summary.md` into the pull request that changed the prompt or the
+   model, with the models, repeats and total cost. Keep `out/` local: it holds the raw
+   replies. Never paste the provider's URL. If the review thresholds should change,
+   update `thresholds.json` in the same pull request and say why.
+
+## Reading the summary
+
+- **Filter pass**: precision should rise and recall drop as little as possible.
+  "Dropped right / wrong" says what the filter cost and what it saved.
+- **Linking**: the F1 ignoring the relation tells whether the right items were linked
+  even when the relation was wrong; "Links to unknown ids" counts invented ids.
+- **Review threshold**: a usable threshold applies most items on its own with high
+  precision and still sends most errors to review. A model whose errors all sit above
+  the threshold has an uninformative confidence: keep it at the default, or calibrate
+  it before raising it.
+- Entity scores use a deterministic matcher (normalized text, keywords and evidence
+  overlap), so a correct paraphrase can be missed: the scores are a lower bound.

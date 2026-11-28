@@ -138,6 +138,7 @@ data and settings stay.
 | `apps/desktop` | Desktop app: React frontend (`src/`) and Tauri shell (`src-tauri/`) |
 | `locales` | Interface text in [Fluent](https://projectfluent.org/), one folder per language |
 | `docs` | Vision, principles, design and ADRs |
+| `evals/curator` | Evaluation of the curator's prompts and models on a synthetic test set ([how to run it](docs/development/curator-eval.md)) |
 
 ### Commands
 
@@ -187,6 +188,7 @@ Tests that need the transcription model are ignored by default; see
 - [AI providers](docs/architecture/providers.md) — providers, models per task and how calls stay robust
 - [Transcription](docs/architecture/transcription.md) — the local engine, how both tracks become one timeline, the background job and its tests
 - [Releasing](docs/development/releasing.md) — versions, how a release is built and published, manual checks
+- [Curator evaluation](docs/development/curator-eval.md) — the synthetic test set, the mock run in CI and a real run with a budget
 - [Principles](docs/principles.md) — rules for process and architecture
 - [Architecture Decision Records](docs/adr/) — decisions and their reasons
 
