@@ -12,7 +12,6 @@ import {
 } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle';
-import { duration, ease } from '../motion';
 import { formatClock } from '../recording/format';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
@@ -32,17 +31,21 @@ import {
   listPeople,
   mergePeople,
   renamePerson,
+  type Item,
   type PersonPage,
   type PersonRow,
   type Project,
 } from './api';
+import { ActionRow, useActionHandlers } from './ActionRow';
 import { AliasDialog } from './AliasDialog';
 import { Citations, type OpenCitation } from './Citations';
+import { CuratorNotes, type CuratorNotesHandle } from './CuratorNotes';
 import { initials, personName, useDay } from './format';
+import { HistoryDrawer } from './HistoryDrawer';
 import { MergeDialog } from './MergeDialog';
 import { ProjectIcon, projectColorClass } from './projectIcons';
-import { ActionRow, Tile } from './ProjectScreen';
-import { useChangeNotice } from './useChangeNotice';
+import { rise, Tile } from './Tile';
+import { useChangeNotice, useUndoRedo } from './useChangeNotice';
 import { useItemFocus } from './useItemFocus';
 import './knowledge.css';
 
@@ -53,17 +56,11 @@ interface PeopleScreenProps {
   onOpenPerson: (personId: string) => void;
   onOpenProject: (projectId: string) => void;
   onOpenCitation: OpenCitation;
-  /** Opens the history drawer (#84); the button stays disabled without it. */
-  onOpenHistory?: (personId: string) => void;
   /** An action to show highlighted, found by the command bar. */
   focusItemId?: string;
 }
 
 const list: Variants = { show: { transition: { staggerChildren: 0.05, delayChildren: 0.03 } } };
-const rise: Variants = {
-  hide: { opacity: 0, y: 10 },
-  show: { opacity: 1, y: 0, transition: { duration: duration.d4, ease: ease.out } },
-};
 
 /**
  * People (flow F7): who shows up in the sources, and for the person picked their projects,
@@ -75,7 +72,6 @@ export default function PeopleScreen({
   onOpenPerson,
   onOpenProject,
   onOpenCitation,
-  onOpenHistory,
   focusItemId,
 }: PeopleScreenProps) {
   const { t } = useI18n();
@@ -157,7 +153,6 @@ export default function PeopleScreen({
                 onOpenPerson={onOpenPerson}
                 onOpenProject={onOpenProject}
                 onOpenCitation={onOpenCitation}
-                onOpenHistory={onOpenHistory}
                 focusItemId={focusItemId}
               />
             )}
@@ -178,7 +173,6 @@ function PersonDetail({
   onOpenPerson,
   onOpenProject,
   onOpenCitation,
-  onOpenHistory,
   focusItemId,
 }: {
   personId: string;
@@ -189,7 +183,6 @@ function PersonDetail({
   onOpenPerson: (personId: string) => void;
   onOpenProject: (projectId: string) => void;
   onOpenCitation: OpenCitation;
-  onOpenHistory?: (personId: string) => void;
   focusItemId?: string;
 }) {
   const { t } = useI18n();
@@ -197,9 +190,22 @@ function PersonDetail({
   const day = useDay();
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const [dialog, setDialog] = useState<'alias' | 'merge' | null>(null);
+  const [history, setHistory] = useState(false);
   const title = useRef<EditableTitleHandle>(null);
+  const notesRef = useRef<CuratorNotesHandle>(null);
   const announce = useChangeNotice(onNotice, onChanged);
   useItemFocus(focusItemId, loaded.state === 'ready');
+  const { undo, redo } = useUndoRedo(onNotice, onChanged);
+  const noteOn = useCallback((item: Item) => {
+    notesRef.current?.write({ kind: 'item', id: item.id, text: item.text, itemKind: item.kind });
+  }, []);
+  const handlers = useActionHandlers({
+    onNotice,
+    onChanged,
+    onNote: noteOn,
+    sources: loaded.state === 'ready' ? loaded.page.sources : [],
+    onOpenCitation,
+  });
 
   useEffect(() => {
     let active = true;
@@ -235,6 +241,9 @@ function PersonDetail({
   const others = people.filter((other) => other.id !== person.id);
   const open = page.actions.filter((action) => action.state === 'open').length;
   const sourceOf = new Map(sources.map((source) => [source.id, source]));
+  const noted = new Set(
+    page.notes.filter((note) => note.targetKind === 'item').map((note) => note.targetId),
+  );
 
   const fail = (what: string) => (error: unknown) => {
     console.error(what, error);
@@ -317,11 +326,11 @@ function PersonDetail({
           )}
         </div>
         <div className="pj-acts">
-          <Button
-            className="btn"
-            isDisabled={!onOpenHistory}
-            onPress={() => onOpenHistory?.(person.id)}
-          >
+          <Button className="btn" onPress={() => notesRef.current?.write()}>
+            <ChatTeardropTextIcon aria-hidden />
+            {t('note-write')}
+          </Button>
+          <Button className="btn" onPress={() => setHistory(true)}>
             <ClockCounterClockwiseIcon aria-hidden />
             {t('project-history')}
             <span className="pj-count">{page.history}</span>
@@ -385,6 +394,8 @@ function PersonDetail({
                     />
                   }
                   extra={project && <ProjectChip project={project} onOpen={onOpenProject} />}
+                  hasNote={noted.has(item.id)}
+                  handlers={handlers}
                 />
               );
             })}
@@ -429,28 +440,14 @@ function PersonDetail({
         )}
       </Tile>
 
-      {page.notes.length > 0 && (
-        <Tile
-          title={
-            <span className="pj-notes-h">
-              <ChatTeardropTextIcon aria-hidden />
-              {t('project-notes')}
-            </span>
-          }
-          count={String(page.notes.length)}
-        >
-          <ul className="pj-rows">
-            {page.notes.map((note) => (
-              <li key={note.id} className="pj-note">
-                <q className="pj-note-q">{note.text}</q>
-                <span className="pj-note-m">
-                  <span>{t('project-note-by-you', { date: day(note.createdAt) })}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Tile>
-      )}
+      <CuratorNotes
+        ref={notesRef}
+        page={{ kind: 'person', id: person.id, name }}
+        notes={page.notes}
+        items={page.actions}
+        onNotice={onNotice}
+        onChanged={onChanged}
+      />
 
       <AliasDialog
         isOpen={dialog === 'alias'}
@@ -466,6 +463,23 @@ function PersonDetail({
         options={others.map((other) => ({ id: other.id, label: personName(t, other) }))}
         onMerge={merge}
         onCancel={() => setDialog(null)}
+      />
+      <HistoryDrawer
+        isOpen={history}
+        onClose={() => setHistory(false)}
+        page={{ kind: 'person', id: person.id, name }}
+        icon={
+          <span className="pj-av hd-av" aria-hidden>
+            {initials(name)}
+          </span>
+        }
+        revision={revision}
+        onUndo={undo}
+        onRedo={redo}
+        onOpenCitation={(citation, source) => {
+          setHistory(false);
+          onOpenCitation(citation, source);
+        }}
       />
     </motion.article>
   );

@@ -1,10 +1,9 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle';
-import { duration, ease } from '../motion';
 import type { SourceRow } from '../notes/api';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
@@ -12,7 +11,6 @@ import { Hint } from '../ui/Hint';
 import {
   ArrowsMergeIcon,
   ChatTeardropTextIcon,
-  CheckIcon,
   ClockCounterClockwiseIcon,
   CopyIcon,
   DotsThreeIcon,
@@ -25,18 +23,22 @@ import {
   mergeProjects,
   updateProject,
   type Item,
-  type Person,
   type Project,
   type ProjectColor,
   type ProjectPage,
 } from './api';
+import { ActionRow, useActionHandlers } from './ActionRow';
 import { projectBrief } from './brief';
 import { Citations, type OpenCitation } from './Citations';
-import { inForce, initials, personName, useDay } from './format';
+import { CuratorNotes, type CuratorNotesHandle } from './CuratorNotes';
+import { inForce, useDay } from './format';
+import { HistoryDrawer } from './HistoryDrawer';
 import { MergeDialog } from './MergeDialog';
+import { PersonLine } from './PersonLine';
 import { ProjectStylePicker } from './ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from './projectIcons';
-import { useChangeNotice } from './useChangeNotice';
+import { rise, Tile } from './Tile';
+import { useChangeNotice, useUndoRedo } from './useChangeNotice';
 import { useItemFocus } from './useItemFocus';
 import './knowledge.css';
 
@@ -52,8 +54,6 @@ interface ProjectScreenProps {
   onOpenCitation: OpenCitation;
   onOpenSource: (source: SourceRow) => void;
   onOpenProject: (id: string) => void;
-  /** Opens the history drawer of the page (#84); the button waits for it until then. */
-  onOpenHistory?: (projectId: string) => void;
   /** Opens the page of a person, once people have pages. */
   onOpenPerson?: (personId: string) => void;
   /** An item to show highlighted, found by the command bar. */
@@ -63,10 +63,6 @@ interface ProjectScreenProps {
 type Loaded = { state: 'loading' } | { state: 'ready'; page: ProjectPage } | { state: 'failed' };
 
 const list: Variants = { show: { transition: { staggerChildren: 0.05, delayChildren: 0.03 } } };
-const rise: Variants = {
-  hide: { opacity: 0, y: 10 },
-  show: { opacity: 1, y: 0, transition: { duration: duration.d4, ease: ease.out } },
-};
 
 /**
  * The page of a project (flow F6): the overview, its decisions, requirements, actions and
@@ -82,7 +78,6 @@ export default function ProjectScreen({
   onOpenCitation,
   onOpenSource,
   onOpenProject,
-  onOpenHistory,
   onOpenPerson,
   focusItemId,
 }: ProjectScreenProps) {
@@ -93,9 +88,22 @@ export default function ProjectScreen({
     isTauri() ? { state: 'loading' } : { state: 'failed' },
   );
   const [merging, setMerging] = useState(false);
+  const [history, setHistory] = useState(false);
   const title = useRef<EditableTitleHandle>(null);
+  const notesRef = useRef<CuratorNotesHandle>(null);
   const announce = useChangeNotice(onNotice, onChanged);
   useItemFocus(focusItemId, loaded.state === 'ready');
+  const { undo, redo } = useUndoRedo(onNotice, onChanged);
+  const noteOn = useCallback((item: Item) => {
+    notesRef.current?.write({ kind: 'item', id: item.id, text: item.text, itemKind: item.kind });
+  }, []);
+  const handlers = useActionHandlers({
+    onNotice,
+    onChanged,
+    onNote: noteOn,
+    sources: loaded.state === 'ready' ? loaded.page.sources : [],
+    onOpenCitation,
+  });
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -181,6 +189,9 @@ export default function ProjectScreen({
   const actions = inForce(page.items, 'action');
   const questions = inForce(page.items, 'openQuestion');
   const open = actions.filter((action) => action.state === 'open').length;
+  const noted = new Set(
+    page.notes.filter((note) => note.targetKind === 'item').map((note) => note.targetId),
+  );
   const cites = (item: { citations: Item['citations'] }) => (
     <Citations citations={item.citations} sources={sources} onOpen={onOpenCitation} />
   );
@@ -224,11 +235,11 @@ export default function ProjectScreen({
           </div>
         </div>
         <div className="pj-acts">
-          <Button
-            className="btn"
-            isDisabled={!onOpenHistory}
-            onPress={() => onOpenHistory?.(project.id)}
-          >
+          <Button className="btn" onPress={() => notesRef.current?.write()}>
+            <ChatTeardropTextIcon aria-hidden />
+            {t('note-write')}
+          </Button>
+          <Button className="btn" onPress={() => setHistory(true)}>
             <ClockCounterClockwiseIcon aria-hidden />
             {t('project-history')}
             <span className="pj-count">{page.history}</span>
@@ -348,6 +359,8 @@ export default function ProjectScreen({
                       owner={item.ownerId ? people.get(item.ownerId) : undefined}
                       cites={cites(item)}
                       onOpenPerson={onOpenPerson}
+                      hasNote={noted.has(item.id)}
+                      handlers={handlers}
                     />
                   ))}
                 </ul>
@@ -373,32 +386,14 @@ export default function ProjectScreen({
           </div>
 
           <aside className="pj-col" aria-label={t('project-aside')}>
-            {page.notes.length > 0 && (
-              <Tile
-                title={
-                  <span className="pj-notes-h">
-                    <ChatTeardropTextIcon aria-hidden />
-                    {t('project-notes')}
-                  </span>
-                }
-                count={String(page.notes.length)}
-              >
-                <ul className="pj-rows">
-                  {page.notes.map((note) => (
-                    <li key={note.id} className="pj-note">
-                      <q className="pj-note-q">{note.text}</q>
-                      <span className="pj-note-m">
-                        <span className="pj-note-ok">
-                          <CheckIcon aria-hidden />
-                          {t('project-note-taken')}
-                        </span>
-                        <span>{t('project-note-by-you', { date: day(note.createdAt) })}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </Tile>
-            )}
+            <CuratorNotes
+              ref={notesRef}
+              page={{ kind: 'project', id: project.id, name: project.name }}
+              notes={page.notes}
+              items={page.items}
+              onNotice={onNotice}
+              onChanged={onChanged}
+            />
             <Tile title={t('project-people')}>
               {page.people.length === 0 ? (
                 <p className="pj-none">{t('project-no-people')}</p>
@@ -460,6 +455,23 @@ export default function ProjectScreen({
         onMerge={merge}
         onCancel={() => setMerging(false)}
       />
+      <HistoryDrawer
+        isOpen={history}
+        onClose={() => setHistory(false)}
+        page={{ kind: 'project', id: project.id, name: project.name }}
+        icon={
+          <span className={`pj-big hd-big ${color}`} aria-hidden>
+            <ProjectIcon name={project.icon} />
+          </span>
+        }
+        revision={revision}
+        onUndo={undo}
+        onRedo={redo}
+        onOpenCitation={(citation, source) => {
+          setHistory(false);
+          onOpenCitation(citation, source);
+        }}
+      />
     </motion.div>
   );
 }
@@ -467,118 +479,4 @@ export default function ProjectScreen({
 /** Calendar dates and timestamps on one scale, to sort the timeline. */
 function sortKey(at: number | string): number {
   return typeof at === 'number' ? at : new Date(`${at}T12:00:00`).getTime();
-}
-
-export function Tile({
-  title,
-  count,
-  children,
-}: {
-  title: ReactNode;
-  count?: string;
-  children: ReactNode;
-}) {
-  return (
-    <motion.section className="mt-tile" variants={rise}>
-      <h2 className="mt-th">
-        <span>{title}</span>
-        {count !== undefined && <span className="pj-meta">{count}</span>}
-      </h2>
-      {children}
-    </motion.section>
-  );
-}
-
-/** A person with their role; a link to their page when `onOpen` is given. */
-export function PersonLine({
-  person,
-  onOpen,
-}: {
-  person: Person;
-  onOpen?: (personId: string) => void;
-}) {
-  const { t } = useI18n();
-  const name = personName(t, person);
-  const content = (
-    <>
-      <span className="pj-av" aria-hidden>
-        {initials(name)}
-      </span>
-      <span className="pj-pers-text">
-        <span className="pj-pers-name">{name}</span>
-        {person.role && <span className="pj-role">{person.role}</span>}
-      </span>
-    </>
-  );
-  return onOpen ? (
-    <Button className="pj-pers" onPress={() => onOpen(person.id)}>
-      {content}
-    </Button>
-  ) : (
-    <span className="pj-pers">{content}</span>
-  );
-}
-
-/** An action: whether it is closed and by whom, who owns it, when it is due. */
-export function ActionRow({
-  item,
-  owner,
-  cites,
-  onOpenPerson,
-  extra,
-}: {
-  item: Item;
-  owner?: Person;
-  cites: ReactNode;
-  onOpenPerson?: (personId: string) => void;
-  /** Something more to show, such as the project of the action on a person's page. */
-  extra?: ReactNode;
-}) {
-  const { t } = useI18n();
-  const day = useDay();
-  const status =
-    item.state === 'open'
-      ? t('action-open')
-      : item.state === 'dropped'
-        ? t('action-dropped')
-        : item.closedBy === 'user'
-          ? t('action-closed-by-you')
-          : t('action-closed-by-curator');
-  const ownerName = owner ? personName(t, owner) : '';
-  return (
-    <li
-      className="pj-row pj-act"
-      data-item={item.id}
-      data-closed={item.state !== 'open' || undefined}
-    >
-      <span className="pj-check" aria-hidden>
-        <CheckIcon />
-      </span>
-      <span className="pj-text">
-        <span className="pj-act-text">{item.text}</span>
-        {cites}
-        {item.dueOn && <span className="pj-due">{t('action-due', { date: day(item.dueOn) })}</span>}
-      </span>
-      {extra}
-      {owner &&
-        (onOpenPerson ? (
-          <Button className="chip pj-chip-btn" onPress={() => onOpenPerson(owner.id)}>
-            <span className="pj-av pj-av-sm" aria-hidden>
-              {initials(ownerName)}
-            </span>
-            {ownerName}
-          </Button>
-        ) : (
-          <span className="chip">
-            <span className="pj-av pj-av-sm" aria-hidden>
-              {initials(ownerName)}
-            </span>
-            {ownerName}
-          </span>
-        ))}
-      <span className="chip pj-status" data-open={item.state === 'open' || undefined}>
-        {status}
-      </span>
-    </li>
-  );
 }

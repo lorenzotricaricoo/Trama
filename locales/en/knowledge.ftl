@@ -166,6 +166,147 @@ cite-opens-passage = { $source } · opens the quoted passage
 change-undo = Undo
 change-undone = Change undone
 change-undo-failed = Cannot undo the change.
+change-redo = Redo
+change-redone = Change redone
+change-redo-failed = Cannot redo the change.
+
+## History (the drawer of a project or person page)
+
+history-title = History
+history-close = Close the history
+# Under the title: the page, how many changes, how many by you.
+history-subtitle = { $name } · { $count ->
+    [one] 1 change
+   *[other] { $count } changes
+} · { $mine } by you
+history-filter = Show
+history-filter-all = All
+history-filter-curator = By the curator
+history-filter-mine = Yours
+history-today = Today
+history-yesterday = Yesterday
+history-undone = undone
+history-by-curator = curator
+history-by-you = by you
+history-by-you-doubt = by you · answering a doubt
+history-open-source = Open { $source }
+history-open-source-at = Open { $source } at { $at }
+history-passage = passage
+history-undo = Undo
+history-redo = Redo
+history-undo-label = Undo: { $what }
+history-redo-label = Redo: { $what }
+history-empty-title = Nothing here
+history-empty-body = No changes with this filter.
+history-footer = Undoing takes the change off the page and the curator does not make it again. The undo stays here too: it can be redone.
+history-load-failed = Cannot read the history.
+# The kind of change, in the chip of a row.
+history-tag-added = { $kind ->
+    [decision] New decision
+    [action] New action
+    [requirement] New requirement
+    [openQuestion] New open question
+   *[other] Added
+}
+history-tag-updated = { $kind ->
+    [decision] Decision changed
+    [action] Action changed
+    [requirement] Requirement changed
+    [openQuestion] Question changed
+   *[other] Changed
+}
+history-tag-removed = { $kind ->
+    [decision] Decision removed
+    [action] Action removed
+    [requirement] Requirement removed
+    [openQuestion] Question removed
+   *[other] Removed
+}
+history-tag-closed = Action closed
+history-tag-reopened = Action reopened
+history-tag-project-created = Project created
+history-tag-project-renamed = Project renamed
+history-tag-project-changed = Project changed
+history-tag-person-added = Person added
+history-tag-person-changed = Person changed
+history-tag-merged = Merged
+history-tag-assigned = Source added
+history-tag-unassigned = Source removed
+history-tag-note = Note for the curator
+history-tag-note-edited = Note edited
+history-tag-note-removed = Note removed
+# The name of a field, before its old and new value.
+history-field-text = Text
+history-field-state = State
+history-field-owner = Owner
+history-field-project = Project
+history-field-dueOn = Due
+history-field-decidedOn = Decided
+history-field-name = Name
+history-field-role = Role
+history-field-description = Description
+history-field-icon = Icon
+history-field-color = Colour
+history-field-aliases = Other names
+history-field-mergedInto = Merged into
+history-field-replacedBy = Replaced by
+history-field-closedBy = Closed by
+history-none = none
+history-state-open = open
+history-state-done = done
+history-state-dropped = dropped
+history-state-active = in force
+history-state-replaced = replaced
+history-state-answered = answered
+history-closed-by-user = you
+history-closed-by-curator = the curator
+history-note-about = on: { $text }
+
+## Actions on an item
+
+action-close = Mark as closed
+action-reopen = Reopen the action
+action-closed-notice = Action closed by you
+action-reopened-notice = Action reopened
+action-edit-failed = The action was not changed. Try again.
+# The checkbox of an action, for screen readers.
+action-check-label = Closed: { $text }
+action-menu = More on this action
+action-note = Note for the curator…
+action-open-source = Open the source
+action-has-note = Has a note for the curator
+
+## Notes for the curator
+
+note-write = Note for the curator
+note-write-short = Write
+note-composer-target = For the curator, on
+note-composer-whole-page = Write on the whole page instead
+note-placeholder-project = What should the curator know about { $name }? A correction, a name, some context…
+note-placeholder-person = What should the curator know about { $name }? A role, a nickname, who they work with…
+note-placeholder-item = What should the curator know about this? It is wrong, it is already done, it is someone else's…
+note-hint = It takes it into account from now on, in every source that touches { $scope }. It goes into the history as “by you”.
+note-label = Note for the curator
+note-scope-item = this item
+note-cancel = Cancel
+note-save = Save the note
+note-save-edit = Save the change
+note-edit = Edit
+note-remove = Remove
+note-edit-label = Edit the note: { $text }
+note-remove-label = Remove the note: { $text }
+note-saved = Note for the curator saved
+note-edited = Note edited
+note-removed = Note removed
+note-failed = The note was not saved. Try again.
+note-empty = The opposite of a doubt: here you tell the curator something. A correction, a nickname, some context it can't know.
+note-item-chip = { $kind ->
+    [decision] Decision
+    [action] Action
+    [requirement] Requirement
+    [openQuestion] Question
+   *[other] Item
+} · { $text }
 
 ## Brief (Markdown copied for an assistant)
 

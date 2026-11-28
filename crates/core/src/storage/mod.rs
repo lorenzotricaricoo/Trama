@@ -11,6 +11,7 @@ mod model;
 
 mod changes;
 mod error;
+mod history;
 mod jobs;
 mod knowledge;
 mod meetings;

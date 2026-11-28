@@ -175,6 +175,150 @@ cite-opens-passage = { $source } · apre il passaggio citato
 change-undo = Annulla
 change-undone = Modifica annullata
 change-undo-failed = Non riesco ad annullare la modifica.
+change-redo = Ripristina
+change-redone = Modifica ripristinata
+change-redo-failed = Non riesco a ripristinare la modifica.
+
+## Cronologia (il pannello di una pagina progetto o persona)
+
+history-title = Cronologia
+history-close = Chiudi la cronologia
+# Sotto il titolo: la pagina, quante modifiche, quante tue.
+history-subtitle = { $name } · { $count ->
+    [one] 1 modifica
+   *[other] { $count } modifiche
+} · { $mine ->
+    [one] 1 tua
+   *[other] { $mine } tue
+}
+history-filter = Mostra
+history-filter-all = Tutte
+history-filter-curator = Del curatore
+history-filter-mine = Tue
+history-today = Oggi
+history-yesterday = Ieri
+history-undone = annullata
+history-by-curator = curatore
+history-by-you = da te
+history-by-you-doubt = da te · rispondendo a un dubbio
+history-open-source = Apri { $source }
+history-open-source-at = Apri { $source } al minuto { $at }
+history-passage = passaggio
+history-undo = Annulla
+history-redo = Ripristina
+history-undo-label = Annulla: { $what }
+history-redo-label = Ripristina: { $what }
+history-empty-title = Niente qui
+history-empty-body = Nessuna modifica con questo filtro.
+history-footer = Annullare toglie la modifica dalla pagina e il curatore non la rifà. Anche l'annullamento resta qui: si può ripristinare.
+history-load-failed = Non riesco a leggere la cronologia.
+# Il tipo di modifica, nel chip di una riga.
+history-tag-added = { $kind ->
+    [decision] Nuova decisione
+    [action] Nuova azione
+    [requirement] Nuovo requisito
+    [openQuestion] Nuova domanda aperta
+   *[other] Aggiunta
+}
+history-tag-updated = { $kind ->
+    [decision] Decisione modificata
+    [action] Azione modificata
+    [requirement] Requisito modificato
+    [openQuestion] Domanda modificata
+   *[other] Modifica
+}
+history-tag-removed = { $kind ->
+    [decision] Decisione tolta
+    [action] Azione tolta
+    [requirement] Requisito tolto
+    [openQuestion] Domanda tolta
+   *[other] Tolta
+}
+history-tag-closed = Azione chiusa
+history-tag-reopened = Azione riaperta
+history-tag-project-created = Progetto creato
+history-tag-project-renamed = Progetto rinominato
+history-tag-project-changed = Progetto modificato
+history-tag-person-added = Persona aggiunta
+history-tag-person-changed = Persona modificata
+history-tag-merged = Unione
+history-tag-assigned = Fonte aggiunta
+history-tag-unassigned = Fonte tolta
+history-tag-note = Nota per il curatore
+history-tag-note-edited = Nota modificata
+history-tag-note-removed = Nota rimossa
+# Il nome di un campo, prima del valore vecchio e di quello nuovo.
+history-field-text = Testo
+history-field-state = Stato
+history-field-owner = Responsabile
+history-field-project = Progetto
+history-field-dueOn = Scadenza
+history-field-decidedOn = Decisa il
+history-field-name = Nome
+history-field-role = Ruolo
+history-field-description = Descrizione
+history-field-icon = Icona
+history-field-color = Colore
+history-field-aliases = Altri nomi
+history-field-mergedInto = Unito a
+history-field-replacedBy = Sostituita da
+history-field-closedBy = Chiusa da
+history-none = nessuno
+history-state-open = aperta
+history-state-done = fatta
+history-state-dropped = abbandonata
+history-state-active = in vigore
+history-state-replaced = sostituita
+history-state-answered = risolta
+history-closed-by-user = te
+history-closed-by-curator = il curatore
+history-note-about = su: { $text }
+
+## Azioni su una voce
+
+action-close = Segna come chiusa
+action-reopen = Riapri l'azione
+action-closed-notice = Azione chiusa da te
+action-reopened-notice = Azione riaperta
+action-edit-failed = L'azione non è stata modificata. Riprova.
+# La casella di un'azione, per i lettori di schermo.
+action-check-label = Chiusa: { $text }
+action-menu = Altro su questa azione
+action-note = Nota per il curatore…
+action-open-source = Apri la fonte
+action-has-note = Ha una nota per il curatore
+
+## Note per il curatore
+
+note-write = Nota per il curatore
+note-write-short = Scrivi
+note-composer-target = Per il curatore, su
+note-composer-whole-page = Scrivi su tutta la pagina
+note-placeholder-project = Cosa deve sapere il curatore su { $name }? Una correzione, un nome, un po' di contesto…
+note-placeholder-person = Cosa deve sapere il curatore su { $name }? Un ruolo, un soprannome, con chi lavora…
+note-placeholder-item = Cosa deve sapere il curatore su questa voce? È sbagliata, è già fatta, è di qualcun altro…
+note-hint = Ne tiene conto da ora, in ogni fonte che tocca { $scope }. Finisce nella cronologia come «da te».
+note-label = Nota per il curatore
+note-scope-item = questa voce
+note-cancel = Annulla
+note-save = Salva la nota
+note-save-edit = Salva la modifica
+note-edit = Modifica
+note-remove = Rimuovi
+note-edit-label = Modifica la nota: { $text }
+note-remove-label = Rimuovi la nota: { $text }
+note-saved = Nota per il curatore salvata
+note-edited = Nota modificata
+note-removed = Nota rimossa
+note-failed = La nota non è stata salvata. Riprova.
+note-empty = Il contrario di un dubbio: qui sei tu a dire qualcosa al curatore. Una correzione, un soprannome, un contesto che non può sapere.
+note-item-chip = { $kind ->
+    [decision] Decisione
+    [action] Azione
+    [requirement] Requisito
+    [openQuestion] Domanda
+   *[other] Voce
+} · { $text }
 
 ## Brief (Markdown copiato per un assistente)
 

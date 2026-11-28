@@ -262,7 +262,12 @@ describe('Project page', () => {
     expect(action.label).toBe('Undo');
     action.run();
     await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'change-1' }));
-    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith('Change undone'));
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenLastCalledWith(
+        'Change undone',
+        expect.objectContaining({ label: 'Redo' }),
+      ),
+    );
   });
 
   it('merges the project into another one', async () => {

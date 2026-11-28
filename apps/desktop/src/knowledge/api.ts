@@ -73,6 +73,9 @@ export interface Person {
 /** A note the user wrote to the curator. */
 export interface CuratorNote {
   id: string;
+  /** What the note is about: the page, or one of its items. */
+  targetKind: 'project' | 'person' | 'item';
+  targetId: string;
   text: string;
   createdAt: number;
   updatedAt: number;
@@ -168,3 +171,73 @@ export const addPersonAlias = (id: string, alias: string) =>
 /** Merges a person into another one; resolves to the change to undo. */
 export const mergePeople = (id: string, into: string) =>
   invoke<string>('merge_people', { id, into });
+
+/** One field a change changed, as the history shows it (ids read as names). */
+export interface HistoryField {
+  key:
+    | 'text'
+    | 'state'
+    | 'owner'
+    | 'project'
+    | 'dueOn'
+    | 'decidedOn'
+    | 'name'
+    | 'role'
+    | 'description'
+    | 'icon'
+    | 'color'
+    | 'aliases'
+    | 'mergedInto'
+    | 'replacedBy'
+    | 'closedBy';
+  before: string | null;
+  after: string | null;
+}
+
+/** A row of a page's history: an original change, applied or undone. */
+export interface HistoryEntry {
+  id: string;
+  at: number;
+  actor: 'curator' | 'user';
+  operation: 'create' | 'update' | 'remove' | 'merge' | 'assign' | 'unassign' | 'close' | 'note';
+  targetKind: 'project' | 'person' | 'item' | 'assignment' | 'curatorNote';
+  targetId: string;
+  state: 'applied' | 'undone';
+  /** The item's text, the project's or person's name, the note's text, the source's title. */
+  subject: string;
+  itemKind: ItemKind | null;
+  /** For a note about an item: the item's text. */
+  about: string | null;
+  fields: HistoryField[];
+  /** Where the curator read it. */
+  citation: Citation | null;
+  source: SourceRow | null;
+  fromDoubt: boolean;
+}
+
+export const getProjectHistory = (id: string) =>
+  invoke<HistoryEntry[]>('get_project_history', { id });
+
+export const getPersonHistory = (id: string) =>
+  invoke<HistoryEntry[]>('get_person_history', { id });
+
+/** Redoes an undone change, and what its undo took away. */
+export const redoChange = (changeId: string) => invoke<void>('redo_change', { changeId });
+
+/** Closes an action by hand, or opens it again; resolves to the change to undo. */
+export const setActionClosed = (id: string, closed: boolean) =>
+  invoke<string | null>('set_action_closed', { id, closed });
+
+/** What a note for the curator is about. */
+export type NoteTarget = 'project' | 'person' | 'item';
+
+/** Writes a note for the curator; resolves to the change to undo. */
+export const addCuratorNote = (targetKind: NoteTarget, targetId: string, text: string) =>
+  invoke<string>('add_curator_note', { targetKind, targetId, text });
+
+/** Changes a note's text; resolves to the change to undo, or null when it is the same. */
+export const editCuratorNote = (id: string, text: string) =>
+  invoke<string | null>('edit_curator_note', { id, text });
+
+/** Removes a note; resolves to the change to undo. */
+export const removeCuratorNote = (id: string) => invoke<string>('remove_curator_note', { id });

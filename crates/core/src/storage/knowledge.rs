@@ -786,10 +786,10 @@ fn item_row(row: &Row<'_>) -> rusqlite::Result<Item> {
     })
 }
 
-const EVIDENCE_COLUMNS: &str = "e.id, e.item_id, e.person_id, e.change_id, e.role, e.version_id, \
+pub(super) const EVIDENCE_COLUMNS: &str = "e.id, e.item_id, e.person_id, e.change_id, e.role, e.version_id, \
      e.segment_id, e.recording_note_id, e.char_start, e.char_end, e.quote, e.created_at";
 
-fn evidence_row(row: &Row<'_>) -> rusqlite::Result<Evidence> {
+pub(super) fn evidence_row(row: &Row<'_>) -> rusqlite::Result<Evidence> {
     Ok(Evidence {
         id: id_column(row, 0)?,
         item_id: opt_id(row, 1)?,
