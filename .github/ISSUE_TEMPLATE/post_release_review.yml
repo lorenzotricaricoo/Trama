@@ -89,7 +89,8 @@ body:
              reason.
         5. **Docs and Wiki that drifted**: ADRs, `docs/architecture/*`, `docs/development/*`,
            the README and the Wiki pages (project state, labels, milestones, workflow,
-           repository settings) describing something that is no longer true.
+           repository settings) and the repository's About (description, topics, website)
+           describing something that is no longer true.
         6. **Tests**: code of this release without tests, slow or duplicated tests, tests of
            the implementation rather than the behaviour.
 
