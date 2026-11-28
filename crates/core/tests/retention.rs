@@ -119,7 +119,7 @@ impl Events {
                 .recv_timeout(left)
                 .expect("the audio was not deleted");
             if event.job.kind == JobKind::DeleteAudio
-                && event.job.target_id == id
+                && event.job.target_id == Some(id)
                 && event.job.state == JobState::Done
             {
                 return event.job;

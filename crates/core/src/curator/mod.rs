@@ -37,6 +37,7 @@ pub mod eval;
 mod evidence;
 pub mod job;
 pub mod linking;
+pub mod maintain;
 mod prompt;
 mod source;
 mod split;
@@ -50,6 +51,7 @@ use serde_json::Value;
 pub use apply::Report;
 pub use evidence::{Anchor, Evidence};
 pub use job::Curate;
+pub use maintain::Maintain;
 pub use prompt::{PROMPT_VERSION, Step};
 pub use source::{SourceError, SourceText, SourceType, UserName};
 

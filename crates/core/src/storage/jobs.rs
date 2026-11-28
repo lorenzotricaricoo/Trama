@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
     Id, Library, Result, SourceKind, StorageError, Timestamp, enum_column, id_column,
-    meeting_error, new_id,
+    meeting_error, new_id, opt_id_column,
 };
 
 /// Attempts before a job that keeps failing is marked `failed`.
@@ -50,6 +50,16 @@ text_enum! {
         DeleteAudio = "delete_audio",
         /// Run the curator on a source's current sealed version (phase 2).
         Curate = "curate",
+        /// The curator's periodic pass over the whole knowledge (duplicates, conflicts,
+        /// stale actions); it has no target.
+        Maintain = "maintain",
+    }
+}
+
+impl JobKind {
+    /// Whether a job of this kind works on a target (a source); `maintain` does not.
+    pub const fn has_target(self) -> bool {
+        !matches!(self, Self::Maintain)
     }
 }
 
@@ -67,13 +77,13 @@ text_enum! {
     }
 }
 
-/// A unit of background work on one source.
+/// A unit of background work, on one source or (a periodic pass) on none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {
     pub id: Id,
     pub kind: JobKind,
-    /// The source the job works on.
-    pub target_id: Id,
+    /// The source the job works on; `None` for a pass with no target (`maintain`).
+    pub target_id: Option<Id>,
     pub state: JobState,
     /// Attempts started so far, including the running one.
     pub attempts: u32,
@@ -93,6 +103,12 @@ impl Job {
     /// Queued or running.
     pub fn is_active(&self) -> bool {
         matches!(self.state, JobState::Queued | JobState::Running)
+    }
+
+    /// The source of a job that has one: every kind but `maintain`.
+    pub fn target(&self) -> Result<Id> {
+        self.target_id
+            .ok_or(StorageError::Invalid("this job has no target"))
     }
 }
 
@@ -129,7 +145,7 @@ fn job_row(row: &Row<'_>) -> rusqlite::Result<Job> {
     Ok(Job {
         id: id_column(row, 0)?,
         kind: enum_column(row, 1)?,
-        target_id: id_column(row, 2)?,
+        target_id: opt_id_column(row, 2)?,
         state: enum_column(row, 3)?,
         attempts: row.get(4)?,
         max_attempts: row.get(5)?,
@@ -225,6 +241,9 @@ impl Library {
     /// Queues a job on a source. If the same kind of job is already queued or running for
     /// that source, returns it instead of adding another.
     pub fn enqueue_job(&mut self, kind: JobKind, target_id: Id) -> Result<Job> {
+        if !kind.has_target() {
+            return Err(StorageError::Invalid("this job has no target"));
+        }
         let now = self.now();
         let tx = self.conn.transaction()?;
         let source = super::sources::load_source(&tx, target_id)?;
@@ -262,6 +281,50 @@ impl Library {
         Ok(job)
     }
 
+    /// Queues a job with no target (the `maintain` pass). If one is already queued or
+    /// running, returns it instead of adding another: there is never more than one.
+    pub fn enqueue_pass(&mut self, kind: JobKind) -> Result<Job> {
+        if kind.has_target() {
+            return Err(StorageError::Invalid("this job needs a target"));
+        }
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let existing = tx
+            .query_row(
+                &format!(
+                    "SELECT {JOB_COLUMNS} FROM job
+                     WHERE kind = ?1 AND target_id IS NULL AND state IN ('queued', 'running')"
+                ),
+                [kind.as_str()],
+                job_row,
+            )
+            .optional()?;
+        let job = match existing {
+            Some(job) => job,
+            None => {
+                let id = new_id();
+                tx.execute(
+                    "INSERT INTO job (id, kind, target_id, state, max_attempts, run_after, created_at, updated_at)
+                     VALUES (?1, ?2, NULL, 'queued', ?3, ?4, ?4, ?4)",
+                    params![id.to_string(), kind.as_str(), JOB_MAX_ATTEMPTS, now],
+                )?;
+                load_job(&tx, id)?
+            }
+        };
+        tx.commit()?;
+        Ok(job)
+    }
+
+    /// When the last job of `kind` with no target finished (done, failed or cancelled),
+    /// if one ever did.
+    pub fn last_pass_finished(&self, kind: JobKind) -> Result<Option<Timestamp>> {
+        Ok(self.conn.query_row(
+            "SELECT MAX(finished_at) FROM job WHERE kind = ?1 AND target_id IS NULL",
+            [kind.as_str()],
+            |row| row.get(0),
+        )?)
+    }
+
     /// A job by id.
     pub fn job(&self, id: Id) -> Result<Job> {
         load_job(&self.conn, id)
@@ -278,7 +341,8 @@ impl Library {
     }
 
     /// Takes the next due job of one of `kinds` and marks it running. Jobs on sources in
-    /// the trash wait until the source is restored (or purged with it).
+    /// the trash wait until the source is restored (or purged with it); a job with no
+    /// target runs whenever it is due.
     pub fn claim_job(&mut self, kinds: &[JobKind]) -> Result<Option<Job>> {
         if kinds.is_empty() {
             return Ok(None);
@@ -288,7 +352,7 @@ impl Library {
         let next: Option<String> = tx
             .query_row(
                 &format!(
-                    "SELECT job.id FROM job JOIN source ON source.id = job.target_id
+                    "SELECT job.id FROM job LEFT JOIN source ON source.id = job.target_id
                      WHERE job.state = 'queued' AND job.run_after <= ?1
                        AND job.kind IN ({}) AND source.deleted_at IS NULL
                      ORDER BY job.run_after, job.created_at, job.id LIMIT 1",
@@ -317,7 +381,7 @@ impl Library {
         }
         Ok(self.conn.query_row(
             &format!(
-                "SELECT MIN(job.run_after) FROM job JOIN source ON source.id = job.target_id
+                "SELECT MIN(job.run_after) FROM job LEFT JOIN source ON source.id = job.target_id
                  WHERE job.state = 'queued' AND job.kind IN ({}) AND source.deleted_at IS NULL",
                 kinds_list(kinds)
             ),

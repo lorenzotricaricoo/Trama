@@ -332,6 +332,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             DoubtKind::Item,
             DoubtKind::CloseAction,
             DoubtKind::ReplaceDecision,
+            DoubtKind::SameProject,
         ] {
             for doubt in library.answered_doubts(kind)? {
                 if let Some(subject) = subject(&doubt.question) {

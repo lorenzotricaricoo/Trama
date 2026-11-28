@@ -11,7 +11,9 @@
 //! Some jobs are not asked for by anyone but fall due with time, like deleting the audio
 //! the retention setting no longer keeps: the runner asks each handler which sources are
 //! due ([`JobHandler::due`]) when it starts, every [`SWEEP_INTERVAL_MS`] after that, and
-//! when told to ([`Runner::request_sweep`]), and queues a job for each.
+//! when told to ([`Runner::request_sweep`]), and queues a job for each. A kind with no
+//! target, like the curator's `maintain` pass, is asked instead whether a pass is due
+//! ([`JobHandler::pass_due`]); there is never more than one queued or running.
 
 mod delete_audio;
 mod transcribe;
@@ -123,6 +125,14 @@ pub trait JobHandler: Send + Sync {
     fn due(&self, library: &Library) -> Result<Vec<Id>> {
         let _ = library;
         Ok(Vec::new())
+    }
+
+    /// For a kind with no target (the `maintain` pass): whether a pass should be queued
+    /// now. The runner asks at every sweep and queues it ([`Library::enqueue_pass`]),
+    /// never more than one at a time. Never by default.
+    fn pass_due(&self, library: &Library) -> Result<bool> {
+        let _ = library;
+        Ok(false)
     }
 }
 
@@ -298,6 +308,15 @@ impl Runner {
         Ok(job)
     }
 
+    /// Queues a pass with no target (or returns the one already queued) and wakes the
+    /// worker.
+    pub fn enqueue_pass(&self, kind: JobKind) -> Result<Job> {
+        let job = lock(&self.shared.library).enqueue_pass(kind)?;
+        self.shared.emit(job.clone(), None);
+        self.shared.notify();
+        Ok(job)
+    }
+
     /// Queues a failed or cancelled job again.
     pub fn retry(&self, id: Id) -> Result<Job> {
         let job = lock(&self.shared.library).retry_job(id)?;
@@ -416,6 +435,25 @@ fn sweep(shared: &Shared) {
                 }
                 Err(err) => eprintln!("trama: cannot queue {name} for source {target}: {err}"),
             }
+        }
+        if kind.has_target() {
+            continue;
+        }
+        let queued = {
+            let mut library = lock(&shared.library);
+            match handler.pass_due(&library) {
+                Ok(true) => Some(library.enqueue_pass(kind)),
+                Ok(false) => None,
+                Err(err) => Some(Err(err)),
+            }
+        };
+        match queued {
+            Some(Ok(job)) => {
+                eprintln!("trama: queued {name} job {}", job.id);
+                shared.emit(job, None);
+            }
+            Some(Err(err)) => eprintln!("trama: cannot queue a {name} pass: {err}"),
+            None => {}
         }
     }
 }

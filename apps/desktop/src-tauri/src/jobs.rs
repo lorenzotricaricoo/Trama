@@ -32,7 +32,8 @@ pub fn core_state<R: Runtime>(app: &AppHandle<R>) -> Result<State<'_, Core>, Str
 pub struct JobPayload {
     pub id: String,
     pub kind: &'static str,
-    pub target_id: String,
+    /// The source the job works on; `null` for a pass with no target (`maintain`).
+    pub target_id: Option<String>,
     pub state: &'static str,
     pub attempts: u32,
     pub max_attempts: u32,
@@ -47,7 +48,7 @@ impl JobPayload {
         Self {
             id: job.id.to_string(),
             kind: job.kind.as_str(),
-            target_id: job.target_id.to_string(),
+            target_id: job.target_id.map(|id| id.to_string()),
             state: job.state.as_str(),
             attempts: job.attempts,
             max_attempts: job.max_attempts,
@@ -112,7 +113,7 @@ mod tests {
         let job = Job {
             id: Id::now_v7(),
             kind: JobKind::Transcribe,
-            target_id: Id::now_v7(),
+            target_id: Some(Id::now_v7()),
             state: JobState::Running,
             attempts: 1,
             max_attempts: 5,
@@ -126,7 +127,7 @@ mod tests {
         let json = serde_json::to_value(JobPayload::new(&job, Some(0.62))).unwrap();
         assert_eq!(json["kind"], "transcribe");
         assert_eq!(json["state"], "running");
-        assert_eq!(json["targetId"], job.target_id.to_string());
+        assert_eq!(json["targetId"], job.target_id.unwrap().to_string());
         assert_eq!(json["maxAttempts"], 5);
         assert!((json["progress"].as_f64().unwrap() - 0.62).abs() < 1e-6);
         assert!(json.get("errorDetail").is_none());

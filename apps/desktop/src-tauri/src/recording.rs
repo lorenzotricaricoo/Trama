@@ -703,13 +703,12 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
     let Some(outcome) = outcome(job) else {
         return;
     };
-    let Some(recorder) = app.try_state::<Recorder>() else {
+    let (Some(recorder), Some(meeting_id)) = (app.try_state::<Recorder>(), job.target_id) else {
         return;
     };
-    if !recorder.awaiting().remove(&job.target_id) || outcome == Outcome::Dropped {
+    if !recorder.awaiting().remove(&meeting_id) || outcome == Outcome::Dropped {
         return;
     }
-    let meeting_id = job.target_id;
     let app = app.clone();
     // Job events may arrive while the runner holds the library: read it from another
     // thread.
@@ -805,7 +804,7 @@ mod tests {
         Job {
             id: Id::now_v7(),
             kind,
-            target_id: Id::now_v7(),
+            target_id: Some(Id::now_v7()),
             state,
             attempts: 1,
             max_attempts: 5,

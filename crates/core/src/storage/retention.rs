@@ -120,7 +120,7 @@ impl Library {
             .active_jobs()?
             .into_iter()
             .filter(|job| job.kind == super::JobKind::DeleteAudio)
-            .map(|job| job.target_id)
+            .filter_map(|job| job.target_id)
             .collect();
         Ok(self
             .retention_candidates()?

@@ -107,7 +107,7 @@ impl Curate {
 
     /// Reads the source and starts a curation row; `None` when there is nothing to do.
     fn prepare(&self, library: &mut Library, job: &Job) -> Result<Option<Prepared>, JobError> {
-        let source_id = job.target_id;
+        let source_id = job.target()?;
         let source = library.source(source_id)?;
         if source.deleted_at.is_some() {
             return Ok(None);
@@ -205,7 +205,7 @@ impl Curate {
         let report = result?;
         eprintln!(
             "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete",
-            job.target_id,
+            job.target()?,
             report.applied,
             report.doubts,
             report.unchanged,
@@ -225,6 +225,7 @@ impl Curate {
         ctx: &JobContext,
         prepared: &Prepared,
     ) -> Result<Report, JobError> {
+        let source_id = job.target()?;
         let curation = curate(
             &prepared.model,
             &prepared.text,
@@ -236,7 +237,7 @@ impl Curate {
         let (known, notes) = {
             let library = ctx.library();
             let mut projects: Vec<Id> = library
-                .assignments(job.target_id)?
+                .assignments(source_id)?
                 .into_iter()
                 .map(|a| a.project_id)
                 .collect();
@@ -247,7 +248,7 @@ impl Curate {
                     projects.push(id);
                 }
             }
-            known_items(&library, job.target_id, &projects, &curation)?
+            known_items(&library, source_id, &projects, &curation)?
         };
         if ctx.should_stop() {
             return Err(JobError::stopped());
@@ -270,7 +271,7 @@ impl Curate {
         let report = apply::apply(
             &mut library,
             &Input {
-                source_id: job.target_id,
+                source_id,
                 version_id: prepared.version_id,
                 curation_id: prepared.curation_id,
                 model: &prepared.model.model.model_id,

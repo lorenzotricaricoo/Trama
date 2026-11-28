@@ -513,7 +513,9 @@ a field of the project.
 
 **Person alias**: `person_id`, `alias`. A first name, a nickname or another spelling.
 Two people with the same first name are told apart by their projects and their role. When
-the curator can't tell, it asks with a doubt of kind `same_person`.
+the curator can't tell, it asks with a doubt of kind `same_person`. The
+[maintenance pass](#maintenance-pass) also looks for people created twice, and asks the
+same way.
 
 ### Assignment
 
@@ -635,8 +637,8 @@ A question the curator asks instead of applying a change it is not sure of.
 | Field | Meaning |
 |-------|---------|
 | `id` | UUIDv7 |
-| `kind` | `new_project`, `assignment`, `same_person`, `item`, `close_action` or `replace_decision` |
-| `curation_id` | The run that asked it |
+| `kind` | `new_project`, `assignment`, `same_person`, `same_project`, `item`, `close_action` or `replace_decision` |
+| `curation_id` | The run that asked it; empty for a doubt of the [maintenance pass](#maintenance-pass) |
 | `question` | The options, as JSON: `{"proposal": <option key>, "confidence": …, "options": [{"key": "yes", "changes": […]}, {"key": "no", "changes": []}]}`. Each proposed change has an `operation`, a `target_kind`, a `target_id` (the id a new record will get, so later changes can point to it), the values `after`, its `evidence`, and `depends_on`, the index of an earlier change of the same option |
 | `evidence` | The quotes, as JSON, with their version and segment, so the card shows them with their minute |
 | `state` | `open`, `answered`, `skipped` or `obsolete` (the question no longer applies, for example because the user already merged those people) |
@@ -740,6 +742,47 @@ source and a `reason`, so the history says which source caused it, and can be un
   `curator.backlog_ready` is set: a library upgraded from 0.1.0 (sources, no name for the
   user, no `extraction` model) shows a "What's new" sheet once, which asks for the name
   and the curator's models, and sets the flag when it is answered or skipped.
+
+### Maintenance pass
+
+The `maintain` job looks over the whole knowledge for what single runs can't see. It
+never changes anything on its own: everything it finds becomes a doubt with an empty
+`curation_id`, answered like any other.
+
+- **When it runs.** The runner asks at start and every 15 minutes whether a pass is due:
+  after the first curation, then once a day if a curation finished since the last pass,
+  or sooner after 20 curations. It waits while a job is due or running, or a meeting is
+  being recorded. There is at most one queued or running pass, with an empty `target_id`.
+- **What it looks for.** Candidates are found without a model, then checked with the
+  `extraction` model, at most 10 per request:
+  - **people created twice** (`same_person`): names that match word by word (the same
+    words, an initial, a close spelling, an alias), helped by shared projects and the same
+    role, and ruled out when both appear in the same source. Proposing the merge keeps
+    `is_me`, then the person with more sources;
+  - **projects created twice** (`same_project`): names or aliases that match, helped by
+    shared people. Options: `project:<id>` merges the other project into it, `no`;
+  - **decisions that may contradict each other** (`replace_decision`): two decisions in
+    force of the same project, from different sources, with words in common. "Yes"
+    marks the older one replaced by the newer one;
+  - **actions nobody mentions** (`close_action`): open for at least 30 days since the last
+    quote or change by the user, not due later, while newer sources of the same project
+    (or of the library, for an action without a project) say nothing of it. "Yes" closes
+    it as done; the confidence is 0.5.
+- **Limits per pass**: 8 pairs of people, 4 of projects, 6 of decisions and 10 actions,
+  the strongest first. A pair of people or projects that is nearly certain (the same
+  name, or a close name backed by shared projects or people and the same role) is asked
+  without the model.
+- **Without an extraction model** only those certain pairs and the actions nobody
+  mentions are asked; the rest waits for a model, without an error.
+- **What it never asks again**: a merge or replacement the user refused (answered "no",
+  skipped, or undone), a merge already asked, and a pair the model found different until
+  one of the two records changes. The open doubts of an earlier pass whose records changed
+  become `obsolete`.
+
+**Maintenance check**: `subject` (the check and the two sorted ids, for example
+`same_person <id> <id>`), `basis` (a hash of the model, the prompt version and what the
+model saw), `model`, `confidence`, `checked_at`. One row per pair the model found
+different, so it is not sent again while nothing changed.
 
 Because derived data points to versions, the curator can process a phase 1 source
 again (after a new transcription, or with a better model) and compare its results with

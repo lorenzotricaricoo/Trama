@@ -15,6 +15,7 @@ mod error;
 mod history;
 mod jobs;
 mod knowledge;
+mod maintenance;
 mod meetings;
 mod migrations;
 mod providers;
@@ -35,6 +36,7 @@ pub use changes::Fields;
 pub use error::{Result, StorageError};
 pub use jobs::*;
 pub use knowledge::*;
+pub use maintenance::*;
 pub use migrations::SCHEMA_VERSION;
 pub use model::*;
 pub use providers::*;
@@ -239,6 +241,21 @@ fn id_column(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Id> {
     Id::parse_str(&text).map_err(|err| {
         rusqlite::Error::FromSqlConversionFailure(index, rusqlite::types::Type::Text, err.into())
     })
+}
+
+/// Reads a text column that may be NULL as a UUID inside a row mapper.
+fn opt_id_column(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Option<Id>> {
+    let text: Option<String> = row.get(index)?;
+    text.map(|text| {
+        Id::parse_str(&text).map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(
+                index,
+                rusqlite::types::Type::Text,
+                err.into(),
+            )
+        })
+    })
+    .transpose()
 }
 
 /// Reads a text column as one of the stored enums inside a row mapper.

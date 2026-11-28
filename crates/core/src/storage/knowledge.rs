@@ -162,6 +162,8 @@ text_enum! {
         Item = "item",
         CloseAction = "close_action",
         ReplaceDecision = "replace_decision",
+        /// Two projects that may be the same project, from the maintenance pass.
+        SameProject = "same_project",
     }
 }
 
@@ -1111,7 +1113,7 @@ fn answer_siblings(
 }
 
 /// A record and every record merged into it, directly or through others.
-fn merged_family(table: &str) -> String {
+pub(super) fn merged_family(table: &str) -> String {
     format!(
         "WITH RECURSIVE family (id) AS (
              SELECT ?1

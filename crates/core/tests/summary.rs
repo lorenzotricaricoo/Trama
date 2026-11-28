@@ -516,8 +516,8 @@ impl JobHandler for FakeTranscription {
 
     fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
         ctx.library()
-            .add_transcription(job.target_id, "fake-engine", &short_transcript())?;
-        summary::enqueue_after_transcription(ctx, job.target_id)?;
+            .add_transcription(job.target()?, "fake-engine", &short_transcript())?;
+        summary::enqueue_after_transcription(ctx, job.target()?)?;
         Ok(())
     }
 }

@@ -49,9 +49,12 @@ pub enum Change {
 impl State {
     /// Takes in a job change.
     pub fn apply_job(&mut self, job: &Job, progress: Option<f32>) -> Change {
-        if !matches!(job.kind, JobKind::Transcribe | JobKind::Summarize) {
+        let Some(target_id) = job
+            .target_id
+            .filter(|_| matches!(job.kind, JobKind::Transcribe | JobKind::Summarize))
+        else {
             return Change::None;
-        }
+        };
         let active = matches!(job.state, JobState::Queued | JobState::Running);
         if !active {
             return if self.jobs.remove(&job.id).is_some() {
@@ -63,7 +66,7 @@ impl State {
         let running = job.state == JobState::Running;
         let next = Processing {
             kind: job.kind,
-            target_id: job.target_id,
+            target_id,
             running,
             retrying: job.state == JobState::Queued && job.attempts > 0,
             progress: if running { progress } else { None },
@@ -210,7 +213,7 @@ mod tests {
         Job {
             id: Id::now_v7(),
             kind,
-            target_id: Id::now_v7(),
+            target_id: Some(Id::now_v7()),
             state,
             attempts,
             max_attempts: 5,
