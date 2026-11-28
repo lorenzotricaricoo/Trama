@@ -25,9 +25,10 @@
           "reason": {"type": ["string", "null"]},
           "supersedes": {"type": ["string", "null"]},
           "evidence": {"type": "string"},
-          "confidence": {"type": "number"}
+          "confidence": {"type": "number"},
+          "project": {"type": ["string", "null"], "description": "Id from the project list, or null."}
         },
-        "required": ["text", "date", "reason", "supersedes", "evidence", "confidence"],
+        "required": ["text", "date", "reason", "supersedes", "evidence", "confidence", "project"],
         "additionalProperties": false
       }
     },
@@ -40,9 +41,10 @@
           "owner": {"type": ["string", "null"]},
           "status": {"type": "string", "enum": ["open", "closed"]},
           "evidence": {"type": "string"},
-          "confidence": {"type": "number"}
+          "confidence": {"type": "number"},
+          "project": {"type": ["string", "null"], "description": "Id from the project list, or null."}
         },
-        "required": ["text", "owner", "status", "evidence", "confidence"],
+        "required": ["text", "owner", "status", "evidence", "confidence", "project"],
         "additionalProperties": false
       }
     },
@@ -53,9 +55,10 @@
         "properties": {
           "text": {"type": "string"},
           "evidence": {"type": "string"},
-          "confidence": {"type": "number"}
+          "confidence": {"type": "number"},
+          "project": {"type": ["string", "null"], "description": "Id from the project list, or null."}
         },
-        "required": ["text", "evidence", "confidence"],
+        "required": ["text", "evidence", "confidence", "project"],
         "additionalProperties": false
       }
     },
@@ -66,9 +69,10 @@
         "properties": {
           "text": {"type": "string"},
           "evidence": {"type": "string"},
-          "confidence": {"type": "number"}
+          "confidence": {"type": "number"},
+          "project": {"type": ["string", "null"], "description": "Id from the project list, or null."}
         },
-        "required": ["text", "evidence", "confidence"],
+        "required": ["text", "evidence", "confidence", "project"],
         "additionalProperties": false
       }
     }

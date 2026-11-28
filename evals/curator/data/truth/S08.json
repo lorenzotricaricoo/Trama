@@ -14,13 +14,13 @@
       {"name": "Elena Sartori", "aliases": ["Elena"], "role": null, "role_keywords": [], "optional": true, "evidence": "Lo comunico io a Elena."}
     ],
     "decisions": [
-      {"id": "S08-d1", "text": "Davide al 60% sull'app dei forni (Ghianda) e al 40% sul portale (Faro) fino a dicembre", "keywords": ["sessanta", "quaranta"], "aliases": ["Davide 60% su Ghianda e 40% su Faro fino a dicembre"], "date": "2026-09-24", "reason": "il design dell'app va chiuso entro dicembre per il lancio prima di Pasqua", "supersedes": null, "evidence": "Davide al sessanta per cento sull'app dei forni e al quaranta sul portale, fino a dicembre"},
-      {"id": "S08-d2", "text": "I wireframe del portale slittano di una settimana", "keywords": ["wireframe", "settimana"], "date": "2026-09-24", "reason": "Davide è al 40% sul portale", "supersedes": null, "evidence": "accettiamo lo slittamento di una settimana dei wireframe del portale"}
+      {"id": "S08-d1", "text": "Davide al 60% sull'app dei forni (Ghianda) e al 40% sul portale (Faro) fino a dicembre", "project": null, "keywords": ["sessanta", "quaranta"], "aliases": ["Davide 60% su Ghianda e 40% su Faro fino a dicembre"], "date": "2026-09-24", "reason": "il design dell'app va chiuso entro dicembre per il lancio prima di Pasqua", "supersedes": null, "evidence": "Davide al sessanta per cento sull'app dei forni e al quaranta sul portale, fino a dicembre"},
+      {"id": "S08-d2", "text": "I wireframe del portale slittano di una settimana", "project": "faro", "keywords": ["wireframe", "settimana"], "date": "2026-09-24", "reason": "Davide è al 40% sul portale", "supersedes": null, "evidence": "accettiamo lo slittamento di una settimana dei wireframe del portale"}
     ],
     "actions": [
-      {"id": "S08-a1", "text": "Comunicare a Elena lo slittamento dei wireframe del portale", "keywords": ["elena"], "owner": "Io", "status": "open", "evidence": "Lo comunico io a Elena."},
-      {"id": "S08-a2", "text": "Avvisare il cliente dei forni (Giulia Conti) che Davide non è al 100%", "keywords": ["avvis", "giulia conti"], "owner": "Giulia Ferri", "status": "open", "evidence": "Giulia, avvisi tu il cliente dei forni che Davide non è al cento per cento?"},
-      {"id": "S08-a3", "text": "Aggiornare il piano risorse", "keywords": ["piano risorse"], "owner": "Io", "status": "open", "evidence": "Io aggiorno il piano risorse stasera."}
+      {"id": "S08-a1", "text": "Comunicare a Elena lo slittamento dei wireframe del portale", "project": "faro", "keywords": ["elena"], "owner": "Io", "status": "open", "evidence": "Lo comunico io a Elena."},
+      {"id": "S08-a2", "text": "Avvisare il cliente dei forni (Giulia Conti) che Davide non è al 100%", "project": "ghianda", "keywords": ["avvis", "giulia conti"], "owner": "Giulia Ferri", "status": "open", "evidence": "Giulia, avvisi tu il cliente dei forni che Davide non è al cento per cento?"},
+      {"id": "S08-a3", "text": "Aggiornare il piano risorse", "project": null, "keywords": ["piano risorse"], "owner": "Io", "status": "open", "evidence": "Io aggiorno il piano risorse stasera."}
     ],
     "requirements": [],
     "open_questions": []

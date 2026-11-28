@@ -9,6 +9,9 @@ Assignment (per source)
 
 Extraction (per source and type): see matching.py. Precision/recall/F1 are micro
 averages over all sources of one repeat, then averaged over repeats (min–max shown).
+The project of an item (``items.project`` in the field table) is scored only in sources
+with more than one project, against the ``project`` of the truth item (null when the
+item is about none of them or about several).
 
 Filter (actions and requirements)
     "before" scores the extraction as it is, "after" scores only the candidates the
@@ -342,7 +345,8 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
             "degenerate": dict(degenerate),
             "filter_missing": filter_missing,
             "formats": dict(formats),
-            "fields": {k: (v[0] / v[1] if v[1] else None, v[1]) for k, v in fields_total.items()},
+            "fields": _with_item_project({k: (v[0] / v[1] if v[1] else None, v[1])
+                                          for k, v in fields_total.items()}, fields_total),
             "ambiguous": ambiguous,
             "per_source": {sid: {"exact": sum(d["exact"]) / len(d["exact"]) if d["exact"] else None,
                                  "core_f1": (statistics.mean([f for f in d["f1"] if f is not None])
@@ -351,6 +355,16 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                            for sid, d in per_source_detail.items()},
         }
     return out
+
+
+def _with_item_project(fields: dict, totals: dict) -> dict:
+    """Adds ``items.project``: the project of decisions, actions, requirements and open
+    questions together, scored only in sources with more than one project."""
+    ok = sum(v[0] for k, v in totals.items() if k.endswith(".project"))
+    n = sum(v[1] for k, v in totals.items() if k.endswith(".project"))
+    if n:
+        fields["items.project"] = (ok / n, n)
+    return fields
 
 
 def _mean_range(vals):
@@ -468,13 +482,14 @@ def markdown_summary(scores: dict, title: str = "Curator evaluation — results"
                  f"{_mr(br['replaces'])} | {lk['invalid']} |")
     L += ["", "### Field accuracy on matched items", "",
           "| Model | " + " | ".join(["people.role", "decisions.date", "decisions.reason_present",
-                                     "decisions.supersedes", "actions.owner", "actions.status"]) + " |",
-          "|---|---|---|---|---|---|---|"]
+                                     "decisions.supersedes", "actions.owner", "actions.status",
+                                     "items.project"]) + " |",
+          "|---|---|---|---|---|---|---|---|"]
     for m in models:
         f = scores[m]["fields"]
         cells = []
         for k in ["people.role", "decisions.date", "decisions.reason_present", "decisions.supersedes",
-                  "actions.owner", "actions.status"]:
+                  "actions.owner", "actions.status", "items.project"]:
             v = f.get(k)
             cells.append("–" if not v or v[0] is None else f"{_pct(v[0])} (n={v[1]})")
         L.append(f"| {m} | " + " | ".join(cells) + " |")

@@ -25,7 +25,10 @@ use std::time::Duration;
 pub use delete_audio::DeleteAudio;
 pub use transcribe::Transcribe;
 
-use crate::storage::{Id, Job, JobKind, Library, Result, StorageError, Timestamp};
+use crate::storage::{
+    Id, JOB_ERROR_BUDGET_EXCEEDED, Job, JobKind, Library, Result, StorageError, Timestamp,
+    month_start,
+};
 
 /// The library shared by the runner and the app.
 pub type SharedLibrary = Arc<Mutex<Library>>;
@@ -59,6 +62,10 @@ pub struct JobError {
     pub detail: String,
     /// Whether trying again later may succeed (a busy resource, a network error).
     pub retryable: bool,
+    /// Set when the job should wait in the queue until then instead of failing, without
+    /// counting the attempt: something outside it must change first, like the monthly
+    /// budget ([`Library::pause_job`]).
+    pub resume_at: Option<Timestamp>,
 }
 
 impl JobError {
@@ -68,6 +75,7 @@ impl JobError {
             code: code.to_owned(),
             detail: detail.to_string(),
             retryable: true,
+            resume_at: None,
         }
     }
 
@@ -77,7 +85,14 @@ impl JobError {
             code: code.to_owned(),
             detail: detail.to_string(),
             retryable: false,
+            resume_at: None,
         }
+    }
+
+    /// The same error, but the job pauses until `at` instead of failing.
+    pub fn paused_until(mut self, at: Timestamp) -> Self {
+        self.resume_at = Some(at);
+        self
     }
 
     /// The handler stopped because [`JobContext::should_stop`] said so.
@@ -405,6 +420,13 @@ fn sweep(shared: &Shared) {
     }
 }
 
+/// Midnight UTC of the first day of the month after the one that contains `at`, when
+/// the monthly budget starts again.
+pub fn next_month(at: Timestamp) -> Timestamp {
+    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+    month_start(month_start(at).saturating_add(32 * DAY_MS))
+}
+
 /// Runs one attempt of a claimed job and records the outcome.
 fn run(shared: &Shared, job: Job) {
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -450,6 +472,18 @@ fn run(shared: &Shared, job: Job) {
         match outcome {
             Ok(()) => library.finish_job(job.id),
             Err(_) if shared.stop.load(Ordering::SeqCst) => library.release_job(job.id),
+            Err(JobError {
+                code,
+                detail,
+                resume_at: Some(at),
+                ..
+            }) => library.pause_job(job.id, at, &code, &detail),
+            // A call refused by the monthly budget: the job waits for the next month, or
+            // for the budget to change (ADR 0009, "Models").
+            Err(err) if err.code == JOB_ERROR_BUDGET_EXCEEDED => {
+                let until = next_month(library.now());
+                library.pause_job(job.id, until, &err.code, &err.detail)
+            }
             Err(err) => library.fail_job(job.id, &err.code, &err.detail, err.retryable),
         }
     };

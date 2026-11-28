@@ -1,0 +1,979 @@
+//! Step 5 of the curator (ADR 0009): applying what it found through the change API.
+//!
+//! Every write is a [`NewChange`] by the curator, recorded with the run and its
+//! confidence, so the user can undo it. A change whose confidence reaches the review
+//! threshold of the model ([`super::thresholds`]) is applied on its own; one below it
+//! becomes a doubt for the review queue. Besides:
+//!
+//! - a **new project** is always a doubt, never created on its own;
+//! - a **new person** is created on its own, but one whose name looks like a known
+//!   person's (the same first name, a surname alone) also raises a `same_person` doubt;
+//! - every item depends on the **assignment** that brought it (`depends_on_id`), so
+//!   undoing the assignment undoes its items;
+//! - the change API leaves alone a change the user undid and a field the user changed
+//!   last, and the curator never asks about such a change either
+//!   ([`Library::preview_change`]), nor asks again a question the user answered;
+//! - a source processed again (transcribed again, say) is compared with the previous
+//!   run: items found again are left as they are, and the earlier run's open doubts
+//!   are marked obsolete.
+
+use std::collections::{HashMap, HashSet};
+
+use serde_json::Value;
+
+use super::linking::{KnownItem, Link, Relation};
+use super::thresholds::{ReviewKind, applies_on_its_own};
+use super::{Curation, Evidence, Owner, ProposedItem, fold_name};
+use crate::storage::{
+    Actor, ChangeOutcome, DoubtKind, DoubtOption, DoubtQuestion, EvidenceRole, Fields, Id,
+    ItemKind, ItemState, Library, NewChange, NewDoubt, NewEvidence, Operation, ProposedChange,
+    Result, SkipReason, TargetKind, new_id,
+};
+
+/// What [`apply`] works from.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Input<'a> {
+    pub source_id: Id,
+    pub version_id: Id,
+    pub curation_id: Id,
+    /// The id of the model that proposed the changes, for the thresholds.
+    pub model: &'a str,
+    /// The real id of each known project, by its id in the prompts (`p1`…).
+    pub projects: &'a HashMap<String, Id>,
+    pub curation: &'a Curation,
+    pub known: &'a [KnownItem],
+    pub links: &'a [Link],
+}
+
+/// What a run changed, for the log and the tests.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Report {
+    /// Changes applied on their own.
+    pub applied: usize,
+    /// Doubts asked.
+    pub doubts: usize,
+    /// Items an earlier run on the source already found.
+    pub unchanged: usize,
+    /// Items an earlier run found and this one did not (left as they are).
+    pub gone: usize,
+    /// Changes left out because the user refused them or changed those fields.
+    pub refused: usize,
+    /// Doubts of an earlier run on the source marked obsolete.
+    pub obsolete: usize,
+}
+
+/// Applies a run of the curator to the library. See the module documentation.
+pub(crate) fn apply(library: &mut Library, input: &Input<'_>) -> Result<Report> {
+    let mut applier = Applier::new(library, input)?;
+    applier.obsolete_earlier_doubts()?;
+    let plan = applier.plan_projects()?;
+    for person in &input.curation.people {
+        applier.person(
+            &person.name,
+            person.role.as_deref(),
+            Some(&person.evidence),
+            person.confidence,
+        )?;
+    }
+    let placed = applier.items(&plan)?;
+    applier.ask_assignments(&plan, &placed)?;
+    applier.ask_new_project(&plan, &placed)?;
+    let mut report = applier.report;
+    report.gone = applier
+        .previous
+        .values()
+        .filter(|item| !applier.found_again.contains(&item.0))
+        .count();
+    Ok(report)
+}
+
+/// How a project of the source stands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Standing {
+    /// Assigned: the change that assigned it, which its items depend on.
+    Assigned(Option<Id>),
+    /// Below the threshold: the assignment is a doubt.
+    Asked(f64),
+}
+
+/// The projects of the source after the assignment step.
+#[derive(Debug, Default)]
+struct Plan {
+    /// Every project the source belongs to or may belong to, in order.
+    projects: Vec<(Id, Standing)>,
+    /// Real ids by prompt id, for the item projects.
+    by_prompt_id: HashMap<String, Id>,
+}
+
+impl Plan {
+    fn standing(&self, project: Id) -> Option<Standing> {
+        self.projects
+            .iter()
+            .find(|(id, _)| *id == project)
+            .map(|(_, s)| *s)
+    }
+
+    /// The project an item goes to: the one the model gave for it, if the source
+    /// belongs to it; else the only project of the source. An item about a project the
+    /// source does not belong to (the user removed that assignment) gets none.
+    fn project_of(&self, item: &ProposedItem) -> Option<Id> {
+        if let Some(prompt_id) = item.project.as_deref() {
+            let id = *self.by_prompt_id.get(prompt_id)?;
+            return self.standing(id).map(|_| id);
+        }
+        match self.projects.as_slice() {
+            [(only, _)] => Some(*only),
+            _ => None,
+        }
+    }
+}
+
+/// Where an item ended up, for the doubts about projects that move it.
+#[derive(Debug, Clone, Copy)]
+struct Placed {
+    item_id: Id,
+    /// The project the item would go to if the doubt about it is answered yes.
+    pending_project: Option<Id>,
+    /// Whether the item has no project now.
+    without_project: bool,
+}
+
+struct Applier<'a, 'l> {
+    library: &'l mut Library,
+    input: &'a Input<'a>,
+    report: Report,
+    /// Questions already asked or answered, by kind: they are not asked again.
+    asked: HashMap<DoubtKind, HashSet<String>>,
+    /// Items of earlier runs on the source, by kind and folded text: (id, project).
+    previous: HashMap<(ItemKind, String), (Id, Option<Id>)>,
+    /// Items of earlier runs on the source that the user undid, by kind and folded text.
+    undone: HashSet<(ItemKind, String)>,
+    found_again: HashSet<Id>,
+    people: People,
+}
+
+/// The people known, indexed by folded name and alias.
+#[derive(Default)]
+struct People {
+    me: Option<Id>,
+    by_name: HashMap<String, Vec<Id>>,
+    /// Folded names and aliases of each person, as words.
+    words: Vec<(Id, Vec<Vec<String>>)>,
+    roles: HashMap<Id, String>,
+    /// People with a quote from this source.
+    mentioned: HashSet<Id>,
+    /// Names resolved during this run.
+    resolved: HashMap<String, Option<Id>>,
+}
+
+impl People {
+    fn add(&mut self, id: Id, names: &[String]) {
+        let mut words = Vec::new();
+        for name in names {
+            let folded = fold_name(name);
+            if folded.is_empty() {
+                continue;
+            }
+            let ids = self.by_name.entry(folded.clone()).or_default();
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+            words.push(folded.split(' ').map(str::to_owned).collect());
+        }
+        self.words.push((id, words));
+    }
+
+    /// People whose name looks like `folded` without being it: one name's words are
+    /// all among the other's (`marco` and `marco rossi`).
+    fn alike(&self, folded: &str) -> Vec<Id> {
+        let words: HashSet<&str> = folded.split(' ').collect();
+        let mut alike = Vec::new();
+        for (id, names) in &self.words {
+            let close = names.iter().any(|name| {
+                let theirs: HashSet<&str> = name.iter().map(String::as_str).collect();
+                theirs.is_subset(&words) || words.is_subset(&theirs)
+            });
+            if close && !alike.contains(id) {
+                alike.push(*id);
+            }
+        }
+        alike
+    }
+}
+
+fn fields(pairs: impl IntoIterator<Item = (&'static str, Value)>) -> Fields {
+    pairs
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect()
+}
+
+/// A change as a doubt proposes it: applied by the user when chosen.
+fn proposed(change: &NewChange, depends_on: Option<usize>) -> ProposedChange {
+    let mut after = change.after.clone();
+    if after.get("closed_by").is_some() {
+        after.insert("closed_by".into(), Actor::User.as_str().into());
+    }
+    ProposedChange {
+        operation: change.operation,
+        target_kind: change.target_kind,
+        target_id: change.target_id,
+        after,
+        evidence: change.evidence.clone(),
+        depends_on,
+        depends_on_id: if depends_on.is_none() {
+            change.depends_on_id
+        } else {
+            None
+        },
+    }
+}
+
+/// What a doubt asks, to tell whether the same question was asked before: the first
+/// change of the proposed option, without the ids that differ from one run to the next.
+fn subject(question: &DoubtQuestion) -> Option<String> {
+    let option = question
+        .options
+        .iter()
+        .find(|option| option.key == question.proposal)?;
+    let first = option.changes.first()?;
+    let text = |key: &str| {
+        first
+            .after
+            .get(key)
+            .and_then(Value::as_str)
+            .map(fold_name)
+            .unwrap_or_default()
+    };
+    Some(match (first.operation, first.target_kind) {
+        (Operation::Create, TargetKind::Item) => {
+            format!("create item {} {}", text("kind"), text("text"))
+        }
+        (Operation::Create, kind) => format!("create {} {}", kind.as_str(), text("name")),
+        (Operation::Assign, _) => format!("assign {} {}", text("source_id"), text("project_id")),
+        (operation, kind) => format!(
+            "{} {} {} {}",
+            operation.as_str(),
+            kind.as_str(),
+            first.target_id.map(|id| id.to_string()).unwrap_or_default(),
+            Value::Object(first.after.clone())
+        ),
+    })
+}
+
+impl<'a, 'l> Applier<'a, 'l> {
+    fn new(library: &'l mut Library, input: &'a Input<'a>) -> Result<Self> {
+        let mut asked: HashMap<DoubtKind, HashSet<String>> = HashMap::new();
+        for doubt in library.open_doubts()? {
+            if doubt.curation_id != Some(input.curation_id)
+                && let Some(subject) = subject(&doubt.question)
+            {
+                asked.entry(doubt.kind).or_default().insert(subject);
+            }
+        }
+        for kind in [
+            DoubtKind::NewProject,
+            DoubtKind::Assignment,
+            DoubtKind::SamePerson,
+            DoubtKind::Item,
+            DoubtKind::CloseAction,
+            DoubtKind::ReplaceDecision,
+        ] {
+            for doubt in library.answered_doubts(kind)? {
+                if let Some(subject) = subject(&doubt.question) {
+                    asked.entry(kind).or_default().insert(subject);
+                }
+            }
+        }
+
+        let mut previous = HashMap::new();
+        for item in library.items_from_source(input.source_id)? {
+            for key in item_keys(library, &item)? {
+                previous.entry(key).or_insert((item.id, item.project_id));
+            }
+        }
+        let mut undone = HashSet::new();
+        for item in library.undone_items_from_source(input.source_id)? {
+            undone.extend(item_keys(library, &item)?);
+        }
+
+        let mut people = People {
+            mentioned: library.source_people(input.source_id)?.into_iter().collect(),
+            ..People::default()
+        };
+        for person in library.people()? {
+            if person.is_me {
+                people.me = Some(person.id);
+            }
+            let mut names = vec![person.name.clone()];
+            names.extend(person.aliases.iter().cloned());
+            people.add(person.id, &names);
+            people.roles.insert(person.id, person.role.clone());
+        }
+
+        Ok(Self {
+            library,
+            input,
+            report: Report::default(),
+            asked,
+            previous,
+            undone,
+            found_again: HashSet::new(),
+            people,
+        })
+    }
+
+    fn evidence(&self, evidence: &Evidence, role: EvidenceRole) -> NewEvidence {
+        evidence.new_evidence(role, self.input.version_id)
+    }
+
+    fn by_this_run(&self, change: NewChange, confidence: f64) -> NewChange {
+        change.from_curation(self.input.curation_id, confidence)
+    }
+
+    fn on_its_own(&self, kind: ReviewKind, confidence: f64) -> bool {
+        applies_on_its_own(self.input.model, kind, confidence)
+    }
+
+    /// Applies a change by the curator; `None` when it was skipped.
+    fn apply(&mut self, change: NewChange) -> Result<Option<Id>> {
+        Ok(match self.library.apply_change(change)? {
+            ChangeOutcome::Applied(change) => {
+                self.report.applied += 1;
+                Some(change.id)
+            }
+            ChangeOutcome::Skipped(SkipReason::NoChange) => None,
+            ChangeOutcome::Skipped(_) => {
+                self.report.refused += 1;
+                None
+            }
+        })
+    }
+
+    /// Whether a change can be proposed in a doubt: the user did not refuse it, and it
+    /// would change something.
+    fn worth_asking(&mut self, change: &NewChange) -> Result<bool> {
+        Ok(match self.library.preview_change(change.clone())? {
+            ChangeOutcome::Applied(_) => true,
+            ChangeOutcome::Skipped(SkipReason::NoChange) => false,
+            ChangeOutcome::Skipped(_) => {
+                self.report.refused += 1;
+                false
+            }
+        })
+    }
+
+    /// Stores a doubt, unless the same question is open or was answered.
+    fn ask(
+        &mut self,
+        kind: DoubtKind,
+        confidence: f64,
+        options: Vec<DoubtOption>,
+        evidence: Vec<NewEvidence>,
+    ) -> Result<()> {
+        let Some(proposal) = options.first().map(|o| o.key.clone()) else {
+            return Ok(());
+        };
+        let question = DoubtQuestion {
+            proposal,
+            confidence: Some(confidence),
+            options,
+        };
+        if let Some(subject) = subject(&question)
+            && !self.asked.entry(kind).or_default().insert(subject)
+        {
+            return Ok(());
+        }
+        self.library.add_doubt(NewDoubt {
+            kind,
+            curation_id: Some(self.input.curation_id),
+            question,
+            evidence,
+        })?;
+        self.report.doubts += 1;
+        Ok(())
+    }
+
+    fn yes_no(yes: Vec<ProposedChange>) -> Vec<DoubtOption> {
+        vec![
+            DoubtOption {
+                key: "yes".into(),
+                changes: yes,
+            },
+            DoubtOption {
+                key: "no".into(),
+                changes: Vec::new(),
+            },
+        ]
+    }
+
+    /// Open doubts of earlier runs on the source no longer apply: this run asks again
+    /// what still needs asking.
+    fn obsolete_earlier_doubts(&mut self) -> Result<()> {
+        for doubt in self.library.pending_source_doubts(self.input.source_id)? {
+            if doubt.curation_id != Some(self.input.curation_id) {
+                self.library.mark_doubt_obsolete(doubt.id)?;
+                self.report.obsolete += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Assigns the source to the projects the model is sure of; the others are asked
+    /// about once the items are placed ([`Self::ask_assignments`]).
+    fn plan_projects(&mut self) -> Result<Plan> {
+        let input = self.input;
+        let mut plan = Plan {
+            by_prompt_id: input.projects.clone(),
+            ..Plan::default()
+        };
+        for assignment in self.library.assignments(input.source_id)? {
+            let change = self
+                .library
+                .assignment_change(input.source_id, assignment.project_id)?;
+            plan.projects
+                .push((assignment.project_id, Standing::Assigned(change)));
+        }
+        for proposal in &input.curation.assignment.projects {
+            let Some(&project) = input.projects.get(&proposal.project_id) else {
+                continue;
+            };
+            if plan.standing(project).is_some() {
+                continue;
+            }
+            let confidence = proposal.confidence;
+            let change = self.by_this_run(
+                NewChange::assign(Actor::Curator, input.source_id, project, Some(confidence)),
+                confidence,
+            );
+            if self.on_its_own(ReviewKind::Assignment, confidence) {
+                match self.library.apply_change(change)? {
+                    ChangeOutcome::Applied(change) => {
+                        self.report.applied += 1;
+                        plan.projects
+                            .push((project, Standing::Assigned(Some(change.id))));
+                    }
+                    ChangeOutcome::Skipped(SkipReason::NoChange) => {
+                        let change = self.library.assignment_change(input.source_id, project)?;
+                        plan.projects.push((project, Standing::Assigned(change)));
+                    }
+                    // The user removed this assignment, or undid it: not again.
+                    ChangeOutcome::Skipped(_) => self.report.refused += 1,
+                }
+            } else if self.worth_asking(&change)? {
+                plan.projects.push((project, Standing::Asked(confidence)));
+            }
+        }
+        Ok(plan)
+    }
+
+    /// Finds or creates a person by name. A known name or alias is that person; a new
+    /// name is a new person, and if it looks like known people, a `same_person` doubt
+    /// asks whether they are the same. `None` when the user removed that person.
+    fn person(
+        &mut self,
+        name: &str,
+        role: Option<&str>,
+        evidence: Option<&Evidence>,
+        confidence: f64,
+    ) -> Result<Option<Id>> {
+        let folded = fold_name(name);
+        if folded.is_empty() {
+            return Ok(None);
+        }
+        if let Some(resolved) = self.people.resolved.get(&folded) {
+            return Ok(*resolved);
+        }
+        let exact = self
+            .people
+            .by_name
+            .get(&folded)
+            .cloned()
+            .unwrap_or_default();
+        if let [id] = exact.as_slice() {
+            let id = *id;
+            self.mention(id, role, evidence, confidence)?;
+            self.people.resolved.insert(folded, Some(id));
+            return Ok(Some(id));
+        }
+        let alike = if exact.is_empty() {
+            self.people.alike(&folded)
+        } else {
+            exact
+        };
+
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut after = fields([
+            ("name", Value::from(name.as_str())),
+            ("role", Value::from(role.unwrap_or_default().trim())),
+        ]);
+        // A first name is an alias, so a later source that says only that finds them,
+        // unless someone else goes by it.
+        let words: Vec<&str> = name.split(' ').collect();
+        let first = words[0];
+        if words.len() > 1
+            && !self.people.by_name.contains_key(&fold_name(first))
+            && alike.is_empty()
+        {
+            after.insert("aliases".into(), Value::from(vec![first]));
+        }
+        let id = new_id();
+        let mut change = self.by_this_run(
+            NewChange::create(Actor::Curator, TargetKind::Person, after).with_id(id),
+            confidence,
+        );
+        let quotes: Vec<NewEvidence> = evidence
+            .map(|e| self.evidence(e, EvidenceRole::Mentioned))
+            .into_iter()
+            .collect();
+        change = change.with_evidence(quotes.clone());
+        let created = self.apply(change)?.is_some();
+        if !created {
+            self.people.resolved.insert(folded, None);
+            return Ok(None);
+        }
+        let mut names = vec![name.clone()];
+        if words.len() > 1 && alike.is_empty() {
+            names.push(first.to_owned());
+        }
+        self.people.add(id, &names);
+        self.people.mentioned.insert(id);
+        self.people.resolved.insert(folded, Some(id));
+
+        if !alike.is_empty() {
+            let mut options: Vec<DoubtOption> = alike
+                .iter()
+                .map(|other| DoubtOption {
+                    key: format!("person:{other}"),
+                    changes: vec![proposed(
+                        &NewChange::merge(Actor::User, TargetKind::Person, id, *other),
+                        None,
+                    )],
+                })
+                .collect();
+            options.push(DoubtOption {
+                key: "no".into(),
+                changes: Vec::new(),
+            });
+            self.ask(DoubtKind::SamePerson, confidence, options, quotes)?;
+        }
+        Ok(Some(id))
+    }
+
+    /// Adds a quote from this source to a known person, and their role if they had none.
+    fn mention(
+        &mut self,
+        id: Id,
+        role: Option<&str>,
+        evidence: Option<&Evidence>,
+        confidence: f64,
+    ) -> Result<()> {
+        let mut after = Fields::new();
+        if let Some(role) = role.map(str::trim).filter(|r| !r.is_empty())
+            && self.people.roles.get(&id).is_some_and(String::is_empty)
+        {
+            after.insert("role".into(), role.into());
+            self.people.roles.insert(id, role.to_owned());
+        }
+        let quotes: Vec<NewEvidence> = match evidence {
+            Some(e) if !self.people.mentioned.contains(&id) => {
+                vec![self.evidence(e, EvidenceRole::Mentioned)]
+            }
+            _ => Vec::new(),
+        };
+        if after.is_empty() && quotes.is_empty() {
+            return Ok(());
+        }
+        let change = self.by_this_run(
+            NewChange::update(Actor::Curator, TargetKind::Person, id, after).with_evidence(quotes),
+            confidence,
+        );
+        self.apply(change)?;
+        self.people.mentioned.insert(id);
+        Ok(())
+    }
+
+    /// The owner of an action, found or created.
+    fn owner(&mut self, item: &ProposedItem) -> Result<Option<Id>> {
+        match &item.owner {
+            None => Ok(None),
+            Some(Owner::Me) => Ok(self.people.me),
+            Some(Owner::Named(name)) => self.person(name, None, None, item.confidence),
+        }
+    }
+
+    /// The creation of an item, with its evidence and the assignment it depends on.
+    fn item_change(
+        &mut self,
+        item: &ProposedItem,
+        project: Option<Id>,
+        depends_on: Option<Id>,
+    ) -> Result<NewChange> {
+        let mut after = fields([
+            ("kind", Value::from(item.kind.as_str())),
+            ("text", Value::from(item.text.as_str())),
+            ("state", Value::from(item.state.as_str())),
+        ]);
+        if let Some(project) = project {
+            after.insert("project_id".into(), project.to_string().into());
+        }
+        if item.kind == ItemKind::Action {
+            if let Some(owner) = self.owner(item)? {
+                after.insert("owner_id".into(), owner.to_string().into());
+            }
+            if item.state == ItemState::Done {
+                after.insert("closed_by".into(), Actor::Curator.as_str().into());
+            }
+        }
+        if let Some(date) = &item.decided_on {
+            after.insert("decided_on".into(), date.as_str().into());
+        }
+        let mut change = self.by_this_run(
+            NewChange::create(Actor::Curator, TargetKind::Item, after)
+                .with_id(new_id())
+                .with_evidence(vec![self.evidence(&item.evidence, EvidenceRole::Opened)]),
+            item.confidence,
+        );
+        change.depends_on_id = depends_on;
+        Ok(change)
+    }
+
+    /// Places the kept items: links to known items first, then new items.
+    fn items(&mut self, plan: &Plan) -> Result<Vec<Placed>> {
+        let input = self.input;
+        let links: HashMap<usize, &Link> = input.links.iter().map(|l| (l.candidate, l)).collect();
+        let mut placed = Vec::new();
+        for (index, item) in input.curation.candidates.iter().enumerate() {
+            if !item.kept() {
+                continue;
+            }
+            let link = links.get(&index).copied();
+            match link.map(|l| l.relation) {
+                Some(Relation::Closes) => self.close(plan, item, link.expect("a link"))?,
+                Some(Relation::Updates) => self.update(plan, item, link.expect("a link"))?,
+                _ => {
+                    if let Some(p) = self.create(plan, item, link)? {
+                        placed.push(p);
+                    }
+                }
+            }
+        }
+        Ok(placed)
+    }
+
+    /// The project of an item and the change it depends on: (project now, change,
+    /// project if a doubt is answered yes).
+    fn place(&self, plan: &Plan, item: &ProposedItem) -> (Option<Id>, Option<Id>, Option<Id>) {
+        match plan.project_of(item) {
+            Some(project) => match plan.standing(project) {
+                Some(Standing::Assigned(change)) => (Some(project), change, None),
+                _ => (None, None, Some(project)),
+            },
+            None => (None, None, None),
+        }
+    }
+
+    /// Creates a new item, or leaves it as it is when an earlier run found it; with a
+    /// `replaces` link, the known decision it replaces is marked replaced.
+    fn create(
+        &mut self,
+        plan: &Plan,
+        item: &ProposedItem,
+        link: Option<&Link>,
+    ) -> Result<Option<Placed>> {
+        let (project, depends_on, pending) = self.place(plan, item);
+        let keys = [
+            (item.kind, fold_name(&item.text)),
+            (item.kind, fold_name(&item.evidence.quote)),
+        ];
+        let found = keys.iter().find_map(|key| self.previous.get(key)).copied();
+        if let Some((id, current_project)) = found {
+            self.found_again.insert(id);
+            self.report.unchanged += 1;
+            if let Some(link) = link {
+                self.replace(plan, item, link, id, None)?;
+            }
+            return Ok(Some(Placed {
+                item_id: id,
+                pending_project: pending,
+                without_project: current_project.is_none(),
+            }));
+        }
+        if keys.iter().any(|key| self.undone.contains(key)) {
+            // The user undid it, maybe with the assignment that brought it: not again.
+            self.report.refused += 1;
+            return Ok(None);
+        }
+        let change = self.item_change(item, project, depends_on)?;
+        let id = change.target_id.expect("an id is given");
+        if self.on_its_own(ReviewKind::Item(item.kind), item.confidence) {
+            let Some(created) = self.apply(change)? else {
+                return Ok(None);
+            };
+            if let Some(link) = link {
+                self.replace(plan, item, link, id, Some(created))?;
+            }
+            return Ok(Some(Placed {
+                item_id: id,
+                pending_project: pending,
+                without_project: project.is_none(),
+            }));
+        }
+        if !self.worth_asking(&change)? {
+            return Ok(None);
+        }
+        let mut yes = vec![proposed(&change, None)];
+        if let Some(link) = link {
+            let replace = self.replace_change(plan, item, link, id);
+            yes.push(proposed(&replace, Some(0)));
+        }
+        let quotes = change.evidence.clone();
+        self.ask(DoubtKind::Item, item.confidence, Self::yes_no(yes), quotes)?;
+        Ok(None)
+    }
+
+    /// The assignment change a known item depends on in this source; `Err` when the
+    /// source's assignment to its project is itself a doubt.
+    fn known_dependency(&self, plan: &Plan, known: &KnownItem) -> std::result::Result<Option<Id>, ()> {
+        match known.project_id.and_then(|p| plan.standing(p)) {
+            Some(Standing::Assigned(change)) => Ok(change),
+            Some(Standing::Asked(_)) => Err(()),
+            None => Ok(None),
+        }
+    }
+
+    /// Closes a known action that a new one says is done.
+    fn close(&mut self, plan: &Plan, item: &ProposedItem, link: &Link) -> Result<()> {
+        let input = self.input;
+        let known = &input.known[link.known];
+        let confidence = link.confidence.min(item.confidence);
+        let mut change = self.by_this_run(
+            NewChange::close(Actor::Curator, known.id, ItemState::Done)
+                .with_evidence(vec![self.evidence(&item.evidence, EvidenceRole::Closed)]),
+            confidence,
+        );
+        let dependency = self.known_dependency(plan, known);
+        change.depends_on_id = dependency.unwrap_or(None);
+        if dependency.is_ok() && self.on_its_own(ReviewKind::CloseAction, confidence) {
+            self.apply(change)?;
+            return Ok(());
+        }
+        self.ask_about_known(plan, item, change, DoubtKind::CloseAction, confidence)
+    }
+
+    /// Updates a known open action that a new one changes (text, owner).
+    fn update(&mut self, plan: &Plan, item: &ProposedItem, link: &Link) -> Result<()> {
+        let input = self.input;
+        let known = &input.known[link.known];
+        let confidence = link.confidence.min(item.confidence);
+        let mut after = fields([("text", Value::from(item.text.as_str()))]);
+        if let Some(owner) = self.owner(item)? {
+            after.insert("owner_id".into(), owner.to_string().into());
+        }
+        let quotes = if self.has_evidence_from_source(known.id)? {
+            Vec::new()
+        } else {
+            vec![self.evidence(&item.evidence, EvidenceRole::Updated)]
+        };
+        let mut change = self.by_this_run(
+            NewChange::update(Actor::Curator, TargetKind::Item, known.id, after)
+                .with_evidence(quotes),
+            confidence,
+        );
+        let dependency = self.known_dependency(plan, known);
+        change.depends_on_id = dependency.unwrap_or(None);
+        if dependency.is_ok() && self.on_its_own(ReviewKind::UpdateAction, confidence) {
+            self.apply(change)?;
+            return Ok(());
+        }
+        self.ask_about_known(plan, item, change, DoubtKind::Item, confidence)
+    }
+
+    /// Asks whether a change about a known item is right; "no" creates the new item on
+    /// its own instead.
+    fn ask_about_known(
+        &mut self,
+        plan: &Plan,
+        item: &ProposedItem,
+        change: NewChange,
+        doubt: DoubtKind,
+        confidence: f64,
+    ) -> Result<()> {
+        if !self.worth_asking(&change)? {
+            return Ok(());
+        }
+        let (project, depends_on, _) = self.place(plan, item);
+        let own = self.item_change(item, project, depends_on)?;
+        let quotes = change.evidence.clone();
+        let options = vec![
+            DoubtOption {
+                key: "yes".into(),
+                changes: vec![proposed(&change, None)],
+            },
+            DoubtOption {
+                key: "no".into(),
+                changes: vec![proposed(&own, None)],
+            },
+        ];
+        self.ask(doubt, confidence, options, quotes)
+    }
+
+    /// Whether a known item already has a quote from a version of this source.
+    fn has_evidence_from_source(&self, item_id: Id) -> Result<bool> {
+        let versions: HashSet<Id> = self
+            .library
+            .versions(self.input.source_id)?
+            .into_iter()
+            .map(|v| v.id)
+            .collect();
+        Ok(self
+            .library
+            .item(item_id)?
+            .evidence
+            .iter()
+            .any(|e| versions.contains(&e.version_id)))
+    }
+
+    /// Marking a known decision replaced by the new one `new_id`.
+    fn replace_change(&self, plan: &Plan, item: &ProposedItem, link: &Link, new_id: Id) -> NewChange {
+        let known = &self.input.known[link.known];
+        let confidence = link.confidence.min(item.confidence);
+        let after = fields([
+            ("state", Value::from(ItemState::Replaced.as_str())),
+            ("replaced_by_id", Value::from(new_id.to_string())),
+        ]);
+        let mut change = self.by_this_run(
+            NewChange::update(Actor::Curator, TargetKind::Item, known.id, after)
+                .with_evidence(vec![self.evidence(&item.evidence, EvidenceRole::Closed)]),
+            confidence,
+        );
+        change.depends_on_id = self.known_dependency(plan, known).unwrap_or(None);
+        change
+    }
+
+    /// Marks a known decision replaced by the new one; `created` is the change that
+    /// created the new decision, which this one then depends on.
+    fn replace(
+        &mut self,
+        plan: &Plan,
+        item: &ProposedItem,
+        link: &Link,
+        new_id: Id,
+        created: Option<Id>,
+    ) -> Result<()> {
+        let known = &self.input.known[link.known];
+        let confidence = link.confidence.min(item.confidence);
+        let mut change = self.replace_change(plan, item, link, new_id);
+        if created.is_some() {
+            change.depends_on_id = created;
+        }
+        if self.known_dependency(plan, known).is_ok()
+            && self.on_its_own(ReviewKind::ReplaceDecision, confidence)
+        {
+            self.apply(change)?;
+            return Ok(());
+        }
+        if !self.worth_asking(&change)? {
+            return Ok(());
+        }
+        let quotes = change.evidence.clone();
+        self.ask(
+            DoubtKind::ReplaceDecision,
+            confidence,
+            Self::yes_no(vec![proposed(&change, None)]),
+            quotes,
+        )
+    }
+
+    /// Asks about the assignments below the threshold; "yes" also moves their items.
+    fn ask_assignments(&mut self, plan: &Plan, placed: &[Placed]) -> Result<()> {
+        let source = self.input.source_id;
+        for &(project, standing) in &plan.projects {
+            let Standing::Asked(confidence) = standing else {
+                continue;
+            };
+            let assign = self.by_this_run(
+                NewChange::assign(Actor::Curator, source, project, Some(confidence)),
+                confidence,
+            );
+            let mut yes = vec![proposed(&assign, None)];
+            yes.extend(moves(placed, Some(project), project));
+            self.ask(DoubtKind::Assignment, confidence, Self::yes_no(yes), Vec::new())?;
+        }
+        Ok(())
+    }
+
+    /// A new project is always a doubt: "yes" creates it, assigns the source to it and,
+    /// when the source has no other project, moves its items there.
+    fn ask_new_project(&mut self, plan: &Plan, placed: &[Placed]) -> Result<()> {
+        let Some(new) = &self.input.curation.assignment.new_project else {
+            return Ok(());
+        };
+        let project = new_id();
+        let create = NewChange::create(
+            Actor::User,
+            TargetKind::Project,
+            fields([
+                ("name", Value::from(new.name.as_str())),
+                ("description", Value::from(new.description.as_str())),
+            ]),
+        )
+        .with_id(project);
+        let assign = NewChange::assign(Actor::User, self.input.source_id, project, None);
+        let mut yes = vec![proposed(&create, None), proposed(&assign, Some(0))];
+        if plan.projects.is_empty() {
+            for change in moves(placed, None, project) {
+                yes.push(ProposedChange {
+                    depends_on: Some(1),
+                    ..change
+                });
+            }
+        }
+        let quotes = vec![self.evidence(&new.evidence, EvidenceRole::Mentioned)];
+        self.ask(DoubtKind::NewProject, new.confidence, Self::yes_no(yes), quotes)
+    }
+}
+
+/// How an item of an earlier run is recognised when the source is processed again: by
+/// its text now, the text it was created with (the user may have edited it since) and
+/// its quotes from where it was first said.
+fn item_keys(library: &Library, item: &crate::storage::Item) -> Result<Vec<(ItemKind, String)>> {
+    let mut texts = vec![item.text.clone()];
+    if let Some(created) = library.history(TargetKind::Item, item.id)?.first()
+        && let Some(text) = created.after.get("text").and_then(Value::as_str)
+    {
+        texts.push(text.to_owned());
+    }
+    let evidence = library.item(item.id)?.evidence;
+    texts.extend(
+        evidence
+            .into_iter()
+            .filter(|e| e.role == EvidenceRole::Opened)
+            .map(|e| e.quote),
+    );
+    Ok(texts
+        .iter()
+        .map(|t| (item.kind, fold_name(t)))
+        .filter(|(_, t)| !t.is_empty())
+        .collect())
+}
+
+/// Moving to `to` the placed items without a project whose pending project is
+/// `pending`, each depending on the option's first change.
+fn moves(placed: &[Placed], pending: Option<Id>, to: Id) -> Vec<ProposedChange> {
+    placed
+        .iter()
+        .filter(|p| p.without_project && p.pending_project == pending)
+        .map(|p| {
+            proposed(
+                &NewChange::update(
+                    Actor::User,
+                    TargetKind::Item,
+                    p.item_id,
+                    fields([("project_id", Value::from(to.to_string()))]),
+                ),
+                Some(0),
+            )
+        })
+        .collect()
+}

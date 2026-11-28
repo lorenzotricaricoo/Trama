@@ -1,13 +1,20 @@
-//! The curator's first three steps (ADR 0009): assignment, extraction and filter.
+//! The curator (ADR 0009): it reads each source and keeps the knowledge model up to date.
 //!
-//! [`curate`] reads one source and proposes what to change in the knowledge model:
+//! [`curate`] runs the first three steps on one source and proposes what to change:
 //!
 //! 1. **Assignment**: the known projects the source belongs to, each with a confidence,
 //!    and maybe a project that does not exist yet.
 //! 2. **Extraction**: people, decisions, actions, requirements and open questions, each
-//!    with a verbatim evidence quote and a confidence.
+//!    with a verbatim evidence quote, a confidence and, when the source has more than
+//!    one project, the project it is about.
 //! 3. **Filter**: a second pass on actions (an owner and a commitment) and requirements
 //!    (a stated need); the candidates it rejects are dropped.
+//!
+//! Then [`linking`] finds the new actions that close or update a known open action and
+//! the new decisions that replace a known one (step 4), and [`apply`] writes it all
+//! through the change API, applying what reaches the review threshold of the model
+//! ([`thresholds`]) and asking the user about the rest (step 5). The [`job`] runs the
+//! whole pipeline as the `curate` job.
 //!
 //! Each step is a separate structured call to the model of the `extraction` task, with
 //! the client's retries. Before anything is proposed:
@@ -22,22 +29,27 @@
 //!   fit the model's context window, and the results of the parts are merged. A part
 //!   whose extraction is cut at the output limit is split in two again.
 //!
-//! The result is a typed proposal ([`Curation`]), independent of how changes are stored:
-//! linking to known items and applying the changes (steps 4 and 5) come next, through
-//! the knowledge model of [`crate::storage`]. Prompts and schemas are versioned as
-//! [`PROMPT_VERSION`] and measured by the evaluation in `evals/curator/`
-//! ([`eval`]).
+//! Prompts and schemas are versioned as [`PROMPT_VERSION`] and measured by the
+//! evaluation in `evals/curator/` ([`eval`]).
 
+pub mod apply;
 pub mod eval;
 mod evidence;
+pub mod job;
+pub mod linking;
 mod prompt;
 mod source;
 mod split;
+pub mod thresholds;
+
+use std::collections::{BTreeMap, HashMap};
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+pub use apply::Report;
 pub use evidence::{Anchor, Evidence};
+pub use job::Curate;
 pub use prompt::{PROMPT_VERSION, Step};
 pub use source::{SourceError, SourceText, SourceType};
 
@@ -87,6 +99,8 @@ pub struct KnownProject {
     pub aliases: Vec<String>,
     /// One line on what the project is about.
     pub description: String,
+    /// The user's notes to the curator about the project, listed under it.
+    pub notes: Vec<String>,
 }
 
 /// What the curator proposes for one source.
@@ -199,6 +213,9 @@ pub struct ProposedItem {
     pub reason: Option<String>,
     /// For decisions: the earlier decision it changes, as the source describes it.
     pub supersedes: Option<String>,
+    /// The [`KnownProject::id`] the model says the item is about; `None` for none, more
+    /// than one, or can't tell. It matters when the source has more than one project.
+    pub project: Option<String>,
     pub evidence: Evidence,
     pub confidence: f64,
     /// The filter's verdict, for actions and requirements.
@@ -373,7 +390,7 @@ impl Run<'_> {
             assignments.push(self.assign(&header, lines, budget)?);
             step();
             for (reply, lines) in self.extract(&header, lines, budget, 0)? {
-                extracted.add(self.source, index, &lines, reply);
+                extracted.add(self.source, self.projects, index, &lines, reply);
             }
             step();
         }
@@ -688,7 +705,20 @@ struct Extracted {
 
 impl Extracted {
     /// Adds the reply on one part (or half part), keeping only what its quotes support.
-    fn add(&mut self, source: &SourceText, part: usize, lines: &[Line], reply: ExtractionReply) {
+    fn add(
+        &mut self,
+        source: &SourceText,
+        projects: &[KnownProject],
+        part: usize,
+        lines: &[Line],
+        reply: ExtractionReply,
+    ) {
+        // A project id that is not in the list counts as no project.
+        let project = |id: Option<String>| -> Option<String> {
+            let id = id?;
+            let id = id.trim();
+            projects.iter().find(|p| p.id == id).map(|p| p.id.clone())
+        };
         // A quote is looked for in the part first, so a phrase said twice maps to the
         // place the model read; then anywhere in the source.
         let mut find = |what: &'static str, text: &str, quote: &str| {
@@ -741,6 +771,7 @@ impl Extracted {
                 decided_on: None,
                 reason: None,
                 supersedes: None,
+                project: None,
                 evidence,
                 confidence: clamp(confidence),
                 verdict: None,
@@ -754,9 +785,11 @@ impl Extracted {
             supersedes,
             evidence,
             confidence,
+            project: about,
         } in reply.decisions
         {
             if let Some(mut decision) = item(ItemKind::Decision, &text, &evidence, confidence) {
+                decision.project = project(about);
                 decision.decided_on = Some(
                     date.filter(|d| is_date(d.trim()))
                         .map_or_else(|| source.date.clone(), |d| d.trim().to_owned()),
@@ -772,9 +805,11 @@ impl Extracted {
             status,
             evidence,
             confidence,
+            project: about,
         } in reply.actions
         {
             if let Some(mut action) = item(ItemKind::Action, &text, &evidence, confidence) {
+                action.project = project(about);
                 action.owner = Owner::parse(owner.as_deref());
                 if status.trim().eq_ignore_ascii_case("closed") {
                     action.state = ItemState::Done;
@@ -790,9 +825,13 @@ impl Extracted {
                 text,
                 evidence,
                 confidence,
+                project: about,
             } in rows
             {
-                items.extend(item(kind, &text, &evidence, confidence));
+                if let Some(mut found) = item(kind, &text, &evidence, confidence) {
+                    found.project = project(about);
+                    items.push(found);
+                }
             }
         }
         self.people.extend(people);
@@ -813,16 +852,45 @@ fn merge_items(items: Vec<ProposedItem>) -> Vec<ProposedItem> {
     let mut items = items;
     items.sort_by_key(|item| (rank(item.kind), item.part));
     let mut merged: Vec<ProposedItem> = Vec::with_capacity(items.len());
+    // Indexes of the kept items, so a long source with many items is merged in
+    // O(n log n): by kind and folded text, and by kind and start of the quoted stretch.
+    let mut by_text: HashMap<(ItemKind, String), Vec<usize>> = HashMap::new();
+    let mut by_start: HashMap<ItemKind, BTreeMap<usize, Vec<usize>>> = HashMap::new();
+    let mut longest = 0;
     for item in items {
-        let duplicate = merged.iter_mut().find(|kept| {
-            kept.kind == item.kind
-                && kept.part != item.part
-                && (overlaps(&kept.evidence.span, &item.evidence.span)
-                    || fold_name(&kept.text) == fold_name(&item.text))
-        });
-        match duplicate {
-            Some(kept) => kept.confidence = kept.confidence.max(item.confidence),
-            None => merged.push(item),
+        let text = fold_name(&item.text);
+        let span = item.evidence.span.clone();
+        let other_part = |index: &usize| merged[*index].part != item.part;
+        let same_text = by_text
+            .get(&(item.kind, text.clone()))
+            .and_then(|kept| kept.iter().copied().find(other_part));
+        let overlapping = || {
+            let starts = by_start.get(&item.kind)?;
+            starts
+                .range(span.start.saturating_sub(longest)..span.end)
+                .flat_map(|(_, kept)| kept.iter().copied())
+                .find(|index| other_part(index) && overlaps(&merged[*index].evidence.span, &span))
+        };
+        match same_text.or_else(overlapping) {
+            Some(index) => {
+                let kept = &mut merged[index];
+                kept.confidence = kept.confidence.max(item.confidence);
+                if kept.project.is_none() {
+                    kept.project = item.project;
+                }
+            }
+            None => {
+                let index = merged.len();
+                longest = longest.max(span.len());
+                by_text.entry((item.kind, text)).or_default().push(index);
+                by_start
+                    .entry(item.kind)
+                    .or_default()
+                    .entry(span.start)
+                    .or_default()
+                    .push(index);
+                merged.push(item);
+            }
         }
     }
     merged
@@ -961,6 +1029,7 @@ mod tests {
             decided_on: None,
             reason: None,
             supersedes: None,
+            project: None,
             evidence: Evidence {
                 quote: text.into(),
                 anchor: Anchor::Segment(1),

@@ -117,6 +117,7 @@ pub fn run(
             name: p.name.clone(),
             aliases: Vec::new(),
             description: p.description.clone(),
+            notes: Vec::new(),
         })
         .collect();
     let mut summary = Summary::default();
@@ -251,19 +252,23 @@ pub fn lines(curation: &Curation, base: &Value) -> Vec<Value> {
         .map(|d| {
             json!({"text": d.text, "date": d.decided_on, "reason": d.reason,
                    "supersedes": d.supersedes, "evidence": d.evidence.quote,
-                   "confidence": d.confidence})
+                   "confidence": d.confidence, "project": d.project})
         })
         .collect();
     let actions: Vec<Value> = of(ItemKind::Action)
         .map(|a| {
             json!({"text": a.text, "owner": a.owner.as_ref().map(Owner::as_prompt),
                    "status": if a.state == ItemState::Done { "closed" } else { "open" },
-                   "evidence": a.evidence.quote, "confidence": a.confidence})
+                   "evidence": a.evidence.quote, "confidence": a.confidence,
+                   "project": a.project})
         })
         .collect();
     let texts = |kind: ItemKind| -> Vec<Value> {
         of(kind)
-            .map(|i| json!({"text": i.text, "evidence": i.evidence.quote, "confidence": i.confidence}))
+            .map(|i| {
+                json!({"text": i.text, "evidence": i.evidence.quote, "confidence": i.confidence,
+                       "project": i.project})
+            })
             .collect()
     };
     let (requirements, open_questions) =

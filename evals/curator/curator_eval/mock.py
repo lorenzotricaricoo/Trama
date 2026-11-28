@@ -22,7 +22,8 @@ mock-bad    0.45  0.60  0.45    0.30  0.00  0.75      0.30      0.05  confidence
   actions and requirements per source (over-extraction, which the filter should remove;
   a quarter of it for the other types, as measured in spike #12);
 - ``wrong``: wrong project set; for linking, also the chance of a wrong extra link;
-- ``field``: wrong action owner or status, wrong link target or relation;
+- ``field``: wrong action owner or status, wrong project of an item (in a source with
+  more than one project), wrong link target or relation;
 - ``filter: keep true`` / ``drop false``: the filter keeps a candidate that matches the
   truth / drops one that does not;
 - ``degen``: share of degenerate replies (schema-valid, empty texts, confidence 0).
@@ -150,11 +151,13 @@ class MockClient:
             "assignments": [{"project_id": p, "confidence": _conf(rng, p in truth["projects"], prof["sep"]),
                              "reason": "mock"} for p in projects],
             "decision_confidence": dec_conf,
+            "new_project": None,
         }
 
     def _extraction(self, rng, prof, truth):
         out = {}
         names = [p["name"] for p in truth["entities"]["people"]]
+        projects = truth["projects"]
         for typ, items in truth["entities"].items():
             res = []
             for t in items:
@@ -178,6 +181,9 @@ class MockClient:
                                 alts = [n for n in names if n != owner] + ["Io"]
                                 owner = rng.choice(alts)
                         e.update(owner=owner, status=status)
+                    e["project"] = _item_project(t, projects)
+                    if field_err and len(projects) > 1:
+                        e["project"] = rng.choice([p for p in projects + [None] if p != e["project"]])
                 ev = t.get("evidence", "")
                 e["evidence"] = ev
                 strict_bad = field_err and typ == "actions"
@@ -190,6 +196,8 @@ class MockClient:
                 d.setdefault("evidence", d.get("text") or d.get("name"))
                 if typ == "decisions":
                     d.update(date=None, reason=None, supersedes=None)
+                if typ != "people":
+                    d["project"] = None
                 d["confidence"] = _conf(rng, False, prof["sep"])
                 res.append(d)
             out[typ] = res
@@ -239,9 +247,17 @@ class MockClient:
         return {"links": links}
 
 
+def _item_project(item: dict, projects: list[str]) -> str | None:
+    """The project of a truth item: its own in a source with more than one project, the
+    source's only project otherwise."""
+    if "project" in item:
+        return item["project"]
+    return projects[0] if len(projects) == 1 else None
+
+
 def _degenerate(out: dict) -> dict:
     """Same shape, emptied texts and confidence 0, as seen in spike #12."""
-    keep = {"project_id", "new_id", "known_id", "relation", "status", "index", "keep", "date"}
+    keep = {"project_id", "project", "new_id", "known_id", "relation", "status", "index", "keep", "date"}
 
     def blank(v, key=None):
         if isinstance(v, dict):

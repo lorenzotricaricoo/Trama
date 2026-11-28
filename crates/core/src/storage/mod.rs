@@ -250,7 +250,7 @@ where
 }
 
 /// A new identifier.
-fn new_id() -> Id {
+pub(crate) fn new_id() -> Id {
     Id::now_v7()
 }
 

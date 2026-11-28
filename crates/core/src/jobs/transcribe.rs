@@ -210,6 +210,7 @@ impl JobHandler for Transcribe {
                         code: err.code.to_owned(),
                         detail: err.detail,
                         retryable: err.retryable,
+                        resume_at: None,
                     }
                 })
             }

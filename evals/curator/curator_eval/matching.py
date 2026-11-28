@@ -128,7 +128,10 @@ def match_type(typ: str, preds: list[dict], truths: list[dict], roster: list[str
             if t.get("reason"):
                 res.add_field("reason_present", bool(p.get("reason")))
             res.add_field("supersedes", bool(p.get("supersedes")) == bool(t.get("supersedes")))
-        elif typ == "actions":
+        if typ != "people" and "project" in t:
+            # Only in sources with more than one project, where the item says which.
+            res.add_field("project", p.get("project") == t["project"])
+        if typ == "actions":
             o_ok = owner_match(p.get("owner"), t.get("owner"), roster)
             s_ok = (p.get("status") or "").lower() == t["status"]
             res.add_field("owner", o_ok)
