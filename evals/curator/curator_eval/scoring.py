@@ -10,12 +10,31 @@ Assignment (per source)
 Extraction (per source and type): see matching.py. Precision/recall/F1 are micro
 averages over all sources of one repeat, then averaged over repeats (min–max shown).
 
-Confidence usefulness: for each threshold t, among decisions with a confidence,
-    errors caught   = share of wrong decisions with confidence < t (they go to review);
-    correct to review = share of right decisions with confidence < t (wasted review);
-    review load     = share of all decisions with confidence < t.
-Missed items (false negatives) carry no confidence and can never be caught: they are
-reported apart.
+Filter (actions and requirements)
+    "before" scores the extraction as it is, "after" scores only the candidates the
+    filter kept. A candidate without a verdict is kept. When the filter call is
+    missing or failed, "after" equals "before" and the failure is counted. "Dropped"
+    splits the dropped candidates into right ones (they matched a truth item: a loss)
+    and wrong ones (a gain). The core F1 after the filter replaces actions and
+    requirements with their filtered version.
+
+Linking (decisions and actions, oracle input: see dataset.linking_case)
+    a predicted link is the triple (new id, known id, relation);
+    strict  = the triple is expected; links matching an optional expected link are
+              ignored; links with unknown ids count as wrong;
+    pair    = same, ignoring the relation (the right items were linked);
+    recall per relation (closes / updates / replaces) on the expected links.
+    A failed linking call counts every expected link of that source as missed.
+
+Confidence usefulness: for each threshold t, among items with a confidence,
+    errors caught   = share of wrong items with confidence < t (they go to review);
+    correct to review = share of right items with confidence < t (wasted review);
+    review load     = share of all items with confidence < t.
+Missed items (false negatives) carry no confidence and can never be caught.
+
+Review threshold (ADR 0009, thresholds.json): the model's threshold, calibrated or the
+default; at that threshold, the share of items applied on their own, their precision,
+and the share of errors sent to review.
 """
 
 from __future__ import annotations
@@ -23,10 +42,12 @@ from __future__ import annotations
 import statistics
 from collections import defaultdict
 
-from .dataset import CORE_TYPES, ENTITY_TYPES, roster
+from .dataset import CORE_TYPES, ENTITY_TYPES, FILTER_TYPES, roster
 from .matching import match_type, prf
+from .prompts import TASKS
 
 THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9)
+RELATION_NAMES = ("closes", "updates", "replaces")
 
 
 def _pct(x):
@@ -62,23 +83,78 @@ def score_assignment(pred: dict | None, truth: dict) -> dict:
             "items": items, "failed": False}
 
 
+def apply_filter(preds: list[dict], filter_parsed: dict | None, typ: str) -> tuple[list[dict], set[int]]:
+    """The candidates the filter kept, and the indices it dropped."""
+    if not filter_parsed:
+        return list(preds), set()
+    dropped = {v["index"] for v in filter_parsed.get(typ, []) if not v["keep"]}
+    return [p for i, p in enumerate(preds) if i not in dropped], {i for i in dropped if 0 <= i < len(preds)}
+
+
+def score_links(parsed: dict | None, case: dict) -> dict:
+    """Score predicted links against one linking case (see the module docstring)."""
+    truth = set(map(tuple, case["links"]))
+    optional = set(map(tuple, case["optional"]))
+    opt_pairs = {(a, b) for a, b, _ in optional}
+    new_ids = {n["id"] for n in case["new"]}
+    known_ids = {k["id"] for k in case["known"]}
+    preds, conf = {}, []
+    for link in (parsed or {}).get("links", []):
+        key = (link["new_id"], link["known_id"], link["relation"])
+        preds.setdefault(key, link.get("confidence"))
+    tp = fp = absorbed = invalid = 0
+    for key, c in preds.items():
+        if key in truth:
+            tp += 1
+            conf.append((c, True))
+        elif key in optional or key[:2] in opt_pairs:
+            absorbed += 1
+        else:
+            fp += 1
+            invalid += key[0] not in new_ids or key[1] not in known_ids
+            conf.append((c, False))
+    t_pairs = {k[:2] for k in truth}
+    p_pairs = {k[:2] for k in preds}
+    by_rel = {r: [0, 0] for r in RELATION_NAMES}
+    for key in truth:
+        by_rel[key[2]][1] += 1
+        by_rel[key[2]][0] += key in preds
+    return {"tp": tp, "fp": fp, "fn": len(truth - set(preds)), "absorbed": absorbed, "invalid": invalid,
+            "tp_pair": len(p_pairs & t_pairs), "fp_pair": len(p_pairs - t_pairs - opt_pairs),
+            "fn_pair": len(t_pairs - p_pairs), "by_rel": by_rel, "conf": conf}
+
+
 def confidence_table(pairs: list[tuple]) -> list[dict]:
     """pairs: (confidence or None, correct). Items without confidence are skipped."""
+    return [dict(threshold_row(pairs, t), threshold=t) for t in THRESHOLDS]
+
+
+def threshold_row(pairs: list[tuple], t: float) -> dict:
     pts = [(c, ok) for c, ok in pairs if c is not None]
     n_err = sum(1 for _, ok in pts if not ok)
     n_ok = len(pts) - n_err
-    rows = []
-    for t in THRESHOLDS:
-        eb = sum(1 for c, ok in pts if not ok and c < t)
-        cb = sum(1 for c, ok in pts if ok and c < t)
-        rows.append({"threshold": t,
-                     "errors_caught": eb / n_err if n_err else None,
-                     "correct_to_review": cb / n_ok if n_ok else None,
-                     "review_load": (eb + cb) / len(pts) if pts else None})
-    return rows
+    eb = sum(1 for c, ok in pts if not ok and c < t)
+    cb = sum(1 for c, ok in pts if ok and c < t)
+    auto = [ok for c, ok in pts if c >= t]
+    return {"errors_caught": eb / n_err if n_err else None,
+            "correct_to_review": cb / n_ok if n_ok else None,
+            "review_load": (eb + cb) / len(pts) if pts else None,
+            "auto_share": len(auto) / len(pts) if pts else None,
+            "auto_precision": sum(auto) / len(auto) if auto else None,
+            "n": len(pts)}
 
 
-def score_run(calls: list[dict], sources: list[dict]) -> dict:
+def model_threshold(model: str, thresholds: dict | None) -> tuple[float, bool]:
+    thresholds = thresholds or {}
+    cal = thresholds.get("calibrated", {})
+    if model in cal:
+        return float(cal[model]), True
+    return float(thresholds.get("default", 0.9)), False
+
+
+def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None = None,
+              thresholds: dict | None = None) -> dict:
+    linking_cases = linking_cases or {}
     by_src = {s["id"]: s for s in sources}
     latest = {}
     for c in calls:  # last record wins (resume / re-runs)
@@ -89,27 +165,32 @@ def score_run(calls: list[dict], sources: list[dict]) -> dict:
     for model in models:
         repeats = sorted({k[2] for k in latest if k[0] == model})
         per_rep = []
-        conf_assign, conf_assign_items, conf_extract = [], [], []
+        conf_assign, conf_assign_items, conf_extract, conf_filtered, conf_link = [], [], [], [], []
         conf_extract_type = defaultdict(list)
         per_source_lat, per_source_cost = [], []
         assign_sets = defaultdict(list)
         failures = defaultdict(int)
+        degenerate = defaultdict(int)
         calls_n = defaultdict(int)
         tokens = defaultdict(int)
         reasoning = 0
+        filter_missing = 0
         fields_total = defaultdict(lambda: [0, 0])
         ambiguous = []
         formats = defaultdict(int)
-        per_source_detail = defaultdict(lambda: {"exact": [], "f1": []})
+        per_source_detail = defaultdict(lambda: {"exact": [], "f1": [], "link_f1": []})
         for rep in repeats:
             a_exact, a_jac = [], []
             a_tp = a_fp = a_fn = 0
             counts = {t: defaultdict(int) for t in ENTITY_TYPES}
+            fcounts = {t: defaultdict(int) for t in FILTER_TYPES}
+            lk = defaultdict(int)
+            lk_rel = {r: [0, 0] for r in RELATION_NAMES}
             for s in sources:
                 sid, truth = s["id"], s["truth"]
                 lat = cost = 0.0
                 have_any = False
-                for task in ("assignment", "extraction"):
+                for task in TASKS:
                     c = latest.get((model, sid, rep, task))
                     if c is None:
                         continue
@@ -117,6 +198,8 @@ def score_run(calls: list[dict], sources: list[dict]) -> dict:
                     calls_n[task] += 1
                     if not c.get("ok"):
                         failures[task] += 1
+                    if c.get("degenerate"):
+                        degenerate[task] += 1
                     if c.get("format"):
                         formats[c["format"]] += 1
                     lat += c.get("latency_s") or 0.0
@@ -144,6 +227,11 @@ def score_run(calls: list[dict], sources: list[dict]) -> dict:
                 ce = latest.get((model, sid, rep, "extraction"))
                 if ce is not None:
                     parsed = ce.get("parsed") if ce.get("ok") else None
+                    cf = latest.get((model, sid, rep, "filter"))
+                    fparsed = cf.get("parsed") if cf and cf.get("ok") else None
+                    has_cands = any((parsed or {}).get(t) for t in FILTER_TYPES)
+                    if has_cands and fparsed is None:
+                        filter_missing += 1
                     names = roster(truth)
                     stp = sfp = sfn = 0
                     for typ in ENTITY_TYPES:
@@ -156,17 +244,43 @@ def score_run(calls: list[dict], sources: list[dict]) -> dict:
                             fields_total[f"{typ}.{f}"][0] += ok
                             fields_total[f"{typ}.{f}"][1] += tot
                         conf_extract_type[typ].extend(res.conf)
+                        after = res
+                        if typ in FILTER_TYPES:
+                            kept, dropped = apply_filter(preds, fparsed, typ)
+                            after = match_type(typ, kept, truth["entities"][typ], names)
+                            fc = fcounts[typ]
+                            for k in ("tp", "fp", "fn"):
+                                fc[k] += getattr(after, k)
+                            matched = {i for i, _, _, _ in res.pairs}
+                            fc["dropped_true"] += len(dropped & matched)
+                            fc["dropped_false"] += len(dropped & set(res.unmatched_pred))
                         if typ in CORE_TYPES:
                             conf_extract.extend(res.conf)
+                            conf_filtered.extend(after.conf)
                             stp, sfp, sfn = stp + res.tp, sfp + res.fp, sfn + res.fn
                     per_source_detail[sid]["f1"].append(prf(stp, sfp, sfn)[2])
+                case = linking_cases.get(sid)
+                cl = latest.get((model, sid, rep, "linking"))
+                if case and cl is not None:
+                    lr = score_links(cl.get("parsed") if cl.get("ok") else None, case)
+                    for k in ("tp", "fp", "fn", "tp_pair", "fp_pair", "fn_pair", "absorbed", "invalid"):
+                        lk[k] += lr[k]
+                    lk["cases"] += 1
+                    for rel, (hit, tot) in lr["by_rel"].items():
+                        lk_rel[rel][0] += hit
+                        lk_rel[rel][1] += tot
+                    conf_link.extend(lr["conf"])
+                    if lr["tp"] + lr["fp"] + lr["fn"]:
+                        per_source_detail[sid]["link_f1"].append(prf(lr["tp"], lr["fp"], lr["fn"])[2] or 0.0)
             rep_res = {
                 "assign_exact": sum(a_exact) / len(a_exact) if a_exact else None,
                 "assign_jaccard": sum(a_jac) / len(a_jac) if a_jac else None,
                 "assign_prf": prf(a_tp, a_fp, a_fn),
                 "types": {},
+                "filter": {},
             }
             core = defaultdict(int)
+            core_f = defaultdict(int)
             for typ in ENTITY_TYPES:
                 cn = counts[typ]
                 rep_res["types"][typ] = {
@@ -175,12 +289,26 @@ def score_run(calls: list[dict], sources: list[dict]) -> dict:
                     "counts": dict(cn),
                 }
                 if typ in CORE_TYPES:
+                    src_counts = fcounts[typ] if typ in FILTER_TYPES else cn
                     for k in ("tp", "fp", "fn"):
                         core[k] += cn[k]
+                        core_f[k] += src_counts[k]
+            for typ in FILTER_TYPES:
+                fc = fcounts[typ]
+                rep_res["filter"][typ] = {"after": prf(fc["tp"], fc["fp"], fc["fn"]),
+                                          "dropped_true": fc["dropped_true"], "dropped_false": fc["dropped_false"]}
             rep_res["core_micro"] = prf(core["tp"], core["fp"], core["fn"])
+            rep_res["core_micro_filtered"] = prf(core_f["tp"], core_f["fp"], core_f["fn"])
+            rep_res["linking"] = None if not lk["cases"] else {
+                "strict": prf(lk["tp"], lk["fp"], lk["fn"]),
+                "pair": prf(lk["tp_pair"], lk["fp_pair"], lk["fn_pair"]),
+                "by_rel": {r: (h / t if t else None) for r, (h, t) in lk_rel.items()},
+                "counts": dict(lk),
+            }
             per_rep.append(rep_res)
 
         stable = [len(set(v)) == 1 for v in assign_sets.values() if len(v) > 1]
+        t, calibrated = model_threshold(model, thresholds)
         out[model] = {
             "repeats": len(repeats),
             "per_repeat": per_rep,
@@ -189,7 +317,13 @@ def score_run(calls: list[dict], sources: list[dict]) -> dict:
             "conf_assignment": confidence_table(conf_assign),
             "conf_assignment_items": confidence_table(conf_assign_items),
             "conf_extraction": confidence_table(conf_extract),
-            "conf_extraction_by_type": {t: confidence_table(v) for t, v in conf_extract_type.items()},
+            "conf_extraction_filtered": confidence_table(conf_filtered),
+            "conf_extraction_by_type": {k: confidence_table(v) for k, v in conf_extract_type.items()},
+            "conf_linking": confidence_table(conf_link),
+            "threshold": {"value": t, "calibrated": calibrated,
+                          "assignment": threshold_row(conf_assign, t),
+                          "entities": threshold_row(conf_filtered, t),
+                          "linking": threshold_row(conf_link, t)},
             "missing_conf": {
                 "assignment": sum(1 for c, _ in conf_assign if c is None),
                 "extraction": sum(1 for c, _ in conf_extract if c is None),
@@ -202,12 +336,15 @@ def score_run(calls: list[dict], sources: list[dict]) -> dict:
             "reasoning_tokens": reasoning,
             "calls": dict(calls_n),
             "failures": dict(failures),
+            "degenerate": dict(degenerate),
+            "filter_missing": filter_missing,
             "formats": dict(formats),
             "fields": {k: (v[0] / v[1] if v[1] else None, v[1]) for k, v in fields_total.items()},
             "ambiguous": ambiguous,
             "per_source": {sid: {"exact": sum(d["exact"]) / len(d["exact"]) if d["exact"] else None,
                                  "core_f1": (statistics.mean([f for f in d["f1"] if f is not None])
-                                             if any(f is not None for f in d["f1"]) else None)}
+                                             if any(f is not None for f in d["f1"]) else None),
+                                 "link_f1": statistics.mean(d["link_f1"]) if d["link_f1"] else None}
                            for sid, d in per_source_detail.items()},
         }
     return out
@@ -227,7 +364,9 @@ def _aggregate(per_rep: list[dict]) -> dict:
         "assign_precision": _mean_range([r["assign_prf"][0] for r in per_rep]),
         "assign_recall": _mean_range([r["assign_prf"][1] for r in per_rep]),
         "core_f1": _mean_range([r["core_micro"][2] for r in per_rep]),
+        "core_f1_filtered": _mean_range([r["core_micro_filtered"][2] for r in per_rep]),
         "types": {},
+        "filter": {},
     }
     for typ in ENTITY_TYPES:
         agg["types"][typ] = {
@@ -236,6 +375,24 @@ def _aggregate(per_rep: list[dict]) -> dict:
             "f1": _mean_range([r["types"][typ]["strict"][2] for r in per_rep]),
             "f1_lenient": _mean_range([r["types"][typ]["lenient"][2] for r in per_rep]),
         }
+    for typ in FILTER_TYPES:
+        agg["filter"][typ] = {
+            "p": _mean_range([r["filter"][typ]["after"][0] for r in per_rep]),
+            "r": _mean_range([r["filter"][typ]["after"][1] for r in per_rep]),
+            "f1": _mean_range([r["filter"][typ]["after"][2] for r in per_rep]),
+            "dropped_true": sum(r["filter"][typ]["dropped_true"] for r in per_rep),
+            "dropped_false": sum(r["filter"][typ]["dropped_false"] for r in per_rep),
+        }
+    lks = [r["linking"] for r in per_rep if r["linking"]]
+    agg["linking"] = None if not lks else {
+        "p": _mean_range([x["strict"][0] for x in lks]),
+        "r": _mean_range([x["strict"][1] for x in lks]),
+        "f1": _mean_range([x["strict"][2] for x in lks]),
+        "f1_pair": _mean_range([x["pair"][2] for x in lks]),
+        "by_rel": {rel: _mean_range([x["by_rel"][rel] for x in lks]) for rel in RELATION_NAMES},
+        "cases": lks[0]["counts"]["cases"],
+        "invalid": sum(x["counts"].get("invalid", 0) for x in lks),
+    }
     return agg
 
 
@@ -251,22 +408,26 @@ def _mr(t, pct=True):
     return f"{f(m)} ({f(lo)}–{f(hi)})"
 
 
-def markdown_summary(scores: dict, title: str = "Curator quality — results", note: str = "") -> str:
+def markdown_summary(scores: dict, title: str = "Curator evaluation — results", note: str = "") -> str:
     L = [f"## {title}", ""]
     if note:
         L += [note, ""]
     models = list(scores)
     L += ["### Overview (mean over repeats, min–max in brackets)", "",
-          "| Model | Repeats | Assignment exact | Assignment partial (Jaccard) | Core entity F1 (strict) | Stability | Failed calls | Cost / source | Latency p50 / p95 per source |",
-          "|---|---|---|---|---|---|---|---|---|"]
+          "| Model | Repeats | Assignment exact | Assignment partial (Jaccard) | Core entity F1 (strict) | "
+          "Core F1 after filter | Linking F1 | Stability | Failed calls | Degenerate replies | Cost / source | "
+          "Latency p50 / p95 per source |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for m in models:
         s = scores[m]
         a = s["agg"]
         fails = sum(s["failures"].values())
         calls = sum(s["calls"].values())
         cps = s["cost_per_source"]
+        link = _mr(a["linking"]["f1"], False) if a["linking"] else "–"
         L.append(f"| {m} | {s['repeats']} | {_mr(a['assign_exact'])} | {_mr(a['assign_jaccard'], False)} | "
-                 f"{_mr(a['core_f1'], False)} | {_pct(s['assign_stability'])} | {fails}/{calls} | "
+                 f"{_mr(a['core_f1'], False)} | {_mr(a['core_f1_filtered'], False)} | {link} | "
+                 f"{_pct(s['assign_stability'])} | {fails}/{calls} | {sum(s['degenerate'].values())}/{calls} | "
                  f"{'–' if cps is None else f'${cps:.5f}'} | "
                  f"{_f2(s['latency_p50'])} s / {_f2(s['latency_p95'])} s |")
     L += ["", "### Entities: precision / recall / F1 per type (strict match; F1 lenient in the last column)", ""]
@@ -274,8 +435,34 @@ def markdown_summary(scores: dict, title: str = "Curator quality — results", n
     for m in models:
         for typ in ENTITY_TYPES:
             t = scores[m]["agg"]["types"][typ]
-            label = typ + (" (optional type)" if typ not in CORE_TYPES else "")
-            L.append(f"| {m} | {label} | {_mr(t['p'])} | {_mr(t['r'])} | {_mr(t['f1'], False)} | {_mr(t['f1_lenient'], False)} |")
+            label = typ + (" (not in core)" if typ not in CORE_TYPES else "")
+            L.append(f"| {m} | {label} | {_mr(t['p'])} | {_mr(t['r'])} | {_mr(t['f1'], False)} | "
+                     f"{_mr(t['f1_lenient'], False)} |")
+    L += ["", "### Filter pass: actions and requirements before → after (strict match)", "",
+          "Dropped: candidates the filter removed that were right (a loss) / wrong (a gain), "
+          "summed over repeats.", "",
+          "| Model | Type | Precision | Recall | F1 | Dropped right / wrong | Filter missing |",
+          "|---|---|---|---|---|---|---|"]
+    for m in models:
+        s = scores[m]
+        for typ in FILTER_TYPES:
+            b, f = s["agg"]["types"][typ], s["agg"]["filter"][typ]
+            L.append(f"| {m} | {typ} | {_mr(b['p'])} → {_mr(f['p'])} | {_mr(b['r'])} → {_mr(f['r'])} | "
+                     f"{_mr(b['f1'], False)} → {_mr(f['f1'], False)} | {f['dropped_true']} / {f['dropped_false']} | "
+                     f"{s['filter_missing']} |")
+    L += ["", "### Linking across sources (decisions and actions, from the ground truth)", "",
+          "| Model | Cases | Precision | Recall | F1 | F1 ignoring the relation | Recall: closes | "
+          "Recall: updates | Recall: replaces | Links to unknown ids |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
+    for m in models:
+        lk = scores[m]["agg"]["linking"]
+        if not lk:
+            L.append(f"| {m} | 0 | – | – | – | – | – | – | – | – |")
+            continue
+        br = lk["by_rel"]
+        L.append(f"| {m} | {lk['cases']} | {_mr(lk['p'])} | {_mr(lk['r'])} | {_mr(lk['f1'], False)} | "
+                 f"{_mr(lk['f1_pair'], False)} | {_mr(br['closes'])} | {_mr(br['updates'])} | "
+                 f"{_mr(br['replaces'])} | {lk['invalid']} |")
     L += ["", "### Field accuracy on matched items", "",
           "| Model | " + " | ".join(["people.role", "decisions.date", "decisions.reason_present",
                                      "decisions.supersedes", "actions.owner", "actions.status"]) + " |",
@@ -288,14 +475,26 @@ def markdown_summary(scores: dict, title: str = "Curator quality — results", n
             v = f.get(k)
             cells.append("–" if not v or v[0] is None else f"{_pct(v[0])} (n={v[1]})")
         L.append(f"| {m} | " + " | ".join(cells) + " |")
-    L += ["", "### Is confidence useful? Share of errors vs. correct answers below the review threshold", "",
-          "Each cell: errors caught / correct answers sent to review / total review load.", "",
+    L += ["", "### Review threshold (ADR 0009)", "",
+          "Items at or above the model's threshold are applied on their own, the others become doubts. "
+          "Each cell: applied on their own / precision of what is applied / errors sent to review.", "",
+          "| Model | Threshold | Assignment (source) | Entities (core, after filter) | Linking |",
+          "|---|---|---|---|---|"]
+    for m in models:
+        th = scores[m]["threshold"]
+        kind = "calibrated" if th["calibrated"] else "default, not calibrated"
+        cells = [f"{_pct(r['auto_share'])} / {_pct(r['auto_precision'])} / {_pct(r['errors_caught'])}"
+                 for r in (th["assignment"], th["entities"], th["linking"])]
+        L.append(f"| {m} | {th['value']} ({kind}) | " + " | ".join(cells) + " |")
+    L += ["", "### Threshold calibration: errors caught / correct answers sent to review / total review load", "",
           "| Model | Task | " + " | ".join(f"t={t}" for t in THRESHOLDS) + " |",
           "|---|---|" + "---|" * len(THRESHOLDS)]
     for m in models:
-        for label, key in (("assignment (source)", "conf_assignment"), ("entities (core types)", "conf_extraction")):
+        for label, key in (("assignment (source)", "conf_assignment"), ("entities (core types)", "conf_extraction"),
+                           ("entities (after filter)", "conf_extraction_filtered"), ("linking", "conf_linking")):
             rows = scores[m][key]
-            cells = [f"{_pct(r['errors_caught'])} / {_pct(r['correct_to_review'])} / {_pct(r['review_load'])}" for r in rows]
+            cells = [f"{_pct(r['errors_caught'])} / {_pct(r['correct_to_review'])} / {_pct(r['review_load'])}"
+                     for r in rows]
             L.append(f"| {m} | {label} | " + " | ".join(cells) + " |")
     L += ["", "### Ambiguous source (S11): predictions and confidence", ""]
     for m in models:
@@ -303,21 +502,22 @@ def markdown_summary(scores: dict, title: str = "Curator quality — results", n
         if amb:
             parts = [f"{a['pred'] or '[]'} @ {_f2(a['conf'])}" for a in amb]
             L.append(f"- {m}: " + "; ".join(parts))
-    L += ["", "### Per source: assignment exact rate / core F1 (mean over repeats)", "",
+    L += ["", "### Per source: assignment exact rate / core F1 / linking F1 (mean over repeats)", "",
           "| Source | " + " | ".join(models) + " |", "|---|" + "---|" * len(models)]
     sids = sorted({sid for m in models for sid in scores[m]["per_source"]})
     for sid in sids:
         cells = []
         for m in models:
             d = scores[m]["per_source"].get(sid)
-            cells.append("–" if not d else f"{_pct(d['exact'])} / {_f2(d['core_f1'])}")
+            cells.append("–" if not d else f"{_pct(d['exact'])} / {_f2(d['core_f1'])} / {_f2(d['link_f1'])}")
         L.append(f"| {sid} | " + " | ".join(cells) + " |")
-    L += ["", "### Tokens and cost", "",
-          "| Model | Calls | Tokens in | Tokens out | of which reasoning | Total cost | Formats used |",
+    L += ["", "### Calls, tokens and cost", "",
+          "| Model | Calls per step | Tokens in | Tokens out | of which reasoning | Total cost | Formats used |",
           "|---|---|---|---|---|---|---|"]
     for m in models:
         s = scores[m]
-        L.append(f"| {m} | {sum(s['calls'].values())} | {s['tokens'].get('in', 0)} | {s['tokens'].get('out', 0)} | "
+        per_step = ", ".join(f"{t} {s['calls'].get(t, 0)}" for t in TASKS)
+        L.append(f"| {m} | {per_step} | {s['tokens'].get('in', 0)} | {s['tokens'].get('out', 0)} | "
                  f"{s['reasoning_tokens']} | ${s['cost_total']:.4f} | "
                  + ", ".join(f"{k}×{v}" for k, v in s["formats"].items()) + " |")
     total = sum(scores[m]["cost_total"] for m in models)

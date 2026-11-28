@@ -1,0 +1,7 @@
+{
+  "_comment": "Review thresholds of ADR 0009: an item with a confidence at or above the threshold is applied on its own, one below it becomes a doubt. 'calibrated' holds the models calibrated on this evaluation set; every other model uses 'default'. Both values are provisional: update them from the results of real runs.",
+  "default": 0.9,
+  "calibrated": {
+    "claude-haiku-5-5": 0.8
+  }
+}

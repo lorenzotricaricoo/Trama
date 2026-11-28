@@ -2,7 +2,7 @@
 """Curator evaluation (ADR 0009): command line. Standard library only.
 
     python3 -I evaluate.py validate
-    python3 -I evaluate.py estimate [--repeats 3]
+    python3 -I evaluate.py estimate --models claude-haiku-5-5 --plan claude-haiku-5-5:3
     python3 -I evaluate.py run --mock --models mock-good,mock-noisy,mock-bad --repeats 2
     python3 -I evaluate.py catalog                     # needs CURATOR_BASE_URL + CURATOR_KEYCHAIN_SERVICE
     python3 -I evaluate.py run --models m1,m2 --repeats 3 --max-cost-usd 5
@@ -10,6 +10,7 @@
 
 Provider settings come from flags or environment variables, so no endpoint needs to be
 written in a committed file: CURATOR_BASE_URL, CURATOR_KEYCHAIN_SERVICE, CURATOR_MODELS.
+See docs/development/curator-eval.md.
 """
 
 from __future__ import annotations
@@ -26,10 +27,11 @@ sys.path.insert(0, str(ROOT))  # `python3 -I` does not add the script directory
 
 from curator_eval import dataset, estimate, runner, scoring  # noqa: E402
 from curator_eval.mock import MockClient  # noqa: E402
-from curator_eval.prompts import PromptKit  # noqa: E402
+from curator_eval.prompts import TASKS, PromptKit  # noqa: E402
 from curator_eval.provider import ChatClient, Pricing, read_keychain_secret  # noqa: E402
 
 DATA = ROOT / "data"
+THRESHOLDS = ROOT / "thresholds.json"
 
 
 def _csv(s):
@@ -84,8 +86,19 @@ def cmd_catalog(args):
     print_catalog(make_client(args, sources, projects))
 
 
+def linking_cases(sources):
+    """Linking cases of the given sources, built against the whole test set."""
+    every = dataset.load_sources(DATA)
+    return {s["id"]: c for s in sources if (c := dataset.linking_case(every, s))}
+
+
+def load_thresholds():
+    with open(THRESHOLDS, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def write_summary(out_dir, calls, sources, note=""):
-    scores = scoring.score_run(calls, sources)
+    scores = scoring.score_run(calls, sources, linking_cases(sources), load_thresholds())
     md = scoring.markdown_summary(scores, note=note)
     (out_dir / "summary.md").write_text(md, encoding="utf-8")
     with open(out_dir / "scores.json", "w", encoding="utf-8") as f:
@@ -100,6 +113,12 @@ def cmd_run(args):
     models = _csv(args.models or os.environ.get("CURATOR_MODELS", ""))
     if not models:
         raise SystemExit("--models is required")
+    tasks = _csv(args.tasks) or list(TASKS)
+    unknown = set(tasks) - set(TASKS)
+    if unknown:
+        raise SystemExit(f"unknown tasks: {sorted(unknown)} (choose from {', '.join(TASKS)})")
+    if "filter" in tasks and "extraction" not in tasks:
+        raise SystemExit("the filter needs the extraction: add 'extraction' to --tasks")
     if not args.mock and args.max_cost_usd is None:
         raise SystemExit("--max-cost-usd is required for real runs")
     pricing = Pricing(Path(args.prices))
@@ -112,17 +131,16 @@ def cmd_run(args):
     meta = {"started": time.strftime("%Y-%m-%dT%H:%M:%S"), "models": models, "repeats": args.repeats,
             "sources": [s["id"] for s in sources], "mock": args.mock,
             "provider": "mock" if args.mock else "openai-compatible (endpoint not recorded)",
-            "format": args.format, "temperature": args.temperature, "reasoning_effort": args.reasoning_effort,
-            "max_tokens": {"assignment": args.max_tokens_assignment, "extraction": args.max_tokens_extraction},
+            "tasks": tasks, "format": args.format, "temperature": args.temperature,
+            "reasoning_effort": args.reasoning_effort, "max_tokens": max_tokens(args),
             "max_cost_usd": args.max_cost_usd}
     with open(out_dir / "run.json", "a", encoding="utf-8") as f:
         f.write(json.dumps(meta) + "\n")
     print(f"output: {out_dir}")
     temp = None if args.temperature in (None, "none") else float(args.temperature)
     res = runner.run(client, sources, projects, kit, pricing, models, args.repeats, out_dir,
-                     max_cost_usd=args.max_cost_usd, fmt=args.format,
-                     max_tokens={"assignment": args.max_tokens_assignment,
-                                 "extraction": args.max_tokens_extraction},
+                     tasks=tasks, linking_cases=linking_cases(sources),
+                     max_cost_usd=args.max_cost_usd, fmt=args.format, max_tokens=max_tokens(args),
                      temperature=temp, reasoning_effort=args.reasoning_effort,
                      concurrency=args.concurrency, is_mock=args.mock)
     print(json.dumps(res, indent=1))
@@ -130,6 +148,10 @@ def cmd_run(args):
     note = ("**MOCK RUN** — answers generated from the ground truth with controlled noise; "
             "these numbers test the pipeline, they say nothing about real models.") if args.mock else ""
     print(write_summary(out_dir, calls, sources, note))
+
+
+def max_tokens(args):
+    return {t: getattr(args, f"max_tokens_{t}") for t in TASKS}
 
 
 def cmd_score(args):
@@ -148,12 +170,14 @@ def cmd_estimate(args):
     sources = dataset.load_sources(DATA)
     kit = PromptKit(ROOT, projects)
     pricing = Pricing(Path(args.prices))
-    prof = estimate.token_profile(kit, sources)
-    a, e = prof["assignment"], prof["extraction"]
+    prof = estimate.token_profile(kit, sources, linking_cases(sources))
     print(f"Sources: {prof['sources']}  (source text ≈ {prof['source_text']} tokens, approx tokenizer)")
-    print(f"Assignment: input ≈ {a['in']} tokens, output ≈ {a['out']} tokens")
-    print(f"Extraction: input ≈ {e['in']} tokens, output ≈ {e['out']} tokens")
-    print(f"One full run (all sources, both tasks): input ≈ {a['in'] + e['in']}, output ≈ {a['out'] + e['out']}\n")
+    for t in TASKS:
+        print(f"{t.capitalize()}: {prof[t]['calls']} calls, input ≈ {prof[t]['in']} tokens, "
+              f"output ≈ {prof[t]['out']} tokens")
+    tin = sum(prof[t]["in"] for t in TASKS)
+    tout = sum(prof[t]["out"] for t in TASKS)
+    print(f"One full run (all sources, all steps): input ≈ {tin}, output ≈ {tout}\n")
     print("| Price class / model | USD per 1M in / out | 1 run | 1 run, reasoning ×3 output | runs within budget |")
     print("|---|---|---|---|---|")
     rows = [(f"class: {k}", v["input"], v["output"]) for k, v in pricing.classes.items()]
@@ -204,8 +228,9 @@ def main(argv=None):
                    help="starting response_format; falls back automatically on HTTP 400")
     p.add_argument("--temperature", default="0", help="number, or 'none' to omit")
     p.add_argument("--reasoning-effort", default=None, help="passed through if set (e.g. low)")
-    p.add_argument("--max-tokens-assignment", type=int, default=600)
-    p.add_argument("--max-tokens-extraction", type=int, default=4000)
+    p.add_argument("--tasks", help=f"comma-separated subset of {','.join(TASKS)} (default: all)")
+    for t in TASKS:
+        p.add_argument(f"--max-tokens-{t}", type=int, default=runner.DEFAULT_MAX_TOKENS[t])
     p.add_argument("--concurrency", type=int, default=4)
     p.set_defaults(fn=cmd_run)
 

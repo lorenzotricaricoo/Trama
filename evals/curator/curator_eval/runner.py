@@ -1,6 +1,11 @@
-"""Runs the two curator tasks for every (model, source, repeat) and records each call
-to ``calls.jsonl`` in the output directory. Resumable: calls already recorded as
-successful are skipped when the same output directory is reused."""
+"""Runs the curator steps for every (model, source, repeat) and records each call to
+``calls.jsonl`` in the output directory. Resumable: calls already recorded as
+successful are skipped when the same output directory is reused.
+
+Order: assignment, extraction and linking first (independent of each other), then the
+filter over each successful extraction that has candidate actions or requirements.
+Linking runs from the ground truth (see dataset.linking_case), only for sources that
+have a linking case."""
 
 from __future__ import annotations
 
@@ -11,11 +16,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from .prompts import FORMATS, PromptKit, coerce, parse_json_content
+from .dataset import FILTER_TYPES
+from .prompts import FORMATS, TASKS, PromptKit, coerce, degenerate, parse_json_content
 from .provider import Budget, BudgetExceeded, Pricing, ProviderError
 from .text import approx_tokens
 
 MAX_ADAPT = 5
+DEFAULT_MAX_TOKENS = {"assignment": 600, "extraction": 4000, "filter": 1500, "linking": 1000}
 
 
 class ModelState:
@@ -63,15 +70,29 @@ def load_calls(out_dir: Path) -> list[dict]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+def filter_candidates(extraction_call: dict) -> dict | None:
+    """The actions and requirements of a successful extraction, or None when there is
+    nothing for the filter to check."""
+    if not extraction_call or not extraction_call.get("ok"):
+        return None
+    cands = {t: extraction_call["parsed"].get(t, []) for t in FILTER_TYPES}
+    return cands if any(cands.values()) else None
+
+
 def run(client, sources: list[dict], projects: list[dict], kit: PromptKit, pricing: Pricing,
-        models: list[str], repeats: int, out_dir: Path, *, tasks=("assignment", "extraction"),
+        models: list[str], repeats: int, out_dir: Path, *, tasks=TASKS, linking_cases: dict | None = None,
         max_cost_usd: float | None = None, fmt: str = "json_schema", max_tokens: dict | None = None,
         temperature: float | None = 0.0, reasoning_effort: str | None = None,
         concurrency: int = 4, is_mock: bool = False, log=print) -> dict:
+    """``linking_cases``: {source_id: dataset.linking_case(...)}; built from the whole
+    test set by the caller, because a case depends on the earlier sources."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    max_tokens = max_tokens or {"assignment": 600, "extraction": 4000}
+    max_tokens = {**DEFAULT_MAX_TOKENS, **(max_tokens or {})}
+    linking_cases = linking_cases or {}
     previous = load_calls(out_dir)
     done = {_key(r) for r in previous if r.get("ok")}
+    extractions = {(r["model"], r["source_id"], r["repeat"]): r for r in previous
+                   if r["task"] == "extraction" and r.get("ok")}
     spent_before = sum(r.get("cost_usd") or 0.0 for r in previous)
     budget = Budget(max_cost_usd, spent=spent_before)
     project_ids = {p["id"] for p in projects}
@@ -80,12 +101,21 @@ def run(client, sources: list[dict], projects: list[dict], kit: PromptKit, prici
     stop = threading.Event()
     calls_path = out_dir / "calls.jsonl"
 
-    jobs = [(m, s, r, t) for r in range(repeats) for s in sources for m in models for t in tasks
-            if (m, s["id"], r, t) not in done]
-    log(f"{len(jobs)} calls to make ({len(done)} already done); budget spent so far {spent_before:.4f} USD")
+    def wanted(task, src):
+        if task == "linking":
+            case = linking_cases.get(src["id"])
+            return bool(case and case["new"])
+        return True
+
+    first = [t for t in tasks if t != "filter"]
+    jobs = [(m, s, r, t, linking_cases.get(s["id"]) if t == "linking" else None)
+            for r in range(repeats) for s in sources for m in models for t in first
+            if (m, s["id"], r, t) not in done and wanted(t, s)]
+    log(f"{len(jobs)} calls to make before the filter ({len(done)} already done); "
+        f"budget spent so far {spent_before:.4f} USD")
 
     def one(job):
-        model, src, rep, task = job
+        model, src, rep, task, context = job
         if stop.is_set():
             return None
         st = states[model]
@@ -98,7 +128,7 @@ def run(client, sources: list[dict], projects: list[dict], kit: PromptKit, prici
         while rec["attempts"] < MAX_ADAPT + 2:
             rec["attempts"] += 1
             cur_fmt = st.fmt
-            messages = kit.messages(task, src, cur_fmt)
+            messages = kit.messages(task, src, cur_fmt, context)
             payload = {"model": model, "messages": messages, st.token_param: mt}
             rf = kit.response_format(task, cur_fmt)
             if rf:
@@ -118,7 +148,8 @@ def run(client, sources: list[dict], projects: list[dict], kit: PromptKit, prici
                 log(f"STOP: {e}")
                 return None
             try:
-                resp, latency = client.chat(payload, meta={"source_id": src["id"], "task": task, "repeat": rep})
+                resp, latency = client.chat(payload, meta={"source_id": src["id"], "task": task, "repeat": rep,
+                                                           "context": context})
             except ProviderError as e:
                 budget.settle(worst, 0.0)
                 change = st.adapt(e.body) if e.status == 400 else None
@@ -164,7 +195,7 @@ def run(client, sources: list[dict], projects: list[dict], kit: PromptKit, prici
                 rec["error"] = f"parse: {err}"
                 break
             parsed, warnings = coerce(task, obj, project_ids)
-            rec.update(ok=True, parsed=parsed, warnings=warnings)
+            rec.update(ok=True, parsed=parsed, warnings=warnings, degenerate=degenerate(task, parsed))
             break
         # total cost/latency of the job include truncated attempts
         if "cost_accum" in rec:
@@ -176,20 +207,38 @@ def run(client, sources: list[dict], projects: list[dict], kit: PromptKit, prici
         return rec
 
     n_ok = n_err = 0
-    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
-        futures = [ex.submit(one, j) for j in jobs]
-        for i, fut in enumerate(as_completed(futures), 1):
-            rec = fut.result()
-            if rec is None:
-                continue
-            if rec["ok"]:
-                n_ok += 1
-            else:
-                n_err += 1
-                log(f"  error {rec['model']} {rec['source_id']} r{rec['repeat']} {rec['task']}: {rec.get('error')}")
-            if i % 20 == 0 or i == len(futures):
-                log(f"  {i}/{len(futures)} calls, spent {budget.spent:.4f} USD")
-                sys.stdout.flush()
+
+    def run_jobs(batch):
+        nonlocal n_ok, n_err
+        with ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
+            futures = [ex.submit(one, j) for j in batch]
+            for i, fut in enumerate(as_completed(futures), 1):
+                rec = fut.result()
+                if rec is None:
+                    continue
+                if rec["ok"]:
+                    n_ok += 1
+                    if rec["task"] == "extraction":
+                        extractions[(rec["model"], rec["source_id"], rec["repeat"])] = rec
+                else:
+                    n_err += 1
+                    log(f"  error {rec['model']} {rec['source_id']} r{rec['repeat']} {rec['task']}: "
+                        f"{rec.get('error')}")
+                if i % 20 == 0 or i == len(futures):
+                    log(f"  {i}/{len(futures)} calls, spent {budget.spent:.4f} USD")
+                    sys.stdout.flush()
+
+    run_jobs(jobs)
+    if "filter" in tasks and not stop.is_set():
+        fjobs = []
+        for r in range(repeats):
+            for s in sources:
+                for m in models:
+                    cands = filter_candidates(extractions.get((m, s["id"], r)))
+                    if cands and (m, s["id"], r, "filter") not in done:
+                        fjobs.append((m, s, r, "filter", cands))
+        log(f"{len(fjobs)} filter calls to make")
+        run_jobs(fjobs)
     return {"ok": n_ok, "errors": n_err, "spent_usd": budget.spent, "stopped": stop.is_set(),
             "formats": {m: s.fmt for m, s in states.items()},
             "token_param": {m: s.token_param for m, s in states.items()}}

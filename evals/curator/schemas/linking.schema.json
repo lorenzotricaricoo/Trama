@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "links": {
+      "type": "array",
+      "description": "New items that close, update or replace a known item. Empty when nothing links.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "new_id": {"type": "string", "description": "Id of the new item."},
+          "known_id": {"type": "string", "description": "Id of the known item."},
+          "relation": {"type": "string", "enum": ["closes", "updates", "replaces"]},
+          "confidence": {"type": "number", "description": "0 to 1."},
+          "reason": {"type": "string", "description": "Short reason in Italian."}
+        },
+        "required": ["new_id", "known_id", "relation", "confidence", "reason"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["links"],
+  "additionalProperties": false
+}
