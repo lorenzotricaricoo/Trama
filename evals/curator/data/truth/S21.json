@@ -1,0 +1,61 @@
+{
+  "id": "S21",
+  "type": "meeting",
+  "date": "2026-11-04",
+  "file": "sources/S21.md",
+  "projects": ["ghianda"],
+  "hard_cases": ["long meeting (36 min): sprint review + planning with many topics, digressions and small talk", "closes S15-a1: the vendor says, in English, that the sandbox credentials were delivered", "updates S12-a4: the till integration gets a new deadline and a narrower scope but is not finished", "replaces S04-d1: the points rule changes from one point per euro to one point every two euros plus a welcome bonus", "distractor: the push opt-in decision of S12 is only restated, not changed (optional, no link)", "distractor: production credentials look like the sandbox credentials of S15 but are a new, different action", "two people named Giulia, disambiguated only by full names and context", "wishes and plans ('prima o poi', 'lista dei desideri') and a read-out checklist that are not actions", "recap at the end repeats decisions, requirements and questions"],
+  "entities": {
+    "people": [
+      {"name": "Giulia Conti", "aliases": [], "role": null, "role_keywords": [], "evidence": "sono Giulia Conti, e con me oggi c'è Matteo"},
+      {"name": "Giulia Ferri", "aliases": [], "role": null, "role_keywords": [], "evidence": "Giulia Ferri qui, io ci sono"},
+      {"name": "Chiara Villa", "aliases": ["Chiara"], "role": null, "role_keywords": [], "evidence": "Ciao, Chiara, ci sono anch'io."},
+      {"name": "Davide Longo", "aliases": ["Davide"], "role": null, "role_keywords": [], "evidence": "Davide, ci sono."},
+      {"name": "Matteo Gallo", "aliases": ["Matteo"], "role": "responsabile del negozio di via Mazzini di Forni Ghianda", "role_keywords": ["negozio"], "evidence": "sono Matteo Gallo, sono il responsabile del negozio di via Mazzini"},
+      {"name": "Ilaria Testa", "aliases": ["Ilaria"], "role": "QA (Studio Corvino)", "role_keywords": ["qa"], "evidence": "sono Ilaria Testa, mi occupo di QA a Studio Corvino"},
+      {"name": "Kevin Walsh", "aliases": ["Kevin"], "role": "Rivermill, fornitore del software di cassa", "role_keywords": ["rivermill"], "evidence": "entra Kevin di Rivermill per la parte casse"}
+    ],
+    "decisions": [
+      {"id": "S21-d1", "links": [{"to": "S04-d1", "relation": "replaces"}], "text": "Nuova regola dei punti: un punto ogni due euro spesi, con cinquanta punti di benvenuto alla registrazione", "keywords": ["due euro", "benvenuto"], "date": "2026-11-04", "reason": "con un punto per euro i premi costano quasi il doppio del budget", "supersedes": "Un punto per ogni euro speso (decisione di settembre)", "evidence": "cambiamo la regola, non più un punto per ogni euro ma un punto ogni due euro spesi, con cinquanta punti di benvenuto alla registrazione"},
+      {"id": "S21-d2", "text": "Il riscatto dei coupon alla cassa è rimandato a dopo il pilota: prima solo l'accumulo dei punti", "keywords": ["coupon", "pilota"], "date": "2026-11-04", "reason": "per il pilota basta l'accumulo dei punti; i coupon in cassa sono un flusso a parte", "supersedes": null, "evidence": "il riscatto dei coupon alla cassa lo rimandiamo a dopo il pilota, prima facciamo solo l'accumulo"},
+      {"id": "S21-d3", "text": "Il pilota in negozio si fa nel negozio di via Mazzini di Matteo, partendo dal pomeriggio", "keywords": ["pilota", "mazzini"], "date": "2026-11-04", "reason": "è il negozio con più passaggio, utile per verificare il carico", "supersedes": null, "evidence": "il pilota in negozio lo facciamo in via Mazzini, nel negozio di Matteo, partendo dal pomeriggio"},
+      {"id": "S21-d4", "text": "Confermato: le notifiche push solo a chi ha dato il consenso, quindi la campagna del panettone va solo agli iscritti", "keywords": ["consenso", "push"], "date": "2026-11-04", "reason": null, "supersedes": null, "optional": true, "evidence": "quella decisione resta: le push solo a chi ha dato il consenso"},
+      {"id": "S21-d5", "text": "La dark mode esce dal perimetro del lancio", "keywords": ["dark mode"], "date": "2026-11-04", "reason": "non è una priorità per i clienti e richiederebbe di rifare i colori del brand", "supersedes": null, "evidence": "la dark mode la togliamo dal perimetro del lancio"}
+    ],
+    "actions": [
+      {"id": "S21-a1", "text": "Correggere il crash al login su Android entro la fine della settimana", "keywords": ["crash", "android"], "owner": "Chiara Villa", "status": "open", "evidence": "Chiara, allora il crash al login su Android lo prendi tu?"},
+      {"id": "S21-a2", "text": "Rivedere le schermate dell'onboarding con il testo a diciotto e aggiungere la schermata del bonus di benvenuto", "keywords": ["testo"], "owner": "Davide Longo", "status": "open", "evidence": "Davide, riesci a rivedere le schermate con il testo a diciotto?"},
+      {"id": "S21-a3", "text": "Aggiornare la storia dei coupon con la scadenza a trenta giorni", "keywords": ["storia"], "owner": "Chiara Villa", "status": "open", "optional": true, "evidence": "Sì, aggiorno io la storia, è una riga."},
+      {"id": "S21-a4", "text": "Preparare i casi di test per la nuova regola dei punti (arrotondamenti e bonus di benvenuto) entro mercoledì prossimo", "keywords": ["test", "punti"], "owner": "Ilaria Testa", "status": "open", "evidence": "io preparo i casi di test per la nuova regola dei punti"},
+      {"id": "S21-a5", "links": [{"to": "S15-a1", "relation": "closes"}], "text": "Fornire le credenziali della sandbox (consegnate a Chiara giovedì scorso)", "keywords": ["sandbox"], "aliases": ["The sandbox credentials were sent to Chiara last Thursday"], "owner": "Kevin Walsh", "status": "closed", "evidence": "the sandbox credentials, I sent them to Chiara last Thursday"},
+      {"id": "S21-a6", "text": "Mandare il nome esatto dell'header con la firma HMAC del webhook", "keywords": ["header"], "aliases": ["Send the exact name of the webhook signature header"], "owner": "Kevin Walsh", "status": "open", "optional": true, "evidence": "I'll send you the exact name today by email"},
+      {"id": "S21-a7", "text": "Mandare la checklist di certificazione e fornire le credenziali di produzione dopo il superamento dei test", "keywords": ["produzione"], "aliases": ["Send the certification checklist and provide the production credentials once the tests are passed"], "owner": "Kevin Walsh", "status": "open", "evidence": "I'll send the checklist this week, and as soon as the tests are green I'll provide the production credentials"},
+      {"id": "S21-a8", "text": "Mandare le date del freeze di marzo dell'ambiente di produzione Rivermill", "keywords": ["freeze"], "aliases": ["Send the dates of the March production freeze"], "owner": "Kevin Walsh", "status": "open", "optional": true, "evidence": "I'll send you the dates, just so you know"},
+      {"id": "S21-a9", "links": [{"to": "S12-a4", "relation": "updates"}], "text": "Integrazione con le casse: accumulo dei punti funzionante con la sandbox entro il 20 novembre; coupon in cassa e certificazione dopo", "keywords": ["casse", "accumulo"], "owner": "Chiara Villa", "status": "open", "evidence": "per l'integrazione con le casse ti diamo una scadenza concreta: entro il 20 novembre l'accumulo dei punti funzionante con la sandbox, e solo quello"},
+      {"id": "S21-a10", "text": "Indicare le due cassiere che seguiranno il pilota, con nomi e numeri, entro venerdì", "keywords": ["cassiere"], "owner": "Matteo Gallo", "status": "open", "evidence": "Mi indichi tu le due cassiere che seguiranno il pilota, con un contatto?"},
+      {"id": "S21-a11", "text": "Riscrivere la schermata del consenso alle notifiche (nel prossimo sprint)", "keywords": ["consenso"], "owner": "Davide Longo", "status": "open", "evidence": "Davide, allora la riscrittura della schermata del consenso alle notifiche la prendi tu?"},
+      {"id": "S21-a12", "text": "Mandare testi e grafica del coupon del panettone entro il 15 novembre", "keywords": ["panettone"], "owner": "Giulia Conti", "status": "open", "evidence": "vi mando testi e grafica del coupon del panettone entro il 15 novembre"},
+      {"id": "S21-a13", "text": "Chiedere al direttore commerciale se i coupon sono cumulabili con le promozioni (e della scadenza dei punti)", "keywords": ["direttore commerciale"], "owner": "Giulia Conti", "status": "open", "evidence": "Giulia, puoi chiederlo tu al direttore commerciale?"},
+      {"id": "S21-a14", "text": "Far mettere i criteri di accettazione a tutte le storie dello sprint", "keywords": ["criteri di accettazione"], "owner": "Giulia Ferri", "status": "open", "evidence": "Giulia Ferri, ci pensi tu a far mettere i criteri di accettazione a tutte le storie dello sprint?"},
+      {"id": "S21-a15", "text": "Aggiornare il piano di release con le nuove date e mandarlo a Giulia Conti con il recap entro lunedì", "keywords": ["piano"], "owner": "Giulia Ferri", "status": "open", "evidence": "Lo aggiorno io con le nuove date e lo mando a Giulia Conti entro lunedì, insieme al recap di oggi."},
+      {"id": "S21-a16", "text": "Proporre due idee per rendere l'app più calda, da forno", "keywords": ["proposte"], "owner": "Davide Longo", "status": "open", "optional": true, "evidence": "Davide, magari ci ragioni quando hai un attimo e ci fai vedere due proposte, ma senza fretta."},
+      {"id": "S21-a17", "text": "Aggiornare il backlog su Jira con quanto deciso", "keywords": ["backlog"], "owner": "Io", "status": "open", "optional": true, "evidence": "io aggiorno il backlog su Jira con quello che ci siamo detti oggi"}
+    ],
+    "requirements": [
+      {"text": "La dimensione minima del testo deve essere diciotto in tutta l'app", "keywords": ["testo"], "vague": false, "evidence": "la dimensione minima del testo deve essere diciotto, in tutta l'app"},
+      {"text": "Quando si apre la tessera la luminosità dello schermo va al massimo in automatico", "keywords": ["luminosità"], "vague": false, "evidence": "Quando si apre la tessera la luminosità dello schermo deve andare al massimo in automatico"},
+      {"text": "I coupon scadono dopo trenta giorni dall'emissione", "keywords": ["coupon", "trenta"], "vague": false, "evidence": "i coupon devono scadere dopo trenta giorni dall'emissione"},
+      {"text": "Alla cassa il cassiere non deve digitare niente, solo scansionare il codice", "keywords": ["digitare"], "vague": false, "evidence": "alla cassa il cassiere non deve digitare niente, deve solo scansionare il codice"},
+      {"text": "La lettura del codice alla cassa deve essere immediata", "keywords": ["immediata"], "vague": true, "evidence": "Guarda, deve essere immediata."},
+      {"text": "La notifica della campagna deve aprire direttamente il coupon, non la home", "keywords": ["notifica", "coupon"], "vague": false, "evidence": "la notifica deve aprire direttamente il coupon, non la home"},
+      {"text": "L'app deve trasmettere un'atmosfera più calda, da forno", "keywords": ["calda"], "vague": true, "optional": true, "evidence": "l'app deve trasmettere un'atmosfera più calda, da forno"}
+    ],
+    "open_questions": [
+      {"text": "Cosa fare con i punti già accumulati dai beta tester interni con la regola vecchia?", "keywords": ["beta tester"], "evidence": "e i punti che hanno già accumulato i beta tester interni con la regola vecchia?"},
+      {"text": "Se e quando scadono i punti?", "keywords": ["scadono"], "evidence": "se e quando scadono i punti"},
+      {"text": "Come si gestiscono i punti in caso di reso alla cassa?", "keywords": ["reso"], "evidence": "come gestiamo i punti quando c'è un reso alla cassa"},
+      {"text": "I coupon dell'app sono cumulabili con le promozioni del negozio?", "keywords": ["cumulabili"], "evidence": "se i coupon dell'app sono cumulabili con le promozioni del negozio"},
+      {"text": "Quando parte il pilota in negozio (fine novembre, dicembre con il Natale)?", "keywords": ["data", "pilota"], "optional": true, "evidence": "sulla data del pilota non decidiamo oggi"}
+    ]
+  }
+}
