@@ -11,7 +11,7 @@
       {"name": "Tommaso Rinaldi", "aliases": [], "role": "IT", "role_keywords": ["it"], "evidence": "Contributi: Tommaso Rinaldi (IT)."}
     ],
     "decisions": [
-      {"text": "Budget del kit di benvenuto approvato: 80 euro a persona", "keywords": ["80 euro"], "aliases": ["kit di benvenuto da 80 euro per persona"], "date": "2026-10-02", "reason": null, "supersedes": null, "evidence": "il budget del kit di benvenuto è stato approvato: 80 euro a persona"}
+      {"id": "S13-d1", "text": "Budget del kit di benvenuto approvato: 80 euro a persona", "keywords": ["80 euro"], "aliases": ["kit di benvenuto da 80 euro per persona"], "date": "2026-10-02", "reason": null, "supersedes": null, "evidence": "il budget del kit di benvenuto è stato approvato: 80 euro a persona"}
     ],
     "actions": [],
     "requirements": [

@@ -11,11 +11,11 @@
       {"name": "Chiara Villa", "aliases": ["Chiara"], "role": null, "role_keywords": [], "evidence": "Con noi c'è anche Chiara dal nostro team"}
     ],
     "decisions": [
-      {"text": "Integrazione con le casse tramite REST API e webhook in tempo reale, non con il file batch notturno", "keywords": ["api", "webhook"], "aliases": ["We go with the REST API and the webhook, not the batch file"], "date": "2026-10-08", "reason": "il cliente deve vedere i punti subito dopo l'acquisto", "supersedes": null, "evidence": "let's decide: we go with the REST API and the webhook, not the batch file"}
+      {"id": "S15-d1", "text": "Integrazione con le casse tramite REST API e webhook in tempo reale, non con il file batch notturno", "keywords": ["api", "webhook"], "aliases": ["We go with the REST API and the webhook, not the batch file"], "date": "2026-10-08", "reason": "il cliente deve vedere i punti subito dopo l'acquisto", "supersedes": null, "evidence": "let's decide: we go with the REST API and the webhook, not the batch file"}
     ],
     "actions": [
-      {"text": "Fornire le credenziali della sandbox entro la prossima settimana", "keywords": ["sandbox"], "aliases": ["Provide sandbox credentials by next week"], "owner": "Kevin Walsh", "status": "open", "evidence": "I can give you sandbox credentials by next week"},
-      {"text": "Verificare i rate limit dell'API con il platform team", "keywords": ["rate limit"], "aliases": ["Check the API rate limits with the platform team"], "owner": "Kevin Walsh", "status": "open", "optional": true, "evidence": "I need to check with our platform team"}
+      {"id": "S15-a1", "text": "Fornire le credenziali della sandbox entro la prossima settimana", "keywords": ["sandbox"], "aliases": ["Provide sandbox credentials by next week"], "owner": "Kevin Walsh", "status": "open", "evidence": "I can give you sandbox credentials by next week"},
+      {"id": "S15-a2", "text": "Verificare i rate limit dell'API con il platform team", "keywords": ["rate limit"], "aliases": ["Check the API rate limits with the platform team"], "owner": "Kevin Walsh", "status": "open", "optional": true, "evidence": "I need to check with our platform team"}
     ],
     "requirements": [
       {"text": "Il cliente deve vedere i punti nell'app entro pochi secondi dall'acquisto", "keywords": ["punti", "secondi"], "aliases": ["The customer must see the points in the app within a few seconds of the purchase"], "vague": false, "evidence": "The customer must see the points in the app within a few seconds of the purchase."}

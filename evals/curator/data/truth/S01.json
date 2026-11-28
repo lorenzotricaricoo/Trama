@@ -13,13 +13,13 @@
       {"name": "Davide Longo", "aliases": ["Davide"], "role": "UX designer", "role_keywords": ["ux", "design"], "evidence": "Davide Longo per la parte di UX"}
     ],
     "decisions": [
-      {"text": "L'accesso al portale avviene in SSO tramite il sistema di identità già usato da Valmora", "keywords": ["sso", "identita"], "date": "2026-09-07", "reason": "i clienti usano le credenziali che hanno già, senza una nuova password", "supersedes": null, "evidence": "l'accesso al portale passa dal sistema di identità che Valmora usa già, in SSO"},
-      {"text": "Pilota con venti clienti selezionati", "keywords": ["pilota", "venti clienti"], "date": "2026-09-07", "reason": "limitare il rischio prima di aprire a tutti", "supersedes": null, "evidence": "confermiamo il pilota con venti clienti selezionati"}
+      {"id": "S01-d1", "text": "L'accesso al portale avviene in SSO tramite il sistema di identità già usato da Valmora", "keywords": ["sso", "identita"], "date": "2026-09-07", "reason": "i clienti usano le credenziali che hanno già, senza una nuova password", "supersedes": null, "evidence": "l'accesso al portale passa dal sistema di identità che Valmora usa già, in SSO"},
+      {"id": "S01-d2", "text": "Pilota con venti clienti selezionati", "keywords": ["pilota", "venti clienti"], "date": "2026-09-07", "reason": "limitare il rischio prima di aprire a tutti", "supersedes": null, "evidence": "confermiamo il pilota con venti clienti selezionati"}
     ],
     "actions": [
-      {"text": "Preparare la stima dell'effort per il pilota entro venerdì", "keywords": ["stima"], "owner": "Marco Bellini", "status": "open", "evidence": "Marco, riesci a preparare una stima dell'effort per il pilota entro venerdì?"},
-      {"text": "Inviare l'elenco dei clienti del pilota", "keywords": ["elenco", "clienti"], "owner": "Elena Sartori", "status": "open", "evidence": "Elena, ci mandi tu l'elenco dei clienti del pilota?"},
-      {"text": "Preparare i primi wireframe delle schermate ordini e tracking", "keywords": ["wireframe"], "owner": "Davide Longo", "status": "open", "evidence": "Davide, tu parti con i primi wireframe delle schermate ordini e tracking?"}
+      {"id": "S01-a1", "text": "Preparare la stima dell'effort per il pilota entro venerdì", "keywords": ["stima"], "owner": "Marco Bellini", "status": "open", "evidence": "Marco, riesci a preparare una stima dell'effort per il pilota entro venerdì?"},
+      {"id": "S01-a2", "text": "Inviare l'elenco dei clienti del pilota", "keywords": ["elenco", "clienti"], "owner": "Elena Sartori", "status": "open", "evidence": "Elena, ci mandi tu l'elenco dei clienti del pilota?"},
+      {"id": "S01-a3", "text": "Preparare i primi wireframe delle schermate ordini e tracking", "keywords": ["wireframe"], "owner": "Davide Longo", "status": "open", "evidence": "Davide, tu parti con i primi wireframe delle schermate ordini e tracking?"}
     ],
     "requirements": [
       {"text": "Tracking delle spedizioni con lo stato aggiornato", "keywords": ["tracking", "spedizion"], "vague": false, "evidence": "il cliente deve vedere lo stato della spedizione aggiornato"},

@@ -11,7 +11,7 @@
     ],
     "decisions": [],
     "actions": [
-      {"text": "Rileggere gli appunti sull'ancoraggio prima della giornata 2 del corso", "keywords": ["ancoraggio"], "owner": "Io", "status": "open", "optional": true, "evidence": "Rileggere gli appunti sull'ancoraggio prima della giornata 2"}
+      {"id": "S05-a1", "text": "Rileggere gli appunti sull'ancoraggio prima della giornata 2 del corso", "keywords": ["ancoraggio"], "owner": "Io", "status": "open", "optional": true, "evidence": "Rileggere gli appunti sull'ancoraggio prima della giornata 2"}
     ],
     "requirements": [],
     "open_questions": []

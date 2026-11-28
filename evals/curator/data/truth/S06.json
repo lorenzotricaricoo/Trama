@@ -11,11 +11,11 @@
       {"name": "Tommaso Rinaldi", "aliases": ["Tommaso"], "role": "IT", "role_keywords": ["it"], "evidence": "Ho sentito Tommaso Rinaldi, dell'IT"}
     ],
     "decisions": [
-      {"text": "Ogni neoassunto ha un buddy (un collega di riferimento) per il primo mese", "keywords": ["buddy"], "date": "2026-09-17", "reason": "i nuovi spesso non fanno domande al responsabile per paura di disturbare", "supersedes": null, "evidence": "Facciamolo: un buddy per ogni neoassunto, per il primo mese."}
+      {"id": "S06-d1", "text": "Ogni neoassunto ha un buddy (un collega di riferimento) per il primo mese", "keywords": ["buddy"], "date": "2026-09-17", "reason": "i nuovi spesso non fanno domande al responsabile per paura di disturbare", "supersedes": null, "evidence": "Facciamolo: un buddy per ogni neoassunto, per il primo mese."}
     ],
     "actions": [
-      {"text": "Preparare una checklist degli accessi da fare prima dell'arrivo dei neoassunti", "keywords": ["checklist", "accessi"], "owner": "Tommaso Rinaldi", "status": "open", "evidence": "mi ha detto che prepara lui una checklist degli accessi da fare prima dell'arrivo"},
-      {"text": "Proporre a Sara tre nomi di buddy per i neoassunti di ottobre entro venerdì", "keywords": ["buddy", "nomi"], "owner": "Io", "status": "open", "evidence": "Sì, entro venerdì ti do tre nomi."}
+      {"id": "S06-a1", "text": "Preparare una checklist degli accessi da fare prima dell'arrivo dei neoassunti", "keywords": ["checklist", "accessi"], "owner": "Tommaso Rinaldi", "status": "open", "evidence": "mi ha detto che prepara lui una checklist degli accessi da fare prima dell'arrivo"},
+      {"id": "S06-a2", "text": "Proporre a Sara tre nomi di buddy per i neoassunti di ottobre entro venerdì", "keywords": ["buddy", "nomi"], "owner": "Io", "status": "open", "evidence": "Sì, entro venerdì ti do tre nomi."}
     ],
     "requirements": [
       {"text": "Gli accessi (email, VPN, repository) devono essere pronti la mattina del primo giorno", "keywords": ["accessi", "primo giorno"], "vague": false, "evidence": "Email, VPN, repository, tutto pronto la mattina del primo giorno."}

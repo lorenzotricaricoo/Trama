@@ -12,13 +12,13 @@
       {"name": "Chiara Villa", "aliases": ["Chiara"], "role": "sviluppatrice backend", "role_keywords": ["backend", "svilupp"], "evidence": "Chiara Villa, sviluppo backend."}
     ],
     "decisions": [
-      {"text": "Un punto per ogni euro speso, moltiplicatori eventualmente in seguito", "keywords": ["punto", "euro"], "date": "2026-09-14", "reason": "deve essere semplice da comunicare", "supersedes": null, "evidence": "decidiamo un punto per ogni euro speso"},
-      {"text": "Obiettivo: lancio prima di Pasqua, con il design chiuso entro dicembre", "keywords": ["pasqua"], "date": "2026-09-14", "reason": "Pasqua è il periodo più forte per il cliente", "supersedes": null, "evidence": "l'obiettivo è il lancio prima di Pasqua, con il design chiuso entro dicembre"}
+      {"id": "S04-d1", "text": "Un punto per ogni euro speso, moltiplicatori eventualmente in seguito", "keywords": ["punto", "euro"], "date": "2026-09-14", "reason": "deve essere semplice da comunicare", "supersedes": null, "evidence": "decidiamo un punto per ogni euro speso"},
+      {"id": "S04-d2", "text": "Obiettivo: lancio prima di Pasqua, con il design chiuso entro dicembre", "keywords": ["pasqua"], "date": "2026-09-14", "reason": "Pasqua è il periodo più forte per il cliente", "supersedes": null, "evidence": "l'obiettivo è il lancio prima di Pasqua, con il design chiuso entro dicembre"}
     ],
     "actions": [
-      {"text": "Mandare le brand guidelines", "keywords": ["brand", "guidelines"], "owner": "Giulia Conti", "status": "open", "evidence": "le brand guidelines ve le mando io questa settimana"},
-      {"text": "Preparare il piano di release con le milestone", "keywords": ["piano", "release"], "owner": "Giulia Ferri", "status": "open", "evidence": "Giulia Ferri, ti occupi tu di preparare il piano di release con le milestone?"},
-      {"text": "Fare uno spike sulle notifiche push", "keywords": ["notifiche", "push"], "owner": "Chiara Villa", "status": "open", "evidence": "le notifiche push sono la parte che conosciamo meno. Fai uno spike di un paio di giorni?"}
+      {"id": "S04-a1", "text": "Mandare le brand guidelines", "keywords": ["brand", "guidelines"], "owner": "Giulia Conti", "status": "open", "evidence": "le brand guidelines ve le mando io questa settimana"},
+      {"id": "S04-a2", "text": "Preparare il piano di release con le milestone", "keywords": ["piano", "release"], "owner": "Giulia Ferri", "status": "open", "evidence": "Giulia Ferri, ti occupi tu di preparare il piano di release con le milestone?"},
+      {"id": "S04-a3", "text": "Fare uno spike sulle notifiche push", "keywords": ["notifiche", "push"], "owner": "Chiara Villa", "status": "open", "evidence": "le notifiche push sono la parte che conosciamo meno. Fai uno spike di un paio di giorni?"}
     ],
     "requirements": [
       {"text": "L'app deve essere disponibile su iOS e Android dal lancio", "keywords": ["ios", "android"], "vague": false, "evidence": "l'app deve esserci su tutti e due dal primo giorno"},

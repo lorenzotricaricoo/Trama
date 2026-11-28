@@ -10,7 +10,7 @@
       {"name": "Elena Sartori", "aliases": [], "role": "IT, Tessiture Valmora", "role_keywords": ["it"], "evidence": "Redatto da: Elena Sartori (IT, Tessiture Valmora)"}
     ],
     "decisions": [
-      {"text": "Pagamenti online e apertura di reclami sono fuori dal perimetro del pilota", "keywords": ["pagamenti", "reclami"], "date": "2026-09-25", "reason": null, "supersedes": null, "optional": true, "evidence": "Fuori perimetro del pilota"}
+      {"id": "S09-d1", "text": "Pagamenti online e apertura di reclami sono fuori dal perimetro del pilota", "keywords": ["pagamenti", "reclami"], "date": "2026-09-25", "reason": null, "supersedes": null, "optional": true, "evidence": "Fuori perimetro del pilota"}
     ],
     "actions": [],
     "requirements": [

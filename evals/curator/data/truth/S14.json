@@ -11,11 +11,11 @@
       {"name": "Giulia", "aliases": ["Giulia Ferri", "Giulia Conti"], "role": null, "role_keywords": [], "optional": true, "evidence": "Giulia qui, per me va bene"}
     ],
     "decisions": [
-      {"text": "Timesheet compilati ogni venerdì entro le diciotto, con promemoria automatico", "keywords": ["timesheet", "venerdi"], "date": "2026-10-05", "reason": "a fine mese metà delle ore non sono segnate e non si riesce a fatturare", "supersedes": null, "evidence": "timesheet compilati ogni venerdì entro le diciotto, con promemoria automatico"}
+      {"id": "S14-d1", "text": "Timesheet compilati ogni venerdì entro le diciotto, con promemoria automatico", "keywords": ["timesheet", "venerdi"], "date": "2026-10-05", "reason": "a fine mese metà delle ore non sono segnate e non si riesce a fatturare", "supersedes": null, "evidence": "timesheet compilati ogni venerdì entro le diciotto, con promemoria automatico"}
     ],
     "actions": [
-      {"text": "Proporre un template unico per le stime entro fine mese", "keywords": ["template", "stime"], "owner": "Io", "status": "open", "evidence": "Sì, proponilo tu entro fine mese"},
-      {"text": "Attivare il promemoria automatico del venerdì per i timesheet", "keywords": ["promemoria"], "owner": null, "status": "open", "optional": true, "evidence": "Si può fare, lo attivo io."}
+      {"id": "S14-a1", "text": "Proporre un template unico per le stime entro fine mese", "keywords": ["template", "stime"], "owner": "Io", "status": "open", "evidence": "Sì, proponilo tu entro fine mese"},
+      {"id": "S14-a2", "text": "Attivare il promemoria automatico del venerdì per i timesheet", "keywords": ["promemoria"], "owner": null, "status": "open", "optional": true, "evidence": "Si può fare, lo attivo io."}
     ],
     "requirements": [],
     "open_questions": [

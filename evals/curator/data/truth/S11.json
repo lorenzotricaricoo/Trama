@@ -12,7 +12,7 @@
     ],
     "decisions": [],
     "actions": [
-      {"text": "Sentire Marco per la questione degli accessi prima di fine mese", "keywords": ["accessi"], "owner": "Io", "status": "open", "evidence": "sentire Marco per la questione degli accessi, prima di fine mese"}
+      {"id": "S11-a1", "text": "Sentire Marco per la questione degli accessi prima di fine mese", "keywords": ["accessi"], "owner": "Io", "status": "open", "evidence": "sentire Marco per la questione degli accessi, prima di fine mese"}
     ],
     "requirements": [],
     "open_questions": [
