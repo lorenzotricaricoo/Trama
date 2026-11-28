@@ -11,6 +11,13 @@
 //! - a change whose fingerprint the user undid, or whose record the user removed, is not
 //!   applied again;
 //! - a field the user changed last is left alone.
+//!
+//! The curator can also take back one of its own changes ([`Library::retract_change`]),
+//! when the source behind it was moved to the trash or no longer says it: that undo is a
+//! change by the curator, so it does not count as the user's refusal.
+//!
+//! Every change marks for rewriting the pages of the projects and people it touches
+//! (`page.stale_since`).
 
 use std::collections::HashSet;
 
@@ -20,8 +27,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::knowledge::{
-    Actor, CHANGE_COLUMNS, Change, ChangeOutcome, ChangeState, ItemKind, NewChange, NewEvidence,
-    Operation, SkipReason, TargetKind, change_row,
+    Actor, CHANGE_COLUMNS, Change, ChangeOutcome, ChangeReason, ChangeState, ItemKind, NewChange,
+    NewEvidence, Operation, SkipReason, TargetKind, change_row,
 };
 use super::{Id, Library, Result, StorageError, Timestamp, new_id};
 
@@ -384,7 +391,8 @@ fn last_actor(conn: &Connection, kind: TargetKind, id: Id, key: &str) -> Result<
 }
 
 /// Whether the user refused a change with this fingerprint: they undid it, or removed
-/// the record it created.
+/// the record it created. An undo by the curator (a source moved to the trash or
+/// edited) is not a refusal, and neither is a record purged with its source.
 fn refused_by_user(conn: &Connection, fingerprint: &str) -> Result<bool> {
     let earlier: Vec<Change> = {
         let mut stmt = conn.prepare_cached(&format!(
@@ -395,13 +403,17 @@ fn refused_by_user(conn: &Connection, fingerprint: &str) -> Result<bool> {
     };
     for change in earlier {
         if change.state == ChangeState::Undone {
-            return Ok(true);
+            let chain = chain_of(conn, change.id)?;
+            if chain.last().map(|undo| undo.actor) == Some(Actor::User) {
+                return Ok(true);
+            }
+            continue;
         }
         let creates = matches!(
             change.operation,
             Operation::Create | Operation::Assign | Operation::Note
         );
-        if creates {
+        if creates && record_exists(conn, change.target_kind, change.target_id)? {
             let removed = read_fields(
                 conn,
                 change.target_kind,
@@ -443,6 +455,8 @@ pub(super) fn load_change(conn: &Connection, id: Id) -> Result<Change> {
 
 struct ChangeRow<'a> {
     id: Id,
+    source_id: Option<Id>,
+    reason: Option<ChangeReason>,
     now: Timestamp,
     actor: Actor,
     operation: Operation,
@@ -462,8 +476,10 @@ fn insert_change(conn: &Connection, row: ChangeRow<'_>) -> Result<()> {
     let opt = |id: Option<Id>| id.map(|id| id.to_string());
     conn.execute(
         "INSERT INTO change (id, at, actor, operation, target_kind, target_id, before, after,
-             curation_id, confidence, doubt_id, depends_on_id, undoes_id, state, fingerprint)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'applied', ?14)",
+             curation_id, confidence, doubt_id, depends_on_id, undoes_id, state, fingerprint,
+             source_id, reason)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'applied', ?14,
+                 ?15, ?16)",
         params![
             row.id.to_string(),
             row.now,
@@ -479,9 +495,143 @@ fn insert_change(conn: &Connection, row: ChangeRow<'_>) -> Result<()> {
             opt(row.depends_on_id),
             opt(row.undoes_id),
             row.fingerprint,
+            opt(row.source_id),
+            row.reason.map(ChangeReason::as_str),
         ],
     )?;
     Ok(())
+}
+
+/// The source a run read, or the one the run of an answered doubt read.
+fn source_of(
+    conn: &Connection,
+    curation_id: Option<Id>,
+    doubt_id: Option<Id>,
+) -> Result<Option<Id>> {
+    let id: Option<String> = match (curation_id, doubt_id) {
+        (Some(curation), _) => conn
+            .query_row(
+                "SELECT v.source_id FROM curation c JOIN source_version v ON v.id = c.version_id
+                 WHERE c.id = ?1",
+                [curation.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?,
+        (None, Some(doubt)) => conn
+            .query_row(
+                "SELECT v.source_id FROM doubt d
+                 JOIN curation c ON c.id = d.curation_id
+                 JOIN source_version v ON v.id = c.version_id
+                 WHERE d.id = ?1",
+                [doubt.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?,
+        (None, None) => None,
+    };
+    id.map(|id| super::parse_id(&id)).transpose()
+}
+
+/// A page subject: `project` or `person`, and its id.
+pub(super) type Subject = (&'static str, Id);
+
+/// Marks for rewriting the pages of these subjects that exist.
+pub(super) fn mark_pages_stale(
+    conn: &Connection,
+    now: Timestamp,
+    subjects: impl IntoIterator<Item = Subject>,
+) -> Result<()> {
+    let mut stmt = conn.prepare_cached(
+        "UPDATE page SET stale_since = ?3
+         WHERE subject_kind = ?1 AND subject_id = ?2 AND stale_since IS NULL",
+    )?;
+    let mut seen = HashSet::new();
+    for (kind, id) in subjects {
+        if seen.insert((kind, id)) {
+            stmt.execute(params![kind, id.to_string(), now])?;
+        }
+    }
+    Ok(())
+}
+
+/// The subjects whose pages show an item: its project and its owner.
+pub(super) fn item_subjects(conn: &Connection, item_id: Id) -> Result<Vec<Subject>> {
+    let row: Option<(Option<String>, Option<String>)> = conn
+        .query_row(
+            "SELECT project_id, owner_id FROM item WHERE id = ?1",
+            [item_id.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let mut subjects = Vec::new();
+    if let Some((project, owner)) = row {
+        if let Some(project) = project {
+            subjects.push(("project", super::parse_id(&project)?));
+        }
+        if let Some(owner) = owner {
+            subjects.push(("person", super::parse_id(&owner)?));
+        }
+    }
+    Ok(subjects)
+}
+
+/// Marks stale the pages a change touches: its project or person, the project and owner
+/// of an item (now and in the values given), the project of an assignment, what a note
+/// is about.
+fn touch_pages(
+    conn: &Connection,
+    now: Timestamp,
+    kind: TargetKind,
+    id: Id,
+    values: &[&Fields],
+) -> Result<()> {
+    let mut subjects = Vec::new();
+    match kind {
+        TargetKind::Project => subjects.push(("project", id)),
+        TargetKind::Person => subjects.push(("person", id)),
+        TargetKind::Item => {
+            subjects.extend(item_subjects(conn, id)?);
+            for fields in values {
+                for (key, subject) in [("project_id", "project"), ("owner_id", "person")] {
+                    if let Some(Ok(id)) = fields.get(key).and_then(Value::as_str).map(Id::parse_str)
+                    {
+                        subjects.push((subject, id));
+                    }
+                }
+            }
+        }
+        TargetKind::Assignment => {
+            let project: Option<String> = conn
+                .query_row(
+                    "SELECT project_id FROM assignment WHERE id = ?1",
+                    [id.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(project) = project {
+                subjects.push(("project", super::parse_id(&project)?));
+            }
+        }
+        TargetKind::CuratorNote => {
+            let about: Option<(String, String)> = conn
+                .query_row(
+                    "SELECT target_kind, target_id FROM curator_note WHERE id = ?1",
+                    [id.to_string()],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            if let Some((about_kind, about_id)) = about {
+                let about_id = super::parse_id(&about_id)?;
+                match about_kind.parse::<TargetKind>()? {
+                    TargetKind::Project => subjects.push(("project", about_id)),
+                    TargetKind::Person => subjects.push(("person", about_id)),
+                    TargetKind::Item => subjects.extend(item_subjects(conn, about_id)?),
+                    _ => {}
+                }
+            }
+        }
+    }
+    mark_pages_stale(conn, now, subjects)
 }
 
 fn insert_evidence(
@@ -542,6 +692,8 @@ pub(super) fn apply(
         curation_id,
         confidence,
         depends_on_id,
+        source_id,
+        reason,
     } = change;
     check_operation(operation, target_kind)?;
     if confidence.is_some_and(|c| !(0.0..=1.0).contains(&c)) {
@@ -721,10 +873,16 @@ pub(super) fn apply(
         write_fields(conn, target_kind, target_id, &after, now)?;
     }
     let change_id = new_id();
+    let source_id = match source_id {
+        Some(id) => Some(id),
+        None => source_of(conn, curation_id, doubt_id)?,
+    };
     insert_change(
         conn,
         ChangeRow {
             id: change_id,
+            source_id,
+            reason,
             now,
             actor,
             operation,
@@ -741,6 +899,9 @@ pub(super) fn apply(
         },
     )?;
     insert_evidence(conn, target_kind, target_id, change_id, &evidence, now)?;
+    let mut values = vec![&after];
+    values.extend(before.as_ref());
+    touch_pages(conn, now, target_kind, target_id, &values)?;
     Ok(ChangeOutcome::Applied(Box::new(load_change(
         conn, change_id,
     )?)))
@@ -785,6 +946,10 @@ fn chain_of(conn: &Connection, root: Id) -> Result<Vec<Change>> {
 fn revert(conn: &Connection, now: Timestamp, change: &Change) -> Result<(Fields, Fields)> {
     let mut was = Fields::new();
     let mut now_is = Fields::new();
+    if !record_exists(conn, change.target_kind, change.target_id)? {
+        // Purged with its source (an assignment): the history still undoes and redoes.
+        return Ok((was, now_is));
+    }
     match &change.before {
         // A creation is reverted by removing the record.
         None => {
@@ -816,6 +981,20 @@ fn revert(conn: &Connection, now: Timestamp, change: &Change) -> Result<(Fields,
     Ok((was, now_is))
 }
 
+/// Who undoes or redoes a chain: the user, or the curator because a source changed.
+#[derive(Debug, Clone, Copy)]
+struct Toggler {
+    actor: Actor,
+    source_id: Option<Id>,
+    reason: Option<ChangeReason>,
+}
+
+const BY_USER: Toggler = Toggler {
+    actor: Actor::User,
+    source_id: None,
+    reason: None,
+};
+
 /// Undoes the effect of a chain if it is in place, or redoes it if it is not, then does
 /// the same to the changes that depend on it. Records the new changes in `out`.
 fn toggle(
@@ -823,6 +1002,7 @@ fn toggle(
     now: Timestamp,
     root: Id,
     parent: Option<Id>,
+    by: Toggler,
     out: &mut Vec<Change>,
 ) -> Result<()> {
     let chain = chain_of(conn, root)?;
@@ -841,8 +1021,10 @@ fn toggle(
         conn,
         ChangeRow {
             id,
+            source_id: by.source_id,
+            reason: by.reason,
             now,
-            actor: Actor::User,
+            actor: by.actor,
             operation: head.operation,
             kind: head.target_kind,
             target_id: head.target_id,
@@ -855,6 +1037,13 @@ fn toggle(
             undoes_id: Some(head.id),
             fingerprint: None,
         },
+    )?;
+    touch_pages(
+        conn,
+        now,
+        head.target_kind,
+        head.target_id,
+        &[&was, &now_is],
     )?;
     out.push(load_change(conn, id)?);
 
@@ -888,10 +1077,48 @@ fn toggle(
             in_place
         };
         if go {
-            toggle(conn, now, root, Some(id), out)?;
+            toggle(conn, now, root, Some(id), by, out)?;
         }
     }
     Ok(())
+}
+
+/// Undoes (or, when it is undone, redoes) the chain of `id` as the curator, because
+/// `source_id` changed; see [`Library::retract_change`].
+pub(super) fn toggle_by_curator(
+    conn: &Connection,
+    now: Timestamp,
+    id: Id,
+    source_id: Id,
+    reason: ChangeReason,
+) -> Result<Vec<Change>> {
+    let root = root_of(conn, id)?;
+    let mut out = Vec::new();
+    let by = Toggler {
+        actor: Actor::Curator,
+        source_id: Some(source_id),
+        reason: Some(reason),
+    };
+    toggle(conn, now, root, None, by, &mut out)?;
+    Ok(out)
+}
+
+/// Undoes a change of the curator whose effect is in place, as the curator.
+pub(super) fn retract(
+    conn: &Connection,
+    now: Timestamp,
+    id: Id,
+    source_id: Id,
+    reason: ChangeReason,
+) -> Result<Vec<Change>> {
+    let change = load_change(conn, id)?;
+    if change.actor != Actor::Curator
+        || change.state != ChangeState::Applied
+        || change.undoes_id.is_some()
+    {
+        return Ok(Vec::new());
+    }
+    toggle_by_curator(conn, now, id, source_id, reason)
 }
 
 impl Library {
@@ -932,7 +1159,7 @@ impl Library {
         }
         let root = root_of(&tx, id)?;
         let mut out = Vec::new();
-        toggle(&tx, now, root, None, &mut out)?;
+        toggle(&tx, now, root, None, BY_USER, &mut out)?;
         tx.commit()?;
         Ok(out)
     }
@@ -952,7 +1179,24 @@ impl Library {
             return Err(StorageError::Invalid("this change is not undone"));
         }
         let mut out = Vec::new();
-        toggle(&tx, now, id, None, &mut out)?;
+        toggle(&tx, now, id, None, BY_USER, &mut out)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// The curator takes back one of its own changes whose effect is in place, because
+    /// `source_id` changed (`reason`): an undo by the curator, with the changes that depend
+    /// on it, which never counts as the user's refusal. Returns the new changes, none when
+    /// the change is not the curator's or is not in place.
+    pub fn retract_change(
+        &mut self,
+        id: Id,
+        source_id: Id,
+        reason: ChangeReason,
+    ) -> Result<Vec<Change>> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let out = retract(&tx, now, id, source_id, reason)?;
         tx.commit()?;
         Ok(out)
     }

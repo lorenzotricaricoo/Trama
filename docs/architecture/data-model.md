@@ -467,8 +467,10 @@ erDiagram
   are read as the other project's, and so are the actions of a merged person. The merge
   itself only sets `merged_into_id`, so undoing it is one field.
 - **Purging a source** from the trash removes what quotes it (its evidence,
-  assignments, curations and their doubts). Projects, people, items and changes stay: a
-  change of a purged run keeps its values and loses only its `curation_id`.
+  assignments, curations and their doubts). Items left without evidence are removed by
+  the curator; projects, people and changes stay. A change of a purged run keeps its
+  values and its `source_id`, and loses only its `curation_id`
+  ([sources that change](#sources-that-change)).
 - **Items belong to sources, and through them to projects.** An item has the project of
   the source it was found in. When a source has more than one project, the extraction
   says which one, and when it can't tell, the item has no project.
@@ -596,6 +598,8 @@ One entry in the history.
 | `undoes_id` | For an undo: the change it reverts. Undoing an undo is a redo |
 | `state` | `applied` while the change's effect is in place, `undone` while it is not |
 | `fingerprint` | A hash of the target, the operation and the values after; empty for undos and redos. For a creation the target is left out (a new record has a new id each time), and so are the confidence and the time of a removal, which differ from one run to the next |
+| `source_id` | The source that caused the change: the one its run read (also for a change applied by answering one of its doubts), or the one that changed state. No foreign key: it stays when the source is purged, and the history shows a deleted source. Empty for the other changes by the user |
+| `reason` | Why the curator made the change outside a run on the text: `source_trashed`, `source_restored`, `source_purged` or `source_edited` ([sources that change](#sources-that-change)); empty otherwise |
 
 How undo works:
 
@@ -610,10 +614,15 @@ How undo works:
   redoes only what that undo took away: a dependent the user had undone on its own stays
   undone.
 
+- **Undo by the curator.** The curator can take back one of its own changes, when the
+  source behind it was moved to the trash or no longer says it. That undo works like
+  the user's, with the cascade, but its actor is `curator` and it records the source
+  and the reason, so it is not a refusal by the user.
+
 What the curator may not do (the user's decisions win, [ADR 0009](../adr/0009-curator-pipeline.md#what-it-may-do-on-its-own)):
 
-- apply again a change whose fingerprint the user undid, or whose record (an item, an
-  assignment…) the user removed;
+- apply again a change whose fingerprint the user undid (an undo by the curator does
+  not count), or whose record (an item, an assignment…) the user removed;
 - change a field the user changed last. Undoing is a change by the user, and a record
   the user created counts as changed by the user in every field. The other fields of the
   same change are still applied.
@@ -635,6 +644,14 @@ A question the curator asks instead of applying a change it is not sure of.
 
 Answering applies the chosen changes as changes by the user, with `doubt_id` set and
 the doubt's confidence. A skipped doubt can still be answered.
+
+- The review queue leaves out the doubts of a source in the trash until it is restored.
+- When several sources propose the **same new project** (the same name, ignoring case
+  and punctuation), each run keeps its own `new_project` doubt, and the queue lists only
+  the oldest. Answering it answers the others the same way. When the project is
+  accepted, every other source is assigned to it at the confidence of its own run, and
+  its items move with it: changes by the curator, with that run and that doubt, which
+  depend on the creation of the project.
 
 ### Curator note
 
@@ -670,6 +687,41 @@ others. A version never changes once written.
 
 **Page citation**: `id`, `page_version_id`, `item_id` or `evidence_id`. The body marks each
 statement with the ids of its citations. A statement without a citation is not stored.
+
+### Sources that change
+
+The knowledge follows its sources. Every write is a change by the curator with the
+source and a `reason`, so the history says which source caused it, and can be undone.
+
+- **Moved to the trash** (`source_trashed`):
+  - items backed only by sources in the trash are removed;
+  - the source's assignments are unassigned;
+  - what its runs did to items first said elsewhere (closing an action, replacing a
+    decision, updating an action) is undone;
+  - its quotes, mentions of people included, are not shown, and its doubts wait.
+- **Restored** (`source_restored`): those changes are undone, and so is the hiding of
+  items the source backs that another source in the trash hid.
+- **Purged** (`source_purged`), after 30 days or by hand ("delete for good" in the
+  trash): what quotes it is deleted with it, and items left without evidence are
+  removed. Projects and people stay unless the user removes them. The changes stay and
+  keep working: undoing a change whose record went with the source changes nothing but
+  its state.
+- **Processed again** (`source_edited`), when a note edited after the curator read it is
+  sealed, or a meeting is transcribed again. The new run is compared with the earlier
+  ones:
+  - an item found again is left as it is;
+  - an item not found again whose quote the new version still has is kept;
+  - an item whose quote is gone is updated to the new wording when the new version says
+    something close (same kind, at least half the words in common), with a quote
+    `updated` from the new version; otherwise its creation is undone by the curator;
+  - what earlier runs did to items of other sources is undone when its quote is gone.
+- **The user wins.** An item the user created (also by answering a doubt), edited,
+  closed by hand, brought back, or wrote a curator note about is never removed because of
+  a source; it only loses the quote. The change API leaves alone every field the user
+  changed last.
+- **Pages.** Every change marks for rewriting (`stale_since`) the pages of the projects
+  and people it touches, and so do the trash, restore and purge for the people a source
+  mentions.
 
 ### Jobs, tasks and settings of phase 2
 
