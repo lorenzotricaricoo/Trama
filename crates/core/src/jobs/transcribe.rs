@@ -1,9 +1,11 @@
 //! Transcribes a meeting's tracks and stores the result as a new version.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{JobContext, JobError, JobHandler};
+use crate::capture::wav;
 use crate::storage::{Id, Job, JobKind, JobState, MeetingStatus, StorageError};
 use crate::transcription::{
     self, EngineLoader, MemoryMonitor, TrackAudio, TranscriptionError, error_code,
@@ -116,6 +118,9 @@ impl Transcribe {
             library
                 .set_meeting_status(id, MeetingStatus::Processing, None)
                 .map_err(storage)?;
+            for track in &tracks {
+                repair_interrupted(&track.audio_path);
+            }
             let audio = tracks
                 .iter()
                 .filter_map(|t| transcription::WavSource::open(&t.audio_path).ok())
@@ -187,6 +192,23 @@ impl Transcribe {
             Ok(_) | Err(StorageError::NotFound { .. }) => Ok(()),
             Err(err) => Err(err.into()),
         }
+    }
+}
+
+/// Makes the header of a track written by the recorder count all the audio in the file.
+/// After a crash it counts only up to the recorder's last checkpoint, and reading would
+/// leave out what was recorded after it. A file whose header already counts everything,
+/// or that the recorder did not write, is left as it is; a repair that fails is logged
+/// and the track is read up to its header, as before.
+fn repair_interrupted(path: &Path) {
+    let Ok(info) = wav::inspect(path) else {
+        return;
+    };
+    if info.header_frames >= info.file_frames {
+        return;
+    }
+    if let Err(err) = wav::repair_wav(path) {
+        eprintln!("trama: cannot repair the audio {}: {err}", path.display());
     }
 }
 
