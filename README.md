@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  Record, transcribe and summarize your meetings, keep your notes,<br/>
-  and find everything again: on your Mac, with your own AI provider.
+  Record and transcribe your meetings, keep your notes, and let Trama<br/>
+  keep your projects and people up to date: on your Mac, with your own AI provider.
 </p>
 
 <p align="center">
@@ -37,11 +37,22 @@
 Trama records your meetings on two aligned tracks, your microphone and the other
 participants, transcribes them **locally**, and writes a title and a summary with key
 points you can jump to. Notes live next to the meetings, and one search finds a word
-said in a call or written in a note. Phase 1 is out; it is the first step towards a
-**second brain that organizes itself** ([vision](docs/vision.md)).
+said in a call or written in a note. Since 0.2.0 a **curator** reads every meeting and
+note and keeps pages for your projects and people, with the decisions, actions,
+requirements and open questions found in them, each citing where it was said. It is the
+second step towards a **second brain that organizes itself** ([vision](docs/vision.md)).
 
 ## Features
 
+- **Projects and people, kept by the curator**: after each meeting or note, Trama finds
+  the projects and the people, and opens, updates and closes decisions, actions (with
+  owner and due date), requirements and open questions. Each project and person has a
+  page written from your sources, where every statement cites the meeting or note it
+  comes from.
+- **The last word is yours**: what the curator is not sure of becomes a question in the
+  doubts queue, with the evidence and its proposal. Every change is in the page's
+  history and can be undone; you can close an action by hand or write a note to the
+  curator, and later runs respect it.
 - **Meeting recording**: microphone and system audio on two aligned tracks, with a
   small recording window for the timer, the levels and notes taken during the call.
 - **Local transcription**: both tracks become one timeline, in the background; the audio
@@ -49,8 +60,9 @@ said in a call or written in a note. Phase 1 is out; it is the first step toward
 - **Summaries with your AI provider**: title, summary and key points tied to the moment
   they were said, editable. Any OpenAI-compatible provider, local servers included; keys
   stay in the macOS Keychain.
-- **Search everything**: full-text search across transcripts, summaries and notes; a
-  result opens the meeting at the minute something was said. ⌘K searches too.
+- **Search everything**: full-text search across transcripts, summaries, notes, projects,
+  people and items; a result opens the meeting at the minute something was said. ⌘K
+  searches too.
 - **Notes in Markdown**, saved as you type; import existing `.md` files by dropping them
   on the window.
 - **Always at hand**: a menu bar item, a global shortcut (⌥⌘R) to start and stop a
@@ -62,10 +74,26 @@ said in a call or written in a note. Phase 1 is out; it is the first step toward
   <tr>
     <td width="50%">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/home-dark.png" />
-        <img src="docs/assets/readme/home-light.png" alt="Home: the latest meetings, the recent notes and the transcription in progress" />
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/project-dark.png" />
+        <img src="docs/assets/readme/project-light.png" alt="A project page: the overview with citations, the decisions, actions, requirements and open questions, and the people" />
       </picture>
-      <p align="center"><sub>Home: latest meetings, recent notes and what is being processed</sub></p>
+      <p align="center"><sub>A project page, written from the sources, every statement cited</sub></p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/doubts-dark.png" />
+        <img src="docs/assets/readme/doubts-light.png" alt="The doubts queue: a question from the curator with the quotes it is based on and its proposal" />
+      </picture>
+      <p align="center"><sub>Doubts: the curator asks, with the evidence, when it is not sure</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/home-dark.png" />
+        <img src="docs/assets/readme/home-light.png" alt="Home: pending doubts, active projects, the latest meetings and the curator's recent changes" />
+      </picture>
+      <p align="center"><sub>Home: latest meetings, doubts, projects and recent changes</sub></p>
     </td>
     <td width="50%">
       <picture>
@@ -83,11 +111,12 @@ said in a call or written in a note. Phase 1 is out; it is the first step toward
 
 | Platform | Status |
 |----------|--------|
-| macOS    | **0.1.0** — macOS 14.2 or later, Apple silicon |
+| macOS    | **0.2.0** — macOS 14.2 or later, Apple silicon |
 | Windows  | Planned |
 
-Dictation (speak and get text wherever you are writing) and turning audio files into
-searchable text are planned after phase 1.
+Next, in phase 3: a chat over everything Trama knows, with citations; a connection to
+Claude through MCP; and importing documents. Dictation (speak and get text wherever you
+are writing) and turning audio files into searchable text come later.
 
 ## Install
 
