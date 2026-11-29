@@ -14,8 +14,9 @@
 //!   last, and the curator never asks about such a change either
 //!   ([`Library::preview_change`]), nor asks again a question the user answered;
 //! - a source processed again (a note edited after the curator read it, a meeting
-//!   transcribed again) is compared with the earlier runs, and the earlier runs' open
-//!   doubts are marked obsolete:
+//!   transcribed again, a source read again after the backlog) is compared with the
+//!   earlier runs. An open or skipped doubt of an earlier run that this run asks again
+//!   stays as it is, and the others are marked obsolete. As for the items:
 //!   - an item found again is left as it is;
 //!   - an item not found again whose quote the new version still has is kept;
 //!   - an item whose quote is gone is updated to the new wording when the new version
@@ -90,7 +91,6 @@ pub struct Report {
 /// Applies a run of the curator to the library. See the module documentation.
 pub(crate) fn apply(library: &mut Library, input: &Input<'_>) -> Result<Report> {
     let mut applier = Applier::new(library, input)?;
-    applier.obsolete_earlier_doubts()?;
     let plan = applier.plan_projects()?;
     for person in &input.curation.people {
         applier.person(
@@ -104,6 +104,7 @@ pub(crate) fn apply(library: &mut Library, input: &Input<'_>) -> Result<Report> 
     applier.ask_assignments(&plan, &placed)?;
     applier.ask_new_project(&plan, &placed)?;
     applier.retract_changes_to_other_items()?;
+    applier.settle_earlier_doubts()?;
     Ok(applier.report)
 }
 
@@ -194,6 +195,10 @@ struct Applier<'a, 'l> {
     report: Report,
     /// Questions already asked or answered, by kind: they are not asked again.
     asked: HashMap<DoubtKind, HashSet<String>>,
+    /// Open or skipped doubts of earlier runs on the source, by kind and question.
+    earlier: HashMap<(DoubtKind, String), Id>,
+    /// Those this run asks again: they stay as they are.
+    asked_again: HashSet<Id>,
     /// Items of earlier runs on the source, by kind and folded text: (id, project).
     previous: HashMap<(ItemKind, String), (Id, Option<Id>)>,
     /// The same items, in order.
@@ -315,10 +320,22 @@ fn subject(question: &DoubtQuestion) -> Option<String> {
 impl<'a, 'l> Applier<'a, 'l> {
     fn new(library: &'l mut Library, input: &'a Input<'a>) -> Result<Self> {
         let mut asked: HashMap<DoubtKind, HashSet<String>> = HashMap::new();
+        // The doubts of earlier runs on the source: asked again, they stay; the others
+        // no longer apply ([`Self::settle_earlier_doubts`]).
+        let mut earlier = HashMap::new();
+        for doubt in library.pending_source_doubts(input.source_id)? {
+            if doubt.curation_id != Some(input.curation_id)
+                && let Some(subject) = subject(&doubt.question)
+            {
+                earlier.entry((doubt.kind, subject)).or_insert(doubt.id);
+            }
+        }
+        let earlier_ids: HashSet<Id> = earlier.values().copied().collect();
         for doubt in library.open_doubts()? {
             // Every source that proposes a new project keeps its own doubt, so that
             // accepting the project assigns all of them; the queue lists one.
             if doubt.curation_id != Some(input.curation_id)
+                && !earlier_ids.contains(&doubt.id)
                 && doubt.kind != DoubtKind::NewProject
                 && let Some(subject) = subject(&doubt.question)
             {
@@ -389,6 +406,8 @@ impl<'a, 'l> Applier<'a, 'l> {
             input,
             report: Report::default(),
             asked,
+            earlier,
+            asked_again: HashSet::new(),
             previous,
             previous_items,
             undone,
@@ -452,10 +471,15 @@ impl<'a, 'l> Applier<'a, 'l> {
             confidence: Some(confidence),
             options,
         };
-        if let Some(subject) = subject(&question)
-            && !self.asked.entry(kind).or_default().insert(subject)
-        {
-            return Ok(());
+        if let Some(subject) = subject(&question) {
+            // An earlier run on the source asked the same: its doubt stays as it is.
+            if let Some(&earlier) = self.earlier.get(&(kind, subject.clone())) {
+                self.asked_again.insert(earlier);
+                return Ok(());
+            }
+            if !self.asked.entry(kind).or_default().insert(subject) {
+                return Ok(());
+            }
         }
         self.library.add_doubt(NewDoubt {
             kind,
@@ -480,11 +504,14 @@ impl<'a, 'l> Applier<'a, 'l> {
         ]
     }
 
-    /// Open doubts of earlier runs on the source no longer apply: this run asks again
-    /// what still needs asking.
-    fn obsolete_earlier_doubts(&mut self) -> Result<()> {
+    /// The open or skipped doubts of earlier runs on the source that this run did not
+    /// ask again no longer apply. Those it asked again stay as they are, so reading an
+    /// unchanged version again leaves the review queue as it was.
+    fn settle_earlier_doubts(&mut self) -> Result<()> {
         for doubt in self.library.pending_source_doubts(self.input.source_id)? {
-            if doubt.curation_id != Some(self.input.curation_id) {
+            if doubt.curation_id != Some(self.input.curation_id)
+                && !self.asked_again.contains(&doubt.id)
+            {
                 self.library.mark_doubt_obsolete(doubt.id)?;
                 self.report.obsolete += 1;
             }

@@ -143,8 +143,9 @@ pub trait JobHandler: Send + Sync {
     /// One target to work on when the queue has nothing else due, for background work
     /// that must not hold up the rest, like the curator's backlog. The runner queues it
     /// and asks again once the queue is idle again, so it should return `None` while its
-    /// previous one is still queued or running. None by default.
-    fn when_idle(&self, library: &Library) -> Result<Option<Id>> {
+    /// previous one is still queued or running. It may record what it needs to tell its
+    /// work apart later. None by default.
+    fn when_idle(&self, library: &mut Library) -> Result<Option<Id>> {
         let _ = library;
         Ok(None)
     }
@@ -479,7 +480,7 @@ fn fill_idle_queue(shared: &Shared) -> bool {
     for handler in &shared.handlers {
         let kind = handler.kind();
         let name = kind.as_str();
-        let next = handler.when_idle(&lock(&shared.library));
+        let next = handler.when_idle(&mut lock(&shared.library));
         let target = match next {
             Ok(Some(target)) => target,
             Ok(None) => continue,
