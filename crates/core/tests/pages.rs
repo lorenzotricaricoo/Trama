@@ -850,6 +850,80 @@ fn a_failed_write_is_not_tried_again_until_the_page_is_touched() {
     drop(runner);
 }
 
+#[test]
+fn a_page_whose_facts_are_all_gone_is_written_again_empty() {
+    let server = MockServer::start_with(|request| chat(&good_reply(request)));
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (runner, events) = setup.start();
+    events.page_written();
+    events.page_written();
+    let page = setup
+        .lib()
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    let first = setup.lib().latest_page_version(page.id).unwrap().unwrap();
+    let calls = server.requests().len();
+
+    // The user removes every item of the project: its page has nothing left to say.
+    {
+        let mut library = setup.lib();
+        let items = library
+            .items(&ItemFilter {
+                project_id: Some(atlas.project),
+                ..ItemFilter::default()
+            })
+            .unwrap();
+        assert_eq!(items.len(), 3);
+        for item in items {
+            library
+                .apply_change(NewChange::remove(
+                    Actor::User,
+                    TargetKind::Item,
+                    item.item.id,
+                ))
+                .unwrap();
+        }
+    }
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    runner.notify();
+    assert_eq!(events.page_written().state, JobState::Done);
+    // Giulia's page, whose only action is gone too.
+    assert_eq!(events.page_written().state, JobState::Done);
+
+    let library = setup.lib();
+    let versions = library.page_versions(page.id).unwrap();
+    assert_eq!(versions.len(), 2, "an empty version replaces the last one");
+    let empty = &versions[0];
+    assert_eq!(empty.number, 2);
+    assert!(parse_body(&empty.body).is_empty(), "{}", empty.body);
+    assert!(empty.sections.is_empty());
+    assert!(library.page_citations(empty.id).unwrap().is_empty());
+    // Its history stays, and nothing was asked of the model.
+    assert_eq!(versions[1], first);
+    assert_eq!(server.requests().len(), calls);
+    assert_eq!(library.page(page.id).unwrap().stale_since, None);
+    drop(library);
+
+    // Written once: a later change that leaves it empty adds no version.
+    setup
+        .lib()
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Project,
+            atlas.project,
+            fields(json!({"description": "Portale clienti, in pausa"})),
+        ))
+        .unwrap();
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    runner.notify();
+    assert_eq!(events.page_written().state, JobState::Done);
+    assert_eq!(setup.lib().page_versions(page.id).unwrap().len(), 2);
+    assert_eq!(server.requests().len(), calls);
+}
+
 // --- The evaluation's page cases ---
 
 fn page_cases_dir() -> PathBuf {

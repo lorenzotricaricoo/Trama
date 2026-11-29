@@ -10,6 +10,8 @@
 //!   a change made while it runs is written by the next run.
 //! - Only the sections whose facts changed are written; the others are copied. When
 //!   nothing changed, no version is added.
+//! - A written page whose facts are all gone (every item removed) gets an empty version,
+//!   without a model call; the versions before it stay in its history.
 //! - A section the reply leaves without a cited sentence is left out of the version. When
 //!   no section is left, no version is added and the job fails for good
 //!   (`degenerate_output`): the page stays stale, and the sweep leaves it alone until a
@@ -131,11 +133,33 @@ impl WritePage {
         if plan.unchanged(previous.as_ref()) {
             return Ok(());
         }
+        let model_id = model.model.model_id.clone();
         if plan.copied.is_empty() && plan.rewrite.is_empty() {
-            // Nothing left to say (every item removed): the last version stays.
+            // Nothing left to say (every item removed): an empty version, without asking
+            // the model, so the page no longer says what is gone; its history stays (B20).
+            // A page never written has nothing to replace.
+            if previous.is_none() {
+                return Ok(());
+            }
+            let version = NewPageVersion {
+                body: String::new(),
+                language,
+                model: model_id,
+                prompt_version: PAGE_PROMPT_VERSION.to_owned(),
+                sections: Default::default(),
+                citations: Vec::new(),
+            };
+            let mut library = ctx.library();
+            if !ctx.still_running(&library)? {
+                return Err(JobError::stopped());
+            }
+            let stored = library.add_page_version(page_id, &version)?;
+            eprintln!(
+                "trama: wrote version {} of page {page_id}: empty, nothing left to say",
+                stored.number
+            );
             return Ok(());
         }
-        let model_id = model.model.model_id.clone();
         let written = if plan.rewrite.is_empty() {
             super::Written::default()
         } else {

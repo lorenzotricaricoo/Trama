@@ -371,13 +371,16 @@ impl Library {
         Ok(())
     }
 
-    /// Writes a new version of a page, numbered after the last one.
+    /// Writes a new version of a page, numbered after the last one. An empty version (no
+    /// body, sections or citations) says the page has nothing left to say.
     pub fn add_page_version(
         &mut self,
         page_id: Id,
         version: &NewPageVersion,
     ) -> Result<PageVersion> {
-        if version.body.trim().is_empty() {
+        if version.body.trim().is_empty()
+            && !(version.sections.is_empty() && version.citations.is_empty())
+        {
             return Err(StorageError::Invalid("a page version needs a body"));
         }
         let now = self.now();
