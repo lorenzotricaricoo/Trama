@@ -1422,8 +1422,8 @@ impl Library {
     /// A change by the curator is skipped when the user refused it before (they undid a
     /// change with the same fingerprint, for a mention of a person one made for the same
     /// source, or removed the record it created), and leaves alone the fields the user
-    /// changed last. Fields that already hold the given values are left out; a change that
-    /// would change nothing is skipped.
+    /// changed last (on an item, answering a doubt does not count). Fields that already
+    /// hold the given values are left out; a change that would change nothing is skipped.
     pub fn apply_change(&mut self, change: NewChange) -> Result<ChangeOutcome> {
         let now = self.now();
         let tx = self.conn.savepoint()?;
