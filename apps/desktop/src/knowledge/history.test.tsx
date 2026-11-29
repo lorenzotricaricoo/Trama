@@ -11,12 +11,15 @@ const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   page: null as unknown,
   history: [] as unknown[],
+  /** Commands that reject, to see what the screen does on a failure. */
+  failing: new Set<string>(),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
   invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
     core.calls.push({ cmd, args });
+    if (core.failing.has(cmd)) return Promise.reject(new Error(`${cmd} failed`));
     switch (cmd) {
       case 'get_project_page':
         return Promise.resolve(core.page);
@@ -168,6 +171,7 @@ beforeEach(() => {
   core.calls = [];
   core.page = page();
   core.history = HISTORY;
+  core.failing = new Set();
 });
 
 describe('History drawer', () => {
@@ -317,6 +321,31 @@ describe('Notes for the curator', () => {
         text: 'Marco sends them',
       }),
     );
+  });
+
+  it('keeps the composer and its text when the note is not saved, to try again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.failing.add('add_curator_note');
+    const { user, onNotice } = renderProject();
+    await screen.findByText('Send the test keys');
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Note for the curator' }),
+      'Atlas is also called Portal',
+    );
+    await user.click(screen.getByRole('button', { name: /Save the note/ }));
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenLastCalledWith('The note was not saved. Try again.'),
+    );
+    expect(screen.getByRole('textbox', { name: 'Note for the curator' })).toHaveValue(
+      'Atlas is also called Portal',
+    );
+
+    core.failing.delete('add_curator_note');
+    await user.click(screen.getByRole('button', { name: /Save the note/ }));
+    await waitFor(() => expect(onNotice.mock.lastCall?.[0]).toBe('Note for the curator saved'));
+    expect(screen.queryByRole('textbox', { name: 'Note for the curator' })).not.toBeInTheDocument();
+    expect(commands('add_curator_note')).toHaveLength(2);
   });
 
   it('cancels the composer with Escape', async () => {

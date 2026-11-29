@@ -86,21 +86,24 @@ export function CuratorNotes({
     console.error('Cannot save the note', error);
     onNotice(t('note-failed'));
   };
+  // The composer stays open, with its text, until the core saved the note: a failure
+  // keeps what the user wrote, to try again.
+  const [saving, setSaving] = useState(false);
   const save = () => {
-    if (!composer) return;
+    if (!composer || saving) return;
     const text = composer.text.trim();
     if (!text) return;
     const { target, editing } = composer;
-    setComposer(null);
-    if (editing) {
-      editCuratorNote(editing, text)
-        .then((change) => announce(t('note-edited'), change))
-        .catch(fail);
-    } else {
-      addCuratorNote(target.kind, target.id, text)
-        .then((change) => announce(t('note-saved'), change))
-        .catch(fail);
-    }
+    setSaving(true);
+    const saved = editing
+      ? editCuratorNote(editing, text).then((change) => announce(t('note-edited'), change))
+      : addCuratorNote(target.kind, target.id, text).then((change) =>
+          announce(t('note-saved'), change),
+        );
+    saved
+      .then(() => setComposer(null))
+      .catch(fail)
+      .finally(() => setSaving(false));
   };
   const remove = (note: CuratorNote) => {
     removeCuratorNote(note.id)
@@ -184,7 +187,11 @@ export function CuratorNotes({
               <Button className="btn" onPress={() => setComposer(null)}>
                 {t('note-cancel')}
               </Button>
-              <Button className="btn pj-primary" isDisabled={!composer.text.trim()} onPress={save}>
+              <Button
+                className="btn pj-primary"
+                isDisabled={saving || !composer.text.trim()}
+                onPress={save}
+              >
                 {composer.editing ? t('note-save-edit') : t('note-save')}
                 <kbd className="kbd nt-kbd" aria-hidden>
                   {shortcut}
