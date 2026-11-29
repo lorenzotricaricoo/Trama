@@ -18,7 +18,7 @@
 //!   curator;
 //! - `curator-v3`: the user's name, when they gave one, in the header of every request;
 //! - `curator-v4`: the deadline of actions (`due_on`), in the extraction and in the items
-//!   the linking step compares.
+//!   the linking step compares; item text without remarks about the source.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -778,12 +778,14 @@ mod tests {
         assert_eq!(fields.len(), 3, "{fields:?}");
     }
 
-    /// The extraction asks for the deadline of actions, worked out from the source date.
+    /// The extraction asks for the deadline of actions, worked out from the source date,
+    /// and for item text without remarks about the source.
     #[test]
-    fn the_extraction_asks_for_deadlines() {
+    fn the_extraction_asks_for_deadlines_and_bare_item_text() {
         let prompt = system(Step::Extraction, "it", &[]);
         assert!(prompt.contains("\"due_on\": the deadline"), "{prompt}");
         assert!(prompt.contains("Never invent a date."));
+        assert!(prompt.contains("No remarks about the source"));
         let schema = schema(Step::Extraction, "it", &[]);
         let action = &schema.schema["properties"]["actions"]["items"];
         assert_eq!(

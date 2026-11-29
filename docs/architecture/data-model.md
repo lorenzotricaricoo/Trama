@@ -548,7 +548,7 @@ A decision, an action, a requirement or an open question.
 |-------|---------|
 | `id` | UUIDv7 |
 | `kind` | `decision`, `action`, `requirement` or `open_question` |
-| `text` | The item in one sentence, in the language of the source |
+| `text` | The item alone in one sentence, in the language of the source, without remarks about the source |
 | `project_id` | The project, or empty |
 | `state` | For actions `open`, `done` or `dropped`; for decisions `active` or `replaced`; for open questions `open` or `answered`; for requirements `active` or `dropped` |
 | `owner_id` | For actions: the person who committed to it |

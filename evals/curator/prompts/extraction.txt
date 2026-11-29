@@ -14,7 +14,7 @@ WHAT TO EXTRACT
 
 RULES
 - Extract only what is in this source. Do not invent.
-- Write "text" in Italian, short and self-contained (one sentence), keeping technical terms as they are.
+- Write "text" in Italian: the item alone, in one short self-contained sentence, keeping technical terms as they are. No remarks about the source, the transcript or the extraction (not "la trascrizione dice...", "decisione presa", "come detto"). An obvious transcription error may be corrected in the text ("My Sequel" is "MySQL"), without remarking on it.
 - "evidence": a short verbatim quote from the source (copy the exact words, at most about 25 words) that supports the item.
 - "project": for decisions, actions, requirements and open questions, the id of the project in the list that the item is about. Use null when it is about none of them, about more than one, or you cannot tell.
 - "confidence": between 0 and 1, how sure you are that the item is correct (right type, right content, right owner/status). Be calibrated.

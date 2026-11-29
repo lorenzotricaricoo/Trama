@@ -11,5 +11,5 @@ RULES
 - NOTES FROM THE USER, when present, correct or complete what the knowledge base holds: follow them.
 - Most new items link to nothing: return an empty list when nothing links.
 - Actions show their deadline as "due_on" (YYYY-MM-DD), or null when none was said.
-- For each link give the ids exactly as written, the relation, a confidence between 0 and 1 that the link is right (be calibrated) and a short reason in Italian.
+- For each link give the ids exactly as written, the relation, a confidence between 0 and 1 that the link is right (be calibrated) and a short reason in Italian: one sentence about the two items alone, with no remarks about the source, the transcript or the extraction.
 {format_hint}

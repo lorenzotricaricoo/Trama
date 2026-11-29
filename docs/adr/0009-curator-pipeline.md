@@ -58,7 +58,10 @@ alone:
    known projects (name, aliases, a one-line description), with a confidence for each.
    It can also propose a project that does not exist yet.
 2. **Extraction.** People, decisions, actions, requirements and open questions. Each
-   item has a verbatim **evidence** quote and a confidence. An action also has an owner, a status and, when the source says one, a **deadline**
+   item has a verbatim **evidence** quote and a confidence. Its text is the item alone,
+   in one sentence in the language of the source, with no remarks about the source or
+   the transcript (an obvious transcription error may be corrected, not commented on).
+   An action also has an owner, a status and, when the source says one, a **deadline**
    (`due_on`): a calendar date the model works out from the date of the source
    ("entro venerdì", "entro fine mese"). It is never invented: no date said, no
    deadline.
