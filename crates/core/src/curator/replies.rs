@@ -5,10 +5,10 @@
 //! prompt version, the messages and the schema, computed here from what the curator
 //! builds, before the client's own format handling. A changed source, provider, model,
 //! prompt version, list of projects or of known items makes another key, so it is asked
-//! again. A kept reply is checked again before it is
-//! used, and asked again if it no longer passes. A reply still cut at the output limit
-//! after the client's raises is kept as the limit it was cut at, so a retry goes straight
-//! to the halves of the request.
+//! again. A kept reply is checked again before it is used, and asked again if it no
+//! longer passes. A reply still cut at the output limit after the client's raises is kept
+//! as the limit it was cut at, so a retry goes straight to the halves of the request,
+//! unless the request may now reach a larger limit (the model's limit was raised).
 //!
 //! The job keeps them in the library ([`crate::storage::Library::keep_curation_reply`]),
 //! which forgets them once they can no longer serve. They are never logged.
@@ -74,14 +74,17 @@ impl Asker<'_> {
                     return Ok(reply);
                 }
             }
-            Some(KeptReply::CutAt(limit)) => {
+            // Unless the request may now go further (the model's limit was raised).
+            Some(KeptReply::CutAt(limit))
+                if output.highest(&messages, self.model.limits()) <= limit =>
+            {
                 return Err(ProviderError::new(
                     ErrorKind::Truncated,
                     format!("reply cut at {limit} tokens of output in an earlier run"),
                 )
                 .cut_at(Some(limit)));
             }
-            None => {}
+            Some(KeptReply::CutAt(_)) | None => {}
         }
         match self.model.ask_value_within(messages, schema, output, check) {
             Ok(value) => {
@@ -190,18 +193,62 @@ mod tests {
         store: &OneReply,
         check: &dyn Fn(&Value) -> Result<(), ProviderError>,
     ) -> Result<Value, ProviderError> {
-        let model = unreachable_model();
+        ask_within(&unreachable_model(), store, OutputLimit::new(100), check)
+    }
+
+    fn ask_within(
+        model: &TaskModelClient,
+        store: &OneReply,
+        output: OutputLimit,
+        check: &dyn Fn(&Value) -> Result<(), ProviderError>,
+    ) -> Result<Value, ProviderError> {
         let asker = Asker {
-            model: &model,
+            model,
             replies: store,
             halvings: &Cell::new(0),
         };
         asker.ask(
             vec![Message::system("s"), Message::user("u")],
             &schema("a"),
-            OutputLimit::new(100),
+            output,
             check,
         )
+    }
+
+    #[test]
+    fn a_reply_kept_as_cut_below_what_the_request_may_now_reach_is_asked_again() {
+        let model = unreachable_model();
+        let cut_at = |limit: u32, output: OutputLimit, model: &TaskModelClient| {
+            ask_within(
+                model,
+                &store(Some(KeptReply::CutAt(limit))),
+                output,
+                &|_| Ok(()),
+            )
+            .unwrap_err()
+            .kind
+        };
+        // 100 raised twice reaches 400: a reply cut there is cut again.
+        assert_eq!(
+            cut_at(400, OutputLimit::new(100), &model),
+            ErrorKind::Truncated
+        );
+        // Cut lower than that: the request may now go further, so it is asked.
+        assert_eq!(
+            cut_at(200, OutputLimit::new(100), &model),
+            ErrorKind::Network
+        );
+        // Halves start at the limit they were cut at, with no raise.
+        let halves = OutputLimit::new(100)
+            .for_halves(&ProviderError::new(ErrorKind::Truncated, "cut").cut_at(Some(400)));
+        assert_eq!(cut_at(400, halves, &model), ErrorKind::Truncated);
+        // Cut at the largest output of a model whose limit is unknown, then the user sets
+        // a larger one: asked.
+        let default = OutputLimit::new(8192);
+        assert_eq!(cut_at(16_384, default, &model), ErrorKind::Truncated);
+        let mut larger = unreachable_model();
+        larger.model.overrides.max_output_tokens = Some(32_768);
+        assert_eq!(cut_at(16_384, default, &larger), ErrorKind::Network);
     }
 
     fn store(reply: Option<KeptReply>) -> OneReply {

@@ -603,7 +603,7 @@ did not finish, so that a retry of the same version does not pay for it again.
 | `curation_id` | The run that paid for it |
 | `key` | A hash of the provider (its id and address), the model, the prompt version, the messages and the schema of the request. A changed source (a new version), provider, model, prompt version, list of projects or of known items makes another key, so it is asked again |
 | `reply` | The JSON reply, as it passed its checks. Checked again before it is used |
-| `cut_at` | Instead of a reply: the reply was still cut at this output limit after the client's raises, so a retry asks for the halves of the request at once |
+| `cut_at` | Instead of a reply: the reply was still cut at this output limit after the client's raises, so a retry asks for the halves of the request at once; unless the request may now reach a larger limit (the model's limit was raised), then it is asked again |
 | `created_at` | Bookkeeping |
 
 A retry uses the replies kept by the runs of the same version that did not end `done`.
