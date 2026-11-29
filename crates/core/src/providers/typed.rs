@@ -35,8 +35,9 @@ impl TaskModelClient {
         output: OutputLimit,
         check: &dyn Fn(&Value) -> Result<(), ProviderError>,
     ) -> Result<T, ProviderError> {
+        // The output limit is set by `output` alone, in the client.
         let reply = self.client.chat_structured_within(
-            &self.request(messages, Some(output.tokens)),
+            &self.request(messages, None),
             schema,
             self.limits(),
             output,

@@ -235,7 +235,8 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
         recovery.interrupted_recordings.push(super::parse_id(&id)?);
     }
     // A run of the curator cut short wrote nothing: its changes are written with its end,
-    // in one transaction (#174). Its job, put back in the queue, starts a new one.
+    // in one transaction (#174). Its job, handled above, either goes back in the queue
+    // and starts a new run, or, if that was its last attempt, fails as interrupted.
     tx.execute(
         "UPDATE curation SET state = 'failed', finished_at = ?1 WHERE state = 'running'",
         [now],

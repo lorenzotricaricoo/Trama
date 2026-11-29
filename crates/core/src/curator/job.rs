@@ -29,20 +29,20 @@
 //! the `extraction` task the job waits in the queue, with the error `no_model_for_task`,
 //! until the user chooses one.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
 use super::apply::{self, Input, Report};
 use super::linking::{self, KnownItem};
-use super::{KnownProject, PROMPT_VERSION, SourceError, SourceText, curate};
+use super::{KnownProject, PROMPT_VERSION, SourceError, SourceText, curate_counting};
 use crate::jobs::{self, JobContext, JobError, JobHandler};
 use crate::providers::{self, ClientConfig, ProviderError, SecretStore, TaskModelClient};
 use crate::storage::{
     CurationState, Id, ItemFilter, ItemKind, ItemState, JOB_ERROR_NO_MODEL, JOB_WAITS_FOR_USER,
     Job, JobKind, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind, StorageError,
-    TargetKind,
-    Timestamp, date_of,
+    TargetKind, Timestamp, date_of,
 };
 
 /// Share of the progress bar taken by assignment, extraction and filter; linking and
@@ -208,7 +208,10 @@ impl Curate {
         // A run that wrote its changes was marked done with them, in one transaction.
         // Any other end, a panic included, leaves nothing of the run: it is marked
         // failed, so it never stays `running`.
-        let result = catch_unwind(AssertUnwindSafe(|| self.run_pipeline(job, ctx, &prepared)));
+        let halvings = Cell::new(0);
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            self.run_pipeline(job, ctx, &prepared, &halvings)
+        }));
         if !matches!(result, Ok(Ok(Some(_))))
             && let Err(err) = ctx
                 .library()
@@ -222,10 +225,11 @@ impl Curate {
         let result = result.unwrap_or_else(|panic| resume_unwind(panic));
         if let Err(err) = &result {
             eprintln!(
-                "trama: curation of source {} wrote nothing ({}); {} replies asked again with a larger output limit",
+                "trama: curation of source {} wrote nothing ({}); {} replies asked again with a larger output limit, {} requests halved",
                 job.target()?,
                 err.code,
                 prepared.model.client.raises(),
+                halvings.get(),
             );
         }
         let Some(report) = result? else {
@@ -264,14 +268,16 @@ impl Curate {
         job: &Job,
         ctx: &JobContext,
         prepared: &Prepared,
+        halvings: &Cell<u32>,
     ) -> Result<Option<Report>, JobError> {
         let source_id = job.target()?;
-        let curation = curate(
+        let curation = curate_counting(
             &prepared.model,
             &prepared.text,
             &prepared.projects,
             &|f| ctx.progress(f * PIPELINE_SHARE),
             &|| ctx.should_stop(),
+            halvings,
         )?;
 
         let (known, notes) = {

@@ -130,7 +130,8 @@ pub struct Curation {
     /// one request).
     pub parts: usize,
     /// Requests split in two because their reply was still cut at the output limit
-    /// after the client's raises: extraction parts and lists of filter candidates.
+    /// after the client's raises: extraction parts and lists of filter candidates. After
+    /// a refusal as too long, those of the run cut short are counted too.
     pub halvings: u32,
     pub assignment: AssignmentProposal,
     pub people: Vec<ProposedPerson>,
@@ -287,13 +288,34 @@ pub fn curate(
     progress: &dyn Fn(f32),
     should_stop: &dyn Fn() -> bool,
 ) -> Result<Curation, JobError> {
+    curate_counting(
+        model,
+        source,
+        projects,
+        progress,
+        should_stop,
+        &Cell::new(0),
+    )
+}
+
+/// [`curate`], counting the requests it halves in `halvings` as it goes, so the count is
+/// known when it fails too. The count is never reset: after a refusal as too long, the
+/// halvings of the run cut short stay in it, as they were paid for.
+pub fn curate_counting(
+    model: &TaskModelClient,
+    source: &SourceText,
+    projects: &[KnownProject],
+    progress: &dyn Fn(f32),
+    should_stop: &dyn Fn() -> bool,
+    halvings: &Cell<u32>,
+) -> Result<Curation, JobError> {
     let run = Run {
         model,
         source,
         projects,
         progress,
         should_stop,
-        halvings: Cell::new(0),
+        halvings,
     };
     let budget = Budget::new(model.limits(), source, projects)?;
     match run.curate(budget) {
@@ -389,7 +411,7 @@ struct Run<'a> {
     progress: &'a dyn Fn(f32),
     should_stop: &'a dyn Fn() -> bool,
     /// [`Curation::halvings`] so far.
-    halvings: Cell<u32>,
+    halvings: &'a Cell<u32>,
 }
 
 impl Run<'_> {
