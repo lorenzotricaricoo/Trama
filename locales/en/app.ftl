@@ -67,6 +67,10 @@ job-write_page = The curator is writing a page
 job-queued = Waiting
 # The curator's sources wait for its model (Settings › Providers and models).
 job-waiting-curator-model = Choose a model for the curator
+# The curator reads the sources recorded before it, oldest first (read or given up on, of all).
+job-backlog = Reading earlier sources: { $done } of { $total }
+# The same, paused until next month or until the budget is raised (Settings › Providers and models › Usage and budget).
+job-backlog-paused-budget = Budget reached: earlier sources paused at { $done } of { $total }
 # Further background jobs after the one shown.
 job-more = +{ $count }
 

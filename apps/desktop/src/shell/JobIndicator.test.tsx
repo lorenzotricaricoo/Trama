@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
+import type { CuratorBacklog } from '../jobs/useCuratorBacklog';
 import type { Job } from '../jobs/useJobs';
 import { JobIndicator } from './JobIndicator';
 
@@ -18,10 +19,28 @@ function job(id: string, change: Partial<Job>): Job {
   };
 }
 
-function renderWith(jobs: Job[]) {
+function backlog(change: Partial<CuratorBacklog> = {}): CuratorBacklog {
+  return {
+    started: true,
+    total: 120,
+    done: 33,
+    failed: 1,
+    remaining: 86,
+    jobId: 'backlog-job',
+    paused: null,
+    resumesAt: null,
+    ...change,
+  };
+}
+
+function renderWith(
+  jobs: Job[],
+  reading: CuratorBacklog | null = null,
+  locale: 'en' | 'it' = 'en',
+) {
   return render(
-    <I18nProvider locale="en">
-      <JobIndicator jobs={jobs} />
+    <I18nProvider locale={locale}>
+      <JobIndicator jobs={jobs} backlog={reading} />
     </I18nProvider>,
   );
 }
@@ -57,5 +76,65 @@ describe('JobIndicator', () => {
   it('says when the curator waits for a model to be chosen', () => {
     renderWith([job('a', { state: 'queued', kind: 'curate', errorCode: 'no_model_for_task' })]);
     expect(screen.getByRole('status')).toHaveTextContent('Choose a model for the curator');
+  });
+
+  describe('with the backlog of earlier sources', () => {
+    it('counts the sources read instead of showing each one', () => {
+      renderWith([job('backlog-job', { kind: 'curate', progress: 0.4 })], backlog());
+      const status = screen.getByRole('status');
+      expect(status).toHaveTextContent('Reading earlier sources: 34 of 120');
+      expect(status).not.toHaveTextContent('40%');
+    });
+
+    it('stays visible between two of its sources', () => {
+      renderWith([], backlog());
+      expect(screen.getByRole('status')).toHaveTextContent('Reading earlier sources: 34 of 120');
+    });
+
+    it('lets new work go first', () => {
+      renderWith(
+        [
+          job('backlog-job', { kind: 'curate', state: 'queued' }),
+          job('new', { kind: 'summarize', progress: 0.5 }),
+        ],
+        backlog(),
+      );
+      const status = screen.getByRole('status');
+      expect(status).toHaveTextContent('Summarizing');
+      expect(status).toHaveTextContent('+1');
+    });
+
+    it('says when it is paused at the budget limit', () => {
+      renderWith(
+        [job('backlog-job', { kind: 'curate', state: 'queued', errorCode: 'budget_exceeded' })],
+        backlog({ paused: 'budget', resumesAt: 1_801_000_000_000 }),
+      );
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Budget reached: earlier sources paused at 34 of 120',
+      );
+    });
+
+    it("says when it waits for the curator's model", () => {
+      renderWith(
+        [job('backlog-job', { kind: 'curate', state: 'queued', errorCode: 'no_model_for_task' })],
+        backlog({ paused: 'model' }),
+      );
+      expect(screen.getByRole('status')).toHaveTextContent('Choose a model for the curator');
+    });
+
+    it('is hidden before the welcome is answered and once it is over', () => {
+      const { unmount } = renderWith([], backlog({ started: false }));
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      unmount();
+      renderWith([], backlog({ done: 119, remaining: 0 }));
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('speaks Italian', () => {
+      renderWith([], backlog(), 'it');
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Lettura delle fonti precedenti: 34 di 120',
+      );
+    });
   });
 });

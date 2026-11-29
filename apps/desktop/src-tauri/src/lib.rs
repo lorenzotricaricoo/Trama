@@ -5,6 +5,7 @@
 
 mod activity;
 mod background;
+mod backlog;
 mod dock_icon;
 mod doubts;
 mod history;
@@ -405,6 +406,7 @@ pub fn run() {
             profile::update_profile_details,
             profile::curator_welcome_state,
             profile::finish_curator_welcome,
+            backlog::curator_backlog_progress,
             recording::start_recording,
             recording::stop_recording,
             recording::recording_status,

@@ -239,8 +239,14 @@ mod tests {
         PHASE_1_TABLES
             .iter()
             .map(|(table, order)| {
+                // Opening the library stores when the curator first saw it (#87).
+                let filter = if *table == "setting" {
+                    "WHERE key <> 'curator.since'"
+                } else {
+                    ""
+                };
                 let mut stmt = conn
-                    .prepare(&format!("SELECT * FROM {table} ORDER BY {order}"))
+                    .prepare(&format!("SELECT * FROM {table} {filter} ORDER BY {order}"))
                     .unwrap();
                 let columns = stmt.column_count();
                 let rows = stmt
@@ -284,6 +290,10 @@ mod tests {
             })
             .unwrap();
         assert_eq!(broken, 0);
+
+        // Its live sources are the curator's backlog, once the welcome is answered.
+        let backlog = library.curator_backlog().unwrap();
+        assert_eq!((backlog.started, backlog.total), (false, 2));
 
         // Search, jobs and sealed versions behave as before.
         let found: i64 = library

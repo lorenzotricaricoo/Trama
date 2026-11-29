@@ -1755,8 +1755,11 @@ impl Library {
 
     /// Notes whose current version is still open and was last edited at or before
     /// `idle_since`, with no curate job queued or running: the curator seals and reads
-    /// them (ADR 0009, "When it runs"). Notes in the trash are left out.
+    /// them (ADR 0009, "When it runs"). Notes in the trash are left out, and so are the
+    /// notes of the backlog the curator has not reached yet: they wait for their turn,
+    /// oldest first ([`Library::next_backlog_source`]).
     pub fn idle_open_notes(&self, idle_since: Timestamp) -> Result<Vec<Id>> {
+        let since = self.curator_since()?;
         let mut stmt = self.conn.prepare_cached(
             "SELECT s.id FROM source s
              JOIN source_version v ON v.source_id = s.id
@@ -1765,9 +1768,11 @@ impl Library {
                AND v.sealed_at IS NULL AND v.edited_at <= ?1
                AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = 'curate' AND j.target_id = s.id
                                    AND j.state IN ('queued', 'running'))
+               AND (s.created_at >= ?2
+                    OR EXISTS (SELECT 1 FROM job j WHERE j.kind = 'curate' AND j.target_id = s.id))
              ORDER BY v.edited_at, s.id",
         )?;
-        let rows = stmt.query_map([idle_since], |row| id_column(row, 0))?;
+        let rows = stmt.query_map(params![idle_since, since], |row| id_column(row, 0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

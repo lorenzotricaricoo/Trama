@@ -14,6 +14,11 @@
 //! when told to ([`Runner::request_sweep`]), and queues a job for each. A kind with no
 //! target, like the curator's `maintain` pass, is asked instead whether a pass is due
 //! ([`JobHandler::pass_due`]); there is never more than one queued or running.
+//!
+//! Other work fills the time the queue is idle, like the curator's backlog of sources
+//! recorded before it (#87): whenever no job is due, the runner asks each handler for one
+//! more target ([`JobHandler::when_idle`]) and queues it. Anything queued meanwhile, like
+//! a meeting just recorded, goes first.
 
 mod delete_audio;
 mod transcribe;
@@ -28,8 +33,8 @@ pub use delete_audio::DeleteAudio;
 pub use transcribe::Transcribe;
 
 use crate::storage::{
-    Id, JOB_ERROR_BUDGET_EXCEEDED, Job, JobKind, Library, Result, StorageError, Timestamp,
-    month_start,
+    Id, JOB_ERROR_BUDGET_EXCEEDED, Job, JobKind, JobState, Library, Result, StorageError,
+    Timestamp, month_start,
 };
 
 /// The library shared by the runner and the app.
@@ -133,6 +138,15 @@ pub trait JobHandler: Send + Sync {
     fn pass_due(&self, library: &Library) -> Result<bool> {
         let _ = library;
         Ok(false)
+    }
+
+    /// One target to work on when the queue has nothing else due, for background work
+    /// that must not hold up the rest, like the curator's backlog. The runner queues it
+    /// and asks again once the queue is idle again, so it should return `None` while its
+    /// previous one is still queued or running. None by default.
+    fn when_idle(&self, library: &Library) -> Result<Option<Id>> {
+        let _ = library;
+        Ok(None)
     }
 }
 
@@ -390,6 +404,7 @@ fn work(shared: &Shared) {
         let claimed = lock(&shared.library).claim_job(&kinds);
         match claimed {
             Ok(Some(job)) => run(shared, job),
+            Ok(None) if fill_idle_queue(shared) => {}
             Ok(None) => {
                 let wait = {
                     let library = lock(&shared.library);
@@ -456,6 +471,42 @@ fn sweep(shared: &Shared) {
             None => {}
         }
     }
+}
+
+/// Queues the work a handler does when nothing else is due ([`JobHandler::when_idle`]).
+/// True when a job that can run now was queued.
+fn fill_idle_queue(shared: &Shared) -> bool {
+    for handler in &shared.handlers {
+        let kind = handler.kind();
+        let name = kind.as_str();
+        let next = handler.when_idle(&lock(&shared.library));
+        let target = match next {
+            Ok(Some(target)) => target,
+            Ok(None) => continue,
+            Err(err) => {
+                eprintln!("trama: cannot tell which {name} job comes next: {err}");
+                continue;
+            }
+        };
+        let queued = {
+            let mut library = lock(&shared.library);
+            let now = library.now();
+            library
+                .enqueue_job(kind, target)
+                .map(|job| (job.state == JobState::Queued && job.run_after <= now, job))
+        };
+        match queued {
+            Ok((due, job)) => {
+                shared.emit(job, None);
+                // A job already queued and not due yet would make the worker spin.
+                if due {
+                    return true;
+                }
+            }
+            Err(err) => eprintln!("trama: cannot queue {name} for {target}: {err}"),
+        }
+    }
+    false
 }
 
 /// Midnight UTC of the first day of the month after the one that contains `at`, when

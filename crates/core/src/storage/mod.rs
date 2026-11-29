@@ -9,6 +9,7 @@
 #[macro_use]
 mod model;
 
+mod backlog;
 mod changes;
 mod doubts;
 mod error;
@@ -33,6 +34,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+pub use backlog::{BacklogPause, CuratorBacklog};
 pub use changes::Fields;
 pub use error::{Result, StorageError};
 pub use jobs::*;
@@ -143,6 +145,7 @@ impl Library {
         conn.pragma_update(None, "foreign_keys", true)?;
         let recovery = jobs::recover(&mut conn, clock.now())?;
         knowledge::ensure_me(&conn, clock.now())?;
+        backlog::ensure_curator_since(&conn, clock.now())?;
 
         Ok(Self {
             root,

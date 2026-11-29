@@ -1,5 +1,6 @@
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import type { CuratorBacklog } from '../jobs/useCuratorBacklog';
 import type { Job } from '../jobs/useJobs';
 import { Hint } from '../ui/Hint';
 import { CaretLeftIcon } from '../ui/icons';
@@ -11,6 +12,8 @@ interface TopBarProps {
   canGoBack: boolean;
   onBack: () => void;
   jobs: readonly Job[];
+  /** The curator's backlog of sources from before it, counted in the indicator. */
+  backlog?: CuratorBacklog | null;
   /** The time recorded, while recording: a pill that shows the recording panel. */
   recordingClock?: string;
   onShowRecording: () => void;
@@ -22,6 +25,7 @@ export function TopBar({
   canGoBack,
   onBack,
   jobs,
+  backlog = null,
   recordingClock,
   onShowRecording,
 }: TopBarProps) {
@@ -46,7 +50,7 @@ export function TopBar({
         {title}
       </span>
       <div className="topbar-end" data-tauri-drag-region>
-        <JobIndicator jobs={jobs} />
+        <JobIndicator jobs={jobs} backlog={backlog} />
         {recordingClock !== undefined && (
           <Hint label={t('record-show-panel')} placement="bottom">
             <Button

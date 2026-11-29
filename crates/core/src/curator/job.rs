@@ -9,6 +9,10 @@
 //!   text the curator read never changes;
 //! - an **imported note** right away (the import queues it; its version is sealed).
 //!
+//! - a source recorded **before the curator** (a library upgraded from 0.1.0), once the
+//!   user answered or skipped the phase 2 welcome: one at a time, oldest first, when
+//!   nothing else is due ([`JobHandler::when_idle`], [`Library::next_backlog_source`]).
+//!
 //! A version already curated is not curated again; a new version (a meeting transcribed
 //! again) is, and compared with the previous run ([`super::apply`]). Each run is a
 //! `curation` row, `done` or `failed`. Model calls have the client's retries and record
@@ -248,7 +252,8 @@ impl Curate {
                     projects.push(id);
                 }
             }
-            known_items(&library, source_id, &projects, &curation)?
+            let occurred_at = library.source(source_id)?.occurred_at;
+            known_items(&library, source_id, occurred_at, &projects, &curation)?
         };
         if ctx.should_stop() {
             return Err(JobError::stopped());
@@ -288,9 +293,15 @@ impl Curate {
 
 /// The decisions in force and open actions of `projects` that come from other sources,
 /// oldest first, and the user's notes about the projects, people and items involved.
+///
+/// Items first said in a source that took place after this one (`occurred_at`) are left
+/// out: a source never closes an action or replaces a decision that did not exist yet.
+/// That happens when an older source is curated after a newer one, like the backlog of
+/// sources recorded before the curator, read while new meetings go first (#87).
 fn known_items(
     library: &Library,
     source_id: Id,
+    occurred_at: Timestamp,
     projects: &[Id],
     curation: &super::Curation,
 ) -> Result<(Vec<KnownItem>, Vec<String>)> {
@@ -301,7 +312,8 @@ fn known_items(
         .collect();
     let me = library.me()?.id;
     let mut names: HashMap<Id, String> = HashMap::new();
-    let mut dates: HashMap<Id, String> = HashMap::new();
+    // The date of each version's source, and when it took place.
+    let mut dates: HashMap<Id, (String, Timestamp)> = HashMap::new();
     let mut seen = HashSet::new();
     let mut known = Vec::new();
     let mut notes = Vec::new();
@@ -346,16 +358,22 @@ fn known_items(
                     .find(|e| e.role == crate::storage::EvidenceRole::Opened)
                     .or(entry.evidence.first());
                 let date = match first {
-                    Some(evidence) => match dates.get(&evidence.version_id) {
-                        Some(date) => date.clone(),
-                        None => {
-                            let version = library.version(evidence.version_id)?;
-                            let source = library.source(version.source_id)?;
-                            let date = date_of(source.occurred_at);
-                            dates.insert(evidence.version_id, date.clone());
-                            date
+                    Some(evidence) => {
+                        let (date, said_at) = match dates.get(&evidence.version_id) {
+                            Some(known) => known.clone(),
+                            None => {
+                                let version = library.version(evidence.version_id)?;
+                                let source = library.source(version.source_id)?;
+                                let known = (date_of(source.occurred_at), source.occurred_at);
+                                dates.insert(evidence.version_id, known.clone());
+                                known
+                            }
+                        };
+                        if said_at > occurred_at {
+                            continue;
                         }
-                    },
+                        date
+                    }
                     None => date_of(item.created_at),
                 };
                 notes.extend(
@@ -434,5 +452,11 @@ impl JobHandler for Curate {
     /// Notes nobody has edited for [`NOTE_VERSION_PAUSE_MS`] whose version is still open.
     fn due(&self, library: &Library) -> Result<Vec<Id>> {
         library.idle_open_notes(library.now() - NOTE_VERSION_PAUSE_MS)
+    }
+
+    /// The next source of the backlog, the sources recorded before the curator (#87):
+    /// one at a time, oldest first, when nothing else is due.
+    fn when_idle(&self, library: &Library) -> Result<Option<Id>> {
+        library.next_backlog_source()
     }
 }
