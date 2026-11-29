@@ -44,12 +44,23 @@ npm run bundle              # release: target/release/bundle/{macos,dmg}
 npm run bundle -- --debug   # debug build "Trama Dev" with the DEV icon, same signature
 ```
 
+"Trama Dev" has its own identifier, `io.github.lorenzotricaricoo.trama.dev`, so it has its
+own library, models and settings in `~/Library/Application Support/io.github.lorenzotricaricoo.trama.dev/`
+and never touches the data of the installed Trama. macOS also treats it as a separate app:
+it asks for the microphone and system audio permissions once for it. The script stops if a
+`--debug` bundle carries the identifier of the released app (or a release bundle the `.dev`
+one), and prints the identifier it built.
+
 The script signs `Trama.app` and the `.dmg`, verifies the signature and prints the
 designated requirement. Two builds signed by the same certificate print the same
 requirement, so permissions granted once stay granted.
 
 `npm run tauri dev` runs an unbundled binary: macOS attributes its permissions to the
 terminal, not to Trama. Use a bundle to test anything that needs a permission.
+
+`tauri dev` does not read `tauri.debug.conf.json`: it uses the identifier of the released
+app, so by default it opens the installed Trama's data folder. Point it elsewhere, for
+example `TRAMA_LIBRARY=/tmp/trama-dev TRAMA_MODELS=/tmp/trama-models npm run tauri dev`.
 
 ## What the bundle declares
 
