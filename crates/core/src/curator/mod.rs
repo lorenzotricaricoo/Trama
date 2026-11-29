@@ -364,11 +364,13 @@ impl Budget {
         })
     }
 
+    /// Both sizes of source text halved, after the provider refused a request as too
+    /// long: the assignment's parts and the extraction's (#174).
     fn halved(self) -> Self {
         let text = (self.text / 2).max(1);
         Self {
             text,
-            part: self.part.min(text),
+            part: (self.part / 2).max(1).min(text),
             ..self
         }
     }
@@ -1028,7 +1030,9 @@ mod tests {
         assert_eq!(big.halved().text, big.text / 2);
         // Extraction parts are sized for the reply, not for the context.
         assert_eq!(big.part, EXTRACTION_OUTPUT_TOKENS / 2);
-        assert_eq!(big.halved().part, big.part);
+        // After "prompt too long" the extraction parts are halved too, not only the
+        // assignment's: on a large context they are much smaller than the room (#174).
+        assert_eq!(big.halved().part, big.part / 2);
 
         let small = Budget::new(limits(16_000, Some(2_000)), &source(), &[]).unwrap();
         assert_eq!(small.extraction, 2_000);
