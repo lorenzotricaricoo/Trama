@@ -25,8 +25,7 @@ use serde_json::{Value, json};
 
 use super::{KnownProject, SourceText, UserName};
 use crate::providers::structured::{is_placeholder, lacks_content};
-use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError};
-use crate::summary::prompt::language_name;
+use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError, language_name};
 
 /// Version of the prompts, schemas and input format below.
 pub const PROMPT_VERSION: &str = "curator-v4";
@@ -46,10 +45,10 @@ pub(crate) const MAINTENANCE_SCHEMA: &str = include_str!("schemas/maintenance.sc
 /// source ([`PROMPT_VERSION`]): `maintenance-v1`.
 pub const MAINTENANCE_PROMPT_VERSION: &str = "maintenance-v1";
 
-/// The instruction that ends every system prompt. The client asks for the schema as a
-/// `json_schema` response format, and adds the schema to the prompt itself when a
-/// provider refuses it.
-const FORMAT_HINT: &str = "\nRespond with the JSON object only.";
+/// The instruction that ends every system prompt of the curator and of the pages. The
+/// client asks for the schema as a `json_schema` response format, and adds the schema to
+/// the prompt itself when a provider refuses it.
+pub(crate) const FORMAT_HINT: &str = "\nRespond with the JSON object only.";
 
 /// One step of the pipeline, one model call each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,8 +86,9 @@ pub(crate) fn system(step: Step, language: &str, projects: &[KnownProject]) -> S
     in_language(&prompt, language)
 }
 
-/// The prompts and schemas say "Italian" where they mean the language of the source.
-fn in_language(text: &str, language: &str) -> String {
+/// The prompts and schemas say "Italian" where they mean the language of the source (or
+/// of the page).
+pub(crate) fn in_language(text: &str, language: &str) -> String {
     let name = language_name(language);
     if name == "Italian" {
         text.to_owned()
@@ -138,6 +138,7 @@ pub(crate) fn project_block(projects: &[KnownProject]) -> String {
         .join("\n")
 }
 
+/// A text on one line, its runs of white space made one space.
 pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

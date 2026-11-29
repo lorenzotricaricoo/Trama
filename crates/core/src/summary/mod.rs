@@ -33,11 +33,11 @@ use crate::i18n::Catalog;
 use crate::jobs::{JobContext, JobError, JobHandler, Runner};
 use crate::providers::{
     self, ClientConfig, ErrorKind, JsonSchema, Message, ProviderError, SecretStore,
-    TaskModelClient, budget, estimate_tokens, output_budget, usable_room,
+    TaskModelClient, budget, estimate_tokens, is_too_long, output_budget, usable_room,
 };
 use crate::storage::{
-    Id, Job, JobKind, JobState, KeyPoint, Library, MeetingStatus, ModelLimits, ModelTask,
-    NewSummary, Segment, SourceKind, StorageError, Summary, VersionOrigin,
+    Id, Job, JobKind, KeyPoint, Library, MeetingStatus, ModelLimits, ModelTask, NewSummary,
+    Segment, SourceKind, StorageError, Summary, VersionOrigin,
 };
 use prompt::{Notes, PointReply};
 
@@ -186,7 +186,7 @@ impl JobHandler for Summarize {
 
     fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
         let source_id = job.target()?;
-        let result = self.attempt(job, source_id, ctx);
+        let result = self.attempt(source_id, ctx);
         let last_failure = match &result {
             Ok(()) => false,
             Err(err) => !ctx.should_stop() && (!err.retryable || job.attempts >= job.max_attempts),
@@ -212,7 +212,7 @@ impl JobHandler for Summarize {
 }
 
 impl Summarize {
-    fn attempt(&self, job: &Job, source_id: Id, ctx: &JobContext) -> Result<(), JobError> {
+    fn attempt(&self, source_id: Id, ctx: &JobContext) -> Result<(), JobError> {
         let mut prepared = {
             let library = ctx.library();
             self.prepare(&library, source_id)?
@@ -224,7 +224,7 @@ impl Summarize {
         let mut library = ctx.library();
         // Cancelled or stopping during the last call: write nothing. The stored state
         // covers a cancellation stored just before its flag is raised.
-        if ctx.should_stop() || library.job(job.id)?.state != JobState::Running {
+        if !ctx.still_running(&library)? {
             return Err(JobError::stopped());
         }
         store(&mut library, source_id, &prepared, &summary)?;
@@ -315,26 +315,6 @@ impl Budget {
             ..self
         }
     }
-}
-
-/// Whether the provider refused a request because it was too long for the model (HTTP
-/// 413, or a 400 or 422 that says so): worth one more try with smaller parts.
-pub(crate) fn is_too_long(err: &JobError) -> bool {
-    if err.code != providers::error_code::BAD_REQUEST {
-        return false;
-    }
-    let detail = err.detail.to_lowercase();
-    detail.starts_with("http 413")
-        || [
-            "context",
-            "too long",
-            "too large",
-            "too many tokens",
-            "token limit",
-            "maximum",
-        ]
-        .iter()
-        .any(|hint| detail.contains(hint))
 }
 
 /// Writes the summary. If the provider finds a request too long despite the estimates,

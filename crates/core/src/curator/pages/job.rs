@@ -26,9 +26,7 @@ use super::{
 };
 use crate::jobs::{JobContext, JobError, JobHandler};
 use crate::providers::{self, ClientConfig, ErrorKind, SecretStore, TaskModelClient, error_code};
-use crate::storage::{
-    Id, Job, JobKind, JobState, Library, ModelTask, NewPageVersion, Result, Timestamp,
-};
+use crate::storage::{Id, Job, JobKind, Library, ModelTask, NewPageVersion, Result, Timestamp};
 
 /// The language the pages are written in: the app's interface language.
 pub type Language = Arc<dyn Fn() -> String + Send + Sync>;
@@ -183,7 +181,7 @@ impl WritePage {
             citations: super::citations_of(&sections),
         };
         let mut library = ctx.library();
-        if library.job(job.id)?.state != JobState::Running {
+        if !ctx.still_running(&library)? {
             return Err(JobError::stopped());
         }
         let stored = library.add_page_version(page_id, &version)?;

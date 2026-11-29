@@ -46,6 +46,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::apply::proposed;
 use super::fold_name;
 use super::prompt::{self, MAINTENANCE_PROMPT_VERSION, MaintenanceReply};
 use crate::jobs::{JobContext, JobError, JobHandler};
@@ -55,9 +56,9 @@ use crate::providers::{
 };
 use crate::storage::{
     Actor, ChangeOutcome, DAY_MS, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, Evidence,
-    Fields, Id, ItemKind, ItemProfile, ItemState, Job, JobKind, JobState, Library, ModelTask,
-    NewChange, NewDoubt, NewEvidence, Operation, PersonProfile, ProjectProfile, ProposedChange,
-    Result, SkipReason, TargetKind, Timestamp, date_of,
+    Fields, Id, ItemKind, ItemProfile, ItemState, Job, JobKind, Library, ModelTask, NewChange,
+    NewDoubt, NewEvidence, Operation, PersonProfile, ProjectProfile, ProposedChange, Result,
+    SkipReason, TargetKind, Timestamp, date_of,
 };
 
 /// Longest time between two passes, when sources were curated meanwhile.
@@ -807,19 +808,6 @@ fn last_quotes(evidence: &[Evidence]) -> Vec<NewEvidence> {
     evidence[skip..].iter().map(as_new).collect()
 }
 
-/// A change as a doubt proposes it, applied by the user when chosen.
-fn proposed(change: NewChange) -> ProposedChange {
-    ProposedChange {
-        operation: change.operation,
-        target_kind: change.target_kind,
-        target_id: change.target_id,
-        after: change.after,
-        evidence: change.evidence,
-        depends_on: None,
-        depends_on_id: None,
-    }
-}
-
 /// Writes the doubts of a pass.
 struct Writer<'l> {
     library: &'l mut Library,
@@ -922,7 +910,7 @@ impl Writer<'_> {
                 let options = vec![
                     DoubtOption {
                         key: format!("person:{}", candidate.keep),
-                        changes: vec![proposed(merge)],
+                        changes: vec![proposed(&merge, None)],
                     },
                     DoubtOption {
                         key: "no".into(),
@@ -975,7 +963,7 @@ impl Writer<'_> {
                 let options = vec![
                     DoubtOption {
                         key: format!("project:{}", candidate.keep),
-                        changes: vec![proposed(merge)],
+                        changes: vec![proposed(&merge, None)],
                     },
                     DoubtOption {
                         key: "no".into(),
@@ -1024,7 +1012,7 @@ impl Writer<'_> {
                 let options = vec![
                     DoubtOption {
                         key: "yes".into(),
-                        changes: vec![proposed(change)],
+                        changes: vec![proposed(&change, None)],
                     },
                     DoubtOption {
                         key: "no".into(),
@@ -1052,11 +1040,10 @@ impl Writer<'_> {
         // "Is it still open?": still open, done, or dropped. The proposal is "done".
         let close = |state: ItemState| DoubtOption {
             key: state.as_str().into(),
-            changes: vec![proposed(NewChange::close(
-                Actor::User,
-                action.item.id,
-                state,
-            ))],
+            changes: vec![proposed(
+                &NewChange::close(Actor::User, action.item.id, state),
+                None,
+            )],
         };
         let options = vec![
             DoubtOption {
@@ -1183,7 +1170,7 @@ impl Maintain {
         self
     }
 
-    fn attempt(&self, job: &Job, ctx: &JobContext) -> std::result::Result<(), JobError> {
+    fn attempt(&self, ctx: &JobContext) -> std::result::Result<(), JobError> {
         let (plan, language, mut report) = {
             let mut library = ctx.library();
             let mut writer = Writer {
@@ -1251,7 +1238,7 @@ impl Maintain {
 
         let mut library = ctx.library();
         // Cancelled, or the app stopping: write nothing.
-        if ctx.should_stop() || library.job(job.id)?.state != JobState::Running {
+        if !ctx.still_running(&library)? {
             return Err(JobError::stopped());
         }
         let model_id = model.as_ref().map(|m| m.model.model_id.clone());
@@ -1308,8 +1295,8 @@ impl JobHandler for Maintain {
         JobKind::Maintain
     }
 
-    fn run(&self, job: &Job, ctx: &JobContext) -> std::result::Result<(), JobError> {
-        self.attempt(job, ctx)
+    fn run(&self, _job: &Job, ctx: &JobContext) -> std::result::Result<(), JobError> {
+        self.attempt(ctx)
     }
 
     fn pass_due(&self, library: &Library) -> Result<bool> {

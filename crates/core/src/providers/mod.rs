@@ -23,6 +23,7 @@ mod client;
 mod error;
 pub mod secrets;
 pub mod structured;
+mod text;
 mod typed;
 
 pub use budget::{output_budget, usable_room};
@@ -35,6 +36,8 @@ pub use client::{
 };
 pub use error::{ErrorKind, ProviderError, bad_content_is_final, error_code};
 pub use secrets::{Keychain, MemorySecrets, Secret, SecretStore};
+pub(crate) use text::MARKUP_CHARS_PER_TOKEN;
+pub use text::{Sizer, is_too_long, language_name};
 pub use typed::from_reply;
 
 use crate::i18n::Catalog;

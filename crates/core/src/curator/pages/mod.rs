@@ -36,6 +36,7 @@ use sha2::{Digest, Sha256};
 
 pub use job::WritePage;
 
+use super::prompt::{FORMAT_HINT, in_language};
 use crate::jobs::JobError;
 use crate::providers::structured::is_placeholder;
 use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError, TaskModelClient};
@@ -43,7 +44,6 @@ use crate::providers::{
     budget, estimate_prompt_tokens, estimate_tokens, from_reply, output_budget, usable_room,
 };
 use crate::storage::PageCitation;
-use crate::summary::prompt::language_name;
 
 /// Version of the page-writing prompt, schema and input format. Any change to them needs
 /// a new version:
@@ -70,9 +70,6 @@ pub const MAX_SENTENCES: usize = 8;
 
 /// Fewest letters a sentence needs.
 const MIN_SENTENCE_LETTERS: usize = 8;
-
-/// The instruction that ends the system prompt, as for the curator.
-const FORMAT_HINT: &str = "\nRespond with the JSON object only.";
 
 /// The sections of a project page, in reading order.
 pub const PROJECT_SECTIONS: &[&str] = &["goal", "state"];
@@ -237,16 +234,6 @@ pub fn schema(language: &str) -> JsonSchema {
         name: "page_writing".to_owned(),
         schema,
         strict: true,
-    }
-}
-
-/// The prompt and schema say "Italian" where they mean the language of the page.
-fn in_language(text: &str, language: &str) -> String {
-    let name = language_name(language);
-    if name == "Italian" {
-        text.to_owned()
-    } else {
-        text.replace("Italian", &name)
     }
 }
 

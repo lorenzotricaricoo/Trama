@@ -64,11 +64,10 @@ pub use source::{SourceError, SourceText, SourceType, UserName};
 
 use crate::jobs::JobError;
 use crate::providers::{
-    ErrorKind, JsonSchema, Message, ProviderError, TaskModelClient, budget, estimate_tokens,
-    output_budget, usable_room,
+    ErrorKind, JsonSchema, Message, ProviderError, Sizer, TaskModelClient, budget, estimate_tokens,
+    is_too_long, output_budget, usable_room,
 };
 use crate::storage::{ItemKind, ItemState, ModelLimits};
-use crate::summary::split::Sizer;
 use prompt::{
     ActionRow, ActionView, AssignmentReply, CandidatesView, DecisionRow, ExtractionReply,
     FilterReply, PersonRow, RequirementView, TextRow,
@@ -95,7 +94,7 @@ pub const VERDICT_TOKENS: u32 = 80;
 pub const MIN_INPUT_TOKENS: u32 = 1024;
 
 /// Source text of an extraction part, in percent of the extraction's output limit
-/// (counted by the summary's [`Sizer`], per language). The reply quotes each item's
+/// (counted by the [`Sizer`], per language). The reply quotes each item's
 /// evidence verbatim and adds its text and fields, so a dense stretch of a meeting can
 /// take more tokens of reply than of source; half the limit leaves room for that and for
 /// the reasoning some models count as output. With the default limit a part holds about
@@ -292,7 +291,7 @@ pub fn curate(
     };
     let budget = Budget::new(model.limits(), source, projects)?;
     match run.curate(budget) {
-        Err(err) if crate::summary::is_too_long(&err) => run.curate(budget.halved()),
+        Err(err) if is_too_long(&err) => run.curate(budget.halved()),
         result => result,
     }
 }

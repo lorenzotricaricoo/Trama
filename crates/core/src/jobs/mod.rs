@@ -225,6 +225,13 @@ impl JobContext {
     pub fn should_stop(&self) -> bool {
         self.stop.load(Ordering::Relaxed) || self.cancelled.load(Ordering::Relaxed)
     }
+
+    /// Whether the job may still write what it did: not asked to stop, and still
+    /// `running` in `library`, which the caller holds locked for the writes. The stored
+    /// state covers a cancellation stored just before its flag is raised.
+    pub fn still_running(&self, library: &Library) -> Result<bool> {
+        Ok(!self.should_stop() && library.job(self.job.id)?.state == JobState::Running)
+    }
 }
 
 struct Shared {

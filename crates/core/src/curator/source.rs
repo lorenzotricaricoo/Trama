@@ -10,6 +10,7 @@
 //! stretch of the note's text), so an evidence quote found in the text can be mapped back
 //! to it ([`super::evidence`]).
 
+use super::prompt::one_line;
 use crate::storage::{
     DAY_MS, Id, Library, RecordingNote, Role, Segment, SourceKind, StorageError, Timestamp,
     VersionOrigin, date_of,
@@ -341,11 +342,6 @@ pub(crate) fn join(lines: &[Line]) -> String {
         .map(|l| l.text.as_str())
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-/// A segment's text on one line.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Whether a line starts with a `[HH:MM:SS]` time.

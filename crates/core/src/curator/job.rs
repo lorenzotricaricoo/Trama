@@ -39,8 +39,8 @@ use crate::jobs::{JobContext, JobError, JobHandler};
 use crate::providers::{self, ClientConfig, ProviderError, SecretStore, TaskModelClient};
 use crate::storage::{
     CurationState, Id, ItemFilter, ItemKind, ItemState, JOB_ERROR_NO_MODEL, JOB_WAITS_FOR_USER,
-    Job, JobKind, JobState, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind,
-    TargetKind, Timestamp, date_of,
+    Job, JobKind, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind, TargetKind,
+    Timestamp, date_of,
 };
 
 /// Share of the progress bar taken by assignment, extraction and filter; linking and
@@ -298,7 +298,7 @@ impl Curate {
 
         let mut library = ctx.library();
         // Cancelled, or the app stopping: write nothing.
-        if ctx.should_stop() || library.job(job.id)?.state != JobState::Running {
+        if !ctx.still_running(&library)? {
             return Err(JobError::stopped());
         }
         // Trashed while the model read it: trashing hid what existed then, so writing now

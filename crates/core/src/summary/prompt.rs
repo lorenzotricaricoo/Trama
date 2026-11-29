@@ -7,7 +7,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::providers::JsonSchema;
+use crate::providers::{JsonSchema, language_name};
 use crate::storage::{Role, Segment};
 
 /// Version of the prompts, schemas and input format below.
@@ -34,33 +34,6 @@ fn language_rule(language: &str) -> String {
         "Write in {} (BCP 47 tag \"{language}\"), whatever language the input is in.",
         language_name(language)
     )
-}
-
-/// English name of a language, for the prompt; the tag itself when unknown.
-pub(crate) fn language_name(tag: &str) -> String {
-    let primary = tag.split(['-', '_']).next().unwrap_or(tag).to_lowercase();
-    let name = match primary.as_str() {
-        "en" => "English",
-        "it" => "Italian",
-        "fr" => "French",
-        "de" => "German",
-        "es" => "Spanish",
-        "pt" => "Portuguese",
-        "nl" => "Dutch",
-        "ca" => "Catalan",
-        "pl" => "Polish",
-        "sv" => "Swedish",
-        "da" => "Danish",
-        "nb" | "no" => "Norwegian",
-        "fi" => "Finnish",
-        "ro" => "Romanian",
-        "cs" => "Czech",
-        "el" => "Greek",
-        "ja" => "Japanese",
-        "zh" => "Chinese",
-        _ => return tag.to_owned(),
-    };
-    name.to_owned()
 }
 
 /// The request for a whole transcript that fits the model: title, summary, key points.

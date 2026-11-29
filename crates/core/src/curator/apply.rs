@@ -394,8 +394,9 @@ fn fields(pairs: impl IntoIterator<Item = (&'static str, Value)>) -> Fields {
         .collect()
 }
 
-/// A change as a doubt proposes it: applied by the user when chosen.
-fn proposed(change: &NewChange, depends_on: Option<usize>) -> ProposedChange {
+/// A change as a doubt proposes it: applied by the user when chosen. The maintenance
+/// pass proposes its changes the same way.
+pub(super) fn proposed(change: &NewChange, depends_on: Option<usize>) -> ProposedChange {
     let mut after = change.after.clone();
     if after.get("closed_by").is_some() {
         after.insert("closed_by".into(), Actor::User.as_str().into());

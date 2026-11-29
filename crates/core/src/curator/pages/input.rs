@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 
 use super::{Fact, PageHeader, PageInput, Quote, SectionInput};
+use crate::curator::prompt::one_line;
 use crate::storage::{
     Evidence, Id, Item, ItemFilter, ItemKind, ItemState, ItemWithEvidence, Library, Page,
     PageCitation, PageSubject, Result, TargetKind, Timestamp, date_of,
@@ -76,7 +77,7 @@ struct Reader<'a> {
 }
 
 fn short(text: &str) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = one_line(text);
     match text.char_indices().nth(MAX_QUOTE_CHARS) {
         Some((at, _)) => format!("{}…", &text[..at]),
         None => text,
@@ -235,7 +236,7 @@ impl Reader<'_> {
             .library
             .curator_notes(kind, id)?
             .into_iter()
-            .map(|note| note.text.split_whitespace().collect::<Vec<_>>().join(" "))
+            .map(|note| one_line(&note.text))
             .collect())
     }
 
