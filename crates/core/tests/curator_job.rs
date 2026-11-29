@@ -1328,6 +1328,51 @@ fn a_meeting_transcribed_again_takes_back_what_it_no_longer_says() {
 }
 
 #[test]
+fn the_curator_reads_the_notes_of_a_project_merged_into_another() {
+    let server = MockServer::start_with(two_meetings);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let first = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        user_project(&mut library, "Faro", "Portale web self-service.");
+        let old = user_project(&mut library, "Lancio Orsa", "Il lancio di Orsa.");
+        library
+            .add_curator_note(
+                TargetKind::Project,
+                old,
+                "Il collaudo di Orsa lo segue Paola.",
+            )
+            .unwrap();
+        library
+            .apply_change(NewChange::merge(
+                Actor::User,
+                TargetKind::Project,
+                old,
+                orsa,
+            ))
+            .unwrap()
+            .applied()
+            .unwrap();
+        meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO])
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let assignment = server
+        .requests()
+        .into_iter()
+        .find(|r| step(r) == "assignment")
+        .unwrap();
+    assert!(
+        system(&assignment).contains("Il collaudo di Orsa lo segue Paola."),
+        "{}",
+        system(&assignment)
+    );
+}
+
+#[test]
 fn a_meeting_trashed_while_it_is_curated_gets_no_knowledge() {
     // The meeting goes to the trash while the model reads it.
     let shared: Arc<std::sync::OnceLock<(SharedLibrary, Id)>> = Arc::default();

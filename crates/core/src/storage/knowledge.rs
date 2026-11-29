@@ -1383,14 +1383,28 @@ impl Library {
     }
 
     /// The notes about a project, a person or an item that are not removed, oldest first.
+    /// A project or a person also has the notes about those merged into it, as its page
+    /// history does ([`Library::project_history`]): a merge only sets `merged_into_id`.
     pub fn curator_notes(
         &self,
         target_kind: TargetKind,
         target_id: Id,
     ) -> Result<Vec<CuratorNote>> {
+        let family = match target_kind {
+            TargetKind::Project => {
+                "SELECT ?2 UNION SELECT t.id FROM project t
+                                    JOIN family f ON t.merged_into_id = f.id"
+            }
+            TargetKind::Person => {
+                "SELECT ?2 UNION SELECT t.id FROM person t
+                                   JOIN family f ON t.merged_into_id = f.id"
+            }
+            _ => "SELECT ?2",
+        };
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {NOTE_COLUMNS} FROM curator_note
-             WHERE target_kind = ?1 AND target_id = ?2 AND removed_at IS NULL
+            "WITH RECURSIVE family (id) AS ({family})
+             SELECT {NOTE_COLUMNS} FROM curator_note
+             WHERE target_kind = ?1 AND target_id IN family AND removed_at IS NULL
              ORDER BY created_at, id"
         ))?;
         let rows = stmt.query_map(

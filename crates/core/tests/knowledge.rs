@@ -780,6 +780,73 @@ fn curator_notes_are_written_edited_removed_and_undone() {
 }
 
 #[test]
+fn curator_notes_follow_merged_projects_and_people() {
+    let (_dir, clock, mut library) = library();
+    let (atlas, _) = create_project(&mut library, "Atlas");
+    let (billing, _) = create_project(&mut library, "Billing");
+    let (invoices, _) = create_project(&mut library, "Invoices");
+    let (marco, _) = create_person(&mut library, "Marco Rossi");
+    let (mr, _) = create_person(&mut library, "Marco");
+    let notes = [
+        (TargetKind::Project, atlas.id, "Atlas note"),
+        (TargetKind::Project, billing.id, "Billing note"),
+        (TargetKind::Project, invoices.id, "Invoices note"),
+        (TargetKind::Person, marco.id, "Marco note"),
+        (TargetKind::Person, mr.id, "Mr note"),
+    ];
+    for (kind, id, text) in notes {
+        clock.advance(MINUTE);
+        library.add_curator_note(kind, id, text).unwrap();
+    }
+    let texts = |library: &Library, kind, id| -> Vec<String> {
+        library
+            .curator_notes(kind, id)
+            .unwrap()
+            .into_iter()
+            .map(|n| n.text)
+            .collect()
+    };
+
+    // Invoices into Billing, then Billing into Atlas: Atlas shows all three, oldest first.
+    let merge = |library: &mut Library, kind, id, into| {
+        applied(
+            library
+                .apply_change(NewChange::merge(Actor::User, kind, id, into))
+                .unwrap(),
+        )
+    };
+    merge(&mut library, TargetKind::Project, invoices.id, billing.id);
+    let projects = merge(&mut library, TargetKind::Project, billing.id, atlas.id);
+    let people = merge(&mut library, TargetKind::Person, mr.id, marco.id);
+    assert_eq!(
+        texts(&library, TargetKind::Project, atlas.id),
+        ["Atlas note", "Billing note", "Invoices note"]
+    );
+    assert_eq!(
+        texts(&library, TargetKind::Person, marco.id),
+        ["Marco note", "Mr note"]
+    );
+    // A project merged away still has its own family; a person merged away, their own.
+    assert_eq!(
+        texts(&library, TargetKind::Project, billing.id),
+        ["Billing note", "Invoices note"]
+    );
+    assert_eq!(texts(&library, TargetKind::Person, mr.id), ["Mr note"]);
+
+    // Undoing a merge gives each its notes back.
+    library.undo_change(projects.id).unwrap();
+    library.undo_change(people.id).unwrap();
+    assert_eq!(
+        texts(&library, TargetKind::Project, atlas.id),
+        ["Atlas note"]
+    );
+    assert_eq!(
+        texts(&library, TargetKind::Person, marco.id),
+        ["Marco note"]
+    );
+}
+
+#[test]
 fn undo_cascades_through_dependent_changes_and_redo_restores_them() {
     let (_dir, clock, mut library) = library();
     let (source, version) = note(&mut library, "Atlas: we ship the beta in May.");
