@@ -61,6 +61,7 @@ export function Screen({
   onSetup,
   projects,
   onDoubtsChanged,
+  doubtCount = 0,
 }: {
   id: ScreenId;
   nav: Navigation;
@@ -73,6 +74,8 @@ export function Screen({
   onSetup?: (step: Step) => void;
   /** An answer to a doubt: the sidebar counts them again, the projects may change. */
   onDoubtsChanged?: () => void;
+  /** Doubts waiting, as the sidebar counts them. */
+  doubtCount?: number;
 }) {
   switch (id) {
     case 'home':
@@ -85,6 +88,20 @@ export function Screen({
           onSources={() => nav.navigate('sources')}
           onNewNote={() => nav.navigate('note')}
           onSetup={onSetup}
+          projects={projects.list}
+          projectsRevision={projects.revision}
+          doubtCount={doubtCount}
+          onNotice={onNotice}
+          onOpenProject={(projectId) => nav.navigate('project', projectId)}
+          onOpenPerson={(personId) => nav.navigate('people', personId)}
+          onOpenCitation={citationOpener(nav)}
+          onProjects={() => nav.navigate('projects')}
+          onPeople={() => nav.navigate('people')}
+          onDoubts={() => nav.navigate('doubts')}
+          onKnowledgeChanged={() => {
+            onDoubtsChanged?.();
+            projects.reload();
+          }}
         />
       );
     case 'sources':
@@ -171,6 +188,10 @@ export function Screen({
             startAtMs={nav.meetingAt}
             jobs={jobs}
             onNotice={onNotice}
+            projects={projects.list ?? []}
+            onProjectsChanged={projects.reload}
+            onOpenProject={(projectId) => nav.navigate('project', projectId)}
+            onOpenPerson={(personId) => nav.navigate('people', personId)}
           />
         </Suspense>
       );

@@ -5,10 +5,18 @@ import { Button } from 'react-aria-components';
 import { useAppearance } from '../appearance';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
+import type { Citation, Project } from '../knowledge/api';
+import {
+  ExtractedTile,
+  LinksTile,
+  ProjectChip,
+  useSourceKnowledge,
+} from '../knowledge/SourceKnowledge';
 import { duration, ease } from '../motion';
 import { recordingNotes, showRecordingPanel, type RecordingNote } from '../recording/api';
 import { formatClock, minutes } from '../recording/format';
 import { api as settingsApi, type Retention } from '../settings/api';
+import type { ShowNotice } from '../shell/Notice';
 import { AudioPlayer, type PlayerHandle } from './AudioPlayer';
 import {
   editSummary,
@@ -31,8 +39,16 @@ interface MeetingScreenProps {
   /** Opens at this moment, in milliseconds from the start: a search hit. */
   startAtMs?: number;
   jobs: readonly Job[];
-  onNotice: (message: string) => void;
+  onNotice: ShowNotice;
+  /** Every project, to link the meeting to one. */
+  projects?: readonly Project[];
+  /** The meeting's projects changed: the projects' counts change too. */
+  onProjectsChanged?: () => void;
+  onOpenProject?: (projectId: string) => void;
+  onOpenPerson?: (personId: string) => void;
 }
+
+const noop = () => undefined;
 
 const list: Variants = { show: { transition: { staggerChildren: 0.045, delayChildren: 0.03 } } };
 const rise: Variants = {
@@ -130,13 +146,19 @@ const TranscriptLine = memo(function TranscriptLine({
 /**
  * The meeting page (flow F4): the title and summary the user can rewrite, the key points
  * whose timestamps lead to that moment, where the processing stands, the audio while it is
- * kept, and the transcript of the two tracks with the notes taken while recording.
+ * kept, and the transcript of the two tracks with the notes taken while recording. Beside
+ * them (phase 2): what the curator extracted, each with the minute it was said, and the
+ * projects and people the meeting is linked to.
  */
 export default function MeetingScreen({
   meetingId,
   startAtMs,
   jobs,
   onNotice,
+  projects = [],
+  onProjectsChanged = noop,
+  onOpenProject = noop,
+  onOpenPerson = noop,
 }: MeetingScreenProps) {
   const { t, locale } = useI18n();
   const { reduceMotion } = useAppearance();
@@ -163,6 +185,12 @@ export default function MeetingScreen({
   const mine = jobs.filter((job) => job.targetId === meetingId);
   // A job that starts, ends or fails changes what the page shows: read it again.
   const jobsKey = mine.map((job) => `${job.id}:${job.state}`).join(',');
+  const knowledge = useSourceKnowledge(meetingId, jobsKey);
+  const reloadLinks = knowledge.reload;
+  const linksChanged = useCallback(() => {
+    reloadLinks();
+    onProjectsChanged();
+  }, [reloadLinks, onProjectsChanged]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -231,6 +259,12 @@ export default function MeetingScreen({
   );
 
   const seekOnly = useCallback((ms: number) => player.current?.seek(ms), []);
+  const cite = useCallback(
+    (citation: Citation) => {
+      if (citation.atMs !== null) jump(citation.atMs);
+    },
+    [jump],
+  );
 
   // A search hit opens the meeting at its moment, once the transcript is there.
   const started = useRef(false);
@@ -429,6 +463,9 @@ export default function MeetingScreen({
           <div className="mt-metas">
             <span className="mt-chip">{t('source-kind-meeting')}</span>
             <span className="mt-meta">{metas.join(' · ')}</span>
+            {knowledge.knowledge?.projects.map((project) => (
+              <ProjectChip key={project.id} project={project} onOpen={onOpenProject} />
+            ))}
           </div>
         </div>
         {summary && (
@@ -437,58 +474,72 @@ export default function MeetingScreen({
           </Button>
         )}
       </motion.header>
-      <div className="mt-body">
-        {status && (
-          <motion.section className="mt-tile" variants={rise}>
-            {status}
-          </motion.section>
-        )}
-        {hasAudio && (
-          <motion.section className="mt-tile" variants={rise}>
-            <AudioPlayer
-              ref={player}
-              tracks={meeting.audio}
-              durationMs={meeting.durationMs}
-              onTime={setPlayingMs}
-            />
-          </motion.section>
-        )}
-        {(summary || meeting.status === 'ready') && (
-          <motion.section className="mt-tile" variants={rise} aria-labelledby="mt-summary">
-            <SummaryTile
-              summary={summary}
-              failed={!!failedSummary}
-              busy={summarizing}
-              onGenerate={() => (failedSummary ? retry(failedSummary) : regenerate())}
-              onSave={saveSummary}
-              onJump={jump}
-            />
-          </motion.section>
-        )}
-        <motion.section className="mt-tile" variants={rise} aria-labelledby="mt-transcript">
-          <h2 className="mt-th" id="mt-transcript">
-            <span>{t('meeting-transcript')}</span>
-            {audioNote && <span className="mt-meta">{audioNote}</span>}
-          </h2>
-          {transcript.length === 0 ? (
-            <p className="mt-none">{t('meeting-transcript-pending')}</p>
-          ) : (
-            <ol className="mt-lines" ref={transcriptList}>
-              {transcript.map((line) => (
-                <TranscriptLine
-                  key={line.key}
-                  line={line}
-                  current={line.key === currentKey}
-                  flash={line.key === flashKey}
-                  onSeek={hasAudio ? seekOnly : undefined}
-                  meLabel={t('record-track-me')}
-                  othersLabel={t('record-track-others')}
-                  noteLabel={t('meeting-note')}
-                />
-              ))}
-            </ol>
+      <div className="mt-body mt-grid">
+        <div className="mt-col">
+          {status && (
+            <motion.section className="mt-tile" variants={rise}>
+              {status}
+            </motion.section>
           )}
-        </motion.section>
+          {hasAudio && (
+            <motion.section className="mt-tile" variants={rise}>
+              <AudioPlayer
+                ref={player}
+                tracks={meeting.audio}
+                durationMs={meeting.durationMs}
+                onTime={setPlayingMs}
+              />
+            </motion.section>
+          )}
+          {(summary || meeting.status === 'ready') && (
+            <motion.section className="mt-tile" variants={rise} aria-labelledby="mt-summary">
+              <SummaryTile
+                summary={summary}
+                failed={!!failedSummary}
+                busy={summarizing}
+                onGenerate={() => (failedSummary ? retry(failedSummary) : regenerate())}
+                onSave={saveSummary}
+                onJump={jump}
+              />
+            </motion.section>
+          )}
+          <motion.section className="mt-tile" variants={rise} aria-labelledby="mt-transcript">
+            <h2 className="mt-th" id="mt-transcript">
+              <span>{t('meeting-transcript')}</span>
+              {audioNote && <span className="mt-meta">{audioNote}</span>}
+            </h2>
+            {transcript.length === 0 ? (
+              <p className="mt-none">{t('meeting-transcript-pending')}</p>
+            ) : (
+              <ol className="mt-lines" ref={transcriptList}>
+                {transcript.map((line) => (
+                  <TranscriptLine
+                    key={line.key}
+                    line={line}
+                    current={line.key === currentKey}
+                    flash={line.key === flashKey}
+                    onSeek={hasAudio ? seekOnly : undefined}
+                    meLabel={t('record-track-me')}
+                    othersLabel={t('record-track-others')}
+                    noteLabel={t('meeting-note')}
+                  />
+                ))}
+              </ol>
+            )}
+          </motion.section>
+        </div>
+        <aside className="mt-col mt-aside" aria-label={t('source-curator-aside')}>
+          <ExtractedTile knowledge={knowledge.knowledge} onCite={cite} />
+          <LinksTile
+            sourceId={meetingId}
+            knowledge={knowledge.knowledge}
+            projects={projects}
+            onChanged={linksChanged}
+            onNotice={onNotice}
+            onOpenProject={onOpenProject}
+            onOpenPerson={onOpenPerson}
+          />
+        </aside>
       </div>
     </motion.div>
   );

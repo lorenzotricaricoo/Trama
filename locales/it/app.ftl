@@ -115,6 +115,52 @@ home-all-sources = Tutte le fonti
 home-no-meetings = Ancora nessun meeting.
 home-recent-notes = Note recenti
 home-no-notes = Ancora nessuna nota.
+home-sum-meetings = { $count ->
+    [one] meeting questa settimana
+   *[other] meeting questa settimana
+}
+home-sum-actions = { $count ->
+    [one] azione aperta
+   *[other] azioni aperte
+}
+home-sum-doubts = { $count ->
+    [one] dubbio da sciogliere
+   *[other] dubbi da sciogliere
+}
+home-doubts = Dubbi del curatore
+home-doubts-waiting = { $count } in attesa
+home-doubts-skipped = { $count ->
+    [one] 1 saltato
+   *[other] { $count } saltati
+}
+home-doubts-none = nessuno
+home-doubts-more = { $count ->
+    [one] Vedi le prove e l’altro dubbio →
+   *[other] Vedi le prove e gli altri { $count } dubbi →
+}
+home-doubts-evidence = Vedi le prove →
+home-doubts-done-title = Per ora è tutto
+home-doubts-skipped-body = { $count ->
+    [one] 1 dubbio saltato ti aspetta in Dubbi.
+   *[other] { $count } dubbi saltati ti aspettano in Dubbi.
+}
+home-doubts-clear-title = Tutto in ordine
+home-doubts-clear-body = Il curatore non ha altre domande.
+home-doubt-answered = Risposto: { $answer }
+home-changes = Modifiche del curatore
+home-changes-meta = ogni modifica si può annullare
+home-changes-empty-title = Nessuna modifica recente
+home-changes-empty-body = Quando il curatore archivia qualcosa lo vedi qui.
+home-active-projects = Progetti attivi
+home-all-projects = Tutti
+home-no-projects = Ancora nessun progetto: il curatore li propone in Dubbi.
+home-project-news = { $count ->
+    [one] 1 novità
+   *[other] { $count } novità
+}
+home-recent-people = Persone recenti
+home-all-people = Tutte
+home-no-people = Ancora nessuno: il curatore elenca le persone citate nelle fonti.
 sources-search = Cerca nelle fonti
 sources-search-clear = Cancella la ricerca
 sources-filter = Mostra

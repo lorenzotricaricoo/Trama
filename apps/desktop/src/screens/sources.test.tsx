@@ -321,18 +321,8 @@ describe('Home', () => {
     return { user, onOpenMeeting, onSources };
   }
 
-  it('shows the latest meetings, the recent notes and what is being processed', async () => {
-    const running: Job = {
-      id: 'j1',
-      kind: 'transcribe',
-      targetId: 'm2',
-      state: 'running',
-      attempts: 1,
-      maxAttempts: 5,
-      errorCode: null,
-      progress: 0.62,
-    };
-    const { user, onOpenMeeting, onSources } = showHome([running]);
+  it('shows the latest meetings and the recent notes', async () => {
+    const { user, onOpenMeeting, onSources } = showHome();
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
     const meetings = await screen.findByRole('grid', { name: /Latest meetings/ });
     expect(within(meetings).getAllByRole('row')).toHaveLength(2);
@@ -340,10 +330,8 @@ describe('Home', () => {
     const notes = screen.getByRole('grid', { name: /Recent notes/ });
     expect(within(notes).getByRole('row')).toHaveTextContent('Ideas for the launch');
 
-    const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Weekly');
-    expect(status).toHaveTextContent('Transcribing');
-    expect(status).toHaveTextContent('62%');
+    // What is being processed shows in the top bar, as on every screen.
+    expect(within(meetings).getByRole('row', { name: 'Weekly' })).toHaveTextContent('Processing');
 
     await user.dblClick(within(meetings).getByRole('row', { name: 'Roadmap sync' }));
     expect(onOpenMeeting).toHaveBeenCalledWith('m1');

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
+import type { Project, SourceKnowledge } from '../knowledge/api';
 import type { RecordingNote } from '../recording/api';
 import type { KeyPoint, Meeting, Summary } from './api';
 import MeetingScreen from './MeetingScreen';
@@ -13,6 +14,7 @@ const core = vi.hoisted(() => ({
   meeting: null as Meeting | null,
   summary: null as Summary | null,
   notes: [] as RecordingNote[],
+  knowledge: null as SourceKnowledge | null,
 }));
 
 const MEETING_ID = 'meeting-1';
@@ -49,6 +51,15 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'retranscribe':
       case 'retry_job':
         return Promise.resolve({ id: 'job-2' });
+      case 'get_source_knowledge':
+        return core.knowledge
+          ? Promise.resolve(core.knowledge)
+          : Promise.reject(new Error('no knowledge'));
+      case 'assign_source_project':
+      case 'unassign_source_project':
+        return Promise.resolve('change-1');
+      case 'undo_change':
+        return Promise.resolve(null);
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));
     }
@@ -104,6 +115,7 @@ beforeEach(() => {
   core.meeting = meeting();
   core.summary = SUMMARY;
   core.notes = [];
+  core.knowledge = null;
   HTMLMediaElement.prototype.play = vi.fn(() => Promise.resolve());
   HTMLMediaElement.prototype.pause = vi.fn();
 });
@@ -280,5 +292,129 @@ describe('Meeting page (flow F4)', () => {
       'Roadmap sync\n\nWe chose OAuth.\n\n- OAuth with the company provider (00:09)\n- Roles still open',
     );
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith('Summary copied.'));
+  });
+});
+
+const ATLAS: Project = {
+  id: 'p1',
+  name: 'Atlas',
+  description: '',
+  icon: 'globe-hemisphere-west',
+  color: 'pc1',
+  aliases: [],
+  archived: false,
+  createdAt: 0,
+  updatedAt: 0,
+};
+
+const HOSTING: Project = {
+  ...ATLAS,
+  id: 'p2',
+  name: 'Hosting',
+  color: 'pc4',
+  icon: 'cloud-arrow-up',
+};
+
+function knowledge(overrides: Partial<SourceKnowledge> = {}): SourceKnowledge {
+  return {
+    curator: 'done',
+    projects: [{ ...ATLAS, by: 'curator' }],
+    people: [{ id: 'u1', name: 'Giulia Rossi', role: '', isMe: false, aliases: [] }],
+    items: [
+      {
+        id: 'i1',
+        kind: 'action',
+        text: 'Send the test keys by Friday',
+        state: 'open',
+        projectId: 'p1',
+        ownerId: 'u1',
+        dueOn: null,
+        decidedOn: null,
+        closedBy: null,
+        createdAt: 0,
+        citations: [
+          {
+            sourceId: MEETING_ID,
+            role: 'opened',
+            atMs: 9_000,
+            quote: 'OAuth it is',
+            charStart: null,
+            charEnd: null,
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function showLinked() {
+  const user = userEvent.setup();
+  const props = {
+    onNotice: vi.fn(),
+    onOpenProject: vi.fn(),
+    onOpenPerson: vi.fn(),
+    onProjectsChanged: vi.fn(),
+  };
+  render(
+    <I18nProvider locale="en">
+      <MeetingScreen meetingId={MEETING_ID} jobs={[]} projects={[ATLAS, HOSTING]} {...props} />
+    </I18nProvider>,
+  );
+  return { user, ...props };
+}
+
+describe('Meeting page: the curator (phase 2)', () => {
+  it('lists what the curator extracted, and a minute jumps to the transcript', async () => {
+    core.knowledge = knowledge();
+    const { user } = showLinked();
+    const aside = await screen.findByRole('complementary', { name: /curator.s work/ });
+    const extracted = within(aside).getByRole('region', { name: 'Extracted by the curator' });
+    expect(within(extracted).getByText('Action · Giulia Rossi')).toBeInTheDocument();
+    expect(within(extracted).getByText(/Send the test keys by Friday/)).toBeInTheDocument();
+    await user.click(within(extracted).getByRole('button', { name: 'Go to 00:09' }));
+    const line = screen.getByText('OAuth it is', { selector: '.mt-text' }).closest('li');
+    expect(line).toHaveAttribute('data-flash');
+  });
+
+  it('says quietly that the curator waits for a model', async () => {
+    core.knowledge = knowledge({ curator: 'waitingModel', items: [], projects: [], people: [] });
+    showLinked();
+    expect(await screen.findByText(/Waiting for a model/)).toBeInTheDocument();
+    expect(screen.getByText('Nobody mentioned.')).toBeInTheDocument();
+  });
+
+  it('opens a project and a person, and adds or removes a project with Undo', async () => {
+    core.knowledge = knowledge();
+    const { user, onOpenProject, onOpenPerson, onNotice, onProjectsChanged } = showLinked();
+    const links = await screen.findByRole('region', { name: 'Linked to' });
+    await user.click(within(links).getByRole('button', { name: 'Atlas' }));
+    expect(onOpenProject).toHaveBeenCalledWith('p1');
+    await user.click(within(links).getByRole('button', { name: 'Giulia Rossi' }));
+    expect(onOpenPerson).toHaveBeenCalledWith('u1');
+
+    await user.click(within(links).getByRole('button', { name: 'Add to a project' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Hosting' }));
+    await waitFor(() =>
+      expect(commands('assign_source_project')[0]?.args).toEqual({
+        sourceId: MEETING_ID,
+        projectId: 'p2',
+      }),
+    );
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith('Added to Hosting.', expect.anything()),
+    );
+    expect(onProjectsChanged).toHaveBeenCalled();
+    const [, action] = onNotice.mock.calls[0] as [string, { run: () => void }];
+    action.run();
+    await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'change-1' }));
+
+    await user.click(within(links).getByRole('button', { name: 'Remove from Atlas' }));
+    await waitFor(() =>
+      expect(commands('unassign_source_project')[0]?.args).toEqual({
+        sourceId: MEETING_ID,
+        projectId: 'p1',
+      }),
+    );
   });
 });

@@ -115,6 +115,49 @@ home-all-sources = All sources
 home-no-meetings = No meetings yet.
 home-recent-notes = Recent notes
 home-no-notes = No notes yet.
+home-sum-meetings = { $count ->
+    [one] meeting this week
+   *[other] meetings this week
+}
+home-sum-actions = { $count ->
+    [one] open action
+   *[other] open actions
+}
+home-sum-doubts = { $count ->
+    [one] doubt to resolve
+   *[other] doubts to resolve
+}
+home-doubts = Curator's doubts
+home-doubts-waiting = { $count } waiting
+home-doubts-skipped = { $count } skipped
+home-doubts-none = none
+home-doubts-more = { $count ->
+    [one] See the evidence and the other doubt →
+   *[other] See the evidence and the other { $count } doubts →
+}
+home-doubts-evidence = See the evidence →
+home-doubts-done-title = That's all for now
+home-doubts-skipped-body = { $count ->
+    [one] 1 skipped doubt is waiting in Doubts.
+   *[other] { $count } skipped doubts are waiting in Doubts.
+}
+home-doubts-clear-title = All in order
+home-doubts-clear-body = The curator has no other questions.
+home-doubt-answered = Answered: { $answer }
+home-changes = Curator's changes
+home-changes-meta = every change can be undone
+home-changes-empty-title = No recent changes
+home-changes-empty-body = When the curator files something, you see it here.
+home-active-projects = Active projects
+home-all-projects = All
+home-no-projects = No projects yet: the curator proposes them in Doubts.
+home-project-news = { $count ->
+    [one] 1 new
+   *[other] { $count } new
+}
+home-recent-people = Recent people
+home-all-people = All
+home-no-people = Nobody yet: the curator lists the people your sources mention.
 sources-search = Search sources
 sources-search-clear = Clear the search
 sources-filter = Show

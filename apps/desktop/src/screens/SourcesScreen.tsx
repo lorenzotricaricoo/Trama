@@ -97,12 +97,15 @@ function StatusChip({ row }: { row: SourceRow }) {
 }
 
 /** The projects of a source as chips (icon in the project's colour, name), or "no project". */
-function ProjectChips({
+export function ProjectChips({
   ids,
   projects,
+  max = MAX_CHIPS,
 }: {
   ids: readonly string[] | undefined;
   projects: ReadonlyMap<string, Project>;
+  /** Chips shown before "+N". */
+  max?: number;
 }) {
   const { t } = useI18n();
   // Unknown until the list says; a project not read yet is left out.
@@ -118,7 +121,7 @@ function ProjectChips({
       </span>
     );
   }
-  const shown = known.slice(0, MAX_CHIPS);
+  const shown = known.slice(0, max);
   const more = known.length - shown.length;
   return (
     <span className="src-projects">
@@ -134,7 +137,7 @@ function ProjectChips({
         <span
           className="chip src-pchip src-pmore"
           title={known
-            .slice(MAX_CHIPS)
+            .slice(max)
             .map((project) => project.name)
             .join(', ')}
         >
