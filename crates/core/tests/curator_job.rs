@@ -1327,6 +1327,65 @@ fn a_meeting_transcribed_again_takes_back_what_it_no_longer_says() {
     assert_eq!(library.versions(second).unwrap().len(), 3);
 }
 
+#[test]
+fn a_meeting_curated_again_does_not_duplicate_the_action_it_closed() {
+    let server = MockServer::start_with(two_meetings);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, first, second) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        user_project(&mut library, "Faro", "Portale web self-service.");
+        let first = meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO]);
+        let second = meeting(
+            &mut library,
+            ManualClock::START + 7 * common::DAY,
+            &[PLAN_DONE, NEW_DATE],
+        );
+        (orsa, first, second)
+    };
+    let (runner, events) = setup.start();
+    for id in [first, second] {
+        runner.enqueue(JobKind::Summarize, id).unwrap();
+        assert_eq!(events.curation_settles().state, JobState::Done);
+    }
+    let items = |library: &Library| -> Vec<Item> {
+        library
+            .items(&ItemFilter {
+                project_id: Some(orsa),
+                ..ItemFilter::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|i| i.item)
+            .collect()
+    };
+    let before = items(&setup.lib());
+    let plan = before
+        .iter()
+        .find(|i| i.kind == ItemKind::Action)
+        .unwrap()
+        .clone();
+    assert_eq!(plan.state, ItemState::Done);
+
+    // Transcribed again, saying the same: the run that closed the plan is read again.
+    transcribe(&mut setup.lib(), second, &[PLAN_DONE, NEW_DATE]);
+    runner.enqueue(JobKind::Summarize, second).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let library = setup.lib();
+    let after = items(&library);
+    let actions: Vec<&Item> = after
+        .iter()
+        .filter(|i| i.kind == ItemKind::Action)
+        .collect();
+    assert_eq!(actions.len(), 1, "{actions:#?}");
+    assert_eq!(actions[0].id, plan.id);
+    assert_eq!(actions[0].state, ItemState::Done);
+    assert_eq!(after.len(), before.len(), "{after:#?}");
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
 /// The fake model for two meetings that both talk about a fair that is not a project.
 fn fair(request: &Recorded) -> Reply {
     let user = user(request);
