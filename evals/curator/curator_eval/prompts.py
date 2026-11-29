@@ -90,7 +90,7 @@ def linking_user_message(header: str, case: dict) -> str:
         for e in items:
             r = {"id": e["id"], "type": e["type"][:-1], "text": e["text"]}
             if e["type"] == "actions":
-                r.update(owner=e.get("owner"), status=e.get("status"))
+                r.update(owner=e.get("owner"), status=e.get("status"), due_on=e.get("due_on"))
             if with_source:
                 r["from_source_of"] = e["date"]
             else:

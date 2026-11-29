@@ -483,13 +483,13 @@ def markdown_summary(scores: dict, title: str = "Curator evaluation — results"
     L += ["", "### Field accuracy on matched items", "",
           "| Model | " + " | ".join(["people.role", "decisions.date", "decisions.reason_present",
                                      "decisions.supersedes", "actions.owner", "actions.status",
-                                     "items.project"]) + " |",
-          "|---|---|---|---|---|---|---|---|"]
+                                     "actions.due_on", "items.project"]) + " |",
+          "|---|---|---|---|---|---|---|---|---|"]
     for m in models:
         f = scores[m]["fields"]
         cells = []
         for k in ["people.role", "decisions.date", "decisions.reason_present", "decisions.supersedes",
-                  "actions.owner", "actions.status", "items.project"]:
+                  "actions.owner", "actions.status", "actions.due_on", "items.project"]:
             v = f.get(k)
             cells.append("–" if not v or v[0] is None else f"{_pct(v[0])} (n={v[1]})")
         L.append(f"| {m} | " + " | ".join(cells) + " |")

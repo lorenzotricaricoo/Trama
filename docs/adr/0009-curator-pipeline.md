@@ -58,7 +58,13 @@ alone:
    known projects (name, aliases, a one-line description), with a confidence for each.
    It can also propose a project that does not exist yet.
 2. **Extraction.** People, decisions, actions, requirements and open questions. Each
-   item has a verbatim **evidence** quote and a confidence.
+   item has a verbatim **evidence** quote and a confidence. Its text is the item alone,
+   in one sentence in the language of the source, with no remarks about the source or
+   the transcript (an obvious transcription error may be corrected, not commented on).
+   An action also has an owner, a status and, when the source says one, a **deadline**
+   (`due_on`): a calendar date the model works out from the date of the source
+   ("entro venerdì", "entro fine mese"). It is never invented: no date said, no
+   deadline.
 3. **Filter.** A second pass with the same cheap model checks only actions and
    requirements:
    - an action needs an owner and a commitment;
@@ -68,7 +74,8 @@ alone:
 4. **Linking.** The items are compared with the open items of the same projects and with
    the known people:
    - a person matches someone already known, or is new;
-   - an action may close or update an open one;
+   - an action may close or update an open one (a new deadline, a new owner). A deadline
+     the new action does not say is left as it is;
    - a decision may replace an earlier one.
 5. **Apply.** Every result becomes a **change**:
    - confident changes are applied at once;
@@ -86,6 +93,8 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   differences in spacing and punctuation. The quote is then mapped to its transcript
   segment, stretch of note text or recording note. An item whose quote is not found is
   dropped.
+- **Dates.** A deadline or decision date that is not a calendar date (`2026-02-30`,
+  "venerdì") is dropped; the item stays.
 - **Long sources.** A source longer than the model's context window (read from the
   catalogue) is split on segment boundaries, with some overlap, and the results are
   merged.

@@ -16,7 +16,9 @@
 //! - `curator-v1`: assignment, extraction and filter;
 //! - `curator-v2`: the extraction says the project of each item; linking; notes to the
 //!   curator;
-//! - `curator-v3`: the user's name, when they gave one, in the header of every request.
+//! - `curator-v3`: the user's name, when they gave one, in the header of every request;
+//! - `curator-v4`: the deadline of actions (`due_on`), in the extraction and in the items
+//!   the linking step compares; item text without remarks about the source.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -27,7 +29,7 @@ use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError};
 use crate::summary::prompt::language_name;
 
 /// Version of the prompts, schemas and input format below.
-pub const PROMPT_VERSION: &str = "curator-v3";
+pub const PROMPT_VERSION: &str = "curator-v4";
 
 pub(crate) const ASSIGNMENT_PROMPT: &str = include_str!("prompts/assignment.txt");
 pub(crate) const EXTRACTION_PROMPT: &str = include_str!("prompts/extraction.txt");
@@ -257,7 +259,7 @@ fn python_json<T: Serialize + ?Sized>(value: &T) -> String {
 
 /// An item as the linking step sees it, in the evaluation's order of fields: known items
 /// carry the date of the source they come from, new ones their evidence; actions also
-/// have an owner and a status.
+/// have an owner, a status and a deadline.
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub(crate) enum LinkView<'a> {
@@ -268,6 +270,8 @@ pub(crate) enum LinkView<'a> {
         text: &'a str,
         owner: Option<&'a str>,
         status: &'static str,
+        /// `YYYY-MM-DD`, or null when no deadline was said.
+        due_on: Option<&'a str>,
         #[serde(skip_serializing_if = "Option::is_none")]
         from_source_of: Option<&'a str>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -400,6 +404,10 @@ pub(crate) struct ActionRow {
     pub text: String,
     pub owner: Option<String>,
     pub status: String,
+    /// The deadline, `YYYY-MM-DD` if the model followed the schema; checked when the
+    /// candidate is built, and dropped when it is not a calendar date.
+    #[serde(default)]
+    pub due_on: Option<String>,
     pub evidence: String,
     pub confidence: f64,
     #[serde(default)]
@@ -734,6 +742,7 @@ mod tests {
             text: "Preparare la stima",
             owner: Some("Marco Bellini"),
             status: "open",
+            due_on: Some("2026-09-11"),
             from_source_of: Some("2026-09-07"),
             evidence: None,
         }];
@@ -747,7 +756,7 @@ mod tests {
         let header = "SOURCE (type: meeting, date: 2026-09-10)";
         assert_eq!(
             linking_user(header, &known, &new, &[]),
-            "NEW SOURCE (type: meeting, date: 2026-09-10)\n\nKNOWN ITEMS (decisions in force and open actions of the same projects)\n[\n {\n  \"id\": \"k1\",\n  \"type\": \"action\",\n  \"text\": \"Preparare la stima\",\n  \"owner\": \"Marco Bellini\",\n  \"status\": \"open\",\n  \"from_source_of\": \"2026-09-07\"\n }\n]\n\nNEW ITEMS (from this source)\n[\n {\n  \"id\": \"n1\",\n  \"type\": \"decision\",\n  \"text\": \"Lancio a maggio\",\n  \"evidence\": \"lanciamo a maggio\"\n }\n]"
+            "NEW SOURCE (type: meeting, date: 2026-09-10)\n\nKNOWN ITEMS (decisions in force and open actions of the same projects)\n[\n {\n  \"id\": \"k1\",\n  \"type\": \"action\",\n  \"text\": \"Preparare la stima\",\n  \"owner\": \"Marco Bellini\",\n  \"status\": \"open\",\n  \"due_on\": \"2026-09-11\",\n  \"from_source_of\": \"2026-09-07\"\n }\n]\n\nNEW ITEMS (from this source)\n[\n {\n  \"id\": \"n1\",\n  \"type\": \"decision\",\n  \"text\": \"Lancio a maggio\",\n  \"evidence\": \"lanciamo a maggio\"\n }\n]"
         );
         let with_notes = linking_user(header, &known, &new, &["Su Marco: è in ferie".into()]);
         assert!(with_notes.ends_with("\n\nNOTES FROM THE USER\n- Su Marco: è in ferie"));
@@ -767,6 +776,29 @@ mod tests {
             panic!()
         };
         assert_eq!(fields.len(), 3, "{fields:?}");
+    }
+
+    /// The extraction asks for the deadline of actions, worked out from the source date,
+    /// and for item text without remarks about the source.
+    #[test]
+    fn the_extraction_asks_for_deadlines_and_bare_item_text() {
+        let prompt = system(Step::Extraction, "it", &[]);
+        assert!(prompt.contains("\"due_on\": the deadline"), "{prompt}");
+        assert!(prompt.contains("Never invent a date."));
+        assert!(prompt.contains("No remarks about the source"));
+        let schema = schema(Step::Extraction, "it", &[]);
+        let action = &schema.schema["properties"]["actions"]["items"];
+        assert_eq!(
+            action["properties"]["due_on"]["type"],
+            json!(["string", "null"])
+        );
+        assert!(
+            action["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("due_on"))
+        );
+        assert!(system(Step::Linking, "it", &[]).contains("\"due_on\" differs"));
     }
 
     #[test]
@@ -813,7 +845,7 @@ mod tests {
     #[test]
     fn zero_confidence_and_empty_texts_are_degenerate() {
         let good = json!({"people": [{"name": "Elena", "role": null, "evidence": "Ciao Elena", "confidence": 0.9}],
-            "decisions": [], "actions": [{"text": "Mandare la stima", "owner": "Marco", "status": "open",
+            "decisions": [], "actions": [{"text": "Mandare la stima", "owner": "Marco", "status": "open", "due_on": null,
             "evidence": "la stima?", "confidence": 0.8}], "requirements": [], "open_questions": []});
         assert!(check_extraction(&good).is_ok());
         let mut zero = good.clone();

@@ -110,6 +110,26 @@ class MatchTypeTests(unittest.TestCase):
         r = match_type("actions", preds, self.truths[:2], self.roster)
         self.assertNotIn("project", r.fields)
 
+    def test_deadline_of_an_action(self):
+        """Scored on every matched action: the date the truth accepts, null when it has
+        none (an invented date is wrong); not part of the strict match."""
+        truths = [dict(self.truths[0], due_on="2026-09-11"),
+                  dict(self.truths[1], due_on=["2026-09-18", None])]
+        preds = [{"text": "Stima del pilota consegnata", "owner": "Marco", "status": "closed",
+                  "due_on": "2026-09-11"},
+                 {"text": "Inviare l'elenco clienti del pilota", "owner": "Elena", "status": "closed",
+                  "due_on": None}]
+        r = match_type("actions", preds, truths, self.roster)
+        self.assertEqual(r.fields["due_on"], [2, 2])
+        preds[0]["due_on"] = "venerdì"           # not a date: counts as none
+        preds[1]["due_on"] = "2026-09-17"        # not accepted
+        r = match_type("actions", preds, truths, self.roster)
+        self.assertEqual(r.fields["due_on"], [0, 2])
+        self.assertEqual(r.tp, 2)
+        preds[0]["due_on"] = "2026-09-11"        # invented: the truth says none
+        r = match_type("actions", preds, self.truths[:2], self.roster)
+        self.assertEqual(r.fields["due_on"], [0, 2])
+
     def test_one_to_one(self):
         preds = [{"text": "Preparare la stima", "owner": "Marco", "status": "closed"},
                  {"text": "Preparare la stima effort", "owner": "Marco", "status": "closed"}]

@@ -37,6 +37,8 @@ pub struct KnownItem {
     pub text: String,
     /// For actions: the owner as the prompts write it (`Io` for the user).
     pub owner: Option<String>,
+    /// For actions: the deadline, `YYYY-MM-DD`, if it has one.
+    pub due_on: Option<String>,
     pub project_id: Option<Id>,
     /// Date of the source the item was first said in, `YYYY-MM-DD`.
     pub date: String,
@@ -87,6 +89,7 @@ fn known_view(index: usize, item: &KnownItem) -> LinkView<'_> {
             text: &item.text,
             owner: item.owner.as_deref(),
             status: "open",
+            due_on: item.due_on.as_deref(),
             from_source_of: Some(&item.date),
             evidence: None,
         },
@@ -113,6 +116,7 @@ fn new_view(index: usize, item: &ProposedItem) -> LinkView<'_> {
             } else {
                 "open"
             },
+            due_on: item.due_on.as_deref(),
             from_source_of: None,
             evidence: Some(&item.evidence.quote),
         },
@@ -320,6 +324,7 @@ mod tests {
             text: text.into(),
             state,
             owner: None,
+            due_on: None,
             decided_on: None,
             reason: None,
             supersedes: None,
@@ -344,6 +349,7 @@ mod tests {
             kind,
             text: text.into(),
             owner: None,
+            due_on: None,
             project_id: None,
             date: "2026-11-01".into(),
         }

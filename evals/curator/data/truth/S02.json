@@ -14,7 +14,7 @@
       {"id": "S02-d1", "text": "Usare il numero di richieste 'dov'è il mio ordine' prima e dopo come metrica del pilota", "keywords": ["metrica"], "date": "2026-09-08", "reason": "il problema del cliente è il customer care intasato", "supersedes": null, "optional": true, "evidence": "Usare questo come metrica del pilota"}
     ],
     "actions": [
-      {"id": "S02-a1", "text": "Scrivere il documento di perimetro del pilota e mandarlo a Elena entro mercoledì", "keywords": ["documento", "perimetro"], "owner": "Io", "status": "open", "evidence": "Scrivere il documento di perimetro del pilota e mandarlo a Elena entro mercoledì"},
+      {"id": "S02-a1", "text": "Scrivere il documento di perimetro del pilota e mandarlo a Elena entro mercoledì", "keywords": ["documento", "perimetro"], "owner": "Io", "status": "open", "due_on": "2026-09-09", "evidence": "Scrivere il documento di perimetro del pilota e mandarlo a Elena entro mercoledì"},
       {"id": "S02-a2", "text": "Chiedere a Marco Bellini se la stima include l'ambiente di staging", "keywords": ["staging"], "owner": "Io", "status": "open", "evidence": "Chiedere a Marco Bellini se la stima include anche l'ambiente di staging"}
     ],
     "requirements": [

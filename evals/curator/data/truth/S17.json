@@ -15,7 +15,7 @@
     "actions": [
       {"id": "S17-a1", "links": [{"to": "S03-a2", "relation": "closes"}], "text": "Creare il service account sulla nuova piattaforma dati", "project": "marea", "keywords": ["service account"], "owner": "Tommaso Rinaldi", "status": "closed", "evidence": "il service account per i job della nuova piattaforma dati è creato"},
       {"id": "S17-a2", "links": [{"to": "S06-a1", "relation": "closes"}], "text": "Preparare la checklist degli accessi per i neoassunti", "project": "bussola", "keywords": ["checklist", "accessi"], "owner": "Tommaso Rinaldi", "status": "closed", "evidence": "la checklist degli accessi per i neoassunti è fatta"},
-      {"id": "S17-a3", "text": "Preparare i laptop per i due neoassunti di novembre entro fine mese", "project": "bussola", "keywords": ["laptop"], "owner": "Tommaso Rinaldi", "status": "open", "evidence": "Preparo io i laptop, entro fine mese sono pronti."},
+      {"id": "S17-a3", "text": "Preparare i laptop per i due neoassunti di novembre entro fine mese", "project": "bussola", "keywords": ["laptop"], "owner": "Tommaso Rinaldi", "status": "open", "due_on": "2026-10-31", "evidence": "Preparo io i laptop, entro fine mese sono pronti."},
       {"id": "S17-a4", "links": [{"to": "S03-a3", "relation": "closes"}], "text": "Mandare a Tommaso l'elenco dei permessi del service account", "project": "marea", "keywords": ["permessi"], "owner": "Io", "status": "closed", "optional": true, "evidence": "con i permessi che mi avevi mandato"}
     ],
     "requirements": [

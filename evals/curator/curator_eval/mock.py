@@ -22,8 +22,8 @@ mock-bad    0.45  0.60  0.45    0.30  0.00  0.75      0.30      0.05  confidence
   actions and requirements per source (over-extraction, which the filter should remove;
   a quarter of it for the other types, as measured in spike #12);
 - ``wrong``: wrong project set; for linking, also the chance of a wrong extra link;
-- ``field``: wrong action owner or status, wrong project of an item (in a source with
-  more than one project), wrong link target or relation;
+- ``field``: wrong action owner or status (and the deadline lost), wrong project of an
+  item (in a source with more than one project), wrong link target or relation;
 - ``filter: keep true`` / ``drop false``: the filter keeps a candidate that matches the
   truth / drops one that does not;
 - ``degen``: share of degenerate replies (schema-valid, empty texts, confidence 0).
@@ -38,7 +38,7 @@ import hashlib
 import json
 import random
 
-from .dataset import FILTER_TYPES
+from .dataset import FILTER_TYPES, due_on
 from .matching import TEXT_THRESHOLD, text_score
 from .provider import ProviderError
 from .text import approx_tokens
@@ -180,7 +180,8 @@ class MockClient:
                             else:
                                 alts = [n for n in names if n != owner] + ["Io"]
                                 owner = rng.choice(alts)
-                        e.update(owner=owner, status=status)
+                        # A field error also loses the deadline.
+                        e.update(owner=owner, status=status, due_on=None if field_err else due_on(t))
                     e["project"] = _item_project(t, projects)
                     if field_err and len(projects) > 1:
                         e["project"] = rng.choice([p for p in projects + [None] if p != e["project"]])
@@ -196,6 +197,8 @@ class MockClient:
                 d.setdefault("evidence", d.get("text") or d.get("name"))
                 if typ == "decisions":
                     d.update(date=None, reason=None, supersedes=None)
+                if typ == "actions":
+                    d["due_on"] = None
                 if typ != "people":
                     d["project"] = None
                 d["confidence"] = _conf(rng, False, prof["sep"])

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 from .text import normalize
@@ -96,9 +97,34 @@ def linking_case(all_sources: list[dict], source: dict) -> dict | None:
 def _link_view(typ: str, e: dict) -> dict:
     v = {"id": e["id"], "text": e["text"]}
     if typ == "actions":
-        v.update(owner=e.get("owner"), status=e["status"])
+        v.update(owner=e.get("owner"), status=e["status"], due_on=due_on(e))
     v["evidence"] = e["evidence"]
     return v
+
+
+def due_values(action: dict) -> list:
+    """The deadlines accepted for a truth action. ``due_on`` is a date (``YYYY-MM-DD``),
+    null, or a list of accepted values for a vague deadline; no ``due_on`` means none was
+    said (null)."""
+    v = action.get("due_on")
+    return list(v) if isinstance(v, list) else [v]
+
+
+def due_on(action: dict) -> str | None:
+    """The deadline of a truth action as the mock and the linking input give it: the
+    first accepted value."""
+    return due_values(action)[0]
+
+
+def is_date(value) -> bool:
+    """A calendar date written ``YYYY-MM-DD`` that exists."""
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def roster(truth: dict) -> list[str]:
@@ -175,6 +201,16 @@ def validate(data_dir: Path) -> list[str]:
                         problems.append(f"{sid}/actions[{i}]: owner {o!r} not among people")
                 if typ == "decisions" and e.get("date") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", e["date"]):
                     problems.append(f"{sid}/decisions[{i}]: bad date")
+                if "due_on" in e:
+                    accepted = due_values(e)
+                    if typ != "actions":
+                        problems.append(f"{sid}/{typ}[{i}]: 'due_on' is only for actions")
+                    elif not accepted or len(set(map(str, accepted))) != len(accepted):
+                        problems.append(f"{sid}/actions[{i}]: 'due_on' list empty or repeated")
+                    elif any(v is not None and not is_date(v) for v in accepted):
+                        problems.append(f"{sid}/actions[{i}]: bad due_on {e['due_on']!r}")
+                    elif any(v is not None and v < s["date"] for v in accepted):
+                        problems.append(f"{sid}/actions[{i}]: due_on before the source date")
     return problems
 
 

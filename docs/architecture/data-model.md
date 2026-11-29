@@ -548,11 +548,11 @@ A decision, an action, a requirement or an open question.
 |-------|---------|
 | `id` | UUIDv7 |
 | `kind` | `decision`, `action`, `requirement` or `open_question` |
-| `text` | The item in one sentence, in the language of the source |
+| `text` | The item alone in one sentence, in the language of the source, without remarks about the source |
 | `project_id` | The project, or empty |
 | `state` | For actions `open`, `done` or `dropped`; for decisions `active` or `replaced`; for open questions `open` or `answered`; for requirements `active` or `dropped` |
 | `owner_id` | For actions: the person who committed to it |
-| `due_on` | For actions: the date mentioned, as a calendar date (`YYYY-MM-DD`), if any |
+| `due_on` | For actions: the deadline the source says, as a calendar date (`YYYY-MM-DD`), worked out from the date of the source ("entro venerdì"); empty when none was said. A later source with a new deadline updates it, unless the user changed it last |
 | `decided_on` | For decisions: when it was taken (the date of the source, unless the source says otherwise) |
 | `replaced_by_id` | For a decision that was replaced: the decision that replaces it |
 | `closed_by` | For an action that is `done` or `dropped`: `curator` (with evidence) or `user` ("closed by you") |
@@ -589,7 +589,7 @@ One run of the curator on a source version.
 | `id` | UUIDv7 |
 | `version_id` | The version processed |
 | `job_id` | The `curate` job that ran it |
-| `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v3`) |
+| `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v4`) |
 | `state` | `running`, `done` or `failed` |
 | `started_at`, `finished_at` | Bookkeeping |
 

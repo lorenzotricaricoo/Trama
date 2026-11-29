@@ -323,7 +323,7 @@ fn keep_all(request: &Recorded) -> Reply {
 /// one, when the previous one is known.
 fn series(request: &Recorded) -> Reply {
     let action = |text: String, status: &str, evidence: String| {
-        json!({"text": text, "owner": "Paola Neri", "status": status, "evidence": evidence,
+        json!({"text": text, "owner": "Paola Neri", "status": status, "due_on": null, "evidence": evidence,
                "confidence": 0.95, "project": null})
     };
     match step(request).as_str() {

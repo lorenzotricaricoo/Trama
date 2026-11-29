@@ -209,6 +209,10 @@ pub struct ProposedItem {
     pub state: ItemState,
     /// For actions.
     pub owner: Option<Owner>,
+    /// For actions: the deadline the source says, `YYYY-MM-DD`, resolved by the model
+    /// against the source date; `None` when none was said or the model's was not a
+    /// calendar date.
+    pub due_on: Option<String>,
     /// For decisions: when it was taken, `YYYY-MM-DD` (the source date unless the model
     /// read another one).
     pub decided_on: Option<String>,
@@ -767,6 +771,7 @@ impl Extracted {
                 text: text.trim().to_owned(),
                 state: kind.initial_state(),
                 owner: None,
+                due_on: None,
                 decided_on: None,
                 reason: None,
                 supersedes: None,
@@ -802,6 +807,7 @@ impl Extracted {
             text,
             owner,
             status,
+            due_on,
             evidence,
             confidence,
             project: about,
@@ -810,6 +816,8 @@ impl Extracted {
             if let Some(mut action) = item(ItemKind::Action, &text, &evidence, confidence) {
                 action.project = project(about);
                 action.owner = Owner::parse(owner.as_deref());
+                // A deadline that is not a calendar date is left out, not the action.
+                action.due_on = due_on.map(|d| d.trim().to_owned()).filter(|d| is_date(d));
                 if status.trim().eq_ignore_ascii_case("closed") {
                     action.state = ItemState::Done;
                 }
@@ -876,6 +884,9 @@ fn merge_items(items: Vec<ProposedItem>) -> Vec<ProposedItem> {
                 kept.confidence = kept.confidence.max(item.confidence);
                 if kept.project.is_none() {
                     kept.project = item.project;
+                }
+                if kept.due_on.is_none() {
+                    kept.due_on = item.due_on;
                 }
             }
             None => {
@@ -947,7 +958,8 @@ fn optional_text(text: Option<String>) -> Option<String> {
         .filter(|t| !prompt_placeholder(t))
 }
 
-/// Whether `text` is a calendar date written `YYYY-MM-DD`.
+/// Whether `text` is a calendar date written `YYYY-MM-DD`: a day that exists, since the
+/// library refuses one that does not (`2026-02-30`).
 fn is_date(text: &str) -> bool {
     let bytes = text.as_bytes();
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
@@ -959,10 +971,18 @@ fn is_date(text: &str) -> bool {
             .parse()
             .ok()
     };
-    matches!(
-        (number(0..4), number(5..7), number(8..10)),
-        (Some(_), Some(1..=12), Some(1..=31))
-    )
+    let (Some(year), Some(month), Some(day)) = (number(0..4), number(5..7), number(8..10)) else {
+        return false;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
 }
 
 #[cfg(test)]
@@ -1007,8 +1027,21 @@ mod tests {
         );
         assert_eq!(Owner::parse(Some("null")), None);
         assert_eq!(Owner::parse(None), None);
-        assert!(is_date("2026-09-21"));
-        for bad in ["2026-13-01", "21/09/2026", "2026-9-21", "domani"] {
+        for good in ["2026-09-21", "2026-12-31", "2028-02-29", "2000-02-29"] {
+            assert!(is_date(good), "{good}");
+        }
+        for bad in [
+            "2026-13-01",
+            "21/09/2026",
+            "2026-9-21",
+            "domani",
+            "2026-02-29",
+            "2100-02-29",
+            "2026-11-31",
+            "2026-12-00",
+            "2026-00-10",
+            "2026-12-04T10:00",
+        ] {
             assert!(!is_date(bad), "{bad}");
         }
     }
@@ -1025,6 +1058,7 @@ mod tests {
             text: text.into(),
             state: kind.initial_state(),
             owner: None,
+            due_on: None,
             decided_on: None,
             reason: None,
             supersedes: None,
