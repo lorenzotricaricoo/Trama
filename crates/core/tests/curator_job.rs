@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -1412,13 +1413,15 @@ fn the_curator_reads_the_notes_of_a_project_merged_into_another() {
 }
 
 #[test]
-fn a_meeting_trashed_while_it_is_curated_gets_no_knowledge() {
-    // The meeting goes to the trash while the model reads it.
+fn a_meeting_trashed_while_it_is_curated_gets_no_knowledge_until_it_is_restored() {
+    // The meeting goes to the trash while the model reads it, the first time only.
     let shared: Arc<std::sync::OnceLock<(SharedLibrary, Id)>> = Arc::default();
     let trash = Arc::clone(&shared);
+    let trashed = AtomicBool::new(false);
     let server = MockServer::start_with(move |request| {
         if step(request) == "extraction"
             && let Some((library, id)) = trash.get()
+            && !trashed.swap(true, Ordering::SeqCst)
         {
             lock(library).trash(*id).unwrap();
         }
@@ -1470,6 +1473,44 @@ fn a_meeting_trashed_while_it_is_curated_gets_no_knowledge() {
     // Restoring it brings nothing back either: nothing was hidden.
     library.restore(first).unwrap();
     check(&library);
+
+    // But the curator reads it again (X-01), once: restoring it again, or trashing and
+    // restoring it before the run, queues nothing more.
+    let queued = |library: &Library| -> Vec<Id> {
+        library
+            .jobs_for(first)
+            .unwrap()
+            .into_iter()
+            .filter(|j| j.kind == JobKind::Curate && j.state == JobState::Queued)
+            .map(|j| j.id)
+            .collect()
+    };
+    let again = queued(&library);
+    assert_eq!(again.len(), 1, "{:#?}", library.jobs_for(first).unwrap());
+    library.restore(first).unwrap();
+    library.trash(first).unwrap();
+    library.restore(first).unwrap();
+    assert_eq!(queued(&library), again);
+    drop(library);
+
+    let (runner, events) = setup.start();
+    let job = events.curation_settles();
+    runner.stop();
+    assert_eq!(job.id, again[0]);
+    assert_eq!(job.state, JobState::Done, "{job:?}");
+    let library = setup.lib();
+    assert_eq!(library.items_from_source(first).unwrap().len(), 3);
+    let orsa_items = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    assert_eq!(orsa_items.len(), 2, "{orsa_items:#?}");
+    let runs = library.curations(version).unwrap();
+    let states: Vec<CurationState> = runs.iter().map(|r| r.state).collect();
+    assert_eq!(states, vec![CurationState::Failed, CurationState::Done]);
+    assert!(library.active_jobs().unwrap().is_empty());
 }
 
 #[test]

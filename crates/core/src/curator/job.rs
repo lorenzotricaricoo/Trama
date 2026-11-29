@@ -15,7 +15,9 @@
 //!   [`Library::next_backlog_source`]);
 //! - once that backlog is over, a source the curator read **before the backlog was
 //!   over**, again, once ([`Library::next_backlog_reread`]): it may now close actions
-//!   and update items of the older sources read after it.
+//!   and update items of the older sources read after it;
+//! - a source **restored from the trash** that went there while the job read it, again
+//!   ([`Library::restore`]).
 //!
 //! A version already curated is not curated again, except by that pass; a new version
 //! (a meeting transcribed again) is. Both are compared with the previous runs
@@ -214,7 +216,8 @@ impl Curate {
         }
         let Some(report) = result? else {
             // The source went to the trash while the model read it: nothing was written,
-            // and the run does not count as done, so it can be read again once restored.
+            // and the run does not count as done, so restoring the source queues it
+            // again ([`Library::restore`]).
             eprintln!(
                 "trama: source {} went to the trash while it was curated; nothing written",
                 job.target()?

@@ -27,8 +27,8 @@
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_NO_MODEL, Job, JobState, Library, Result, Timestamp,
-    id_column, new_id, setting_key,
+    Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_NO_MODEL, JOB_MAX_ATTEMPTS, Job, JobState, Library,
+    Result, Timestamp, id_column, new_id, setting_key,
 };
 
 /// Why the backlog waits.
@@ -96,6 +96,56 @@ const REREAD_SOURCE: &str = "s.deleted_at IS NULL AND s.created_at >= ?1
                 WHERE v.source_id = s.id AND c.state = 'done' AND c.id < ?2)
     AND NOT EXISTS (SELECT 1 FROM curation c JOIN source_version v ON v.id = c.version_id
                     WHERE v.source_id = s.id AND c.state = 'done' AND c.id > ?2)";
+
+/// Queues the curator again for a source taken out of the trash, in the restore's
+/// transaction, when the trash cut its last read short (#154): the source went to the
+/// trash while its `curate` job ran, so the job ended `done` with no finished curation
+/// ([`crate::curator::Curate`]). Its current version was never read to the end, or the
+/// pass after the backlog was reading it again: neither the backlog nor that pass picks
+/// it up any more, so nothing else would. Nothing is queued when its last job finished
+/// a curation, failed for good or was cancelled (the user retries those), or when it
+/// never had one (a backlog source waits for the backlog, a meeting for its summary);
+/// nor while one is queued or running, since the last job would not be `done`.
+///
+/// `since` is [`Library::curator_since`] and `mark` the pass's
+/// ([`Library::backlog_reread_mark`]).
+pub(super) fn queue_cut_short_curation(
+    conn: &Connection,
+    now: Timestamp,
+    source_id: Id,
+    since: Timestamp,
+    mark: Option<Id>,
+) -> Result<()> {
+    // Without a mark (`NULL`) the pass has not started and its condition is false.
+    conn.execute(
+        &format!(
+            "INSERT INTO job (id, kind, target_id, state, max_attempts, run_after, created_at, updated_at)
+             SELECT ?4, 'curate', ?3, 'queued', ?5, ?6, ?6, ?6
+             WHERE EXISTS (
+                 SELECT 1 FROM job j
+                 WHERE j.id = (SELECT MAX(id) FROM job WHERE kind = 'curate' AND target_id = ?3)
+                   AND j.state = 'done'
+                   AND NOT EXISTS (SELECT 1 FROM curation c
+                                   WHERE c.job_id = j.id AND c.state = 'done')
+                   AND (NOT EXISTS (SELECT 1 FROM curation c
+                                    WHERE c.state = 'done' AND c.version_id = (
+                                        SELECT id FROM source_version WHERE source_id = ?3
+                                        ORDER BY number DESC LIMIT 1))
+                        OR (j.id > ?2
+                            AND EXISTS (SELECT 1 FROM source s
+                                        WHERE s.id = ?3 AND {REREAD_SOURCE}))))"
+        ),
+        params![
+            since,
+            mark.map(|mark| mark.to_string()),
+            source_id.to_string(),
+            new_id().to_string(),
+            JOB_MAX_ATTEMPTS,
+            now
+        ],
+    )?;
+    Ok(())
+}
 
 impl Library {
     /// When a build with the curator first opened this library
@@ -187,14 +237,24 @@ impl Library {
     /// ([`setting_key::CURATOR_BACKLOG_REREAD`]). `None` while the backlog runs (or never
     /// had a source), while a source of the pass has a job queued or running (also one
     /// paused by the budget or waiting for a model), and once every source was read
-    /// again or given up on (its job failed or was cancelled).
+    /// again or given up on (its job failed or was cancelled). Once started, the pass
+    /// goes on when the backlog sources are trashed or deleted for good.
+    ///
+    /// The pass runs once. A backlog source restored from the trash after it started is
+    /// read like the rest of the backlog, but nothing is read again for it: the sources
+    /// read before it cannot close its actions or update its items. Reading them again
+    /// would mean, for one old source, reading again (and paying for) every source
+    /// recorded since the upgrade.
     pub fn next_backlog_reread(&mut self) -> Result<Option<Id>> {
         let backlog = self.curator_backlog()?;
-        if backlog.total == 0 || !backlog.is_finished() {
+        if !backlog.is_finished() {
             return Ok(None);
         }
         let mark = match self.backlog_reread_mark()? {
+            // Once started, the pass goes on even if the backlog sources leave the
+            // library: the sources still to read again were read before them all the same.
             Some(mark) => mark,
+            None if backlog.total == 0 => return Ok(None),
             None => {
                 let mark = new_id();
                 self.set_setting(setting_key::CURATOR_BACKLOG_REREAD, &mark.to_string())?;
@@ -247,7 +307,7 @@ impl Library {
     }
 
     /// The id recorded when the pass after the backlog started, if it did.
-    fn backlog_reread_mark(&self) -> Result<Option<Id>> {
+    pub(super) fn backlog_reread_mark(&self) -> Result<Option<Id>> {
         Ok(self
             .setting(setting_key::CURATOR_BACKLOG_REREAD)?
             .and_then(|value| Id::parse_str(value.trim()).ok()))

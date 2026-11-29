@@ -791,6 +791,12 @@ source and a `reason`, so the history says which source caused it, and can be un
     queued them; after that an edited note is curated again as usual.
   - Sources in the trash are left out, and their jobs do not hold the backlog; restored,
     they join it again.
+  - A source that goes to the trash while its `curate` job runs gets nothing from that
+    run: the curation is `failed` and the job `done`. Restoring it queues a `curate` job
+    again, in the same transaction, when its last job ended that way and its current
+    version has no finished curation, or the pass below was reading it again. A source whose
+    last job finished a curation, failed for good or was cancelled, or that never had
+    one, gets nothing queued.
   - A source is linked only to items first said in sources that took place at or before
     it: an older source read after a newer one never closes an action or replaces a
     decision that did not exist yet.
@@ -803,6 +809,9 @@ source and a `reason`, so the history says which source caused it, and can be un
     - oldest first, one at a time, when no other job is due. A job of the pass that
       waits (the monthly budget reached, no `extraction` model) holds the rest, as in
       the backlog;
+    - once started, it goes on when the backlog sources are trashed or deleted. A
+      backlog source restored after it started is read, but nothing is read again for
+      it (that would mean reading again every source recorded since the upgrade);
     - the run reads the version already read and is compared with the earlier runs, as
       for a [source processed again](#sources-that-change): items found again are left
       as they are, the user's changes stay, and a doubt it asks again stays the same

@@ -1011,3 +1011,162 @@ fn the_pass_after_the_backlog_goes_one_at_a_time_waits_with_its_job_and_runs_onc
     assert_eq!(library.next_backlog_reread().unwrap(), None);
     assert!(!library.needs_backlog_reread(new[2]).unwrap());
 }
+
+/// Starts a curation of `source` and ends it as the job does when the source goes to the
+/// trash while the model reads it: the run failed, the job done.
+fn cut_short_by_the_trash(library: &mut Library, source: Id) -> Job {
+    let job = library.enqueue_job(JobKind::Curate, source).unwrap();
+    let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+    assert_eq!(claimed.id, job.id);
+    let version = library.current_version(source).unwrap().unwrap().id;
+    let run = library
+        .start_curation(version, Some(job.id), MODEL, "test")
+        .unwrap();
+    library.trash(source).unwrap();
+    library
+        .finish_curation(run.id, CurationState::Failed)
+        .unwrap();
+    library.finish_job(job.id).unwrap()
+}
+
+/// The `curate` jobs of `source` waiting in the queue.
+fn curations_queued(library: &Library, source: Id) -> Vec<Id> {
+    library
+        .jobs_for(source)
+        .unwrap()
+        .into_iter()
+        .filter(|j| j.kind == JobKind::Curate && j.state == JobState::Queued)
+        .map(|j| j.id)
+        .collect()
+}
+
+/// Trashes `source` and takes it out of the trash again.
+fn trash_and_restore(library: &mut Library, source: Id) {
+    library.trash(source).unwrap();
+    library.restore(source).unwrap();
+}
+
+/// X-01 of #154: what restoring a source queues for the curator.
+#[test]
+fn a_source_whose_read_the_trash_cut_short_is_read_again_once_restored() {
+    let server = MockServer::start();
+    let (setup, meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
+    let mut library = setup.lib();
+    let new: Vec<Id> = (2..=5)
+        .map(|n| series_meeting(&mut library, n, ManualClock::START + n as i64 * DAY))
+        .collect();
+
+    // A backlog source waits for the backlog, which has not started yet.
+    trash_and_restore(&mut library, meetings[0]);
+    assert!(curations_queued(&library, meetings[0]).is_empty());
+    // A meeting never read (its summary is still to come) waits for its summary.
+    trash_and_restore(&mut library, new[0]);
+    assert!(curations_queued(&library, new[0]).is_empty());
+    // Read to the end: nothing to read again.
+    curate_by_hand(&mut library, new[1]);
+    trash_and_restore(&mut library, new[1]);
+    assert!(curations_queued(&library, new[1]).is_empty());
+    // Failed for good: the user retries it where it is listed.
+    let job = library.enqueue_job(JobKind::Curate, new[2]).unwrap();
+    library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+    library.fail_job(job.id, "bad_reply", "", false).unwrap();
+    trash_and_restore(&mut library, new[2]);
+    assert!(curations_queued(&library, new[2]).is_empty());
+
+    // Cut short by the trash: restoring it queues it again, once.
+    cut_short_by_the_trash(&mut library, new[3]);
+    library.restore(new[3]).unwrap();
+    let queued = curations_queued(&library, new[3]);
+    assert_eq!(queued.len(), 1);
+    trash_and_restore(&mut library, new[3]);
+    library.restore(new[3]).unwrap();
+    assert_eq!(curations_queued(&library, new[3]), queued);
+    // Read to the end this time, it is done.
+    curate_by_hand(&mut library, new[3]);
+    trash_and_restore(&mut library, new[3]);
+    assert!(curations_queued(&library, new[3]).is_empty());
+}
+
+/// X-01 of #154, in the pass after the backlog: a source read again only in part is read
+/// again once restored.
+#[test]
+fn a_read_again_cut_short_by_the_trash_is_done_again_once_restored() {
+    let server = MockServer::start();
+    let (setup, meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
+    let mut library = setup.lib();
+    let new: Vec<Id> = (2..=3)
+        .map(|n| series_meeting(&mut library, n, ManualClock::START + n as i64 * DAY))
+        .collect();
+    curate_by_hand(&mut library, new[0]);
+    curate_by_hand(&mut library, new[1]);
+    library.set_curator_backlog_ready().unwrap();
+    curate_by_hand(&mut library, meetings[0]);
+    assert_eq!(library.next_backlog_reread().unwrap(), Some(new[0]));
+
+    cut_short_by_the_trash(&mut library, new[0]);
+    library.restore(new[0]).unwrap();
+    assert_eq!(curations_queued(&library, new[0]).len(), 1);
+    assert!(library.needs_backlog_reread(new[0]).unwrap());
+    // Its job holds the pass, which then goes on.
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+    curate_by_hand(&mut library, new[0]);
+    assert!(!library.needs_backlog_reread(new[0]).unwrap());
+    assert_eq!(library.next_backlog_reread().unwrap(), Some(new[1]));
+}
+
+/// X-09 (a) of #154: the pass goes on when the backlog sources leave the library.
+#[test]
+fn the_pass_after_the_backlog_goes_on_when_the_old_sources_are_trashed_or_deleted() {
+    let server = MockServer::start();
+    let (setup, meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
+    let mut library = setup.lib();
+    let new: Vec<Id> = (2..=4)
+        .map(|n| series_meeting(&mut library, n, ManualClock::START + n as i64 * DAY))
+        .collect();
+    for source in &new {
+        curate_by_hand(&mut library, *source);
+    }
+    library.set_curator_backlog_ready().unwrap();
+    curate_by_hand(&mut library, meetings[0]);
+    assert_eq!(library.next_backlog_reread().unwrap(), Some(new[0]));
+    curate_by_hand(&mut library, new[0]);
+
+    // The only backlog source goes to the trash: the backlog is empty.
+    library.trash(meetings[0]).unwrap();
+    assert_eq!(library.curator_backlog().unwrap().total, 0);
+    assert_eq!(library.next_backlog_reread().unwrap(), Some(new[1]));
+    curate_by_hand(&mut library, new[1]);
+    // And for good.
+    library.delete_for_good(meetings[0]).unwrap();
+    assert_eq!(library.next_backlog_reread().unwrap(), Some(new[2]));
+    curate_by_hand(&mut library, new[2]);
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+}
+
+/// X-09 (b) of #154, a documented limit ([`Library::next_backlog_reread`]): a backlog
+/// source restored after the pass started is read, but nothing is read again for it.
+#[test]
+fn a_backlog_source_restored_after_the_pass_is_read_but_nothing_is_read_again_for_it() {
+    let server = MockServer::start();
+    let (setup, meetings) = Setup::phase_1(&server, |library| record_series(library, 2));
+    let mut library = setup.lib();
+    let today = series_meeting(&mut library, 3, ManualClock::START + 3 * DAY);
+    curate_by_hand(&mut library, today);
+    // Meeting 2 goes to the trash before the backlog reads it.
+    library.trash(meetings[1]).unwrap();
+    library.set_curator_backlog_ready().unwrap();
+    curate_by_hand(&mut library, meetings[0]);
+    assert_eq!(library.next_backlog_reread().unwrap(), Some(today));
+    curate_by_hand(&mut library, today);
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+
+    // Restored, it is read like the rest of the backlog.
+    library.restore(meetings[1]).unwrap();
+    assert!(!library.curator_backlog().unwrap().is_finished());
+    assert_eq!(library.next_backlog_source().unwrap(), Some(meetings[1]));
+    curate_by_hand(&mut library, meetings[1]);
+    assert!(library.curator_backlog().unwrap().is_finished());
+    // Today's meeting, read before it, is not read again.
+    assert!(!library.needs_backlog_reread(today).unwrap());
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+}
