@@ -236,7 +236,6 @@ fn run(args: Args) -> Result<(), String> {
         label: args.label.unwrap_or_else(|| format!("rust-{}", args.model)),
         repeats: args.repeats,
         only: args.sources,
-        ..eval::Options::default()
     };
     let summary = eval::run(
         &cases,

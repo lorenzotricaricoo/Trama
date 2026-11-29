@@ -42,6 +42,7 @@ pub mod apply;
 pub mod eval;
 mod evidence;
 pub mod job;
+mod labels;
 pub mod linking;
 pub mod maintain;
 pub mod pages;
@@ -196,7 +197,7 @@ impl Owner {
         let owner = owner?.trim();
         if prompt_placeholder(owner) {
             None
-        } else if owner.eq_ignore_ascii_case("io") {
+        } else if owner.eq_ignore_ascii_case(labels::ME) {
             Some(Self::Me)
         } else {
             Some(Self::Named(owner.to_owned()))
@@ -206,7 +207,7 @@ impl Owner {
     /// The owner as the prompts write it.
     pub fn as_prompt(&self) -> &str {
         match self {
-            Self::Me => "Io",
+            Self::Me => labels::ME,
             Self::Named(name) => name,
         }
     }
@@ -762,7 +763,7 @@ impl Extracted {
         } in reply.people
         {
             // The user is not a person to extract.
-            if name.trim().eq_ignore_ascii_case("io") {
+            if name.trim().eq_ignore_ascii_case(labels::ME) {
                 continue;
             }
             if let Some(evidence) = find("people", &name, &evidence) {

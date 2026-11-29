@@ -52,6 +52,14 @@ pub struct CaseSource {
     pub source_type: String,
     pub date: String,
     pub text: String,
+    /// The language of the source (BCP 47), the `language` of its truth; Italian when the
+    /// file does not say.
+    #[serde(default = "italian")]
+    pub language: String,
+}
+
+fn italian() -> String {
+    "it".to_owned()
 }
 
 /// How to run the cases.
@@ -62,8 +70,6 @@ pub struct Options {
     pub repeats: u32,
     /// Only these sources; all when empty.
     pub only: Vec<String>,
-    /// Language of the test set.
-    pub language: String,
 }
 
 impl Default for Options {
@@ -72,7 +78,6 @@ impl Default for Options {
             label: "rust".into(),
             repeats: 1,
             only: Vec::new(),
-            language: "it".into(),
         }
     }
 }
@@ -131,8 +136,7 @@ pub fn run(
                 continue;
             }
             let source_type = SourceType::parse(&case.source_type).unwrap_or(SourceType::Note);
-            let source =
-                SourceText::from_text(source_type, &case.date, &options.language, &case.text);
+            let source = SourceText::from_text(source_type, &case.date, &case.language, &case.text);
             if let Some(meter) = meter {
                 meter.reset();
             }

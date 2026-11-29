@@ -30,7 +30,7 @@ import random
 import time
 from pathlib import Path
 
-from .prompts import parse_json_content
+from .prompts import LANGUAGES, in_language, parse_json_content
 from .provider import Budget, BudgetExceeded, ProviderError
 from .runner import ModelState
 from .text import approx_tokens
@@ -40,7 +40,6 @@ PROMPT_VERSION = "pages-v2"
 FORMAT_HINT = "\nRespond with the JSON object only."
 DEFAULT_MAX_TOKENS = 4096
 SECTIONS = {"project": ["goal", "state"], "person": ["role", "work", "actions"]}
-LANGUAGES = {"en": "English", "it": "Italian", "fr": "French", "de": "German", "es": "Spanish"}
 
 
 # --------------------------------------------------------------------------- cases
@@ -120,11 +119,6 @@ def labels(case: dict) -> tuple[dict, dict[str, str]]:
             for quote in fact.get("quotes", []):
                 quote["id"] = label(quote["id"], "q")
     return inp, {v: k for k, v in to_label.items()}
-
-
-def in_language(text: str, language: str) -> str:
-    name = LANGUAGES.get(language.split("-")[0].lower(), "English")
-    return text if name == "Italian" else text.replace("Italian", name)
 
 
 def messages(root: Path, case: dict) -> tuple[list[dict], dict, dict[str, str]]:

@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 
 from curator_eval import dataset, runner, scoring  # noqa: E402
 from curator_eval.mock import MockClient  # noqa: E402
-from curator_eval.prompts import PromptKit, coerce, degenerate, parse_json_content  # noqa: E402
+from curator_eval.prompts import PromptKit, coerce, degenerate, language_of, parse_json_content  # noqa: E402
 from curator_eval.provider import Budget, BudgetExceeded, ChatClient, Pricing  # noqa: E402
 
 DATA = ROOT / "data"
@@ -186,6 +186,36 @@ class ParsingTests(unittest.TestCase):
         item = kit.schema("extraction")["properties"]["actions"]["items"]
         self.assertIn("project", item["required"])
         self.assertIn("new_project", kit.schema("assignment")["required"])
+
+    def test_every_source_is_sent_in_its_own_language(self):
+        """The truth's language (Italian by default) picks the language of the prompts and
+        schemas; Italian is the text as written, so the calibrated sources do not change."""
+        projects = dataset.load_projects(DATA)
+        kit = PromptKit(ROOT, projects)
+        sources = {s["id"]: s for s in dataset.load_sources(DATA)}
+        english = [i for i, s in sources.items() if language_of(s) == "en"]
+        self.assertEqual(english, ["S24"])
+        for task in ("assignment", "extraction", "filter", "linking"):
+            ctx = {"actions": [], "requirements": []} if task == "filter" else (
+                {"known": [], "new": []} if task == "linking" else None)
+            for fmt in ("json_schema", "json_object"):
+                en = kit.messages(task, sources["S24"], fmt, ctx)[0]["content"]
+                self.assertNotIn("Italian", en, task)
+                self.assertIn("English", en, task)
+                it = kit.messages(task, sources["S01"], fmt, ctx)[0]["content"]
+                self.assertIn("Italian", it, task)
+                self.assertNotIn("English", it, task)
+            en_schema = json.dumps(kit.response_format(task, "json_schema", "en"))
+            self.assertNotIn("Italian", en_schema)
+            # Italian: the schema is the file, byte for byte.
+            self.assertEqual(kit.response_format(task, "json_schema", "it"),
+                             kit.response_format(task, "json_schema"))
+            self.assertEqual(kit.schema(task, "it"), kit.schemas[task])
+        # The extraction prompt as the file says it, with only the projects filled in.
+        template = (ROOT / "prompts" / "extraction.txt").read_text(encoding="utf-8")
+        expected = (template.replace("{format_hint}", "\nRespond with the JSON object only.")
+                    .replace("{projects}", kit.project_block()))
+        self.assertEqual(kit.messages("extraction", sources["S01"], "json_schema")[0]["content"], expected)
 
     def test_coerce_filter_and_linking(self):
         out, w = coerce("filter", {"actions": [{"index": "1", "keep": "false", "reason": "x", "confidence": 2}],
