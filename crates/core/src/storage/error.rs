@@ -24,6 +24,10 @@ pub enum StorageError {
     #[error("invalid operation: {0}")]
     Invalid(&'static str),
 
+    /// The meeting's audio is in use, so it can't go to the trash now.
+    #[error("the meeting is busy: {0}")]
+    SourceBusy(SourceBusy),
+
     /// A stored value does not match the schema (a bug or a damaged database).
     #[error("corrupt value in the library: {0}")]
     Corrupt(String),
@@ -33,6 +37,17 @@ pub enum StorageError {
 
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+/// Why a meeting can't go to the trash ([`crate::storage::Library::trash`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SourceBusy {
+    /// It is being recorded: its audio is still being written.
+    #[error("it is recording")]
+    Recording,
+    /// A transcription job for it is queued or running: its audio is being read.
+    #[error("it is being transcribed")]
+    Transcribing,
 }
 
 impl StorageError {

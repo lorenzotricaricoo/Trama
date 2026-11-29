@@ -612,6 +612,9 @@ fn trash_hides_sources_until_restored() {
     let (meeting, _) = recorded_meeting(&mut library, &[segment(Role::Me, 0, "riservato")]);
     let note = library.create_note("Nota", "riservato anche qui").unwrap();
 
+    library
+        .set_meeting_status(meeting.id, MeetingStatus::Ready, Some(60_000))
+        .unwrap();
     library.trash(meeting.id).unwrap();
     assert_eq!(library.list_sources(None, None, 10).unwrap().len(), 1);
     assert_eq!(
@@ -646,6 +649,9 @@ fn purging_the_trash_removes_everything_and_returns_audio() {
         .create_note("Recente", "da eliminare più tardi")
         .unwrap();
 
+    library
+        .set_meeting_status(meeting.id, MeetingStatus::Ready, Some(60_000))
+        .unwrap();
     library.trash(meeting.id).unwrap();
     clock.advance(TRASH_RETENTION_DAYS * DAY);
     library.trash(recent.id).unwrap();

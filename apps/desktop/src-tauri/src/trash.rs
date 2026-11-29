@@ -4,9 +4,9 @@
 //! rules of the interface and deletes the audio of purged meetings from disk.
 //!
 //! A meeting that is recording or being transcribed can't be moved to the trash: its
-//! audio is still being written or read. The command refuses it with
-//! [`SOURCE_RECORDING`] or [`SOURCE_TRANSCRIBING`]; stopping the recording, or cancelling
-//! the transcription, makes it possible.
+//! audio is still being written or read. The core refuses it (`SourceBusy`) and the
+//! command maps that to [`SOURCE_RECORDING`] or [`SOURCE_TRANSCRIBING`]; stopping the
+//! recording, or cancelling the transcription, makes it possible.
 
 use std::time::Duration;
 
@@ -14,7 +14,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Runtime, State};
 use trama_core::jobs::{SharedLibrary, lock};
 use trama_core::storage::{
-    Id, Library, MeetingBrief, MeetingStatus, Purged, SourceKind, SourceListItem, Timestamp,
+    Id, Library, MeetingBrief, SourceBusy, SourceKind, SourceListItem, StorageError, Timestamp,
     trash_expires_at,
 };
 
@@ -46,42 +46,67 @@ fn parse_id(id: &str) -> Result<Id, String> {
     Id::parse_str(id).map_err(|_| format!("invalid source id {id:?}"))
 }
 
-/// Moves a source to the trash, unless it is a meeting recording or being transcribed.
-/// A source already in the trash stays there.
+/// Moves a source to the trash. The core refuses a meeting that is recording, or being
+/// transcribed by a job, with a typed error; it becomes [`SOURCE_RECORDING`] or
+/// [`SOURCE_TRANSCRIBING`]. A source already in the trash stays there.
 pub fn move_to_trash(library: &mut Library, id: Id) -> Result<(), String> {
+    library.trash(id).map_err(|err| match err {
+        StorageError::SourceBusy(SourceBusy::Recording) => SOURCE_RECORDING.to_owned(),
+        StorageError::SourceBusy(SourceBusy::Transcribing) => SOURCE_TRANSCRIBING.to_owned(),
+        other => storage_error(other),
+    })
+}
+
+/// Fails with "<kind> <id> not found" for a source in the trash, like the note commands do
+/// for a note: the page of a source in the trash must not open as a live one.
+pub fn ensure_not_trashed(library: &Library, id: Id) -> Result<(), String> {
     let source = library.source(id).map_err(storage_error)?;
-    if source.kind == SourceKind::Meeting && source.deleted_at.is_none() {
-        match library.meeting(id).map_err(storage_error)?.status {
-            MeetingStatus::Recording => return Err(SOURCE_RECORDING.to_owned()),
-            MeetingStatus::Processing => return Err(SOURCE_TRANSCRIBING.to_owned()),
-            MeetingStatus::Ready | MeetingStatus::Failed => {}
-        }
+    if source.deleted_at.is_some() {
+        return Err(format!("{} {id} not found", source.kind.as_str()));
     }
-    library.trash(id).map_err(storage_error)
-}
-
-/// Deletes the audio of purged meetings from disk, logging what could not be deleted.
-fn delete_audio(library: &Library, purged: &Purged) {
-    for path in library.delete_purged_audio(purged) {
-        eprintln!(
-            "trama: cannot delete the audio of a purged meeting: {}",
-            path.display()
-        );
-    }
-}
-
-/// Deletes a source in the trash for good, now, with its audio.
-pub fn delete_for_good(library: &mut Library, id: Id) -> Result<(), String> {
-    let purged = library.delete_for_good(id).map_err(storage_error)?;
-    delete_audio(library, &purged);
     Ok(())
 }
 
-/// Removes for good what has been in the trash for 30 days, with its audio. Returns how
-/// many sources went.
+/// Deletes the audio of purged meetings that is still on disk, and keeps what could not
+/// be deleted for the next pass. The library is locked only to read and to write the list
+/// of pending paths, not while the files are deleted.
+pub fn delete_pending_audio(library: &SharedLibrary) {
+    let (root, pending) = {
+        let library = lock(library);
+        match library.pending_audio_deletions() {
+            Ok(pending) => (library.root().to_path_buf(), pending),
+            Err(err) => {
+                eprintln!("trama: cannot read the audio waiting to be deleted: {err}");
+                return;
+            }
+        }
+    };
+    if pending.is_empty() {
+        return;
+    }
+    let failed = Library::delete_audio_files(&root, &pending);
+    for path in &failed {
+        eprintln!(
+            "trama: cannot delete the audio of a purged meeting yet, will retry: {}",
+            path.display()
+        );
+    }
+    if let Err(err) = lock(library).settle_audio_deletions(&pending, &failed) {
+        eprintln!("trama: cannot record the audio left to delete: {err}");
+    }
+}
+
+/// Deletes a source in the trash for good, now. Its audio is queued for deletion with the
+/// rows; [`delete_pending_audio`] removes it.
+pub fn delete_for_good(library: &mut Library, id: Id) -> Result<(), String> {
+    library.delete_for_good(id).map_err(storage_error)?;
+    Ok(())
+}
+
+/// Removes for good what has been in the trash for 30 days. Returns how many sources went;
+/// their audio is deleted by [`delete_pending_audio`].
 pub fn purge_expired(library: &mut Library) -> Result<usize, String> {
     let purged = library.purge_expired_trash().map_err(storage_error)?;
-    delete_audio(library, &purged);
     Ok(purged.sources.len())
 }
 
@@ -154,6 +179,7 @@ pub fn delete_source_for_good(
     id: String,
 ) -> Result<(), String> {
     delete_for_good(&mut lock(&core.library), parse_id(&id)?)?;
+    delete_pending_audio(&core.library);
     sources_changed(&app);
     Ok(())
 }
@@ -179,6 +205,8 @@ pub fn start_purge<R: Runtime>(app: &AppHandle<R>, library: SharedLibrary) {
 fn run_purge<R: Runtime>(app: &AppHandle<R>, library: &SharedLibrary) {
     loop {
         let purged = purge_expired(&mut lock(library));
+        // Also retries the audio a previous pass could not delete.
+        delete_pending_audio(library);
         match purged {
             Ok(0) => {}
             Ok(count) => {
@@ -197,7 +225,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use trama_core::storage::{Clock, DAY_MS, TRASH_RETENTION_DAYS};
+    use trama_core::storage::{Clock, DAY_MS, MeetingStatus, TRASH_RETENTION_DAYS};
 
     /// A clock the test moves by hand.
     #[derive(Clone)]
@@ -246,7 +274,8 @@ mod tests {
     }
 
     #[test]
-    fn a_meeting_recording_or_transcribed_stays_out_of_the_trash() {
+    fn the_core_refusals_keep_the_codes_the_interface_knows() {
+        // The rule itself is tested in the core; here, only the two codes.
         let (_dir, _clock, mut library) = open();
         let meeting = library.create_meeting("it", 1_000).unwrap();
         assert_eq!(
@@ -255,6 +284,9 @@ mod tests {
         );
         library
             .set_meeting_status(meeting.id, MeetingStatus::Processing, Some(60_000))
+            .unwrap();
+        let job = library
+            .enqueue_job(trama_core::storage::JobKind::Transcribe, meeting.id)
             .unwrap();
         assert_eq!(
             move_to_trash(&mut library, meeting.id),
@@ -265,11 +297,36 @@ mod tests {
         library
             .set_meeting_status(meeting.id, MeetingStatus::Failed, Some(60_000))
             .unwrap();
+        library.cancel_job(job.id).unwrap();
         move_to_trash(&mut library, meeting.id).unwrap();
         let trash = trash_list(&library).unwrap();
         assert_eq!(trash[0].source.kind, "meeting");
         assert_eq!(trash[0].source.status, Some("failed"));
         assert_eq!(trash[0].source.duration_ms, Some(60_000));
+    }
+
+    #[test]
+    fn a_source_in_the_trash_is_not_found_like_a_missing_one() {
+        let (_dir, _clock, mut library) = open();
+        let note = library.create_note("Kickoff", "x").unwrap();
+        let meeting = library.create_meeting("it", 1_000).unwrap();
+        library
+            .set_meeting_status(meeting.id, MeetingStatus::Failed, Some(1_000))
+            .unwrap();
+        assert!(ensure_not_trashed(&library, note.id).is_ok());
+        assert!(ensure_not_trashed(&library, meeting.id).is_ok());
+
+        move_to_trash(&mut library, note.id).unwrap();
+        move_to_trash(&mut library, meeting.id).unwrap();
+        // The frontend recognises these by the ending " not found".
+        assert_eq!(
+            ensure_not_trashed(&library, note.id),
+            Err(format!("note {} not found", note.id))
+        );
+        assert_eq!(
+            ensure_not_trashed(&library, meeting.id),
+            Err(format!("meeting {} not found", meeting.id))
+        );
     }
 
     #[test]
