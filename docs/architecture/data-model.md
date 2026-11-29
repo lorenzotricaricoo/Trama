@@ -615,7 +615,9 @@ than they can serve:
   transaction, and when a `curate` job of the source fails for good (also after a crash
   on its last attempt): those of the runs of earlier jobs too, since a retry would reuse
   them;
-- a `curate` job that is cancelled keeps them until one of the above;
+- opening the library deletes those older than seven days whose run has no queued or
+  running job: a job cancelled and never retried, a run of no job, or keys no request
+  makes any more after a new prompt version;
 - they stay while the source is in the trash, and they are in the backups of the library
   like every table;
 - they are never logged.

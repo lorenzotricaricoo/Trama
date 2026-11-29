@@ -3,13 +3,14 @@
 //!
 //! They are derived from the source, so they never outlive what they were made for: they
 //! go with their curation (and so with the source when it is purged), when a run of any
-//! version of the source ends done ([`Library::finish_curation`]), and when a curate job
-//! of the source fails for good ([`Library::fail_job`], and the recovery after a crash).
+//! version of the source ends done ([`Library::finish_curation`]), when a curate job of
+//! the source fails for good ([`Library::fail_job`], and the recovery after a crash),
+//! and when the library opens, a week old, if no queued or running job will use them.
 //! Nothing here logs them.
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{Id, Library, Result};
+use super::{Id, Library, Result, Timestamp};
 
 /// A reply of the curator kept for a retry of its run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +94,22 @@ pub(super) fn forget_for_source_of(conn: &Connection, curation_id: Id) -> Result
         [curation_id.to_string()],
     )?;
     Ok(())
+}
+
+/// How long a reply is kept when no queued or running job will use it.
+const UNUSED_REPLY_MAX_AGE_MS: Timestamp = 7 * 24 * 60 * 60 * 1000;
+
+/// Forgets the replies older than [`UNUSED_REPLY_MAX_AGE_MS`] whose run has no queued or
+/// running job: a job cancelled and never retried, a run of no job, or replies under
+/// keys no request makes any more (after a new prompt version). Returns how many went.
+pub(super) fn forget_unused(conn: &Connection, now: Timestamp) -> Result<usize> {
+    Ok(conn.execute(
+        "DELETE FROM curation_reply
+         WHERE created_at < ?1 AND curation_id IN (
+             SELECT c.id FROM curation c LEFT JOIN job j ON j.id = c.job_id
+             WHERE j.id IS NULL OR j.state NOT IN ('queued', 'running'))",
+        [now - UNUSED_REPLY_MAX_AGE_MS],
+    )?)
 }
 
 /// Forgets the replies kept for the runs of every version of the source of the curate job

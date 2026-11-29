@@ -1077,6 +1077,47 @@ fn a_job_interrupted_on_its_last_attempt_forgets_the_kept_replies_of_its_source(
 }
 
 #[test]
+fn opening_the_library_forgets_kept_replies_older_than_a_week_that_no_job_will_use() {
+    let (dir, clock, mut library) = library();
+    // A source, its curate job, queued or cancelled, and a reply kept by a run of it.
+    let kept = |library: &mut Library, cancel: bool| -> Id {
+        let (meeting, first, _) = transcribed_twice(library);
+        let job = library.enqueue_job(JobKind::Curate, meeting).unwrap();
+        let run = library
+            .start_curation(first, Some(job.id), "m", "v")
+            .unwrap();
+        library
+            .keep_curation_reply(run.id, "a", &KeptReply::Reply("{}".into()))
+            .unwrap();
+        library
+            .finish_curation(run.id, CurationState::Failed)
+            .unwrap();
+        if cancel {
+            library.cancel_job(job.id).unwrap();
+        }
+        meeting
+    };
+    let old_cancelled = kept(&mut library, true);
+    let old_queued = kept(&mut library, false);
+    // A run of no job (the 0.2.0 reread of the backlog has none).
+    let (old_orphan, version, _) = transcribed_twice(&mut library);
+    let run = library.start_curation(version, None, "m", "v").unwrap();
+    library
+        .keep_curation_reply(run.id, "a", &KeptReply::CutAt(1))
+        .unwrap();
+    clock.advance(8 * DAY);
+    let recent_cancelled = kept(&mut library, true);
+
+    drop(library);
+    let library = Library::open_with_clock(dir.path(), Box::new(clock.clone())).unwrap();
+    assert_eq!(library.kept_curation_replies(old_cancelled).unwrap(), 0);
+    assert_eq!(library.kept_curation_replies(old_orphan).unwrap(), 0);
+    // The queued job will use its own; a cancelled one may still be retried this week.
+    assert_eq!(library.kept_curation_replies(old_queued).unwrap(), 1);
+    assert_eq!(library.kept_curation_replies(recent_cancelled).unwrap(), 1);
+}
+
+#[test]
 fn a_transaction_keeps_all_its_writes_or_none() {
     let (dir, clock, mut library) = library();
 
