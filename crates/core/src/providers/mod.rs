@@ -99,6 +99,13 @@ pub fn update_provider(
             format!("provider {id} moved to another origin without a new key"),
         ));
     }
+    if !moved
+        && let Some(key) = key
+        && crate::storage::check_provider_input(name, base_url).is_none()
+    {
+        set_api_key(secrets, &old, key)?;
+        return Ok(library.update_provider(id, name, base_url)?);
+    }
     let provider = library.update_provider(id, name, base_url)?;
     if let Some(key) = key
         && let Err(err) = set_api_key(secrets, &provider, key)

@@ -133,7 +133,8 @@ fn is_currency(code: &str) -> bool {
 
 impl Library {
     /// The library settings. A missing or unreadable value gives its default, so a damaged
-    /// setting never stops the app. Audio retention is the exception: a value that is
+    /// setting never stops the app. For an enforced budget, an unreadable amount is treated as zero.
+    /// Audio retention also fails conservatively: a value that is
     /// present but unreadable (damaged, or written by a newer build) keeps the audio,
     /// because the default deletes it and a deletion cannot be undone.
     pub fn library_settings(&self) -> Result<LibrarySettings> {
@@ -151,9 +152,7 @@ impl Library {
             .setting(setting_key::USAGE_CURRENCY)?
             .filter(|code| is_currency(code))
             .unwrap_or(defaults.usage.currency);
-        let monthly_budget_micros = self
-            .setting(setting_key::BUDGET_MONTHLY_MICROS)?
-            .and_then(|value| value.parse().ok());
+
         let warn_percent = self
             .setting(setting_key::BUDGET_WARN_PERCENT)?
             .and_then(|value| value.parse().ok())
@@ -162,6 +161,9 @@ impl Library {
         let enforce_budget = self
             .setting(setting_key::BUDGET_ENFORCE)?
             .is_some_and(|value| value == "true");
+        let monthly_budget_micros = self
+            .setting(setting_key::BUDGET_MONTHLY_MICROS)?
+            .and_then(|raw| raw.parse::<u64>().ok().or(enforce_budget.then_some(0)));
         Ok(LibrarySettings {
             meeting_language,
             audio_retention,

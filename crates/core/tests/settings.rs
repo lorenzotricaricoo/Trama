@@ -552,3 +552,50 @@ fn a_name_or_a_curator_model_means_the_library_is_set_up() {
         .unwrap();
     assert!(!library.needs_curator_welcome().unwrap());
 }
+
+#[test]
+fn unreadable_enforced_budget_refuses_a_request() {
+    let server = MockServer::start();
+    let (_dir, _clock, mut library, secrets) = priced_library(&server);
+    enforce_budget(&mut library, 100);
+    library
+        .set_setting("budget.monthly_micros", "invalid")
+        .unwrap();
+    assert_eq!(
+        providers::task_client(&library, &secrets, ModelTask::Summary, config())
+            .unwrap_err()
+            .code(),
+        "budget_exceeded"
+    );
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn a_cut_reply_and_its_retry_each_count_toward_the_budget() {
+    for (budget, sent) in [(160, 1), (200, 2)] {
+        let server = MockServer::start();
+        server
+            .push(reply_with_usage(5, 10))
+            .push(reply_with_usage(5, 1));
+        let (_dir, clock, mut library, secrets) = priced_library(&server);
+        enforce_budget(&mut library, budget);
+        let task =
+            providers::task_client(&library, &secrets, ModelTask::Summary, config()).unwrap();
+        let library = Arc::new(Mutex::new(library));
+        let task = task.recording_usage(Arc::clone(&library));
+        let reply = task.chat(vec![Message::user("short")], Some(10));
+        if sent == 1 {
+            assert_eq!(reply.unwrap_err().code(), "budget_exceeded");
+        } else {
+            reply.unwrap();
+        }
+        let totals = library
+            .lock()
+            .unwrap()
+            .usage_since(month_start(clock.now()))
+            .unwrap();
+        assert_eq!(server.requests().len(), sent);
+        assert_eq!(totals.requests, sent as u64);
+        assert_eq!(totals.cost_micros, if sent == 1 { 165 } else { 195 });
+    }
+}

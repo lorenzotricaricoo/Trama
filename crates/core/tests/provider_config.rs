@@ -607,3 +607,26 @@ fn a_key_never_follows_the_provider_to_another_origin() {
     )
     .unwrap();
 }
+
+#[test]
+fn failed_key_write_preserves_same_origin_name() {
+    let (_dir, _clock, mut library) = library();
+    let provider = providers::add_provider(
+        &mut library,
+        &MemorySecrets::new(),
+        &new_provider("https://x.example.com/v1"),
+        Some(&Secret::new(KEY)),
+    )
+    .unwrap();
+    let err = providers::update_provider(
+        &mut library,
+        &BrokenStore,
+        provider.id,
+        "Changed",
+        &provider.base_url,
+        Some(&Secret::new(KEY)),
+    )
+    .unwrap_err();
+    assert_eq!(err.code(), "keychain");
+    assert_eq!(library.provider(provider.id).unwrap().name, provider.name);
+}
