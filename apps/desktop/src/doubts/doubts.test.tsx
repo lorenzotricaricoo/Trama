@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -12,17 +12,43 @@ import DoubtsScreen from './DoubtsScreen';
 /** A core in memory, behind the same commands as `doubts.rs`. */
 const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
-  doubts: [] as unknown[],
+  doubts: [] as { id: string; state?: string }[],
+  /** Whether the screen runs as in the app, listening to the `doubts` event. */
+  tauri: false,
+  listeners: new Map<string, () => void>(),
+  /** Commands that fail, as `cmd` or `cmd:id`. */
+  failing: new Set<string>(),
+  /** Answers that wait until the test lets them reach the core. */
+  holding: false,
+  held: [] as (() => void)[],
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => false,
+  isTauri: () => core.tauri,
   invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
     core.calls.push({ cmd, args });
+    if (core.failing.has(cmd) || core.failing.has(`${cmd}:${String(args.id)}`)) {
+      return Promise.reject(new Error(`${cmd} failed`));
+    }
     switch (cmd) {
       case 'list_doubts':
-        return Promise.resolve(core.doubts);
-      case 'answer_doubt':
+        return Promise.resolve([...core.doubts]);
+      case 'answer_doubt': {
+        // An answered doubt is no longer waiting.
+        const answer = () => {
+          core.doubts = core.doubts.filter((doubt) => doubt.id !== args.id);
+        };
+        if (!core.holding) {
+          answer();
+          return Promise.resolve();
+        }
+        return new Promise<void>((resolve) =>
+          core.held.push(() => {
+            answer();
+            resolve();
+          }),
+        );
+      }
       case 'skip_doubt':
       case 'reopen_doubt':
       case 'unanswer_doubt':
@@ -32,6 +58,16 @@ vi.mock('@tauri-apps/api/core', () => ({
     }
   }),
 }));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn((event: string, handler: () => void) => {
+    core.listeners.set(event, handler);
+    return Promise.resolve(() => core.listeners.delete(event));
+  }),
+}));
+
+/** The core says the doubts changed, as at the end of a run of the curator. */
+const doubtsChanged = () => act(() => core.listeners.get('doubts')?.());
 
 const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
 
@@ -210,6 +246,11 @@ const heading = (name: string | RegExp) => screen.findByRole('heading', { level:
 beforeEach(() => {
   core.calls = [];
   core.doubts = [NEW_PROJECT, SAME_PERSON];
+  core.tauri = false;
+  core.listeners.clear();
+  core.failing = new Set();
+  core.holding = false;
+  core.held = [];
 });
 
 describe('Doubts (flow F5)', () => {
@@ -378,6 +419,133 @@ describe('Doubts (flow F5)', () => {
       expect(onNotice).toHaveBeenCalledWith("Couldn't save the answer. Try again."),
     );
     expect(await heading(/Create the project/)).toBeInTheDocument();
+  });
+});
+
+describe('Doubts listed again, and answers that fail', () => {
+  const undoButton = () => screen.getByRole('button', { name: /^Undo/ });
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('does not bring back a card answered a moment ago when the doubts are listed again', async () => {
+    core.tauri = true;
+    core.holding = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await waitFor(() => expect(core.listeners.has('doubts')).toBe(true));
+    await user.keyboard('{ArrowRight}');
+    await heading(/Marco B./);
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+
+    // The curator ends a run while the answer is still on its way.
+    doubtsChanged();
+    act(() => core.held.shift()?.());
+    await waitFor(() => expect(commands('list_doubts')).toHaveLength(2));
+
+    core.holding = false;
+    await user.keyboard('{ArrowRight}');
+    expect(await heading('All clear')).toBeInTheDocument();
+    expect(screen.getByText('2 of 2 resolved')).toBeInTheDocument();
+  });
+
+  it('adds the new doubts and drops the ones the core withdrew', async () => {
+    core.tauri = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await waitFor(() => expect(core.listeners.has('doubts')).toBe(true));
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+
+    // The maintenance pass settled “Marco B.” and asked about the press kit.
+    core.doubts = [NEW_PROJECT, STALE_ACTION];
+    doubtsChanged();
+    await waitFor(() => expect(commands('list_doubts')).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText(/Marco B./)).not.toBeInTheDocument());
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/press kit/)).toBeInTheDocument();
+    await user.keyboard('{ArrowRight}');
+    expect(await heading('All clear')).toBeInTheDocument();
+  });
+
+  it('puts a skip back as it was when it cannot be saved', async () => {
+    core.failing.add('skip_doubt');
+    const { user, onNotice } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowLeft}');
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith("Couldn't save the answer. Try again."),
+    );
+    expect(await heading(/Create the project/)).toBeInTheDocument();
+    // Nothing to take back: the skip never happened.
+    expect(undoButton()).toBeDisabled();
+  });
+
+  it('puts the cards answered together back as they were when the answer fails', async () => {
+    const sibling = doubt({
+      ...NEW_PROJECT,
+      id: 'd5',
+      subject: {
+        ...NEW_PROJECT.subject,
+        project: { name: 'contract  RENEWALS', description: '', icon: null, color: null },
+      },
+    });
+    core.doubts = [sibling, NEW_PROJECT, SAME_PERSON];
+    const { user, onNotice } = renderScreen();
+    await heading(/contract\s+RENEWALS/);
+    await user.keyboard('{ArrowLeft}');
+    await heading('Create the project “Contract renewals”?');
+    await waitFor(() => expect(commands('skip_doubt')).toHaveLength(1));
+
+    core.failing.add('answer_doubt');
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith("Couldn't save the answer. Try again."),
+    );
+    expect(await heading('Create the project “Contract renewals”?')).toBeInTheDocument();
+
+    // The sibling is skipped again, and its skip can still be taken back.
+    expect(undoButton()).toBeEnabled();
+    await user.keyboard('z');
+    expect(await heading(/contract\s+RENEWALS/)).toBeInTheDocument();
+    await waitFor(() => expect(commands('reopen_doubt')[0]?.args).toEqual({ id: 'd5' }));
+  });
+
+  it('keeps an answer when taking it back cannot be saved', async () => {
+    core.failing.add('unanswer_doubt');
+    const { user, onNotice } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowRight}');
+    await heading(/Marco B./);
+    await user.keyboard('z');
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith("Couldn't save the answer. Try again."),
+    );
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    // The answer stands, so it can be taken back again.
+    expect(undoButton()).toBeEnabled();
+    await user.keyboard('z');
+    await waitFor(() => expect(commands('unanswer_doubt')).toHaveLength(2));
+  });
+
+  it('keeps aside the skipped doubts that cannot be opened again', async () => {
+    core.doubts = [{ ...NEW_PROJECT, state: 'skipped' }, SAME_PERSON];
+    core.failing.add('reopen_doubt:d1');
+    const { user, onNotice } = renderScreen();
+    await heading(/Marco B./);
+    await user.keyboard('{ArrowLeft}');
+    await user.click(await screen.findByRole('button', { name: 'Go back to the 2 skipped' }));
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith("Couldn't save the answer. Try again."),
+    );
+    // “Marco B.” is open again; the new project is still skipped.
+    await waitFor(() => expect(screen.queryByText(/Create the project/)).not.toBeInTheDocument());
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    await user.keyboard('{ArrowLeft}');
+    expect(await heading("That's all for now")).toBeInTheDocument();
+    expect(screen.getByText(/You skipped 2 doubts/)).toBeInTheDocument();
   });
 });
 
