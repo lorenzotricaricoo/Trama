@@ -16,6 +16,9 @@
 //!   one is queued only once the previous job is over (done, failed or cancelled).
 //! - A job paused by the monthly budget or waiting for the curator's model holds the
 //!   backlog with it: nothing else from the backlog is queued until it runs.
+//! - The exception: a backlog source whose read the trash cut short is queued again when
+//!   it is restored ([`queue_cut_short_curation`]), so it may run next to the current
+//!   backlog job.
 //!
 //! A source recorded while the backlog runs goes first, so it is read before older
 //! sources still waiting: it cannot close their actions or update their items. Once the
@@ -97,15 +100,43 @@ const REREAD_SOURCE: &str = "s.deleted_at IS NULL AND s.created_at >= ?1
     AND NOT EXISTS (SELECT 1 FROM curation c JOIN source_version v ON v.id = c.version_id
                     WHERE v.source_id = s.id AND c.state = 'done' AND c.id > ?2)";
 
+/// SQL condition on `s` (a `source` row): a source whose last read the trash cut short
+/// (#154). It went to the trash while its `curate` job ran, so the run was recorded
+/// `failed` and the job ended `done` ([`crate::curator::Curate`]): its last `curate` job
+/// is `done`, started a curation and finished none. And its current version has no
+/// finished curation, or the pass after the backlog was reading it again (the job came
+/// after the pass started, and the source is still to read again): neither the backlog
+/// nor that pass picks it up any more.
+///
+/// It is false for a source whose last job finished a curation, failed for good or was
+/// cancelled (the user retries those), or read nothing (a note still being written, a
+/// meeting without words: no curation was started), and for one that never had a job (a
+/// backlog source waits for the backlog, a meeting for its summary); also while a job is
+/// queued or running, since the last job is not `done` then. A job queued because of it
+/// that reads nothing leaves the condition false, so it is never queued again and again.
+///
+/// `?1` is [`Library::curator_since`] and `?2` the pass's mark, `NULL` before the pass
+/// started (the pass's half is then false).
+fn cut_short_source() -> String {
+    format!(
+        "EXISTS (
+             SELECT 1 FROM job j
+             WHERE j.id = (SELECT MAX(id) FROM job WHERE kind = 'curate' AND target_id = s.id)
+               AND j.state = 'done'
+               AND EXISTS (SELECT 1 FROM curation c WHERE c.job_id = j.id)
+               AND NOT EXISTS (SELECT 1 FROM curation c
+                               WHERE c.job_id = j.id AND c.state = 'done')
+               AND (NOT EXISTS (SELECT 1 FROM curation c
+                                WHERE c.state = 'done' AND c.version_id = (
+                                    SELECT id FROM source_version WHERE source_id = s.id
+                                    ORDER BY number DESC LIMIT 1))
+                    OR (j.id > ?2 AND {REREAD_SOURCE})))"
+    )
+}
+
 /// Queues the curator again for a source taken out of the trash, in the restore's
-/// transaction, when the trash cut its last read short (#154): the source went to the
-/// trash while its `curate` job ran, so the job ended `done` with no finished curation
-/// ([`crate::curator::Curate`]). Its current version was never read to the end, or the
-/// pass after the backlog was reading it again: neither the backlog nor that pass picks
-/// it up any more, so nothing else would. Nothing is queued when its last job finished
-/// a curation, failed for good or was cancelled (the user retries those), or when it
-/// never had one (a backlog source waits for the backlog, a meeting for its summary);
-/// nor while one is queued or running, since the last job would not be `done`.
+/// transaction, when the trash cut its last read short ([`cut_short_source`]). Sources
+/// restored before this existed are found by [`Library::next_cut_short_source`].
 ///
 /// `since` is [`Library::curator_since`] and `mark` the pass's
 /// ([`Library::backlog_reread_mark`]).
@@ -116,24 +147,12 @@ pub(super) fn queue_cut_short_curation(
     since: Timestamp,
     mark: Option<Id>,
 ) -> Result<()> {
-    // Without a mark (`NULL`) the pass has not started and its condition is false.
     conn.execute(
         &format!(
             "INSERT INTO job (id, kind, target_id, state, max_attempts, run_after, created_at, updated_at)
-             SELECT ?4, 'curate', ?3, 'queued', ?5, ?6, ?6, ?6
-             WHERE EXISTS (
-                 SELECT 1 FROM job j
-                 WHERE j.id = (SELECT MAX(id) FROM job WHERE kind = 'curate' AND target_id = ?3)
-                   AND j.state = 'done'
-                   AND NOT EXISTS (SELECT 1 FROM curation c
-                                   WHERE c.job_id = j.id AND c.state = 'done')
-                   AND (NOT EXISTS (SELECT 1 FROM curation c
-                                    WHERE c.state = 'done' AND c.version_id = (
-                                        SELECT id FROM source_version WHERE source_id = ?3
-                                        ORDER BY number DESC LIMIT 1))
-                        OR (j.id > ?2
-                            AND EXISTS (SELECT 1 FROM source s
-                                        WHERE s.id = ?3 AND {REREAD_SOURCE}))))"
+             SELECT ?4, 'curate', s.id, 'queued', ?5, ?6, ?6, ?6 FROM source s
+             WHERE s.id = ?3 AND s.deleted_at IS NULL AND {}",
+            cut_short_source()
         ),
         params![
             since,
@@ -287,6 +306,37 @@ impl Library {
                      ORDER BY s.occurred_at, s.created_at, s.id LIMIT 1"
                 ),
                 params,
+                |row| id_column(row, 0),
+            )
+            .optional()?)
+    }
+
+    /// The next live source whose last read the trash cut short ([`cut_short_source`]):
+    /// one restored before [`Library::restore`] queued such sources again (0.2.0), which
+    /// nothing else would read. The oldest (`occurred_at`) first, and only while no
+    /// `curate` job is queued or running on a live source, so they go one at a time.
+    pub fn next_cut_short_source(&self) -> Result<Option<Id>> {
+        let busy: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM job j JOIN source s ON s.id = j.target_id
+                 WHERE j.kind = 'curate' AND j.state IN ('queued', 'running')
+                   AND s.deleted_at IS NULL)",
+            [],
+            |row| row.get(0),
+        )?;
+        if busy {
+            return Ok(None);
+        }
+        let since = self.curator_since()?;
+        let mark = self.backlog_reread_mark()?;
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT s.id FROM source s WHERE s.deleted_at IS NULL AND {}
+                     ORDER BY s.occurred_at, s.created_at, s.id LIMIT 1",
+                    cut_short_source()
+                ),
+                params![since, mark.map(|mark| mark.to_string())],
                 |row| id_column(row, 0),
             )
             .optional()?)

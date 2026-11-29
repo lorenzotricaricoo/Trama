@@ -1013,8 +1013,9 @@ fn the_pass_after_the_backlog_goes_one_at_a_time_waits_with_its_job_and_runs_onc
 }
 
 /// Starts a curation of `source` and ends it as the job does when the source goes to the
-/// trash while the model reads it: the run failed, the job done.
-fn cut_short_by_the_trash(library: &mut Library, source: Id) -> Job {
+/// trash while the model reads it: the run failed, the job done. The source stays live,
+/// as one restored by 0.2.0 is.
+fn cut_short(library: &mut Library, source: Id) -> Job {
     let job = library.enqueue_job(JobKind::Curate, source).unwrap();
     let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
     assert_eq!(claimed.id, job.id);
@@ -1022,11 +1023,25 @@ fn cut_short_by_the_trash(library: &mut Library, source: Id) -> Job {
     let run = library
         .start_curation(version, Some(job.id), MODEL, "test")
         .unwrap();
-    library.trash(source).unwrap();
     library
         .finish_curation(run.id, CurationState::Failed)
         .unwrap();
     library.finish_job(job.id).unwrap()
+}
+
+/// [`cut_short`], with the source left in the trash.
+fn cut_short_by_the_trash(library: &mut Library, source: Id) -> Job {
+    let job = cut_short(library, source);
+    library.trash(source).unwrap();
+    job
+}
+
+/// Ends the queued `curate` job of `source` as one that reads nothing does (a note still
+/// being written, a meeting without words): done, with no curation.
+fn read_nothing(library: &mut Library, source: Id) -> Job {
+    let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+    assert_eq!(claimed.target_id, Some(source));
+    library.finish_job(claimed.id).unwrap()
 }
 
 /// The `curate` jobs of `source` waiting in the queue.
@@ -1169,4 +1184,71 @@ fn a_backlog_source_restored_after_the_pass_is_read_but_nothing_is_read_again_fo
     // Today's meeting, read before it, is not read again.
     assert!(!library.needs_backlog_reread(today).unwrap());
     assert_eq!(library.next_backlog_reread().unwrap(), None);
+}
+
+/// #154: a source that 0.2.0 restored after the trash cut its read short (no job was
+/// queued then) is queued again when the queue is idle: once, oldest first, one at a
+/// time. A job that then reads nothing does not queue it again.
+#[test]
+fn a_source_restored_by_0_2_0_after_a_cut_short_read_is_queued_once_when_idle() {
+    let server = MockServer::start();
+    let (setup, _) = Setup::phase_1(&server, |_| Vec::new());
+    let curate = Curate::new(setup.secrets.clone(), config());
+    let mut library = setup.lib();
+    let new: Vec<Id> = (1..=5)
+        .map(|n| series_meeting(&mut library, n, ManualClock::START + n as i64 * DAY))
+        .collect();
+    let idle = |library: &mut Library| curate.when_idle(library).unwrap();
+
+    // Still in the trash: it waits to be restored.
+    cut_short_by_the_trash(&mut library, new[4]);
+    // Read to the end, or a job that read nothing: nothing to read again.
+    curate_by_hand(&mut library, new[3]);
+    library.enqueue_job(JobKind::Curate, new[2]).unwrap();
+    read_nothing(&mut library, new[2]);
+    assert_eq!(idle(&mut library), None);
+
+    // Two cut short and restored, with no job queued: the oldest first.
+    cut_short(&mut library, new[1]);
+    cut_short(&mut library, new[0]);
+    assert_eq!(idle(&mut library), Some(new[0]));
+    library.enqueue_job(JobKind::Curate, new[0]).unwrap();
+    assert_eq!(idle(&mut library), None, "one at a time");
+    // Its job reads nothing this time: it is not queued again, the next one is.
+    read_nothing(&mut library, new[0]);
+    assert_eq!(idle(&mut library), Some(new[1]));
+    curate_by_hand(&mut library, new[1]);
+    assert_eq!(idle(&mut library), None);
+    let jobs = |library: &Library, source: Id| library.jobs_for(source).unwrap().len();
+    assert_eq!(jobs(&library, new[0]), 2);
+    assert_eq!(jobs(&library, new[1]), 2);
+    assert_eq!(jobs(&library, new[2]), 1);
+    assert_eq!(jobs(&library, new[4]), 1);
+}
+
+/// #154, end to end: the runner reads such a source again when it is idle.
+#[test]
+fn the_runner_reads_again_a_source_restored_by_0_2_0_after_a_cut_short_read() {
+    let server = MockServer::start_with(series);
+    let (setup, _) = Setup::phase_1(&server, |_| Vec::new());
+    let meeting = {
+        let mut library = setup.lib();
+        let meeting = series_meeting(&mut library, 1, ManualClock::START + DAY);
+        cut_short(&mut library, meeting);
+        meeting
+    };
+    let (runner, events) = setup.start();
+    assert_eq!(events.curations_done(1), vec![meeting]);
+    runner.stop();
+
+    let library = setup.lib();
+    let (action, _) = report_action(&library, 1);
+    assert_eq!(action.item.state, ItemState::Open);
+    let states: Vec<CurationState> = library
+        .curations(version(&library, meeting))
+        .unwrap()
+        .iter()
+        .map(|r| r.state)
+        .collect();
+    assert_eq!(states, vec![CurationState::Failed, CurationState::Done]);
 }

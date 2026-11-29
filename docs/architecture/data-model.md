@@ -795,8 +795,11 @@ source and a `reason`, so the history says which source caused it, and can be un
     run: the curation is `failed` and the job `done`. Restoring it queues a `curate` job
     again, in the same transaction, when its last job ended that way and its current
     version has no finished curation, or the pass below was reading it again. A source whose
-    last job finished a curation, failed for good or was cancelled, or that never had
-    one, gets nothing queued.
+    last job finished a curation, read nothing, failed for good or was cancelled, or that
+    never had one, gets nothing queued. A source in that state that 0.2.0 already
+    restored is queued when no other job is due, one at a time, while no other `curate`
+    job is queued or running. A restored backlog source may run next to the current
+    backlog job.
   - A source is linked only to items first said in sources that took place at or before
     it: an older source read after a newer one never closes an action or replaces a
     decision that did not exist yet.
