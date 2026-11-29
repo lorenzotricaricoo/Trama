@@ -71,36 +71,55 @@ translates (`locales/<locale>/providers.ftl`).
 
 | Situation | What the client does | Code | Job retries later |
 |-----------|----------------------|------|-------------------|
-| No reply within the timeout (120 s per exchange, 10 s to connect) | Retries with backoff | `timeout` | yes |
+| No reply within the timeout (120 s per exchange, 10 s to connect; a request asked again with a raised output limit gets the timeout times the raise, up to 4×, 480 s) | A completion is asked again once, with backoff, and not at all when its timeout was raised; the model catalogue is retried like a network failure | `timeout` | yes |
 | Network, DNS or TLS failure | Retries with backoff | `network` | yes |
-| HTTP 429 | Waits for `Retry-After` (seconds or HTTP date) or `retry-after-ms`, else backs off; a wait over 60 s, or a `Retry-After` it can't read, ends the call at once | `rate_limited` | yes |
+| HTTP 429 | Waits for `Retry-After` (seconds or HTTP date) or `retry-after-ms`, at least the backoff's first delay (1 s, so `Retry-After: 0` never retries back to back), else backs off; a wait over 60 s, or a `Retry-After` it can't read, ends the call at once | `rate_limited` | yes |
 | HTTP 5xx | Retries with backoff | `server_error` | yes |
 | HTTP 401, 403 | Stops | `auth_failed` | no |
 | HTTP 404 | Stops | `not_found` | no |
 | HTTP 400, 413, 422 | Stops; a structured call first tries a simpler response format | `bad_request` | no |
 | Reply cut at the output limit: `finish_reason` `length` or `max_tokens`, or a reply that spent every output token it was allowed whatever its finish reason (some providers close a cut structured reply and say `stop`) | Asks again with twice the output limit, up to twice, within the model's limit (16,384 tokens when unknown) and the context window; a provider that refuses the larger limit ends the call | `truncated` | no |
 | Content filter or refusal | Stops | `content_filtered` | no |
-| Empty reply | Asks again | `empty_reply` | yes |
-| Structured reply that isn't JSON, or doesn't match the schema | Asks again | `invalid_json`, `schema_mismatch` | yes |
-| Structured reply that matches the schema but is empty or placeholder text | Asks again | `degenerate_output` | yes |
+| Empty reply | Asks again | `empty_reply` | no for `summarize`, `curate` and `write_page` (below) |
+| Structured reply that isn't JSON, or doesn't match the schema | Asks again | `invalid_json`, `schema_mismatch` | no for `summarize`, `curate` and `write_page` (below) |
+| Structured reply that matches the schema but is empty or placeholder text | Asks again | `degenerate_output` | no for `summarize`, `curate` and `write_page` (below) |
 | Prompt too long for the context window | Refuses before sending | `context_exceeded` | no |
 | Unknown context window, no model for the task, missing key | Refuses before sending | `limits_unknown`, `no_model_for_task`, `missing_key` | no |
 | The month's spend reached an enforced budget (checked before every request) | Refuses before sending | `budget_exceeded` | no |
 | An enforced budget and a model without a price | Refuses before sending | `price_missing` | no |
 
 - **Backoff**: 1 s before the first retry, doubling up to 30 s, with up to 25% jitter;
-  4 attempts per request. A reply with bad content is asked for up to 3 times.
+  4 attempts per request. A reply with bad content is asked for up to 3 times. The
+  `summarize`, `curate` and `write_page` jobs make only structured calls, so a bad reply
+  that is still bad after those 3 requests fails the job for good
+  (`providers::bad_content_is_final`): running the job again would pay for the same
+  calls with the same prompt.
+- **Timeouts and usage**: a completion that timed out records no usage, since the client
+  never reads a reply, though the provider may bill it. That is why a timed-out
+  completion is asked again only once.
 - **Output budget**: the reply limit sent (`max_tokens`) is what the task asks for,
   capped by the model's output limit and by the room the prompt leaves in the context
   window. The prompt size is estimated conservatively (about three characters per token).
-- **Structured output**: the client asks for `response_format` `json_schema`; if the
+  OpenAI has deprecated `max_tokens` for `max_completion_tokens`, and its reasoning
+  models refuse the old name; Trama sends `max_tokens` only, and the tests check that
+  against the mock server. Which providers, gateways and models need the other name has
+  not been checked against real providers, since that needs paid calls.
+- **Structured output**: a client first asks for `response_format` `json_schema`; if the
   provider refuses it, it falls back to `json_object`, then to a plain request, with the
-  schema in the prompt. Code fences around the JSON are tolerated.
+  schema in the prompt. The client remembers the format that last gave a valid reply and
+  starts from it on its next structured call. Code fences around the JSON are tolerated;
+  from a plain request, the first JSON object in the reply is read and the prose around
+  it ignored, while a reply that is JSON already (an array, for example) is checked as
+  it is.
 - **Degenerate output** ([spike #12](https://github.com/lorenzotricaricoo/Trama/issues/12)):
-  a reply is refused when a required string is empty, a placeholder (`...`, `N/A`,
-  `<title>`, `string`, …) or has no letter or digit, or when every value in it is empty
-  or zero. Values the schema lists in an `enum` are always accepted, and empty arrays
-  ("nothing found") are a valid answer.
+  a reply is refused when a required string is empty, has no letter or digit, is a
+  template slot (`<title>`) or a word that is never content (`string`, `null`,
+  `undefined`, `N/A`, `...`, `placeholder`, `lorem ipsum`), or when every value in it is
+  empty or zero. Words that can be real in a short field, such as a name (`Na`, `Nil`,
+  `TODO`, `TBD`, `text`, `example`, `none`), are refused only in prose fields (`body`,
+  `summary`, `evidence`, `text`, `key_points`, `description`, `reason`). Values the
+  schema lists in an `enum` are always accepted, and empty arrays ("nothing found") are
+  a valid answer.
 
 ## Meeting summaries
 
