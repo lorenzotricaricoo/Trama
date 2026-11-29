@@ -14,7 +14,7 @@
 //! ([`calibration_id`]). The id sent to the provider and stored in the library never
 //! changes.
 
-use crate::storage::ItemKind;
+use crate::storage::{ItemKind, ModelTask};
 
 /// The threshold of a model that was not calibrated.
 pub const UNCALIBRATED_THRESHOLD: f64 = 0.9;
@@ -97,9 +97,31 @@ pub fn is_calibrated(model_id: &str) -> bool {
     calibration(model_id).is_some()
 }
 
-/// The ids of the calibrated models, for Settings.
+/// The ids of the calibrated models. Settings asks about each listed model instead
+/// ([`is_calibrated`]), so decorated ids count too.
 pub fn calibrated_models() -> Vec<&'static str> {
     CALIBRATIONS.iter().map(|c| c.model_id).collect()
+}
+
+/// The model recommended for each task by the calibration runs (ADR 0009, "Models"). The
+/// interface names it and proposes it when a provider offers it, also as
+/// `claude-haiku-5-5*` ([`is_recommended`]).
+pub const RECOMMENDED: &[(ModelTask, &str)] = &[
+    (ModelTask::Extraction, "claude-haiku-5-5"),
+    (ModelTask::PageWriting, "claude-sonnet-5-5"),
+];
+
+/// The model recommended for `task`, if there is one.
+pub fn recommended_model(task: ModelTask) -> Option<&'static str> {
+    RECOMMENDED
+        .iter()
+        .find(|(t, _)| *t == task)
+        .map(|(_, model)| *model)
+}
+
+/// Whether `model_id`, as a provider lists it, is the model recommended for `task`.
+pub fn is_recommended(task: ModelTask, model_id: &str) -> bool {
+    recommended_model(task) == Some(calibration_id(model_id))
 }
 
 /// Whether a change with `confidence` is applied on its own.
@@ -191,6 +213,27 @@ mod tests {
         assert!(!is_calibrated("*claude-haiku-5-5"));
         assert!(!is_calibrated("anthropic/claude-haiku-5-5"));
         assert_eq!(review_threshold("gpt-6-luna*", ReviewKind::Assignment), 0.9);
+    }
+
+    #[test]
+    fn haiku_is_recommended_for_extraction_and_sonnet_for_pages() {
+        assert_eq!(
+            recommended_model(ModelTask::Extraction),
+            Some("claude-haiku-5-5")
+        );
+        assert_eq!(
+            recommended_model(ModelTask::PageWriting),
+            Some("claude-sonnet-5-5")
+        );
+        assert_eq!(recommended_model(ModelTask::Summary), None);
+        assert!(is_recommended(ModelTask::Extraction, "claude-haiku-5-5*"));
+        assert!(is_recommended(ModelTask::PageWriting, "claude-sonnet-5-5*"));
+        assert!(!is_recommended(ModelTask::PageWriting, "claude-haiku-5-5"));
+        assert!(!is_recommended(ModelTask::Summary, "claude-haiku-5-5"));
+        // A recommended model is always a calibrated one.
+        for (_, model) in RECOMMENDED {
+            assert!(is_calibrated(model), "{model}");
+        }
     }
 
     /// The evaluation reports what applies at these thresholds: the two must not drift.

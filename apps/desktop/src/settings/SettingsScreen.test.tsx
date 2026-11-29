@@ -4,7 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createBundle, createTranslate, SUPPORTED_LOCALES } from '../i18n/catalogs';
 import { I18nProvider } from '../i18n/I18nProvider';
-import type { AppSettings, Budget, LibrarySettings, ModelStatus, Provider } from './api';
+import type {
+  AppSettings,
+  Budget,
+  LibrarySettings,
+  ModelStatus,
+  Provider,
+  ProviderModel,
+} from './api';
 import { formatShortcut, shortcutFromEvent } from './RecordingSection';
 import { SettingsScreen } from './SettingsScreen';
 
@@ -89,8 +96,11 @@ function mockShell(overrides: Record<string, (args: Record<string, unknown>) => 
         return providers;
       case 'task_models':
         return [];
-      case 'calibrated_models':
-        return ['claude-haiku-5-5'];
+      case 'recommended_models':
+        return [
+          { task: 'extraction', modelId: 'claude-haiku-5-5' },
+          { task: 'page_writing', modelId: 'claude-sonnet-5-5' },
+        ];
       case 'model_status':
         return modelStatus;
       case 'startup_notices':
@@ -461,6 +471,8 @@ describe('SettingsScreen safeguards', () => {
           maxOutputTokensOverride: null,
           inputPriceMicros: 150_000,
           outputPriceMicros: null,
+          calibrated: false,
+          recommendedFor: [],
         },
       ],
     };
@@ -481,7 +493,8 @@ describe('SettingsScreen safeguards', () => {
   });
 
   it('offers the curator task, recommends its model and flags an uncalibrated one', async () => {
-    const model = (modelId: string) => ({
+    // What the core says of each model: a gateway lists Haiku with a trailing `*`.
+    const model = (modelId: string, calibrated: boolean): ProviderModel => ({
       modelId,
       listed: true,
       catalogContextTokens: 200_000,
@@ -490,6 +503,8 @@ describe('SettingsScreen safeguards', () => {
       maxOutputTokensOverride: null,
       inputPriceMicros: null,
       outputPriceMicros: null,
+      calibrated,
+      recommendedFor: calibrated ? ['extraction'] : [],
     });
     const provider: Provider = {
       id: '0190b1c2-0000-7000-8000-000000000003',
@@ -498,7 +513,7 @@ describe('SettingsScreen safeguards', () => {
       needsKey: true,
       hasKey: true,
       catalogFetchedAt: null,
-      models: [model('claude-haiku-5-5'), model('other-model')],
+      models: [model('claude-haiku-5-5*', true), model('other-model', false)],
     };
     const calls = mockShell({
       list_providers: () => [provider],
@@ -507,17 +522,17 @@ describe('SettingsScreen safeguards', () => {
     const user = renderSettings();
     await user.click(await screen.findByRole('tab', { name: 'Providers and models' }));
     expect(await screen.findByText('Curator')).toBeInTheDocument();
-    expect(screen.getByText(/claude-haiku-5-5 is recommended/)).toBeInTheDocument();
+    expect(await screen.findByText(/claude-haiku-5-5 is recommended/)).toBeInTheDocument();
     expect(
       await screen.findByText(/other-model is not calibrated for the curator/),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /other-model/ }));
-    await user.click(await screen.findByRole('option', { name: 'Gateway › claude-haiku-5-5' }));
+    await user.click(await screen.findByRole('option', { name: 'Gateway › claude-haiku-5-5*' }));
     await waitFor(() =>
       expect(calls.find((call) => call.cmd === 'set_task_model')?.args).toEqual({
         task: 'extraction',
-        choice: { task: 'extraction', providerId: provider.id, modelId: 'claude-haiku-5-5' },
+        choice: { task: 'extraction', providerId: provider.id, modelId: 'claude-haiku-5-5*' },
       }),
     );
     await waitFor(() =>
@@ -543,6 +558,8 @@ describe('SettingsScreen safeguards', () => {
           maxOutputTokensOverride: null,
           inputPriceMicros: null,
           outputPriceMicros: null,
+          calibrated: false,
+          recommendedFor: [],
         },
       ],
     };
@@ -550,7 +567,11 @@ describe('SettingsScreen safeguards', () => {
     const user = renderSettings();
     await user.click(await screen.findByRole('tab', { name: 'Providers and models' }));
     expect(await screen.findByText('Pages')).toBeInTheDocument();
-    expect(screen.getByText(/A stronger model writes better pages/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /A stronger model writes better pages\. claude-sonnet-5-5 is recommended\./,
+      ),
+    ).toBeInTheDocument();
     const pages = screen.getAllByRole('button', { name: /Pages/ }).at(-1);
     if (!pages) throw new Error('no Pages field');
     await user.click(pages);

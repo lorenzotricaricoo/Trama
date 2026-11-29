@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
+use trama_core::curator::thresholds;
 use trama_core::jobs::lock;
 use trama_core::providers::{self, ClientConfig, Keychain, ProviderError, Secret, SecretStore};
 use trama_core::storage::{
@@ -26,6 +27,11 @@ pub struct ModelPayload {
     pub max_output_tokens_override: Option<u32>,
     pub input_price_micros: Option<u64>,
     pub output_price_micros: Option<u64>,
+    /// Whether the curator's review thresholds are calibrated for it
+    /// (`trama_core::curator::thresholds`, which also knows `claude-haiku-5-5*`).
+    pub calibrated: bool,
+    /// The tasks it is the recommended model of.
+    pub recommended_for: Vec<String>,
 }
 
 impl From<&ProviderModel> for ModelPayload {
@@ -39,8 +45,22 @@ impl From<&ProviderModel> for ModelPayload {
             max_output_tokens_override: model.overrides.max_output_tokens,
             input_price_micros: model.prices.input_micros,
             output_price_micros: model.prices.output_micros,
+            calibrated: thresholds::is_calibrated(&model.model_id),
+            recommended_for: ModelTask::ALL
+                .iter()
+                .filter(|task| thresholds::is_recommended(**task, &model.model_id))
+                .map(|task| task.as_str().to_owned())
+                .collect(),
         }
     }
+}
+
+/// The model recommended for a task, by its canonical id, for Settings to name it.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecommendedModelPayload {
+    pub task: String,
+    pub model_id: String,
 }
 
 /// A provider, as the frontend sees it.
@@ -294,13 +314,18 @@ pub async fn set_model_settings(
     .await
 }
 
-/// The extraction models whose review thresholds are calibrated (the core's table,
-/// `trama_core::curator::thresholds`); Settings warns about any other.
+/// The model recommended for each task that has one (the core's table,
+/// `trama_core::curator::thresholds`), for Settings to name it. Whether a listed model is
+/// that model, or calibrated, comes with the model itself ([`ModelPayload`]), so the
+/// frontend never matches ids on its own.
 #[tauri::command]
-pub fn calibrated_models() -> Vec<String> {
-    trama_core::curator::thresholds::calibrated_models()
-        .into_iter()
-        .map(str::to_owned)
+pub fn recommended_models() -> Vec<RecommendedModelPayload> {
+    thresholds::RECOMMENDED
+        .iter()
+        .map(|(task, model_id)| RecommendedModelPayload {
+            task: task.as_str().to_owned(),
+            model_id: (*model_id).to_owned(),
+        })
         .collect()
 }
 
@@ -394,6 +419,57 @@ mod tests {
         let debug = format!("{input:?}");
         assert!(!debug.contains("sk-secret-value"), "{debug}");
         assert!(debug.contains("has_api_key: true"));
+    }
+
+    /// The frontend learns from the core whether a listed model is calibrated and
+    /// recommended, also when a gateway lists it with a trailing `*`.
+    #[test]
+    fn a_model_says_whether_it_is_calibrated_and_recommended() {
+        let payload = |model_id: &str| {
+            ModelPayload::from(&ProviderModel {
+                provider_id: Id::parse_str("0190b1c2-0000-7000-8000-000000000001").unwrap(),
+                model_id: model_id.into(),
+                listed: true,
+                catalog: ModelLimits::default(),
+                overrides: ModelLimits::default(),
+                prices: ModelPrices::default(),
+                updated_at: 0,
+            })
+        };
+        let haiku = payload("claude-haiku-5-5*");
+        assert_eq!(haiku.model_id, "claude-haiku-5-5*");
+        assert!(haiku.calibrated);
+        assert_eq!(haiku.recommended_for, ["extraction"]);
+        let sonnet = payload("claude-sonnet-5-5*");
+        assert!(sonnet.calibrated);
+        assert_eq!(sonnet.recommended_for, ["page_writing"]);
+        let opus = payload("claude-opus-5-5");
+        assert!(opus.calibrated);
+        assert!(opus.recommended_for.is_empty());
+        let luna = payload("gpt-6-luna");
+        assert!(!luna.calibrated);
+        assert!(luna.recommended_for.is_empty());
+
+        let json = serde_json::to_value(&haiku).unwrap();
+        assert_eq!(json["calibrated"], true);
+        assert_eq!(json["recommendedFor"], serde_json::json!(["extraction"]));
+    }
+
+    #[test]
+    fn the_recommended_models_are_named_by_their_canonical_id() {
+        assert_eq!(
+            recommended_models(),
+            [
+                RecommendedModelPayload {
+                    task: "extraction".into(),
+                    model_id: "claude-haiku-5-5".into(),
+                },
+                RecommendedModelPayload {
+                    task: "page_writing".into(),
+                    model_id: "claude-sonnet-5-5".into(),
+                },
+            ]
+        );
     }
 
     #[test]

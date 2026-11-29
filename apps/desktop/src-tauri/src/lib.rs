@@ -369,7 +369,7 @@ pub fn run() {
             providers::set_model_settings,
             providers::task_models,
             providers::set_task_model,
-            providers::calibrated_models,
+            providers::recommended_models,
             settings::startup_notices,
             summary::source_summary,
             summary::regenerate_summary,

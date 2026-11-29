@@ -220,8 +220,13 @@ the library; `curator::job` runs it all as the `curate` job.
   the header is as in the evaluation.
 - **No model**: a `curate` job whose `extraction` task has no model waits, without using
   an attempt, with the error `no_model_for_task`; the processing indicator asks to choose
-  a model for the curator, and choosing one makes the waiting jobs due again. Settings asks the core which models are calibrated
-  (`calibrated_models`).
+  a model for the curator, and choosing one makes the waiting jobs due again.
+- **Calibrated and recommended models**: the interface never compares model ids. Every
+  model the core sends to Settings says whether it is calibrated and which tasks it is
+  the recommended model of (`calibrated`, `recommendedFor`, from `curator::thresholds`,
+  so `claude-haiku-5-5*` counts as `claude-haiku-5-5`). Settings warns about an
+  extraction model that is not calibrated and names the recommended models
+  (`recommended_models`); the "What's new" sheet proposes them.
 
 ## Trying a real provider
 

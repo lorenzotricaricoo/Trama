@@ -83,6 +83,14 @@ export interface ProviderModel {
   /** Per million tokens, in millionths of the currency unit. */
   inputPriceMicros: number | null;
   outputPriceMicros: number | null;
+  /**
+   * Whether the curator's review thresholds are calibrated for this model, from the core,
+   * which also recognises the ids a gateway decorates (`claude-haiku-5-5*`). Any other
+   * extraction model uses a stricter threshold, and Settings says so (ADR 0009).
+   */
+  calibrated: boolean;
+  /** The tasks this model is the recommended one of, from the core. */
+  recommendedFor: Task[];
 }
 
 export interface Provider {
@@ -119,10 +127,15 @@ export interface ModelSettings {
 export const TASKS = ['summary', 'extraction', 'page_writing'] as const;
 export type Task = (typeof TASKS)[number];
 
-/** The model recommended for a task, where there is one (spike #12). */
-export const RECOMMENDED_MODELS: Partial<Record<Task, string>> = {
-  extraction: 'claude-haiku-5-5',
-};
+/**
+ * The model recommended for a task, by its canonical id, from the core (ADR 0009,
+ * "Calibration record"). Whether a listed model is that one comes with the model
+ * (`ProviderModel.recommendedFor`): ids are never compared here.
+ */
+export interface RecommendedModel {
+  task: Task;
+  modelId: string;
+}
 
 export interface TaskModel {
   task: Task;
@@ -205,12 +218,8 @@ export const api = {
   setModelSettings: (input: ModelSettings) =>
     invoke<ProviderModel>('set_model_settings', { input }),
   taskModels: () => invoke<TaskModel[]>('task_models'),
-  /**
-   * Models whose review threshold was calibrated on the curator's evaluation, from the
-   * core. Any other extraction model uses a stricter threshold, and Settings says so
-   * (ADR 0009).
-   */
-  calibratedModels: () => invoke<string[]>('calibrated_models'),
+  /** The model recommended for each task that has one, for Settings to name it. */
+  recommendedModels: () => invoke<RecommendedModel[]>('recommended_models'),
   setTaskModel: (task: Task, choice: Omit<TaskModel, 'task'> | null) =>
     invoke<void>('set_task_model', { task, choice: choice && { task, ...choice } }),
   modelStatus: () => invoke<ModelStatus>('model_status'),

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { Person } from '../knowledge/api';
-import type { Provider, ProviderModel, TaskModel } from '../settings/api';
+import type { Provider, ProviderModel, Task, TaskModel } from '../settings/api';
 import { ProfileSection } from '../settings/ProfileSection';
 import { cleanProfile, sameProfile } from './api';
 import { CuratorWelcome, proposedModel } from './CuratorWelcome';
@@ -19,6 +19,14 @@ const giulia: Person = {
   aliases: ['Giuli'],
 };
 
+// What the core says of these ids (`curator::thresholds`), gateway decorations included.
+const RECOMMENDED_FOR: Record<string, Task[]> = {
+  'claude-haiku-5-5': ['extraction'],
+  'claude-haiku-5-5*': ['extraction'],
+  'claude-sonnet-5-5': ['page_writing'],
+  'claude-sonnet-5-5*': ['page_writing'],
+};
+
 const model = (modelId: string): ProviderModel => ({
   modelId,
   listed: true,
@@ -28,6 +36,8 @@ const model = (modelId: string): ProviderModel => ({
   maxOutputTokensOverride: null,
   inputPriceMicros: null,
   outputPriceMicros: null,
+  calibrated: modelId in RECOMMENDED_FOR,
+  recommendedFor: RECOMMENDED_FOR[modelId] ?? [],
 });
 
 const provider = (id: string, models: string[], change: Partial<Provider> = {}): Provider => ({
@@ -65,8 +75,6 @@ function mockShell(shell: Shell = {}) {
         return shell.providers ?? [];
       case 'task_models':
         return shell.tasks ?? [];
-      case 'calibrated_models':
-        return ['claude-haiku-5-5'];
       case 'plugin:event|listen':
         return 1;
       default:
@@ -162,6 +170,12 @@ describe('proposedModel', () => {
     expect(proposedModel('extraction', [keyless], [])).toBe('');
     expect(proposedModel('page_writing', [provider('cloud', [haiku])], [])).toBe('');
   });
+
+  it('proposes the models a gateway lists with a trailing asterisk', () => {
+    const gateway = [provider('cloud', ['gpt-6-luna', 'claude-haiku-5-5*', 'claude-sonnet-5-5*'])];
+    expect(proposedModel('extraction', gateway, [])).toBe('cloud\nclaude-haiku-5-5*');
+    expect(proposedModel('page_writing', gateway, [])).toBe('cloud\nclaude-sonnet-5-5*');
+  });
 });
 
 describe('CuratorWelcome', () => {
@@ -197,6 +211,35 @@ describe('CuratorWelcome', () => {
     ]);
     // Last: only once the answers are stored.
     expect(calls.at(-1)?.cmd).toBe('finish_curator_welcome');
+  });
+
+  it('proposes Haiku and Sonnet as a gateway lists them, and saves those ids', async () => {
+    const calls = mockShell({
+      providers: [provider('cloud', ['gpt-6-luna', 'claude-haiku-5-5*', 'claude-sonnet-5-5*'])],
+    });
+    const { user, onClose } = renderWelcome();
+    const dialog = await screen.findByRole('dialog', { name: 'Meet the curator' });
+    expect(
+      await within(dialog).findByText(/claude-haiku-5-5\* proposed: it is the one calibrated/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        /claude-sonnet-5-5\* proposed: it is the one recommended for the pages/,
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Start the curator' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(commands(calls, 'set_task_model').map((call) => call.args)).toEqual([
+      {
+        task: 'extraction',
+        choice: { task: 'extraction', providerId: 'cloud', modelId: 'claude-haiku-5-5*' },
+      },
+      {
+        task: 'page_writing',
+        choice: { task: 'page_writing', providerId: 'cloud', modelId: 'claude-sonnet-5-5*' },
+      },
+    ]);
   });
 
   it('can be skipped: the sources then wait for a model', async () => {
