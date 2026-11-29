@@ -1328,6 +1328,133 @@ fn a_meeting_transcribed_again_takes_back_what_it_no_longer_says() {
 }
 
 #[test]
+fn a_meeting_trashed_while_it_is_curated_gets_no_knowledge() {
+    // The meeting goes to the trash while the model reads it.
+    let shared: Arc<std::sync::OnceLock<(SharedLibrary, Id)>> = Arc::default();
+    let trash = Arc::clone(&shared);
+    let server = MockServer::start_with(move |request| {
+        if step(request) == "extraction"
+            && let Some((library, id)) = trash.get()
+        {
+            lock(library).trash(*id).unwrap();
+        }
+        two_meetings(request)
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, first) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        user_project(&mut library, "Faro", "Portale web self-service.");
+        let first = meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO]);
+        (orsa, first)
+    };
+    shared
+        .set((Arc::clone(&setup.library), first))
+        .unwrap_or_else(|_| unreachable!());
+    let people_before = setup.lib().people().unwrap().len();
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    // It stops cleanly: nothing to retry, nothing written.
+    let job = events.curation_settles();
+    runner.stop();
+    assert_eq!(job.state, JobState::Done, "{job:?}");
+
+    let mut library = setup.lib();
+    assert!(library.source(first).unwrap().deleted_at.is_some());
+    let check = |library: &Library| {
+        assert!(library.items_from_source(first).unwrap().is_empty());
+        assert!(library.assignments(first).unwrap().is_empty());
+        assert!(library.source_people(first).unwrap().is_empty());
+        assert_eq!(library.people().unwrap().len(), people_before);
+        assert!(library.open_doubts().unwrap().is_empty());
+        assert!(
+            library
+                .items(&ItemFilter {
+                    project_id: Some(orsa),
+                    ..ItemFilter::default()
+                })
+                .unwrap()
+                .is_empty()
+        );
+    };
+    check(&library);
+    // The run is not counted as done, so the version can be read again later.
+    let version = library.current_version(first).unwrap().unwrap().id;
+    let runs = library.curations(version).unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].state, CurationState::Failed);
+    // Restoring it brings nothing back either: nothing was hidden.
+    library.restore(first).unwrap();
+    check(&library);
+}
+
+#[test]
+fn a_meeting_deleted_for_good_while_it_is_curated_ends_the_job_cleanly() {
+    // The meeting goes to the trash and is deleted for good while the model reads it.
+    let shared: Arc<std::sync::OnceLock<(SharedLibrary, Id)>> = Arc::default();
+    let purge = Arc::clone(&shared);
+    let server = MockServer::start_with(move |request| {
+        if step(request) == "extraction"
+            && let Some((library, id)) = purge.get()
+        {
+            let mut library = lock(library);
+            if library.source(*id).is_ok() {
+                library.trash(*id).unwrap();
+                library.delete_for_good(*id).unwrap();
+            }
+        }
+        two_meetings(request)
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, first, second) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        user_project(&mut library, "Faro", "Portale web self-service.");
+        let first = meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO]);
+        let second = meeting(
+            &mut library,
+            ManualClock::START + common::DAY,
+            &["Ciao a tutti."],
+        );
+        (orsa, first, second)
+    };
+    shared
+        .set((Arc::clone(&setup.library), first))
+        .unwrap_or_else(|_| unreachable!());
+    let people_before = setup.lib().people().unwrap().len();
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    // Deleting the source deletes its job too, so its end sends no event. One worker
+    // runs the jobs in turn: once a job queued after it is done, it has ended.
+    events.wait_for(|e| e.job.kind == JobKind::Curate && e.job.state == JobState::Running);
+    let after = runner.enqueue(JobKind::Summarize, second).unwrap();
+    events.wait_for(|e| e.job.id == after.id && e.job.state == JobState::Done);
+    runner.stop();
+
+    let library = setup.lib();
+    assert!(library.source(first).is_err());
+    // The job neither wrote anything nor stayed behind to retry.
+    assert!(
+        library
+            .active_jobs()
+            .unwrap()
+            .iter()
+            .all(|j| j.target_id != Some(first))
+    );
+    assert_eq!(library.people().unwrap().len(), people_before);
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert!(
+        library
+            .items(&ItemFilter {
+                project_id: Some(orsa),
+                ..ItemFilter::default()
+            })
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn a_meeting_curated_again_does_not_duplicate_the_action_it_closed() {
     let server = MockServer::start_with(two_meetings);
     let setup = Setup::new(&server, UNCALIBRATED);

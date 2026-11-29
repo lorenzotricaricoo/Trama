@@ -201,7 +201,7 @@ impl Curate {
         };
         prepared.model = prepared.model.recording_usage(ctx.shared_library());
         let result = self.run_pipeline(job, ctx, &prepared);
-        let state = if result.is_ok() {
+        let state = if matches!(result, Ok(Some(_))) {
             CurationState::Done
         } else {
             CurationState::Failed
@@ -212,7 +212,15 @@ impl Curate {
                 prepared.curation_id
             );
         }
-        let report = result?;
+        let Some(report) = result? else {
+            // The source went to the trash while the model read it: nothing was written,
+            // and the run does not count as done, so it can be read again once restored.
+            eprintln!(
+                "trama: source {} went to the trash while it was curated; nothing written",
+                job.target()?
+            );
+            return Ok(());
+        };
         eprintln!(
             "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete",
             job.target()?,
@@ -229,12 +237,14 @@ impl Curate {
         Ok(())
     }
 
+    /// Runs the model steps and applies what they found; `None` when the source went to
+    /// the trash meanwhile, and nothing was written.
     fn run_pipeline(
         &self,
         job: &Job,
         ctx: &JobContext,
         prepared: &Prepared,
-    ) -> Result<Report, JobError> {
+    ) -> Result<Option<Report>, JobError> {
         let source_id = job.target()?;
         let curation = curate(
             &prepared.model,
@@ -279,6 +289,12 @@ impl Curate {
         if ctx.should_stop() || library.job(job.id)?.state != JobState::Running {
             return Err(JobError::stopped());
         }
+        // Trashed while the model read it: trashing hid what existed then, so writing now
+        // would show knowledge from a source in the trash. Checked under the same lock
+        // as the writes.
+        if library.source(source_id)?.deleted_at.is_some() {
+            return Ok(None);
+        }
         let report = apply::apply(
             &mut library,
             &Input {
@@ -293,7 +309,7 @@ impl Curate {
                 text: &prepared.text,
             },
         )?;
-        Ok(report)
+        Ok(Some(report))
     }
 }
 
