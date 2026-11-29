@@ -147,8 +147,10 @@ fn chat_sends_the_request_and_clamps_the_reply_to_the_model_limit() {
     assert!(sleeps.lock().unwrap().is_empty());
 }
 
+/// A timed-out completion may be billed and records no usage, and each attempt waits the
+/// whole timeout: it is asked again once, not up to `max_attempts` times.
 #[test]
-fn a_timeout_is_retried_and_then_reported() {
+fn a_timeout_is_retried_once_and_then_reported() {
     let server = MockServer::start();
     for _ in 0..3 {
         server.push(ok("late").delayed(Duration::from_secs(2)));
@@ -158,8 +160,26 @@ fn a_timeout_is_retried_and_then_reported() {
     assert_eq!(err.kind, ErrorKind::Timeout);
     assert_eq!(err.code(), "timeout");
     assert!(err.is_retryable());
-    assert_eq!(server.requests().len(), 3);
-    assert_eq!(sleeps.lock().unwrap().len(), 2);
+    assert_eq!(server.requests().len(), 2);
+    assert_eq!(sleeps.lock().unwrap().len(), 1);
+}
+
+/// A call asked again with a raised output limit already waits a multiple of the
+/// timeout: when it times out, it is not asked again.
+#[test]
+fn a_raised_call_that_times_out_is_not_retried() {
+    let server = MockServer::start();
+    server.push(used("cut", "length", 100));
+    for _ in 0..3 {
+        server.push(ok("late").delayed(Duration::from_secs(2)));
+    }
+    let (client, sleeps) = timing_out_client(&server);
+    let mut req = request();
+    req.max_output_tokens = Some(100);
+    let err = client.chat(&req, limits()).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Timeout);
+    assert_eq!(sent_limits(&server), [100, 200]);
+    assert!(sleeps.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -833,17 +853,21 @@ fn a_budget_guard_can_stop_a_transport_retry() {
     assert_eq!(server.requests().len(), 1);
 }
 
+/// Raised twice, the limit is four times the first one, and so is the timeout: a reply
+/// that takes twice the base timeout still arrives, with a margin of two base timeouts
+/// for a loaded runner.
 #[test]
 fn a_raised_output_limit_allows_a_longer_exchange() {
     let server = MockServer::start();
     server
         .push(used("cut", "length", 100))
-        .push(ok("done").delayed(Duration::from_millis(450)));
-    let (client, _) = timing_out_client(&server);
+        .push(used("cut", "length", 200))
+        .push(ok("done").delayed(Duration::from_millis(1000)));
+    let (client, _) = client_with(&server, config(Duration::from_millis(500)));
     let mut req = request();
     req.max_output_tokens = Some(100);
     assert_eq!(client.chat(&req, limits()).unwrap().content, "done");
-    assert_eq!(sent_limits(&server), [100, 200]);
+    assert_eq!(sent_limits(&server), [100, 200, 400]);
 }
 
 #[test]

@@ -2,7 +2,8 @@
 //!
 //! Blocking on purpose: provider calls run inside background jobs, on the runner's worker
 //! thread. Every call has a timeout; transient failures (timeouts, network errors, HTTP 429
-//! and 5xx) are retried with exponential backoff, honouring `Retry-After`. Replies are
+//! and 5xx) are retried with exponential backoff, honouring `Retry-After`; a timed-out
+//! completion at most once. Replies are
 //! checked before they are returned: truncated, filtered or empty replies become coded
 //! errors, and structured replies go through [`super::structured`] (principle A4).
 //!
@@ -438,8 +439,6 @@ impl Client {
             "model": request.model,
             "messages": messages,
         });
-        // B22: the mock verifies this compatibility payload. Which provider/model
-        // combinations require max_completion_tokens needs live verification.
         if let Some(max_tokens) = max_tokens {
             body["max_tokens"] = json!(max_tokens);
         }
@@ -509,6 +508,11 @@ impl Client {
     }
 
     /// Sends a request with transport retries; returns the body of a 2xx reply.
+    ///
+    /// A completion that timed out is asked again at most once, and not at all when its
+    /// timeout was already raised with its output limit: each attempt waits the whole
+    /// timeout, and the provider may bill a reply the client never reads, so its usage is
+    /// never recorded.
     fn request(
         &self,
         path: &str,
@@ -517,6 +521,11 @@ impl Client {
     ) -> Result<String, ProviderError> {
         let policy = &self.config.retry;
         let mut attempt = 1;
+        let mut timeout_retries = match body {
+            Some(_) if timeout > self.config.timeout => 0,
+            Some(_) => 1,
+            None => u32::MAX,
+        };
         loop {
             if body.is_some()
                 && let Some(guard) = &self.request_guard
@@ -529,6 +538,12 @@ impl Client {
             };
             if !err.is_transient() || attempt >= policy.max_attempts.max(1) {
                 return Err(err);
+            }
+            if err.kind == ErrorKind::Timeout {
+                if timeout_retries == 0 {
+                    return Err(err);
+                }
+                timeout_retries -= 1;
             }
             let delay = match err.kind {
                 ErrorKind::RateLimited {
