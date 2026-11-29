@@ -130,8 +130,9 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   the limit it was cut at, so the retry goes straight to the halves. A request is known
   by a hash of the model, the prompt version, its messages and its schema, so a changed
   source, model, prompt version, list of projects or of known items pays again. The
-  replies go when a run of any version of the source ends done, when the job fails for
-  good, and with the source; they are never logged. The maintenance pass keeps none.
+  replies go when a run of any version of the source ends done, when a curate job of the
+  source fails for good (those of earlier jobs too, which a retry would reuse), and with
+  the source; they are never logged. The maintenance pass keeps none.
 
 ### What it may do on its own
 

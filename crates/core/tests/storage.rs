@@ -992,10 +992,30 @@ fn a_done_run_of_any_version_forgets_the_kept_replies_of_the_source() {
     assert_eq!(library.kept_curation_replies(other).unwrap(), 1);
 }
 
+/// A run of no job that kept a reply on `version`, and another source with a kept reply.
+fn earlier_run_and_other_source(library: &mut Library, version: Id) -> Id {
+    let earlier = library.start_curation(version, None, "m", "v").unwrap();
+    library
+        .keep_curation_reply(earlier.id, "earlier", &KeptReply::Reply("{}".into()))
+        .unwrap();
+    library
+        .finish_curation(earlier.id, CurationState::Failed)
+        .unwrap();
+    let (other, other_version, _) = transcribed_twice(library);
+    let kept = library
+        .start_curation(other_version, None, "m", "v")
+        .unwrap();
+    library
+        .keep_curation_reply(kept.id, "a", &KeptReply::Reply("{}".into()))
+        .unwrap();
+    other
+}
+
 #[test]
-fn a_job_failed_for_good_forgets_the_kept_replies_of_its_runs() {
+fn a_job_failed_for_good_forgets_the_kept_replies_of_its_source() {
     let (_dir, clock, mut library) = library();
-    let (meeting, first, _) = transcribed_twice(&mut library);
+    let (meeting, first, second) = transcribed_twice(&mut library);
+    let other = earlier_run_and_other_source(&mut library, second);
     let job = library.enqueue_job(JobKind::Curate, meeting).unwrap();
     let attempt = |library: &mut Library, key: &str| {
         let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
@@ -1014,20 +1034,23 @@ fn a_job_failed_for_good_forgets_the_kept_replies_of_its_runs() {
     attempt(&mut library, "a");
     let queued = library.fail_job(job.id, "network", "", true).unwrap();
     assert_eq!(queued.state, JobState::Queued);
-    assert_eq!(library.kept_curation_replies(meeting).unwrap(), 1);
-    // A failure for good forgets those of every attempt.
+    assert_eq!(library.kept_curation_replies(meeting).unwrap(), 2);
+    // A failure for good forgets those of every attempt, and those of the runs of other
+    // jobs on the source, which a retry would reuse; not those of another source.
     clock.advance(DAY);
     attempt(&mut library, "b");
-    assert_eq!(library.kept_curation_replies(meeting).unwrap(), 2);
+    assert_eq!(library.kept_curation_replies(meeting).unwrap(), 3);
     let failed = library.fail_job(job.id, "truncated", "", false).unwrap();
     assert_eq!(failed.state, JobState::Failed);
     assert_eq!(library.kept_curation_replies(meeting).unwrap(), 0);
+    assert_eq!(library.kept_curation_replies(other).unwrap(), 1);
 }
 
 #[test]
-fn a_job_interrupted_on_its_last_attempt_forgets_the_kept_replies_of_its_runs() {
+fn a_job_interrupted_on_its_last_attempt_forgets_the_kept_replies_of_its_source() {
     let (dir, clock, mut library) = library();
-    let (meeting, first, _) = transcribed_twice(&mut library);
+    let (meeting, first, second) = transcribed_twice(&mut library);
+    let other = earlier_run_and_other_source(&mut library, second);
     let job = library.enqueue_job(JobKind::Curate, meeting).unwrap();
     for attempt in 1..=job.max_attempts {
         let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
@@ -1050,6 +1073,7 @@ fn a_job_interrupted_on_its_last_attempt_forgets_the_kept_replies_of_its_runs() 
     let library = Library::open_with_clock(dir.path(), Box::new(clock.clone())).unwrap();
     assert_eq!(library.recovery().failed_jobs, [job.id]);
     assert_eq!(library.kept_curation_replies(meeting).unwrap(), 0);
+    assert_eq!(library.kept_curation_replies(other).unwrap(), 1);
 }
 
 #[test]

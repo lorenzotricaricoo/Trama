@@ -3,8 +3,8 @@
 //!
 //! They are derived from the source, so they never outlive what they were made for: they
 //! go with their curation (and so with the source when it is purged), when a run of any
-//! version of the source ends done ([`Library::finish_curation`]), and when the job of
-//! their run fails for good ([`Library::fail_job`], and the recovery after a crash).
+//! version of the source ends done ([`Library::finish_curation`]), and when a curate job
+//! of the source fails for good ([`Library::fail_job`], and the recovery after a crash).
 //! Nothing here logs them.
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -95,11 +95,17 @@ pub(super) fn forget_for_source_of(conn: &Connection, curation_id: Id) -> Result
     Ok(())
 }
 
-/// Forgets the replies kept for the runs of the job `job_id`: it failed for good.
+/// Forgets the replies kept for the runs of every version of the source of the curate job
+/// `job_id`: it failed for good. Those of the runs of earlier jobs go too, since a run
+/// reuses any reply kept for its version, and a retry by the user must not be failed
+/// again by a reply it would reuse.
 pub(super) fn forget_for_job(conn: &Connection, job_id: Id) -> Result<()> {
     conn.execute(
-        "DELETE FROM curation_reply
-         WHERE curation_id IN (SELECT id FROM curation WHERE job_id = ?1)",
+        "DELETE FROM curation_reply WHERE curation_id IN (
+             SELECT c.id FROM curation c
+             JOIN source_version v ON v.id = c.version_id
+             WHERE v.source_id = (
+                 SELECT target_id FROM job WHERE id = ?1 AND kind = 'curate'))",
         [job_id.to_string()],
     )?;
     Ok(())

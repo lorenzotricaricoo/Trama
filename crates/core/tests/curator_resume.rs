@@ -422,6 +422,105 @@ fn a_retry_with_another_list_of_projects_pays_again() {
 }
 
 #[test]
+fn a_job_failed_for_good_forgets_the_replies_of_every_run_of_its_source() {
+    // The meeting goes to the trash while the model filters it, the first time only; the
+    // linking requests are refused until `answer` is set.
+    let shared: Arc<std::sync::OnceLock<(SharedLibrary, Id)>> = Arc::default();
+    let trash = Arc::clone(&shared);
+    let trashed = AtomicBool::new(false);
+    let answer = Arc::new(AtomicBool::new(false));
+    let answers = Arc::clone(&answer);
+    let base = responder(Arc::new(AtomicBool::new(false)));
+    let server = MockServer::start_with(move |request| match step(request).as_str() {
+        "filter" => {
+            if let Some((library, id)) = trash.get()
+                && !trashed.swap(true, Ordering::SeqCst)
+            {
+                lock(library).trash(*id).unwrap();
+            }
+            base(request)
+        }
+        // The client asks a refused request again without a schema: refused too.
+        "linking" | "" if !answers.load(Ordering::SeqCst) => {
+            Reply::json(400, r#"{"error":"bad request"}"#)
+        }
+        _ => base(request),
+    });
+    let setup = Setup::new(&server);
+    let (orsa, meeting) = {
+        let mut library = setup.lib();
+        let orsa = library
+            .apply_change(NewChange::create(
+                Actor::User,
+                TargetKind::Project,
+                fields(json!({"name": "Orsa", "description": "Lancio del nuovo prodotto Orsa."})),
+            ))
+            .unwrap()
+            .applied()
+            .unwrap()
+            .target_id;
+        let meeting = library
+            .create_meeting("it", ManualClock::START + DAY)
+            .unwrap()
+            .id;
+        library
+            .add_transcription(meeting, "fake-engine", &segments(&[BOOKED]))
+            .unwrap();
+        library
+            .set_meeting_status(meeting, MeetingStatus::Ready, Some(60_000))
+            .unwrap();
+        (orsa, meeting)
+    };
+    shared
+        .set((Arc::clone(&setup.library), meeting))
+        .unwrap_or_else(|_| unreachable!());
+
+    // The first job: the source went to the trash meanwhile, so it ends writing nothing,
+    // keeping the replies of its run (nothing to link yet).
+    let (runner, events) = setup.start();
+    let first = runner.enqueue(JobKind::Curate, meeting).unwrap();
+    let first = {
+        let done = events.curation_settles();
+        assert_eq!(done.id, first.id);
+        assert_eq!(done.state, JobState::Done, "{done:?}");
+        done
+    };
+    assert_eq!(setup.lib().kept_curation_replies(meeting).unwrap(), 3);
+    assert_eq!(paid(&server), (1, 1, 1));
+
+    // Restored once there is an action to link: a second job reuses those replies, then
+    // fails for good at linking.
+    setup
+        .lib()
+        .apply_change(NewChange::create(
+            Actor::Curator,
+            TargetKind::Item,
+            fields(json!({"kind": "action", "text": BOOK, "project_id": orsa.to_string()})),
+        ))
+        .unwrap();
+    setup.lib().restore(meeting).unwrap();
+    runner.notify();
+    let second = events.curation_settles();
+    assert_ne!(second.id, first.id);
+    assert_eq!(second.state, JobState::Failed, "{second:?}");
+    assert_eq!(paid(&server), (1, 1, 1));
+    assert_eq!(
+        setup.lib().kept_curation_replies(meeting).unwrap(),
+        0,
+        "the replies of the first job's run are forgotten too"
+    );
+
+    // Asked again by the user, it pays for everything.
+    answer.store(true, Ordering::SeqCst);
+    setup.lib().retry_job(second.id).unwrap();
+    runner.notify();
+    let retry = events.curation_settles();
+    runner.stop();
+    assert_eq!(retry.state, JobState::Done, "{retry:?}");
+    assert_eq!(paid(&server), (2, 2, 2));
+}
+
+#[test]
 fn a_retry_of_a_source_transcribed_again_pays_again() {
     let (server, _, _) = fail_at_linking_then_retry(|setup, meeting| {
         setup

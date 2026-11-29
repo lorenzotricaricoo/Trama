@@ -462,7 +462,7 @@ impl Library {
                      updated_at = ?4, finished_at = ?4 WHERE id = ?1",
                 params![id.to_string(), error_code, error_detail, now],
             )?;
-            // Failed for good: the replies its runs kept for a retry go (#174).
+            // Failed for good: the replies kept for a retry of its source go (#174).
             super::replies::forget_for_job(&tx, id)?;
             tx.commit()?;
         }

@@ -612,8 +612,9 @@ than they can serve:
 
 - they are deleted with their run, so with the source when it is purged;
 - they are deleted when a run of any version of the source ends `done`, in that run's
-  transaction, and when the job of their run fails for good (also after a crash on its
-  last attempt);
+  transaction, and when a `curate` job of the source fails for good (also after a crash
+  on its last attempt): those of the runs of earlier jobs too, since a retry would reuse
+  them;
 - a `curate` job that is cancelled keeps them until one of the above;
 - they stay while the source is in the trash, and they are in the backups of the library
   like every table;
