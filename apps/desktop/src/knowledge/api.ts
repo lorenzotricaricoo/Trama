@@ -127,6 +127,14 @@ export interface Overview {
  */
 export type OverviewStatus = 'ready' | 'no_model' | 'writing' | 'empty';
 
+/** The versions of a page that shows no overview: how to open them. */
+export interface OverviewVersions {
+  pageId: string;
+  /** The newest version, the one with nothing left to say. */
+  versionId: string;
+  versions: number;
+}
+
 /** A row of the version list of a page. */
 export interface PageVersionRow {
   id: string;
@@ -149,6 +157,8 @@ export interface ProjectPage {
   project: Project;
   overview: Overview | null;
   overviewStatus: OverviewStatus;
+  /** With no overview to show: the versions the page had, `null` when it never had one. */
+  overviewVersions?: OverviewVersions | null;
   /** Oldest first: a citation shows its source's position in this list. */
   sources: SourceRow[];
   items: Item[];
@@ -204,6 +214,8 @@ export interface PersonPage {
   person: Person;
   overview: Overview | null;
   overviewStatus: OverviewStatus;
+  /** With no overview to show: the versions the page had, `null` when it never had one. */
+  overviewVersions?: OverviewVersions | null;
   /** Projects of their actions and of the sources that mention them, by name. */
   projects: Project[];
   /** The actions they own, open and closed. */

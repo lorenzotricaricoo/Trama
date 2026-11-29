@@ -54,6 +54,8 @@ overview-writing = The curator is writing the overview from the latest sources.
 overview-empty-project = No overview yet: the curator writes one once this project's sources hold decisions, requirements or actions.
 overview-empty-person = No overview yet: the curator writes one once the sources mention this person or give them actions.
 # The version history of an overview.
+# A page whose sources are all gone keeps its earlier versions.
+overview-nothing-left = Nothing left to say for now: what this overview was written from is gone. The curator writes a new one when new sources arrive.
 overview-versions-title = Versions of the overview of { $name }
 overview-versions-heading = Versions of the overview
 overview-versions-list = Versions
@@ -65,6 +67,7 @@ overview-version-statements = { $count ->
 }
 overview-version-written = written by { $model } · { $date }
 overview-version-gone = Every source this version cited is in the trash.
+overview-version-empty = Nothing was left to say when this version was written.
 overview-versions-failed = The versions cannot be read. Try again.
 overview-versions-close = Close
 project-decisions = Decisions

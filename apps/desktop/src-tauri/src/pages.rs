@@ -53,6 +53,18 @@ pub struct OverviewPayload {
     pub sentences: Vec<OverviewSentencePayload>,
 }
 
+/// The versions of a page that shows no overview: a page whose sources are gone keeps its
+/// earlier versions, and this is how the frontend reaches them.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OverviewVersionsPayload {
+    pub page_id: String,
+    /// The newest version, the one that has nothing left to say.
+    pub version_id: String,
+    /// How many versions the page has.
+    pub versions: u32,
+}
+
 /// Why a page has no overview to show.
 pub mod overview_status {
     /// A version exists.
@@ -201,6 +213,23 @@ pub(crate) fn overview(
         overview_status::EMPTY
     };
     Ok((None, status))
+}
+
+/// The versions of a page with no overview to show, `None` when it never had one.
+pub(crate) fn overview_versions(
+    library: &Library,
+    kind: PageSubject,
+    subject_id: Id,
+) -> Result<Option<OverviewVersionsPayload>, String> {
+    let Some(page) = library.page_for(kind, subject_id).map_err(storage_error)? else {
+        return Ok(None);
+    };
+    let versions = library.page_versions(page.id).map_err(storage_error)?;
+    Ok(versions.first().map(|latest| OverviewVersionsPayload {
+        page_id: page.id.to_string(),
+        version_id: latest.id.to_string(),
+        versions: versions.len() as u32,
+    }))
 }
 
 /// Keeps the citations to the page's sources (those not in the trash), and the statements
@@ -385,6 +414,29 @@ mod tests {
         (project, item, meeting)
     }
 
+    /// Chooses a model for the page writer.
+    fn with_writer(library: &mut Library) {
+        let provider = library
+            .add_provider(&NewProvider {
+                name: "Local".into(),
+                base_url: "http://127.0.0.1:9/v1".into(),
+                needs_key: false,
+            })
+            .unwrap();
+        library
+            .replace_catalog(
+                provider.id,
+                &[trama_core::storage::CatalogEntry {
+                    model_id: "strong".into(),
+                    limits: Default::default(),
+                }],
+            )
+            .unwrap();
+        library
+            .set_task_model(ModelTask::PageWriting, provider.id, "strong")
+            .unwrap();
+    }
+
     #[test]
     fn without_a_page_writer_the_overview_says_why() {
         let (_dir, mut library) = library();
@@ -463,27 +515,62 @@ mod tests {
     }
 
     #[test]
+    fn a_page_with_nothing_left_to_say_still_reaches_its_versions() {
+        let (_dir, mut library) = library();
+        let (project, item, _) = project(&mut library);
+        with_writer(&mut library);
+        // A page that never had a version has nothing to reach.
+        assert!(
+            overview_versions(&library, PageSubject::Project, project)
+                .unwrap()
+                .is_none()
+        );
+        let page = library
+            .page_for(PageSubject::Project, project)
+            .unwrap()
+            .unwrap();
+        let written = |body: &str, citations: Vec<PageCitation>| NewPageVersion {
+            body: body.into(),
+            language: "it".into(),
+            model: "strong".into(),
+            prompt_version: "pages-v1".into(),
+            sections: Default::default(),
+            citations,
+        };
+        let body = format!("## state\nSi usa OAuth. [item:{item}]\n");
+        library
+            .add_page_version(page.id, &written(&body, vec![PageCitation::Item(item)]))
+            .unwrap();
+        // What #191 stores is an empty body; until it lands, a body with no statement stands
+        // in for it (the shell reads both the same way).
+        let empty = library
+            .add_page_version(page.id, &written("## state\n", vec![]))
+            .unwrap();
+        // The job took the page's staleness when it wrote.
+        library.take_page_stale(page.id).unwrap();
+        let mut citations = Citations::new(&library);
+        let (overview, status) =
+            super::overview(&library, &mut citations, PageSubject::Project, project).unwrap();
+        assert!(overview.is_none());
+        assert_eq!(status, overview_status::EMPTY);
+        let reach = overview_versions(&library, PageSubject::Project, project)
+            .unwrap()
+            .unwrap();
+        assert_eq!(reach.page_id, page.id.to_string());
+        assert_eq!(reach.version_id, empty.id.to_string());
+        assert_eq!(reach.versions, 2);
+        // Both versions are listed; the empty one has no statement and opens without an error.
+        let rows = page_versions(&library, page.id).unwrap();
+        assert_eq!(rows.iter().map(|r| r.sentences).collect::<Vec<_>>(), [0, 1]);
+        let read = page_version(&library, empty.id).unwrap();
+        assert!(read.overview.sentences.is_empty());
+        assert!(read.sources.is_empty());
+    }
+
+    #[test]
     fn a_stale_page_with_a_writer_is_being_written() {
         let (_dir, mut library) = library();
-        let provider = library
-            .add_provider(&NewProvider {
-                name: "Local".into(),
-                base_url: "http://127.0.0.1:9/v1".into(),
-                needs_key: false,
-            })
-            .unwrap();
-        library
-            .replace_catalog(
-                provider.id,
-                &[trama_core::storage::CatalogEntry {
-                    model_id: "strong".into(),
-                    limits: Default::default(),
-                }],
-            )
-            .unwrap();
-        library
-            .set_task_model(ModelTask::PageWriting, provider.id, "strong")
-            .unwrap();
+        with_writer(&mut library);
         let (project, _, _) = project(&mut library);
         let mut citations = Citations::new(&library);
         let (_, status) =
