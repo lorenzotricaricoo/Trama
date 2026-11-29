@@ -51,6 +51,8 @@ import './doubts.css';
 const UNDO_KEY = 'Z';
 /** Cards seen in the stack. */
 const STACK = 3;
+/** Up to this many doubts the progress has one step each; beyond, one compact bar. */
+const STEPS_FIT = 20;
 
 type Direction = 1 | -1;
 
@@ -602,7 +604,20 @@ export default function DoubtsScreen({
         {cards !== null && (
           <div className="ds-root">
             <div className="ds-prog">
-              <span className="ds-steps" aria-hidden>
+              <span
+                className="ds-steps"
+                role="progressbar"
+                aria-label={t('doubts-progress-label')}
+                aria-valuemin={0}
+                aria-valuemax={total}
+                aria-valuenow={done}
+                aria-valuetext={
+                  empty
+                    ? t('doubts-progress-done', { done, total })
+                    : t('doubts-progress', { current, total })
+                }
+                data-compact={total > STEPS_FIT ? 'true' : undefined}
+              >
                 {steps.map((step, index) => (
                   <span key={session[index]} className="ds-step" data-step={step} />
                 ))}

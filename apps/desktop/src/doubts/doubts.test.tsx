@@ -676,6 +676,39 @@ describe('Doubt cards', () => {
   });
 });
 
+describe('Doubts progress with many doubts', () => {
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      doubt({ id: `m${index}`, kind: 'samePerson', ...{ proposal: 'no' } }),
+    );
+
+  it('keeps one step per doubt and the counter for few doubts', async () => {
+    core.doubts = many(3);
+    renderScreen();
+    const bar = await screen.findByRole('progressbar', { name: 'Progress' });
+    expect(bar).toHaveAttribute('aria-valuetext', '1 of 3');
+    expect(bar).not.toHaveAttribute('data-compact');
+    expect(bar.querySelectorAll('.ds-step')).toHaveLength(3);
+    expect(screen.getByText('1 of 3')).toBeInTheDocument();
+  });
+
+  it('turns into a compact bar past 20 doubts, with the counter and what is done', async () => {
+    core.doubts = many(91);
+    const { user } = renderScreen();
+    const bar = await screen.findByRole('progressbar', { name: 'Progress' });
+    expect(bar).toHaveAttribute('data-compact', 'true');
+    expect(bar).toHaveAttribute('aria-valuemax', '91');
+    expect(bar).toHaveAttribute('aria-valuetext', '1 of 91');
+    expect(screen.getByText('1 of 91')).toBeInTheDocument();
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => {
+      expect(screen.getByText('2 of 91')).toBeInTheDocument();
+    });
+    expect(bar).toHaveAttribute('aria-valuenow', '1');
+    expect(bar.querySelectorAll('[data-step="done"]')).toHaveLength(1);
+  });
+});
+
 describe('Doubts in the sidebar', () => {
   it('shows how many are waiting', () => {
     render(
