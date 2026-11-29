@@ -1,0 +1,125 @@
+{
+  "id": "S24",
+  "type": "meeting",
+  "date": "2026-11-13",
+  "language": "en",
+  "file": "sources/S24.md",
+  "projects": [
+    "ghianda"
+  ],
+  "hard_cases": [
+    "English source (the rest of the set is Italian): items, quotes and dates in English",
+    "weekday and period deadlines in English ('by Monday', 'by next Wednesday', 'by the end of the month', 'this afternoon')",
+    "a wish that is not an action (dark mode) and an open question with no answer",
+    "people who introduce themselves by full name; a bug assigned by a third person and accepted by its owner"
+  ],
+  "entities": {
+    "people": [
+      {
+        "name": "Grace Whitfield",
+        "aliases": [
+          "Grace"
+        ],
+        "role": "QA lead on the contractor side",
+        "role_keywords": [
+          "qa"
+        ],
+        "evidence": "Grace Whitfield here, I'm the QA lead on the contractor side."
+      },
+      {
+        "name": "Owen Parker",
+        "aliases": [
+          "Owen"
+        ],
+        "role": "builds the iOS app",
+        "role_keywords": [
+          "ios"
+        ],
+        "evidence": "Owen Parker, I build the iOS app."
+      }
+    ],
+    "decisions": [
+      {
+        "id": "S24-d1",
+        "text": "Push notifications move to the new provider, starting with the next release",
+        "keywords": [
+          "push",
+          "provider"
+        ],
+        "date": "2026-11-13",
+        "reason": "the old provider doubled its price",
+        "supersedes": null,
+        "evidence": "we move push notifications to the new provider, starting with the next release"
+      }
+    ],
+    "actions": [
+      {
+        "id": "S24-a1",
+        "text": "Fix the bug that adds the points twice when the same coupon is scanned twice in a row",
+        "keywords": [
+          "double",
+          "scan"
+        ],
+        "owner": "Owen Parker",
+        "status": "open",
+        "evidence": "I will fix the double scan by Monday",
+        "due_on": "2026-11-16"
+      },
+      {
+        "id": "S24-a2",
+        "text": "Request the push certificate from the Apple developer account",
+        "keywords": [
+          "certificate"
+        ],
+        "owner": "Owen Parker",
+        "status": "open",
+        "evidence": "I will request the certificate from the Apple developer account. I should have it by next Wednesday",
+        "due_on": "2026-11-18"
+      },
+      {
+        "id": "S24-a3",
+        "text": "Add the offline cases to the test plan and send the updated plan",
+        "keywords": [
+          "offline",
+          "test plan"
+        ],
+        "owner": "Grace Whitfield",
+        "status": "open",
+        "evidence": "I will add the offline cases and send you the updated test plan by the end of the month",
+        "due_on": "2026-11-30"
+      },
+      {
+        "id": "S24-a4",
+        "text": "Send the store submission checklist to Grace and Owen",
+        "keywords": [
+          "checklist"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "evidence": "I will send the store submission checklist to both of you this afternoon",
+        "due_on": "2026-11-13"
+      }
+    ],
+    "requirements": [
+      {
+        "text": "The app has to keep working offline at the till when the shop wifi drops, at least for scanning the loyalty card",
+        "keywords": [
+          "offline",
+          "till"
+        ],
+        "vague": false,
+        "evidence": "the app has to keep working offline at the till when the shop wifi drops"
+      }
+    ],
+    "open_questions": [
+      {
+        "text": "Does Android need a change too for the new push provider?",
+        "keywords": [
+          "android",
+          "push"
+        ],
+        "evidence": "does Android need a change too for the new push provider?"
+      }
+    ]
+  }
+}

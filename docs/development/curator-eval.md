@@ -43,8 +43,13 @@ search, before the call, is the app's job and is not measured here.
 
 Not measured yet: matching people to known people, and the evidence check (quotes are
 compared with the source by the matcher, not mapped to segments). Splitting is measured
-only by the Rust curator, on S21 and S22 (see [below](#running-the-rust-curator)): the
+only by the Rust curator, on S21, S22 and S23 (see [below](#running-the-rust-curator)): the
 Python runner sends every source whole.
+
+The thresholds of [ADR 0009](../adr/0009-curator-pipeline.md#calibration-record) were
+measured on 1–4 minute sources sent whole, in **Italian only**, and the two long meetings
+failed in that run (#140). What is still to measure is in
+[the checklist](#to-measure-split-sources-and-english-177).
 
 ## Layout
 
@@ -54,7 +59,7 @@ Python runner sends every source whole.
 | `curator_eval/` | Dataset, prompt building, HTTP client, mock provider, runner, matching, scoring |
 | `prompts/`, `schemas/` | One prompt and one JSON schema per step |
 | `data/projects.json` | The four fictional projects the assignment chooses from |
-| `data/sources/`, `data/truth/` | 22 sources and their ground truth |
+| `data/sources/`, `data/truth/` | 24 sources and their ground truth |
 | `data/pages/` | Page-writing cases: the input of a page and its ground truth ([Page writing](#page-writing)) |
 | `prices.json` | Prices per model, for the budget guard and the cost columns |
 | `thresholds.json` | Review threshold per model |
@@ -65,10 +70,12 @@ Python runner sends every source whole.
 
 Everything in it is invented: a fictional agency (Studio Corvino), its clients, projects
 and people. **Never add real meetings, real notes or real people**, not even
-anonymized. Sources are in Italian with English work jargon: two-track meeting
-transcripts (`Io` is the user, `Altri` everybody else), notes and documents.
+anonymized. Sources are in Italian with English work jargon, except S24, which is in
+English ([Languages](#languages)): two-track meeting transcripts (`Io` is the user,
+`Altri` everybody else), notes and documents. The ground truth is written by hand, never
+by a model.
 
-- 22 sources from September to November 2026: 15 meetings, 5 notes, 2 documents
+- 24 sources from September to November 2026: 17 meetings, 5 notes, 2 documents
   (`python3 -I evaluate.py validate` prints the current counts).
 - Hard cases: no project, a project named only as an example, an ambiguous source (S11),
   two projects, projects named only indirectly, people with the same first name, vague
@@ -78,10 +85,16 @@ transcripts (`Io` is the user, `Altri` everybody else), notes and documents.
   and durations or start dates that are not deadlines.
 - Linking: actions closed in a later source, an action updated (new deadline) without
   being closed, decisions replaced, and look-alike new items that must not be linked
-  (S07, S10, S12, S16, S17, S19, S20, S21, S22).
-- Two long meetings: S21 (36 minutes) and S22 (48 minutes). The others last 1–4 minutes.
+  (S07, S10, S12, S16, S17, S19, S20, S21, S22, S23).
+- Three long meetings: S21 (36 minutes), S22 (48 minutes) and S23 (24 minutes, about
+  6,800 tokens: read in two parts by the Rust curator, which a test checks). The others
+  last 1–4 minutes. S23 recaps for a late joiner what was decided in its first part, so
+  the copies of an item in the two parts must be merged, and it closes an action of S19.
+- English: S24, a 2-minute meeting with deadlines such as "by Monday" and "by the end of
+  the month".
 
-Each `data/truth/Sxx.json` holds the expected projects and items. Every item has a
+Each `data/truth/Sxx.json` holds the expected projects and items. A source that is not
+in Italian has `"language"` (`"en"`); `cases` writes it for every source. Every item has a
 verbatim `evidence` quote from the source; decisions, actions, requirements and open
 questions have `keywords` used by the matcher. Decisions and actions have an `id`
 (`S07-d1`, `S07-a2`); an item that closes, updates or replaces an earlier one has
@@ -258,12 +271,13 @@ versioned as `curator-v4`, and writes `calls.jsonl` in the format above with
   cargo run -p trama-core --example curator_eval -- \
     --cases evals/curator/out/cases.json --out evals/curator/out/rust-haiku \
     --model claude-haiku-5-5 --context 200000 \
-    --price-in 1 --price-out 5 --max-cost-usd 1
+    --price-in 0.11 --price-out 0.55 --max-cost-usd 1
   python3 -I evals/curator/evaluate.py score evals/curator/out/rust-haiku
   ```
 
   `--price-in` and `--price-out` are USD per million tokens and must match the
-  provider; `--max-cost-usd` stops the run before a call that could pass it. Other
+  provider (the ones above are those of `claude-haiku-5-5` in
+  [`prices.json`](../../evals/curator/prices.json), as of November 2026: check them); `--max-cost-usd` stops the run before a call that could pass it. Other
   options: `--repeats`, `--sources S07,S21`, `--label` (the `model` field,
   `rust-<model id>` by default), `--max-output` (the model's output limit; without it
   the limit is unknown, and a truncated reply is asked again with at most 16,384
@@ -273,17 +287,89 @@ versioned as `curator-v4`, and writes `calls.jsonl` in the format above with
 
   Long sources are split as in the app ([ADR 0009](../adr/0009-curator-pipeline.md),
   "Long sources"): the extraction and the filter read parts of about 4,000 tokens, so
-  the extraction reply fits its 8,192-token limit. S21 (36 minutes) is read in 3 parts
-  and S22 (48 minutes) in 4, with one assignment each; the log line and the `parts`
+  the extraction reply fits its 8,192-token limit. S21 (36 minutes) is read in 3 parts,
+  S22 (48 minutes) in 4 and S23 (24 minutes) in 2, with one assignment each; the log line and the `parts`
   field of `calls.jsonl` say how many. A reply cut at the output limit fails as
-  `truncated`, never as `schema_mismatch` (#140). To run only the long meetings:
+  `truncated`, never as `schema_mismatch` (#140). To run only the long meetings, S23 included:
 
   ```sh
   cargo run -p trama-core --example curator_eval -- \
     --cases evals/curator/out/cases.json --out evals/curator/out/rust-haiku-long \
-    --model claude-haiku-5-5 --context 128000 --sources S21,S22 --repeats 3 \
-    --price-in 1 --price-out 5 --max-cost-usd 1
+    --model claude-haiku-5-5 --context 128000 --sources S21,S22,S23 --repeats 3 \
+    --price-in 0.11 --price-out 0.55 --max-cost-usd 1
   ```
+
+## Languages
+
+The curator has been measured **in Italian only**: the 22 sources of the calibration
+record are Italian, and so is every prompt example. The app sends the prompts in the
+language of the source (they say "Italian" where they mean it, and `curator::prompt`
+swaps the name), and the thresholds are the same for every language, so they hold for
+another one only if the confidence of the models behaves the same there. That is not
+known yet.
+
+S24 is the first English source (a 2-minute meeting, ground truth by hand). **Do not
+read its numbers yet:** both runners send every case with the Italian prompts. The Rust
+one gives every case the language `it` (`Options::language` in
+`crates/core/src/curator/eval.rs`), and the Python one never replaces "Italian" in its
+prompts. `cases` writes the `language` of each source for a runner that wants it. Until
+one of them uses it, a model told that the source is Italian may translate the items of
+S24 and be scored wrong for it. This is the follow-up to do before the run below
+measures English.
+
+## To measure: split sources and English (#177)
+
+The thresholds of `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5` (0.8)
+come from sources sent whole, and the long meetings failed in that run. Since #142 the
+app reads a long meeting in parts and keeps each item at its highest confidence, which
+nobody has measured. The run is paid and started by the maintainer; it changes nothing
+in the repository until its numbers are in.
+
+Before starting:
+
+- the key is in the Keychain and `CURATOR_BASE_URL` and `CURATOR_KEYCHAIN_SERVICE` are
+  set in the shell (steps 1 and 2 of [a real run](#a-real-run));
+- the prices below are those of the provider (`claude-haiku-5-5` 0.11 in, 0.55 out;
+  `claude-sonnet-5-5` 2.20 and 11.00): correct them, here and in `prices.json`, if not;
+- `--label` is the plain model id. The default (`rust-<model id>`) is **not** found in
+  `thresholds.json`, so the summary would apply 0.9 instead of 0.8.
+
+From the repository root:
+
+```sh
+python3 -I evals/curator/evaluate.py cases --out evals/curator/out/cases.json
+for s in S21 S22 S23; do
+  cargo run -p trama-core --example curator_eval -- \
+    --cases evals/curator/out/cases.json --out evals/curator/out/split-haiku-$s \
+    --model claude-haiku-5-5 --label claude-haiku-5-5 --context 128000 \
+    --sources $s --repeats 3 --price-in 0.11 --price-out 0.55 --max-cost-usd 1
+  python3 -I evals/curator/evaluate.py score evals/curator/out/split-haiku-$s
+done
+```
+
+One folder per source, so each has its own summary. In each `summary.md`, under
+**Review threshold** (0.8), write down the share of items applied on their own, their
+precision and the share of errors sent to review; the log line and the `parts` field
+of `calls.jsonl` must say 3 parts for S21, 4 for S22 and 2 for S23.
+
+- [ ] **S21** at 0.8, `claude-haiku-5-5`, 3 repeats
+- [ ] **S22** at 0.8, same
+- [ ] **S23**, the source read in two parts, at 0.8, same. Also check that the items
+  recapped in its second part are not doubled (the actions of the extraction in
+  `calls.jsonl` against the 14 of its ground truth) and that the action it closes (S19)
+  is linked
+- [ ] The same three for `claude-sonnet-5-5` (1 repeat is enough, as in the record), with
+  `--model claude-sonnet-5-5 --label claude-sonnet-5-5 --price-in 2.20 --price-out 11.00`
+- [ ] Compare with the [calibration record](../adr/0009-curator-pipeline.md#calibration-record):
+  `claude-haiku-5-5` at 0.8 sent 77% of the errors of the items to review, and 29% of all
+  the items. Change a threshold only if the split sources ask for it, and say why in the
+  pull request
+- [ ] Update the calibration record in ADR 0009: the split sources, the date, the prompt,
+  and the languages measured (Italian; English once the follow-up above is done). If a
+  threshold changes, change `thresholds.json` and `thresholds.rs` together; if the prompt
+  changes, `prompt` in `thresholds.json` must follow (a test checks it)
+- [ ] S24, English, only after the follow-up of [Languages](#languages):
+  `--sources S24 --repeats 3`, same command, folder `split-haiku-S24`
 
 ## Page writing
 

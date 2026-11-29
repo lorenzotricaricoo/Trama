@@ -1,0 +1,402 @@
+{
+  "id": "S23",
+  "type": "meeting",
+  "date": "2026-11-12",
+  "file": "sources/S23.md",
+  "projects": [
+    "faro"
+  ],
+  "hard_cases": [
+    "split source: about 6,800 tokens, read in two parts by the Rust curator; items said in the first part are recapped for a late joiner and must be merged, not doubled",
+    "action closed here that was opened in S19 (codes of the foreign courier sent to Marco): the only link of the source",
+    "a person (Chiara Moretti) who joins in the middle and is only named in the second part",
+    "deadlines by weekday, 'entro la settimana prossima', 'oggi', 'domani' and days written in words",
+    "a task dated by when it will be done, not by a deadline (invoice history, 3 December): both null and the date are right",
+    "wishes and proposals that are not actions or decisions (mobile app, guided tour, retrospective, 'ne riparliamo')",
+    "owner inferred from the context (Chiara checks the bouncing emails)",
+    "'Marco' is Marco Bellini; no other Marco in this source"
+  ],
+  "entities": {
+    "people": [
+      {
+        "name": "Elena Sartori",
+        "aliases": [
+          "Elena"
+        ],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Elena qui, ti sento bene."
+      },
+      {
+        "name": "Andrea Fontana",
+        "aliases": [
+          "Andrea"
+        ],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Ciao a tutti, Andrea."
+      },
+      {
+        "name": "Marco Bellini",
+        "aliases": [
+          "Marco"
+        ],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Marco qui, ci sono."
+      },
+      {
+        "name": "Davide Longo",
+        "aliases": [
+          "Davide"
+        ],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Ciao, sono Davide, ci sono anch'io."
+      },
+      {
+        "name": "Chiara Moretti",
+        "aliases": [
+          "Chiara"
+        ],
+        "role": "responsabile del customer care di Valmora",
+        "role_keywords": [
+          "customer care"
+        ],
+        "evidence": "Sono Chiara Moretti, responsabile del customer care di Valmora."
+      }
+    ],
+    "decisions": [
+      {
+        "id": "S23-d1",
+        "text": "Rilascio generale in due ondate: prima i clienti italiani dal 7 dicembre, poi gli esteri a gennaio",
+        "keywords": [
+          "due ondate",
+          "sette dicembre"
+        ],
+        "date": "2026-11-12",
+        "reason": "evitare un big bang e non sommergere il customer care",
+        "supersedes": null,
+        "evidence": "rilascio generale in due ondate, prima i clienti italiani dal sette dicembre, poi gli esteri a gennaio"
+      },
+      {
+        "id": "S23-d2",
+        "text": "Le email di notifica partono solo per i ritardi, non per ogni cambio di stato",
+        "keywords": [
+          "ritard",
+          "notifica"
+        ],
+        "date": "2026-11-12",
+        "reason": "il cliente ne riceveva cinque o sei per ordine",
+        "supersedes": null,
+        "evidence": "le email di notifica partono solo per i ritardi, non per ogni cambio di stato"
+      },
+      {
+        "id": "S23-d3",
+        "text": "L'esportazione multipla delle fatture si fa dopo il rilascio generale",
+        "keywords": [
+          "esportazione",
+          "fatture"
+        ],
+        "date": "2026-11-12",
+        "reason": "non serve per partire: meglio concentrarsi sul rilascio",
+        "supersedes": null,
+        "evidence": "l'esportazione multipla delle fatture si fa dopo il rilascio generale, non prima"
+      },
+      {
+        "id": "S23-d4",
+        "text": "Il numero dedicato del pilota resta attivo fino al rilascio generale",
+        "keywords": [
+          "numero dedicato",
+          "pilota"
+        ],
+        "date": "2026-11-12",
+        "reason": "i clienti del pilota non restano senza un canale diretto",
+        "supersedes": null,
+        "evidence": "il numero dedicato del pilota resta attivo fino al rilascio generale"
+      },
+      {
+        "id": "S23-d5",
+        "text": "L'invito al portale e la guida partono il 30 novembre, una settimana prima del 7 dicembre",
+        "keywords": [
+          "trenta novembre",
+          "invito"
+        ],
+        "date": "2026-11-12",
+        "reason": "l'invito deve arrivare almeno sette giorni prima",
+        "supersedes": null,
+        "evidence": "l'invito e la guida partono il trenta novembre"
+      },
+      {
+        "id": "S23-d6",
+        "text": "L'invito lo manda il customer care di Valmora, con il testo preparato da Studio Corvino",
+        "keywords": [
+          "customer care",
+          "invito"
+        ],
+        "date": "2026-11-12",
+        "reason": "il cliente si fida di più di una email di Valmora",
+        "supersedes": null,
+        "evidence": "l'invito lo manda il customer care di Valmora, con il testo preparato da noi"
+      }
+    ],
+    "actions": [
+      {
+        "id": "S23-a1",
+        "text": "Sistemare lo stato dei colli multipli e portarlo in staging",
+        "keywords": [
+          "colli"
+        ],
+        "owner": "Marco Bellini",
+        "status": "open",
+        "evidence": "Marco sistema lo stato dei colli multipli e lo porta in staging entro venerdì",
+        "due_on": "2026-11-13"
+      },
+      {
+        "id": "S23-a2",
+        "text": "Verificare con il corriere estero i tempi di aggiornamento del tracking",
+        "keywords": [
+          "corriere estero",
+          "aggiornamento"
+        ],
+        "owner": "Andrea Fontana",
+        "status": "open",
+        "evidence": "Andrea verifica con il corriere estero i tempi di aggiornamento del tracking, entro lunedì",
+        "due_on": "2026-11-16"
+      },
+      {
+        "id": "S23-a3",
+        "text": "Mandare a Marco i codici di esempio del corriere estero e il manuale dell'API",
+        "keywords": [
+          "codici",
+          "estero"
+        ],
+        "owner": "Andrea Fontana",
+        "status": "closed",
+        "evidence": "quelli li ho già mandati lunedì a Marco, con anche il manuale dell'API",
+        "links": [
+          {
+            "to": "S19-a2",
+            "relation": "closes"
+          }
+        ]
+      },
+      {
+        "id": "S23-a4",
+        "text": "Mandare l'elenco dei clienti della prima ondata, con le email controllate",
+        "keywords": [
+          "elenco",
+          "prima ondata"
+        ],
+        "owner": "Elena Sartori",
+        "status": "open",
+        "evidence": "Elena ci manda l'elenco dei clienti della prima ondata, con le email controllate, entro la settimana prossima",
+        "due_on": "2026-11-20"
+      },
+      {
+        "id": "S23-a5",
+        "text": "Completare la guida illustrata per i clienti e mandarla",
+        "keywords": [
+          "guida"
+        ],
+        "owner": "Davide Longo",
+        "status": "open",
+        "evidence": "Davide completa la guida illustrata per i clienti e la manda entro il venti novembre",
+        "due_on": "2026-11-20"
+      },
+      {
+        "id": "S23-a6",
+        "text": "Preparare le risposte standard per gli operatori del customer care",
+        "keywords": [
+          "risposte standard"
+        ],
+        "owner": "Chiara Moretti",
+        "status": "open",
+        "evidence": "Chiara prepara le risposte standard per gli operatori del customer care, entro il ventisette novembre",
+        "due_on": "2026-11-27"
+      },
+      {
+        "id": "S23-a7",
+        "text": "Importare lo storico completo delle fatture la notte del 3 dicembre",
+        "keywords": [
+          "storico",
+          "fatture"
+        ],
+        "owner": "Marco Bellini",
+        "status": "open",
+        "evidence": "Marco importa lo storico completo delle fatture la notte del tre dicembre",
+        "due_on": [
+          null,
+          "2026-12-03"
+        ]
+      },
+      {
+        "id": "S23-a8",
+        "text": "Fare la revisione dei test sulle autorizzazioni e mandare il risultato",
+        "keywords": [
+          "test",
+          "autorizzazioni"
+        ],
+        "owner": "Marco Bellini",
+        "status": "open",
+        "evidence": "Marco fa la revisione dei test sulle autorizzazioni e manda il risultato entro il due dicembre",
+        "due_on": "2026-12-02"
+      },
+      {
+        "id": "S23-a9",
+        "text": "Preparare il testo dell'invito e mandarlo a Chiara",
+        "keywords": [
+          "testo",
+          "invito"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "evidence": "Lo preparo io e lo mando a Chiara per il venti novembre",
+        "due_on": "2026-11-20"
+      },
+      {
+        "id": "S23-a10",
+        "text": "Aggiornare il documento del piano di rilascio e mandarlo a tutti",
+        "keywords": [
+          "piano di rilascio"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "evidence": "Lo aggiorno io con tutte le date che abbiamo deciso oggi e lo mando a tutti domani",
+        "due_on": "2026-11-13"
+      },
+      {
+        "id": "S23-a11",
+        "text": "Mandare a Chiara la lista dei clienti con le email che rimbalzano",
+        "keywords": [
+          "lista",
+          "email"
+        ],
+        "owner": "Elena Sartori",
+        "status": "open",
+        "evidence": "Elena manda a Chiara la lista dei clienti con le email che rimbalzano, oggi",
+        "due_on": "2026-11-12"
+      },
+      {
+        "id": "S23-a12",
+        "text": "Dire al customer care di avvisare i clienti coinvolti di non fidarsi dello stato 'consegnato'",
+        "keywords": [
+          "customer care"
+        ],
+        "owner": "Elena Sartori",
+        "status": "open",
+        "evidence": "Lo dico io al customer care."
+      },
+      {
+        "id": "S23-a13",
+        "text": "Preparare la vista per tablet della pagina tracking",
+        "keywords": [
+          "tablet"
+        ],
+        "owner": "Davide Longo",
+        "status": "open",
+        "evidence": "Davide, ti segno di preparare la vista per tablet della pagina tracking",
+        "optional": true
+      },
+      {
+        "id": "S23-a14",
+        "text": "Controllare con i commerciali le email dei clienti che rimbalzano",
+        "keywords": [
+          "commerciali"
+        ],
+        "owner": "Chiara Moretti",
+        "status": "open",
+        "evidence": "le posso controllare con i commerciali che li conoscono",
+        "optional": true
+      }
+    ],
+    "requirements": [
+      {
+        "text": "La notifica di ritardo deve arrivare entro un'ora dalla scansione che lo causa",
+        "keywords": [
+          "un'ora",
+          "ritardo"
+        ],
+        "vague": false,
+        "evidence": "la notifica di ritardo deve arrivare entro un'ora dalla scansione che lo causa"
+      },
+      {
+        "text": "La pagina del tracking deve essere leggibile da tablet",
+        "keywords": [
+          "tablet"
+        ],
+        "vague": false,
+        "evidence": "La pagina del tracking deve essere leggibile da tablet"
+      },
+      {
+        "text": "Un cliente non deve mai poter vedere gli ordini o le fatture di un altro cliente",
+        "keywords": [
+          "altro cliente"
+        ],
+        "vague": false,
+        "evidence": "un cliente non deve mai poter vedere gli ordini o le fatture di un altro cliente"
+      },
+      {
+        "text": "Per un ordine in più colli va mostrato lo stato di ogni collo, con un riepilogo in alto",
+        "keywords": [
+          "collo",
+          "riepilogo"
+        ],
+        "vague": false,
+        "evidence": "Deve essere mostrato lo stato di ogni collo, con un riepilogo in alto."
+      },
+      {
+        "text": "L'invito al portale deve arrivare almeno sette giorni prima della partenza",
+        "keywords": [
+          "invito",
+          "sette giorni"
+        ],
+        "vague": false,
+        "evidence": "l'invito deve arrivare almeno sette giorni prima"
+      },
+      {
+        "text": "Le date di consegna devono restare sempre visibili, anche nelle viste strette",
+        "keywords": [
+          "date di consegna"
+        ],
+        "vague": false,
+        "evidence": "le date di consegna, quelle devono restare sempre"
+      },
+      {
+        "text": "La guida deve essere semplice",
+        "keywords": [
+          "guida",
+          "semplice"
+        ],
+        "vague": true,
+        "evidence": "la guida deve essere semplice"
+      },
+      {
+        "text": "I messaggi di errore devono essere più chiari",
+        "keywords": [
+          "errore",
+          "chiari"
+        ],
+        "vague": true,
+        "evidence": "i messaggi di errore devono essere più chiari"
+      }
+    ],
+    "open_questions": [
+      {
+        "text": "Il corriere estero aggiorna il tracking in tempo reale o a lotti?",
+        "keywords": [
+          "corriere estero",
+          "tempo reale"
+        ],
+        "evidence": "il corriere estero aggiorna il tracking in tempo reale o a lotti?"
+      },
+      {
+        "text": "Chi risponde ai clienti nel weekend durante le prime settimane del rilascio generale?",
+        "keywords": [
+          "weekend"
+        ],
+        "evidence": "chi risponde ai clienti nel weekend durante le prime settimane del rilascio generale?"
+      }
+    ]
+  }
+}

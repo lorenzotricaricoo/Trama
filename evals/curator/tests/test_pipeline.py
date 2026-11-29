@@ -146,7 +146,7 @@ class FilterAndLinkingScoreTests(unittest.TestCase):
             thresholds = json.load(f)
         self.assertEqual(scoring.model_threshold("claude-haiku-5-5*", thresholds), (0.8, True))
         self.assertEqual(scoring.model_threshold("claude-sonnet-5-5*", thresholds), (0.8, True))
-        self.assertEqual(scoring.model_threshold("gpt-6-luna", thresholds), (0.9, False))
+        self.assertEqual(scoring.model_threshold("some-other-model", thresholds), (0.9, False))
         self.assertEqual(scoring.model_threshold("claude-haiku-5-5**", thresholds), (0.9, False))
 
 
@@ -473,15 +473,15 @@ class HttpClientTests(unittest.TestCase):
             kit = PromptKit(ROOT, projects)
             pricing = Pricing(ROOT / "prices.json")
             with tempfile.TemporaryDirectory() as d:
-                res = runner.run(client, sources, projects, kit, pricing, ["gpt-5-nano"], 1, Path(d),
+                res = runner.run(client, sources, projects, kit, pricing, ["claude-haiku-5-5"], 1, Path(d),
                                  max_cost_usd=1.0, concurrency=1, log=quiet)
                 self.assertEqual(res["errors"], 0)
-                self.assertEqual(res["formats"]["gpt-5-nano"], "json_object")
-                self.assertEqual(res["token_param"]["gpt-5-nano"], "max_completion_tokens")
+                self.assertEqual(res["formats"]["claude-haiku-5-5"], "json_object")
+                self.assertEqual(res["token_param"]["claude-haiku-5-5"], "max_completion_tokens")
                 calls = runner.load_calls(Path(d))
                 self.assertTrue(all(c["ok"] for c in calls))
                 self.assertEqual(calls[0]["reasoning_tokens"], 20)
-                self.assertAlmostEqual(calls[0]["cost_usd"], (1000 * 0.055 + 100 * 0.44) / 1e6)
+                self.assertAlmostEqual(calls[0]["cost_usd"], (1000 * 0.11 + 100 * 0.55) / 1e6)
                 raw = (Path(d) / "calls.jsonl").read_text()
                 self.assertNotIn("test-key-not-secret", raw)
             self.assertTrue(all(s["auth"] == "Bearer test-key-not-secret" for s in FakeOpenAI.seen))
