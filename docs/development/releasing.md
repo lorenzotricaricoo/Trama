@@ -112,6 +112,26 @@ does not have yet is skipped.
       meeting at that minute; ⌘K finds it too.
 - [ ] Home shows the latest meetings, the recent notes and what is being processed.
 
+**Curator** (from phase 2)
+
+- [ ] After the summary of a meeting or a note, the curator runs: the source gets its
+      projects and people, and its page lists what was extracted, each item with its
+      quote.
+- [ ] A meeting of at least 60 minutes is curated without errors.
+- [ ] A project page and a person page show the overview with citations; a citation
+      opens the meeting at that minute.
+- [ ] **F5 · Clear the doubts**: the counter next to Doubts matches the queue; answering
+      one applies it and shows the next; a new project accepted with another name keeps
+      that name.
+- [ ] **F7 · Undo a curator change**: *Undo* in a page's history reverts the change, and
+      the page updates.
+- [ ] **F8 · Correct the curator**: an action closed by hand shows "closed by you", and a
+      note to the curator appears in the history.
+- [ ] **F12 · Move a source to the trash**: from the page, from Sources and with ⌫; the
+      notice's *Undo* restores it; Sources › Trash restores and deletes for good.
+- [ ] Settings › Providers and models: the recommended model of each task is marked, and
+      an uncalibrated one says so.
+
 **Appearance**
 
 - [ ] Changing the accent changes the Dock icon while Trama is open; the menu bar icon
@@ -121,3 +141,5 @@ does not have yet is skipped.
 
 - [ ] Installing the new version over the previous one keeps the library and does not
       ask for the audio permissions again.
+- [ ] Over a library from the previous phase, the earlier sources are processed in the
+      background, with their progress in Settings and Home.
