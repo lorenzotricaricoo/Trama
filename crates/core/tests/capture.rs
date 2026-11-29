@@ -80,7 +80,12 @@ enum Signal {
     Zeros,
     /// A different constant on each channel: channel `c` is `(c + 1) / 10`.
     Channels,
+    /// A sine at [`TONE_HZ`] of host time, with the clicks on top: a pitch to measure.
+    ToneAndClicks,
 }
+
+/// Frequency of [`Signal::ToneAndClicks`].
+const TONE_HZ: f64 = 440.0;
 
 #[derive(Clone)]
 struct FakeDevice {
@@ -94,6 +99,11 @@ struct FakeDevice {
     first_sound_after: Duration,
     /// The first stream stops delivering after this many buffers.
     stall_after: Option<u64>,
+    /// The rate the device really delivers at, if not 0 and not the one in `format`.
+    /// Shared by every copy, so a test can change it under a running stream.
+    actual_rate: Arc<AtomicU32>,
+    /// Whether its streams report `actual_rate` as their current format.
+    reports_rate: bool,
 }
 
 impl FakeDevice {
@@ -111,6 +121,16 @@ impl FakeDevice {
             signal: Signal::Clicks,
             first_sound_after: Duration::ZERO,
             stall_after: None,
+            actual_rate: Arc::new(AtomicU32::new(0)),
+            reports_rate: false,
+        }
+    }
+
+    /// The rate its buffers really come at.
+    fn rate(&self) -> u32 {
+        match self.actual_rate.load(Ordering::Acquire) {
+            0 => self.format.sample_rate,
+            rate => rate,
         }
     }
 }
@@ -221,6 +241,12 @@ impl ActiveStream for FakeStream {
     fn format(&self) -> StreamFormat {
         self.device.format
     }
+    fn current_format(&self) -> Option<StreamFormat> {
+        self.device.reports_rate.then(|| StreamFormat {
+            sample_rate: self.device.rate(),
+            channels: self.device.format.channels,
+        })
+    }
     fn device(&self) -> DeviceInfo {
         self.device.info.clone()
     }
@@ -239,7 +265,8 @@ impl Drop for FakeStream {
     }
 }
 
-/// Delivers the device's audio in 10 ms buffers as the clock reaches the end of each.
+/// Delivers the device's audio in 10 ms buffers as the clock reaches the end of each,
+/// at the rate it really runs at, which may change between two buffers.
 fn generate(
     clock: Arc<Clock>,
     device: FakeDevice,
@@ -247,13 +274,18 @@ fn generate(
     progress: Arc<Progress>,
     stop: Arc<AtomicBool>,
 ) {
-    let format = device.format;
-    let channels = usize::from(format.channels);
-    let frames = u64::from(format.sample_rate) * BUFFER_MS / 1000;
-    let rate = f64::from(format.sample_rate) * (1.0 + device.ppm / 1e6);
-    let first_ns = clock.now_ns() as f64 + device.first_sound_after.as_secs_f64() * 1e9;
-    let host = |n: u64| first_ns + n as f64 * 1e9 / rate;
-    let mut buffer = Vec::with_capacity(frames as usize * channels);
+    let channels = usize::from(device.format.channels);
+    let speed = 1.0 + device.ppm / 1e6;
+    // Host time is `origin_ns + (n - origin_frame) / rate` since the last rate change.
+    let mut rate = device.rate();
+    let mut origin_ns = clock.now_ns() as f64 + device.first_sound_after.as_secs_f64() * 1e9;
+    let mut origin_frame = 0u64;
+    let host = |n: u64, rate: u32, origin_ns: f64, origin_frame: u64| {
+        origin_ns + (n - origin_frame) as f64 * 1e9 / (f64::from(rate) * speed)
+    };
+    let mut start = 0u64;
+    let mut before = 0.0;
+    let mut buffer = Vec::new();
     for k in 0.. {
         if device.stall_after.is_some_and(|n| k >= n) {
             progress.next_end_ns.store(u64::MAX, Ordering::Release);
@@ -262,8 +294,15 @@ fn generate(
             }
             return;
         }
-        let start = k * frames;
-        let end_ns = host(start + frames).ceil() as u64;
+        let now_rate = device.rate();
+        if now_rate != rate {
+            origin_ns = host(start, rate, origin_ns, origin_frame);
+            origin_frame = start;
+            rate = now_rate;
+        }
+        let frames = u64::from(rate) * BUFFER_MS / 1000;
+        let at = |n: u64| host(n, rate, origin_ns, origin_frame);
+        let end_ns = at(start + frames).ceil() as u64;
         progress.next_end_ns.store(end_ns, Ordering::Release);
         if !clock.wait_until(end_ns, &stop) {
             return;
@@ -274,21 +313,23 @@ fn generate(
                 buffer.extend((1..=channels).map(|c| c as f32 / 10.0));
                 continue;
             }
+            let now = at(n);
+            let period = CLICK_PERIOD_NS as f64;
+            let click = n > 0 && (now / period).floor() > (before / period).floor();
+            before = now;
             let value = match device.signal {
                 Signal::Zeros | Signal::Channels => 0.0,
-                Signal::Clicks => {
-                    let before = if n == 0 { 0.0 } else { host(n - 1) };
-                    let period = CLICK_PERIOD_NS as f64;
-                    if n > 0 && (host(n) / period).floor() > (before / period).floor() {
-                        0.9
-                    } else {
-                        0.01 * ((n % 100) as f32 / 100.0 - 0.5)
-                    }
+                Signal::Clicks | Signal::ToneAndClicks if click => 0.9,
+                Signal::Clicks => 0.01 * ((n % 100) as f32 / 100.0 - 0.5),
+                Signal::ToneAndClicks => {
+                    let phase = (now / 1e9 * TONE_HZ).fract();
+                    0.2 * (phase * std::f64::consts::TAU).sin() as f32
                 }
             };
             buffer.extend(std::iter::repeat_n(value, channels));
         }
-        sink.push(&buffer, channels, host(start) as u64);
+        sink.push(&buffer, channels, at(start) as u64);
+        start += frames;
     }
 }
 
@@ -730,6 +771,213 @@ fn follows_a_device_change_to_a_different_format() {
     assert!(s.backend.state().opened.contains(&"headset".to_string()));
     // System audio was not disturbed.
     assert_eq!(summary.tracks[1].segments, 1);
+}
+
+/// Pitch of the tone in a track between two recording times, in Hz of the file's rate:
+/// upward zero crossings per second of file.
+fn tone_hz(setup: &Setup, track: &TrackSummary, from_ms: f64, to_ms: f64) -> f64 {
+    let (format, samples) = wav::read(&setup.path(&track.audio_path)).unwrap();
+    let timeline = Timeline::load(&setup.path(&track.timing_path)).unwrap();
+    let channels = usize::from(format.channels);
+    let from = timeline.frame_at(from_ms) as usize;
+    let to = timeline.frame_at(to_ms) as usize;
+    let mono: Vec<f32> = samples.chunks_exact(channels).map(|f| f[0]).collect();
+    let crossings = mono[from..to]
+        .windows(2)
+        .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+        .count();
+    crossings as f64 * f64::from(format.sample_rate) / (to - from) as f64
+}
+
+/// The sample rates of the `segment` lines of a track's sidecar.
+fn segment_rates(setup: &Setup, track: &TrackSummary) -> Vec<u32> {
+    Timeline::load(&setup.path(&track.timing_path))
+        .unwrap()
+        .lines()
+        .iter()
+        .filter_map(|l| match l {
+            TimingLine::Segment { sample_rate, .. } => Some(*sample_rate),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Checks that a system track recorded from 48 kHz that dropped to 24 kHz after 1.5 s
+/// kept its format, its length, its pitch and its clicks, from `settled_ms` on.
+fn assert_system_track_survived_the_drop(
+    s: &Setup,
+    start: &StartTime,
+    summary: &RecordingSummary,
+    settled_ms: f64,
+) {
+    let system = &summary.tracks[1];
+    assert_eq!(
+        system.format,
+        Some(StreamFormat {
+            sample_rate: 48_000,
+            channels: 1
+        }),
+        "the track keeps its format"
+    );
+    let diff = system.duration_ms as i64 - summary.duration_ms as i64;
+    assert!(diff.abs() < 80, "{system:?} vs {} ms", summary.duration_ms);
+    let end = summary.duration_ms as f64 - 100.0;
+    for (from, to) in [(200.0, 1_400.0), (settled_ms, end)] {
+        let hz = tone_hz(s, system, from, to);
+        assert!(
+            (hz - TONE_HZ).abs() < TONE_HZ * 0.01,
+            "{hz} Hz from {from} to {to} ms"
+        );
+    }
+    let clicks = clicks_ms(s, system);
+    assert_clicks(
+        "system before",
+        &clicks,
+        &expected_clicks_from(start, 0.0, 1_400.0),
+        1.0,
+    );
+    assert_clicks(
+        "system after",
+        &clicks,
+        &expected_clicks_from(start, settled_ms, end),
+        1.0,
+    );
+    // Naively too: the silence that makes up for lost time keeps the file on the time
+    // line, so the frame of a click is its recording time at 48 kHz.
+    let (_, samples) = wav::read(&s.path(&system.audio_path)).unwrap();
+    for t in expected_clicks_from(start, settled_ms, end) {
+        let frame = (t * 48.0) as usize;
+        let near = &samples[frame.saturating_sub(48 * 20)..(frame + 48 * 20).min(samples.len())];
+        assert!(
+            near.iter().any(|&v| v > 0.3),
+            "no click within 20 ms of {t} ms played naively"
+        );
+    }
+}
+
+#[test]
+fn reopens_the_stream_when_the_device_reports_a_new_sample_rate() {
+    // AirPods: the microphone opens, they switch to the headset profile and their
+    // output drops from 48 to 24 kHz. The backend notices.
+    let s = setup();
+    let rate = Arc::new(AtomicU32::new(0));
+    s.set_system(|d| {
+        d.signal = Signal::ToneAndClicks;
+        d.actual_rate = rate.clone();
+        d.reports_rate = true;
+    });
+    let recording = s.start().unwrap();
+    s.run_for(1_500);
+    s.set_system(|d| d.format.sample_rate = 24_000);
+    rate.store(24_000, Ordering::Release);
+    s.observer.wait_for("format change", |e| {
+        matches!(
+            e,
+            CaptureEvent::TrackInterrupted {
+                source: Source::System,
+                code: error_code::FORMAT_CHANGED,
+                ..
+            }
+        )
+    });
+    s.wait_for_streams(Source::System, 2);
+    s.run_for(3_000);
+    let (start, summary) = recording_stop(&s, recording);
+
+    let system = &summary.tracks[1];
+    assert_eq!(system.segments, 2);
+    assert_eq!(system.interruptions, 1);
+    assert_eq!(segment_rates(&s, system), [48_000, 24_000]);
+    assert!(system.problems.is_empty(), "{system:?}");
+    assert_system_track_survived_the_drop(&s, &start, &summary, 1_600.0);
+    // The microphone was not disturbed.
+    assert_eq!(summary.tracks[0].segments, 1);
+}
+
+#[test]
+fn does_not_reopen_in_a_loop_a_stream_that_comes_back_in_the_old_format() {
+    // The device reports 24 kHz, but a new stream still declares 48 kHz (and delivers
+    // 24): one reopen, then the writer follows the buffers.
+    let s = setup();
+    let rate = Arc::new(AtomicU32::new(0));
+    s.set_system(|d| {
+        d.signal = Signal::ToneAndClicks;
+        d.actual_rate = rate.clone();
+        d.reports_rate = true;
+    });
+    let recording = s.start().unwrap();
+    s.run_for(1_500);
+    rate.store(24_000, Ordering::Release);
+    s.wait_for_streams(Source::System, 2);
+    s.run_for(3_500);
+    // Time for the supervisor to poll many times.
+    std::thread::sleep(Duration::from_millis(100));
+    let (start, summary) = recording_stop(&s, recording);
+
+    let system = &summary.tracks[1];
+    assert_eq!(system.interruptions, 1, "{system:?}");
+    assert_eq!(system.segments, 2);
+    assert_eq!(system.problems, [error_code::STREAM_RATE_MISMATCH]);
+    assert_system_track_survived_the_drop(&s, &start, &summary, 3_100.0);
+}
+
+#[test]
+fn follows_the_real_rate_of_a_stream_that_keeps_declaring_the_old_one() {
+    // The same drop, but nothing tells the backend: the stream still says 48 kHz and
+    // delivers 24 kHz. Written as is, the audio would play twice as fast. The writer
+    // finds the real rate from the buffers' time stamps.
+    let s = setup();
+    let rate = Arc::new(AtomicU32::new(0));
+    s.set_system(|d| {
+        d.signal = Signal::ToneAndClicks;
+        d.actual_rate = rate.clone();
+    });
+    let recording = s.start().unwrap();
+    s.run_for(1_500);
+    rate.store(24_000, Ordering::Release);
+    s.run_for(3_500);
+    let (start, summary) = recording_stop(&s, recording);
+
+    let system = &summary.tracks[1];
+    assert_eq!(system.segments, 1, "the stream was never reopened");
+    assert_eq!(system.problems, [error_code::STREAM_RATE_MISMATCH]);
+    assert_eq!(segment_rates(&s, system), [48_000, 24_000]);
+    let timeline = Timeline::load(&s.path(&system.timing_path)).unwrap();
+    assert!(timeline.lines().iter().any(
+        |l| matches!(l, TimingLine::Pad { reason, frames, .. } if reason == "rate" && *frames > 0)
+    ));
+    // Found within a second and a half, a window and a half of 500 ms.
+    assert_system_track_survived_the_drop(&s, &start, &summary, 3_100.0);
+}
+
+#[test]
+fn follows_the_real_rate_of_a_stream_wrong_from_its_first_buffer() {
+    // The recording that showed the bug: AirPods already at 24 kHz when the system
+    // audio starts, 1.7 s in, under a tap that says 48 kHz.
+    let s = setup();
+    s.set_system(|d| {
+        d.signal = Signal::ToneAndClicks;
+        d.actual_rate = Arc::new(AtomicU32::new(24_000));
+        d.first_sound_after = Duration::from_millis(1_700);
+    });
+    let recording = s.start().unwrap();
+    s.run_for(5_000);
+    let (start, summary) = recording_stop(&s, recording);
+
+    let system = &summary.tracks[1];
+    assert_eq!(system.problems, [error_code::STREAM_RATE_MISMATCH]);
+    assert_eq!(system.format.unwrap().sample_rate, 48_000);
+    let diff = system.duration_ms as i64 - summary.duration_ms as i64;
+    assert!(diff.abs() < 80, "{system:?} vs {} ms", summary.duration_ms);
+    let end = summary.duration_ms as f64 - 100.0;
+    let hz = tone_hz(&s, system, 2_900.0, end);
+    assert!((hz - TONE_HZ).abs() < TONE_HZ * 0.01, "{hz} Hz");
+    assert_clicks(
+        "system",
+        &clicks_ms(&s, system),
+        &expected_clicks_from(&start, 2_900.0, end),
+        1.0,
+    );
 }
 
 #[test]

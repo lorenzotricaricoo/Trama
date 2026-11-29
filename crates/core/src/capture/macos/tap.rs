@@ -159,6 +159,10 @@ struct Prepared {
     tap: AudioObjectID,
     aggregate: AudioObjectID,
     asbd: AudioStreamBasicDescription,
+    /// The rate the IOProc delivers at: the aggregate device's, which follows the output
+    /// device. The tap's own format can say otherwise: it is read once, and AirPods drop
+    /// from 48 to 24 kHz when their microphone switches them to the headset profile.
+    sample_rate: u32,
     output: DeviceInfo,
 }
 
@@ -251,6 +255,7 @@ impl Prepared {
                 tap,
                 aggregate,
                 asbd: std::mem::zeroed(),
+                sample_rate: 0,
                 output,
             };
             let asbd: AudioStreamBasicDescription = property(tap, kAudioTapPropertyFormat, &[])?;
@@ -267,15 +272,25 @@ impl Prepared {
                     ),
                 ));
             }
+            prepared.sample_rate =
+                nominal_rate(aggregate).unwrap_or(asbd.mSampleRate.round() as u32);
             Ok(prepared)
         }
     }
 
     fn format(&self) -> StreamFormat {
         StreamFormat {
-            sample_rate: self.asbd.mSampleRate.round() as u32,
+            sample_rate: self.sample_rate,
             channels: self.asbd.mChannelsPerFrame as u16,
         }
+    }
+
+    /// The format the aggregate device runs at now.
+    fn current_format(&self) -> Option<StreamFormat> {
+        Some(StreamFormat {
+            sample_rate: nominal_rate(self.aggregate)?,
+            channels: self.asbd.mChannelsPerFrame as u16,
+        })
     }
 
     fn start(self, sink: FrameSink) -> Result<SystemTap> {
@@ -312,6 +327,13 @@ impl Prepared {
     }
 }
 
+/// The nominal sample rate of a device; `None` if it can't be read or is not positive.
+fn nominal_rate(device: AudioObjectID) -> Option<u32> {
+    // SAFETY: the nominal sample rate is a `Float64`.
+    let rate: f64 = unsafe { property(device, kAudioDevicePropertyNominalSampleRate, &[]) }.ok()?;
+    (rate >= 1.0).then(|| rate.round() as u32)
+}
+
 impl Drop for Prepared {
     fn drop(&mut self) {
         // SAFETY: both objects were created by `Prepared::new` and are destroyed once.
@@ -339,6 +361,9 @@ struct SystemTap {
 impl ActiveStream for SystemTap {
     fn format(&self) -> StreamFormat {
         self.format
+    }
+    fn current_format(&self) -> Option<StreamFormat> {
+        self.prepared.current_format()
     }
     fn device(&self) -> DeviceInfo {
         self.prepared.output.clone()

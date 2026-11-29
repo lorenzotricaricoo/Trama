@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use super::backend::{FrameSource, Meta};
 use super::convert::Converter;
+use super::rate::{RateChange, RateWatch};
 use super::timing::{TIMING_VERSION, TimingLine};
 use super::wav::WavWriter;
 use super::{CaptureEvent, CaptureObserver, DeviceInfo, Level, Source, StreamFormat, error_code};
@@ -77,6 +78,8 @@ struct Segment {
     device: DeviceInfo,
     backend: &'static str,
     converter: Converter,
+    /// The rate the stream really delivers at, from its time stamps.
+    watch: RateWatch,
     started: bool,
     /// Host time just after the last buffer of this stream.
     end_ns: f64,
@@ -229,6 +232,7 @@ impl TrackWriter {
             device,
             backend,
             converter: Converter::new(format, track),
+            watch: RateWatch::new(format.sample_rate),
             started: false,
             end_ns: 0.0,
         });
@@ -306,11 +310,14 @@ impl TrackWriter {
             let n = ((host - seg.end_ns) * rate / 1e9).round() as u64;
             self.pad("gap", n, seg.end_ns, host);
         }
+        if let Some(change) = seg.watch.observe(host, meta.frames, self.file_frames()) {
+            self.follow_rate(seg, change, host);
+        }
         if self.file_frames() >= self.next_anchor {
             self.anchor(host);
         }
 
-        let duration = f64::from(meta.frames) * 1e9 / f64::from(seg.format.sample_rate);
+        let duration = f64::from(meta.frames) * 1e9 / f64::from(seg.watch.rate());
         if meta.dropped {
             let n = seg.converter.output_frames(u64::from(meta.frames));
             self.outcome.dropped_frames += n;
@@ -345,6 +352,42 @@ impl TrackWriter {
         }
         seg.end_ns = host + duration;
         self.end_ns = Some(seg.end_ns);
+    }
+
+    /// The stream turned out to deliver at another rate than it declared: converts from
+    /// the real rate from now on, and makes up with silence for the time lost by the
+    /// audio already written at the wrong rate, so the file stays on the time line.
+    fn follow_rate(&mut self, seg: &mut Segment, change: RateChange, host: f64) {
+        let input = StreamFormat {
+            sample_rate: change.rate,
+            channels: seg.format.channels,
+        };
+        let track = self.outcome.format.unwrap_or(input);
+        seg.converter = Converter::new(input, track);
+        // The anchors already map that audio to the time it was captured at; the pad
+        // takes no time.
+        let expected = change.since_mark as f64 + (host - change.since_ns) * self.rate() / 1e9;
+        let behind = (expected - self.file_frames() as f64).round();
+        if behind >= 1.0 {
+            self.pad("rate", behind as u64, host, host);
+        }
+        let frame = self.file_frames();
+        self.line(&TimingLine::Segment {
+            frame,
+            device_id: seg.device.id.clone(),
+            device_name: seg.device.name.clone(),
+            backend: seg.backend.to_owned(),
+            sample_rate: change.rate,
+            channels: seg.format.channels,
+        });
+        self.anchor(host);
+        self.problem(
+            error_code::STREAM_RATE_MISMATCH,
+            format!(
+                "{} declares {} Hz but delivers {} Hz",
+                seg.device.name, seg.format.sample_rate, change.rate
+            ),
+        );
     }
 
     /// Writes converted audio and updates levels and the silence check.

@@ -31,7 +31,9 @@ pub enum TimingLine {
         /// Wall clock at the start, UTC milliseconds since the Unix epoch.
         unix_ms: i64,
     },
-    /// A stream was opened; its buffers follow.
+    /// A stream was opened; its buffers follow. Also written in the middle of a stream
+    /// that turned out to deliver at another rate than it declared: `sample_rate` is
+    /// then the real rate of the buffers that follow.
     Segment {
         frame: u64,
         device_id: String,
@@ -44,7 +46,9 @@ pub enum TimingLine {
     Anchor { frame: u64, host_ns: u64 },
     /// `frames` frames of silence were written at `frame`: before the first audio
     /// (`start`), over a gap in the stream (`gap`), for audio lost in an overflow
-    /// (`dropped`), or up to the stop time (`end`).
+    /// (`dropped`), up to the stop time (`end`), or for the time lost by audio written
+    /// at a wrong rate before the real one was found (`rate`, between two anchors with
+    /// the same host time).
     Pad {
         frame: u64,
         frames: u64,
