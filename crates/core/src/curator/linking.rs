@@ -13,7 +13,9 @@
 //! context, and no more than the reply can link within its output limit
 //! ([`LINK_REPLY_TOKENS`]), so a long meeting with many new items is not cut off (#140).
 //! The known items left out are counted ([`Linked::known_left_out`]): when not even the
-//! most recent one fits, nothing is linked, and the job's report says so.
+//! most recent one fits, nothing is linked, and the job's report says so. The known items
+//! sent keep the id of their place among all of them (`k3`, `k4`… when two are left out),
+//! and a link to one that was not sent is dropped (#186).
 
 use std::collections::HashSet;
 
@@ -286,7 +288,8 @@ fn position(id: &str, prefix: char) -> Option<usize> {
     rest.parse::<usize>().ok()?.checked_sub(1)
 }
 
-/// A reply row as a [`Link`], if it makes sense.
+/// A reply row as a [`Link`], if it makes sense. `chunk` holds the new items of the
+/// request, by their place in it; `kept_known` the known items sent, in order.
 fn check(
     row: &LinkRow,
     chunk: &[usize],
@@ -295,7 +298,10 @@ fn check(
     known: &[KnownItem],
 ) -> Option<Link> {
     let candidate = *chunk.get(position(&row.new_id, 'n')?)?;
-    let known_index = *kept_known.get(position(&row.known_id, 'k')?)?;
+    // A known item's id is its place among all the known items, also when the oldest
+    // are left out (#186): only one that was sent can be linked.
+    let known_index = position(&row.known_id, 'k')?;
+    kept_known.binary_search(&known_index).ok()?;
     let new_item = &curation.candidates[candidate];
     let known_item = &known[known_index];
     if new_item.kind != known_item.kind {
@@ -518,6 +524,41 @@ mod tests {
         let (kept, used) = fit_known(&known, one - 1);
         assert!(kept.is_empty());
         assert_eq!(used, 0);
+    }
+
+    #[test]
+    fn a_link_goes_to_the_known_item_shown_with_that_id_when_some_are_left_out() {
+        // Five known actions, room for the three most recent: they are sent as k3, k4
+        // and k5, the ids of their place among all five (#186).
+        let known: Vec<KnownItem> = (0..5)
+            .map(|i| known(ItemKind::Action, &format!("Attività numero {i}.")))
+            .collect();
+        let one = view_tokens(&known_view(4, &known[4]));
+        let (kept, _) = fit_known(&known, 3 * one + 1);
+        assert_eq!(kept, [2, 3, 4]);
+        let ids: Vec<String> = kept
+            .iter()
+            .map(|&index| match known_view(index, &known[index]) {
+                LinkView::Action { id, .. } | LinkView::Decision { id, .. } => id,
+            })
+            .collect();
+        assert_eq!(ids, ["k3", "k4", "k5"]);
+
+        let curation = curation(vec![item(
+            ItemKind::Action,
+            "Ho finito l'attività numero 2.",
+            ItemState::Done,
+        )]);
+        let chunk = [0];
+        let at = |r: &LinkRow| check(r, &chunk, &kept, &curation, &known);
+        // The oldest one sent is the one linked, not the one two places further.
+        let link = at(&row("n1", "k3", "closes", 0.9)).unwrap();
+        assert_eq!(link.known, 2);
+        assert_eq!(at(&row("n1", "k5", "closes", 0.9)).unwrap().known, 4);
+        // An item that was not sent cannot be linked: the link is dropped.
+        assert!(at(&row("n1", "k1", "closes", 0.9)).is_none());
+        assert!(at(&row("n1", "k2", "closes", 0.9)).is_none());
+        assert!(at(&row("n1", "k6", "closes", 0.9)).is_none());
     }
 
     #[test]

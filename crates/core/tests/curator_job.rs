@@ -2242,3 +2242,135 @@ fn deadlines_are_extracted_checked_and_moved_by_a_later_source() {
         .unwrap();
     assert!(system(&extraction).contains("Never invent a date."));
 }
+
+/// Open actions of Orsa known before the meeting, the oldest first.
+const BACKLOG: usize = 5;
+const THIRD_DONE: &str = "Ho finito ieri la terza attività di Orsa, è chiusa.";
+
+/// The text of the `n`th known action (from 1): about 11,000 tokens, so half the room of
+/// a linking request in a 100,000-token context holds three of them and not four.
+fn long_action(n: usize) -> String {
+    format!("Attività {n} di Orsa: {}", "dettaglio ".repeat(3_300))
+}
+
+/// The fake model for a meeting that closes the third of the five known actions: it links
+/// to the id the linking request shows for that action.
+fn third_done(request: &Recorded) -> Reply {
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+        "extraction" => extraction(
+            json!([]),
+            json!([]),
+            json!([action(
+                "La terza attività di Orsa è finita",
+                "Io",
+                "closed",
+                "Ho finito ieri la terza attività di Orsa",
+                0.95,
+                Value::Null,
+            )]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => {
+            let known = linking_list(request, "KNOWN ITEMS");
+            let new = linking_list(request, "NEW ITEMS");
+            let third = known
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|k| k["text"].as_str().unwrap().starts_with("Attività 3 "))
+                .expect("the third action is sent")["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            links(&[(new[0]["id"].as_str().unwrap(), &third, "closes", 0.95)])
+        }
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+#[test]
+fn a_link_closes_the_action_it_names_when_older_known_items_are_left_out() {
+    let server = MockServer::start_with(third_done);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, actions, source) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let mut actions = Vec::new();
+        for n in 1..=BACKLOG {
+            let created = library
+                .apply_change(NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Item,
+                    fields(json!({
+                        "kind": "action",
+                        "text": long_action(n),
+                        "project_id": orsa.to_string(),
+                    })),
+                ))
+                .unwrap()
+                .applied()
+                .unwrap();
+            actions.push(created.target_id);
+            setup.clock.advance(MINUTE);
+        }
+        let source = meeting(
+            &mut library,
+            ManualClock::START + common::DAY,
+            &[THIRD_DONE],
+        );
+        (orsa, actions, source)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, source).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    // The two oldest were left out; the three sent keep the ids of their place.
+    let linking: Vec<Recorded> = server
+        .requests()
+        .into_iter()
+        .filter(|r| step(r) == "linking")
+        .collect();
+    assert_eq!(linking.len(), 1);
+    let sent: Vec<(String, String)> = linking_list(&linking[0], "KNOWN ITEMS")
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| {
+            let text = k["text"].as_str().unwrap();
+            (
+                k["id"].as_str().unwrap().to_owned(),
+                text[..text.find(':').unwrap()].to_owned(),
+            )
+        })
+        .collect();
+    let want: Vec<(String, String)> = (3..=BACKLOG)
+        .map(|n| (format!("k{n}"), format!("Attività {n} di Orsa")))
+        .collect();
+    assert_eq!(sent, want);
+
+    // The third action is closed, and only that one.
+    let library = setup.lib();
+    let states: Vec<(usize, ItemState, Option<Actor>)> = actions
+        .iter()
+        .enumerate()
+        .map(|(i, &id)| {
+            let item = library.item(id).unwrap().item;
+            assert_eq!(item.project_id, Some(orsa));
+            (i + 1, item.state, item.closed_by)
+        })
+        .collect();
+    assert_eq!(
+        states,
+        vec![
+            (1, ItemState::Open, None),
+            (2, ItemState::Open, None),
+            (3, ItemState::Done, Some(Actor::Curator)),
+            (4, ItemState::Open, None),
+            (5, ItemState::Open, None),
+        ]
+    );
+    assert!(library.open_doubts().unwrap().is_empty());
+}
