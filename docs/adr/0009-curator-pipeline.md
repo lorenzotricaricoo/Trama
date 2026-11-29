@@ -109,15 +109,29 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   close a cut structured reply and report a normal stop, so it would read as valid JSON
   missing its last fields. A truncated reply is asked again with twice the output limit,
   up to twice, within the model's limit (16,384 tokens when the catalogue does not say)
-  and the context window; an extraction still cut is split in two, up to three times.
-  Otherwise the job fails with `truncated`, never with an incomplete reply. The raises
-  are counted per call: a reply asked again because it was not valid JSON starts from
-  the limit already raised, and the halves of a request start at the limit it was cut at,
+  and the context window. A request still cut is split in two, up to three times: an
+  extraction part, a list of filter candidates, of new items to link (numbered by their
+  place in the half, the known items keeping their ids) or of maintenance candidates.
+  The assignment and a page have nothing to split. Otherwise the job fails for good
+  with `truncated`, its detail naming the reply and the limit, never with an incomplete
+  reply. The raises are counted per call: a reply asked again because it was not valid
+  JSON starts from the limit already raised, and the halves of a request start at the
+  limit it was cut at,
   with no raise of their own (#174). Starting above the base limit, the halves get the
   timeout scaled to it and no retry after a timeout, like any raised request (#184).
   Per-call raises hold for every structured call: summaries and page writing too. The
   curator's log line says how many replies were asked again and how many requests were
   halved, when the run fails too.
+- **A retry pays only for what it has not got** (#174). A run writes its changes in one
+  transaction when it ends, so a run that fails, stops or crashes writes nothing, and its
+  job tries again. The replies it was paid for are kept (`curation_reply`, [data
+  model](../architecture/data-model.md#curation)): the retry of the same version uses
+  them, after checking them again, and asks only the rest. A reply still cut is kept as
+  the limit it was cut at, so the retry goes straight to the halves. A request is known
+  by a hash of the model, the prompt version, its messages and its schema, so a changed
+  source, model, prompt version, list of projects or of known items pays again. The
+  replies go when a run of any version of the source ends done, when the job fails for
+  good, and with the source; they are never logged. The maintenance pass keeps none.
 
 ### What it may do on its own
 

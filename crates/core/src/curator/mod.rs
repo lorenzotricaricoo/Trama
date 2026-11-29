@@ -47,6 +47,7 @@ pub mod linking;
 pub mod maintain;
 pub mod pages;
 mod prompt;
+pub mod replies;
 mod source;
 mod split;
 pub mod thresholds;
@@ -62,6 +63,7 @@ pub use evidence::{Anchor, Evidence};
 pub use job::Curate;
 pub use maintain::Maintain;
 pub use prompt::{PROMPT_VERSION, Step};
+pub use replies::{Asker, NoReplies, ReplyStore};
 pub use source::{SourceError, SourceText, SourceType, UserName};
 
 use crate::jobs::JobError;
@@ -302,36 +304,33 @@ pub fn curate(
     progress: &dyn Fn(f32),
     should_stop: &dyn Fn() -> bool,
 ) -> Result<Curation, JobError> {
-    curate_counting(
+    let asker = Asker {
         model,
-        source,
-        projects,
-        progress,
-        should_stop,
-        &Cell::new(0),
-    )
+        replies: &NoReplies,
+        halvings: &Cell::new(0),
+    };
+    curate_with(&asker, source, projects, progress, should_stop)
 }
 
-/// [`curate`], counting the requests it halves in `halvings` as it goes, so the count is
-/// known when it fails too. The count is never reset: after a refusal as too long, the
-/// halvings of the run cut short stay in it, as they were paid for.
-pub fn curate_counting(
-    model: &TaskModelClient,
+/// [`curate`] with `asker`: it reuses the replies kept by an earlier run of the same
+/// version and keeps the new ones (#174), and counts the requests it halves as it goes,
+/// so the count is known when it fails too. The count is never reset: after a refusal as
+/// too long, the halvings of the run cut short stay in it, as they were paid for.
+pub fn curate_with(
+    asker: &Asker<'_>,
     source: &SourceText,
     projects: &[KnownProject],
     progress: &dyn Fn(f32),
     should_stop: &dyn Fn() -> bool,
-    halvings: &Cell<u32>,
 ) -> Result<Curation, JobError> {
     let run = Run {
-        model,
+        asker,
         source,
         projects,
         progress,
         should_stop,
-        halvings,
     };
-    let budget = Budget::new(model.limits(), source, projects)?;
+    let budget = Budget::new(asker.model.limits(), source, projects)?;
     match run.curate(budget) {
         Err(err) if is_too_long(&err) => run.curate(budget.halved()),
         result => result,
@@ -419,13 +418,12 @@ impl Budget {
 
 /// One run of the pipeline on a source.
 struct Run<'a> {
-    model: &'a TaskModelClient,
+    /// The model, the kept replies and [`Curation::halvings`] so far.
+    asker: &'a Asker<'a>,
     source: &'a SourceText,
     projects: &'a [KnownProject],
     progress: &'a dyn Fn(f32),
     should_stop: &'a dyn Fn() -> bool,
-    /// [`Curation::halvings`] so far.
-    halvings: &'a Cell<u32>,
 }
 
 impl Run<'_> {
@@ -479,10 +477,10 @@ impl Run<'_> {
         let assignment = self.merge_assignments(assignments, &mut unsupported);
         (self.progress)(1.0);
         Ok(Curation {
-            model: self.model.model.model_id.clone(),
+            model: self.asker.model.model.model_id.clone(),
             prompt_version: PROMPT_VERSION.to_owned(),
             parts: count,
-            halvings: self.halvings.get(),
+            halvings: self.asker.halvings.get(),
             assignment,
             people: merge_people(extracted.people),
             candidates,
@@ -505,15 +503,13 @@ impl Run<'_> {
         let schema: JsonSchema = prompt::schema(step, language, self.projects);
         let messages: Vec<Message> =
             prompt::messages(prompt::system(step, language, self.projects), user);
-        self.model
-            .ask_typed_within(messages, &schema, output, check)
+        self.asker.ask(messages, &schema, output, check)
     }
 
     /// The output limit for the halves of a request whose reply `err` was still cut, and
     /// one more halving counted.
     fn halving(&self, output: OutputLimit, err: &ProviderError) -> OutputLimit {
-        self.halvings.set(self.halvings.get() + 1);
-        output.for_halves(err)
+        self.asker.halving(output, err)
     }
 
     fn assign(
