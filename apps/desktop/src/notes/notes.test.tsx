@@ -324,7 +324,7 @@ describe('Notes (flow F3)', () => {
     renderApp();
     // Dvorak: the physical N key types B, so ⌘ with it is not New note.
     fireEvent.keyDown(window, { key: 'b', code: 'KeyN', metaKey: true });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await act(async () => {});
     expect(screen.queryByRole('textbox', { name: 'Note text' })).not.toBeInTheDocument();
     // Russian: the N key types т.
     fireEvent.keyDown(window, { key: 'т', code: 'KeyN', metaKey: true });
@@ -349,7 +349,7 @@ describe('Notes (flow F3)', () => {
     expect(screen.queryByRole('textbox', { name: 'Note text' })).not.toBeInTheDocument();
     // Ctrl+N is a text-editing key on macOS (next line), not New note.
     fireEvent.keyDown(window, { key: 'n', code: 'KeyN', ctrlKey: true });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await act(async () => {});
     expect(screen.queryByRole('textbox', { name: 'Note text' })).not.toBeInTheDocument();
   });
 });

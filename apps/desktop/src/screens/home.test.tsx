@@ -184,7 +184,9 @@ describe('Home (phase 2)', () => {
     expect(screen.getByText('open actions')).toBeInTheDocument();
     expect(screen.getByText('doubts to resolve')).toBeInTheDocument();
     const meetings = await screen.findByRole('grid', { name: /Latest meetings/ });
-    expect(within(meetings).getByRole('row', { name: 'Atlas kickoff' })).toHaveTextContent('Atlas');
+    expect(await within(meetings).findByRole('row', { name: 'Atlas kickoff' })).toHaveTextContent(
+      'Atlas',
+    );
     expect(commands('get_home')[0]?.args).toEqual({ weekStart: weekStart('en') });
   });
 
@@ -271,7 +273,8 @@ describe('Home (phase 2)', () => {
   it('opens a project, a person and where they were last mentioned', async () => {
     const { user, onOpenProject, onOpenPerson, onOpenCitation } = showHome();
     const projects = await screen.findByRole('grid', { name: /Active projects/ });
-    const atlas = within(projects).getByRole('row', { name: 'Atlas' });
+    // The grid mounts before react-aria has built its rows: wait for the row, not the grid.
+    const atlas = await within(projects).findByRole('row', { name: 'Atlas' });
     expect(atlas).toHaveTextContent('2 new');
     await user.dblClick(atlas);
     expect(onOpenProject).toHaveBeenCalledWith('p1');

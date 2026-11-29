@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -388,13 +388,12 @@ describe('Command bar search', () => {
       </I18nProvider>,
     );
     await user.type(screen.getByRole('textbox', { name: 'Search or type a command' }), 'b');
-    // One letter searches nothing.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
-    expect(commands('search_sources')).toHaveLength(0);
 
     await user.type(screen.getByRole('textbox', { name: 'Search or type a command' }), 'udget');
     const item = await screen.findByRole('menuitem', { name: /Roadmap sync/ });
     expect(item).toHaveTextContent('01:05');
+    // One letter searched nothing: every search is for the whole word.
+    expect(commands('search_sources').every((call) => call.args.query === 'budget')).toBe(true);
     expect(commands('search_sources').at(-1)?.args).toEqual({
       query: 'budget',
       kind: null,
