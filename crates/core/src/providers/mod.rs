@@ -27,7 +27,7 @@ pub use client::{
     ChatReply, ChatRequest, Client, ClientConfig, JsonSchema, Message, MessageRole, RequestGuard,
     RetryPolicy, StructuredReply, TokenUsage, UsageHook, estimate_prompt_tokens, estimate_tokens,
 };
-pub use error::{ErrorKind, ProviderError, error_code};
+pub use error::{ErrorKind, ProviderError, bad_content_is_final, error_code};
 pub use secrets::{Keychain, MemorySecrets, Secret, SecretStore};
 
 use crate::i18n::Catalog;

@@ -79,8 +79,9 @@ alone:
 Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-are-robust-from-day-one)):
 
 - **Degenerate replies.** A reply with empty fields, a confidence of 0 or text that is
-  not a sentence is retried, and after the last attempt the job fails visibly. A
-  degenerate reply is never stored.
+  not a sentence is asked again by the call, and after its last attempt the job fails
+  visibly, without being run again: the same prompt would pay for the same calls once
+  more. A degenerate reply is never stored.
 - **Evidence.** Every quote must be found in the source text, allowing for small
   differences in spacing and punctuation. The quote is then mapped to its transcript
   segment, stretch of note text or recording note. An item whose quote is not found is
@@ -147,7 +148,12 @@ change is shown in the page's history, by the curator with its source or "by you
 
 - A **page-writing** job uses the strong model.
 - It rewrites only the sections whose items changed, not the whole page.
-- Every statement cites the items and source versions it comes from.
+- Every statement cites the items and source versions it comes from. A statement
+  without a valid citation is dropped, and so is a section left without one: a person
+  the sources only mention gets a page with their role. A reply with nothing to cite
+  writes no version and fails the job, which is not run again until a change touches the
+  page; a reply that is not the JSON asked for, or cites only what it was not given, is
+  asked again once.
 - Pages are versioned like sources, so their history can be read and compared.
 
 ### Models

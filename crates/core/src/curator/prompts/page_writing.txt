@@ -17,5 +17,5 @@ RULES
 - The notes from the user correct or complete the facts: follow them, but cite only facts and quotes.
 - An owner "(user)" is the person who reads the page: refer to them in the second person.
 - Quotes are in the language of their source: paraphrase them in Italian, do not copy them.
-- Write every section listed, and no other.
+- Write only the sections listed. A section whose facts give you nothing you can cite is left out: give it no sentences rather than a sentence without citations. For a person who owns no actions, a role written from the quotes that mention them is enough.
 {format_hint}
