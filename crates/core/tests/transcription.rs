@@ -898,6 +898,18 @@ fn cancelling_a_running_transcription_marks_the_meeting() {
     assert!(lock(&library).current_version(id).unwrap().is_none());
 }
 
+/// Puts a meeting in the trash back to `processing` behind the library's back: the core
+/// refuses to trash a meeting being transcribed, so a state a race could leave is made
+/// by hand.
+fn force_processing(library: &Library, id: Id) {
+    let db = rusqlite::Connection::open(library.root().join(DATABASE_FILE)).unwrap();
+    db.execute(
+        "UPDATE meeting SET status = 'processing' WHERE source_id = ?1",
+        [id.to_string()],
+    )
+    .unwrap();
+}
+
 #[test]
 fn a_meeting_trashed_while_it_is_transcribed_gets_nothing_and_fails_on_restore() {
     let gate = Arc::new(AtomicBool::new(false));
@@ -908,7 +920,17 @@ fn a_meeting_trashed_while_it_is_transcribed_gets_nothing_and_fails_on_restore()
     let id = recorded_meeting(&mut lock(&library), "it");
     runner.enqueue(JobKind::Transcribe, id).unwrap();
     events.wait_for(|e| e.job.state == JobState::Running);
-    lock(&library).trash(id).unwrap();
+    // The core refuses to trash a meeting being transcribed, so the status is moved out
+    // of the way and back: this tests what the handler does if it meets a meeting in
+    // the trash anyway.
+    {
+        let mut library = lock(&library);
+        library
+            .set_meeting_status(id, MeetingStatus::Failed, None)
+            .unwrap();
+        library.trash(id).unwrap();
+        force_processing(&library, id);
+    }
     gate.store(true, Ordering::SeqCst);
 
     let last = events.wait_for(finished).pop().unwrap();
@@ -943,7 +965,13 @@ fn a_meeting_restored_with_its_transcription_queued_stays_processing() {
     let (_dir, _clock, mut library) = library();
     let id = recorded_meeting(&mut library, "it");
     library.enqueue_job(JobKind::Transcribe, id).unwrap();
+    // The core refuses to trash it while the job is queued: the status is moved out of
+    // the way and back.
+    library
+        .set_meeting_status(id, MeetingStatus::Failed, None)
+        .unwrap();
     library.trash(id).unwrap();
+    force_processing(&library, id);
     library.restore(id).unwrap();
     let meeting = library.meeting(id).unwrap();
     assert_eq!(meeting.status, MeetingStatus::Processing);

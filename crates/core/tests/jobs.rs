@@ -239,6 +239,10 @@ fn jobs_wait_while_their_source_is_in_the_trash_and_go_with_it() {
     let (_dir, clock, mut library) = library();
     let target = meeting(&mut library);
     library.enqueue_job(JobKind::Transcribe, target).unwrap();
+    // Recording meetings can't be trashed; this one is done.
+    library
+        .set_meeting_status(target, MeetingStatus::Failed, None)
+        .unwrap();
     library.trash(target).unwrap();
     assert_eq!(library.claim_job(&[JobKind::Transcribe]).unwrap(), None);
     assert_eq!(library.next_job_due(&[JobKind::Transcribe]).unwrap(), None);
