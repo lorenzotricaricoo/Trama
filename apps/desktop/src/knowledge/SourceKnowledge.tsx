@@ -19,7 +19,7 @@ import {
   type Project,
   type SourceKnowledge,
 } from './api';
-import { initials, personName } from './format';
+import { initials, personName, plainQuote } from './format';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise } from './Tile';
 import { useChangeNotice } from './useChangeNotice';
@@ -168,7 +168,7 @@ function CitationJump({
   return (
     <Button
       className="sk-ts"
-      aria-label={t('source-open-passage', { quote: citation.quote })}
+      aria-label={t('source-open-passage', { quote: plainQuote(citation.quote) })}
       onPress={() => onCite(citation)}
     >
       {t('history-passage')}

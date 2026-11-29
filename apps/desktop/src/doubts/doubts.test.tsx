@@ -583,6 +583,20 @@ describe('Doubts of the maintenance pass', () => {
     });
   });
 
+  it('shows a quote without its Markdown marks', async () => {
+    core.doubts = [
+      doubt({
+        ...STALE_ACTION,
+        quotes: [quote('brief', '- **Anna Rossi**: finish the [analysis](https://x.test/a)', null)],
+      }),
+    ];
+    renderScreen();
+    const card = (await heading('Is “Prepare the press kit” still open?')).closest('article');
+    expect(
+      within(card as HTMLElement).getByText('Anna Rossi: finish the analysis'),
+    ).toBeInTheDocument();
+  });
+
   it('asks whether a forgotten action is still open', async () => {
     core.doubts = [STALE_ACTION];
     const { user } = renderScreen();

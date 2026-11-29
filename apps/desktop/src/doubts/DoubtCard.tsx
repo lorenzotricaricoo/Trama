@@ -3,6 +3,7 @@ import { Button, Input, Link, TextField } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { OpenCitation } from '../knowledge/Citations';
 import type { Citation, ProjectColor } from '../knowledge/api';
+import { plainQuote } from '../knowledge/format';
 import { ProjectStyleFields } from '../knowledge/ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import type { SourceRow } from '../notes/api';
@@ -75,7 +76,7 @@ function Quote({ quote, card, top, onOpenCitation }: QuoteProps) {
   const at = quote.atMs === null ? null : formatClock(quote.atMs);
   return (
     <div className="ds-quote">
-      <q>{quote.quote}</q>
+      <q>{plainQuote(quote.quote)}</q>
       {source && (
         <Button
           className="ds-ts"

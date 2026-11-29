@@ -211,6 +211,20 @@ describe('People', () => {
     expect(screen.getByText('Send the test keys')).toBeInTheDocument();
   });
 
+  it('shows a mention without its Markdown marks', async () => {
+    const first = GIULIA_PAGE.mentions[0];
+    if (!first) throw new Error('fixture');
+    core.pages = {
+      ...core.pages,
+      giulia: {
+        ...GIULIA_PAGE,
+        mentions: [{ ...first, quote: '* **Giulia** moves the [servers](https://x.test)' }],
+      },
+    };
+    renderPeople('giulia');
+    expect(await screen.findByText('Giulia moves the servers')).toBeInTheDocument();
+  });
+
   it('shows the overview of a person below their projects, cited', async () => {
     const { user, onOpenCitation } = renderPeople('giulia');
     const overview = await screen.findByRole('region', { name: 'Overview' });
