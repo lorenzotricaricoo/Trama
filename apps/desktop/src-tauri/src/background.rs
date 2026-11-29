@@ -14,8 +14,11 @@ pub const MAIN_WINDOW: &str = "main";
 /// Argument of the login item: start in the menu bar, without the window.
 pub const BACKGROUND_ARG: &str = "--background";
 
-/// Name of the login item (`~/Library/LaunchAgents/<name>.plist`).
-pub const LOGIN_ITEM_NAME: &str = "io.github.lorenzotricaricoo.trama";
+/// Name of the login item (`~/Library/LaunchAgents/<name>.plist`): the app identifier, so
+/// that Trama Dev and the released app each have their own and never overwrite one another.
+pub fn login_item_name(identifier: &str) -> String {
+    identifier.to_owned()
+}
 
 /// Error code of a login item that could not be changed.
 pub const LOGIN_ITEM_FAILED: &str = "login_item_failed";
@@ -105,6 +108,14 @@ pub fn set_open_at_login<R: Runtime>(app: AppHandle<R>, enabled: bool) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_app_identifier_has_its_own_login_item() {
+        let released = login_item_name("io.github.lorenzotricaricoo.trama");
+        let dev = login_item_name("io.github.lorenzotricaricoo.trama.dev");
+        assert_eq!(released, "io.github.lorenzotricaricoo.trama");
+        assert_ne!(released, dev);
+    }
 
     #[test]
     fn the_login_item_starts_in_the_background() {

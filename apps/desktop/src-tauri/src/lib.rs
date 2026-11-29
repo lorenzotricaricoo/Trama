@@ -318,13 +318,15 @@ fn recording_texts(l10n: &Localizer) -> recording::Texts {
 
 /// Starts the desktop app.
 pub fn run() {
+    let context = tauri::generate_context!();
+    let login_item = background::login_item_name(&context.config().identifier);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(
             tauri_plugin_autostart::Builder::new()
-                .app_name(background::LOGIN_ITEM_NAME)
+                .app_name(login_item)
                 .args([background::BACKGROUND_ARG])
                 .build(),
         )
@@ -521,7 +523,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building the Trama desktop app")
         .run(|app, event| {
             // Opening Trama again (Finder, Spotlight, the Dock) shows the window.

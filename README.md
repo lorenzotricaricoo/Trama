@@ -175,7 +175,7 @@ From `apps/desktop`, after `npm ci`:
 
 | Command | What it does |
 |---------|--------------|
-| `npm run tauri dev` | Runs the app with hot reload |
+| `npm run dev:app` | Runs "Trama Dev" with hot reload, with its own identifier and data folder. `npm run tauri dev` refuses to start: it would use the released app's files |
 | `npm run dev` | Runs only the interface in a browser, at `http://localhost:1420`, without the core: screens open with no data. Useful for layout checks; Claude Code starts it from `.claude/launch.json` |
 | `npm run bundle` | Builds `Trama.app` and the `.dmg`, signed, in `target/release/bundle` ([signing setup](docs/development/macos-signing.md)) |
 | `npm test` | Frontend tests (Vitest) |
@@ -192,11 +192,15 @@ From the repository root:
 | `cargo fmt --all` | Rust formatting |
 
 The interface follows the system language (Italian or English, otherwise English). To
-try another language, set `TRAMA_LOCALE`, for example `TRAMA_LOCALE=en npm run tauri dev`.
+try another language, set `TRAMA_LOCALE`, for example `TRAMA_LOCALE=en npm run dev:app`.
 
 The app keeps its data in `~/Library/Application Support/io.github.lorenzotricaricoo.trama/Library`.
-To keep development data apart, set `TRAMA_LIBRARY` to another folder, for example
-`TRAMA_LIBRARY=/tmp/trama-dev npm run tauri dev`.
+A development run (`npm run dev:app`) is "Trama Dev": it has its own identifier,
+`io.github.lorenzotricaricoo.trama.dev`, and so its own folder in `Application Support` (library,
+`Models`, `settings.json`) and its own login item; it shares nothing with the installed app.
+It does not share macOS permissions either (the terminal holds them). To point it at
+another folder, set `TRAMA_LIBRARY`, for example `TRAMA_LIBRARY=/tmp/trama-dev npm run dev:app`
+(`TRAMA_LIBRARY` does not move `settings.json`).
 The transcription model (about 2.5 GB) is downloaded into `Models`, next to the library;
 `TRAMA_MODELS` points development builds at another folder, so they can share one
 download ([downloaded models](docs/architecture/models.md)).
