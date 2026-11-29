@@ -267,6 +267,14 @@ fn start_core<R: Runtime>(
     if !recovery.is_empty() {
         eprintln!("trama: recovered after an unclean stop: {recovery:?}");
     }
+    // A recording cut short by the stop: its headers count only up to the last
+    // checkpoint, so the page would play, and a new transcription read, less than the
+    // files hold.
+    for &id in &recovery.interrupted_recordings {
+        if let Err(err) = trama_core::capture::repair_meeting_audio(library.root(), id) {
+            eprintln!("trama: cannot repair the audio of meeting {id}: {err}");
+        }
+    }
     let library = Arc::new(Mutex::new(library));
     // The transcription model is loaded from the folder the model manager downloads into.
     let transcribe = Transcribe::new(SherpaLoader::new(models::models_dir(app)?));

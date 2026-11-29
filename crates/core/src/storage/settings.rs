@@ -129,7 +129,9 @@ fn is_currency(code: &str) -> bool {
 
 impl Library {
     /// The library settings. A missing or unreadable value gives its default, so a damaged
-    /// setting never stops the app.
+    /// setting never stops the app. Audio retention is the exception: a value that is
+    /// present but unreadable (damaged, or written by a newer build) keeps the audio,
+    /// because the default deletes it and a deletion cannot be undone.
     pub fn library_settings(&self) -> Result<LibrarySettings> {
         let defaults = LibrarySettings::default();
         let meeting_language = self
@@ -137,10 +139,10 @@ impl Library {
             .map(|tag| tag.trim().to_owned())
             .filter(|tag| is_language_tag(tag))
             .unwrap_or(defaults.meeting_language);
-        let audio_retention = self
-            .setting(setting_key::AUDIO_RETENTION)?
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(defaults.audio_retention);
+        let audio_retention = match self.setting(setting_key::AUDIO_RETENTION)? {
+            None => defaults.audio_retention,
+            Some(value) => value.parse().unwrap_or(AudioRetention::Always),
+        };
         let currency = self
             .setting(setting_key::USAGE_CURRENCY)?
             .filter(|code| is_currency(code))

@@ -23,7 +23,9 @@
 //!     says something close (same kind, mostly the same words), and taken back
 //!     otherwise ([`Library::retract_change`]);
 //!   - what earlier runs did to items of other sources (closing an action, replacing a
-//!     decision, updating an action) is taken back when its quote is gone;
+//!     decision, updating an action) is taken back when its quote is gone; a new item
+//!     with the quote of such a closing or update is that change found again, not a
+//!     new item (the item it closed is no longer open, so nothing links to it);
 //!   - an item the user acted on ([`Library::item_is_users`]) is never taken back, and
 //!     the change API leaves alone the fields the user changed last.
 //!
@@ -205,6 +207,9 @@ struct Applier<'a, 'l> {
     previous_items: Vec<Previous>,
     /// Items of earlier runs on the source that the user undid, by kind and folded text.
     undone: HashSet<(ItemKind, String)>,
+    /// Items of other sources that earlier runs on the source closed or updated, still
+    /// in effect: their kind and the folded quotes those runs added.
+    acted_on: Vec<(ItemKind, Vec<String>)>,
     people: People,
 }
 
@@ -383,6 +388,14 @@ impl<'a, 'l> Applier<'a, 'l> {
         for item in library.undone_items_from_source(input.source_id)? {
             undone.extend(item_keys(library, &item)?);
         }
+        let mut acted_on = Vec::new();
+        for (change, quotes) in
+            library.changes_to_other_items(input.source_id, Some(input.curation_id))?
+        {
+            let kind = library.item(change.target_id)?.item.kind;
+            let quotes = quotes.iter().map(|q| fold_name(&q.quote)).collect();
+            acted_on.push((kind, quotes));
+        }
 
         let mut people = People {
             mentioned: library
@@ -411,6 +424,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             previous,
             previous_items,
             undone,
+            acted_on,
             people,
         })
     }
@@ -743,7 +757,7 @@ impl<'a, 'l> Applier<'a, 'l> {
     fn items(&mut self, plan: &Plan) -> Result<Vec<Placed>> {
         let input = self.input;
         let links: HashMap<usize, &Link> = input.links.iter().map(|l| (l.candidate, l)).collect();
-        let own: Vec<(usize, &ProposedItem)> = input
+        let unlinked: Vec<(usize, &ProposedItem)> = input
             .curation
             .candidates
             .iter()
@@ -755,6 +769,17 @@ impl<'a, 'l> Applier<'a, 'l> {
                         Some(Relation::Closes | Relation::Updates)
                     )
             })
+            .collect();
+        // What an earlier run on the source already closed or updated: the item is no
+        // longer open, so nothing links to it, but it is not a new item either.
+        let done_before: HashSet<usize> = unlinked
+            .iter()
+            .filter(|(_, item)| self.find_previous(item).is_none() && self.acted_on_before(item))
+            .map(|(index, _)| *index)
+            .collect();
+        let own: Vec<(usize, &ProposedItem)> = unlinked
+            .into_iter()
+            .filter(|(index, _)| !done_before.contains(index))
             .collect();
 
         // The earlier items each new one finds again.
@@ -800,6 +825,10 @@ impl<'a, 'l> Applier<'a, 'l> {
             if !item.kept() {
                 continue;
             }
+            if done_before.contains(&index) {
+                self.report.unchanged += 1;
+                continue;
+            }
             let link = links.get(&index).copied();
             match link.map(|l| l.relation) {
                 Some(Relation::Closes) => self.close(plan, item, link.expect("a link"))?,
@@ -835,6 +864,15 @@ impl<'a, 'l> Applier<'a, 'l> {
             .iter()
             .find(|p| p.kind == item.kind && p.quotes.iter().any(|q| holds(&fold_name(q), &quote)))
             .map(|p| (p.id, p.project))
+    }
+
+    /// Whether an earlier run on the source closed or updated an item of another source
+    /// with this item's quote (the same, or one holding the other).
+    fn acted_on_before(&self, item: &ProposedItem) -> bool {
+        let quote = fold_name(&item.evidence.quote);
+        self.acted_on
+            .iter()
+            .any(|(kind, quotes)| *kind == item.kind && quotes.iter().any(|q| holds(q, &quote)))
     }
 
     /// Whether the text the run read still has this quote.
