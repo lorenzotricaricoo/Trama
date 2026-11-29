@@ -26,13 +26,14 @@ use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
 
+pub use crate::providers::budget::INPUT_RESERVE_PERCENT;
 pub use prompt::PROMPT_VERSION;
 
 use crate::i18n::Catalog;
 use crate::jobs::{JobContext, JobError, JobHandler, Runner};
 use crate::providers::{
     self, ClientConfig, ErrorKind, JsonSchema, Message, ProviderError, SecretStore,
-    TaskModelClient, estimate_tokens,
+    TaskModelClient, budget, estimate_tokens, output_budget, usable_room,
 };
 use crate::storage::{
     Id, Job, JobKind, JobState, KeyPoint, Library, MeetingStatus, ModelLimits, ModelTask,
@@ -81,14 +82,6 @@ pub const SUMMARY_OUTPUT_TOKENS: u32 = 2048;
 /// Smallest room for transcript text in one request, in tokens. A model with less room is
 /// refused (`context_exceeded`) rather than asked hundreds of times.
 pub const MIN_INPUT_TOKENS: u32 = 1024;
-
-/// Tokens kept free in each request for the message framing and for the instruction and
-/// schema the client adds to the prompt when a provider refuses JSON schemas.
-const PROMPT_ALLOWANCE_TOKENS: u32 = 160;
-
-/// Share of the room for text left unused, in percent: token counts are estimates, and a
-/// request that turns out too long costs a whole round of calls.
-pub const INPUT_RESERVE_PERCENT: u32 = 20;
 
 /// Queues the summary of a meeting whose transcription was just stored. The transcription
 /// job calls this once it has stored the new version (`Library::complete_transcription`).
@@ -277,16 +270,8 @@ struct Budget {
 
 impl Budget {
     fn new(limits: ModelLimits, language: &str) -> Result<Self, ProviderError> {
-        let context = limits.context_tokens.ok_or_else(|| {
-            ProviderError::new(
-                ErrorKind::LimitsUnknown,
-                "context window of the model unknown",
-            )
-        })?;
-        let output = SUMMARY_OUTPUT_TOKENS
-            .min(limits.max_output_tokens.unwrap_or(u32::MAX))
-            .min(context / 4)
-            .max(1);
+        let context = budget::context_tokens(limits)?;
+        let output = output_budget(limits, SUMMARY_OUTPUT_TOKENS)?;
         let system = prompt::all_systems(language)
             .iter()
             .map(|s| estimate_tokens(s))
@@ -301,9 +286,9 @@ impl Budget {
         let overhead = system
             .saturating_add(schema)
             .saturating_add(header)
-            .saturating_add(PROMPT_ALLOWANCE_TOKENS);
+            .saturating_add(budget::allowance::SUMMARY);
         let room = context.saturating_sub(output).saturating_sub(overhead);
-        let input = room - room * INPUT_RESERVE_PERCENT / 100;
+        let input = usable_room(room);
         if input < MIN_INPUT_TOKENS.max(output) {
             return Err(ProviderError::new(
                 ErrorKind::ContextExceeded,
@@ -502,18 +487,15 @@ fn ask<T: DeserializeOwned>(
     schema: &JsonSchema,
     max_output_tokens: u32,
 ) -> Result<T, JobError> {
-    let reply = model
-        .chat_structured(
+    // A bad reply, or one of another shape, is final: the job's retries would pay again.
+    model
+        .ask_typed(
             vec![Message::system(system), Message::user(user)],
             schema,
-            Some(max_output_tokens),
+            max_output_tokens,
+            &|_| Ok(()),
         )
-        .map_err(|err| providers::bad_content_is_final(err.into()))?;
-    serde_json::from_value(reply.value).map_err(|err| {
-        providers::bad_content_is_final(
-            ProviderError::new(ErrorKind::SchemaMismatch, err.to_string()).into(),
-        )
-    })
+        .map_err(|err| providers::bad_content_is_final(err.into()))
 }
 
 /// Key points as stored: trimmed text, and the start of the segment nearest to the time

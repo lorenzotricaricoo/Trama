@@ -12,23 +12,19 @@
 //! recent ones, and the new items are sent in several requests: as many as fit the
 //! context, and no more than the reply can link within its output limit
 //! ([`LINK_REPLY_TOKENS`]), so a long meeting with many new items is not cut off (#140).
+//! The known items left out are counted ([`Linked::known_left_out`]): when not even the
+//! most recent one fits, nothing is linked, and the job's report says so.
 
 use std::collections::HashSet;
 
 use super::prompt::{self, LinkRow, LinkView, LinkingReply, Step};
 use super::{Curation, Owner, ProposedItem, SourceText, clamp};
 use crate::jobs::JobError;
-use crate::providers::{ErrorKind, ProviderError, TaskModelClient, estimate_tokens};
+use crate::providers::{TaskModelClient, budget, estimate_tokens, output_budget, usable_room};
 use crate::storage::{Id, ItemKind, ItemState};
 
 /// Longest linking reply asked for, in tokens.
 pub const LINKING_OUTPUT_TOKENS: u32 = 2048;
-
-/// Tokens kept free for the framing of the request.
-const PROMPT_ALLOWANCE_TOKENS: u32 = 300;
-
-/// Share of the room left unused, in percent, as for the other steps.
-const INPUT_RESERVE_PERCENT: u32 = 20;
 
 /// Tokens of reply a new item can take: one link with its ids, relation, confidence and
 /// a short reason, with room to spare. The new items of a request are at most the
@@ -72,6 +68,15 @@ pub struct Link {
     pub relation: Relation,
     pub confidence: f64,
     pub reason: String,
+}
+
+/// What the linking step found.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Linked {
+    pub links: Vec<Link>,
+    /// Known items left out of the requests for lack of room in the context, the oldest
+    /// first; all of them when not even the most recent one fits, and nothing is linked.
+    pub known_left_out: usize,
 }
 
 /// The new items the linking step looks at: kept decisions and actions.
@@ -152,28 +157,20 @@ pub fn link(
     known: &[KnownItem],
     notes: &[String],
     should_stop: &dyn Fn() -> bool,
-) -> Result<Vec<Link>, JobError> {
+) -> Result<Linked, JobError> {
     let new = linkable(curation);
     let has_kind = |kind: ItemKind| {
         known.iter().any(|k| k.kind == kind)
             && new.iter().any(|&i| curation.candidates[i].kind == kind)
     };
     if !has_kind(ItemKind::Action) && !has_kind(ItemKind::Decision) {
-        return Ok(Vec::new());
+        return Ok(Linked::default());
     }
 
     let language = &source.language;
     let limits = model.limits();
-    let context = limits.context_tokens.ok_or_else(|| {
-        ProviderError::new(
-            ErrorKind::LimitsUnknown,
-            "context window of the model unknown",
-        )
-    })?;
-    let output = LINKING_OUTPUT_TOKENS
-        .min(limits.max_output_tokens.unwrap_or(u32::MAX))
-        .min(context / 4)
-        .max(1);
+    let context = budget::context_tokens(limits)?;
+    let output = output_budget(limits, LINKING_OUTPUT_TOKENS)?;
     let header = prompt::source_header(source, None);
     let notes_tokens: u32 = notes.iter().map(|n| estimate_tokens(n) + 2).sum();
     let overhead = estimate_tokens(&prompt::system(Step::Linking, language, &[]))
@@ -184,24 +181,17 @@ pub fn link(
         ))
         .saturating_add(estimate_tokens(&header))
         .saturating_add(notes_tokens)
-        .saturating_add(PROMPT_ALLOWANCE_TOKENS);
-    let room = context.saturating_sub(overhead).saturating_sub(output);
-    let room = room - room * INPUT_RESERVE_PERCENT / 100;
+        .saturating_add(budget::allowance::LINKING);
+    let room = usable_room(context.saturating_sub(overhead).saturating_sub(output));
     // Half the room for the known items, the most recent first; the rest for the new
     // ones, in as many requests as needed.
-    let mut kept_known: Vec<usize> = Vec::new();
-    let mut used = 0u32;
-    for index in (0..known.len()).rev() {
-        let tokens = view_tokens(&known_view(index, &known[index]));
-        if used.saturating_add(tokens) > room / 2 {
-            break;
-        }
-        used += tokens;
-        kept_known.push(index);
-    }
-    kept_known.reverse();
+    let (kept_known, used) = fit_known(known, room / 2);
+    let known_left_out = known.len() - kept_known.len();
     if kept_known.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Linked {
+            links: Vec::new(),
+            known_left_out,
+        });
     }
     let known_views: Vec<LinkView<'_>> = kept_known
         .iter()
@@ -229,26 +219,44 @@ pub fn link(
             .map(|(position, &candidate)| new_view(position, &curation.candidates[candidate]))
             .collect();
         let user = prompt::linking_user(&header, &known_views, &new_views, notes);
-        let reply = model.chat_structured_checked(
+        let reply: LinkingReply = model.ask_typed(
             prompt::messages(system.clone(), user),
             &schema,
-            Some(output),
+            output,
             &prompt::check_linking,
         )?;
-        let reply: LinkingReply = serde_json::from_value::<LinkingReply>(reply.value)
-            .map_err(|err| ProviderError::new(ErrorKind::SchemaMismatch, err.to_string()))?;
         for row in reply.links {
             if let Some(link) = check(&row, &chunk, &kept_known, curation, known) {
                 links.push(link);
             }
         }
     }
-    Ok(at_most_once(links))
+    Ok(Linked {
+        links: at_most_once(links),
+        known_left_out,
+    })
+}
+
+/// The known items that fit in `room` tokens, the most recent first, given back oldest
+/// first, and the tokens they take.
+fn fit_known(known: &[KnownItem], room: u32) -> (Vec<usize>, u32) {
+    let mut kept = Vec::new();
+    let mut used = 0u32;
+    for index in (0..known.len()).rev() {
+        let tokens = view_tokens(&known_view(index, &known[index]));
+        if used.saturating_add(tokens) > room {
+            break;
+        }
+        used += tokens;
+        kept.push(index);
+    }
+    kept.reverse();
+    (kept, used)
 }
 
 /// `new` in consecutive requests of at most `room` tokens (a single item may pass it) and
-/// at most `per_request` items.
-fn chunks(
+/// at most `per_request` items. The maintenance pass sends its candidates the same way.
+pub(super) fn chunks(
     new: &[usize],
     room: u32,
     per_request: usize,
@@ -494,6 +502,22 @@ mod tests {
         assert_eq!(sizes, [3, 3, 1]);
         // An item larger than the room goes alone.
         assert_eq!(chunks(&[0, 1], 10, 20, |_| 30), [vec![0], vec![1]]);
+    }
+
+    #[test]
+    fn known_items_without_room_are_counted() {
+        let known: Vec<KnownItem> = (0..4)
+            .map(|i| known(ItemKind::Action, &format!("Attività numero {i}.")))
+            .collect();
+        let one = view_tokens(&known_view(3, &known[3]));
+        // Room for the two most recent ones.
+        let (kept, used) = fit_known(&known, 2 * one + 1);
+        assert_eq!(kept, [2, 3]);
+        assert_eq!(used, 2 * one);
+        // No room for any: the linking step links nothing and reports all four.
+        let (kept, used) = fit_known(&known, one - 1);
+        assert!(kept.is_empty());
+        assert_eq!(used, 0);
     }
 
     #[test]

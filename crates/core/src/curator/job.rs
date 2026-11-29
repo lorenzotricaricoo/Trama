@@ -226,7 +226,7 @@ impl Curate {
             return Ok(());
         };
         eprintln!(
-            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete",
+            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} known items left out of linking for lack of room",
             job.target()?,
             report.applied,
             report.doubts,
@@ -236,6 +236,7 @@ impl Curate {
             report.retracted,
             report.refused,
             report.obsolete,
+            report.known_left_out,
         );
         ctx.progress(1.0);
         Ok(())
@@ -285,7 +286,7 @@ impl Curate {
         if ctx.should_stop() {
             return Err(JobError::stopped());
         }
-        let links = linking::link(
+        let linked = linking::link(
             &prepared.model,
             &prepared.text,
             &curation,
@@ -306,7 +307,7 @@ impl Curate {
         if library.source(source_id)?.deleted_at.is_some() {
             return Ok(None);
         }
-        let report = apply::apply(
+        let mut report = apply::apply(
             &mut library,
             &Input {
                 source_id,
@@ -316,10 +317,11 @@ impl Curate {
                 projects: &prepared.project_ids,
                 curation: &curation,
                 known: &known,
-                links: &links,
+                links: &linked.links,
                 text: &prepared.text,
             },
         )?;
+        report.known_left_out = linked.known_left_out;
         Ok(Some(report))
     }
 }

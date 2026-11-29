@@ -79,6 +79,11 @@ struct Setup {
 
 impl Setup {
     fn new(server: &MockServer, with_model: bool) -> Self {
+        Self::with_context(server, with_model, 100_000)
+    }
+
+    /// A library whose model has a context window of `context` tokens.
+    fn with_context(server: &MockServer, with_model: bool, context: u32) -> Self {
         let (dir, clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
         if with_model {
@@ -99,7 +104,7 @@ impl Setup {
                     &[CatalogEntry {
                         model_id: MODEL.into(),
                         limits: ModelLimits {
-                            context_tokens: Some(100_000),
+                            context_tokens: Some(context),
                             max_output_tokens: None,
                         },
                     }],
@@ -670,6 +675,51 @@ fn an_action_due_today_is_not_stale_late_in_the_evening() {
     let doubts = setup.lib().open_doubts().unwrap();
     assert_eq!(doubts.len(), 1, "{doubts:#?}");
     assert_eq!(doubts[0].kind, DoubtKind::CloseAction);
+}
+
+#[test]
+fn the_candidates_sent_together_fit_the_context_of_the_model() {
+    let server = MockServer::start_with(deny);
+    // A model with a small window: 4,000 tokens, a quarter of them for the reply.
+    let setup = Setup::with_context(&server, true, 4_000);
+    {
+        let mut library = setup.lib();
+        let orsa = project(&mut library, "Orsa", &[]);
+        // Four Espositos, each from a meeting of their own, all quoted at length: six
+        // pairs the model must check.
+        for (day, first) in ["Roberto", "Bob", "Carla", "Dario"].iter().enumerate() {
+            let line = format!(
+                "{first} Esposito racconta per filo e per segno come sono andate le misure \
+                 dello stand, cosa manca ancora al progetto, chi deve portare i pannelli, \
+                 quando arrivano i materiali dal fornitore e perché il budget non basta \
+                 per tutto quello che il cliente ha chiesto nella riunione di lunedì."
+            );
+            let at = ManualClock::START + day as i64 * DAY;
+            let version = meeting(&mut library, at, &line, Some(orsa));
+            person(
+                &mut library,
+                &format!("{first} Esposito"),
+                "",
+                &version,
+                &line,
+            );
+        }
+    }
+
+    assert_eq!(setup.pass().state, JobState::Done);
+
+    let requests = server.requests();
+    let sent: Vec<usize> = requests.iter().map(|r| candidates(r).len()).collect();
+    assert_eq!(sent.iter().sum::<usize>(), 6, "{sent:?}");
+    assert!(
+        sent.len() > 1,
+        "six long candidates in one request: {sent:?}"
+    );
+    for request in &requests {
+        let tokens = providers::estimate_tokens(&request.json()["messages"].to_string());
+        // The window, less the reply asked for.
+        assert!(tokens <= 3_000, "{tokens} tokens sent");
+    }
 }
 
 #[test]

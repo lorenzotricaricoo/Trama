@@ -518,8 +518,7 @@ const MIN_TEXT_LETTERS: usize = 3;
 const MIN_NAME_LETTERS: usize = 2;
 
 fn parse<T: for<'de> Deserialize<'de>>(value: &Value) -> Result<T, ProviderError> {
-    serde_json::from_value(value.clone())
-        .map_err(|err| ProviderError::new(ErrorKind::SchemaMismatch, err.to_string()))
+    crate::providers::from_reply(value.clone())
 }
 
 pub(crate) fn check_assignment(value: &Value) -> Result<(), ProviderError> {

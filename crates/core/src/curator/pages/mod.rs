@@ -39,7 +39,9 @@ pub use job::WritePage;
 use crate::jobs::JobError;
 use crate::providers::structured::is_placeholder;
 use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError, TaskModelClient};
-use crate::providers::{estimate_prompt_tokens, estimate_tokens};
+use crate::providers::{
+    budget, estimate_prompt_tokens, estimate_tokens, from_reply, output_budget, usable_room,
+};
 use crate::storage::PageCitation;
 use crate::summary::prompt::language_name;
 
@@ -68,9 +70,6 @@ pub const MAX_SENTENCES: usize = 8;
 
 /// Fewest letters a sentence needs.
 const MIN_SENTENCE_LETTERS: usize = 8;
-
-/// Tokens kept free for the framing of the messages.
-const PROMPT_ALLOWANCE_TOKENS: u32 = 200;
 
 /// The instruction that ends the system prompt, as for the curator.
 const FORMAT_HINT: &str = "\nRespond with the JSON object only.";
@@ -302,8 +301,7 @@ fn letters(text: &str) -> usize {
 
 /// Validates a reply against the citations each section may use, in input ids.
 fn validate(value: &Value, input: &PageInput, labels: &Labels) -> Result<Written, ProviderError> {
-    let reply: Reply = serde_json::from_value(value.clone())
-        .map_err(|err| ProviderError::new(ErrorKind::SchemaMismatch, err.to_string()))?;
+    let reply: Reply = from_reply(value.clone())?;
     let all_labels: HashSet<&str> = labels.to_id.keys().map(String::as_str).collect();
     let mut written = Written {
         reply: value.clone(),
@@ -407,23 +405,15 @@ pub fn write_sections(
     language: &str,
 ) -> Result<Written, JobError> {
     let limits = model.limits();
-    let context = limits.context_tokens.ok_or_else(|| {
-        ProviderError::new(
-            ErrorKind::LimitsUnknown,
-            "context window of the model unknown",
-        )
-    })?;
-    let output = PAGE_OUTPUT_TOKENS
-        .min(limits.max_output_tokens.unwrap_or(u32::MAX))
-        .min(context / 4)
-        .max(1);
+    let context = budget::context_tokens(limits)?;
+    let output = output_budget(limits, PAGE_OUTPUT_TOKENS)?;
     let system = system_prompt(language);
     let schema = schema(language);
     let overhead = estimate_prompt_tokens(&[Message::system(system.clone())])
         .saturating_add(estimate_tokens(&schema.schema.to_string()))
-        .saturating_add(PROMPT_ALLOWANCE_TOKENS);
+        .saturating_add(budget::allowance::PAGE);
     let room = context.saturating_sub(overhead).saturating_sub(output);
-    let input = fit(input, room - room / 5);
+    let input = fit(input, usable_room(room));
 
     let mut labels = Labels::default();
     let labelled = labels.relabel(&input);

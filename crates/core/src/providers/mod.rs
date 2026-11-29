@@ -17,12 +17,15 @@
 //!   coded errors ([`ProviderError`]). A truncated reply is asked again with a larger
 //!   output limit while the model allows it.
 
+pub mod budget;
 mod catalog;
 mod client;
 mod error;
 pub mod secrets;
 pub mod structured;
+mod typed;
 
+pub use budget::{output_budget, usable_room};
 pub use catalog::parse_catalog;
 pub(crate) use client::http_agent_builder;
 pub use client::{
@@ -32,6 +35,7 @@ pub use client::{
 };
 pub use error::{ErrorKind, ProviderError, bad_content_is_final, error_code};
 pub use secrets::{Keychain, MemorySecrets, Secret, SecretStore};
+pub use typed::from_reply;
 
 use crate::i18n::Catalog;
 use crate::jobs::{SharedLibrary, lock};

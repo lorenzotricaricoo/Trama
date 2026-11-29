@@ -64,7 +64,8 @@ pub use source::{SourceError, SourceText, SourceType, UserName};
 
 use crate::jobs::JobError;
 use crate::providers::{
-    ErrorKind, JsonSchema, Message, ProviderError, TaskModelClient, estimate_tokens,
+    ErrorKind, JsonSchema, Message, ProviderError, TaskModelClient, budget, estimate_tokens,
+    output_budget, usable_room,
 };
 use crate::storage::{ItemKind, ItemState, ModelLimits};
 use crate::summary::split::Sizer;
@@ -100,13 +101,6 @@ pub const MIN_INPUT_TOKENS: u32 = 1024;
 /// the reasoning some models count as output. With the default limit a part holds about
 /// 4,000 tokens: a 48-minute meeting is four parts (#140).
 pub const PART_TEXT_PERCENT: u32 = 50;
-
-/// Share of the room for text left unused, in percent, as for the summary.
-const INPUT_RESERVE_PERCENT: u32 = 20;
-
-/// Tokens kept free for the message framing, the part header and the schema the client
-/// adds to the prompt when a provider refuses JSON schemas.
-const PROMPT_ALLOWANCE_TOKENS: u32 = 200;
 
 /// How many times a part, or a list of filter candidates, is halved after a reply cut at
 /// the output limit.
@@ -323,22 +317,11 @@ impl Budget {
         source: &SourceText,
         projects: &[KnownProject],
     ) -> Result<Self, ProviderError> {
-        let context = limits.context_tokens.ok_or_else(|| {
-            ProviderError::new(
-                ErrorKind::LimitsUnknown,
-                "context window of the model unknown",
-            )
-        })?;
-        let cap = |wanted: u32| {
-            wanted
-                .min(limits.max_output_tokens.unwrap_or(u32::MAX))
-                .min(context / 4)
-                .max(1)
-        };
+        let context = budget::context_tokens(limits)?;
         let (assignment, extraction, filter) = (
-            cap(ASSIGNMENT_OUTPUT_TOKENS),
-            cap(EXTRACTION_OUTPUT_TOKENS),
-            cap(FILTER_OUTPUT_TOKENS),
+            output_budget(limits, ASSIGNMENT_OUTPUT_TOKENS)?,
+            output_budget(limits, EXTRACTION_OUTPUT_TOKENS)?,
+            output_budget(limits, FILTER_OUTPUT_TOKENS)?,
         );
         let language = &source.language;
         let overhead = [Step::Assignment, Step::Extraction, Step::Filter]
@@ -350,14 +333,14 @@ impl Budget {
             })
             .max()
             .unwrap_or(0)
-            .saturating_add(PROMPT_ALLOWANCE_TOKENS);
+            .saturating_add(budget::allowance::CURATOR);
         // The filter sends the candidates back with the text: they take about as much as
         // an extraction reply.
         let room = context
             .saturating_sub(overhead)
             .saturating_sub(extraction)
             .saturating_sub(extraction.max(filter).max(assignment));
-        let text = room - room * INPUT_RESERVE_PERCENT / 100;
+        let text = usable_room(room);
         if text < MIN_INPUT_TOKENS {
             return Err(ProviderError::new(
                 ErrorKind::ContextExceeded,
@@ -475,11 +458,7 @@ impl Run<'_> {
         let schema: JsonSchema = prompt::schema(step, language, self.projects);
         let messages: Vec<Message> =
             prompt::messages(prompt::system(step, language, self.projects), user);
-        let reply =
-            self.model
-                .chat_structured_checked(messages, &schema, Some(max_tokens), check)?;
-        serde_json::from_value(reply.value)
-            .map_err(|err| ProviderError::new(ErrorKind::SchemaMismatch, err.to_string()))
+        self.model.ask_typed(messages, &schema, max_tokens, check)
     }
 
     fn assign(

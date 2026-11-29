@@ -21,7 +21,8 @@
 //!    [`MAX_PEOPLE_CANDIDATES`], [`MAX_PROJECT_CANDIDATES`] and
 //!    [`MAX_CONFLICT_CANDIDATES`] per pass, the most likely first.
 //! 2. **A model check** of the candidates that are not certain, with the model of the
-//!    `extraction` task, in one call for up to [`CANDIDATES_PER_REQUEST`] of them. A
+//!    `extraction` task, in one call for up to [`CANDIDATES_PER_REQUEST`] of them, as
+//!    many as fit the model's context window with the reply. A
 //!    candidate the model rejects is remembered (`maintenance_check`) and checked again
 //!    only when what the model read changes. Exact duplicates (the same name, the alias
 //!    of a project) and stale actions need no model.
@@ -49,7 +50,8 @@ use super::fold_name;
 use super::prompt::{self, MAINTENANCE_PROMPT_VERSION, MaintenanceReply};
 use crate::jobs::{JobContext, JobError, JobHandler};
 use crate::providers::{
-    self, ClientConfig, ErrorKind, ProviderError, SecretStore, TaskModelClient,
+    self, ClientConfig, SecretStore, TaskModelClient, budget, estimate_tokens, output_budget,
+    usable_room,
 };
 use crate::storage::{
     Actor, ChangeOutcome, DAY_MS, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, Evidence,
@@ -735,7 +737,9 @@ struct Verdict {
     confidence: f64,
 }
 
-/// Asks the model about `views`, [`CANDIDATES_PER_REQUEST`] at a time.
+/// Asks the model about `views`: at most [`CANDIDATES_PER_REQUEST`] at a time, and no
+/// more than fit the model's context window with the reply (a candidate larger than that
+/// goes alone).
 fn check_with_model(
     model: &TaskModelClient,
     language: &str,
@@ -743,32 +747,33 @@ fn check_with_model(
     should_stop: &dyn Fn() -> bool,
 ) -> std::result::Result<HashMap<String, Verdict>, JobError> {
     let limits = model.limits();
-    let context = limits.context_tokens.ok_or_else(|| {
-        ProviderError::new(
-            ErrorKind::LimitsUnknown,
-            "context window of the model unknown",
-        )
-    })?;
-    let output = MAINTENANCE_OUTPUT_TOKENS
-        .min(limits.max_output_tokens.unwrap_or(u32::MAX))
-        .min(context / 4)
-        .max(1);
+    let context = budget::context_tokens(limits)?;
+    let output = output_budget(limits, MAINTENANCE_OUTPUT_TOKENS)?;
     let system = prompt::maintenance_system(language);
     let schema = prompt::maintenance_schema(language);
+    let overhead = estimate_tokens(&system)
+        .saturating_add(estimate_tokens(&schema.schema.to_string()))
+        .saturating_add(budget::allowance::MAINTENANCE);
+    let room = usable_room(context.saturating_sub(overhead).saturating_sub(output));
+    let indexes: Vec<usize> = (0..views.len()).collect();
+    let chunks = super::linking::chunks(&indexes, room, CANDIDATES_PER_REQUEST, |index| {
+        estimate_tokens(&prompt::maintenance_user(std::slice::from_ref(
+            &views[index],
+        )))
+    });
     let mut verdicts = HashMap::new();
-    for chunk in views.chunks(CANDIDATES_PER_REQUEST) {
+    for chunk in chunks {
         if should_stop() {
             return Err(JobError::stopped());
         }
+        let chunk: Vec<&CandidateView> = chunk.iter().map(|&index| &views[index]).collect();
         let ids: Vec<String> = chunk.iter().map(|v| v.id.clone()).collect();
-        let reply = model.chat_structured_checked(
-            prompt::messages(system.clone(), prompt::maintenance_user(chunk)),
+        let reply: MaintenanceReply = model.ask_typed(
+            prompt::messages(system.clone(), prompt::maintenance_user(&chunk)),
             &schema,
-            Some(output),
+            output,
             &|value| prompt::check_maintenance(value, &ids),
         )?;
-        let reply: MaintenanceReply = serde_json::from_value(reply.value)
-            .map_err(|err| ProviderError::new(ErrorKind::SchemaMismatch, err.to_string()))?;
         for row in reply.verdicts {
             let id = row.id.trim().to_owned();
             if ids.contains(&id) {

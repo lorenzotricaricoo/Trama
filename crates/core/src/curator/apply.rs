@@ -102,6 +102,9 @@ pub struct Report {
     pub refused: usize,
     /// Doubts of an earlier run on the source marked obsolete.
     pub obsolete: usize,
+    /// Known items the linking step left out for lack of room in the context
+    /// ([`super::linking::Linked::known_left_out`]); the job sets it, not [`apply`].
+    pub known_left_out: usize,
 }
 
 /// Applies a run of the curator to the library. See the module documentation.
