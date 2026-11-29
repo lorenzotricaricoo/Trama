@@ -6,11 +6,13 @@ import enKnowledge from '../../../../locales/en/knowledge.ftl?raw';
 import enOnboarding from '../../../../locales/en/onboarding.ftl?raw';
 import enProviders from '../../../../locales/en/providers.ftl?raw';
 import enSettings from '../../../../locales/en/settings.ftl?raw';
+import enTrash from '../../../../locales/en/trash.ftl?raw';
 import itApp from '../../../../locales/it/app.ftl?raw';
 import itKnowledge from '../../../../locales/it/knowledge.ftl?raw';
 import itOnboarding from '../../../../locales/it/onboarding.ftl?raw';
 import itProviders from '../../../../locales/it/providers.ftl?raw';
 import itSettings from '../../../../locales/it/settings.ftl?raw';
+import itTrash from '../../../../locales/it/trash.ftl?raw';
 
 export const SUPPORTED_LOCALES = ['en', 'it'] as const;
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
@@ -18,8 +20,8 @@ export const DEFAULT_LOCALE: Locale = 'en';
 
 /** The catalogs of each locale; the provider error codes are shared with the core. */
 const SOURCES: Record<Locale, readonly string[]> = {
-  en: [enApp, enSettings, enProviders, enOnboarding, enKnowledge],
-  it: [itApp, itSettings, itProviders, itOnboarding, itKnowledge],
+  en: [enApp, enSettings, enProviders, enOnboarding, enKnowledge, enTrash],
+  it: [itApp, itSettings, itProviders, itOnboarding, itKnowledge, itTrash],
 };
 
 export type MessageArgs = Record<string, FluentVariable>;

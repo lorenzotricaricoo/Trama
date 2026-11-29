@@ -1,0 +1,62 @@
+## Il cestino (issue #115): spostare lì un meeting o una nota, ripristinarlo, eliminarlo
+## definitivamente. $kind è `meeting` o `note`.
+
+trash-move = Sposta nel cestino
+trash-moved = { $kind ->
+    [meeting] “{ $name }” spostato nel cestino
+   *[note] “{ $name }” spostata nel cestino
+}
+trash-undo = Annulla
+trash-restored = “{ $name }” è di nuovo nelle Fonti
+trash-failed = Non riesco a spostarlo nel cestino ({ $code }).
+trash-restore-failed = Non riesco a ripristinarlo ({ $code }).
+# Un meeting che registra o viene trascritto non può andare nel cestino.
+trash-refused-recording = Un meeting non può andare nel cestino mentre registra. Ferma prima la registrazione.
+trash-refused-transcribing = Un meeting non può andare nel cestino mentre viene trascritto. Aspetta che finisca, o annulla la trascrizione.
+trash-blocked-recording = Ferma prima la registrazione
+trash-blocked-transcribing = Aspetta la trascrizione
+trash-shortcut-hint = ⌫ su una riga la sposta nel cestino
+
+# Il menu "…" di un meeting o di una nota, e il menu contestuale di una riga in Fonti.
+source-menu = Altre azioni
+source-menu-open = Apri
+
+# ⌘K, nella pagina di un meeting o di una nota.
+command-trash-meeting = Sposta questo meeting nel cestino
+command-trash-note = Sposta questa nota nel cestino
+
+# Il filtro Cestino di Fonti.
+sources-filter-trash = Cestino
+sources-trash-label = Fonti nel cestino
+sources-trash-note = Le fonti restano nel cestino 30 giorni, poi vengono eliminate definitivamente. Intanto ciò che solo loro sostenevano è nascosto da progetti e persone, e torna se le ripristini.
+sources-trash-empty = Il cestino è vuoto.
+sources-trash-column-moved = SPOSTATA
+sources-trash-column-goes = ELIMINATA DEFINITIVAMENTE
+trash-goes-in = { $days ->
+    [0] oggi
+    [one] tra 1 giorno
+   *[other] tra { $days } giorni
+}
+trash-row-label = { $name }, spostata { $when }, eliminata definitivamente { $goes }
+trash-restore = Ripristina
+trash-restore-label = Ripristina “{ $name }”
+trash-delete = Elimina definitivamente
+trash-delete-label = Elimina definitivamente “{ $name }”
+trash-delete-title = Eliminare definitivamente “{ $name }”?
+trash-delete-body = { $kind ->
+    [meeting] Il meeting, la sua trascrizione e il suo audio vengono eliminati adesso, con ciò che solo lui sosteneva in progetti e persone.
+   *[note] La nota e tutte le sue versioni vengono eliminate adesso, con ciò che solo lei sosteneva in progetti e persone.
+} Non si può annullare.
+trash-delete-confirm = Elimina definitivamente
+trash-deleted = { $kind ->
+    [meeting] “{ $name }” eliminato definitivamente
+   *[note] “{ $name }” eliminata definitivamente
+}
+trash-delete-failed = Non riesco a eliminarlo ({ $code }).
+
+# La cronologia di una pagina: una modifica del curatore perché una fonte ha cambiato stato.
+history-reason-sourceTrashed = fonte nel cestino
+history-reason-sourceRestored = fonte ripristinata
+history-reason-sourcePurged = fonte eliminata definitivamente
+history-reason-sourceEdited = fonte modificata
+history-reason-with-source = { $reason }: { $source }

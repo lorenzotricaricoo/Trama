@@ -273,6 +273,18 @@ export function historyTag(t: Translate, entry: HistoryEntry): string {
   }
 }
 
+/**
+ * Why the curator made a change that no reading of a source explains: "source in the
+ * trash: Kickoff". `null` for a change without a reason.
+ */
+export function historyReason(t: Translate, entry: HistoryEntry): string | null {
+  if (!entry.reason) return null;
+  const reason = t(`history-reason-${entry.reason}`);
+  return entry.reasonSource
+    ? t('history-reason-with-source', { reason, source: entry.reasonSource })
+    : reason;
+}
+
 /** The fields a row lists with their old and new value; the tag already says the rest. */
 function shownFields(entry: HistoryEntry): HistoryField[] {
   if (entry.operation === 'close') return [];
@@ -372,37 +384,44 @@ function HistoryRow({
           {entry.actor === 'curator' ? (
             <>
               <span>{t('history-by-curator')}</span>
-              {source && (
+              {entry.reason ? (
                 <>
                   <span aria-hidden>·</span>
-                  <Button
-                    className="hd-src"
-                    aria-label={
-                      at
-                        ? t('history-open-source-at', { source: sourceName, at })
-                        : t('history-open-source', { source: sourceName })
-                    }
-                    onPress={() =>
-                      onOpenCitation(
-                        citation ?? {
-                          sourceId: source.id,
-                          role: 'mentioned',
-                          atMs: null,
-                          quote: '',
-                          charStart: null,
-                          charEnd: null,
-                        },
-                        source,
-                      )
-                    }
-                  >
-                    <span className="hd-src-name">{sourceName}</span>
-                    {at && <span className="hd-ts">{at}</span>}
-                    {!at && source.kind === 'note' && citation && (
-                      <span className="hd-ts">{t('history-passage')}</span>
-                    )}
-                  </Button>
+                  <span className="hd-reason">{historyReason(t, entry)}</span>
                 </>
+              ) : (
+                source && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <Button
+                      className="hd-src"
+                      aria-label={
+                        at
+                          ? t('history-open-source-at', { source: sourceName, at })
+                          : t('history-open-source', { source: sourceName })
+                      }
+                      onPress={() =>
+                        onOpenCitation(
+                          citation ?? {
+                            sourceId: source.id,
+                            role: 'mentioned',
+                            atMs: null,
+                            quote: '',
+                            charStart: null,
+                            charEnd: null,
+                          },
+                          source,
+                        )
+                      }
+                    >
+                      <span className="hd-src-name">{sourceName}</span>
+                      {at && <span className="hd-ts">{at}</span>}
+                      {!at && source.kind === 'note' && citation && (
+                        <span className="hd-ts">{t('history-passage')}</span>
+                      )}
+                    </Button>
+                  </>
+                )
               )}
             </>
           ) : (

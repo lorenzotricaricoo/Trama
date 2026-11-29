@@ -58,6 +58,8 @@ export interface SourceCounts {
   notes: number;
   /** Sources of every kind that belong to no project. */
   withoutProject: number;
+  /** Sources in the trash, of every kind and project; unknown in search results. */
+  trash?: number;
 }
 
 /** Which sources a list keeps by project: those of one project, or those of none. */

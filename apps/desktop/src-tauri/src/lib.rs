@@ -27,6 +27,7 @@ mod settings;
 mod shortcut;
 mod source_knowledge;
 mod summary;
+mod trash;
 mod tray;
 
 use std::path::{Path, PathBuf};
@@ -377,6 +378,10 @@ pub fn run() {
             notes::source_counts,
             search::search_knowledge,
             notes::import_notes,
+            trash::trash_source,
+            trash::restore_source,
+            trash::delete_source_for_good,
+            trash::list_trash,
             notes::choose_notes_to_import,
             meetings::get_meeting,
             knowledge::list_projects,
@@ -484,6 +489,8 @@ pub fn run() {
                     Ok(jobs) => activity::seed(app.handle(), &jobs),
                     Err(err) => eprintln!("trama: cannot read the queued jobs: {err}"),
                 }
+                // What has been in the trash for 30 days goes now, then once a day.
+                trash::start_purge(app.handle(), Arc::clone(&core.library));
                 app.manage(core);
             }
             app.manage(models::start(app.handle())?);

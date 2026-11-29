@@ -9,6 +9,7 @@ import type { ItemHit } from '../search/api';
 import type { Navigation, ScreenId } from '../shell/navigation';
 import type { ShowNotice } from '../shell/Notice';
 import { SettingsScreen } from '../settings/SettingsScreen';
+import type { MoveToTrash, TrashTarget } from '../trash/useTrash';
 import { HomeScreen } from './HomeScreen';
 import { SourcesScreen } from './SourcesScreen';
 
@@ -52,6 +53,21 @@ export function itemOpener(nav: Navigation, openCitation: OpenCitation): (hit: I
   };
 }
 
+/**
+ * Moves the source of a page to the trash, then leaves the page (Back, else Sources);
+ * *Undo* opens it again.
+ */
+export function trashFromPage(nav: Navigation, moveToTrash: MoveToTrash) {
+  return (target: TrashTarget) => {
+    const reopen = () => nav.navigate(target.kind, target.id);
+    void moveToTrash(target, { onRestored: reopen }).then((moved) => {
+      if (!moved) return;
+      if (nav.canGoBack) nav.back();
+      else nav.navigate('sources');
+    });
+  };
+}
+
 export function Screen({
   id,
   nav,
@@ -62,6 +78,8 @@ export function Screen({
   projects,
   onDoubtsChanged,
   doubtCount = 0,
+  onTrash,
+  onSourcesChanged,
 }: {
   id: ScreenId;
   nav: Navigation;
@@ -76,7 +94,12 @@ export function Screen({
   onDoubtsChanged?: () => void;
   /** Doubts waiting, as the sidebar counts them. */
   doubtCount?: number;
+  /** Moves a source to the trash, with *Undo*. */
+  onTrash?: MoveToTrash;
+  /** Sources changed on a screen (the trash): the other lists read again. */
+  onSourcesChanged?: () => void;
 }) {
+  const fromPage = onTrash ? trashFromPage(nav, onTrash) : undefined;
   switch (id) {
     case 'home':
       return (
@@ -113,6 +136,9 @@ export function Screen({
           onOpenMeeting={(meetingId, atMs) => nav.navigate('meeting', meetingId, atMs)}
           onNewNote={() => nav.navigate('note')}
           projects={projects.list}
+          onTrash={onTrash}
+          onSourcesChanged={onSourcesChanged}
+          onNotice={onNotice}
         />
       );
     case 'projects':
@@ -182,6 +208,7 @@ export function Screen({
             onProjectsChanged={projects.reload}
             onOpenProject={(projectId) => nav.navigate('project', projectId)}
             onOpenPerson={(personId) => nav.navigate('people', personId)}
+            onTrash={fromPage}
           />
         </Suspense>
       );
@@ -197,6 +224,7 @@ export function Screen({
             onProjectsChanged={projects.reload}
             onOpenProject={(projectId) => nav.navigate('project', projectId)}
             onOpenPerson={(personId) => nav.navigate('people', personId)}
+            onTrash={fromPage}
           />
         </Suspense>
       );

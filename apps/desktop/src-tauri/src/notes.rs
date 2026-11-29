@@ -120,6 +120,8 @@ pub struct SourceCountsPayload {
     pub notes: u32,
     /// Sources of every kind that belong to no project.
     pub without_project: u32,
+    /// Sources in the trash, of every kind and project.
+    pub trash: u32,
 }
 
 /// Where a page of sources ends; passed back as `before` to get the next page.
@@ -401,8 +403,8 @@ pub fn search_sources(
     Ok(results)
 }
 
-/// How many meetings and notes are not in the trash (of one `project`, when given), and
-/// how many sources belong to no project.
+/// How many meetings and notes are not in the trash (of one `project`, when given), how
+/// many sources belong to no project, and how many are in the trash.
 #[tauri::command]
 pub fn source_counts(
     core: State<'_, Core>,
@@ -416,10 +418,12 @@ pub fn source_counts(
     let without = library
         .source_counts_in(ProjectFilter::Without)
         .map_err(|err| err.to_string())?;
+    let trash = library.list_trash().map_err(|err| err.to_string())?;
     Ok(SourceCountsPayload {
         meetings: counts.meetings,
         notes: counts.notes,
         without_project: without.meetings + without.notes,
+        trash: u32::try_from(trash.len()).unwrap_or(u32::MAX),
     })
 }
 

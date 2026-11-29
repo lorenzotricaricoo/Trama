@@ -33,6 +33,8 @@ import {
 import { meetingErrorMessage } from './errors';
 import { MeetingTitle } from './MeetingTitle';
 import { SummaryTile, Timestamp } from './SummaryTile';
+import { SourceMenu } from '../trash/SourceMenu';
+import { trashBlocked, type TrashTarget } from '../trash/useTrash';
 
 interface MeetingScreenProps {
   meetingId: string;
@@ -46,6 +48,8 @@ interface MeetingScreenProps {
   onProjectsChanged?: () => void;
   onOpenProject?: (projectId: string) => void;
   onOpenPerson?: (personId: string) => void;
+  /** Moves the meeting to the trash (the "…" menu). */
+  onTrash?: (target: TrashTarget) => void;
 }
 
 const noop = () => undefined;
@@ -159,6 +163,7 @@ export default function MeetingScreen({
   onProjectsChanged = noop,
   onOpenProject = noop,
   onOpenPerson = noop,
+  onTrash,
 }: MeetingScreenProps) {
   const { t, locale } = useI18n();
   const { reduceMotion } = useAppearance();
@@ -468,11 +473,19 @@ export default function MeetingScreen({
             ))}
           </div>
         </div>
-        {summary && (
-          <Button className="btn" onPress={() => copySummary(summary)}>
-            {t('meeting-copy-summary')}
-          </Button>
-        )}
+        <div className="mt-acts">
+          {summary && (
+            <Button className="btn" onPress={() => copySummary(summary)}>
+              {t('meeting-copy-summary')}
+            </Button>
+          )}
+          {onTrash && (
+            <SourceMenu
+              blocked={trashBlocked(meeting.status)}
+              onTrash={() => onTrash({ id: meeting.id, kind: 'meeting', name: shownTitle })}
+            />
+          )}
+        </div>
       </motion.header>
       <div className="mt-body mt-grid">
         <div className="mt-col">
