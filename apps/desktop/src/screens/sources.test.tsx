@@ -258,6 +258,22 @@ describe('Sources', () => {
     );
   });
 
+  it('keeps the filters and the picker when the project picked has no sources', async () => {
+    core.rows = [{ ...SYNC, projectIds: ['atlas'] }, NOTE];
+    const { user } = showSources([], [ATLAS, ORION]);
+    await screen.findByRole('row', { name: 'Roadmap sync' });
+    await user.click(screen.getByRole('button', { name: /All projects/ }));
+    await user.click(await screen.findByRole('option', { name: 'Orion' }));
+
+    expect(await screen.findByText('Nothing of this kind in this project.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Record a meeting/)).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Show' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Orion/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('row', { name: 'Roadmap sync' })).toBeInTheDocument();
+  });
+
   it('filters search results by project too', async () => {
     core.rows = [
       { ...SYNC, projectIds: ['atlas'] },
