@@ -169,7 +169,10 @@ pub fn run(
                 }
                 Err(err) => {
                     summary.sources_failed += 1;
-                    log(&format!("{} r{repeat}: failed: {}", case.id, err.code));
+                    log(&format!(
+                        "{} r{repeat}: failed: {}: {}",
+                        case.id, err.code, err.detail
+                    ));
                     ["assignment", "extraction"]
                         .iter()
                         .map(|task| {

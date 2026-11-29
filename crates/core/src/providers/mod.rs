@@ -14,7 +14,8 @@
 //!   ([`check_budget`]).
 //! - Calls are robust (principle A4): timeouts, retries with backoff, `Retry-After`,
 //!   and checks for truncated, filtered, empty and degenerate replies, all surfaced as
-//!   coded errors ([`ProviderError`]).
+//!   coded errors ([`ProviderError`]). A truncated reply is asked again with a larger
+//!   output limit while the model allows it.
 
 mod catalog;
 mod client;
@@ -24,8 +25,9 @@ pub mod structured;
 
 pub use catalog::parse_catalog;
 pub use client::{
-    ChatReply, ChatRequest, Client, ClientConfig, JsonSchema, Message, MessageRole, RequestGuard,
-    RetryPolicy, StructuredReply, TokenUsage, UsageHook, estimate_prompt_tokens, estimate_tokens,
+    ChatReply, ChatRequest, Client, ClientConfig, JsonSchema, MAX_OUTPUT_RAISES, Message,
+    MessageRole, RequestGuard, RetryPolicy, StructuredReply, TokenUsage, UNKNOWN_OUTPUT_CEILING,
+    UsageHook, estimate_prompt_tokens, estimate_tokens,
 };
 pub use error::{ErrorKind, ProviderError, bad_content_is_final, error_code};
 pub use secrets::{Keychain, MemorySecrets, Secret, SecretStore};

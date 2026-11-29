@@ -78,7 +78,7 @@ translates (`locales/<locale>/providers.ftl`).
 | HTTP 401, 403 | Stops | `auth_failed` | no |
 | HTTP 404 | Stops | `not_found` | no |
 | HTTP 400, 413, 422 | Stops; a structured call first tries a simpler response format | `bad_request` | no |
-| Reply cut at the output limit (`finish_reason` `length`) | Stops: the same request would be cut again | `truncated` | no |
+| Reply cut at the output limit: `finish_reason` `length` or `max_tokens`, or a reply that spent every output token it was allowed whatever its finish reason (some providers close a cut structured reply and say `stop`) | Asks again with twice the output limit, up to twice, within the model's limit (16,384 tokens when unknown) and the context window; a provider that refuses the larger limit ends the call | `truncated` | no |
 | Content filter or refusal | Stops | `content_filtered` | no |
 | Empty reply | Asks again | `empty_reply` | yes |
 | Structured reply that isn't JSON, or doesn't match the schema | Asks again | `invalid_json`, `schema_mismatch` | yes |
@@ -176,10 +176,16 @@ the library; `curator::job` runs it all as the `curate` job.
   less, a text without words, or a filter that leaves a candidate without a verdict is
   degenerate and asked for again.
 - **Long sources** are split on line boundaries, with the header repeated and a 10%
-  overlap, so that the largest step fits the context window with a 20% reserve. Parts
-  are merged: items with overlapping evidence or the same text once, at their highest
-  confidence; people once by name; projects at their highest confidence. A truncated
-  extraction or filter is split in half and asked again, up to three times.
+  overlap. The assignment reads parts that fit the context window with a 20% reserve
+  (usually the whole source); the extraction and the filter read parts of at most half
+  the extraction's output limit in source tokens (about 4,000 with the default 8,192),
+  since the extraction reply quotes every item and grows with the source (#140): a
+  48-minute meeting is four parts, an hour about five. A filter request judges at most
+  one candidate per 80 tokens of its output limit. Parts are merged: items with
+  overlapping evidence or the same text once, at their highest confidence; people once
+  by name; projects at their highest confidence. An extraction or filter still
+  truncated after the client's larger limits is split in half and asked again, up to
+  three times.
 - **Item projects**: when the source has more than one project, the extraction says
   which project each decision, action, requirement and open question is about (or
   none); with one project, every item goes to it.
@@ -189,7 +195,7 @@ the library; `curator::job` runs it all as the `curate` job.
   says which new action closes or updates a known one and which new decision replaces
   one; an action links only to an action, a decision only to a decision, each item at
   most once. With too many items, the most recent known ones are kept and the new ones
-  sent in several calls. The user's notes to the curator about the projects, the people
+  sent in several calls, at most one new item per 100 tokens of the reply's limit. The user's notes to the curator about the projects, the people
   named and the known items are added to the request.
 - **Applying**: every write is a change by the curator, with the run and its confidence.
   A change at or above the review threshold of the model and kind

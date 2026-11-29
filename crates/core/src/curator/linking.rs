@@ -9,7 +9,9 @@
 //! link wins).
 //!
 //! When there are too many items for one request, the known items kept are the most
-//! recent ones, and the new items are sent in several requests.
+//! recent ones, and the new items are sent in several requests: as many as fit the
+//! context, and no more than the reply can link within its output limit
+//! ([`LINK_REPLY_TOKENS`]), so a long meeting with many new items is not cut off (#140).
 
 use std::collections::HashSet;
 
@@ -27,6 +29,11 @@ const PROMPT_ALLOWANCE_TOKENS: u32 = 300;
 
 /// Share of the room left unused, in percent, as for the other steps.
 const INPUT_RESERVE_PERCENT: u32 = 20;
+
+/// Tokens of reply a new item can take: one link with its ids, relation, confidence and
+/// a short reason, with room to spare. The new items of a request are at most the
+/// output limit over this.
+pub const LINK_REPLY_TOKENS: u32 = 100;
 
 /// A decision in force or an open action of a project of the source, from an earlier
 /// source.
@@ -201,19 +208,12 @@ pub fn link(
         .map(|&index| known_view(index, &known[index]))
         .collect();
     let new_room = room.saturating_sub(used).max(1);
-
-    let mut chunks: Vec<Vec<usize>> = vec![Vec::new()];
-    let mut chunk_tokens = 0u32;
-    for &candidate in &new {
-        let tokens = view_tokens(&new_view(candidate, &curation.candidates[candidate]));
-        if chunk_tokens.saturating_add(tokens) > new_room && !chunks[chunks.len() - 1].is_empty() {
-            chunks.push(Vec::new());
-            chunk_tokens = 0;
-        }
-        chunk_tokens = chunk_tokens.saturating_add(tokens);
-        let last = chunks.len() - 1;
-        chunks[last].push(candidate);
-    }
+    let per_request = usize::try_from(output / LINK_REPLY_TOKENS)
+        .unwrap_or(usize::MAX)
+        .max(1);
+    let chunks = chunks(&new, new_room, per_request, |candidate| {
+        view_tokens(&new_view(candidate, &curation.candidates[candidate]))
+    });
 
     let schema = prompt::schema(Step::Linking, language, &[]);
     let system = prompt::system(Step::Linking, language, &[]);
@@ -244,6 +244,32 @@ pub fn link(
         }
     }
     Ok(at_most_once(links))
+}
+
+/// `new` in consecutive requests of at most `room` tokens (a single item may pass it) and
+/// at most `per_request` items.
+fn chunks(
+    new: &[usize],
+    room: u32,
+    per_request: usize,
+    tokens: impl Fn(usize) -> u32,
+) -> Vec<Vec<usize>> {
+    let mut chunks: Vec<Vec<usize>> = vec![Vec::new()];
+    let mut chunk_tokens = 0u32;
+    for &candidate in new {
+        let tokens = tokens(candidate);
+        let last = &chunks[chunks.len() - 1];
+        if !last.is_empty()
+            && (chunk_tokens.saturating_add(tokens) > room || last.len() >= per_request)
+        {
+            chunks.push(Vec::new());
+            chunk_tokens = 0;
+        }
+        chunk_tokens = chunk_tokens.saturating_add(tokens);
+        let last = chunks.len() - 1;
+        chunks[last].push(candidate);
+    }
+    chunks
 }
 
 /// The number after `prefix` in an id like `k3`, from 1.
@@ -447,6 +473,27 @@ mod tests {
             item(ItemKind::Action, "Preparo la demo.", ItemState::Open),
         ]);
         assert_eq!(linkable(&curation), vec![2]);
+    }
+
+    #[test]
+    fn new_items_are_sent_within_the_room_and_the_reply_limit() {
+        let new: Vec<usize> = (0..50).collect();
+        // The reply limit: the default output allows 20 items per request.
+        let per_request = (LINKING_OUTPUT_TOKENS / LINK_REPLY_TOKENS) as usize;
+        assert_eq!(per_request, 20);
+        let sizes: Vec<usize> = chunks(&new, 100_000, per_request, |_| 30)
+            .iter()
+            .map(Vec::len)
+            .collect();
+        assert_eq!(sizes, [20, 20, 10]);
+        // The room: 100 tokens hold three items of 30.
+        let sizes: Vec<usize> = chunks(&new[..7], 100, per_request, |_| 30)
+            .iter()
+            .map(Vec::len)
+            .collect();
+        assert_eq!(sizes, [3, 3, 1]);
+        // An item larger than the room goes alone.
+        assert_eq!(chunks(&[0, 1], 10, 20, |_| 30), [vec![0], vec![1]]);
     }
 
     #[test]
