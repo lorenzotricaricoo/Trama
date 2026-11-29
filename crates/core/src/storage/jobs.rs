@@ -40,7 +40,7 @@ pub const JOB_ERROR_NO_MODEL: &str = "no_model_for_task";
 pub const JOB_WAITS_FOR_USER: Timestamp = Timestamp::MAX;
 
 text_enum! {
-    /// What a job does to its target source.
+    /// What a job does to its target: a source, or a page for [`JobKind::WritePage`].
     JobKind {
         /// Transcribe a meeting's audio.
         Transcribe = "transcribe",
@@ -53,11 +53,15 @@ text_enum! {
         /// The curator's periodic pass over the whole knowledge (duplicates, conflicts,
         /// stale actions); it has no target.
         Maintain = "maintain",
+        /// Write a new version of a stale project or person page (phase 2); the target is
+        /// a page.
+        WritePage = "write_page",
     }
 }
 
 impl JobKind {
-    /// Whether a job of this kind works on a target (a source); `maintain` does not.
+    /// Whether a job of this kind works on a target (a source or a page); `maintain` does
+    /// not.
     pub const fn has_target(self) -> bool {
         !matches!(self, Self::Maintain)
     }
@@ -77,12 +81,14 @@ text_enum! {
     }
 }
 
-/// A unit of background work, on one source or (a periodic pass) on none.
+/// A unit of background work: on one source, on one page (`write_page`), or (a
+/// periodic pass) on none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {
     pub id: Id,
     pub kind: JobKind,
-    /// The source the job works on; `None` for a pass with no target (`maintain`).
+    /// The source the job works on, or the page of a [`JobKind::WritePage`] job; `None`
+    /// for a pass with no target (`maintain`).
     pub target_id: Option<Id>,
     pub state: JobState,
     /// Attempts started so far, including the running one.
@@ -105,7 +111,7 @@ impl Job {
         matches!(self.state, JobState::Queued | JobState::Running)
     }
 
-    /// The source of a job that has one: every kind but `maintain`.
+    /// The source (or page, for `write_page`) of a job that has one: every kind but `maintain`.
     pub fn target(&self) -> Result<Id> {
         self.target_id
             .ok_or(StorageError::Invalid("this job has no target"))
@@ -246,14 +252,27 @@ impl Library {
         }
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let source = super::sources::load_source(&tx, target_id)?;
-        if source.deleted_at.is_some() {
-            return Err(StorageError::not_found("source", target_id));
-        }
-        if matches!(kind, JobKind::Transcribe | JobKind::DeleteAudio)
-            && source.kind != SourceKind::Meeting
-        {
-            return Err(StorageError::Invalid("this job only applies to meetings"));
+        if kind == JobKind::WritePage {
+            let page: Option<String> = tx
+                .query_row(
+                    "SELECT id FROM page WHERE id = ?1",
+                    [target_id.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if page.is_none() {
+                return Err(StorageError::not_found("page", target_id));
+            }
+        } else {
+            let source = super::sources::load_source(&tx, target_id)?;
+            if source.deleted_at.is_some() {
+                return Err(StorageError::not_found("source", target_id));
+            }
+            if matches!(kind, JobKind::Transcribe | JobKind::DeleteAudio)
+                && source.kind != SourceKind::Meeting
+            {
+                return Err(StorageError::Invalid("this job only applies to meetings"));
+            }
         }
         let existing = tx
             .query_row(
@@ -341,8 +360,8 @@ impl Library {
     }
 
     /// Takes the next due job of one of `kinds` and marks it running. Jobs on sources in
-    /// the trash wait until the source is restored (or purged with it); a job with no
-    /// target runs whenever it is due.
+    /// the trash wait until the source is restored (or purged with it); jobs on a page,
+    /// and a job with no target, run whenever they are due.
     pub fn claim_job(&mut self, kinds: &[JobKind]) -> Result<Option<Job>> {
         if kinds.is_empty() {
             return Ok(None);

@@ -1,0 +1,186 @@
+//! The `write_page` job: a new version of a stale page (ADR 0009, "Pages").
+//!
+//! Changes queue it, debounced ([`crate::storage::PAGE_WRITE_DELAY_MS`]); the runner's
+//! sweep queues the stale pages left without a job ([`JobHandler::due`]).
+//!
+//! - Without a model for the `page_writing` task the job does nothing and the page stays
+//!   stale: it is written once a model is chosen. Nothing fails.
+//! - A page whose subject is gone, or the user's own page, is not written.
+//! - The stale mark is taken off when the job reads the page, and put back if it fails, so
+//!   a change made while it runs is written by the next run.
+//! - Only the sections whose facts changed are written; the others are copied. When
+//!   nothing changed, no version is added.
+
+use std::sync::Arc;
+
+use super::input::{self, BuiltInput};
+use super::{PAGE_PROMPT_VERSION, Plan, Previous, compose, only, parse_body, plan};
+use crate::jobs::{JobContext, JobError, JobHandler};
+use crate::providers::{self, ClientConfig, ErrorKind, SecretStore, TaskModelClient};
+use crate::storage::{
+    Id, Job, JobKind, JobState, Library, ModelTask, NewPageVersion, Result, Timestamp,
+};
+
+/// The language the pages are written in: the app's interface language.
+pub type Language = Arc<dyn Fn() -> String + Send + Sync>;
+
+/// Handler for [`JobKind::WritePage`].
+pub struct WritePage {
+    secrets: Arc<dyn SecretStore>,
+    config: ClientConfig,
+    language: Language,
+}
+
+impl std::fmt::Debug for WritePage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WritePage")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the job read before calling the model.
+struct Prepared {
+    model: TaskModelClient,
+    built: BuiltInput,
+    previous: Option<Previous>,
+    plan: Plan,
+    language: String,
+    stale_since: Timestamp,
+}
+
+impl WritePage {
+    pub fn new(secrets: Arc<dyn SecretStore>, config: ClientConfig, language: Language) -> Self {
+        Self {
+            secrets,
+            config,
+            language,
+        }
+    }
+
+    /// Reads the page; `None` when there is nothing to write.
+    fn prepare(&self, library: &mut Library, page_id: Id) -> Result<Option<Prepared>, JobError> {
+        let Ok(page) = library.page(page_id) else {
+            return Ok(None);
+        };
+        let model = match providers::task_client(
+            library,
+            self.secrets.as_ref(),
+            ModelTask::PageWriting,
+            self.config.clone(),
+        ) {
+            Ok(model) => model,
+            // No page writer: the page waits, still stale, for one to be chosen.
+            Err(err) if err.kind == ErrorKind::NoModelForTask => return Ok(None),
+            Err(err) => return Err(err.into()),
+        };
+        let now = library.now();
+        let stale_since = library.take_page_stale(page_id)?.unwrap_or(now);
+        let Some(built) = input::build(library, &page)? else {
+            return Ok(None);
+        };
+        let previous = match library.latest_page_version(page_id)? {
+            Some(version) => Some(Previous {
+                language: version.language,
+                sections: parse_body(&version.body),
+                fingerprints: version.sections,
+            }),
+            None => None,
+        };
+        let language = (self.language)();
+        let plan = plan(&built.input, previous.as_ref(), &language);
+        Ok(Some(Prepared {
+            model,
+            built,
+            previous,
+            plan,
+            language,
+            stale_since,
+        }))
+    }
+
+    fn attempt(&self, job: &Job, ctx: &JobContext, prepared: Prepared) -> Result<(), JobError> {
+        let Prepared {
+            model,
+            built,
+            previous,
+            plan,
+            language,
+            ..
+        } = prepared;
+        let page_id = job.target()?;
+        if plan.unchanged(previous.as_ref()) {
+            return Ok(());
+        }
+        if plan.copied.is_empty() && plan.rewrite.is_empty() {
+            // Nothing left to say (every item removed): the last version stays.
+            return Ok(());
+        }
+        let model_id = model.model.model_id.clone();
+        let written = if plan.rewrite.is_empty() {
+            super::Written::default()
+        } else {
+            let model = model.recording_usage(ctx.shared_library());
+            ctx.progress(0.1);
+            super::write_sections(&model, &only(&built.input, &plan.rewrite), &language)?
+        };
+        if ctx.should_stop() {
+            return Err(JobError::stopped());
+        }
+        let cite = |id: &str| built.citations.get(id).copied();
+        let sections = compose(&built.input, previous.as_ref(), &plan, &written, &cite);
+        if sections.is_empty() {
+            return Ok(());
+        }
+        let mut fingerprints = plan.fingerprints.clone();
+        fingerprints.retain(|key, _| sections.iter().any(|s| &s.key == key));
+        let version = NewPageVersion {
+            body: super::render_body(&sections),
+            language,
+            model: model_id,
+            prompt_version: PAGE_PROMPT_VERSION.to_owned(),
+            sections: fingerprints,
+            citations: super::citations_of(&sections),
+        };
+        let mut library = ctx.library();
+        if library.job(job.id)?.state != JobState::Running {
+            return Err(JobError::stopped());
+        }
+        let stored = library.add_page_version(page_id, &version)?;
+        eprintln!(
+            "trama: wrote version {} of page {page_id}: {} sections written, {} copied, {} sentences dropped",
+            stored.number,
+            plan.rewrite.len(),
+            plan.copied.len(),
+            written.dropped,
+        );
+        Ok(())
+    }
+}
+
+impl JobHandler for WritePage {
+    fn kind(&self) -> JobKind {
+        JobKind::WritePage
+    }
+
+    fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
+        let page_id = job.target()?;
+        let Some(prepared) = self.prepare(&mut ctx.library(), page_id)? else {
+            return Ok(());
+        };
+        let stale_since = prepared.stale_since;
+        let result = self.attempt(job, ctx, prepared);
+        if result.is_err()
+            && let Err(err) = ctx.library().restore_page_stale(page_id, stale_since)
+        {
+            eprintln!("trama: cannot mark page {page_id} stale again: {err}");
+        }
+        ctx.progress(1.0);
+        result
+    }
+
+    /// Stale pages without a job, once a page writer is chosen.
+    fn due(&self, library: &Library) -> Result<Vec<Id>> {
+        library.pages_to_write()
+    }
+}

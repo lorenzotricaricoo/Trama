@@ -77,6 +77,38 @@ const row = (id: string, name: string, role = ''): PersonRow => ({
 
 const GIULIA_PAGE: PersonPage = {
   person: { id: 'giulia', name: 'Giulia Rossi', role: 'Acme', isMe: false, aliases: ['Giuli'] },
+  overview: {
+    pageId: 'page-giulia',
+    versionId: 'pv1',
+    number: 1,
+    versions: 1,
+    writtenAt: NOV(20),
+    language: 'en',
+    model: 'strong',
+    stale: true,
+    sections: [
+      {
+        key: 'role',
+        sentences: [
+          {
+            text: 'Giulia runs the infrastructure at Acme.',
+            citations: [
+              {
+                sourceId: 'review',
+                role: 'mentioned',
+                atMs: 60_000,
+                quote: 'Giulia moves the servers',
+                charStart: null,
+                charEnd: null,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    sentences: [],
+  },
+  overviewStatus: 'ready',
   projects: [
     project('atlas', 'Atlas', 'globe-hemisphere-west'),
     project('hosting', 'Hosting move', 'cloud-arrow-up'),
@@ -120,9 +152,13 @@ const GIULIA_PAGE: PersonPage = {
   history: 3,
 };
 
+GIULIA_PAGE.overview!.sentences = GIULIA_PAGE.overview!.sections.flatMap((s) => s.sentences);
+
 const MARCO_PAGE: PersonPage = {
   ...GIULIA_PAGE,
   person: { id: 'marco', name: 'Marco Ferri', role: '', isMe: false, aliases: [] },
+  overview: null,
+  overviewStatus: 'empty',
   projects: [],
   actions: [],
   mentions: [],
@@ -173,6 +209,45 @@ describe('People', () => {
     expect(screen.getByText('Giulia moves the servers')).toBeInTheDocument();
     expect(screen.getByText('Giulia has the keys')).toBeInTheDocument();
     expect(screen.getByText('Send the test keys')).toBeInTheDocument();
+  });
+
+  it('shows the overview of a person below their projects, cited', async () => {
+    const { user, onOpenCitation } = renderPeople('giulia');
+    const overview = await screen.findByRole('region', { name: 'Overview' });
+    expect(
+      within(overview).getByText('Giulia runs the infrastructure at Acme.'),
+    ).toBeInTheDocument();
+    expect(within(overview).getByText('being updated with the latest sources')).toBeInTheDocument();
+    expect(within(overview).getByRole('button', { name: '1 version' })).toBeInTheDocument();
+    await user.click(
+      within(overview).getByRole('button', { name: 'Citation 2: Hosting review · opens at 01:00' }),
+    );
+    expect(onOpenCitation).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceId: 'review', atMs: 60_000 }),
+      REVIEW,
+    );
+    // The overview comes after the projects, before the actions.
+    const projects = screen.getByRole('group', { name: 'Projects' });
+    expect(
+      projects.compareDocumentPosition(overview) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('explains an empty overview', async () => {
+    renderPeople('marco');
+    expect(
+      await screen.findByText(/the curator writes one once the sources mention this person/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows no overview on the page of the user', async () => {
+    core.people = [{ ...row('me', 'Lia'), isMe: true }];
+    core.pages = {
+      me: { ...MARCO_PAGE, person: { id: 'me', name: 'Lia', role: '', isMe: true, aliases: [] } },
+    };
+    renderPeople('me');
+    expect(await screen.findByRole('heading', { level: 2, name: /Lia/ })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Overview' })).not.toBeInTheDocument();
   });
 
   it('opens a mention at its minute', async () => {

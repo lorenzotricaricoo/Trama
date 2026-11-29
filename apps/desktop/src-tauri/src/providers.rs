@@ -347,6 +347,10 @@ pub async fn set_task_model(
         if chosen {
             core.runner.notify();
         }
+        // The pages left stale while there was no page writer are queued now.
+        if chosen && task == ModelTask::PageWriting {
+            core.runner.request_sweep();
+        }
         Ok(())
     })
     .await

@@ -525,6 +525,44 @@ describe('SettingsScreen safeguards', () => {
     );
   });
 
+  it('chooses the model that writes the pages of projects and people', async () => {
+    const provider: Provider = {
+      id: '0190b1c2-0000-7000-8000-000000000004',
+      name: 'Local',
+      baseUrl: 'http://127.0.0.1:8080/v1',
+      needsKey: false,
+      hasKey: false,
+      catalogFetchedAt: null,
+      models: [
+        {
+          modelId: 'strong-model',
+          listed: true,
+          catalogContextTokens: 200_000,
+          catalogMaxOutputTokens: 8192,
+          contextTokensOverride: null,
+          maxOutputTokensOverride: null,
+          inputPriceMicros: null,
+          outputPriceMicros: null,
+        },
+      ],
+    };
+    const calls = mockShell({ list_providers: () => [provider], task_models: () => [] });
+    const user = renderSettings();
+    await user.click(await screen.findByRole('tab', { name: 'Providers and models' }));
+    expect(await screen.findByText('Pages')).toBeInTheDocument();
+    expect(screen.getByText(/A stronger model writes better pages/)).toBeInTheDocument();
+    const pages = screen.getAllByRole('button', { name: /Pages/ }).at(-1);
+    if (!pages) throw new Error('no Pages field');
+    await user.click(pages);
+    await user.click(await screen.findByRole('option', { name: 'Local › strong-model' }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.cmd === 'set_task_model')?.args).toEqual({
+        task: 'page_writing',
+        choice: { task: 'page_writing', providerId: provider.id, modelId: 'strong-model' },
+      }),
+    );
+  });
+
   it('ignores an older answer that arrives after a newer change', async () => {
     const answers: ((value: unknown) => void)[] = [];
     mockShell({

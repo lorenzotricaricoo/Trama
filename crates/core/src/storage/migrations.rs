@@ -19,6 +19,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0007_knowledge_search.sql"),
     include_str!("migrations/0008_change_source.sql"),
     include_str!("migrations/0009_maintenance.sql"),
+    include_str!("migrations/0010_page_sections.sql"),
 ];
 
 /// Schema version written by this build.

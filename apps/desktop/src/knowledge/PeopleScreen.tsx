@@ -43,6 +43,7 @@ import { CuratorNotes, type CuratorNotesHandle } from './CuratorNotes';
 import { initials, personName, useDay } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
 import { MergeDialog } from './MergeDialog';
+import { Overview } from './Overview';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise, Tile } from './Tile';
 import { useChangeNotice, useUndoRedo } from './useChangeNotice';
@@ -374,6 +375,17 @@ function PersonDetail({
           </MenuTrigger>
         </div>
       </motion.div>
+
+      {!person.isMe && (
+        <Overview
+          overview={page.overview}
+          status={page.overviewStatus}
+          subject="person"
+          name={name}
+          sources={sources}
+          onOpenCitation={onOpenCitation}
+        />
+      )}
 
       <Tile
         title={t('person-actions')}

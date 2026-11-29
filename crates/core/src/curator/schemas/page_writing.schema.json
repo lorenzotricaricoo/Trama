@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "properties": {
+    "sections": {
+      "type": "array",
+      "description": "The sections listed in the input, each once.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {"type": "string", "enum": ["goal", "state", "role", "work", "actions"]},
+          "sentences": {
+            "type": "array",
+            "description": "The sentences of the section, in reading order.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {"type": "string", "description": "One sentence in Italian, without ids."},
+                "citations": {
+                  "type": "array",
+                  "description": "Ids of the facts and quotes of this section that support the sentence.",
+                  "items": {"type": "string"}
+                }
+              },
+              "required": ["text", "citations"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["key", "sentences"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["sections"],
+  "additionalProperties": false
+}

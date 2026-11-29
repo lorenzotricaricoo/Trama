@@ -30,7 +30,8 @@ use super::knowledge::{
     Actor, CHANGE_COLUMNS, Change, ChangeOutcome, ChangeReason, ChangeState, ItemKind, NewChange,
     NewEvidence, Operation, SkipReason, TargetKind, change_row,
 };
-use super::{Id, Library, Result, StorageError, Timestamp, new_id};
+use super::pages::touch_page;
+use super::{Id, Library, PageSubject, Result, StorageError, Timestamp, new_id};
 
 /// Field values by column name, as stored in a change.
 pub type Fields = serde_json::Map<String, Value>;
@@ -535,20 +536,18 @@ fn source_of(
 /// A page subject: `project` or `person`, and its id.
 pub(super) type Subject = (&'static str, Id);
 
-/// Marks for rewriting the pages of these subjects that exist.
+/// Marks for rewriting the pages of these subjects, creating the pages they don't have
+/// yet, and queues their writing ([`super::pages`]).
 pub(super) fn mark_pages_stale(
     conn: &Connection,
     now: Timestamp,
     subjects: impl IntoIterator<Item = Subject>,
 ) -> Result<()> {
-    let mut stmt = conn.prepare_cached(
-        "UPDATE page SET stale_since = ?3
-         WHERE subject_kind = ?1 AND subject_id = ?2 AND stale_since IS NULL",
-    )?;
     let mut seen = HashSet::new();
     for (kind, id) in subjects {
         if seen.insert((kind, id)) {
-            stmt.execute(params![kind, id.to_string(), now])?;
+            let kind = kind.parse::<PageSubject>()?;
+            touch_page(conn, now, kind, id)?;
         }
     }
     Ok(())

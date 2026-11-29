@@ -355,12 +355,11 @@ mod tests {
             .unwrap()
             .applied()
             .unwrap();
-        // A page written after those changes, not stale.
+        // The changes created the project's page; a version written since, not stale.
         library
             .conn
             .execute(
-                "INSERT INTO page (id, subject_kind, subject_id, created_at)
-                 VALUES ('01900000-0000-7000-8000-0000000000aa', 'project', ?1, 1)",
+                "UPDATE page SET stale_since = NULL WHERE subject_id = ?1",
                 [project.to_string()],
             )
             .unwrap();

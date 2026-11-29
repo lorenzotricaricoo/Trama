@@ -15,6 +15,7 @@ mod menu;
 mod models;
 mod notes;
 mod onboarding;
+mod pages;
 mod profile;
 mod providers;
 mod quit;
@@ -30,6 +31,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tauri::{AppHandle, Manager, RunEvent, Runtime, State, WindowEvent};
 use trama_core::config::{AppConfig, CONFIG_FILE, config_notice};
+use trama_core::curator::pages::WritePage;
 use trama_core::curator::{Curate, Maintain};
 use trama_core::i18n::{Catalog, Localizer, system_locales};
 use trama_core::jobs::{DeleteAudio, JobHandler, Runner, Transcribe};
@@ -240,6 +242,14 @@ fn apply_locale<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<String> {
     Ok(locale)
 }
 
+/// The language pages are written in: the interface locale, read when a page is written.
+fn page_language<R: Runtime>(app: AppHandle<R>) -> trama_core::curator::pages::job::Language {
+    Arc::new(move || {
+        app.try_state::<AppState>()
+            .map_or_else(|| "en".to_owned(), |state| state.locale())
+    })
+}
+
 /// Opens the library and starts the job runner with the handlers available so far.
 fn start_core<R: Runtime>(
     app: &AppHandle<R>,
@@ -262,6 +272,11 @@ fn start_core<R: Runtime>(
         Arc::new(Summarize::new(Arc::new(Keychain), ClientConfig::default())),
         Arc::new(Curate::new(Arc::new(Keychain), ClientConfig::default())),
         Arc::new(Maintain::new(Arc::new(Keychain), ClientConfig::default())),
+        Arc::new(WritePage::new(
+            Arc::new(Keychain),
+            ClientConfig::default(),
+            page_language(app.clone()),
+        )),
     ];
     let runner = Runner::start(
         Arc::clone(&library),
@@ -363,6 +378,8 @@ pub fn run() {
             meetings::get_meeting,
             knowledge::list_projects,
             knowledge::get_project_page,
+            pages::list_page_versions,
+            pages::get_page_version,
             knowledge::update_project_details,
             knowledge::merge_projects,
             knowledge::undo_change,

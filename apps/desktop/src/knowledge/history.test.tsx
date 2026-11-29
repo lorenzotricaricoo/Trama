@@ -86,6 +86,8 @@ const KEYS = item({
 
 function page(notes: CuratorNote[] = []): ProjectPage {
   return {
+    overview: null,
+    overviewStatus: 'no_model',
     project: {
       id: 'atlas',
       name: 'Atlas',
