@@ -29,6 +29,17 @@ use super::{Id, Result, Timestamp, id_column};
 const SHOWN: &str = "(e.change_id IS NULL
      OR (SELECT state FROM change WHERE id = e.change_id) = 'applied')";
 
+/// The SQL condition that the item `i` was first said in a version of the source `?1`:
+/// evidence `opened` there, shown.
+pub(super) fn opened_in_source() -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM evidence e
+                 JOIN source_version v ON v.id = e.version_id
+                 WHERE e.item_id = i.id AND v.source_id = ?1 AND e.role = 'opened'
+                   AND {SHOWN})"
+    )
+}
+
 fn ids(conn: &Connection, sql: &str, source_id: Id) -> Result<Vec<Id>> {
     let mut stmt = conn.prepare_cached(sql)?;
     let rows = stmt.query_map([source_id.to_string()], |row| id_column(row, 0))?;

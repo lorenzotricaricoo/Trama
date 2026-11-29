@@ -1613,21 +1613,13 @@ impl Library {
     /// applied) that are neither removed nor merged, oldest first: what an earlier run of
     /// the curator on the source found.
     pub fn items_from_source(&self, source_id: Id) -> Result<Vec<Item>> {
-        let columns = ITEM_COLUMNS
-            .split(", ")
-            .map(|c| format!("i.{c}"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let columns = prefixed(ITEM_COLUMNS, "i");
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {columns} FROM item i
              WHERE i.removed_at IS NULL AND i.merged_into_id IS NULL
-               AND EXISTS (
-                   SELECT 1 FROM evidence e
-                   JOIN source_version v ON v.id = e.version_id
-                   LEFT JOIN change c ON c.id = e.change_id
-                   WHERE e.item_id = i.id AND v.source_id = ?1 AND e.role = 'opened'
-                     AND (e.change_id IS NULL OR c.state = 'applied'))
-             ORDER BY i.created_at, i.id"
+               AND {}
+             ORDER BY i.created_at, i.id",
+            source_changes::opened_in_source()
         ))?;
         let rows = stmt.query_map([source_id.to_string()], item_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1699,11 +1691,7 @@ impl Library {
 
     /// Doubts in one of `states` (an SQL list) asked by runs on this source.
     fn source_doubts(&self, source_id: Id, states: &str) -> Result<Vec<Doubt>> {
-        let columns = DOUBT_COLUMNS
-            .split(", ")
-            .map(|c| format!("d.{c}"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let columns = prefixed(DOUBT_COLUMNS, "d");
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {columns} FROM doubt d
              JOIN curation c ON c.id = d.curation_id

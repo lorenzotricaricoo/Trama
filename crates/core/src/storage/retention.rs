@@ -14,7 +14,7 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use super::{AudioRetention, Id, Library, Result, Timestamp, id_column};
 
-/// Milliseconds in a day, the unit of the retention periods.
+/// Milliseconds in a day: the unit of the retention periods, and of every count of days.
 pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// What applying a retention setting would do to the audio that exists now.

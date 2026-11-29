@@ -14,7 +14,7 @@
 //!   at a time, oldest first, when nothing else is due ([`JobHandler::when_idle`],
 //!   [`Library::next_backlog_source`]);
 //! - once that backlog is over, a source the curator read **before the backlog was
-//!   over**, again, once ([`Library::next_backlog_reread`]): it may now close actions
+//!   over**, again, once ([`Library::backlog_reread_source`]): it may now close actions
 //!   and update items of the older sources read after it;
 //! - a source **restored from the trash** that went there while the job read it, again
 //!   ([`Library::restore`]; one restored by 0.2.0 when nothing else is due,
@@ -39,8 +39,8 @@ use crate::jobs::{JobContext, JobError, JobHandler};
 use crate::providers::{self, ClientConfig, ProviderError, SecretStore, TaskModelClient};
 use crate::storage::{
     CurationState, Id, ItemFilter, ItemKind, ItemState, JOB_ERROR_NO_MODEL, JOB_WAITS_FOR_USER,
-    Job, JobKind, JobState, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind,
-    TargetKind, Timestamp,
+    Job, JobKind, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind, TargetKind,
+    Timestamp, date_of,
 };
 
 /// Share of the progress bar taken by assignment, extraction and filter; linking and
@@ -226,7 +226,7 @@ impl Curate {
             return Ok(());
         };
         eprintln!(
-            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete",
+            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} known items left out of linking for lack of room",
             job.target()?,
             report.applied,
             report.doubts,
@@ -236,6 +236,7 @@ impl Curate {
             report.retracted,
             report.refused,
             report.obsolete,
+            report.known_left_out,
         );
         ctx.progress(1.0);
         Ok(())
@@ -273,12 +274,19 @@ impl Curate {
                 }
             }
             let occurred_at = library.source(source_id)?.occurred_at;
-            known_items(&library, source_id, occurred_at, &projects, &curation)?
+            known_items(
+                &library,
+                source_id,
+                occurred_at,
+                &projects,
+                &curation,
+                self.utc_offset_minutes,
+            )?
         };
         if ctx.should_stop() {
             return Err(JobError::stopped());
         }
-        let links = linking::link(
+        let linked = linking::link(
             &prepared.model,
             &prepared.text,
             &curation,
@@ -290,7 +298,7 @@ impl Curate {
 
         let mut library = ctx.library();
         // Cancelled, or the app stopping: write nothing.
-        if ctx.should_stop() || library.job(job.id)?.state != JobState::Running {
+        if !ctx.still_running(&library)? {
             return Err(JobError::stopped());
         }
         // Trashed while the model read it: trashing hid what existed then, so writing now
@@ -299,7 +307,7 @@ impl Curate {
         if library.source(source_id)?.deleted_at.is_some() {
             return Ok(None);
         }
-        let report = apply::apply(
+        let mut report = apply::apply(
             &mut library,
             &Input {
                 source_id,
@@ -309,16 +317,18 @@ impl Curate {
                 projects: &prepared.project_ids,
                 curation: &curation,
                 known: &known,
-                links: &links,
+                links: &linked.links,
                 text: &prepared.text,
             },
         )?;
+        report.known_left_out = linked.known_left_out;
         Ok(Some(report))
     }
 }
 
 /// The decisions in force and open actions of `projects` that come from other sources,
 /// oldest first, and the user's notes about the projects, people and items involved.
+/// Their dates are those of the user's time zone, as in the header of the source.
 ///
 /// Items first said in a source that took place after this one (`occurred_at`) are left
 /// out: a source never closes an action or replaces a decision that did not exist yet.
@@ -330,7 +340,9 @@ fn known_items(
     occurred_at: Timestamp,
     projects: &[Id],
     curation: &super::Curation,
+    utc_offset_minutes: fn(Timestamp) -> i32,
 ) -> Result<(Vec<KnownItem>, Vec<String>)> {
+    let date_of = |at: Timestamp| date_of(at, utc_offset_minutes(at));
     let own: HashSet<Id> = library
         .items_from_source(source_id)?
         .into_iter()
@@ -460,13 +472,6 @@ fn wait_for_model(err: ProviderError) -> JobError {
     }
 }
 
-/// `YYYY-MM-DD` of a time, in UTC.
-fn date_of(at: Timestamp) -> String {
-    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
-    let (year, month, day) = crate::storage::civil_from_days(at.div_euclid(DAY_MS));
-    format!("{year:04}-{month:02}-{day:02}")
-}
-
 impl JobHandler for Curate {
     fn kind(&self) -> JobKind {
         JobKind::Curate
@@ -495,6 +500,7 @@ impl JobHandler for Curate {
         if let Some(next) = library.next_cut_short_source()? {
             return Ok(Some(next));
         }
-        library.next_backlog_reread()
+        library.start_backlog_reread()?;
+        library.backlog_reread_source()
     }
 }

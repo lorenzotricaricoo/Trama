@@ -21,7 +21,8 @@
 //!    [`MAX_PEOPLE_CANDIDATES`], [`MAX_PROJECT_CANDIDATES`] and
 //!    [`MAX_CONFLICT_CANDIDATES`] per pass, the most likely first.
 //! 2. **A model check** of the candidates that are not certain, with the model of the
-//!    `extraction` task, in one call for up to [`CANDIDATES_PER_REQUEST`] of them. A
+//!    `extraction` task, in one call for up to [`CANDIDATES_PER_REQUEST`] of them, as
+//!    many as fit the model's context window with the reply. A
 //!    candidate the model rejects is remembered (`maintenance_check`) and checked again
 //!    only when what the model read changes. Exact duplicates (the same name, the alias
 //!    of a project) and stale actions need no model.
@@ -45,20 +46,20 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::apply::proposed;
 use super::fold_name;
 use super::prompt::{self, MAINTENANCE_PROMPT_VERSION, MaintenanceReply};
 use crate::jobs::{JobContext, JobError, JobHandler};
 use crate::providers::{
-    self, ClientConfig, ErrorKind, ProviderError, SecretStore, TaskModelClient,
+    self, ClientConfig, SecretStore, TaskModelClient, budget, estimate_tokens, reply_tokens,
+    usable_room,
 };
 use crate::storage::{
-    Actor, ChangeOutcome, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, Evidence, Fields, Id,
-    ItemKind, ItemProfile, ItemState, Job, JobKind, JobState, Library, ModelTask, NewChange,
+    Actor, ChangeOutcome, DAY_MS, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, Evidence,
+    Fields, Id, ItemKind, ItemProfile, ItemState, Job, JobKind, Library, ModelTask, NewChange,
     NewDoubt, NewEvidence, Operation, PersonProfile, ProjectProfile, ProposedChange, Result,
-    SkipReason, TargetKind, Timestamp,
+    SkipReason, TargetKind, Timestamp, date_of,
 };
-
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Longest time between two passes, when sources were curated meanwhile.
 pub const MAINTAIN_INTERVAL_MS: i64 = DAY_MS;
@@ -452,12 +453,6 @@ fn best_first(mut candidates: Vec<Candidate>, max: usize) -> Vec<Candidate> {
     candidates
 }
 
-/// `YYYY-MM-DD` of a time, in UTC.
-fn date_of(at: Timestamp) -> String {
-    let (year, month, day) = crate::storage::civil_from_days(at.div_euclid(DAY_MS));
-    format!("{year:04}-{month:02}-{day:02}")
-}
-
 // What the pass reads.
 
 /// The doubts asked before, as the pass needs them.
@@ -561,10 +556,17 @@ struct Plan {
     project_names: HashMap<Id, String>,
     /// Titles of the sources of the candidate projects.
     titles: HashMap<Id, String>,
+    /// The offset of the user's time zone at a time, in minutes.
+    utc_offset_minutes: fn(Timestamp) -> i32,
 }
 
 impl Plan {
-    fn gather(library: &Library) -> Result<Self> {
+    /// `YYYY-MM-DD` of a time in the user's time zone.
+    fn date_of(&self, at: Timestamp) -> String {
+        date_of(at, (self.utc_offset_minutes)(at))
+    }
+
+    fn gather(library: &Library, utc_offset_minutes: fn(Timestamp) -> i32) -> Result<Self> {
         let now = library.now();
         let asked = Asked::read(library)?;
         let people = library.person_profiles()?;
@@ -575,7 +577,9 @@ impl Plan {
         candidates.extend(project_candidates(&projects, &asked.subjects));
         candidates.extend(conflict_candidates(&decisions, &asked.subjects));
 
-        let today = date_of(now);
+        // A deadline is a date of the user's calendar, as the header of the source gave
+        // it to the model: compared with the user's today, not UTC's (B15).
+        let today = date_of(now, utc_offset_minutes(now));
         let mut stale = Vec::new();
         for action in library.item_profiles(ItemKind::Action, ItemState::Open)? {
             let id = action.item.id;
@@ -633,6 +637,7 @@ impl Plan {
             stale: stale.into_iter().map(|(_, action)| action).collect(),
             project_names,
             titles,
+            utc_offset_minutes,
         })
     }
 
@@ -692,7 +697,7 @@ impl Plan {
                     .item
                     .decided_on
                     .clone()
-                    .or_else(|| d.sources.first().map(|(_, at)| date_of(*at)));
+                    .or_else(|| d.sources.first().map(|(_, at)| self.date_of(*at)));
                 json!({
                     "text": d.item.text,
                     "date": date,
@@ -733,7 +738,9 @@ struct Verdict {
     confidence: f64,
 }
 
-/// Asks the model about `views`, [`CANDIDATES_PER_REQUEST`] at a time.
+/// Asks the model about `views`: at most [`CANDIDATES_PER_REQUEST`] at a time, and no
+/// more than fit the model's context window with the reply (a candidate larger than that
+/// goes alone).
 fn check_with_model(
     model: &TaskModelClient,
     language: &str,
@@ -741,32 +748,33 @@ fn check_with_model(
     should_stop: &dyn Fn() -> bool,
 ) -> std::result::Result<HashMap<String, Verdict>, JobError> {
     let limits = model.limits();
-    let context = limits.context_tokens.ok_or_else(|| {
-        ProviderError::new(
-            ErrorKind::LimitsUnknown,
-            "context window of the model unknown",
-        )
-    })?;
-    let output = MAINTENANCE_OUTPUT_TOKENS
-        .min(limits.max_output_tokens.unwrap_or(u32::MAX))
-        .min(context / 4)
-        .max(1);
+    let context = budget::context_tokens(limits)?;
+    let output = reply_tokens(limits, MAINTENANCE_OUTPUT_TOKENS)?;
     let system = prompt::maintenance_system(language);
     let schema = prompt::maintenance_schema(language);
+    let overhead = estimate_tokens(&system)
+        .saturating_add(estimate_tokens(&schema.schema.to_string()))
+        .saturating_add(budget::allowance::MAINTENANCE);
+    let room = usable_room(context.saturating_sub(overhead).saturating_sub(output));
+    let indexes: Vec<usize> = (0..views.len()).collect();
+    let chunks = super::linking::chunks(&indexes, room, CANDIDATES_PER_REQUEST, |index| {
+        estimate_tokens(&prompt::maintenance_user(std::slice::from_ref(
+            &views[index],
+        )))
+    });
     let mut verdicts = HashMap::new();
-    for chunk in views.chunks(CANDIDATES_PER_REQUEST) {
+    for chunk in chunks {
         if should_stop() {
             return Err(JobError::stopped());
         }
+        let chunk: Vec<&CandidateView> = chunk.iter().map(|&index| &views[index]).collect();
         let ids: Vec<String> = chunk.iter().map(|v| v.id.clone()).collect();
-        let reply = model.chat_structured_checked(
-            prompt::messages(system.clone(), prompt::maintenance_user(chunk)),
+        let reply: MaintenanceReply = model.ask_typed(
+            prompt::messages(system.clone(), prompt::maintenance_user(&chunk)),
             &schema,
-            Some(output),
+            output,
             &|value| prompt::check_maintenance(value, &ids),
         )?;
-        let reply: MaintenanceReply = serde_json::from_value(reply.value)
-            .map_err(|err| ProviderError::new(ErrorKind::SchemaMismatch, err.to_string()))?;
         for row in reply.verdicts {
             let id = row.id.trim().to_owned();
             if ids.contains(&id) {
@@ -798,19 +806,6 @@ fn as_new(evidence: &Evidence) -> NewEvidence {
 fn last_quotes(evidence: &[Evidence]) -> Vec<NewEvidence> {
     let skip = evidence.len().saturating_sub(QUOTES_PER_RECORD);
     evidence[skip..].iter().map(as_new).collect()
-}
-
-/// A change as a doubt proposes it, applied by the user when chosen.
-fn proposed(change: NewChange) -> ProposedChange {
-    ProposedChange {
-        operation: change.operation,
-        target_kind: change.target_kind,
-        target_id: change.target_id,
-        after: change.after,
-        evidence: change.evidence,
-        depends_on: None,
-        depends_on_id: None,
-    }
 }
 
 /// Writes the doubts of a pass.
@@ -915,7 +910,7 @@ impl Writer<'_> {
                 let options = vec![
                     DoubtOption {
                         key: format!("person:{}", candidate.keep),
-                        changes: vec![proposed(merge)],
+                        changes: vec![proposed(&merge, None)],
                     },
                     DoubtOption {
                         key: "no".into(),
@@ -968,7 +963,7 @@ impl Writer<'_> {
                 let options = vec![
                     DoubtOption {
                         key: format!("project:{}", candidate.keep),
-                        changes: vec![proposed(merge)],
+                        changes: vec![proposed(&merge, None)],
                     },
                     DoubtOption {
                         key: "no".into(),
@@ -1017,7 +1012,7 @@ impl Writer<'_> {
                 let options = vec![
                     DoubtOption {
                         key: "yes".into(),
-                        changes: vec![proposed(change)],
+                        changes: vec![proposed(&change, None)],
                     },
                     DoubtOption {
                         key: "no".into(),
@@ -1045,11 +1040,10 @@ impl Writer<'_> {
         // "Is it still open?": still open, done, or dropped. The proposal is "done".
         let close = |state: ItemState| DoubtOption {
             key: state.as_str().into(),
-            changes: vec![proposed(NewChange::close(
-                Actor::User,
-                action.item.id,
-                state,
-            ))],
+            changes: vec![proposed(
+                &NewChange::close(Actor::User, action.item.id, state),
+                None,
+            )],
         };
         let options = vec![
             DoubtOption {
@@ -1132,6 +1126,9 @@ impl Writer<'_> {
 pub struct Maintain {
     secrets: Arc<dyn SecretStore>,
     config: ClientConfig,
+    /// The offset of the user's time zone at a time, in minutes: "today" for the
+    /// deadlines of actions, and the dates the model reads.
+    utc_offset_minutes: fn(Timestamp) -> i32,
 }
 
 impl std::fmt::Debug for Maintain {
@@ -1160,10 +1157,20 @@ pub fn pass_due(library: &Library) -> Result<bool> {
 
 impl Maintain {
     pub fn new(secrets: Arc<dyn SecretStore>, config: ClientConfig) -> Self {
-        Self { secrets, config }
+        Self {
+            secrets,
+            config,
+            utc_offset_minutes: super::job::local_utc_offset_minutes,
+        }
     }
 
-    fn attempt(&self, job: &Job, ctx: &JobContext) -> std::result::Result<(), JobError> {
+    /// The same handler with another time zone, for tests.
+    pub fn with_utc_offset(mut self, utc_offset_minutes: fn(Timestamp) -> i32) -> Self {
+        self.utc_offset_minutes = utc_offset_minutes;
+        self
+    }
+
+    fn attempt(&self, ctx: &JobContext) -> std::result::Result<(), JobError> {
         let (plan, language, mut report) = {
             let mut library = ctx.library();
             let mut writer = Writer {
@@ -1172,8 +1179,8 @@ impl Maintain {
             };
             writer.obsolete_earlier_doubts()?;
             let report = writer.report;
-            let plan = Plan::gather(&library)?;
-            let language = library.library_settings()?.meeting_language;
+            let plan = Plan::gather(&library, self.utc_offset_minutes)?;
+            let language = library.meeting_language()?;
             (plan, language, report)
         };
         ctx.progress(0.3);
@@ -1231,7 +1238,7 @@ impl Maintain {
 
         let mut library = ctx.library();
         // Cancelled, or the app stopping: write nothing.
-        if ctx.should_stop() || library.job(job.id)?.state != JobState::Running {
+        if !ctx.still_running(&library)? {
             return Err(JobError::stopped());
         }
         let model_id = model.as_ref().map(|m| m.model.model_id.clone());
@@ -1288,8 +1295,8 @@ impl JobHandler for Maintain {
         JobKind::Maintain
     }
 
-    fn run(&self, job: &Job, ctx: &JobContext) -> std::result::Result<(), JobError> {
-        self.attempt(job, ctx)
+    fn run(&self, _job: &Job, ctx: &JobContext) -> std::result::Result<(), JobError> {
+        self.attempt(ctx)
     }
 
     fn pass_due(&self, library: &Library) -> Result<bool> {

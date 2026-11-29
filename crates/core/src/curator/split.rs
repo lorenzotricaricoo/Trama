@@ -4,10 +4,10 @@
 //! between lines. Each part repeats the meeting's header and the last lines of the part
 //! before it (the overlap), so an item said across the cut is seen whole at least once;
 //! the copies are merged afterwards. A line longer than a part on its own is cut between
-//! words. Sizes use the summary's pessimistic [`Sizer`].
+//! words. Sizes use the pessimistic [`Sizer`] of the summary.
 
 use super::source::{Line, Origin, SourceText};
-use crate::summary::split::Sizer;
+use crate::providers::Sizer;
 
 /// Share of a part, in percent, repeated at the start of the next one.
 const OVERLAP_PERCENT: usize = 10;

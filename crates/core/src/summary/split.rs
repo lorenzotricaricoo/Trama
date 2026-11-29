@@ -10,47 +10,11 @@
 use std::ops::Range;
 
 use super::prompt::{Notes, render_note, segment_prefix};
+use crate::providers::MARKUP_CHARS_PER_TOKEN;
+pub use crate::providers::Sizer;
 use crate::storage::Segment;
 
-/// Characters per token of the dense text around the words: times, speakers, headers.
-const MARKUP_CHARS_PER_TOKEN: usize = 2;
-
-/// How text is counted against a token budget.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Sizer {
-    /// Characters per token of the words, never more than the client's three.
-    pub chars_per_token: usize,
-}
-
 impl Sizer {
-    /// The sizer for prose in `language` (BCP 47): one character per token for Chinese,
-    /// Japanese and Korean, where tokenizers often spend a token or more per character;
-    /// three otherwise.
-    pub fn for_language(language: &str) -> Self {
-        let primary = language
-            .split(['-', '_'])
-            .next()
-            .unwrap_or(language)
-            .to_lowercase();
-        let chars_per_token = match primary.as_str() {
-            "ja" | "zh" | "ko" | "yue" => 1,
-            _ => 3,
-        };
-        Self { chars_per_token }
-    }
-
-    /// Tokens of words.
-    pub fn words(self, text: &str) -> usize {
-        text.chars()
-            .count()
-            .div_ceil(self.chars_per_token.clamp(1, 3))
-    }
-
-    /// Tokens of markup (times, speakers, headers).
-    pub fn markup(self, text: &str) -> usize {
-        text.chars().count().div_ceil(MARKUP_CHARS_PER_TOKEN)
-    }
-
     /// Tokens of a note as [`render_note`] writes it: its texts as words, the rest as
     /// markup.
     pub fn note(self, note: &Notes) -> usize {

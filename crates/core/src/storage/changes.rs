@@ -16,10 +16,12 @@
 //! when the source behind it was moved to the trash or no longer says it: that undo is a
 //! change by the curator, so it does not count as the user's refusal.
 //!
-//! Items follow the project of their source: when a change leaves a source with exactly
-//! one project, or creates an item of such a source by the user, the items of the source
-//! without a project go there, each with a change that depends on the assignment
-//! ([`follow_source_project`]).
+//! Items follow the project of their source ([`follow_source_project`]): when an applied
+//! assignment or merge of projects leaves a source with exactly one project, the items of
+//! the source without a project go there, and so does an item the user creates in a
+//! source that has one; each move is a change that depends on the assignment. Only these
+//! three changes move items: removing one of two assignments, for one, leaves the items
+//! of the source where they are.
 //!
 //! Every change marks for rewriting the pages of the projects and people it touches
 //! (`page.stale_since`).
@@ -36,7 +38,7 @@ use super::knowledge::{
     NewEvidence, Operation, SkipReason, TargetKind, change_row,
 };
 use super::pages::touch_page;
-use super::{Id, Library, PageSubject, Result, StorageError, Timestamp, new_id};
+use super::{Id, Library, MAX_MERGE_DEPTH, PageSubject, Result, StorageError, Timestamp, new_id};
 
 /// Field values by column name, as stored in a change.
 pub type Fields = serde_json::Map<String, Value>;
@@ -972,6 +974,11 @@ fn ids(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<Ve
 /// The project a source belongs to when it belongs to exactly one, with the project of
 /// the assignment that brings it: assignments not removed, to projects not removed, a
 /// merged project read as the one it was merged into.
+///
+/// A merge chain longer than [`MAX_MERGE_DEPTH`] (a cycle, in a damaged library) is
+/// dropped like a removed project: on its own, the source has no project and its items
+/// get none; next to an assignment to a live project, the source counts as that
+/// project's alone, and its items go there.
 fn single_project(conn: &Connection, source_id: Id) -> Result<Option<(Id, Id)>> {
     let assigned = ids(
         conn,
@@ -982,18 +989,23 @@ fn single_project(conn: &Connection, source_id: Id) -> Result<Option<(Id, Id)>> 
     let mut found: Vec<(Id, Id)> = Vec::new();
     for project in assigned {
         let mut current = project;
-        let live = loop {
+        // A chain longer than that is a damaged library: read as a removed project.
+        let mut live = false;
+        for _ in 0..MAX_MERGE_DEPTH {
             let (merged_into, removed): (Option<String>, Option<i64>) = conn.query_row(
                 "SELECT merged_into_id, removed_at FROM project WHERE id = ?1",
                 [current.to_string()],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
             match (merged_into, removed) {
-                (_, Some(_)) => break false,
+                (_, Some(_)) => break,
                 (Some(into), None) => current = super::parse_id(&into)?,
-                (None, None) => break true,
+                (None, None) => {
+                    live = true;
+                    break;
+                }
             }
-        };
+        }
         if live {
             found.push((current, project));
         }
@@ -1065,16 +1077,14 @@ fn give_items_the_project(
     };
     let items = ids(
         conn,
-        "SELECT i.id FROM item i
-         WHERE i.project_id IS NULL AND i.removed_at IS NULL AND i.merged_into_id IS NULL
-           AND (?2 IS NULL OR i.id = ?2)
-           AND EXISTS (
-               SELECT 1 FROM evidence e
-               JOIN source_version v ON v.id = e.version_id
-               LEFT JOIN change c ON c.id = e.change_id
-               WHERE e.item_id = i.id AND v.source_id = ?1 AND e.role = 'opened'
-                 AND (e.change_id IS NULL OR c.state = 'applied'))
-         ORDER BY i.created_at, i.id",
+        &format!(
+            "SELECT i.id FROM item i
+             WHERE i.project_id IS NULL AND i.removed_at IS NULL AND i.merged_into_id IS NULL
+               AND (?2 IS NULL OR i.id = ?2)
+               AND {}
+             ORDER BY i.created_at, i.id",
+            super::source_changes::opened_in_source()
+        ),
         params![source_id.to_string(), only.map(|id| id.to_string())],
     )?;
     for item in items {
@@ -1499,6 +1509,54 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cycle_of_merged_projects_gives_no_single_project() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let mut project = |name: &str| {
+            let mut fields = Fields::new();
+            fields.insert("name".into(), name.into());
+            library
+                .apply_change(NewChange::create(Actor::User, TargetKind::Project, fields))
+                .unwrap()
+                .applied()
+                .unwrap()
+                .target_id
+        };
+        let (a, b) = (project("A"), project("B"));
+        let source = library.create_meeting("it", 0).unwrap().id;
+        library
+            .apply_change(NewChange::assign(Actor::User, source, a, None))
+            .unwrap();
+        assert_eq!(single_project(&library.conn, source).unwrap(), Some((a, a)));
+        // A damaged library, each project merged into the other: the walk ends.
+        for (from, into) in [(a, b), (b, a)] {
+            library
+                .conn
+                .execute(
+                    "UPDATE project SET merged_into_id = ?2 WHERE id = ?1",
+                    params![from.to_string(), into.to_string()],
+                )
+                .unwrap();
+        }
+        assert_eq!(single_project(&library.conn, source).unwrap(), None);
+        // Next to a live project, the cycle is dropped like a removed project.
+        let c = {
+            let mut fields = Fields::new();
+            fields.insert("name".into(), "C".into());
+            library
+                .apply_change(NewChange::create(Actor::User, TargetKind::Project, fields))
+                .unwrap()
+                .applied()
+                .unwrap()
+                .target_id
+        };
+        library
+            .apply_change(NewChange::assign(Actor::User, source, c, None))
+            .unwrap();
+        assert_eq!(single_project(&library.conn, source).unwrap(), Some((c, c)));
+    }
 
     #[test]
     fn canonical_json_sorts_keys() {

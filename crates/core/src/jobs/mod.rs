@@ -33,7 +33,7 @@ pub use delete_audio::DeleteAudio;
 pub use transcribe::Transcribe;
 
 use crate::storage::{
-    Id, JOB_ERROR_BUDGET_EXCEEDED, Job, JobKind, JobState, Library, Result, StorageError,
+    DAY_MS, Id, JOB_ERROR_BUDGET_EXCEEDED, Job, JobKind, JobState, Library, Result, StorageError,
     Timestamp, month_start,
 };
 
@@ -224,6 +224,13 @@ impl JobContext {
     /// True when the app is stopping or the user cancelled the job.
     pub fn should_stop(&self) -> bool {
         self.stop.load(Ordering::Relaxed) || self.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// Whether the job may still write what it did: not asked to stop, and still
+    /// `running` in `library`, which the caller holds locked for the writes. The stored
+    /// state covers a cancellation stored just before its flag is raised.
+    pub fn still_running(&self, library: &Library) -> Result<bool> {
+        Ok(!self.should_stop() && library.job(self.job.id)?.state == JobState::Running)
     }
 }
 
@@ -513,7 +520,6 @@ fn fill_idle_queue(shared: &Shared) -> bool {
 /// Midnight UTC of the first day of the month after the one that contains `at`, when
 /// the monthly budget starts again.
 pub fn next_month(at: Timestamp) -> Timestamp {
-    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
     month_start(month_start(at).saturating_add(32 * DAY_MS))
 }
 

@@ -26,9 +26,7 @@ use super::{
 };
 use crate::jobs::{JobContext, JobError, JobHandler};
 use crate::providers::{self, ClientConfig, ErrorKind, SecretStore, TaskModelClient, error_code};
-use crate::storage::{
-    Id, Job, JobKind, JobState, Library, ModelTask, NewPageVersion, Result, Timestamp,
-};
+use crate::storage::{Id, Job, JobKind, Library, ModelTask, NewPageVersion, Result, Timestamp};
 
 /// The language the pages are written in: the app's interface language.
 pub type Language = Arc<dyn Fn() -> String + Send + Sync>;
@@ -38,6 +36,9 @@ pub struct WritePage {
     secrets: Arc<dyn SecretStore>,
     config: ClientConfig,
     language: Language,
+    /// The offset of the user's time zone at a time, in minutes, for the dates the model
+    /// reads.
+    utc_offset_minutes: fn(Timestamp) -> i32,
 }
 
 impl std::fmt::Debug for WritePage {
@@ -66,7 +67,14 @@ impl WritePage {
             secrets,
             config,
             language,
+            utc_offset_minutes: crate::curator::job::local_utc_offset_minutes,
         }
+    }
+
+    /// The same handler with another time zone, for tests.
+    pub fn with_utc_offset(mut self, utc_offset_minutes: fn(Timestamp) -> i32) -> Self {
+        self.utc_offset_minutes = utc_offset_minutes;
+        self
     }
 
     /// Reads the page; `None` when there is nothing to write.
@@ -87,7 +95,7 @@ impl WritePage {
         };
         let now = library.now();
         let stale_since = library.take_page_stale(page_id)?.unwrap_or(now);
-        let Some(built) = input::build(library, &page)? else {
+        let Some(built) = input::build(library, &page, self.utc_offset_minutes)? else {
             return Ok(None);
         };
         let previous = match library.latest_page_version(page_id)? {
@@ -173,7 +181,7 @@ impl WritePage {
             citations: super::citations_of(&sections),
         };
         let mut library = ctx.library();
-        if library.job(job.id)?.state != JobState::Running {
+        if !ctx.still_running(&library)? {
             return Err(JobError::stopped());
         }
         let stored = library.add_page_version(page_id, &version)?;

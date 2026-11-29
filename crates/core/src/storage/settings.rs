@@ -36,7 +36,7 @@ pub mod setting_key {
     /// Set once, when the backlog is over and the curator starts reading again the
     /// sources it read before the backlog was over (#117): an id taken at that moment.
     /// Ids are ordered by creation, so the curations and jobs created before the pass
-    /// started sort before it ([`super::Library::next_backlog_reread`]).
+    /// started sort before it ([`super::Library::start_backlog_reread`]).
     pub const CURATOR_BACKLOG_REREAD: &str = "curator.backlog_reread";
     /// Audio paths of purged meetings not deleted from disk yet (a JSON list of paths
     /// relative to the library), retried until they are gone
@@ -146,11 +146,7 @@ impl Library {
     /// because the default deletes it and a deletion cannot be undone.
     pub fn library_settings(&self) -> Result<LibrarySettings> {
         let defaults = LibrarySettings::default();
-        let meeting_language = self
-            .setting(setting_key::MEETING_LANGUAGE)?
-            .map(|tag| tag.trim().to_owned())
-            .filter(|tag| is_language_tag(tag))
-            .unwrap_or(defaults.meeting_language);
+        let meeting_language = self.meeting_language()?;
         let audio_retention = match self.setting(setting_key::AUDIO_RETENTION)? {
             None => defaults.audio_retention,
             Some(value) => value.parse().unwrap_or(AudioRetention::Always),

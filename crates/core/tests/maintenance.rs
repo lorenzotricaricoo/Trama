@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::http::{MockServer, Recorded, Reply};
-use common::{DAY, ManualClock, library};
+use common::{DAY, MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Maintain;
@@ -79,6 +79,11 @@ struct Setup {
 
 impl Setup {
     fn new(server: &MockServer, with_model: bool) -> Self {
+        Self::with_context(server, with_model, 100_000)
+    }
+
+    /// A library whose model has a context window of `context` tokens.
+    fn with_context(server: &MockServer, with_model: bool, context: u32) -> Self {
         let (dir, clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
         if with_model {
@@ -99,7 +104,7 @@ impl Setup {
                     &[CatalogEntry {
                         model_id: MODEL.into(),
                         limits: ModelLimits {
-                            context_tokens: Some(100_000),
+                            context_tokens: Some(context),
                             max_output_tokens: None,
                         },
                     }],
@@ -123,12 +128,17 @@ impl Setup {
 
     /// Runs one maintenance pass and returns the job.
     fn pass(&self) -> Job {
+        self.pass_with(Maintain::new(self.secrets.clone(), config()))
+    }
+
+    /// Runs one maintenance pass in a time zone `utc_offset` minutes from UTC.
+    fn pass_in(&self, utc_offset: fn(Timestamp) -> i32) -> Job {
+        self.pass_with(Maintain::new(self.secrets.clone(), config()).with_utc_offset(utc_offset))
+    }
+
+    fn pass_with(&self, handler: Maintain) -> Job {
         let (sink, events) = Events::sink();
-        let runner = Runner::start(
-            Arc::clone(&self.library),
-            vec![Arc::new(Maintain::new(self.secrets.clone(), config()))],
-            sink,
-        );
+        let runner = Runner::start(Arc::clone(&self.library), vec![Arc::new(handler)], sink);
         // The same pass as the sweep's while that one is queued or running; a new one
         // when it has already finished. Waiting for any pass could stop the runner in
         // the middle of this one and leave it queued, so the library would look busy.
@@ -610,6 +620,106 @@ fn an_action_never_mentioned_again_is_asked_about_after_thirty_days() {
     }
     setup.pass();
     assert_eq!(setup.lib().open_doubts().unwrap().len(), 1);
+}
+
+#[test]
+fn an_action_due_today_is_not_stale_late_in_the_evening() {
+    // B15: the deadline is a date of the user's time zone (the header of the source gives
+    // the model the local date), so "today" must be too. In New York (UTC-5) at 23:30 it
+    // is already the next day in UTC.
+    const NEW_YORK: fn(Timestamp) -> i32 = |_| -5 * 60;
+    let server = MockServer::start_with(deny);
+    let setup = Setup::new(&server, true);
+    {
+        let mut library = setup.lib();
+        let orsa = project(&mut library, "Orsa", &[]);
+        let first = meeting(
+            &mut library,
+            ManualClock::START,
+            "Preparo io il piano entro il 19 febbraio.",
+            Some(orsa),
+        );
+        let action = item(
+            &mut library,
+            ItemKind::Action,
+            "Preparare il piano",
+            orsa,
+            &first,
+            "Preparo io il piano entro il 19 febbraio",
+        );
+        library
+            .apply_change(NewChange::update(
+                Actor::User,
+                TargetKind::Item,
+                action,
+                fields(json!({"due_on": "2027-02-19"})),
+            ))
+            .unwrap();
+    }
+    // START is 2027-01-15 08:00 UTC; now 2027-02-20 04:30 UTC, 2027-02-19 23:30 in New
+    // York: the action has had no news for over thirty days, and the project went on.
+    setup.clock.advance(36 * DAY - 210 * MINUTE);
+    {
+        let mut library = setup.lib();
+        let orsa = library.projects().unwrap()[0].id;
+        let now = setup.clock.now();
+        meeting(&mut library, now, "Parliamo del budget.", Some(orsa));
+    }
+    setup.pass_in(NEW_YORK);
+    let doubts = setup.lib().open_doubts().unwrap();
+    assert!(doubts.is_empty(), "due today, not stale: {doubts:#?}");
+
+    // One hour later it is the 20th in New York too: the deadline has passed.
+    setup.clock.advance(60 * MINUTE);
+    setup.pass_in(NEW_YORK);
+    let doubts = setup.lib().open_doubts().unwrap();
+    assert_eq!(doubts.len(), 1, "{doubts:#?}");
+    assert_eq!(doubts[0].kind, DoubtKind::CloseAction);
+}
+
+#[test]
+fn the_candidates_sent_together_fit_the_context_of_the_model() {
+    let server = MockServer::start_with(deny);
+    // A model with a small window: 4,000 tokens, a quarter of them for the reply.
+    let setup = Setup::with_context(&server, true, 4_000);
+    {
+        let mut library = setup.lib();
+        let orsa = project(&mut library, "Orsa", &[]);
+        // Four Espositos, each from a meeting of their own, all quoted at length: six
+        // pairs the model must check.
+        for (day, first) in ["Roberto", "Bob", "Carla", "Dario"].iter().enumerate() {
+            let line = format!(
+                "{first} Esposito racconta per filo e per segno come sono andate le misure \
+                 dello stand, cosa manca ancora al progetto, chi deve portare i pannelli, \
+                 quando arrivano i materiali dal fornitore e perché il budget non basta \
+                 per tutto quello che il cliente ha chiesto nella riunione di lunedì."
+            );
+            let at = ManualClock::START + day as i64 * DAY;
+            let version = meeting(&mut library, at, &line, Some(orsa));
+            person(
+                &mut library,
+                &format!("{first} Esposito"),
+                "",
+                &version,
+                &line,
+            );
+        }
+    }
+
+    assert_eq!(setup.pass().state, JobState::Done);
+
+    let requests = server.requests();
+    let sent: Vec<usize> = requests.iter().map(|r| candidates(r).len()).collect();
+    assert_eq!(sent.iter().sum::<usize>(), 6, "{sent:?}");
+    assert!(
+        sent.len() > 1,
+        "six long candidates in one request: {sent:?}"
+    );
+    for request in &requests {
+        let tokens = providers::estimate_tokens(&request.json()["messages"].to_string());
+        // The window, less the reply asked for.
+        assert!(tokens <= 3_000, "{tokens} tokens sent");
+    }
 }
 
 #[test]

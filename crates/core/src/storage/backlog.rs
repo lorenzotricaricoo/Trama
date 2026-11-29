@@ -248,37 +248,57 @@ impl Library {
             .optional()?)
     }
 
+    /// Starts the pass that reads sources again once the backlog is over (#117), and
+    /// gives its next source: [`Library::start_backlog_reread`], then
+    /// [`Library::backlog_reread_source`].
+    pub fn next_backlog_reread(&mut self) -> Result<Option<Id>> {
+        self.start_backlog_reread()?;
+        self.backlog_reread_source()
+    }
+
+    /// Records that the pass reading sources again started
+    /// ([`setting_key::CURATOR_BACKLOG_REREAD`]), the first time it is called after the
+    /// backlog is over, and returns the pass's mark. `None` while the backlog runs, and
+    /// when it never had a source. Once started, the pass goes on when the backlog sources
+    /// are trashed or deleted for good: the sources still to read again were read before
+    /// them all the same.
+    pub fn start_backlog_reread(&mut self) -> Result<Option<Id>> {
+        let backlog = self.curator_backlog()?;
+        if !backlog.is_finished() {
+            return Ok(None);
+        }
+        Ok(match self.backlog_reread_mark()? {
+            Some(mark) => Some(mark),
+            None if backlog.total == 0 => None,
+            None => {
+                let mark = new_id();
+                self.set_setting(setting_key::CURATOR_BACKLOG_REREAD, &mark.to_string())?;
+                Some(mark)
+            }
+        })
+    }
+
     /// The next source to read again once the backlog is over (#117): a source curated
     /// before the backlog was over, which could not see the items of the older sources
-    /// still waiting. The oldest (`occurred_at`) first, one at a time, each once.
+    /// still waiting. The oldest (`occurred_at`) first, one at a time, each once. It only
+    /// reads: the pass must have started ([`Library::start_backlog_reread`]).
     ///
-    /// The first call after the backlog is over records that the pass started
-    /// ([`setting_key::CURATOR_BACKLOG_REREAD`]). `None` while the backlog runs (or never
-    /// had a source), while a source of the pass has a job queued or running (also one
-    /// paused by the budget or waiting for a model), and once every source was read
-    /// again or given up on (its job failed or was cancelled). Once started, the pass
-    /// goes on when the backlog sources are trashed or deleted for good.
+    /// `None` before the pass started, while the backlog runs, while a source of the pass
+    /// has a job queued or running (also one paused by the budget or waiting for a model),
+    /// and once every source was read again or given up on (its job failed or was
+    /// cancelled).
     ///
     /// The pass runs once. A backlog source restored from the trash after it started is
     /// read like the rest of the backlog, but nothing is read again for it: the sources
     /// read before it cannot close its actions or update its items. Reading them again
     /// would mean, for one old source, reading again (and paying for) every source
     /// recorded since the upgrade.
-    pub fn next_backlog_reread(&mut self) -> Result<Option<Id>> {
-        let backlog = self.curator_backlog()?;
-        if !backlog.is_finished() {
+    pub fn backlog_reread_source(&self) -> Result<Option<Id>> {
+        if !self.curator_backlog()?.is_finished() {
             return Ok(None);
         }
-        let mark = match self.backlog_reread_mark()? {
-            // Once started, the pass goes on even if the backlog sources leave the
-            // library: the sources still to read again were read before them all the same.
-            Some(mark) => mark,
-            None if backlog.total == 0 => return Ok(None),
-            None => {
-                let mark = new_id();
-                self.set_setting(setting_key::CURATOR_BACKLOG_REREAD, &mark.to_string())?;
-                mark
-            }
+        let Some(mark) = self.backlog_reread_mark()? else {
+            return Ok(None);
         };
         let since = self.curator_since()?;
         let mark = mark.to_string();

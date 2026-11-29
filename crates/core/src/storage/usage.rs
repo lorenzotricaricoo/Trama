@@ -8,7 +8,7 @@
 use rusqlite::params;
 
 use super::providers::load_model_prices;
-use super::{Id, Library, ModelTask, Result, StorageError, Timestamp};
+use super::{DAY_MS, Id, Library, ModelTask, Result, StorageError, Timestamp};
 
 /// Tokens a provider reported for one reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,10 +84,18 @@ pub fn budget_state(spent: u64, budget: Option<u64>, warn_percent: u8) -> Budget
 
 /// Midnight UTC of the first day of the month that contains `at`.
 pub fn month_start(at: Timestamp) -> Timestamp {
-    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
     let days = at.div_euclid(DAY_MS);
     let (year, month, _) = civil_from_days(days);
     days_from_civil(year, month, 1) * DAY_MS
+}
+
+/// `YYYY-MM-DD` of a time in a time zone `utc_offset_minutes` ahead of UTC (behind when
+/// negative). The curator, the maintenance pass and the pages give it the user's offset
+/// at that time, so their dates are those of the user's calendar (B15).
+pub fn date_of(at: Timestamp, utc_offset_minutes: i32) -> String {
+    let local = at.saturating_add(i64::from(utc_offset_minutes) * 60_000);
+    let (year, month, day) = civil_from_days(local.div_euclid(DAY_MS));
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// Year, month (1–12) and day of a count of days since 1970-01-01 (H. Hinnant's algorithm).
@@ -204,6 +212,23 @@ mod tests {
         assert_eq!(month_start(0), 0);
         // Before the epoch: 1969-12-31 → 1969-12-01.
         assert_eq!(month_start(-DAY), -31 * DAY);
+    }
+
+    #[test]
+    fn dates_are_those_of_the_time_zone_around_midnight() {
+        // 2027-01-15 23:30 UTC.
+        let at = 1_800_055_800_000;
+        assert_eq!(date_of(at, 0), "2027-01-15");
+        assert_eq!(date_of(at, 60), "2027-01-16");
+        assert_eq!(date_of(at, 29), "2027-01-15");
+        assert_eq!(date_of(at, 30), "2027-01-16");
+        // 2027-01-16 04:30 UTC is still the 15th in New York.
+        assert_eq!(date_of(at + 5 * 60 * 60_000, -5 * 60), "2027-01-15");
+        assert_eq!(
+            date_of(at + 5 * 60 * 60_000 + 30 * 60_000, -5 * 60),
+            "2027-01-16"
+        );
+        assert_eq!(date_of(-1, 0), "1969-12-31");
     }
 
     #[test]

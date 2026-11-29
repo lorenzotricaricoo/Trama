@@ -102,6 +102,9 @@ pub struct Report {
     pub refused: usize,
     /// Doubts of an earlier run on the source marked obsolete.
     pub obsolete: usize,
+    /// Known items the linking step left out for lack of room in the context
+    /// ([`super::linking::Linked::known_left_out`]); the job sets it, not [`apply`].
+    pub known_left_out: usize,
 }
 
 /// Applies a run of the curator to the library. See the module documentation.
@@ -391,8 +394,9 @@ fn fields(pairs: impl IntoIterator<Item = (&'static str, Value)>) -> Fields {
         .collect()
 }
 
-/// A change as a doubt proposes it: applied by the user when chosen.
-fn proposed(change: &NewChange, depends_on: Option<usize>) -> ProposedChange {
+/// A change as a doubt proposes it: applied by the user when chosen. The maintenance
+/// pass proposes its changes the same way.
+pub(super) fn proposed(change: &NewChange, depends_on: Option<usize>) -> ProposedChange {
     let mut after = change.after.clone();
     if after.get("closed_by").is_some() {
         after.insert("closed_by".into(), Actor::User.as_str().into());

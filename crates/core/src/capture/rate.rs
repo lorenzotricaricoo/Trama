@@ -20,9 +20,10 @@ const TOLERANCE: f64 = 0.04;
 const SNAP: f64 = 0.02;
 /// The lowest rate a stream may run at, to tell a gap from a slow stream.
 const MIN_RATE: f64 = 8_000.0;
-/// A time stamp jump this much longer than a buffer at [`MIN_RATE`] is a gap, not a
-/// measurement: the window starts over.
-const GAP_NS: f64 = 50e6;
+/// A jump in host time this much longer than a buffer is a gap, not jitter (callback
+/// jitter is well under a millisecond): the writer fills it with silence, and the rate
+/// watch, for a buffer at [`MIN_RATE`], starts its window over.
+pub(super) const GAP_NS: f64 = 50e6;
 /// An interval this many times longer than the median, for its frames, is a dropout
 /// and is left out of the measurement.
 const OUTLIER: f64 = 1.5;

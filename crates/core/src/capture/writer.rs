@@ -15,14 +15,11 @@ use std::time::{Duration, Instant};
 
 use super::backend::{FrameSource, Meta};
 use super::convert::Converter;
-use super::rate::{RateChange, RateWatch};
+use super::rate::{GAP_NS, RateChange, RateWatch};
 use super::timing::{TIMING_VERSION, TimingLine};
 use super::wav::WavWriter;
 use super::{CaptureEvent, CaptureObserver, DeviceInfo, Level, Source, StreamFormat, error_code};
 
-/// A jump in host time larger than this between two buffers is a gap, filled with
-/// silence. Callback jitter is well under a millisecond.
-const GAP_NS: f64 = 50e6;
 /// Levels are sent for every 50 ms of audio: 20 a second.
 const LEVELS_PER_SECOND: u64 = 20;
 /// At most one "frames dropped" event per this many seconds, to avoid a flood.

@@ -12,9 +12,10 @@
 use std::collections::HashMap;
 
 use super::{Fact, PageHeader, PageInput, Quote, SectionInput};
+use crate::curator::prompt::one_line;
 use crate::storage::{
     Evidence, Id, Item, ItemFilter, ItemKind, ItemState, ItemWithEvidence, Library, Page,
-    PageCitation, PageSubject, Result, TargetKind, Timestamp,
+    PageCitation, PageSubject, Result, TargetKind, Timestamp, date_of,
 };
 
 /// Most facts in one section.
@@ -38,10 +39,16 @@ pub struct BuiltInput {
 }
 
 /// Reads the input of a page. `None` when its subject is gone (removed, merged) or is the
-/// user, whose page is not written.
-pub fn build(library: &Library, page: &Page) -> Result<Option<BuiltInput>> {
+/// user, whose page is not written. `utc_offset_minutes` is the offset of the user's time
+/// zone at a time, for the dates.
+pub fn build(
+    library: &Library,
+    page: &Page,
+    utc_offset_minutes: fn(Timestamp) -> i32,
+) -> Result<Option<BuiltInput>> {
     let mut reader = Reader {
         library,
+        utc_offset_minutes,
         citations: HashMap::new(),
         sources: HashMap::new(),
         names: HashMap::new(),
@@ -60,6 +67,7 @@ pub fn build(library: &Library, page: &Page) -> Result<Option<BuiltInput>> {
 
 struct Reader<'a> {
     library: &'a Library,
+    utc_offset_minutes: fn(Timestamp) -> i32,
     citations: HashMap<String, PageCitation>,
     /// Version → "meeting 2026-11-12", or `None` when its source is in the trash.
     sources: HashMap<Id, Option<String>>,
@@ -68,15 +76,8 @@ struct Reader<'a> {
     me: Id,
 }
 
-/// `YYYY-MM-DD` of a time, in UTC.
-fn date_of(at: Timestamp) -> String {
-    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
-    let (year, month, day) = crate::storage::civil_from_days(at.div_euclid(DAY_MS));
-    format!("{year:04}-{month:02}-{day:02}")
-}
-
 fn short(text: &str) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = one_line(text);
     match text.char_indices().nth(MAX_QUOTE_CHARS) {
         Some((at, _)) => format!("{}…", &text[..at]),
         None => text,
@@ -92,16 +93,24 @@ fn latest<T>(mut list: Vec<T>, max: usize) -> Vec<T> {
 }
 
 impl Reader<'_> {
+    /// `YYYY-MM-DD` of a time in the user's time zone.
+    fn date_of(&self, at: Timestamp) -> String {
+        date_of(at, (self.utc_offset_minutes)(at))
+    }
+
     fn source(&mut self, version_id: Id) -> Result<Option<String>> {
         if let Some(label) = self.sources.get(&version_id) {
             return Ok(label.clone());
         }
         let version = self.library.version(version_id)?;
         let source = self.library.source(version.source_id)?;
-        let label = source
-            .deleted_at
-            .is_none()
-            .then(|| format!("{} {}", source.kind.as_str(), date_of(source.occurred_at)));
+        let label = source.deleted_at.is_none().then(|| {
+            format!(
+                "{} {}",
+                source.kind.as_str(),
+                self.date_of(source.occurred_at)
+            )
+        });
         self.sources.insert(version_id, label.clone());
         Ok(label)
     }
@@ -159,7 +168,7 @@ impl Reader<'_> {
             None => quotes
                 .first()
                 .and_then(|q| q.source.rsplit(' ').next().map(str::to_owned))
-                .or_else(|| Some(date_of(item.created_at))),
+                .or_else(|| Some(self.date_of(item.created_at))),
         };
         if quotes.len() > MAX_QUOTES {
             let last = quotes.pop();
@@ -227,7 +236,7 @@ impl Reader<'_> {
             .library
             .curator_notes(kind, id)?
             .into_iter()
-            .map(|note| note.text.split_whitespace().collect::<Vec<_>>().join(" "))
+            .map(|note| one_line(&note.text))
             .collect())
     }
 
