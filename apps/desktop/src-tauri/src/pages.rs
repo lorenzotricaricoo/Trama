@@ -448,6 +448,13 @@ mod tests {
         assert_eq!(old.sources[0].id, meeting.to_string());
 
         // Once its source is in the trash, nothing is left to cite.
+        library
+            .set_meeting_status(
+                meeting,
+                trama_core::storage::MeetingStatus::Ready,
+                Some(60_000),
+            )
+            .unwrap();
         library.trash(meeting).unwrap();
         let mut citations = Citations::new(&library);
         let (overview, _) =

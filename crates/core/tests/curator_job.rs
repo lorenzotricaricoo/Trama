@@ -176,6 +176,10 @@ fn user_project(library: &mut Library, name: &str, description: &str) -> Id {
 fn meeting(library: &mut Library, at: Timestamp, lines: &[&str]) -> Id {
     let id = library.create_meeting("it", at).unwrap().id;
     transcribe(library, id, lines);
+    // Done recording, so it can go to the trash.
+    library
+        .set_meeting_status(id, MeetingStatus::Ready, Some(60_000))
+        .unwrap();
     id
 }
 

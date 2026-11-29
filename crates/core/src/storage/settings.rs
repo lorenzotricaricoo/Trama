@@ -38,6 +38,10 @@ pub mod setting_key {
     /// Ids are ordered by creation, so the curations and jobs created before the pass
     /// started sort before it ([`super::Library::next_backlog_reread`]).
     pub const CURATOR_BACKLOG_REREAD: &str = "curator.backlog_reread";
+    /// Audio paths of purged meetings not deleted from disk yet (a JSON list of paths
+    /// relative to the library), retried until they are gone
+    /// ([`super::Library::delete_pending_audio`]).
+    pub const TRASH_PENDING_AUDIO: &str = "trash.pending_audio";
 }
 
 text_enum! {

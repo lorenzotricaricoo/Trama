@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Button, GridList, GridListItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { errorCode } from '../recording/errors';
+import { useBusyRows } from '../knowledge/useBusyRows';
 import { useSourceFormat } from '../screens/sources';
 import { ConfirmDialog } from '../settings/ui';
 import '../settings/settings.css';
@@ -12,6 +13,7 @@ import {
   InfoIcon,
   NoteIcon,
   TrashIcon,
+  WarningIcon,
   WaveformIcon,
 } from '../ui/icons';
 import { deleteSourceForGood, listTrash, restoreSource, type TrashedSource } from './api';
@@ -48,18 +50,21 @@ export function TrashList({
   // The source the confirmation is about; kept while the dialog closes.
   const [deleting, setDeleting] = useState<TrashedSource | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const { busy, run } = useBusyRows();
 
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
     listTrash()
       .then((list) => {
-        if (active) setRows(list);
+        if (!active) return;
+        setRows(list);
+        setFailed(false);
       })
       .catch((error: unknown) => {
         console.error('Cannot list the trash', error);
-        if (active) setRows([]);
+        if (active) setFailed(true);
       });
     return () => {
       active = false;
@@ -72,34 +77,34 @@ export function TrashList({
   };
 
   const restore = (row: TrashedSource) => {
-    setBusy(row.id);
     const args = { name: format.name(row), kind: row.kind };
-    restoreSource(row.id)
-      .then(() => {
-        changed();
-        onNotice(t('trash-restored', args));
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot restore the source', error);
-        onNotice(t('trash-restore-failed', { code: errorCode(error) }));
-      })
-      .finally(() => setBusy(null));
+    run(row.id, () =>
+      restoreSource(row.id)
+        .then(() => {
+          changed();
+          onNotice(t('trash-restored', args));
+        })
+        .catch((error: unknown) => {
+          console.error('Cannot restore the source', error);
+          onNotice(t('trash-restore-failed', { code: errorCode(error) }));
+        }),
+    );
   };
 
   const remove = (row: TrashedSource) => {
     setConfirming(false);
-    setBusy(row.id);
     const args = { name: format.name(row), kind: row.kind };
-    deleteSourceForGood(row.id)
-      .then(() => {
-        changed();
-        onNotice(t('trash-deleted', args));
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot delete the source for good', error);
-        onNotice(t('trash-delete-failed', { code: errorCode(error) }));
-      })
-      .finally(() => setBusy(null));
+    run(row.id, () =>
+      deleteSourceForGood(row.id)
+        .then(() => {
+          changed();
+          onNotice(t('trash-deleted', args));
+        })
+        .catch((error: unknown) => {
+          console.error('Cannot delete the source for good', error);
+          onNotice(t('trash-delete-failed', { code: errorCode(error) }));
+        }),
+    );
   };
 
   return (
@@ -115,11 +120,23 @@ export function TrashList({
         <span>{t('sources-trash-column-goes')}</span>
         <span />
       </div>
-      {rows !== null && (
+      {failed && (
+        <div className="src-empty" role="alert">
+          <span className="empty-ic" aria-hidden>
+            <WarningIcon />
+          </span>
+          <span className="empty-title">{t('sources-trash-failed')}</span>
+          <Button className="btn" onPress={() => setReads((current) => current + 1)}>
+            {t('sources-trash-retry')}
+          </Button>
+        </div>
+      )}
+      {rows !== null && !failed && (
         <GridList
           className="src-list"
           aria-label={t('sources-trash-label')}
           items={rows}
+          dependencies={[busy]}
           renderEmptyState={() => (
             <div className="src-empty">
               <span className="empty-ic" aria-hidden>
@@ -159,7 +176,7 @@ export function TrashList({
                 <span className="trash-acts">
                   <Button
                     className="btn"
-                    isDisabled={busy === row.id}
+                    isDisabled={busy.has(row.id)}
                     aria-label={t('trash-restore-label', { name })}
                     onPress={() => restore(row)}
                   >
@@ -168,7 +185,7 @@ export function TrashList({
                   </Button>
                   <Button
                     className="btn"
-                    isDisabled={busy === row.id}
+                    isDisabled={busy.has(row.id)}
                     aria-label={t('trash-delete-label', { name })}
                     onPress={() => {
                       setDeleting(row);

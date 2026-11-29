@@ -25,6 +25,11 @@ const core = vi.hoisted(() => ({
   rows: [] as SourceRow[],
   trash: [] as TrashedSource[],
   refuse: null as string | null,
+  /** list_trash rejects while true. */
+  listFails: false,
+  holdRestore: false,
+  /** restore_source waits for these, by id (the request stays in flight). */
+  held: new Map<string, () => void>(),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -51,6 +56,19 @@ vi.mock('@tauri-apps/api/core', () => ({
         return Promise.resolve();
       }
       case 'restore_source': {
+        if (core.held.has(id)) return Promise.reject(new Error('held twice'));
+        const settle = (): Promise<void> => {
+          const row = core.trash.find((candidate) => candidate.id === id);
+          if (!row) return Promise.reject('storage');
+          core.trash = core.trash.filter((candidate) => candidate.id !== id);
+          core.rows = [...core.rows, row];
+          return Promise.resolve();
+        };
+        if (core.holdRestore) {
+          return new Promise<void>((resolve, reject) => {
+            core.held.set(id, () => settle().then(resolve, reject));
+          });
+        }
         const row = core.trash.find((candidate) => candidate.id === id);
         if (!row) return Promise.reject('storage');
         core.trash = core.trash.filter((candidate) => candidate.id !== id);
@@ -61,6 +79,7 @@ vi.mock('@tauri-apps/api/core', () => ({
         core.trash = core.trash.filter((candidate) => candidate.id !== id);
         return Promise.resolve();
       case 'list_trash':
+        if (core.listFails) return Promise.reject('storage');
         return Promise.resolve(core.trash);
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));
@@ -92,6 +111,9 @@ beforeEach(() => {
   core.rows = [SYNC, BUSY, NOTE];
   core.trash = [];
   core.refuse = null;
+  core.listFails = false;
+  core.holdRestore = false;
+  core.held.clear();
 });
 
 /** Sources with the notice and the trash wired as in the app. */
@@ -242,6 +264,51 @@ describe('The Trash filter', () => {
     await waitFor(() => expect(commands('delete_source_for_good')[0]?.args).toEqual({ id: 'n9' }));
     await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(1));
     expect(screen.getByRole('status')).toHaveTextContent('“Old plan” deleted for good');
+  });
+
+  it('keeps each row disabled until its own request settles', async () => {
+    core.holdRestore = true;
+    const { user } = showSources();
+    await user.click(await screen.findByRole('radio', { name: /^Trash\s*2$/ }));
+    const list = await screen.findByRole('grid', { name: 'Sources in the trash' });
+    const button = (name: string) => within(list).getByRole('button', { name });
+
+    await user.click(button('Restore “Old plan”'));
+    await user.click(button('Restore “Kickoff”'));
+    await waitFor(() => expect(core.held.size).toBe(2));
+    for (const name of ['Old plan', 'Kickoff']) {
+      expect(button(`Restore “${name}”`)).toBeDisabled();
+      expect(button(`Delete “${name}” for good`)).toBeDisabled();
+    }
+
+    // The first one settles: the second is still in flight, so it stays disabled.
+    await act(async () => {
+      core.held.get('n9')?.();
+    });
+    await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(1));
+    expect(button('Restore “Kickoff”')).toBeDisabled();
+    expect(button('Delete “Kickoff” for good')).toBeDisabled();
+
+    await act(async () => {
+      core.held.get('m9')?.();
+    });
+    expect(await screen.findByText('The trash is empty.')).toBeInTheDocument();
+  });
+
+  it('shows a failed read, not an empty trash, and reads again with Retry', async () => {
+    const { user } = showSources();
+    const trash = await screen.findByRole('radio', { name: /^Trash\s*2$/ });
+    core.listFails = true;
+    await user.click(trash);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t read the trash.');
+    expect(screen.queryByText('The trash is empty.')).toBeNull();
+
+    core.listFails = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    const list = await screen.findByRole('grid', { name: 'Sources in the trash' });
+    expect(within(list).getAllByRole('row')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says when the trash is empty', async () => {

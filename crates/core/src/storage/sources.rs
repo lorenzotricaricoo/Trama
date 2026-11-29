@@ -8,9 +8,9 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::source_changes;
 use super::{
     Id, KeyPoint, LIST_TEXT_CHARS, Library, MeetingBrief, NOTE_VERSION_PAUSE_MS, NewSummary,
-    ProjectFilter, Purged, Result, Source, SourceCounts, SourceCursor, SourceKind, SourceListItem,
-    StorageError, Summary, Timestamp, TitleOrigin, USER_SUMMARY_MODEL, Version, VersionOrigin,
-    enum_column, id_column, new_id, parse_id,
+    ProjectFilter, Purged, Result, Source, SourceBusy, SourceCounts, SourceCursor, SourceKind,
+    SourceListItem, StorageError, Summary, Timestamp, TitleOrigin, USER_SUMMARY_MODEL, Version,
+    VersionOrigin, enum_column, id_column, new_id, parse_id,
 };
 
 const SOURCE_COLUMNS: &str =
@@ -599,9 +599,33 @@ impl Library {
 
     /// Moves a source to the trash. It disappears from lists and search, and the curator
     /// hides what only it backs ([`super::source_changes`]).
+    ///
+    /// A meeting that is recording, or `processing` while a transcribe job for it is
+    /// queued or running, is refused with [`StorageError::SourceBusy`]: its audio is in
+    /// use. One left `processing` with no job can go.
     pub fn trash(&mut self, id: Id) -> Result<()> {
         let now = self.now();
         let tx = self.conn.transaction()?;
+        let busy = tx
+            .query_row(
+                "SELECT CASE
+                     WHEN m.status = 'recording' THEN 1
+                     WHEN m.status = 'processing' AND EXISTS (
+                         SELECT 1 FROM job
+                         WHERE target_id = s.id AND kind = 'transcribe'
+                           AND state IN ('queued', 'running')) THEN 2
+                     ELSE 0 END
+                 FROM source s JOIN meeting m ON m.source_id = s.id
+                 WHERE s.id = ?1 AND s.deleted_at IS NULL",
+                [id.to_string()],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?;
+        match busy {
+            Some(1) => return Err(StorageError::SourceBusy(SourceBusy::Recording)),
+            Some(2) => return Err(StorageError::SourceBusy(SourceBusy::Transcribing)),
+            _ => {}
+        }
         let changed = tx.execute(
             "UPDATE source SET deleted_at = ?2 WHERE id = ?1 AND deleted_at IS NULL",
             params![id.to_string(), now],
@@ -667,7 +691,8 @@ impl Library {
     }
 
     /// Removes for good the sources trashed before `cutoff`, with everything that belongs
-    /// to them. Returns their audio paths, which the caller deletes from disk.
+    /// to them. Their audio paths are queued for deletion in the same transaction
+    /// ([`Library::delete_pending_audio`]) and returned.
     ///
     /// The curator removes the items left without evidence ([`super::source_changes`]).
     pub fn purge_trash(&mut self, cutoff: Timestamp) -> Result<Purged> {
@@ -727,6 +752,9 @@ fn purge(tx: &Connection, now: Timestamp, sources: Vec<Id>) -> Result<Purged> {
         tx.execute("DELETE FROM source WHERE id = ?1", [id.to_string()])?;
         source_changes::after_purge(tx, now, *id, touched)?;
     }
+    // Recorded with the rows, in the same transaction: the audio is deleted, and
+    // retried until it is, from this list ([`Library::delete_pending_audio`]).
+    super::trash::queue_audio_deletions(tx, &audio_paths)?;
     Ok(Purged {
         sources,
         audio_paths,

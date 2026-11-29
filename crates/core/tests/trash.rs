@@ -78,11 +78,11 @@ fn the_audio_of_a_purged_meeting_is_deleted_from_disk() {
     clock.advance(TRASH_RETENTION_DAYS * DAY);
     let purged = library.purge_expired_trash().unwrap();
     assert_eq!(purged.sources, [meeting.id]);
-    assert!(library.delete_purged_audio(&purged).is_empty());
+    assert!(library.delete_pending_audio().unwrap().is_empty());
     assert!(!audio_dir.exists());
 
-    // Deleting again is harmless: the files are already gone.
-    assert!(library.delete_purged_audio(&purged).is_empty());
+    // Deleting again is harmless: nothing is pending any more.
+    assert!(library.delete_pending_audio().unwrap().is_empty());
 }
 
 #[test]
@@ -92,8 +92,8 @@ fn deleting_for_good_now_also_frees_the_audio() {
     let audio_dir = library.root().join(Library::meeting_audio_dir(meeting.id));
     library.trash(meeting.id).unwrap();
 
-    let purged = library.delete_for_good(meeting.id).unwrap();
-    assert!(library.delete_purged_audio(&purged).is_empty());
+    library.delete_for_good(meeting.id).unwrap();
+    assert!(library.delete_pending_audio().unwrap().is_empty());
     assert!(!audio_dir.exists());
 }
 
@@ -101,13 +101,76 @@ fn deleting_for_good_now_also_frees_the_audio() {
 fn paths_outside_the_library_are_never_deleted() {
     let (_dir, _clock, library) = library();
     let outside = tempfile::NamedTempFile::new().unwrap();
-    let purged = Purged {
-        sources: Vec::new(),
-        audio_paths: vec![
-            outside.path().to_path_buf(),
-            PathBuf::from("audio/../../escape.wav"),
-        ],
-    };
-    assert_eq!(library.delete_purged_audio(&purged).len(), 2);
+    let paths = [
+        outside.path().to_path_buf(),
+        PathBuf::from("audio/../../escape.wav"),
+    ];
+    assert_eq!(Library::delete_audio_files(library.root(), &paths).len(), 2);
     assert!(outside.path().is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn audio_that_cannot_be_deleted_stays_pending_until_it_can() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_dir, clock, mut library) = library();
+    let meeting = meeting_with_audio(&mut library, clock.now());
+    let audio_dir = library.root().join(Library::meeting_audio_dir(meeting.id));
+    library.trash(meeting.id).unwrap();
+    library.delete_for_good(meeting.id).unwrap();
+    assert!(library.source(meeting.id).is_err());
+
+    // The audio folder is read-only: its files can't be unlinked.
+    std::fs::set_permissions(&audio_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let failing = library.delete_pending_audio().unwrap();
+    // Running as root ignores permissions: nothing to test then.
+    if failing.is_empty() {
+        return;
+    }
+    assert!(audio_dir.join("me.wav").exists());
+    assert!(!library.pending_audio_deletions().unwrap().is_empty());
+
+    // The next pass, once it is deletable, finishes the job.
+    std::fs::set_permissions(&audio_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(library.delete_pending_audio().unwrap().is_empty());
+    assert!(!audio_dir.exists());
+    assert!(library.pending_audio_deletions().unwrap().is_empty());
+}
+
+#[test]
+fn a_meeting_that_records_cannot_be_trashed() {
+    let (_dir, _clock, mut library) = library();
+    let meeting = library.create_meeting("it", 1_000).unwrap();
+    let err = library.trash(meeting.id).unwrap_err();
+    assert!(matches!(
+        err,
+        StorageError::SourceBusy(SourceBusy::Recording)
+    ));
+    assert!(library.list_trash().unwrap().is_empty());
+}
+
+#[test]
+fn a_meeting_processing_is_trashable_only_without_a_transcribe_job() {
+    let (_dir, _clock, mut library) = library();
+    let meeting = library.create_meeting("it", 1_000).unwrap();
+    library
+        .set_meeting_status(meeting.id, MeetingStatus::Processing, Some(60_000))
+        .unwrap();
+
+    // With a queued transcription it is busy.
+    let job = library
+        .enqueue_job(JobKind::Transcribe, meeting.id)
+        .unwrap();
+    let err = library.trash(meeting.id).unwrap_err();
+    assert!(matches!(
+        err,
+        StorageError::SourceBusy(SourceBusy::Transcribing)
+    ));
+    assert!(library.list_trash().unwrap().is_empty());
+
+    // Left `processing` with no job, it can go to the trash.
+    library.cancel_job(job.id).unwrap();
+    library.trash(meeting.id).unwrap();
+    assert_eq!(library.list_trash().unwrap().len(), 1);
 }

@@ -37,7 +37,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 pub use backlog::{BacklogPause, CuratorBacklog};
 pub use changes::Fields;
-pub use error::{Result, StorageError};
+pub use error::{Result, SourceBusy, StorageError};
 pub use jobs::*;
 pub use knowledge::*;
 pub use maintenance::*;

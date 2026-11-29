@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use trama_core::jobs::lock;
-use trama_core::storage::{Id, KeyPoint, Source, Summary, TitleOrigin};
+use trama_core::storage::{Id, KeyPoint, Library, Source, Summary, TitleOrigin};
 
 use crate::jobs::{Core, JobPayload};
 
@@ -155,8 +155,12 @@ pub fn set_source_title(
     source_id: String,
     title: String,
 ) -> Result<TitlePayload, String> {
-    let id = parse_id(&source_id)?;
-    let mut library = lock(&core.library);
+    rename_source(&mut lock(&core.library), parse_id(&source_id)?, &title)
+}
+
+/// Sets the title of a source that is not in the trash (see [`set_source_title`]).
+fn rename_source(library: &mut Library, id: Id, title: &str) -> Result<TitlePayload, String> {
+    crate::trash::ensure_not_trashed(library, id)?;
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let source = if title.is_empty() {
         library.reset_title(id)
@@ -171,6 +175,24 @@ pub fn set_source_title(
 mod tests {
     use super::*;
     use trama_core::storage::SourceKind;
+
+    #[test]
+    fn a_source_in_the_trash_cannot_be_renamed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let note = library.create_note("Kickoff", "x").unwrap();
+        assert_eq!(
+            rename_source(&mut library, note.id, " Nuovo ")
+                .unwrap()
+                .title,
+            "Nuovo"
+        );
+
+        library.trash(note.id).unwrap();
+        let err = rename_source(&mut library, note.id, "Altro").map(|_| ());
+        assert_eq!(err, Err(format!("note {} not found", note.id)));
+        assert_eq!(library.source(note.id).unwrap().title, "Nuovo");
+    }
 
     #[test]
     fn payloads_use_the_frontend_names() {
