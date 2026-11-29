@@ -5,6 +5,32 @@ All notable changes to Trama are listed here. Versions follow
 [Conventional Commits](https://www.conventionalcommits.org/) merged since the previous
 release ([releasing](docs/development/releasing.md)).
 
+## [0.2.1] - 2026-11-29
+
+A patch release for the curator and the trash: fixes from the review of 0.2.0, with no
+new features. Installing it over 0.2.0 keeps the library, and nothing in it needs to be
+migrated.
+
+### Fixed
+
+- The curator on a second read of a source no longer undoes your answers. A change you
+  refused with "no" is not applied later, even reworded: when it is not sure the new
+  change is the same, it asks. A name that two known people go by no longer makes a new
+  person on every read, and a recurring action ("send the weekly report") is asked again
+  when another meeting brings it up. A person you removed stays removed when the model
+  gives a different role or aliases
+  ([#154](https://github.com/lorenzotricaricoo/Trama/issues/154)).
+- A meeting or note trashed while the curator was reading it is curated after you restore
+  it, including those you restored under 0.2.0. The pass over the earlier sources goes
+  on when some of them are trashed
+  ([#154](https://github.com/lorenzotricaricoo/Trama/issues/154)).
+- Trash: _Delete for good_ tries again to delete the audio it could not delete, a meeting
+  stuck in processing can be moved to the trash, and a trashed meeting no longer opens as
+  a live page. The trash list shows a failed read with _Try again_ instead of an empty
+  trash, and each row stays busy until its own request ends. Sources keeps its filters
+  when the project you picked has no sources
+  ([#155](https://github.com/lorenzotricaricoo/Trama/issues/155)).
+
 ## [0.2.0] - 2026-11-29
 
 Phase 2 complete: the curator. After each meeting or note, Trama finds the projects, the
@@ -138,6 +164,7 @@ the menu bar and audio retention are not there yet.
   providers (keys kept in the macOS Keychain) and data.
 - **App shell** with sidebar and command bar, in Italian and English.
 
+[0.2.1]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.1
 [0.2.0]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.1.0
 [0.1.0-alpha.1]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.1.0-alpha.1
