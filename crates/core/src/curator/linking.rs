@@ -400,6 +400,7 @@ mod tests {
             model: "m".into(),
             prompt_version: prompt::PROMPT_VERSION.into(),
             parts: 1,
+            halvings: 0,
             assignment: AssignmentProposal::default(),
             people: vec![],
             candidates,

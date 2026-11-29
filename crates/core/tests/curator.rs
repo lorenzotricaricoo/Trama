@@ -749,18 +749,20 @@ fn a_part_whose_extraction_is_still_cut_with_a_larger_limit_is_halved() {
     let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
     assert_eq!(curation.parts, 1);
     assert_eq!(curation.items().count(), 30);
-    // 30 lines, halved into 15 + 15, then into 7 + 8 + 7 + 8; each cut request is asked
+    // 30 lines, halved into 15 + 15, then into 7 + 8 + 7 + 8. The cut request is asked
     // again with twice the limit first (the model's own limit is unknown, so up to
-    // 16,384 tokens).
+    // 16,384 tokens); its halves, and theirs, start at the limit it was cut at, with no
+    // raise of their own: raises are counted per call, not per half (#174).
     let limits: Vec<u64> = server
         .requests()
         .iter()
         .filter(|r| step(r) == "extraction")
         .map(|r| r.json()["max_tokens"].as_u64().unwrap())
         .collect();
-    let cut = [8_192, 16_384];
-    let expected: Vec<u64> = [&cut[..], &cut, &[8_192; 2], &cut, &[8_192; 2]].concat();
+    let mut expected = vec![8_192];
+    expected.extend([16_384; 7]);
     assert_eq!(limits, expected);
+    assert_eq!(curation.halvings, 3);
 }
 
 #[test]

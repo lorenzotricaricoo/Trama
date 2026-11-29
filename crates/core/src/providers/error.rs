@@ -129,6 +129,9 @@ pub struct ProviderError {
     pub kind: ErrorKind,
     /// Technical detail for diagnostics; never contains the API key.
     pub detail: String,
+    /// For a truncated reply: the output limit it was cut at, when one was sent. The
+    /// halves of a request asked again after it start from there (#174).
+    pub output_limit: Option<u32>,
 }
 
 impl ProviderError {
@@ -136,7 +139,14 @@ impl ProviderError {
         Self {
             kind,
             detail: detail.into(),
+            output_limit: None,
         }
+    }
+
+    /// The same error, saying the output limit the reply was cut at.
+    pub(crate) fn cut_at(mut self, output_limit: Option<u32>) -> Self {
+        self.output_limit = output_limit;
+        self
     }
 
     /// The stable code, see [`error_code`].

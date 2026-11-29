@@ -51,6 +51,7 @@ mod source;
 mod split;
 pub mod thresholds;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 
 use serde::de::DeserializeOwned;
@@ -65,8 +66,8 @@ pub use source::{SourceError, SourceText, SourceType, UserName};
 
 use crate::jobs::JobError;
 use crate::providers::{
-    ErrorKind, JsonSchema, Message, ProviderError, Sizer, TaskModelClient, budget, estimate_tokens,
-    is_too_long, reply_tokens, usable_room,
+    ErrorKind, JsonSchema, Message, OutputLimit, ProviderError, Sizer, TaskModelClient, budget,
+    estimate_tokens, is_too_long, reply_tokens, usable_room,
 };
 use crate::storage::{ItemKind, ItemState, ModelLimits};
 use prompt::{
@@ -128,6 +129,9 @@ pub struct Curation {
     /// Parts the source was split into for the extraction and the filter (1 when it fit
     /// one request).
     pub parts: usize,
+    /// Requests split in two because their reply was still cut at the output limit
+    /// after the client's raises: extraction parts and lists of filter candidates.
+    pub halvings: u32,
     pub assignment: AssignmentProposal,
     pub people: Vec<ProposedPerson>,
     /// Every item whose evidence was found, in the order of the extraction (decisions,
@@ -289,6 +293,7 @@ pub fn curate(
         projects,
         progress,
         should_stop,
+        halvings: Cell::new(0),
     };
     let budget = Budget::new(model.limits(), source, projects)?;
     match run.curate(budget) {
@@ -383,6 +388,8 @@ struct Run<'a> {
     projects: &'a [KnownProject],
     progress: &'a dyn Fn(f32),
     should_stop: &'a dyn Fn() -> bool,
+    /// [`Curation::halvings`] so far.
+    halvings: Cell<u32>,
 }
 
 impl Run<'_> {
@@ -418,7 +425,8 @@ impl Run<'_> {
         let mut extracted = Extracted::default();
         for (index, lines) in parts.iter().enumerate() {
             let header = self.header(index, count);
-            for (reply, lines) in self.extract(&header, lines, budget, 0)? {
+            let output = OutputLimit::new(budget.extraction);
+            for (reply, lines) in self.extract(&header, lines, output, 0)? {
                 extracted.add(self.source, self.projects, index, &lines, reply);
             }
             step();
@@ -438,6 +446,7 @@ impl Run<'_> {
             model: self.model.model.model_id.clone(),
             prompt_version: PROMPT_VERSION.to_owned(),
             parts: count,
+            halvings: self.halvings.get(),
             assignment,
             people: merge_people(extracted.people),
             candidates,
@@ -453,14 +462,22 @@ impl Run<'_> {
         &self,
         step: Step,
         user: String,
-        max_tokens: u32,
+        output: OutputLimit,
         check: &dyn Fn(&Value) -> Result<(), ProviderError>,
     ) -> Result<T, ProviderError> {
         let language = &self.source.language;
         let schema: JsonSchema = prompt::schema(step, language, self.projects);
         let messages: Vec<Message> =
             prompt::messages(prompt::system(step, language, self.projects), user);
-        self.model.ask_typed(messages, &schema, max_tokens, check)
+        self.model
+            .ask_typed_within(messages, &schema, output, check)
+    }
+
+    /// The output limit for the halves of a request whose reply `err` was still cut, and
+    /// one more halving counted.
+    fn halving(&self, output: OutputLimit, err: &ProviderError) -> OutputLimit {
+        self.halvings.set(self.halvings.get() + 1);
+        output.for_halves(err)
     }
 
     fn assign(
@@ -473,7 +490,7 @@ impl Run<'_> {
         let reply = self.ask(
             Step::Assignment,
             user,
-            budget.assignment,
+            OutputLimit::new(budget.assignment),
             &prompt::check_assignment,
         )?;
         Ok((reply, lines.to_vec()))
@@ -484,24 +501,21 @@ impl Run<'_> {
         &self,
         header: &str,
         lines: &[Line],
-        budget: Budget,
+        output: OutputLimit,
         depth: u32,
     ) -> Result<Vec<(ExtractionReply, Vec<Line>)>, JobError> {
         self.stop()?;
         let user = prompt::source_user(header, &source::join(lines));
-        match self.ask::<ExtractionReply>(
-            Step::Extraction,
-            user,
-            budget.extraction,
-            &prompt::check_extraction,
-        ) {
+        match self.ask::<ExtractionReply>(Step::Extraction, user, output, &prompt::check_extraction)
+        {
             Ok(reply) => Ok(vec![(reply, lines.to_vec())]),
             Err(err) if err.kind == ErrorKind::Truncated && depth < MAX_HALVINGS => {
                 let Some((first, second)) = split::halves(lines) else {
                     return Err(err.into());
                 };
-                let mut replies = self.extract(header, &first, budget, depth + 1)?;
-                replies.extend(self.extract(header, &second, budget, depth + 1)?);
+                let output = self.halving(output, &err);
+                let mut replies = self.extract(header, &first, output, depth + 1)?;
+                replies.extend(self.extract(header, &second, output, depth + 1)?);
                 Ok(replies)
             }
             Err(err) => Err(err.into()),
@@ -530,7 +544,8 @@ impl Run<'_> {
             .unwrap_or(usize::MAX)
             .max(1);
         for chunk in checked.chunks(per_request) {
-            let verdicts = self.judge(header, lines, candidates, chunk, budget, 0)?;
+            let output = OutputLimit::new(budget.filter);
+            let verdicts = self.judge(header, lines, candidates, chunk, output, 0)?;
             for (&index, verdict) in chunk.iter().zip(verdicts) {
                 candidates[index].verdict = Some(verdict);
             }
@@ -546,7 +561,7 @@ impl Run<'_> {
         lines: &[Line],
         candidates: &[ProposedItem],
         checked: &[usize],
-        budget: Budget,
+        output: OutputLimit,
         depth: u32,
     ) -> Result<Vec<Verdict>, JobError> {
         self.stop()?;
@@ -585,7 +600,7 @@ impl Run<'_> {
         let (action_count, requirement_count) = (actions.len(), requirements.len());
         let check =
             move |value: &Value| prompt::check_filter(value, action_count, requirement_count);
-        match self.ask::<FilterReply>(Step::Filter, user, budget.filter, &check) {
+        match self.ask::<FilterReply>(Step::Filter, user, output, &check) {
             Ok(reply) => {
                 let mut verdicts: Vec<Option<Verdict>> = vec![None; checked.len()];
                 for (rows, positions) in [
@@ -625,14 +640,15 @@ impl Run<'_> {
                     && checked.len() > 1 =>
             {
                 let (first, second) = checked.split_at(checked.len() / 2);
+                let output = self.halving(output, &err);
                 let mut verdicts =
-                    self.judge(header, lines, candidates, first, budget, depth + 1)?;
+                    self.judge(header, lines, candidates, first, output, depth + 1)?;
                 verdicts.extend(self.judge(
                     header,
                     lines,
                     candidates,
                     second,
-                    budget,
+                    output,
                     depth + 1,
                 )?);
                 Ok(verdicts)

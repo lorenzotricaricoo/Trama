@@ -886,3 +886,35 @@ fn short_name_and_label_can_match_placeholder_words() {
             .is_ok()
     );
 }
+
+/// Raises are counted per call (#174): a reply asked again because it was not valid JSON
+/// starts from the limit already raised, and does not get raises of its own.
+#[test]
+fn raises_are_counted_per_call_not_per_attempt() {
+    let server = MockServer::start();
+    server
+        .push(used("cut", "length", 1000))
+        // Below the raised limit, but not JSON: asked again, at the raised limit.
+        .push(used("not json", "stop", 500))
+        .push(used("cut", "length", 2000))
+        .push(used("cut", "length", 4000))
+        .push(used("cut", "length", 8000));
+    let (client, _) = fast_client(&server);
+    let request = ChatRequest {
+        max_output_tokens: Some(1000),
+        ..request()
+    };
+    let unknown = ModelLimits {
+        context_tokens: Some(100_000),
+        max_output_tokens: None,
+    };
+    let err = client
+        .chat_structured(&request, &summary_schema(), unknown)
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Truncated, "{err}");
+    // Two raises in all: 1000 → 2000 in the first attempt, 2000 → 4000 in the second.
+    assert_eq!(sent_limits(&server), [1000, 2000, 2000, 4000]);
+    // The error says the limit the reply was cut at, and the client counts its raises.
+    assert_eq!(err.output_limit, Some(4000));
+    assert_eq!(client.raises(), 2);
+}

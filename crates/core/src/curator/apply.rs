@@ -105,6 +105,12 @@ pub struct Report {
     /// Known items the linking step left out for lack of room in the context
     /// ([`super::linking::Linked::known_left_out`]); the job sets it, not [`apply`].
     pub known_left_out: usize,
+    /// Truncated replies the client asked again with a larger output limit
+    /// ([`crate::providers::Client::raises`]); the job sets it.
+    pub raises: u32,
+    /// Requests split in two because their reply was still cut after the raises
+    /// ([`super::Curation::halvings`]); the job sets it.
+    pub halvings: u32,
 }
 
 /// Applies a run of the curator to the library. See the module documentation.

@@ -219,6 +219,14 @@ impl Curate {
             );
         }
         let result = result.unwrap_or_else(|panic| resume_unwind(panic));
+        if let Err(err) = &result {
+            eprintln!(
+                "trama: curation of source {} wrote nothing ({}); {} replies asked again with a larger output limit",
+                job.target()?,
+                err.code,
+                prepared.model.client.raises(),
+            );
+        }
         let Some(report) = result? else {
             // The source went to the trash while the model read it: nothing was written,
             // and the run does not count as done, so restoring the source queues it
@@ -230,7 +238,7 @@ impl Curate {
             return Ok(());
         };
         eprintln!(
-            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} known items left out of linking for lack of room",
+            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} known items left out of linking for lack of room, {} replies asked again with a larger output limit, {} requests halved",
             job.target()?,
             report.applied,
             report.doubts,
@@ -241,6 +249,8 @@ impl Curate {
             report.refused,
             report.obsolete,
             report.known_left_out,
+            report.raises,
+            report.halvings,
         );
         ctx.progress(1.0);
         Ok(())
@@ -331,6 +341,8 @@ impl Curate {
             Ok(report)
         })?;
         report.known_left_out = linked.known_left_out;
+        report.raises = prepared.model.client.raises();
+        report.halvings = curation.halvings;
         Ok(Some(report))
     }
 }

@@ -3,7 +3,7 @@
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{ErrorKind, JsonSchema, Message, ProviderError, TaskModelClient};
+use super::{ErrorKind, JsonSchema, Message, OutputLimit, ProviderError, TaskModelClient};
 
 /// A structured reply read as `T`. A reply that matched the schema but is not a `T` fails
 /// with `schema_mismatch`, as one that does not match the schema does.
@@ -23,8 +23,25 @@ impl TaskModelClient {
         max_output_tokens: u32,
         check: &dyn Fn(&Value) -> Result<(), ProviderError>,
     ) -> Result<T, ProviderError> {
-        let reply =
-            self.chat_structured_checked(messages, schema, Some(max_output_tokens), check)?;
+        self.ask_typed_within(messages, schema, OutputLimit::new(max_output_tokens), check)
+    }
+
+    /// [`Self::ask_typed`] with the output limit and raises of `output`: for the halves of
+    /// a request whose reply was still cut ([`OutputLimit::for_halves`]).
+    pub fn ask_typed_within<T: DeserializeOwned>(
+        &self,
+        messages: Vec<Message>,
+        schema: &JsonSchema,
+        output: OutputLimit,
+        check: &dyn Fn(&Value) -> Result<(), ProviderError>,
+    ) -> Result<T, ProviderError> {
+        let reply = self.client.chat_structured_within(
+            &self.request(messages, Some(output.tokens)),
+            schema,
+            self.limits(),
+            output,
+            check,
+        )?;
         from_reply(reply.value)
     }
 }
