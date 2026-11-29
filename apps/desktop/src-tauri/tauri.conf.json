@@ -6,7 +6,7 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "scripts/refuse-dev.sh",
+    "beforeDevCommand": { "script": "scripts/refuse-dev.sh", "wait": true },
     "beforeBuildCommand": "npm run build"
   },
   "app": {
