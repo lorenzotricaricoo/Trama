@@ -103,7 +103,10 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   overflowed 8,192 tokens in one request (#140). A part holds half the extraction's
   output limit in source tokens, about 4,000 by default, so a meeting of an hour is
   about five parts. A filter or linking request takes no more candidates than its reply
-  can answer within its own limit.
+  can answer within its own limit. A part halved after a cut reply (below) splits
+  between its lines; a part of one line, such as a note of one long paragraph, splits
+  inside it: at the end of a sentence near the middle, else between words, else between
+  characters (#178).
 - **Truncated replies.** A reply is truncated when the provider says it stopped at the
   output limit, or when it spent every output token it was allowed: some providers
   close a cut structured reply and report a normal stop, so it would read as valid JSON
