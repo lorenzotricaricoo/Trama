@@ -69,11 +69,12 @@ pub const MAINTAIN_AFTER_CURATIONS: usize = 20;
 /// Days an open action can go without news before the pass asks whether it is done.
 pub const STALE_ACTION_DAYS: i64 = 30;
 
-/// Pairs of people looked at per pass.
+/// Pairs of people looked at per pass. A pair the model dismissed, with what it would
+/// read now, takes no place: the next one does (B8).
 pub const MAX_PEOPLE_CANDIDATES: usize = 8;
-/// Pairs of projects looked at per pass.
+/// Pairs of projects looked at per pass, likewise.
 pub const MAX_PROJECT_CANDIDATES: usize = 4;
-/// Pairs of decisions looked at per pass.
+/// Pairs of decisions looked at per pass, likewise.
 pub const MAX_CONFLICT_CANDIDATES: usize = 6;
 /// Stale actions asked about per pass.
 pub const MAX_STALE_ACTIONS: usize = 10;
@@ -292,8 +293,8 @@ fn shares<T: PartialEq>(a: &[T], b: &[T]) -> bool {
     a.iter().any(|x| b.contains(x))
 }
 
-/// Pairs of people who may be the same person, the most likely first. `blocked` holds
-/// the subjects not to propose.
+/// Pairs of people who may be the same person, the most likely first, all of them (the
+/// pass keeps [`MAX_PEOPLE_CANDIDATES`]). `blocked` holds the subjects not to propose.
 pub fn person_candidates(people: &[PersonProfile], blocked: &HashSet<String>) -> Vec<Candidate> {
     let mut out = Vec::new();
     for (i, a) in people.iter().enumerate() {
@@ -342,10 +343,11 @@ pub fn person_candidates(people: &[PersonProfile], blocked: &HashSet<String>) ->
             }
         }
     }
-    best_first(out, MAX_PEOPLE_CANDIDATES)
+    best_first(out)
 }
 
-/// Pairs of projects that may be the same project, the most likely first.
+/// Pairs of projects that may be the same project, the most likely first, all of them
+/// (the pass keeps [`MAX_PROJECT_CANDIDATES`]).
 pub fn project_candidates(
     projects: &[ProjectProfile],
     blocked: &HashSet<String>,
@@ -384,7 +386,7 @@ pub fn project_candidates(
             }
         }
     }
-    best_first(out, MAX_PROJECT_CANDIDATES)
+    best_first(out)
 }
 
 /// The words of a decision that say what it is about: four letters or more.
@@ -406,7 +408,7 @@ fn decided(profile: &ItemProfile) -> (String, Timestamp, Timestamp) {
 }
 
 /// Pairs of decisions in force in the same project that may conflict, the most similar
-/// first. Decisions first said in the same source are left to the run on that source.
+/// first, all of them (the pass keeps [`MAX_CONFLICT_CANDIDATES`]). Decisions first said in the same source are left to the run on that source.
 pub fn conflict_candidates(decisions: &[ItemProfile], blocked: &HashSet<String>) -> Vec<Candidate> {
     let mut out = Vec::new();
     for (i, a) in decisions.iter().enumerate() {
@@ -444,17 +446,25 @@ pub fn conflict_candidates(decisions: &[ItemProfile], blocked: &HashSet<String>)
             }
         }
     }
-    best_first(out, MAX_CONFLICT_CANDIDATES)
+    best_first(out)
 }
 
-fn best_first(mut candidates: Vec<Candidate>, max: usize) -> Vec<Candidate> {
+fn best_first(mut candidates: Vec<Candidate>) -> Vec<Candidate> {
     candidates.sort_by(|a, b| {
         b.score
             .total_cmp(&a.score)
             .then_with(|| a.subject().cmp(&b.subject()))
     });
-    candidates.truncate(max);
     candidates
+}
+
+/// The most candidates of a check a pass looks at.
+fn max_candidates(check: Check) -> usize {
+    match check {
+        Check::SamePerson => MAX_PEOPLE_CANDIDATES,
+        Check::SameProject => MAX_PROJECT_CANDIDATES,
+        Check::ConflictingDecisions => MAX_CONFLICT_CANDIDATES,
+    }
 }
 
 // What the pass reads.
@@ -710,6 +720,40 @@ impl Plan {
             }
         }
     }
+
+    /// Leaves out the candidates in `dismissed`, then keeps the most likely of each check,
+    /// up to its maximum: a candidate dismissed before does not take the place of one never
+    /// checked (B8).
+    fn keep_room(&mut self, dismissed: &HashSet<String>) {
+        let mut kept: HashMap<Check, usize> = HashMap::new();
+        self.candidates.retain(|candidate| {
+            if dismissed.contains(&candidate.subject()) {
+                return false;
+            }
+            let count = kept.entry(candidate.check).or_default();
+            *count += 1;
+            *count <= max_candidates(candidate.check)
+        });
+    }
+}
+
+/// The candidates the model dismissed (`checks`, see [`Library::maintenance_checks`]) and
+/// would read the same about now: not checked again until that changes.
+fn dismissed(plan: &Plan, model: &str, checks: &HashMap<String, String>) -> HashSet<String> {
+    plan.candidates
+        .iter()
+        .filter(|candidate| !candidate.certain())
+        .filter(|candidate| {
+            let view = CandidateView {
+                id: String::new(),
+                check: candidate.check.as_str(),
+                a: plan.record(candidate.check, candidate.drop),
+                b: plan.record(candidate.check, candidate.keep),
+            };
+            checks.get(&candidate.subject()) == Some(&basis(model, &view))
+        })
+        .map(Candidate::subject)
+        .collect()
 }
 
 /// A candidate as the model reads it: `a` is the record that goes (the older decision),
@@ -1225,7 +1269,7 @@ impl Maintain {
     }
 
     fn attempt(&self, ctx: &JobContext) -> std::result::Result<(), JobError> {
-        let (plan, language, mut report) = {
+        let (mut plan, language, mut report) = {
             let mut library = ctx.library();
             let mut writer = Writer {
                 library: &mut library,
@@ -1258,6 +1302,11 @@ impl Maintain {
             }
         };
         let checks = ctx.library().maintenance_checks()?;
+        let dismissed = match &model {
+            Some(model) => dismissed(&plan, &model.model.model_id, &checks),
+            None => HashSet::new(),
+        };
+        plan.keep_room(&dismissed);
         let mut views = Vec::new();
         let mut bases = HashMap::new();
         for (index, candidate) in plan.candidates.iter().enumerate() {

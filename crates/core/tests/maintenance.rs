@@ -425,6 +425,66 @@ fn a_candidate_the_model_dismissed_is_not_checked_again_until_it_changes() {
 }
 
 #[test]
+fn candidates_the_model_dismissed_leave_room_for_the_others() {
+    const SURNAMES: [&str; 10] = [
+        "Rossi", "Bianchi", "Ferrari", "Romano", "Colombo", "Ricci", "Marino", "Greco", "Bruno",
+        "Gallo",
+    ];
+    const FIRST: [&str; 20] = [
+        "Anna", "Bea", "Carlo", "Dario", "Elio", "Fabio", "Gino", "Ivo", "Lia", "Mara", "Nina",
+        "Olga", "Piero", "Rita", "Sara", "Teo", "Ugo", "Vera", "Zeno", "Ada",
+    ];
+    let server = MockServer::start_with(deny);
+    let setup = Setup::new(&server, true);
+    {
+        // Ten pairs who share a surname and a project, each person from their own meeting:
+        // more than a pass looks at.
+        let mut library = setup.lib();
+        let orsa = project(&mut library, "Orsa", &[]);
+        for (index, surname) in SURNAMES.iter().enumerate() {
+            for first in &FIRST[index * 2..index * 2 + 2] {
+                let name = format!("{first} {surname}");
+                let at = library.now();
+                let said = format!("{name} porta le misure.");
+                let version = meeting(&mut library, at, &said, Some(orsa));
+                person(&mut library, &name, "", &version, &name);
+            }
+        }
+    }
+    let sent = |request: &Recorded| -> Vec<String> {
+        candidates(request)
+            .iter()
+            .map(|c| c["a"]["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    setup.pass();
+    let first = sent(&server.requests()[0]);
+    assert_eq!(first.len(), maintain::MAX_PEOPLE_CANDIDATES);
+
+    // The next pass checks the two pairs the first had no room for, and only those.
+    setup.clock.advance(2 * DAY);
+    setup.pass();
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2, "the pairs left out are checked");
+    let second = sent(&requests[1]);
+    assert_eq!(
+        second.len(),
+        SURNAMES.len() - maintain::MAX_PEOPLE_CANDIDATES
+    );
+    assert!(
+        second.iter().all(|name| !first.contains(name)),
+        "{second:?}"
+    );
+
+    // Every pair dismissed with what the model read: nothing more to ask.
+    setup.clock.advance(2 * DAY);
+    setup.pass();
+    assert_eq!(server.requests().len(), 2);
+    assert!(setup.lib().open_doubts().unwrap().is_empty());
+}
+
+#[test]
 fn without_a_model_only_what_needs_none_is_asked() {
     let server = MockServer::start();
     let setup = Setup::new(&server, false);
