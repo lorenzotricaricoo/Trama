@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Keyboard, Menu, MenuItem, Popover, Text } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
@@ -48,12 +49,16 @@ export function SourceContextMenu({
   const blocked = at ? trashBlocked(at.row.status) : null;
   return (
     <>
-      <span
-        ref={anchor}
-        className="trash-anchor"
-        style={{ left: at?.x ?? 0, top: at?.y ?? 0 }}
-        aria-hidden
-      />
+      {/* In the body: a transformed screen would move a fixed element with it. */}
+      {createPortal(
+        <span
+          ref={anchor}
+          className="trash-anchor"
+          style={{ left: at?.x ?? 0, top: at?.y ?? 0 }}
+          aria-hidden
+        />,
+        document.body,
+      )}
       <Popover
         className="set-popover trash-menu-pop"
         triggerRef={anchor}

@@ -38,12 +38,14 @@
   padding-left: 12px;
 }
 
-/* The context menu opens at the pointer: an invisible anchor sits there. */
+/* The context menu opens at the pointer: an invisible anchor sits there. It jumps, never
+   slides: a transition (reduced motion shortens them all) would be measured mid-way. */
 .trash-anchor {
   position: fixed;
   width: 0;
   height: 0;
   pointer-events: none;
+  transition: none;
 }
 
 .trash-note {
@@ -66,7 +68,9 @@
 .trash-head,
 .trash-row {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) 96px 128px auto;
+  /* The header is a grid of its own: every column has a set width, so they line up (the
+     actions fit "Ripristina" and "Elimina definitivamente"). */
+  grid-template-columns: 22px minmax(0, 1fr) 104px 136px 268px;
   align-items: center;
   gap: 12px;
   padding: 0 14px;
@@ -113,7 +117,8 @@
 }
 
 .trash-goes[data-soon] {
-  color: var(--danger);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .trash-acts {
@@ -132,14 +137,8 @@
   font-size: 14px;
 }
 
-.btn.trash-danger {
-  color: var(--danger);
-}
-
-.btn.trash-danger[data-hovered] {
-  background: color-mix(in oklch, var(--danger) 10%, transparent);
-}
-
+/* Red belongs to recording (visual direction): the destructive action is the plain one,
+   and its confirmation is the emphasised one. */
 .seg-item[data-trash] svg {
   font-size: 13px;
 }

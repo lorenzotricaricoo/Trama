@@ -167,7 +167,7 @@ export function TrashList({
                     {t('trash-restore')}
                   </Button>
                   <Button
-                    className="btn trash-danger"
+                    className="btn"
                     isDisabled={busy === row.id}
                     aria-label={t('trash-delete-label', { name })}
                     onPress={() => {
