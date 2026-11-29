@@ -315,3 +315,35 @@ fn a_failure_in_the_middle_of_apply_leaves_no_knowledge() {
     // The calls were paid for: their usage stays.
     assert_eq!(library.usage_since(0).unwrap().requests, 3);
 }
+
+#[test]
+fn a_crash_leaves_no_curation_running() {
+    let (dir, clock, mut library) = library();
+    let meeting = meeting(&mut library, ManualClock::START, &[STAND]);
+    let version = library.current_version(meeting).unwrap().unwrap().id;
+    let done = library
+        .start_curation(version, None, MODEL, "curator-v4")
+        .unwrap();
+    let done = library
+        .finish_curation(done.id, CurationState::Done)
+        .unwrap();
+    // The app stops in the middle of a run: its job and its curation are `running`.
+    let job = library.enqueue_job(JobKind::Curate, meeting).unwrap();
+    assert_eq!(
+        library.claim_job(&[JobKind::Curate]).unwrap().unwrap().id,
+        job.id
+    );
+    let cut = library
+        .start_curation(version, Some(job.id), MODEL, "curator-v4")
+        .unwrap();
+    clock.advance(1_000);
+    drop(library);
+
+    let library = Library::open_with_clock(dir.path(), Box::new(clock.clone())).unwrap();
+    assert_eq!(library.recovery().requeued_jobs, [job.id]);
+    let cut = library.curation(cut.id).unwrap();
+    assert_eq!(cut.state, CurationState::Failed);
+    assert_eq!(cut.finished_at, Some(clock.now()));
+    // A finished run is left as it was.
+    assert_eq!(library.curation(done.id).unwrap(), done);
+}
