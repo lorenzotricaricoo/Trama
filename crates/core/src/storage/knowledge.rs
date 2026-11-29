@@ -1672,8 +1672,33 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// People that runs of the curator on any version of this source created, and whose
+    /// creation is in place (they may since be merged into someone else).
+    pub fn people_created_by_source(&self, source_id: Id) -> Result<Vec<Id>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT DISTINCT c.target_id FROM change c
+             JOIN curation cu ON cu.id = c.curation_id
+             JOIN source_version v ON v.id = cu.version_id
+             WHERE v.source_id = ?1 AND c.target_kind = 'person' AND c.operation = 'create'
+               AND c.state = 'applied'",
+        )?;
+        let rows = stmt.query_map([source_id.to_string()], |row| id_column(row, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Open or skipped doubts asked by runs of the curator on any version of this source.
     pub fn pending_source_doubts(&self, source_id: Id) -> Result<Vec<Doubt>> {
+        self.source_doubts(source_id, "'open', 'skipped'")
+    }
+
+    /// Answered doubts asked by runs of the curator on any version of this source, oldest
+    /// first.
+    pub fn answered_source_doubts(&self, source_id: Id) -> Result<Vec<Doubt>> {
+        self.source_doubts(source_id, "'answered'")
+    }
+
+    /// Doubts in one of `states` (an SQL list) asked by runs on this source.
+    fn source_doubts(&self, source_id: Id, states: &str) -> Result<Vec<Doubt>> {
         let columns = DOUBT_COLUMNS
             .split(", ")
             .map(|c| format!("d.{c}"))
@@ -1683,7 +1708,7 @@ impl Library {
             "SELECT {columns} FROM doubt d
              JOIN curation c ON c.id = d.curation_id
              JOIN source_version v ON v.id = c.version_id
-             WHERE v.source_id = ?1 AND d.state IN ('open', 'skipped')
+             WHERE v.source_id = ?1 AND d.state IN ({states})
              ORDER BY d.created_at, d.id"
         ))?;
         let rows = stmt.query_map([source_id.to_string()], doubt_row)?;
