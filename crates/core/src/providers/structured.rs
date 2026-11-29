@@ -14,24 +14,21 @@ use serde_json::{Map, Value};
 
 use super::error::{ErrorKind, ProviderError};
 
-/// Text that models write instead of content.
-const PLACEHOLDERS: &[&str] = &[
+/// Text that models write instead of content and that is never content, in any field.
+const NEVER_CONTENT: &[&str] = &[
+    "string",
+    "null",
+    "undefined",
+    "n/a",
     "...",
     "…",
-    "n/a",
-    "na",
-    "null",
-    "none",
-    "nil",
-    "undefined",
-    "string",
-    "text",
-    "todo",
-    "tbd",
     "placeholder",
     "lorem ipsum",
-    "example",
 ];
+
+/// Text that models write instead of content but that can be real in a short field (a
+/// person called "Na", a project called "Todo"): refused only in prose fields.
+const PROSE_PLACEHOLDERS: &[&str] = &["na", "nil", "todo", "tbd", "text", "example", "none"];
 
 /// Parses and checks a structured reply against `schema`.
 pub fn parse_structured(content: &str, schema: &Value) -> Result<Value, ProviderError> {
@@ -65,20 +62,24 @@ pub fn parse_structured(content: &str, schema: &Value) -> Result<Value, Provider
     Ok(value)
 }
 
-/// Extract the first object from a prompted reply. The JSON parser handles nesting,
-/// quoted braces, and escapes and stops before any trailing commentary.
+/// The first JSON object in a prompted reply, without the prose around it. A reply that
+/// is JSON already (an array included) is returned whole, so the schema check sees what
+/// the model wrote. Otherwise each `{` is tried in turn until one starts an object: the
+/// JSON parser handles nesting, quoted braces and escapes, and stops before any trailing
+/// commentary.
 pub(super) fn prompted_object(content: &str) -> &str {
-    let Some(start) = content.find('{') else {
+    if serde_json::from_str::<serde::de::IgnoredAny>(strip_code_fence(content)).is_ok() {
         return content;
-    };
-    let candidate = &content[start..];
-    let mut stream =
-        serde_json::Deserializer::from_str(candidate).into_iter::<serde::de::IgnoredAny>();
-    if matches!(stream.next(), Some(Ok(_))) {
-        &candidate[..stream.byte_offset()]
-    } else {
-        content
     }
+    for (start, _) in content.match_indices('{') {
+        let candidate = &content[start..];
+        let mut stream =
+            serde_json::Deserializer::from_str(candidate).into_iter::<serde::de::IgnoredAny>();
+        if matches!(stream.next(), Some(Ok(_))) {
+            return &candidate[..stream.byte_offset()];
+        }
+    }
+    content
 }
 
 /// Removes a Markdown code fence (```json … ```) around the reply.
@@ -91,16 +92,20 @@ fn strip_code_fence(content: &str) -> &str {
     rest.trim_end().strip_suffix("```").unwrap_or(rest).trim()
 }
 
-/// Whether a string carries no content: blank, a known placeholder, a template slot such
-/// as `<title>`, or no letter or digit at all.
+/// Whether a string carries no content as prose: [`lacks_content`], or a word such as
+/// "TODO" or "none" that models write instead of a sentence.
 pub fn is_placeholder(text: &str) -> bool {
-    lacks_content(text) || PLACEHOLDERS.contains(&text.trim().to_lowercase().as_str())
+    lacks_content(text) || PROSE_PLACEHOLDERS.contains(&text.trim().to_lowercase().as_str())
 }
 
-fn lacks_content(text: &str) -> bool {
+/// Whether a string carries no content in any field, a name included: blank, no letter or
+/// digit at all, a template slot such as `<title>`, or a word that is never content
+/// (`string`, `null`, `N/A`…).
+pub(crate) fn lacks_content(text: &str) -> bool {
     let trimmed = text.trim();
     !trimmed.chars().any(char::is_alphanumeric)
         || (trimmed.starts_with('<') && trimmed.ends_with('>'))
+        || NEVER_CONTENT.contains(&trimmed.to_lowercase().as_str())
 }
 
 fn type_name(value: &Value) -> &'static str {
@@ -382,7 +387,12 @@ mod tests {
 
     #[test]
     fn placeholders_and_garbled_text_are_degenerate() {
-        for bad in ["...", "N/A", "<title>", "}}}", "string", "—"] {
+        for bad in ["...", "N/A", "<title>", "}}}", "string", "null", "—"] {
+            let reply = json!({"title": bad, "body": "Real text", "key_points": ["a point"]});
+            let fields = degenerate_fields(&reply, &summary_schema());
+            assert_eq!(fields, ["$.title"], "{bad}");
+        }
+        for bad in ["...", "N/A", "<title>", "}}}", "string", "TODO", "—"] {
             let reply = json!({"title": "A title", "body": bad, "key_points": ["a point"]});
             let fields = degenerate_fields(&reply, &summary_schema());
             assert_eq!(fields, ["$.body"], "{bad}");
@@ -436,18 +446,65 @@ mod tests {
             degenerate_fields(&json!({"project": null, "confidence": 0.4}), &schema).is_empty()
         );
     }
-}
 
-#[cfg(test)]
-#[test]
-fn a_short_field_must_still_have_content() {
-    let schema = serde_json::json!({"type":"object","required":["name"],"properties":{"name":{"type":"string"}}});
-    assert!(parse_structured(r#"{"name":"..."}"#, &schema).is_err());
-}
+    #[test]
+    fn a_short_field_must_still_have_content() {
+        let schema =
+            json!({"type":"object","required":["name"],"properties":{"name":{"type":"string"}}});
+        assert!(parse_structured(r#"{"name":"..."}"#, &schema).is_err());
+    }
 
-#[cfg(test)]
-#[test]
-fn optional_prose_alone_cannot_be_a_placeholder() {
-    let schema = serde_json::json!({"type":"object","properties":{"body":{"type":"string"}}});
-    assert!(parse_structured(r#"{"body":"TODO"}"#, &schema).is_err());
+    #[test]
+    fn optional_prose_alone_cannot_be_a_placeholder() {
+        let schema = json!({"type":"object","properties":{"body":{"type":"string"}}});
+        assert!(parse_structured(r#"{"body":"TODO"}"#, &schema).is_err());
+    }
+
+    /// A name can be a word models also use as a placeholder ("Na", "Nil"), never a word
+    /// that is not content in any field ("string", "null").
+    #[test]
+    fn names_may_be_short_words_but_not_schema_words() {
+        let schema =
+            json!({"type":"object","required":["name"],"properties":{"name":{"type":"string"}}});
+        for name in ["Na", "Nil", "Todo", "None", "Text"] {
+            assert!(!lacks_content(name), "{name}");
+            let reply = json!({"name": name});
+            assert!(degenerate_fields(&reply, &schema).is_empty(), "{name}");
+        }
+        for bad in [
+            "string",
+            "null",
+            "Null",
+            "undefined",
+            "N/A",
+            "placeholder",
+            "...",
+        ] {
+            assert!(lacks_content(bad), "{bad}");
+            let reply = json!({"name": bad});
+            assert_eq!(degenerate_fields(&reply, &schema), ["$.name"], "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_prompted_reply_skips_braces_in_its_prose() {
+        let good = r#"{"title":"Kick-off","body":"We agreed.","key_points":["Ship in May"]}"#;
+        let reply =
+            format!("Here is the {{title, summary}} you asked for: {good} Anything else {{}}?");
+        assert_eq!(prompted_object(&reply), good);
+        assert!(parse_structured(prompted_object(&reply), &summary_schema()).is_ok());
+    }
+
+    #[test]
+    fn a_prompted_top_level_array_is_not_unwrapped() {
+        let good = r#"{"title":"Kick-off","body":"We agreed.","key_points":["Ship in May"]}"#;
+        for reply in [
+            format!("[{good}]"),
+            format!("```json\n[{good}, {good}]\n```"),
+        ] {
+            assert_eq!(prompted_object(&reply), reply);
+            let err = parse_structured(prompted_object(&reply), &summary_schema()).unwrap_err();
+            assert_eq!(err.kind, ErrorKind::SchemaMismatch, "{reply}");
+        }
+    }
 }
