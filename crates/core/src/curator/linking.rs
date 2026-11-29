@@ -16,13 +16,22 @@
 //! most recent one fits, nothing is linked, and the job's report says so. The known items
 //! sent keep the id of their place among all of them (`k3`, `k4`… when two are left out),
 //! and a link to one that was not sent is dropped (#186).
+//!
+//! A reply still cut at the output limit after the client's raises is asked again in two
+//! halves of its new items, at the limit it was cut at, up to three times; the new items
+//! of a half are numbered by their place in it, and the known items keep their ids. One
+//! new item still cut fails the job with `truncated` (#174).
 
+use std::cell::Cell;
 use std::collections::HashSet;
 
 use super::prompt::{self, LinkRow, LinkView, LinkingReply, Step};
-use super::{Curation, Owner, ProposedItem, SourceText, clamp};
+use super::{Curation, MAX_HALVINGS, Owner, ProposedItem, SourceText, clamp, still_cut};
 use crate::jobs::JobError;
-use crate::providers::{TaskModelClient, budget, estimate_tokens, reply_tokens, usable_room};
+use crate::providers::{
+    ErrorKind, JsonSchema, OutputLimit, TaskModelClient, budget, estimate_tokens, reply_tokens,
+    usable_room,
+};
 use crate::storage::{Id, ItemKind, ItemState};
 
 /// Longest linking reply asked for, in tokens.
@@ -159,6 +168,7 @@ pub fn link(
     known: &[KnownItem],
     notes: &[String],
     should_stop: &dyn Fn() -> bool,
+    halvings: &Cell<u32>,
 ) -> Result<Linked, JobError> {
     let new = linkable(curation);
     let has_kind = |kind: ItemKind| {
@@ -207,36 +217,90 @@ pub fn link(
         view_tokens(&new_view(candidate, &curation.candidates[candidate]))
     });
 
-    let schema = prompt::schema(Step::Linking, language, &[]);
-    let system = prompt::system(Step::Linking, language, &[]);
+    let request = Request {
+        model,
+        curation,
+        known,
+        kept_known: &kept_known,
+        known_views: &known_views,
+        header: &header,
+        notes,
+        system: prompt::system(Step::Linking, language, &[]),
+        schema: prompt::schema(Step::Linking, language, &[]),
+        should_stop,
+        halvings,
+    };
     let mut links = Vec::new();
     for chunk in chunks {
-        if should_stop() {
-            return Err(JobError::stopped());
-        }
-        // The new items are numbered by their position in the request.
-        let new_views: Vec<LinkView<'_>> = chunk
-            .iter()
-            .enumerate()
-            .map(|(position, &candidate)| new_view(position, &curation.candidates[candidate]))
-            .collect();
-        let user = prompt::linking_user(&header, &known_views, &new_views, notes);
-        let reply: LinkingReply = model.ask_typed(
-            prompt::messages(system.clone(), user),
-            &schema,
-            output,
-            &prompt::check_linking,
-        )?;
-        for row in reply.links {
-            if let Some(link) = check(&row, &chunk, &kept_known, curation, known) {
-                links.push(link);
-            }
-        }
+        links.extend(request.links(&chunk, OutputLimit::new(output), 0)?);
     }
     Ok(Linked {
         links: at_most_once(links),
         known_left_out,
     })
+}
+
+/// What every linking request of a run shares.
+struct Request<'a> {
+    model: &'a TaskModelClient,
+    curation: &'a Curation,
+    known: &'a [KnownItem],
+    kept_known: &'a [usize],
+    known_views: &'a [LinkView<'a>],
+    header: &'a str,
+    notes: &'a [String],
+    system: String,
+    schema: JsonSchema,
+    should_stop: &'a dyn Fn() -> bool,
+    halvings: &'a Cell<u32>,
+}
+
+impl Request<'_> {
+    /// The links of the new items of `chunk`; asked again in halves, up to
+    /// [`MAX_HALVINGS`] times, while the reply is still cut at the output limit after the
+    /// client's raises (#174).
+    fn links(
+        &self,
+        chunk: &[usize],
+        output: OutputLimit,
+        depth: u32,
+    ) -> Result<Vec<Link>, JobError> {
+        if (self.should_stop)() {
+            return Err(JobError::stopped());
+        }
+        // The new items are numbered by their position in the request; the known ones
+        // keep their ids.
+        let new_views: Vec<LinkView<'_>> = chunk
+            .iter()
+            .enumerate()
+            .map(|(position, &candidate)| new_view(position, &self.curation.candidates[candidate]))
+            .collect();
+        let user = prompt::linking_user(self.header, self.known_views, &new_views, self.notes);
+        let reply = self.model.ask_typed_within::<LinkingReply>(
+            prompt::messages(self.system.clone(), user),
+            &self.schema,
+            output,
+            &prompt::check_linking,
+        );
+        match reply {
+            Ok(reply) => Ok(reply
+                .links
+                .iter()
+                .filter_map(|row| check(row, chunk, self.kept_known, self.curation, self.known))
+                .collect()),
+            Err(err)
+                if err.kind == ErrorKind::Truncated && depth < MAX_HALVINGS && chunk.len() > 1 =>
+            {
+                self.halvings.set(self.halvings.get() + 1);
+                let output = output.for_halves(&err);
+                let (first, second) = chunk.split_at(chunk.len() / 2);
+                let mut links = self.links(first, output, depth + 1)?;
+                links.extend(self.links(second, output, depth + 1)?);
+                Ok(links)
+            }
+            Err(err) => Err(still_cut(Step::Linking.as_str(), err).into()),
+        }
+    }
 }
 
 /// The known items that fit in `room` tokens, the most recent first, given back oldest
@@ -609,7 +673,16 @@ mod tests {
         let known: Vec<KnownItem> = (0..3)
             .map(|i| known(ItemKind::Action, &format!("Inviare il preventivo {i}.")))
             .collect();
-        let linked = link(&model, &source, &curation, &known, &[], &|| false).unwrap();
+        let linked = link(
+            &model,
+            &source,
+            &curation,
+            &known,
+            &[],
+            &|| false,
+            &Cell::new(0),
+        )
+        .unwrap();
         assert!(linked.links.is_empty());
         assert_eq!(linked.known_left_out, 3);
     }

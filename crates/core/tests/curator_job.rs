@@ -2374,3 +2374,143 @@ fn a_link_closes_the_action_it_names_when_older_known_items_are_left_out() {
     );
     assert!(library.open_doubts().unwrap().is_empty());
 }
+
+const FIRST_DONE: &str = "Ho finito ieri la prima attività di Orsa, è chiusa.";
+const SECOND_DONE: &str = "Anche la seconda attività di Orsa è chiusa da lunedì.";
+
+fn truncated() -> Reply {
+    Reply::json(
+        200,
+        json!({
+            "model": "m",
+            "choices": [{"message": {"content": "{\"links\": ["}, "finish_reason": "length"}],
+            "usage": {"prompt_tokens": 400, "completion_tokens": 80}
+        })
+        .to_string(),
+    )
+}
+
+/// The fake model for a meeting that closes two known actions, whose linking reply is
+/// cut at any limit while it has more than one new item to link.
+fn two_done_cut(request: &Recorded) -> Reply {
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+        "extraction" => extraction(
+            json!([]),
+            json!([]),
+            json!([
+                action(
+                    "La prima attività di Orsa è finita",
+                    "Io",
+                    "closed",
+                    "Ho finito ieri la prima attività di Orsa",
+                    0.95,
+                    Value::Null,
+                ),
+                action(
+                    "La seconda attività di Orsa è finita",
+                    "Io",
+                    "closed",
+                    "Anche la seconda attività di Orsa è chiusa",
+                    0.95,
+                    Value::Null,
+                ),
+            ]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => {
+            let known = linking_list(request, "KNOWN ITEMS");
+            let new = linking_list(request, "NEW ITEMS");
+            let new = new.as_array().unwrap();
+            if new.len() > 1 {
+                return truncated();
+            }
+            let which = if new[0]["text"].as_str().unwrap().contains("prima") {
+                "Attività 1 "
+            } else {
+                "Attività 2 "
+            };
+            let target = known
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|k| k["text"].as_str().unwrap().starts_with(which))
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            links(&[(new[0]["id"].as_str().unwrap(), &target, "closes", 0.95)])
+        }
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+#[test]
+fn a_linking_reply_still_cut_is_asked_again_in_halves() {
+    let server = MockServer::start_with(two_done_cut);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (actions, source) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let mut actions = Vec::new();
+        for n in 1..=2 {
+            let created = library
+                .apply_change(NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Item,
+                    fields(json!({
+                        "kind": "action",
+                        "text": format!("Attività {n} di Orsa da finire"),
+                        "project_id": orsa.to_string(),
+                    })),
+                ))
+                .unwrap()
+                .applied()
+                .unwrap();
+            actions.push(created.target_id);
+            setup.clock.advance(MINUTE);
+        }
+        let source = meeting(
+            &mut library,
+            ManualClock::START + common::DAY,
+            &[FIRST_DONE, SECOND_DONE],
+        );
+        (actions, source)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, source).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    // Cut at every raise, then the two halves at the limit it was cut at, with the new
+    // item numbered by its place in the half and the known ones as before.
+    let linking: Vec<Recorded> = server
+        .requests()
+        .into_iter()
+        .filter(|r| step(r) == "linking")
+        .collect();
+    let limits: Vec<u64> = linking
+        .iter()
+        .map(|r| r.json()["max_tokens"].as_u64().unwrap())
+        .collect();
+    assert_eq!(limits, [2048, 4096, 8192, 8192, 8192]);
+    for half in &linking[3..] {
+        let new = linking_list(half, "NEW ITEMS");
+        assert_eq!(new.as_array().unwrap().len(), 1);
+        assert_eq!(new[0]["id"], "n1");
+        let known: Vec<String> = linking_list(half, "KNOWN ITEMS")
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k["id"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(known, ["k1", "k2"]);
+    }
+
+    // Both actions are closed.
+    let library = setup.lib();
+    for &id in &actions {
+        assert_eq!(library.item(id).unwrap().item.state, ItemState::Done);
+    }
+}

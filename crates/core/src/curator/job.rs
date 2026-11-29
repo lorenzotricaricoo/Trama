@@ -314,6 +314,7 @@ impl Curate {
             &known,
             &notes,
             &|| ctx.should_stop(),
+            halvings,
         )?;
         ctx.progress(0.95);
 
@@ -351,7 +352,8 @@ impl Curate {
         })?;
         report.known_left_out = linked.known_left_out;
         report.raises = prepared.model.client.raises();
-        report.halvings = curation.halvings;
+        // The curation's and linking's.
+        report.halvings = halvings.get();
         Ok(Some(report))
     }
 }

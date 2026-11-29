@@ -109,7 +109,7 @@ pub struct Report {
     /// ([`crate::providers::Client::raises`]); the job sets it.
     pub raises: u32,
     /// Requests split in two because their reply was still cut after the raises
-    /// ([`super::Curation::halvings`]); the job sets it.
+    /// ([`super::Curation::halvings`], and linking's); the job sets it.
     pub halvings: u32,
 }
 

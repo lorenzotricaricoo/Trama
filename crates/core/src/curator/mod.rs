@@ -103,9 +103,23 @@ pub const MIN_INPUT_TOKENS: u32 = 1024;
 /// 4,000 tokens: a 48-minute meeting is four parts (#140).
 pub const PART_TEXT_PERCENT: u32 = 50;
 
-/// How many times a part, or a list of filter candidates, is halved after a reply cut at
-/// the output limit.
+/// How many times a part, a list of filter candidates, of new items to link or of
+/// maintenance candidates is halved after a reply cut at the output limit.
 const MAX_HALVINGS: u32 = 3;
+
+/// A reply still cut at the output limit after the client's raises, and after any
+/// halving, with a detail that names the step: the job fails for good with `truncated`
+/// (#174). Other errors are left as they are.
+pub(crate) fn still_cut(step: &str, err: ProviderError) -> ProviderError {
+    if err.kind != ErrorKind::Truncated {
+        return err;
+    }
+    let detail = format!(
+        "the {step} reply is still cut after raising the output limit: {}",
+        err.detail
+    );
+    ProviderError { detail, ..err }
+}
 
 /// A project the source can be assigned to.
 #[derive(Debug, Clone, PartialEq, Eq)]
