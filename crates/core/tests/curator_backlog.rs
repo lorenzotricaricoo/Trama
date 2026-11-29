@@ -938,6 +938,40 @@ fn curate_by_hand(library: &mut Library, source: Id) -> Job {
 }
 
 #[test]
+fn reading_which_source_comes_next_never_starts_the_pass() {
+    let server = MockServer::start();
+    let (setup, meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
+    let mut library = setup.lib();
+    let new = series_meeting(&mut library, 2, ManualClock::START + 2 * DAY);
+    curate_by_hand(&mut library, new);
+    library.set_curator_backlog_ready().unwrap();
+    assert_eq!(
+        library.start_backlog_reread().unwrap(),
+        None,
+        "the backlog runs"
+    );
+    curate_by_hand(&mut library, meetings[0]);
+
+    // The backlog is over, but only starting the pass records it.
+    assert_eq!(library.backlog_reread_source().unwrap(), None);
+    assert_eq!(
+        library
+            .setting(setting_key::CURATOR_BACKLOG_REREAD)
+            .unwrap(),
+        None
+    );
+    let mark = library.start_backlog_reread().unwrap().expect("started");
+    assert_eq!(
+        library
+            .setting(setting_key::CURATOR_BACKLOG_REREAD)
+            .unwrap(),
+        Some(mark.to_string())
+    );
+    assert_eq!(library.start_backlog_reread().unwrap(), Some(mark), "once");
+    assert_eq!(library.backlog_reread_source().unwrap(), Some(new));
+}
+
+#[test]
 fn the_pass_after_the_backlog_goes_one_at_a_time_waits_with_its_job_and_runs_once() {
     let server = MockServer::start();
     let (setup, meetings) = Setup::phase_1(&server, |library| record_series(library, 1));

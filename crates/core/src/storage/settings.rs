@@ -36,7 +36,7 @@ pub mod setting_key {
     /// Set once, when the backlog is over and the curator starts reading again the
     /// sources it read before the backlog was over (#117): an id taken at that moment.
     /// Ids are ordered by creation, so the curations and jobs created before the pass
-    /// started sort before it ([`super::Library::next_backlog_reread`]).
+    /// started sort before it ([`super::Library::start_backlog_reread`]).
     pub const CURATOR_BACKLOG_REREAD: &str = "curator.backlog_reread";
     /// Audio paths of purged meetings not deleted from disk yet (a JSON list of paths
     /// relative to the library), retried until they are gone

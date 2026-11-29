@@ -16,10 +16,12 @@
 //! when the source behind it was moved to the trash or no longer says it: that undo is a
 //! change by the curator, so it does not count as the user's refusal.
 //!
-//! Items follow the project of their source: when a change leaves a source with exactly
-//! one project, or creates an item of such a source by the user, the items of the source
-//! without a project go there, each with a change that depends on the assignment
-//! ([`follow_source_project`]).
+//! Items follow the project of their source ([`follow_source_project`]): when an applied
+//! assignment or merge of projects leaves a source with exactly one project, the items of
+//! the source without a project go there, and so does an item the user creates in a
+//! source that has one; each move is a change that depends on the assignment. Only these
+//! three changes move items: removing one of two assignments, for one, leaves the items
+//! of the source where they are.
 //!
 //! Every change marks for rewriting the pages of the projects and people it touches
 //! (`page.stale_since`).

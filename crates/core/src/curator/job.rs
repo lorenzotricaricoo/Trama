@@ -14,7 +14,7 @@
 //!   at a time, oldest first, when nothing else is due ([`JobHandler::when_idle`],
 //!   [`Library::next_backlog_source`]);
 //! - once that backlog is over, a source the curator read **before the backlog was
-//!   over**, again, once ([`Library::next_backlog_reread`]): it may now close actions
+//!   over**, again, once ([`Library::backlog_reread_source`]): it may now close actions
 //!   and update items of the older sources read after it;
 //! - a source **restored from the trash** that went there while the job read it, again
 //!   ([`Library::restore`]; one restored by 0.2.0 when nothing else is due,
@@ -500,6 +500,7 @@ impl JobHandler for Curate {
         if let Some(next) = library.next_cut_short_source()? {
             return Ok(Some(next));
         }
-        library.next_backlog_reread()
+        library.start_backlog_reread()?;
+        library.backlog_reread_source()
     }
 }
