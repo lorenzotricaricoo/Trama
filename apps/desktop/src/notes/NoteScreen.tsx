@@ -46,6 +46,8 @@ import { afterLeftScreens, trackLeftScreen } from './pending';
 import { NoteEditor, type FormatAction, type NoteEditorHandle } from './NoteEditor';
 import { NotePreview } from './NotePreview';
 import { useCuratorColumn } from './useCuratorColumn';
+import { SourceMenu } from '../trash/SourceMenu';
+import { noteName, type TrashTarget } from '../trash/useTrash';
 
 interface NoteScreenProps {
   /** The note to open; undefined for a new note, created when the first text is saved. */
@@ -65,6 +67,8 @@ interface NoteScreenProps {
   onProjectsChanged?: () => void;
   onOpenProject?: (projectId: string) => void;
   onOpenPerson?: (personId: string) => void;
+  /** Moves the note to the trash (the "…" menu), once it exists. */
+  onTrash?: (target: TrashTarget) => void;
 }
 
 const noop = () => undefined;
@@ -166,6 +170,7 @@ export default function NoteScreen({
   onProjectsChanged = noop,
   onOpenProject = noop,
   onOpenPerson = noop,
+  onTrash,
 }: NoteScreenProps) {
   const { t, locale } = useI18n();
   // What this screen opened with; a new note gets its id later without reloading.
@@ -404,6 +409,11 @@ export default function NoteScreen({
         <span className="note-status" data-status={status}>
           {statusText}
         </span>
+        {noteId !== undefined && onTrash && (
+          <SourceMenu
+            onTrash={() => onTrash({ id: noteId, kind: 'note', name: noteName(t, title, body) })}
+          />
+        )}
       </header>
       {(knowledge.knowledge?.projects.length ?? 0) > 0 && (
         <div className="mt-metas note-metas">

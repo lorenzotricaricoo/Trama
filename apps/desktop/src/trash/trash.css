@@ -1,0 +1,144 @@
+/* The trash (#115): the "…" menu of a page, the context menu of Sources, the Trash filter. */
+
+.trash-menu-pop {
+  min-width: 220px;
+}
+
+.set-option.trash-menu-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.set-option.trash-menu-item svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--mute);
+  font-size: 15px;
+}
+
+.set-option.trash-menu-item[data-disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.trash-menu-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.trash-menu-why {
+  color: var(--mute);
+  font-size: 11.5px;
+}
+
+.trash-menu-kbd {
+  margin-left: auto;
+  padding-left: 12px;
+}
+
+/* The context menu opens at the pointer: an invisible anchor sits there. It jumps, never
+   slides: a transition (reduced motion shortens them all) would be measured mid-way. */
+.trash-anchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+.trash-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--mute);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.trash-note svg {
+  flex: none;
+  margin-top: 2px;
+  font-size: 14px;
+}
+
+.trash-head,
+.trash-row {
+  display: grid;
+  /* The header is a grid of its own: every column has a set width, so they line up (the
+     actions fit "Ripristina" and "Elimina definitivamente"). */
+  grid-template-columns: 22px minmax(0, 1fr) 104px 136px 268px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+}
+
+.trash-head {
+  height: 32px;
+  border-bottom: 1px solid var(--line);
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.trash-row {
+  min-height: 46px;
+  border-top: 1px solid var(--line);
+  transition: background-color var(--d2);
+}
+
+.trash-row:first-child {
+  border-top: 0;
+}
+
+.trash-row[data-hovered],
+.trash-row[data-focus-visible-within] {
+  background: var(--panel-2);
+}
+
+.trash-row[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
+
+.trash-row .src-name {
+  color: var(--ink-2, var(--ink));
+}
+
+.trash-goes {
+  color: var(--mute);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.trash-goes[data-soon] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.trash-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.trash-acts .btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.trash-acts .btn svg {
+  font-size: 14px;
+}
+
+/* Red belongs to recording (visual direction): the destructive action is the plain one,
+   and its confirmation is the emphasised one. */
+.seg-item[data-trash] svg {
+  font-size: 13px;
+}

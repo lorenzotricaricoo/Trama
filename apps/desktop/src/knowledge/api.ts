@@ -269,7 +269,15 @@ export interface HistoryEntry {
   citation: Citation | null;
   source: SourceRow | null;
   fromDoubt: boolean;
+  /** Why the curator made it when a source changed state, not by reading it. */
+  reason?: HistoryReason | null;
+  /** For a change with a reason: the name of the source that caused it, also in the
+   * trash; null once it is deleted for good. */
+  reasonSource?: string | null;
 }
+
+/** Why the curator made a change when a source changed state (`history.rs`). */
+export type HistoryReason = 'sourceTrashed' | 'sourceRestored' | 'sourcePurged' | 'sourceEdited';
 
 export const getProjectHistory = (id: string) =>
   invoke<HistoryEntry[]>('get_project_history', { id });

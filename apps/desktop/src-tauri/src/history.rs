@@ -7,8 +7,8 @@ use serde_json::Value;
 use tauri::State;
 use trama_core::jobs::lock;
 use trama_core::storage::{
-    Actor, Change, ChangeState, Fields, Id, ItemKind, ItemState, Library, NewChange, Operation,
-    TargetKind,
+    Actor, Change, ChangeReason, ChangeState, Fields, Id, ItemKind, ItemState, Library, NewChange,
+    Operation, TargetKind,
 };
 
 use crate::jobs::Core;
@@ -63,6 +63,12 @@ pub struct HistoryEntryPayload {
     pub source: Option<SourcePayload>,
     /// Applied by answering a doubt.
     pub from_doubt: bool,
+    /// Why the curator made it when the source changed state, not by reading it:
+    /// `sourceTrashed`, `sourceRestored`, `sourcePurged` or `sourceEdited`.
+    pub reason: Option<&'static str>,
+    /// For a change with a reason: the title of the source that caused it (or the start
+    /// of its text), also while it is in the trash; `None` once it is deleted for good.
+    pub reason_source: Option<String>,
 }
 
 const fn target_kind_str(kind: TargetKind) -> &'static str {
@@ -73,6 +79,27 @@ const fn target_kind_str(kind: TargetKind) -> &'static str {
         TargetKind::Assignment => "assignment",
         TargetKind::CuratorNote => "curatorNote",
     }
+}
+
+const fn reason_str(reason: ChangeReason) -> &'static str {
+    match reason {
+        ChangeReason::SourceTrashed => "sourceTrashed",
+        ChangeReason::SourceRestored => "sourceRestored",
+        ChangeReason::SourcePurged => "sourcePurged",
+        ChangeReason::SourceEdited => "sourceEdited",
+    }
+}
+
+/// The name of the source that caused a change with a reason, read even in the trash:
+/// its title, else the start of its current text.
+fn reason_source(library: &Library, change: &Change) -> Option<String> {
+    change.reason?;
+    let source = library.source(change.source_id?).ok()?;
+    if !source.title.is_empty() {
+        return Some(source.title);
+    }
+    let body = library.current_version(source.id).ok()??.body?;
+    crate::notes::preview(&body)
 }
 
 /// Reads ids as names for the drawer.
@@ -263,6 +290,8 @@ fn entry(
         citation: citation.filter(|_| source.is_some()),
         source,
         from_doubt: change.doubt_id.is_some(),
+        reason: change.reason.map(reason_str),
+        reason_source: reason_source(library, change),
     })
 }
 
@@ -688,6 +717,75 @@ mod tests {
         assert_eq!(citation.source_id, source.id.to_string());
         assert_eq!(citation.char_start, Some(0));
         assert_eq!(row.source.as_ref().unwrap().title, "Weekly");
+        assert_eq!(row.reason, None);
+        assert_eq!(row.reason_source, None);
+    }
+
+    #[test]
+    fn the_trash_shows_in_the_history_with_its_reason() {
+        let (_dir, mut library) = open();
+        let source = library.create_note("", "Giulia sends the keys").unwrap();
+        let version = library.current_version(source.id).unwrap().unwrap();
+        let atlas = create(
+            &mut library,
+            Actor::User,
+            TargetKind::Project,
+            json!({"name": "Atlas"}),
+        );
+        library
+            .apply_change(
+                NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Item,
+                    fields(json!({"kind": "action", "text": "Send the keys",
+                                  "project_id": atlas.to_string()})),
+                )
+                .with_evidence(vec![NewEvidence {
+                    role: EvidenceRole::Opened,
+                    version_id: version.id,
+                    segment_id: None,
+                    recording_note_id: None,
+                    char_start: Some(0),
+                    char_end: Some(21),
+                    quote: "Giulia sends the keys".into(),
+                }]),
+            )
+            .unwrap();
+
+        crate::trash::move_to_trash(&mut library, source.id).unwrap();
+        let history = project_history(&library, atlas).unwrap();
+        let hidden = &history[0];
+        assert_eq!(hidden.actor, "curator");
+        assert_eq!(hidden.operation, "remove");
+        assert_eq!(hidden.subject, "Send the keys");
+        assert_eq!(hidden.reason, Some("sourceTrashed"));
+        // Named while in the trash, by the start of its text since it has no title.
+        assert_eq!(
+            hidden.reason_source.as_deref(),
+            Some("Giulia sends the keys")
+        );
+        // A source in the trash is not linked, nor its quote shown.
+        assert!(hidden.source.is_none() && hidden.citation.is_none());
+        let json = serde_json::to_value(hidden).unwrap();
+        assert_eq!(json["reason"], "sourceTrashed");
+        assert_eq!(json["reasonSource"], "Giulia sends the keys");
+
+        // Restored: the curator undoes the hiding, and the row reads undone.
+        library.restore(source.id).unwrap();
+        let history = project_history(&library, atlas).unwrap();
+        assert_eq!(history[0].id, hidden.id);
+        assert_eq!(history[0].state, "undone");
+        assert_eq!(history[0].reason, Some("sourceTrashed"));
+
+        crate::trash::move_to_trash(&mut library, source.id).unwrap();
+        crate::trash::delete_for_good(&mut library, source.id).unwrap();
+        let history = project_history(&library, atlas).unwrap();
+        let trashed = history
+            .iter()
+            .find(|row| row.reason == Some("sourceTrashed"))
+            .unwrap();
+        // Deleted for good: the reason stays, the name is gone.
+        assert_eq!(trashed.reason_source, None);
     }
 
     #[test]

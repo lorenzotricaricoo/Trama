@@ -1246,6 +1246,13 @@ button {
   border-radius: 4px;
 }
 
+.mt-acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .note-status {
   flex: none;
   padding: 3px 10px;

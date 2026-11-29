@@ -26,6 +26,7 @@ mod search;
 mod settings;
 mod source_changes;
 mod sources;
+mod trash;
 mod usage;
 
 use std::fs::{File, TryLockError};
@@ -47,6 +48,7 @@ pub use providers::*;
 pub use retention::*;
 pub use search::{HITS_PER_SOURCE, KnowledgeMatch, KnowledgeResults, MatchedField};
 pub use settings::*;
+pub use trash::*;
 pub use usage::*;
 
 /// Database file inside the library folder.

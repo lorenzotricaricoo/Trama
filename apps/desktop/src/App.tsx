@@ -1,5 +1,5 @@
 import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useI18n } from './i18n/I18nProvider';
 import { Onboarding } from './onboarding/Onboarding';
 import type { Step } from './onboarding/steps';
@@ -10,7 +10,11 @@ import { useJobs } from './jobs/useJobs';
 import { updateProject } from './knowledge/api';
 import { useProjects } from './knowledge/useProjects';
 import { duration, ease } from './motion';
-import { Screen, citationOpener, itemOpener } from './screens/screens';
+import { getMeeting } from './meetings/api';
+import { getNote } from './notes/api';
+import { Screen, citationOpener, itemOpener, trashFromPage } from './screens/screens';
+import { useSourceFormat } from './screens/sources';
+import { noteName, useMoveToTrash, type TrashTarget } from './trash/useTrash';
 import { useStartupNotices } from './settings/useStartupNotices';
 import { CommandBar, useCommandBar, type Command } from './shell/CommandBar';
 import { NAV_ITEMS, navItemOf, useNavigation, type Direction } from './shell/navigation';
@@ -39,6 +43,7 @@ import {
   NotePencilIcon,
   RecordIcon,
   SidebarSimpleIcon,
+  TrashIcon,
   WrenchIcon,
 } from './ui/icons';
 import { useAppearance } from './appearance';
@@ -164,6 +169,33 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
     noteImport.choose();
   };
 
+  // The trash (#115): from a page, from Sources and from ⌘K, each with Undo. What the
+  // curator hid or brought back changes the projects too.
+  const reloadProjects = projects.reload;
+  const sourcesChanged = useCallback(() => {
+    setRevision((current) => current + 1);
+    reloadProjects();
+  }, [reloadProjects]);
+  const moveToTrash = useMoveToTrash(notice.show, sourcesChanged);
+  const format = useSourceFormat();
+  const trashCurrent = (kind: TrashTarget['kind'], id: string) => {
+    bar.close();
+    const target: Promise<TrashTarget> =
+      kind === 'meeting'
+        ? getMeeting(id).then((meeting) => ({
+            id,
+            kind,
+            name:
+              meeting.title ||
+              t('meeting-untitled', { date: format.date.format(meeting.occurredAt) }),
+          }))
+        : getNote(id).then((note) => ({ id, kind, name: noteName(t, note.title, note.body) }));
+    target.then(trashFromPage(nav, moveToTrash)).catch((error: unknown) => {
+      console.error('Cannot read the source to move to the trash', error);
+      notice.show(t('trash-failed', { code: errorCode(error) }));
+    });
+  };
+
   // Shortcuts and the native menu run the same actions, once.
   const goTo = (screen: 'home' | 'sources' | 'settings') => () => {
     bar.close();
@@ -242,6 +274,21 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
       run: toggleSidebar,
     },
   ];
+  const pageSource =
+    nav.screen === 'meeting' && nav.meetingId !== undefined
+      ? { kind: 'meeting' as const, id: nav.meetingId }
+      : nav.screen === 'note' && nav.noteId !== undefined
+        ? { kind: 'note' as const, id: nav.noteId }
+        : null;
+  if (pageSource) {
+    commands.push({
+      id: 'trash-source',
+      group: 'actions',
+      label: t(pageSource.kind === 'meeting' ? 'command-trash-meeting' : 'command-trash-note'),
+      icon: TrashIcon,
+      run: () => trashCurrent(pageSource.kind, pageSource.id),
+    });
+  }
   if (nav.canGoBack) {
     commands.push({
       id: 'back',
@@ -333,6 +380,8 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
                   projects={projects}
                   onDoubtsChanged={doubts.refresh}
                   doubtCount={doubts.count}
+                  onTrash={moveToTrash}
+                  onSourcesChanged={sourcesChanged}
                 />
               </motion.div>
             </AnimatePresence>

@@ -1,0 +1,349 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useCallback, useState } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { I18nProvider } from '../i18n/I18nProvider';
+import { createBundle, createTranslate } from '../i18n/catalogs';
+import { historyReason } from '../knowledge/HistoryDrawer';
+import type { HistoryEntry } from '../knowledge/api';
+import type { SourceRow } from '../notes/api';
+import { SourcesScreen } from '../screens/SourcesScreen';
+import { trashFromPage } from '../screens/screens';
+import type { Navigation } from '../shell/navigation';
+import { Notice, useNotice } from '../shell/Notice';
+import type { TrashedSource } from './api';
+import { SourceMenu } from './SourceMenu';
+import { daysLeft } from './TrashList';
+import { noteName, trashBlocked, useMoveToTrash } from './useTrash';
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = Date.now();
+
+/** A core in memory, behind the same commands as `notes.rs` and `trash.rs`. */
+const core = vi.hoisted(() => ({
+  calls: [] as { cmd: string; args: Record<string, unknown> }[],
+  rows: [] as SourceRow[],
+  trash: [] as TrashedSource[],
+  refuse: null as string | null,
+}));
+
+vi.mock('@tauri-apps/api/core', () => ({
+  isTauri: () => true,
+  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
+    core.calls.push({ cmd, args });
+    const id = args.id as string;
+    switch (cmd) {
+      case 'list_sources':
+        return Promise.resolve({ sources: core.rows, next: null });
+      case 'source_counts':
+        return Promise.resolve({
+          meetings: core.rows.filter((row) => row.kind === 'meeting').length,
+          notes: core.rows.filter((row) => row.kind === 'note').length,
+          withoutProject: core.rows.length,
+          trash: core.trash.length,
+        });
+      case 'trash_source': {
+        if (core.refuse) return Promise.reject(core.refuse);
+        const row = core.rows.find((candidate) => candidate.id === id);
+        if (!row) return Promise.reject('storage');
+        core.rows = core.rows.filter((candidate) => candidate.id !== id);
+        core.trash = [{ ...row, deletedAt: NOW, expiresAt: NOW + 30 * DAY }, ...core.trash];
+        return Promise.resolve();
+      }
+      case 'restore_source': {
+        const row = core.trash.find((candidate) => candidate.id === id);
+        if (!row) return Promise.reject('storage');
+        core.trash = core.trash.filter((candidate) => candidate.id !== id);
+        core.rows = [...core.rows, row];
+        return Promise.resolve();
+      }
+      case 'delete_source_for_good':
+        core.trash = core.trash.filter((candidate) => candidate.id !== id);
+        return Promise.resolve();
+      case 'list_trash':
+        return Promise.resolve(core.trash);
+      default:
+        return Promise.reject(new Error(`unexpected command ${cmd}`));
+    }
+  }),
+}));
+
+function row(overrides: Partial<SourceRow> & Pick<SourceRow, 'id' | 'kind'>): SourceRow {
+  return {
+    title: '',
+    occurredAt: NOW,
+    updatedAt: NOW,
+    preview: null,
+    status: overrides.kind === 'meeting' ? 'ready' : null,
+    durationMs: null,
+    projectIds: [],
+    ...overrides,
+  };
+}
+
+const SYNC = row({ id: 'm1', kind: 'meeting', title: 'Roadmap sync' });
+const BUSY = row({ id: 'm2', kind: 'meeting', title: 'Weekly', status: 'processing' });
+const NOTE = row({ id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
+
+const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+
+beforeEach(() => {
+  core.calls.length = 0;
+  core.rows = [SYNC, BUSY, NOTE];
+  core.trash = [];
+  core.refuse = null;
+});
+
+/** Sources with the notice and the trash wired as in the app. */
+function Harness() {
+  const notice = useNotice();
+  const [revision, setRevision] = useStateRevision();
+  const moveToTrash = useMoveToTrash(notice.show, setRevision);
+  return (
+    <>
+      <SourcesScreen
+        jobs={[]}
+        revision={revision}
+        onOpenMeeting={vi.fn()}
+        onOpenNote={vi.fn()}
+        onNewNote={vi.fn()}
+        onTrash={moveToTrash}
+        onSourcesChanged={setRevision}
+        onNotice={notice.show}
+      />
+      <Notice notice={notice.notice} onDismiss={notice.dismiss} />
+    </>
+  );
+}
+
+function useStateRevision(): [number, () => void] {
+  const [revision, setRevision] = useState(0);
+  const bump = useCallback(() => setRevision((current) => current + 1), []);
+  return [revision, bump];
+}
+
+function showSources() {
+  const user = userEvent.setup();
+  render(
+    <I18nProvider locale="en">
+      <Harness />
+    </I18nProvider>,
+  );
+  return { user };
+}
+
+describe('Moving a source to the trash', () => {
+  it('moves the focused row with ⌫ and brings it back with Undo', async () => {
+    const { user } = showSources();
+    const list = await screen.findByRole('grid', { name: 'Sources' });
+    const sync = within(list).getByRole('row', { name: 'Roadmap sync' });
+    await user.click(sync);
+    await user.keyboard('{Backspace}');
+
+    await waitFor(() => expect(commands('trash_source')).toHaveLength(1));
+    expect(commands('trash_source')[0]?.args).toEqual({ id: 'm1' });
+    const status = screen.getByRole('status');
+    await waitFor(() => expect(status).toHaveTextContent('“Roadmap sync” moved to the trash'));
+    // The list reads again without it, and the Trash filter counts it.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('grid', { name: 'Sources' })).queryByText('Roadmap sync'),
+      ).toBeNull(),
+    );
+    expect(await screen.findByRole('radio', { name: /^Trash\s*1$/ })).toBeInTheDocument();
+
+    await user.click(within(status).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(commands('restore_source')[0]?.args).toEqual({ id: 'm1' }));
+    await waitFor(() => expect(status).toHaveTextContent('“Roadmap sync” is back in Sources'));
+    expect(await screen.findByRole('row', { name: 'Roadmap sync' })).toBeInTheDocument();
+  });
+
+  it('offers it in the context menu of a row, disabled while a meeting is transcribed', async () => {
+    const { user } = showSources();
+    const list = await screen.findByRole('grid', { name: 'Sources' });
+
+    fireEvent.contextMenu(within(list).getByRole('row', { name: 'Weekly' }));
+    let menu = await screen.findByRole('menu', { name: 'More actions' });
+    const blocked = within(menu).getByRole('menuitem', { name: /Move to trash/ });
+    expect(blocked).toHaveAttribute('aria-disabled', 'true');
+    expect(blocked).toHaveTextContent('Wait for the transcription');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    fireEvent.contextMenu(within(list).getByText('Ideas for the launch'));
+    menu = await screen.findByRole('menu', { name: 'More actions' });
+    await user.click(within(menu).getByRole('menuitem', { name: /Move to trash/ }));
+    await waitFor(() => expect(commands('trash_source')[0]?.args).toEqual({ id: 'n1' }));
+  });
+
+  it('explains why the core refused it', async () => {
+    core.refuse = 'source_recording';
+    const { user } = showSources();
+    const list = await screen.findByRole('grid', { name: 'Sources' });
+    await user.click(within(list).getByRole('row', { name: 'Roadmap sync' }));
+    await user.keyboard('{Backspace}');
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'A meeting can’t go to the trash while it’s recording. Stop the recording first.',
+      ),
+    );
+    expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+});
+
+describe('The Trash filter', () => {
+  beforeEach(() => {
+    core.trash = [
+      {
+        ...NOTE,
+        id: 'n9',
+        preview: 'Old plan',
+        deletedAt: NOW - 28 * DAY,
+        expiresAt: NOW + 2 * DAY,
+      },
+      { ...SYNC, id: 'm9', title: 'Kickoff', deletedAt: NOW - DAY, expiresAt: NOW + 29 * DAY },
+    ];
+  });
+
+  it('lists the trash with when each source goes, and restores one', async () => {
+    const { user } = showSources();
+    await user.click(await screen.findByRole('radio', { name: /^Trash\s*2$/ }));
+    const list = await screen.findByRole('grid', { name: 'Sources in the trash' });
+    const rows = within(list).getAllByRole('row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Old plan');
+    expect(rows[0]).toHaveTextContent('in 2 days');
+    expect(rows[1]).toHaveTextContent('in 29 days');
+    expect(screen.getByText(/stay in the trash for 30 days/)).toBeInTheDocument();
+    // The project filter and the search don't apply to the trash.
+    expect(screen.queryByRole('button', { name: /All projects/ })).toBeNull();
+
+    await user.click(within(list).getByRole('button', { name: 'Restore “Kickoff”' }));
+    await waitFor(() => expect(commands('restore_source')[0]?.args).toEqual({ id: 'm9' }));
+    await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(1));
+    expect(screen.getByRole('status')).toHaveTextContent('“Kickoff” is back in Sources');
+  });
+
+  it('deletes for good only after a confirmation that says it cannot be undone', async () => {
+    const { user } = showSources();
+    await user.click(await screen.findByRole('radio', { name: /^Trash\s*2$/ }));
+    const list = await screen.findByRole('grid', { name: 'Sources in the trash' });
+
+    await user.click(within(list).getByRole('button', { name: 'Delete “Old plan” for good' }));
+    let dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Delete “Old plan” for good?');
+    expect(dialog).toHaveTextContent('This can’t be undone.');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(commands('delete_source_for_good')).toHaveLength(0);
+
+    await user.click(within(list).getByRole('button', { name: 'Delete “Old plan” for good' }));
+    dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete for good' }));
+    await waitFor(() => expect(commands('delete_source_for_good')[0]?.args).toEqual({ id: 'n9' }));
+    await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(1));
+    expect(screen.getByRole('status')).toHaveTextContent('“Old plan” deleted for good');
+  });
+
+  it('says when the trash is empty', async () => {
+    core.trash = [];
+    const { user } = showSources();
+    await user.click(await screen.findByRole('radio', { name: /^Trash\s*0$/ }));
+    expect(await screen.findByText('The trash is empty.')).toBeInTheDocument();
+  });
+});
+
+describe('The "…" menu of a page', () => {
+  it('moves the source to the trash, unless it is busy', async () => {
+    const user = userEvent.setup();
+    const onTrash = vi.fn();
+    const { rerender } = render(
+      <I18nProvider locale="en">
+        <SourceMenu onTrash={onTrash} />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Move to trash' }));
+    expect(onTrash).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <I18nProvider locale="en">
+        <SourceMenu onTrash={onTrash} blocked="trash-blocked-recording" />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    const item = await screen.findByRole('menuitem', { name: /Move to trash/ });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveTextContent('Stop the recording first');
+    await act(async () => {
+      await user.click(item);
+    });
+    expect(onTrash).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Moving the source of a page to the trash (its menu and ⌘K)', () => {
+  it('leaves the page, and Undo opens it again', async () => {
+    const nav = { canGoBack: true, back: vi.fn(), navigate: vi.fn() } as unknown as Navigation;
+    let restored: (() => void) | undefined;
+    const moveToTrash = vi.fn((_: unknown, options?: { onRestored?: () => void }) => {
+      restored = options?.onRestored;
+      return Promise.resolve(true);
+    });
+    trashFromPage(nav, moveToTrash)({ id: 'n1', kind: 'note', name: 'Plan' });
+    await waitFor(() => expect(nav.back).toHaveBeenCalledTimes(1));
+    expect(moveToTrash).toHaveBeenCalledWith(
+      { id: 'n1', kind: 'note', name: 'Plan' },
+      expect.anything(),
+    );
+    restored?.();
+    expect(nav.navigate).toHaveBeenCalledWith('note', 'n1');
+  });
+
+  it('stays on the page when the core refuses, and goes to Sources without history', async () => {
+    const nav = { canGoBack: false, back: vi.fn(), navigate: vi.fn() } as unknown as Navigation;
+    trashFromPage(nav, () => Promise.resolve(false))({ id: 'm1', kind: 'meeting', name: 'x' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(nav.back).not.toHaveBeenCalled();
+    expect(nav.navigate).not.toHaveBeenCalled();
+
+    trashFromPage(nav, () => Promise.resolve(true))({ id: 'm1', kind: 'meeting', name: 'x' });
+    await waitFor(() => expect(nav.navigate).toHaveBeenCalledWith('sources'));
+  });
+});
+
+describe('Helpers', () => {
+  const t = createTranslate(createBundle('en'));
+  const it_ = createTranslate(createBundle('it'));
+
+  it('counts the days left and blocks busy meetings', () => {
+    expect(daysLeft(NOW + 30 * DAY, NOW)).toBe(30);
+    expect(daysLeft(NOW + DAY / 2, NOW)).toBe(1);
+    expect(daysLeft(NOW - DAY, NOW)).toBe(0);
+    expect(trashBlocked('recording')).toBe('trash-blocked-recording');
+    expect(trashBlocked('processing')).toBe('trash-blocked-transcribing');
+    expect(trashBlocked('ready')).toBeNull();
+    expect(trashBlocked(null)).toBeNull();
+  });
+
+  it('names a note like the lists do', () => {
+    expect(noteName(t, 'Plan', '# Ignored')).toBe('Plan');
+    expect(noteName(t, '', '\n## Launch ideas\nmore')).toBe('Launch ideas');
+    expect(noteName(t, ' ', '')).toBe('Untitled note');
+  });
+
+  it('agrees in Italian with the kind of source', () => {
+    expect(it_('trash-moved', { name: 'Kickoff', kind: 'meeting' })).toBe(
+      '“Kickoff” spostato nel cestino',
+    );
+    expect(it_('trash-moved', { name: 'Idee', kind: 'note' })).toBe('“Idee” spostata nel cestino');
+    expect(it_('trash-goes-in', { days: 1 })).toBe('tra 1 giorno');
+  });
+
+  it('gives the reason of a change caused by the trash', () => {
+    const entry = { reason: 'sourceTrashed', reasonSource: 'Kickoff' } as HistoryEntry;
+    expect(historyReason(t, entry)).toBe('source in the trash: Kickoff');
+    expect(historyReason(it_, entry)).toBe('fonte nel cestino: Kickoff');
+    expect(historyReason(t, { ...entry, reasonSource: null })).toBe('source in the trash');
+    expect(historyReason(t, { ...entry, reason: null })).toBeNull();
+  });
+});

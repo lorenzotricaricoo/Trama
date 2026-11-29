@@ -1,6 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import {
   Button,
   GridList,
@@ -33,12 +33,17 @@ import {
 } from '../notes/api';
 import { formatClock } from '../recording/format';
 import { SHORTCUTS } from '../shell/shortcuts';
+import type { ShowNotice } from '../shell/Notice';
+import { SourceContextMenu, rowOfEvent, type ContextMenuAt } from '../trash/SourceContextMenu';
+import { TrashList } from '../trash/TrashList';
+import type { MoveToTrash } from '../trash/useTrash';
 import {
   CaretDownIcon,
   MagnifyingGlassIcon,
   NoteIcon,
   NotePencilIcon,
   StackIcon,
+  TrashIcon,
   WaveformIcon,
   XIcon,
 } from '../ui/icons';
@@ -54,10 +59,15 @@ interface SourcesScreenProps {
   onNewNote: () => void;
   /** The projects, for the column and the filter; null while they are read. */
   projects?: readonly Project[] | null;
+  /** Moves a source to the trash, with *Undo* (context menu and ⌫ on a row). */
+  onTrash?: MoveToTrash;
+  /** The trash changed here (restore, delete for good): the lists read again. */
+  onSourcesChanged?: () => void;
+  onNotice?: ShowNotice;
 }
 
-/** The segments: every source, one kind, or the sources without a project. */
-type Filter = 'all' | SourceRow['kind'] | 'without';
+/** The segments: every source, one kind, the sources without a project, or the trash. */
+type Filter = 'all' | SourceRow['kind'] | 'without' | 'trash';
 
 /** Key of the project picker's first option: every project. */
 const ANY_PROJECT = 'any';
@@ -160,6 +170,9 @@ export function SourcesScreen({
   onOpenMeeting,
   onNewNote,
   projects = null,
+  onTrash,
+  onSourcesChanged,
+  onNotice,
 }: SourcesScreenProps) {
   const { t } = useI18n();
   const format = useSourceFormat();
@@ -174,7 +187,10 @@ export function SourcesScreen({
   const [loadingMore, setLoadingMore] = useState(false);
   // The last search done, with what it searched for; kept while the next one runs.
   const [found, setFound] = useState<{ words: string; results: SearchResult[] } | null>(null);
-  const words = query.trim();
+  const [menu, setMenu] = useState<ContextMenuAt | null>(null);
+  const trash = filter === 'trash';
+  // The search finds sources out of the trash: the Trash filter lists them all.
+  const words = trash ? '' : query.trim();
   // The list stays until the first results arrive, so typing does not blank the table.
   const searching = words.length > 0 && found !== null;
   const results = searching ? found.results : null;
@@ -199,7 +215,7 @@ export function SourcesScreen({
       : undefined;
 
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || trash) return;
     let active = true;
     const project = without ? 'without' : projectId !== null ? { project: projectId } : undefined;
     Promise.all([listSources({ kind, project, limit: PAGE }), sourceCounts(projectId ?? undefined)])
@@ -216,7 +232,21 @@ export function SourcesScreen({
     return () => {
       active = false;
     };
-  }, [kind, without, projectId, jobsKey, revision]);
+  }, [kind, without, projectId, jobsKey, revision, trash]);
+
+  // The Trash filter counts what is in the trash.
+  useEffect(() => {
+    if (!isTauri() || !trash) return;
+    let active = true;
+    sourceCounts(projectId ?? undefined)
+      .then((total) => {
+        if (active) setCounts(total);
+      })
+      .catch((error: unknown) => console.error('Cannot count the sources', error));
+    return () => {
+      active = false;
+    };
+  }, [trash, projectId, revision]);
 
   // The search reads every kind: the filter and its counts work on the results.
   useEffect(() => {
@@ -273,6 +303,7 @@ export function SourcesScreen({
       meetings: ofProject.filter((row) => row.kind === 'meeting').length,
       notes: ofProject.filter((row) => row.kind === 'note').length,
       withoutProject: rows.filter((row) => (row.projectIds ?? []).length === 0).length,
+      trash: counts?.trash,
     };
   }, [counts, results, inProject]);
 
@@ -285,27 +316,31 @@ export function SourcesScreen({
     { id: 'meeting', label: t('sources-filter-meetings'), count: tally?.meetings },
     { id: 'note', label: t('sources-filter-notes'), count: tally?.notes },
     { id: 'without', label: t('sources-filter-without-project'), count: tally?.withoutProject },
+    { id: 'trash', label: t('sources-filter-trash'), count: tally?.trash },
   ];
   const visible = results ? shown.length : (rows?.length ?? null);
-  const total = searching
-    ? visible
-    : tally &&
-      (without
-        ? tally.withoutProject
-        : kind === 'meeting'
-          ? tally.meetings
-          : kind === 'note'
-            ? tally.notes
-            : tally.meetings + tally.notes);
+  const total = trash
+    ? (tally?.trash ?? null)
+    : searching
+      ? visible
+      : tally &&
+        (without
+          ? tally.withoutProject
+          : kind === 'meeting'
+            ? tally.meetings
+            : kind === 'note'
+              ? tally.notes
+              : tally.meetings + tally.notes);
 
   const pickFilter = (next: Filter) => {
     setFilter(next);
-    // The sources without a project belong to none: the project picked no longer applies.
-    if (next === 'without') setProjectId(null);
+    // The sources without a project belong to none, and the trash lists every project:
+    // the project picked no longer applies.
+    if (next === 'without' || next === 'trash') setProjectId(null);
   };
   const pickProject = (next: string | null) => {
     setProjectId(next);
-    if (next !== null && filter === 'without') setFilter('all');
+    if (next !== null && (filter === 'without' || filter === 'trash')) setFilter('all');
   };
   const reset = () => {
     setQuery('');
@@ -322,7 +357,30 @@ export function SourcesScreen({
     else onOpenNote(row.id);
   };
 
-  const library = rows !== null && counts !== null && counts.meetings + counts.notes === 0;
+  // Rows in the table now, for the context menu and ⌫.
+  const listed: SourceRow[] = results ? shown.map((result) => result.source) : (rows ?? []);
+  const toTrash = (row: SourceRow) =>
+    void onTrash?.({ id: row.id, kind: row.kind, name: format.name(row) });
+  const rowKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!onTrash) return;
+    const row = rowOfEvent(event.target, listed);
+    if (!row) return;
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      event.preventDefault();
+      toTrash(row);
+    } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault();
+      const box = (event.target as Element).getBoundingClientRect();
+      setMenu({ row, x: box.left + 40, y: box.top + box.height / 2 });
+    }
+  };
+
+  const library =
+    !trash &&
+    rows !== null &&
+    counts !== null &&
+    counts.meetings + counts.notes === 0 &&
+    !counts.trash;
 
   return (
     <motion.div className="screen" variants={list} initial="hide" animate="show">
@@ -377,13 +435,19 @@ export function SourcesScreen({
               }}
             >
               {filters.map((option) => (
-                <ToggleButton key={option.id} id={option.id} className="seg-item">
+                <ToggleButton
+                  key={option.id}
+                  id={option.id}
+                  className="seg-item"
+                  data-trash={option.id === 'trash' || undefined}
+                >
+                  {option.id === 'trash' && <TrashIcon aria-hidden />}
                   {option.label}
                   {option.count !== undefined && <span className="seg-count">{option.count}</span>}
                 </ToggleButton>
               ))}
             </ToggleButtonGroup>
-            {projects !== null && projects.length > 0 && (
+            {projects !== null && projects.length > 0 && !trash && (
               <Select
                 className="src-proj"
                 aria-label={t('sources-project-filter')}
@@ -430,124 +494,99 @@ export function SourcesScreen({
             )}
           </div>
 
-          <div className="src-table">
-            <div className="src-head" aria-hidden>
-              <span />
-              <span>{t('sources-column-title')}</span>
-              <span>{t('sources-column-projects')}</span>
-              <span>{t('sources-column-when')}</span>
-              <span className="src-r">{t('sources-column-length')}</span>
+          {trash ? (
+            <div className="src-table">
+              <TrashList
+                revision={revision}
+                onNotice={onNotice ?? (() => undefined)}
+                onChanged={() => onSourcesChanged?.()}
+              />
             </div>
-            {results ? (
-              <GridList
-                className="src-list"
-                aria-label={t('sources-results-label')}
-                items={shown.map((result) => ({ ...result, id: result.source.id }))}
-                onAction={(key) => {
-                  const result = shown.find((candidate) => candidate.source.id === key);
-                  if (!result) return;
-                  const moment = result.hits.find((hit) => hit.atMs !== null)?.atMs ?? undefined;
-                  open(result.source, moment);
-                }}
-                renderEmptyState={() => (
-                  <div className="src-empty">
-                    <span className="empty-ic" aria-hidden>
-                      <MagnifyingGlassIcon />
-                    </span>
-                    <span className="empty-title">
-                      {t('sources-no-results', { query: found?.words ?? words })}
-                    </span>
-                    <span>{t('sources-no-results-body')}</span>
-                    <Button className="btn" onPress={reset}>
-                      {t('sources-reset')}
-                    </Button>
-                  </div>
-                )}
-              >
-                {(result) => {
-                  const row = result.source;
-                  const meeting = row.kind === 'meeting';
-                  const Icon = meeting ? WaveformIcon : NoteIcon;
-                  const title = result.hits.find((hit) => hit.kind === 'title');
-                  const passages = result.hits.filter((hit) => hit.kind !== 'title');
-                  const name = format.name(row);
-                  return (
-                    <GridListItem id={row.id} className="src-row src-hit" textValue={name}>
-                      <Icon className="src-ic" aria-hidden />
-                      <span className="src-main">
-                        <span className="src-name">
-                          <span className="src-title">
-                            {title ? <Highlighted text={title.excerpt} /> : name}
-                          </span>
-                          <StatusChip row={row} />
-                        </span>
-                        {passages.map((hit, index) => (
-                          <span className="src-passage" key={index}>
-                            {hit.atMs !== null && meeting ? (
-                              <Button
-                                className="src-at"
-                                aria-label={t('sources-open-at', {
-                                  time: formatClock(hit.atMs),
-                                  text: plainExcerpt(hit.excerpt),
-                                })}
-                                onPress={() => open(row, hit.atMs ?? undefined)}
-                              >
-                                {formatClock(hit.atMs)}
-                              </Button>
-                            ) : null}
-                            <span className="src-excerpt">
-                              <Highlighted text={hit.excerpt} />
-                            </span>
-                          </span>
-                        ))}
-                      </span>
-                      <ProjectChips ids={row.projectIds} projects={projectMap} />
-                      <time className="src-date" dateTime={new Date(row.occurredAt).toISOString()}>
-                        {format.when(row.occurredAt)}
-                      </time>
-                      <span className="src-len">{format.length(row)}</span>
-                    </GridListItem>
-                  );
-                }}
-              </GridList>
-            ) : (
-              rows !== null && (
+          ) : (
+            <div
+              className="src-table"
+              onContextMenu={(event) => {
+                const row = onTrash ? rowOfEvent(event.target, listed) : null;
+                if (!row) return;
+                event.preventDefault();
+                setMenu({ row, x: event.clientX, y: event.clientY });
+              }}
+              onKeyDown={rowKeys}
+            >
+              <div className="src-head" aria-hidden>
+                <span />
+                <span>{t('sources-column-title')}</span>
+                <span>{t('sources-column-projects')}</span>
+                <span>{t('sources-column-when')}</span>
+                <span className="src-r">{t('sources-column-length')}</span>
+              </div>
+              {results ? (
                 <GridList
                   className="src-list"
-                  aria-label={t('sources-list-label')}
-                  items={rows}
+                  aria-label={t('sources-results-label')}
+                  items={shown.map((result) => ({ ...result, id: result.source.id }))}
                   onAction={(key) => {
-                    const row = rows.find((candidate) => candidate.id === key);
-                    if (row) open(row);
+                    const result = shown.find((candidate) => candidate.source.id === key);
+                    if (!result) return;
+                    const moment = result.hits.find((hit) => hit.atMs !== null)?.atMs ?? undefined;
+                    open(result.source, moment);
                   }}
                   renderEmptyState={() => (
                     <div className="src-empty">
-                      <span className="empty-title">
-                        {without
-                          ? t('sources-none-without-project')
-                          : projectId !== null
-                            ? t('sources-none-in-project')
-                            : t('sources-none-of-kind')}
+                      <span className="empty-ic" aria-hidden>
+                        <MagnifyingGlassIcon />
                       </span>
-                      {(without || projectId !== null) && (
-                        <Button className="btn" onPress={reset}>
-                          {t('sources-reset')}
-                        </Button>
-                      )}
+                      <span className="empty-title">
+                        {t('sources-no-results', { query: found?.words ?? words })}
+                      </span>
+                      <span>{t('sources-no-results-body')}</span>
+                      <Button className="btn" onPress={reset}>
+                        {t('sources-reset')}
+                      </Button>
                     </div>
                   )}
                 >
-                  {(row) => {
+                  {(result) => {
+                    const row = result.source;
                     const meeting = row.kind === 'meeting';
                     const Icon = meeting ? WaveformIcon : NoteIcon;
+                    const title = result.hits.find((hit) => hit.kind === 'title');
+                    const passages = result.hits.filter((hit) => hit.kind !== 'title');
                     const name = format.name(row);
-                    const progress = meeting ? progressOf(jobs, row.id) : null;
                     return (
-                      <GridListItem id={row.id} className="src-row" textValue={name}>
+                      <GridListItem
+                        id={row.id}
+                        className="src-row src-hit"
+                        textValue={name}
+                        data-source-id={row.id}
+                      >
                         <Icon className="src-ic" aria-hidden />
-                        <span className="src-name" data-untitled={!row.title && !row.preview}>
-                          <span className="src-title">{name}</span>
-                          <StatusChip row={row} />
+                        <span className="src-main">
+                          <span className="src-name">
+                            <span className="src-title">
+                              {title ? <Highlighted text={title.excerpt} /> : name}
+                            </span>
+                            <StatusChip row={row} />
+                          </span>
+                          {passages.map((hit, index) => (
+                            <span className="src-passage" key={index}>
+                              {hit.atMs !== null && meeting ? (
+                                <Button
+                                  className="src-at"
+                                  aria-label={t('sources-open-at', {
+                                    time: formatClock(hit.atMs),
+                                    text: plainExcerpt(hit.excerpt),
+                                  })}
+                                  onPress={() => open(row, hit.atMs ?? undefined)}
+                                >
+                                  {formatClock(hit.atMs)}
+                                </Button>
+                              ) : null}
+                              <span className="src-excerpt">
+                                <Highlighted text={hit.excerpt} />
+                              </span>
+                            </span>
+                          ))}
                         </span>
                         <ProjectChips ids={row.projectIds} projects={projectMap} />
                         <time
@@ -557,22 +596,79 @@ export function SourcesScreen({
                           {format.when(row.occurredAt)}
                         </time>
                         <span className="src-len">{format.length(row)}</span>
-                        {progress !== null && (
-                          <span className="src-progress bar-live" aria-hidden>
-                            <span
-                              className="bar-fill"
-                              style={{ transform: `scaleX(${Math.max(progress, 0.04)})` }}
-                            />
-                          </span>
-                        )}
                       </GridListItem>
                     );
                   }}
                 </GridList>
-              )
-            )}
-          </div>
-          {!searching && next && (
+              ) : (
+                rows !== null && (
+                  <GridList
+                    className="src-list"
+                    aria-label={t('sources-list-label')}
+                    items={rows}
+                    onAction={(key) => {
+                      const row = rows.find((candidate) => candidate.id === key);
+                      if (row) open(row);
+                    }}
+                    renderEmptyState={() => (
+                      <div className="src-empty">
+                        <span className="empty-title">
+                          {without
+                            ? t('sources-none-without-project')
+                            : projectId !== null
+                              ? t('sources-none-in-project')
+                              : t('sources-none-of-kind')}
+                        </span>
+                        {(without || projectId !== null) && (
+                          <Button className="btn" onPress={reset}>
+                            {t('sources-reset')}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  >
+                    {(row) => {
+                      const meeting = row.kind === 'meeting';
+                      const Icon = meeting ? WaveformIcon : NoteIcon;
+                      const name = format.name(row);
+                      const progress = meeting ? progressOf(jobs, row.id) : null;
+                      return (
+                        <GridListItem
+                          id={row.id}
+                          className="src-row"
+                          textValue={name}
+                          data-source-id={row.id}
+                        >
+                          <Icon className="src-ic" aria-hidden />
+                          <span className="src-name" data-untitled={!row.title && !row.preview}>
+                            <span className="src-title">{name}</span>
+                            <StatusChip row={row} />
+                          </span>
+                          <ProjectChips ids={row.projectIds} projects={projectMap} />
+                          <time
+                            className="src-date"
+                            dateTime={new Date(row.occurredAt).toISOString()}
+                          >
+                            {format.when(row.occurredAt)}
+                          </time>
+                          <span className="src-len">{format.length(row)}</span>
+                          {progress !== null && (
+                            <span className="src-progress bar-live" aria-hidden>
+                              <span
+                                className="bar-fill"
+                                style={{ transform: `scaleX(${Math.max(progress, 0.04)})` }}
+                              />
+                            </span>
+                          )}
+                        </GridListItem>
+                      );
+                    }}
+                  </GridList>
+                )
+              )}
+            </div>
+          )}
+          {!trash && !searching && next && (
             <div className="src-more">
               <Button className="btn" isDisabled={loadingMore} onPress={loadMore}>
                 {t('sources-more')}
@@ -580,6 +676,14 @@ export function SourcesScreen({
             </div>
           )}
         </motion.div>
+      )}
+      {onTrash && (
+        <SourceContextMenu
+          at={menu}
+          onClose={() => setMenu(null)}
+          onOpen={(row) => open(row)}
+          onTrash={toTrash}
+        />
       )}
     </motion.div>
   );

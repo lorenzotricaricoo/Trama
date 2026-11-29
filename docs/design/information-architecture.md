@@ -46,7 +46,7 @@ once that phase ships.
 | Item | Content | Phase |
 |------|---------|-------|
 | **Home** | Dashboard: latest meetings, pending doubts, active projects, recent curator changes, recent people | 1 (tiles grow with each phase) |
-| **Sources** | All sources with filters (meetings, notes, documents, without project) and search | 1 |
+| **Sources** | All sources with filters (meetings, notes, documents, without project, trash) and search | 1 |
 | **Projects** | Project pages | 2 |
 | **People** | Person pages | 2 |
 | **Doubts** | The review queue, one question at a time; the item shows how many are waiting | 2 |
@@ -71,9 +71,9 @@ Always available:
 | Screen | Content | Phase |
 |--------|---------|-------|
 | **Home** | See *Navigation* | 1 |
-| **Sources** | Table: title, type, date, duration, projects, status (for example "transcribing 62%") | 1 |
-| **Meeting** | Title (generated, editable), summary and key points with timestamps, transcript with the two tracks (me / others) and the notes taken while recording. Audio player only if audio is kept. From phase 2: linked projects and people, and what the curator extracted | 1 |
-| **Note** | Markdown editor with automatic saving | 1 |
+| **Sources** | Table: title, type, date, duration, projects, status (for example "transcribing 62%"). Each row has a context menu (open, move to trash), and ⌫ moves the focused row to the trash. The **Trash** filter lists the sources in the trash, when each was moved and when it goes for good, with *Restore* and *Delete for good*. See *Trash* below | 1 |
+| **Meeting** | A "…" menu with *Move to trash*. Title (generated, editable), summary and key points with timestamps, transcript with the two tracks (me / others) and the notes taken while recording. Audio player only if audio is kept. From phase 2: linked projects and people, and what the curator extracted | 1 |
+| **Note** | Markdown editor with automatic saving, and a "…" menu with *Move to trash* | 1 |
 | **Recording window** | Small floating window: timer, levels of the two tracks, a field for notes pinned to the current minute, stop | 1 |
 | **Menu bar** | See *Navigation* | 1 |
 | **First launch** | Meeting language, microphone and system audio permissions, provider, transcription model download, menu bar and shortcut. See *First launch* below | 1 |
@@ -98,6 +98,7 @@ Always available:
 | F9 | **Ask a question** | 3 | Chat → answer with citations → click → the source |
 | F10 | **Import a document** | 3 | Drag the file onto the window or the Dock icon → processing → the document appears in Sources |
 | F11 | **Connect Claude** | 3 | Settings → "Connect to Claude" → MCP configuration to copy, or installed automatically |
+| F12 | **Move a source to the trash** | 2 | Meeting or note page ("…" menu), Sources (context menu or ⌫) or ⌘K on the page → the source leaves the lists and a notice offers *Undo* (= restore) → Sources › Trash → *Restore*, or *Delete for good* after a confirmation |
 
 ## First launch
 
@@ -133,6 +134,27 @@ audio of a meeting is kept after a successful transcription:
 While the audio exists, the meeting page has a player. Without audio a meeting
 cannot be transcribed again with a better engine, and a transcription error cannot be
 checked by listening; the curator is not affected, since it works on transcripts.
+
+## Trash
+
+A meeting or a note moved to the trash leaves the lists, the search and the pages; it is
+not deleted yet.
+
+- **Where.** The "…" menu of its page, the context menu of its row in Sources, ⌫ on the
+  focused row, and ⌘K › *Move this meeting (note) to the trash* on its page. Each shows a
+  notice with *Undo*, which restores it; from a page, *Undo* also opens it again.
+- **What the curator does.** What only that source backed is hidden from projects and
+  people, and its links to projects are removed; it comes back on restore. These are changes
+  by the curator, shown in the page's history with their reason ("source in the trash", and
+  the source's name while it still exists).
+- **Not while busy.** A meeting that is recording or being transcribed can't be moved to
+  the trash: the menu item is disabled with the reason, and the core refuses it. Stopping
+  the recording, or waiting for or cancelling the transcription, makes it possible.
+- **Sources › Trash.** The sources in the trash, most recently moved first, with when each
+  was moved and when it goes for good. *Restore* brings one back; *Delete for good* deletes
+  it now, with its audio, after a confirmation that says it can't be undone.
+- **After 30 days** a source in the trash is deleted for good, with its audio. The app
+  checks at start and once a day while it runs.
 
 ## Wireframes
 
