@@ -40,7 +40,7 @@ use crate::providers::{self, ClientConfig, ProviderError, SecretStore, TaskModel
 use crate::storage::{
     CurationState, Id, ItemFilter, ItemKind, ItemState, JOB_ERROR_NO_MODEL, JOB_WAITS_FOR_USER,
     Job, JobKind, JobState, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind,
-    TargetKind, Timestamp,
+    TargetKind, Timestamp, date_of,
 };
 
 /// Share of the progress bar taken by assignment, extraction and filter; linking and
@@ -273,7 +273,14 @@ impl Curate {
                 }
             }
             let occurred_at = library.source(source_id)?.occurred_at;
-            known_items(&library, source_id, occurred_at, &projects, &curation)?
+            known_items(
+                &library,
+                source_id,
+                occurred_at,
+                &projects,
+                &curation,
+                self.utc_offset_minutes,
+            )?
         };
         if ctx.should_stop() {
             return Err(JobError::stopped());
@@ -319,6 +326,7 @@ impl Curate {
 
 /// The decisions in force and open actions of `projects` that come from other sources,
 /// oldest first, and the user's notes about the projects, people and items involved.
+/// Their dates are those of the user's time zone, as in the header of the source.
 ///
 /// Items first said in a source that took place after this one (`occurred_at`) are left
 /// out: a source never closes an action or replaces a decision that did not exist yet.
@@ -330,7 +338,9 @@ fn known_items(
     occurred_at: Timestamp,
     projects: &[Id],
     curation: &super::Curation,
+    utc_offset_minutes: fn(Timestamp) -> i32,
 ) -> Result<(Vec<KnownItem>, Vec<String>)> {
+    let date_of = |at: Timestamp| date_of(at, utc_offset_minutes(at));
     let own: HashSet<Id> = library
         .items_from_source(source_id)?
         .into_iter()
@@ -458,13 +468,6 @@ fn wait_for_model(err: ProviderError) -> JobError {
     } else {
         err
     }
-}
-
-/// `YYYY-MM-DD` of a time, in UTC.
-fn date_of(at: Timestamp) -> String {
-    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
-    let (year, month, day) = crate::storage::civil_from_days(at.div_euclid(DAY_MS));
-    format!("{year:04}-{month:02}-{day:02}")
 }
 
 impl JobHandler for Curate {

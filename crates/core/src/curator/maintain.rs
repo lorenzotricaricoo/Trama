@@ -52,13 +52,11 @@ use crate::providers::{
     self, ClientConfig, ErrorKind, ProviderError, SecretStore, TaskModelClient,
 };
 use crate::storage::{
-    Actor, ChangeOutcome, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, Evidence, Fields, Id,
-    ItemKind, ItemProfile, ItemState, Job, JobKind, JobState, Library, ModelTask, NewChange,
-    NewDoubt, NewEvidence, Operation, PersonProfile, ProjectProfile, ProposedChange, Result,
-    SkipReason, TargetKind, Timestamp,
+    Actor, ChangeOutcome, DAY_MS, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, Evidence,
+    Fields, Id, ItemKind, ItemProfile, ItemState, Job, JobKind, JobState, Library, ModelTask,
+    NewChange, NewDoubt, NewEvidence, Operation, PersonProfile, ProjectProfile, ProposedChange,
+    Result, SkipReason, TargetKind, Timestamp, date_of,
 };
-
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Longest time between two passes, when sources were curated meanwhile.
 pub const MAINTAIN_INTERVAL_MS: i64 = DAY_MS;
@@ -452,12 +450,6 @@ fn best_first(mut candidates: Vec<Candidate>, max: usize) -> Vec<Candidate> {
     candidates
 }
 
-/// `YYYY-MM-DD` of a time, in UTC.
-fn date_of(at: Timestamp) -> String {
-    let (year, month, day) = crate::storage::civil_from_days(at.div_euclid(DAY_MS));
-    format!("{year:04}-{month:02}-{day:02}")
-}
-
 // What the pass reads.
 
 /// The doubts asked before, as the pass needs them.
@@ -561,10 +553,17 @@ struct Plan {
     project_names: HashMap<Id, String>,
     /// Titles of the sources of the candidate projects.
     titles: HashMap<Id, String>,
+    /// The offset of the user's time zone at a time, in minutes.
+    utc_offset_minutes: fn(Timestamp) -> i32,
 }
 
 impl Plan {
-    fn gather(library: &Library) -> Result<Self> {
+    /// `YYYY-MM-DD` of a time in the user's time zone.
+    fn date_of(&self, at: Timestamp) -> String {
+        date_of(at, (self.utc_offset_minutes)(at))
+    }
+
+    fn gather(library: &Library, utc_offset_minutes: fn(Timestamp) -> i32) -> Result<Self> {
         let now = library.now();
         let asked = Asked::read(library)?;
         let people = library.person_profiles()?;
@@ -575,7 +574,9 @@ impl Plan {
         candidates.extend(project_candidates(&projects, &asked.subjects));
         candidates.extend(conflict_candidates(&decisions, &asked.subjects));
 
-        let today = date_of(now);
+        // A deadline is a date of the user's calendar, as the header of the source gave
+        // it to the model: compared with the user's today, not UTC's (B15).
+        let today = date_of(now, utc_offset_minutes(now));
         let mut stale = Vec::new();
         for action in library.item_profiles(ItemKind::Action, ItemState::Open)? {
             let id = action.item.id;
@@ -633,6 +634,7 @@ impl Plan {
             stale: stale.into_iter().map(|(_, action)| action).collect(),
             project_names,
             titles,
+            utc_offset_minutes,
         })
     }
 
@@ -692,7 +694,7 @@ impl Plan {
                     .item
                     .decided_on
                     .clone()
-                    .or_else(|| d.sources.first().map(|(_, at)| date_of(*at)));
+                    .or_else(|| d.sources.first().map(|(_, at)| self.date_of(*at)));
                 json!({
                     "text": d.item.text,
                     "date": date,
@@ -1132,6 +1134,9 @@ impl Writer<'_> {
 pub struct Maintain {
     secrets: Arc<dyn SecretStore>,
     config: ClientConfig,
+    /// The offset of the user's time zone at a time, in minutes: "today" for the
+    /// deadlines of actions, and the dates the model reads.
+    utc_offset_minutes: fn(Timestamp) -> i32,
 }
 
 impl std::fmt::Debug for Maintain {
@@ -1160,7 +1165,17 @@ pub fn pass_due(library: &Library) -> Result<bool> {
 
 impl Maintain {
     pub fn new(secrets: Arc<dyn SecretStore>, config: ClientConfig) -> Self {
-        Self { secrets, config }
+        Self {
+            secrets,
+            config,
+            utc_offset_minutes: super::job::local_utc_offset_minutes,
+        }
+    }
+
+    /// The same handler with another time zone, for tests.
+    pub fn with_utc_offset(mut self, utc_offset_minutes: fn(Timestamp) -> i32) -> Self {
+        self.utc_offset_minutes = utc_offset_minutes;
+        self
     }
 
     fn attempt(&self, job: &Job, ctx: &JobContext) -> std::result::Result<(), JobError> {
@@ -1172,7 +1187,7 @@ impl Maintain {
             };
             writer.obsolete_earlier_doubts()?;
             let report = writer.report;
-            let plan = Plan::gather(&library)?;
+            let plan = Plan::gather(&library, self.utc_offset_minutes)?;
             let language = library.library_settings()?.meeting_language;
             (plan, language, report)
         };

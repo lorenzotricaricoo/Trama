@@ -33,7 +33,7 @@ pub use delete_audio::DeleteAudio;
 pub use transcribe::Transcribe;
 
 use crate::storage::{
-    Id, JOB_ERROR_BUDGET_EXCEEDED, Job, JobKind, JobState, Library, Result, StorageError,
+    DAY_MS, Id, JOB_ERROR_BUDGET_EXCEEDED, Job, JobKind, JobState, Library, Result, StorageError,
     Timestamp, month_start,
 };
 
@@ -513,7 +513,6 @@ fn fill_idle_queue(shared: &Shared) -> bool {
 /// Midnight UTC of the first day of the month after the one that contains `at`, when
 /// the monthly budget starts again.
 pub fn next_month(at: Timestamp) -> Timestamp {
-    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
     month_start(month_start(at).saturating_add(32 * DAY_MS))
 }
 

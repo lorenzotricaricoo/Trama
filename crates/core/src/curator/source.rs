@@ -11,7 +11,8 @@
 //! to it ([`super::evidence`]).
 
 use crate::storage::{
-    Id, Library, RecordingNote, Role, Segment, SourceKind, StorageError, Timestamp, VersionOrigin,
+    DAY_MS, Id, Library, RecordingNote, Role, Segment, SourceKind, StorageError, Timestamp,
+    VersionOrigin, date_of,
 };
 use crate::summary::prompt::format_time;
 
@@ -364,12 +365,9 @@ fn is_timed(line: &str) -> bool {
 
 /// Date (`YYYY-MM-DD`) and time (`HH:MM`) of a timestamp already moved to local time.
 fn date_time(local: Timestamp) -> (String, String) {
-    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
-    let days = local.div_euclid(DAY_MS);
-    let (year, month, day) = crate::storage::civil_from_days(days);
     let minutes = local.rem_euclid(DAY_MS) / 60_000;
     (
-        format!("{year:04}-{month:02}-{day:02}"),
+        date_of(local, 0),
         format!("{:02}:{:02}", minutes / 60, minutes % 60),
     )
 }

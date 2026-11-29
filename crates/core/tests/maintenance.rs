@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::http::{MockServer, Recorded, Reply};
-use common::{DAY, ManualClock, library};
+use common::{DAY, MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Maintain;
@@ -123,12 +123,17 @@ impl Setup {
 
     /// Runs one maintenance pass and returns the job.
     fn pass(&self) -> Job {
+        self.pass_with(Maintain::new(self.secrets.clone(), config()))
+    }
+
+    /// Runs one maintenance pass in a time zone `utc_offset` minutes from UTC.
+    fn pass_in(&self, utc_offset: fn(Timestamp) -> i32) -> Job {
+        self.pass_with(Maintain::new(self.secrets.clone(), config()).with_utc_offset(utc_offset))
+    }
+
+    fn pass_with(&self, handler: Maintain) -> Job {
         let (sink, events) = Events::sink();
-        let runner = Runner::start(
-            Arc::clone(&self.library),
-            vec![Arc::new(Maintain::new(self.secrets.clone(), config()))],
-            sink,
-        );
+        let runner = Runner::start(Arc::clone(&self.library), vec![Arc::new(handler)], sink);
         // The same pass as the sweep's while that one is queued or running; a new one
         // when it has already finished. Waiting for any pass could stop the runner in
         // the middle of this one and leave it queued, so the library would look busy.
@@ -610,6 +615,61 @@ fn an_action_never_mentioned_again_is_asked_about_after_thirty_days() {
     }
     setup.pass();
     assert_eq!(setup.lib().open_doubts().unwrap().len(), 1);
+}
+
+#[test]
+fn an_action_due_today_is_not_stale_late_in_the_evening() {
+    // B15: the deadline is a date of the user's time zone (the header of the source gives
+    // the model the local date), so "today" must be too. In New York (UTC-5) at 23:30 it
+    // is already the next day in UTC.
+    const NEW_YORK: fn(Timestamp) -> i32 = |_| -5 * 60;
+    let server = MockServer::start_with(deny);
+    let setup = Setup::new(&server, true);
+    {
+        let mut library = setup.lib();
+        let orsa = project(&mut library, "Orsa", &[]);
+        let first = meeting(
+            &mut library,
+            ManualClock::START,
+            "Preparo io il piano entro il 19 febbraio.",
+            Some(orsa),
+        );
+        let action = item(
+            &mut library,
+            ItemKind::Action,
+            "Preparare il piano",
+            orsa,
+            &first,
+            "Preparo io il piano entro il 19 febbraio",
+        );
+        library
+            .apply_change(NewChange::update(
+                Actor::User,
+                TargetKind::Item,
+                action,
+                fields(json!({"due_on": "2027-02-19"})),
+            ))
+            .unwrap();
+    }
+    // START is 2027-01-15 08:00 UTC; now 2027-02-20 04:30 UTC, 2027-02-19 23:30 in New
+    // York: the action has had no news for over thirty days, and the project went on.
+    setup.clock.advance(36 * DAY - 210 * MINUTE);
+    {
+        let mut library = setup.lib();
+        let orsa = library.projects().unwrap()[0].id;
+        let now = setup.clock.now();
+        meeting(&mut library, now, "Parliamo del budget.", Some(orsa));
+    }
+    setup.pass_in(NEW_YORK);
+    let doubts = setup.lib().open_doubts().unwrap();
+    assert!(doubts.is_empty(), "due today, not stale: {doubts:#?}");
+
+    // One hour later it is the 20th in New York too: the deadline has passed.
+    setup.clock.advance(60 * MINUTE);
+    setup.pass_in(NEW_YORK);
+    let doubts = setup.lib().open_doubts().unwrap();
+    assert_eq!(doubts.len(), 1, "{doubts:#?}");
+    assert_eq!(doubts[0].kind, DoubtKind::CloseAction);
 }
 
 #[test]
