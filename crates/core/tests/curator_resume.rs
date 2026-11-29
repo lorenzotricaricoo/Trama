@@ -75,7 +75,7 @@ impl Events {
 /// A library whose extraction task uses `MODEL` on the mock server, where `OTHER_MODEL`
 /// is listed too.
 struct Setup {
-    _dir: TempDir,
+    dir: TempDir,
     clock: ManualClock,
     library: SharedLibrary,
     provider: Id,
@@ -114,7 +114,7 @@ impl Setup {
             .set_task_model(ModelTask::Extraction, provider.id, MODEL)
             .unwrap();
         Self {
-            _dir: dir,
+            dir,
             clock,
             library: Arc::new(Mutex::new(library)),
             provider: provider.id,
@@ -134,6 +134,100 @@ impl Setup {
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
         lock(&self.library)
     }
+
+    /// A second connection to the library's database, for what the API cannot do.
+    fn database(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.dir.path().join(DATABASE_FILE)).unwrap()
+    }
+
+    /// The project Orsa with its open action of booking the stand, and a meeting on it
+    /// said in `lines`. Returns the meeting and the action.
+    fn seed(&self, lines: &[&str]) -> (Id, Id) {
+        let mut library = self.lib();
+        let orsa = library
+            .apply_change(NewChange::create(
+                Actor::User,
+                TargetKind::Project,
+                fields(json!({"name": "Orsa", "description": "Lancio del nuovo prodotto Orsa."})),
+            ))
+            .unwrap()
+            .applied()
+            .unwrap()
+            .target_id;
+        let known = library
+            .apply_change(NewChange::create(
+                Actor::Curator,
+                TargetKind::Item,
+                fields(json!({"kind": "action", "text": BOOK, "project_id": orsa.to_string()})),
+            ))
+            .unwrap()
+            .applied()
+            .unwrap()
+            .target_id;
+        let meeting = library
+            .create_meeting("it", ManualClock::START + DAY)
+            .unwrap()
+            .id;
+        library
+            .add_transcription(meeting, "fake-engine", &segments(lines))
+            .unwrap();
+        library
+            .set_meeting_status(meeting, MeetingStatus::Ready, Some(60_000))
+            .unwrap();
+        (meeting, known)
+    }
+
+    /// What the curator wrote, without ids or times, which differ between libraries: the
+    /// people, items, evidence, assignments, changes and doubts.
+    fn knowledge(&self) -> Vec<String> {
+        let database = self.database();
+        [
+            "SELECT name FROM person ORDER BY 1",
+            "SELECT i.kind || '|' || i.text || '|' || i.state || '|' || COALESCE(p.name, '-')
+                 || '|' || COALESCE(o.name, '-') || '|' || COALESCE(i.due_on, '-')
+                 || '|' || COALESCE(i.closed_by, '-') || '|' || COALESCE(r.text, '-')
+                 || '|' || (i.removed_at IS NULL)
+             FROM item i LEFT JOIN project p ON p.id = i.project_id
+             LEFT JOIN person o ON o.id = i.owner_id LEFT JOIN item r ON r.id = i.replaced_by_id
+             ORDER BY 1",
+            "SELECT COALESCE(i.text, pe.name) || '|' || e.role || '|' || e.quote
+             FROM evidence e LEFT JOIN item i ON i.id = e.item_id
+             LEFT JOIN person pe ON pe.id = e.person_id ORDER BY 1",
+            "SELECT p.name || '|' || COALESCE(a.confidence, '-') || '|' || (a.removed_at IS NULL)
+             FROM assignment a JOIN project p ON p.id = a.project_id ORDER BY 1",
+            "SELECT actor || '|' || operation || '|' || target_kind || '|' || state
+                 || '|' || COALESCE(confidence, '-') || '|' || (doubt_id IS NULL)
+                 || '|' || (SELECT group_concat(key) FROM json_each(after))
+             FROM change ORDER BY 1",
+            "SELECT kind || '|' || state FROM doubt ORDER BY 1",
+        ]
+        .iter()
+        .flat_map(|query| {
+            let mut stmt = database.prepare(query).unwrap();
+            stmt.query_map([], |row| row.get::<_, String>(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+    }
+}
+
+/// What the curator writes from the meeting said in `lines` in a run that is never
+/// interrupted, against `responder`, in a library of its own.
+fn uninterrupted(
+    lines: &[&str],
+    responder: impl Fn(&Recorded) -> Reply + Send + 'static,
+) -> Vec<String> {
+    let server = MockServer::start_with(responder);
+    let setup = Setup::new(&server);
+    let (meeting, _) = setup.seed(lines);
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Curate, meeting).unwrap();
+    let job = events.curation_settles();
+    runner.stop();
+    assert_eq!(job.state, JobState::Done, "{job:?}");
+    setup.knowledge()
 }
 
 fn fields(value: Value) -> Fields {
@@ -313,40 +407,7 @@ fn fail_at_linking_then_retry_with(
     let broken = Arc::new(AtomicBool::new(true));
     let server = MockServer::start_with(responder(broken.clone()));
     let setup = Setup::new(&server);
-    let (meeting, known) = {
-        let mut library = setup.lib();
-        let orsa = library
-            .apply_change(NewChange::create(
-                Actor::User,
-                TargetKind::Project,
-                fields(json!({"name": "Orsa", "description": "Lancio del nuovo prodotto Orsa."})),
-            ))
-            .unwrap()
-            .applied()
-            .unwrap()
-            .target_id;
-        let known = library
-            .apply_change(NewChange::create(
-                Actor::Curator,
-                TargetKind::Item,
-                fields(json!({"kind": "action", "text": BOOK, "project_id": orsa.to_string()})),
-            ))
-            .unwrap()
-            .applied()
-            .unwrap()
-            .target_id;
-        let meeting = library
-            .create_meeting("it", ManualClock::START + DAY)
-            .unwrap()
-            .id;
-        library
-            .add_transcription(meeting, "fake-engine", &segments(lines))
-            .unwrap();
-        library
-            .set_meeting_status(meeting, MeetingStatus::Ready, Some(60_000))
-            .unwrap();
-        (meeting, known)
-    };
+    let (meeting, known) = setup.seed(lines);
 
     let (runner, events) = setup.start();
     runner.enqueue(JobKind::Curate, meeting).unwrap();
@@ -370,6 +431,11 @@ fn fail_at_linking_then_retry_with(
     (server, setup, first_run)
 }
 
+/// The fake model of [`responder`], never broken.
+fn working() -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    responder(Arc::new(AtomicBool::new(false)))
+}
+
 #[test]
 fn a_retry_after_a_failed_linking_pays_only_for_the_linking() {
     let (server, setup, first_run) = fail_at_linking_then_retry(|_, _| {});
@@ -378,11 +444,14 @@ fn a_retry_after_a_failed_linking_pays_only_for_the_linking() {
     // Paid for: the three replies of the first run and the linking of the retry (the
     // failed linking requests have no usage).
     assert_eq!(setup.lib().usage_since(0).unwrap().requests, 4);
+    // The same knowledge as a run never interrupted.
+    assert_eq!(setup.knowledge(), uninterrupted(&[BOOKED], working()));
 }
 
 #[test]
 fn a_retry_goes_straight_to_the_halves_of_a_request_whose_reply_was_cut() {
-    let (server, _, first_run) = fail_at_linking_then_retry_with(&[BOOKED, MONDAY], |_, _| {});
+    let lines = [BOOKED, MONDAY];
+    let (server, setup, first_run) = fail_at_linking_then_retry_with(&lines, |_, _| {});
     // The whole part was cut at its limit and at the model's largest, then its two halves
     // were read.
     assert_eq!(first_run, (1, 4, 1));
@@ -391,6 +460,144 @@ fn a_retry_goes_straight_to_the_halves_of_a_request_whose_reply_was_cut() {
         first_run,
         "neither the part nor its halves asked again"
     );
+    assert_eq!(setup.knowledge(), uninterrupted(&lines, working()));
+}
+
+const QUOTE: &str = "Il preventivo a Sara lo mando io entro venerdì.";
+
+/// The fake model for a meeting that closes the known action and gives a new one: the
+/// linking of both new items is cut at any limit; that of the new action alone fails
+/// with a server error while `broken` is set.
+fn two_new_items(broken: Arc<AtomicBool>) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    let base = working();
+    move |request| match step(request).as_str() {
+        "extraction" => chat(&json!({
+            "people": [],
+            "decisions": [],
+            "actions": [
+                {"text": "Lo stand per la fiera di Orsa è prenotato", "owner": "Io",
+                 "status": "closed", "due_on": null,
+                 "evidence": "Lo stand per la fiera di Orsa l'ho prenotato ieri",
+                 "confidence": 0.95, "project": null},
+                {"text": "Mandare il preventivo a Sara", "owner": "Io", "status": "open",
+                 "due_on": null, "evidence": "Il preventivo a Sara lo mando io",
+                 "confidence": 0.95, "project": null}
+            ],
+            "requirements": [],
+            "open_questions": []
+        })),
+        "linking" => {
+            let new = linking_list(request, "NEW ITEMS");
+            let new = new.as_array().unwrap();
+            if new.len() > 1 {
+                return truncated();
+            }
+            if new[0].to_string().contains("preventivo") {
+                if broken.load(Ordering::SeqCst) {
+                    Reply::json(500, r#"{"error":"overloaded"}"#)
+                } else {
+                    chat(&json!({"links": []}))
+                }
+            } else {
+                base(request)
+            }
+        }
+        _ => base(request),
+    }
+}
+
+/// How many linking requests listed both new items, the stand alone, and the quote alone.
+fn linking_requests(server: &MockServer) -> (usize, usize, usize) {
+    let linking: Vec<Value> = server
+        .requests()
+        .iter()
+        .filter(|r| step(r) == "linking")
+        .map(|r| linking_list(r, "NEW ITEMS"))
+        .collect();
+    let alone = |text: &str| {
+        linking
+            .iter()
+            .filter(|new| new.as_array().unwrap().len() == 1 && new.to_string().contains(text))
+            .count()
+    };
+    (
+        linking
+            .iter()
+            .filter(|new| new.as_array().unwrap().len() > 1)
+            .count(),
+        alone("stand"),
+        alone("preventivo"),
+    )
+}
+
+#[test]
+fn a_retry_resumes_the_halves_of_a_linking_reply_that_was_cut() {
+    let broken = Arc::new(AtomicBool::new(true));
+    let server = MockServer::start_with(two_new_items(broken.clone()));
+    let setup = Setup::new(&server);
+    let lines = [BOOKED, QUOTE];
+    let (meeting, _) = setup.seed(&lines);
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Curate, meeting).unwrap();
+    let first = events.curation_settles();
+    assert_eq!(first.state, JobState::Queued, "{first:?}");
+    assert_eq!(first.error_code.as_deref(), Some("server_error"));
+    let (whole, stand, _) = linking_requests(&server);
+    assert!(whole >= 2, "cut, then raised");
+    assert_eq!(stand, 1);
+
+    broken.store(false, Ordering::SeqCst);
+    let before = linking_requests(&server);
+    setup.clock.advance(DAY);
+    runner.notify();
+    let retry = events.curation_settles();
+    runner.stop();
+    assert_eq!(retry.state, JobState::Done, "{retry:?}");
+    // Only the half that failed is asked: the whole chunk was kept as cut, and the other
+    // half's reply was kept.
+    assert_eq!(
+        linking_requests(&server),
+        (before.0, before.1, before.2 + 1)
+    );
+    assert_eq!(paid(&server), (1, 1, 1));
+    assert_eq!(
+        setup.knowledge(),
+        uninterrupted(&lines, two_new_items(Arc::new(AtomicBool::new(false))))
+    );
+}
+
+#[test]
+fn a_retry_after_a_failure_while_applying_reuses_the_linking_reply() {
+    let server = MockServer::start_with(working());
+    let setup = Setup::new(&server);
+    let (meeting, known) = setup.seed(&[BOOKED]);
+    // Writing the history fails with an error that is retried.
+    let database = setup.database();
+    database
+        .execute_batch(
+            "CREATE TRIGGER fail_on_change BEFORE INSERT ON change
+             BEGIN SELECT no_such_function(); END;",
+        )
+        .unwrap();
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Curate, meeting).unwrap();
+    let first = events.curation_settles();
+    assert_eq!(first.state, JobState::Queued, "{first:?}");
+    assert_eq!(first.error_code.as_deref(), Some("storage"));
+    assert_eq!(count(&server, "linking"), 1);
+
+    database
+        .execute_batch("DROP TRIGGER fail_on_change")
+        .unwrap();
+    setup.clock.advance(DAY);
+    runner.notify();
+    let retry = events.curation_settles();
+    runner.stop();
+    assert_eq!(retry.state, JobState::Done, "{retry:?}");
+    assert_eq!(paid(&server), (1, 1, 1));
+    assert_eq!(count(&server, "linking"), 1, "the linking reply reused");
+    assert_eq!(setup.lib().item(known).unwrap().item.state, ItemState::Done);
+    assert_eq!(setup.knowledge(), uninterrupted(&[BOOKED], working()));
 }
 
 #[test]
