@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-Trama has not been released yet, so there are no supported versions.
-This section will be updated with the first release.
+Only the [latest release](https://github.com/lorenzotricaricoo/Trama/releases/latest) is
+supported: security fixes are published as a new release, not backported to older ones.
 
 ## Reporting a vulnerability
 
