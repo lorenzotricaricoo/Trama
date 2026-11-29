@@ -132,9 +132,14 @@ fn damaged_settings_fall_back_to_their_defaults() {
     library
         .set_setting(setting_key::MEETING_LANGUAGE, "??")
         .unwrap();
+    // Except audio retention: an unreadable value keeps the audio, since the default
+    // deletes it and a deletion cannot be undone.
     assert_eq!(
         library.library_settings().unwrap(),
-        LibrarySettings::default()
+        LibrarySettings {
+            audio_retention: AudioRetention::Always,
+            ..LibrarySettings::default()
+        }
     );
 }
 

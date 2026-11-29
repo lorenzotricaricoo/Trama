@@ -234,6 +234,24 @@ fn thirty_days_and_always() {
 }
 
 #[test]
+fn an_unreadable_setting_keeps_the_audio() {
+    // A value written by a newer build, or damaged: deleting is irreversible, so a
+    // present but unreadable setting keeps everything.
+    let (_dir, clock, mut library) = library();
+    let id = transcribed(&mut library);
+    library
+        .set_setting(setting_key::AUDIO_RETENTION, "90_days")
+        .unwrap();
+    clock.advance(10 * 365 * DAY);
+    assert!(!library.is_audio_due(id).unwrap());
+    assert!(library.audio_due_for_deletion().unwrap().is_empty());
+
+    // Once the user picks a readable option again, it applies as usual.
+    set_retention(&mut library, AudioRetention::Days30);
+    assert_eq!(library.audio_due_for_deletion().unwrap(), [id]);
+}
+
+#[test]
 fn a_new_setting_applies_to_existing_meetings_from_their_transcription() {
     let (_dir, clock, mut library) = library();
     set_retention(&mut library, AudioRetention::Always);
