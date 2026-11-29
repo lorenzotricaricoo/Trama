@@ -924,6 +924,63 @@ fn a_page_whose_facts_are_all_gone_is_written_again_empty() {
     assert_eq!(server.requests().len(), calls);
 }
 
+#[test]
+fn a_page_emptied_by_the_trash_gets_its_sections_back_on_restore_without_the_model() {
+    let server = MockServer::start_with(|request| chat(&good_reply(request)));
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (runner, events) = setup.start();
+    events.page_written();
+    events.page_written();
+    let page = setup
+        .lib()
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    let first = setup.lib().latest_page_version(page.id).unwrap().unwrap();
+    assert!(!parse_body(&first.body).is_empty());
+    let calls = server.requests().len();
+
+    // The one meeting behind every item goes to the trash: the page is emptied.
+    let meeting = {
+        let library = setup.lib();
+        let evidence = &library.item(atlas.action).unwrap().evidence[0];
+        library.version(evidence.version_id).unwrap().source_id
+    };
+    {
+        let mut library = setup.lib();
+        library
+            .set_meeting_status(meeting, MeetingStatus::Ready, Some(60_000))
+            .unwrap();
+        library.trash(meeting).unwrap();
+    }
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    runner.notify();
+    assert_eq!(events.page_written().state, JobState::Done);
+    assert_eq!(events.page_written().state, JobState::Done);
+    let emptied = setup.lib().latest_page_version(page.id).unwrap().unwrap();
+    assert!(emptied.body.is_empty(), "{}", emptied.body);
+
+    // Restored, the items come back: the page gets its old sections, copied.
+    setup.lib().restore(meeting).unwrap();
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    runner.notify();
+    assert_eq!(events.page_written().state, JobState::Done);
+    assert_eq!(events.page_written().state, JobState::Done);
+    let library = setup.lib();
+    let versions = library.page_versions(page.id).unwrap();
+    assert_eq!(versions.len(), 3, "{versions:#?}");
+    let back = &versions[0];
+    assert_eq!(back.body, first.body);
+    assert_eq!(back.sections, first.sections);
+    assert_eq!(
+        library.page_citations(back.id).unwrap(),
+        library.page_citations(first.id).unwrap()
+    );
+    assert_eq!(server.requests().len(), calls, "the model was asked");
+}
+
 // --- The evaluation's page cases ---
 
 fn page_cases_dir() -> PathBuf {

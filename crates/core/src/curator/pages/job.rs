@@ -11,7 +11,9 @@
 //! - Only the sections whose facts changed are written; the others are copied. When
 //!   nothing changed, no version is added.
 //! - A written page whose facts are all gone (every item removed) gets an empty version,
-//!   without a model call; the versions before it stay in its history.
+//!   without a model call; the versions before it stay in its history. After it, the
+//!   page is planned against the latest version that says something, so facts back from
+//!   the trash copy their old sections, again without a model call.
 //! - A section the reply leaves without a cited sentence is left out of the version. When
 //!   no section is left, no version is added and the job fails for good
 //!   (`degenerate_output`): the page stays stale, and the sweep leaves it alone until a
@@ -55,7 +57,10 @@ impl std::fmt::Debug for WritePage {
 struct Prepared {
     model: TaskModelClient,
     built: BuiltInput,
+    /// The latest version with something to say.
     previous: Option<Previous>,
+    /// Whether the latest version is empty, written when every fact was gone.
+    emptied: bool,
     plan: Plan,
     language: String,
     stale_since: Timestamp,
@@ -100,20 +105,28 @@ impl WritePage {
         let Some(built) = input::build(library, &page, self.utc_offset_minutes)? else {
             return Ok(None);
         };
-        let previous = match library.latest_page_version(page_id)? {
-            Some(version) => Some(Previous {
-                language: version.language,
-                sections: parse_body(&version.body),
-                fingerprints: version.sections,
-            }),
-            None => None,
-        };
+        // Planned against the latest version that says something: after an empty one
+        // (every fact gone), the facts back from the trash copy their old sections.
+        let mut latest = library.latest_page_version(page_id)?;
+        let emptied = latest.as_ref().is_some_and(|v| v.body.is_empty());
+        if emptied {
+            latest = library
+                .page_versions(page_id)?
+                .into_iter()
+                .find(|v| !v.body.is_empty());
+        }
+        let previous = latest.map(|version| Previous {
+            language: version.language,
+            sections: parse_body(&version.body),
+            fingerprints: version.sections,
+        });
         let language = (self.language)();
         let plan = plan(&built.input, previous.as_ref(), &language);
         Ok(Some(Prepared {
             model,
             built,
             previous,
+            emptied,
             plan,
             language,
             stale_since,
@@ -125,16 +138,19 @@ impl WritePage {
             model,
             built,
             previous,
+            emptied,
             plan,
             language,
             ..
         } = prepared;
         let page_id = job.target()?;
-        if plan.unchanged(previous.as_ref()) {
+        let nothing_to_say = plan.copied.is_empty() && plan.rewrite.is_empty();
+        // After an empty version, the same facts as the version before it are news.
+        if (!emptied && plan.unchanged(previous.as_ref())) || (emptied && nothing_to_say) {
             return Ok(());
         }
         let model_id = model.model.model_id.clone();
-        if plan.copied.is_empty() && plan.rewrite.is_empty() {
+        if nothing_to_say {
             // Nothing left to say (every item removed): an empty version, without asking
             // the model, so the page no longer says what is gone; its history stays (B20).
             // A page never written has nothing to replace.
@@ -190,9 +206,11 @@ impl WritePage {
             .collect();
         let mut fingerprints = plan.fingerprints.clone();
         fingerprints.retain(|key, _| sections.iter().any(|s| &s.key == key));
-        if previous.as_ref().is_some_and(|p| {
-            p.language == language && p.sections == sections && p.fingerprints == fingerprints
-        }) {
+        if !emptied
+            && previous.as_ref().is_some_and(|p| {
+                p.language == language && p.sections == sections && p.fingerprints == fingerprints
+            })
+        {
             // The sections asked for were all left out again: nothing new to say.
             return Ok(());
         }

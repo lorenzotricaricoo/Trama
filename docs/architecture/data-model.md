@@ -797,6 +797,8 @@ new version rewrites only the sections whose fingerprint changed and copies the 
 different language rewrites them all. A version never changes once written. A page
 whose facts are all gone (every item removed) gets an empty version, with no body,
 sections or citations, written without the model; the versions before it stay (#178).
+The next version is planned against the latest one that is not empty, so facts back
+from the trash copy their old sections, again without the model.
 
 The body has a `## <section>` heading per section (`goal` and `state` for a project;
 `role`, `work` and `actions` for a person), then one statement per line, ending with its
