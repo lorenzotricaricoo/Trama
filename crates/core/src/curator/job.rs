@@ -378,7 +378,7 @@ fn known_items(
                     continue;
                 }
                 let owner = match item.owner_id {
-                    Some(id) if id == me => Some("Io".to_owned()),
+                    Some(id) if id == me => Some(super::labels::ME.to_owned()),
                     Some(id) => Some(match names.get(&id) {
                         Some(name) => name.clone(),
                         None => {

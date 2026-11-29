@@ -108,4 +108,40 @@ mod tests {
         // What the page writer's prompt names (`prompts/page_writing.txt`).
         assert_eq!(super::PAGE_USER_OWNER, "(user)");
     }
+
+    /// FNV-1a, 64 bits: stable across Rust versions, unlike `DefaultHasher`.
+    fn fnv(text: &str) -> u64 {
+        text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    /// The whole system prompt of each step for an Italian source (what the calibration
+    /// measured), pinned by hash together with `PROMPT_VERSION`: a change to a prompt
+    /// file, to a label or to the format hint fails here until the version is bumped and
+    /// the hashes are updated on purpose.
+    #[test]
+    fn the_system_prompts_are_pinned_to_the_prompt_version() {
+        use crate::curator::Step;
+        use crate::curator::prompt::{PROMPT_VERSION, system};
+        let got: Vec<(&str, u64)> = [
+            Step::Assignment,
+            Step::Extraction,
+            Step::Filter,
+            Step::Linking,
+        ]
+        .into_iter()
+        .map(|step| (step.as_str(), fnv(&system(step, "it", &[]))))
+        .collect();
+        assert_eq!(PROMPT_VERSION, "curator-v4");
+        assert_eq!(
+            got,
+            [
+                ("assignment", 2219154597724764551),
+                ("extraction", 18216125125636268199),
+                ("filter", 4942235463229916807),
+                ("linking", 6114154399537675729)
+            ]
+        );
+    }
 }

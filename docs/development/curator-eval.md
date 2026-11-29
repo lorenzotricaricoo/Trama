@@ -317,6 +317,15 @@ as the app does. The prompts and schemas of an Italian source are unchanged byte
 byte, so the calibration holds for them. S24 has not been measured yet: its numbers come
 with the paid run below.
 
+Read S24's numbers with care: it measures English **output** with an Italian
+**structure**. The labels and header lines of the meeting ("Io", "Altri", "Tracce:",
+"Appunti:") stay Italian, and so do the deadline examples in `extraction.txt` ("oggi",
+"entro venerdì", "lunedì prossimo"...). Its numbers, the `due_on` ones above all, are
+therefore not evidence that the curator is calibrated for English. The eval swaps
+"Italian" for the language by plain text substitution on the prompt, after the projects
+are filled in (as the app does), so a project whose name or description says "Italian"
+would be changed too.
+
 The labels the model reads in a meeting ("Io", "Altri", the lines "Tracce:" and
 "Appunti:") are Italian for every language: they are all in
 `crates/core/src/curator/labels.rs`, and the prompts explain them by those names. A test
