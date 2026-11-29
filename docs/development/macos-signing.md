@@ -55,12 +55,20 @@ The script signs `Trama.app` and the `.dmg`, verifies the signature and prints t
 designated requirement. Two builds signed by the same certificate print the same
 requirement, so permissions granted once stay granted.
 
-`npm run tauri dev` runs an unbundled binary: macOS attributes its permissions to the
-terminal, not to Trama. Use a bundle to test anything that needs a permission.
+A development run, `npm run dev:app` (from `apps/desktop`), uses the same configuration as the
+debug bundle, so it is "Trama Dev" with the `.dev` identifier and its own folder. It runs an
+unbundled binary: macOS attributes its permissions to the terminal, not to Trama. Use a bundle
+to test anything that needs a permission.
 
-`tauri dev` does not read `tauri.debug.conf.json`: it uses the identifier of the released
-app, so by default it opens the installed Trama's data folder. Point it elsewhere, for
-example `TRAMA_LIBRARY=/tmp/trama-dev TRAMA_MODELS=/tmp/trama-models npm run tauri dev`.
+`npm run tauri dev` would use the identifier of the released app, so it stops at once (the
+`beforeDevCommand` of `tauri.conf.json` is `scripts/refuse-dev.sh`; `tauri.debug.conf.json`
+replaces it). To work on the real library on purpose, set `TRAMA_LIBRARY` to it.
+
+What depends on the identifier: the data folder (`settings.json`, `Library/`, `Models/`) in
+`~/Library/Application Support/<identifier>/`; the login item
+`~/Library/LaunchAgents/<identifier>.plist`; macOS permissions. The Keychain service names
+(`trama-provider-<provider id>`) do not use it, but the provider ids live in the library, which
+is separate. Logs go to the terminal.
 
 ## What the bundle declares
 

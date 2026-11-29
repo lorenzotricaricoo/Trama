@@ -11,6 +11,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
+    "dev:app": "tauri dev --config src-tauri/tauri.debug.conf.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -b",
