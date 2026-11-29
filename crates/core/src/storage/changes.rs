@@ -426,14 +426,19 @@ fn edited_by_user(conn: &Connection, kind: TargetKind, id: Id, key: &str) -> Res
 
 /// Whether the user refused a change with this fingerprint: they undid it, or removed
 /// the record it created. An undo by the curator (a source moved to the trash or
-/// edited) is not a refusal, and neither is a record purged with its source.
-fn refused_by_user(conn: &Connection, fingerprint: &str) -> Result<bool> {
+/// edited) is not a refusal, and neither is a record purged with its source. With
+/// `source`, only the changes made for that source count.
+fn refused_by_user(conn: &Connection, fingerprint: &str, source: Option<Id>) -> Result<bool> {
     let earlier: Vec<Change> = {
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT {CHANGE_COLUMNS} FROM change WHERE fingerprint = ?1 AND undoes_id IS NULL"
+            "SELECT {CHANGE_COLUMNS} FROM change
+             WHERE fingerprint = ?1 AND undoes_id IS NULL AND (?2 IS NULL OR source_id = ?2)"
         ))?;
-        stmt.query_map([fingerprint], change_row)?
-            .collect::<rusqlite::Result<_>>()?
+        stmt.query_map(
+            params![fingerprint, source.map(|id| id.to_string())],
+            change_row,
+        )?
+        .collect::<rusqlite::Result<_>>()?
     };
     for change in earlier {
         if refused(conn, &change)? {
@@ -868,9 +873,20 @@ fn write(
         });
     }
 
+    let source_id = match source_id {
+        Some(id) => Some(id),
+        None => source_of(conn, curation_id, doubt_id)?,
+    };
+    // A mention of a person (a quote of a source, and a role they had none) is the same
+    // change in every source: the user undoing it refuses it from that source only. The
+    // role they undid stays theirs, as a field they changed last (#178).
+    let refused_in = match (operation, target_kind) {
+        (Operation::Update, TargetKind::Person) => source_id,
+        _ => None,
+    };
     if actor == Actor::Curator
         && let Some(fingerprint) = &fingerprint
-        && refused_by_user(conn, fingerprint)?
+        && refused_by_user(conn, fingerprint, refused_in)?
     {
         return Ok(ChangeOutcome::Skipped(SkipReason::RefusedByUser));
     }
@@ -932,10 +948,6 @@ fn write(
         write_fields(conn, target_kind, target_id, &after, now)?;
     }
     let change_id = new_id();
-    let source_id = match source_id {
-        Some(id) => Some(id),
-        None => source_of(conn, curation_id, doubt_id)?,
-    };
     insert_change(
         conn,
         ChangeRow {
@@ -1408,9 +1420,10 @@ impl Library {
     /// and records it in the history with its values before and after.
     ///
     /// A change by the curator is skipped when the user refused it before (they undid a
-    /// change with the same fingerprint, or removed the record it created), and leaves
-    /// alone the fields the user changed last. Fields that already hold the given values
-    /// are left out; a change that would change nothing is skipped.
+    /// change with the same fingerprint, for a mention of a person one made for the same
+    /// source, or removed the record it created), and leaves alone the fields the user
+    /// changed last. Fields that already hold the given values are left out; a change that
+    /// would change nothing is skipped.
     pub fn apply_change(&mut self, change: NewChange) -> Result<ChangeOutcome> {
         let now = self.now();
         let tx = self.conn.savepoint()?;

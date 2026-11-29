@@ -1673,3 +1673,94 @@ fn a_person_the_user_removed_stays_removed_when_the_model_changes_the_role() {
         "the undone person came back with another role: {people:#?}"
     );
 }
+
+/// The quotes of a person, as their page shows them.
+fn quotes_of(library: &Library, person: Id) -> Vec<String> {
+    library
+        .person_evidence(person)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.quote)
+        .collect()
+}
+
+const OPENS: &str = "Marco Rossi apre la riunione con Luca Bianchi del fornitore.";
+const CLOSES: &str = "Marco Rossi chiude la riunione e Luca Bianchi conferma.";
+
+/// Undoing the mention of a person in one meeting (a quote, and a role they had none)
+/// refuses that mention from that meeting only: another meeting still quotes them, and
+/// the role the user undid stays undone.
+#[test]
+fn undoing_a_mention_refuses_it_from_that_source_only() {
+    let second_read = Arc::new(AtomicBool::new(false));
+    let server = MockServer::start_with(people_reads(
+        &second_read,
+        json!([
+            person("Marco Rossi", "Marco Rossi apre"),
+            person_with_role("Luca Bianchi", "Fornitore", "Luca Bianchi del fornitore"),
+        ]),
+        json!([
+            person("Marco Rossi", "Marco Rossi chiude"),
+            person_with_role("Luca Bianchi", "Fornitore", "Luca Bianchi conferma"),
+        ]),
+    ));
+    let setup = Setup::new(&server);
+    let (rossi, bianchi, ids) = {
+        let mut library = setup.lib();
+        let rossi = create(
+            &mut library,
+            TargetKind::Person,
+            json!({"name": "Marco Rossi"}),
+        );
+        let bianchi = library
+            .apply_change(NewChange::create(
+                Actor::Curator,
+                TargetKind::Person,
+                fields(json!({"name": "Luca Bianchi"})),
+            ))
+            .unwrap()
+            .applied()
+            .unwrap()
+            .target_id;
+        (rossi, bianchi, meetings(&mut library, 2))
+    };
+
+    // The first meeting quotes both, and gives Bianchi a role; the user undoes both.
+    setup.read(ids[0], &[OPENS]);
+    {
+        let mut library = setup.lib();
+        assert_eq!(quotes_of(&library, rossi), ["Marco Rossi apre"]);
+        assert_eq!(library.person(bianchi).unwrap().role, "Fornitore");
+        for person in [rossi, bianchi] {
+            let mention = library
+                .history(TargetKind::Person, person)
+                .unwrap()
+                .into_iter()
+                .find(|c| c.operation == Operation::Update && c.curation_id.is_some())
+                .expect("the mention");
+            library.undo_change(mention.id).unwrap();
+        }
+        assert!(quotes_of(&library, rossi).is_empty());
+        assert!(quotes_of(&library, bianchi).is_empty());
+        assert_eq!(library.person(bianchi).unwrap().role, "");
+    }
+
+    // Another meeting quotes them again; the role stays as the user left it.
+    second_read.store(true, Ordering::SeqCst);
+    setup.read(ids[1], &[CLOSES]);
+    {
+        let library = setup.lib();
+        assert_eq!(quotes_of(&library, rossi), ["Marco Rossi chiude"]);
+        assert_eq!(quotes_of(&library, bianchi), ["Luca Bianchi conferma"]);
+        assert_eq!(library.person(bianchi).unwrap().role, "");
+    }
+
+    // The first meeting read again: what the user undid from it stays undone.
+    second_read.store(false, Ordering::SeqCst);
+    setup.read(ids[0], &[OPENS]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(quotes_of(&library, rossi), ["Marco Rossi chiude"]);
+    assert_eq!(quotes_of(&library, bianchi), ["Luca Bianchi conferma"]);
+    assert_eq!(library.person(bianchi).unwrap().role, "");
+}
