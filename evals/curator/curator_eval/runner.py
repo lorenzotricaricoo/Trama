@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from .dataset import FILTER_TYPES
-from .prompts import FORMATS, TASKS, PromptKit, coerce, degenerate, parse_json_content
+from .prompts import FORMATS, TASKS, PromptKit, coerce, degenerate, language_of, parse_json_content
 from .provider import Budget, BudgetExceeded, Pricing, ProviderError
 from .text import approx_tokens
 
@@ -175,7 +175,7 @@ def run(client, sources: list[dict], projects: list[dict], kit: PromptKit, prici
             cur_fmt = st.fmt
             messages = kit.messages(task, src, cur_fmt, context)
             payload = {"model": model, "messages": messages, st.token_param: mt}
-            rf = kit.response_format(task, cur_fmt)
+            rf = kit.response_format(task, cur_fmt, language_of(src))
             if rf:
                 payload["response_format"] = rf
             if st.temperature is not None:

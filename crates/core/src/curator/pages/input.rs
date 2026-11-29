@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 
 use super::{Fact, PageHeader, PageInput, Quote, SectionInput};
+use crate::curator::labels;
 use crate::curator::prompt::one_line;
 use crate::storage::{
     Evidence, Id, Item, ItemFilter, ItemKind, ItemState, ItemWithEvidence, Library, Page,
@@ -131,7 +132,7 @@ impl Reader<'_> {
 
     fn person_name(&mut self, id: Id) -> Result<String> {
         if id == self.me {
-            return Ok("(user)".to_owned());
+            return Ok(labels::PAGE_USER_OWNER.to_owned());
         }
         if let Some(name) = self.names.get(&id) {
             return Ok(name.clone());

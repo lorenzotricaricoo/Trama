@@ -308,14 +308,29 @@ swaps the name), and the thresholds are the same for every language, so they hol
 another one only if the confidence of the models behaves the same there. That is not
 known yet.
 
-S24 is the first English source (a 2-minute meeting, ground truth by hand). **Do not
-read its numbers yet:** both runners send every case with the Italian prompts. The Rust
-one gives every case the language `it` (`Options::language` in
-`crates/core/src/curator/eval.rs`), and the Python one never replaces "Italian" in its
-prompts. `cases` writes the `language` of each source for a runner that wants it. Until
-one of them uses it, a model told that the source is Italian may translate the items of
-S24 and be scored wrong for it. This is the follow-up to do before the run below
-measures English.
+S24 is the first English source (a 2-minute meeting, ground truth by hand), and both
+runners now send it in English (#177). They take the language of each case from the
+`language` of its truth (`"it"` when there is none), which `cases` writes for every
+source: the Rust eval (`CaseSource::language`) and the Python pipeline (`language_of`
+in `curator_eval/prompts.py`) swap "Italian" for the language in the prompts and schemas,
+as the app does. The prompts and schemas of an Italian source are unchanged byte for
+byte, so the calibration holds for them. S24 has not been measured yet: its numbers come
+with the paid run below.
+
+Read S24's numbers with care: it measures English **output** with an Italian
+**structure**. The labels and header lines of the meeting ("Io", "Altri", "Tracce:",
+"Appunti:") stay Italian, and so do the deadline examples in `extraction.txt` ("oggi",
+"entro venerdì", "lunedì prossimo"...). Its numbers, the `due_on` ones above all, are
+therefore not evidence that the curator is calibrated for English. The eval swaps
+"Italian" for the language by plain text substitution on the prompt, after the projects
+are filled in (as the app does), so a project whose name or description says "Italian"
+would be changed too.
+
+The labels the model reads in a meeting ("Io", "Altri", the lines "Tracce:" and
+"Appunti:") are Italian for every language: they are all in
+`crates/core/src/curator/labels.rs`, and the prompts explain them by those names. A test
+pins the whole message the model gets; changing a label needs a new `PROMPT_VERSION` and a
+new measurement.
 
 ## To measure: split sources and English (#177)
 
@@ -365,10 +380,10 @@ of `calls.jsonl` must say 3 parts for S21, 4 for S22 and 2 for S23.
   the items. Change a threshold only if the split sources ask for it, and say why in the
   pull request
 - [ ] Update the calibration record in ADR 0009: the split sources, the date, the prompt,
-  and the languages measured (Italian; English once the follow-up above is done). If a
+  and the languages measured (Italian, and English for S24). If a
   threshold changes, change `thresholds.json` and `thresholds.rs` together; if the prompt
   changes, `prompt` in `thresholds.json` must follow (a test checks it)
-- [ ] S24, English, only after the follow-up of [Languages](#languages):
+- [ ] S24, English (the runners now send it in English, see [Languages](#languages)):
   `--sources S24 --repeats 3`, same command, folder `split-haiku-S24`
 
 ## Page writing

@@ -10,6 +10,7 @@
 //! stretch of the note's text), so an evidence quote found in the text can be mapped back
 //! to it ([`super::evidence`]).
 
+use super::labels;
 use super::prompt::one_line;
 use crate::storage::{
     DAY_MS, Id, Library, RecordingNote, Role, Segment, SourceKind, StorageError, Timestamp,
@@ -248,16 +249,12 @@ impl SourceText {
             .map_or(0, |ms| (ms + 59_999) / 60_000);
         let mut header = vec![
             format!("Meeting · {date} {time} · {minutes} min"),
-            "Tracce: Io (microfono) · Altri (audio di sistema, tutti gli altri partecipanti)"
-                .to_owned(),
+            labels::TRACKS_LINE.to_owned(),
         ];
         let notes: Vec<&RecordingNote> =
             notes.iter().filter(|n| !n.text.trim().is_empty()).collect();
         if !notes.is_empty() {
-            header.push(
-                "Appunti: le righe \"Appunto di Io\" sono note scritte da Io durante la registrazione"
-                    .to_owned(),
-            );
+            header.push(labels::NOTES_LINE.to_owned());
         }
         header.push(String::new());
 
@@ -267,8 +264,8 @@ impl SourceText {
             .filter(|s| !s.text.trim().is_empty())
             .map(|s| {
                 let speaker = match s.role {
-                    Role::Me => "Io",
-                    Role::Others => "Altri",
+                    Role::Me => labels::ME,
+                    Role::Others => labels::OTHERS,
                 };
                 let text = one_line(&s.text);
                 (
@@ -284,8 +281,9 @@ impl SourceText {
                 n.at_ms,
                 1,
                 format!(
-                    "[{}] Appunto di Io: {}",
+                    "[{}] {}: {}",
                     format_time(n.at_ms),
+                    labels::NOTE_SPEAKER,
                     one_line(&n.text)
                 ),
                 Origin::RecordingNote(n.id),

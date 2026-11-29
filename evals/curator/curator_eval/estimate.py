@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 
 from .dataset import FILTER_TYPES
-from .prompts import TASKS, PromptKit
+from .prompts import TASKS, PromptKit, language_of
 from .text import approx_tokens
 
 OUTPUT_SLACK = 1.5
@@ -74,7 +74,7 @@ def token_profile(kit: PromptKit, sources: list[dict], linking_cases: dict | Non
             else:
                 out = expected_output(task, s["truth"])
             msgs = kit.messages(task, s, "json_schema", context)
-            tin = sum(approx_tokens(m["content"]) for m in msgs) + approx_tokens(json.dumps(kit.schema(task)))
+            tin = sum(approx_tokens(m["content"]) for m in msgs) + approx_tokens(json.dumps(kit.schema(task, language_of(s))))
             tout = int(approx_tokens(out) * OUTPUT_SLACK)
             if task == "filter":
                 tin = int(tin * 1.2)  # candidates are more than the truth items

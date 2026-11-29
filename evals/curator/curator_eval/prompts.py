@@ -20,6 +20,19 @@ from .dataset import ENTITY_TYPES, FILTER_TYPES
 TASKS = ("assignment", "extraction", "filter", "linking")
 FORMATS = ("json_schema", "json_object", "none")
 RELATIONS = ("closes", "updates", "replaces")
+LANGUAGES = {"en": "English", "it": "Italian", "fr": "French", "de": "German", "es": "Spanish"}
+
+
+def in_language(text: str, language: str) -> str:
+    """The prompts and schemas say "Italian" where they mean the language of the source
+    (as the app's ``in_language`` does)."""
+    name = LANGUAGES.get(language.split("-")[0].lower(), "English")
+    return text if name == "Italian" else text.replace("Italian", name)
+
+
+def language_of(source: dict) -> str:
+    """The language a source is written in: its truth's ``language``, Italian by default."""
+    return (source.get("truth") or {}).get("language", "it")
 
 
 class PromptKit:
@@ -37,8 +50,11 @@ class PromptKit:
     def project_block(self) -> str:
         return "\n".join(f"- {p['id']}: {p['name']} — {p['description']}" for p in self.projects)
 
-    def schema(self, task: str) -> dict:
-        return copy.deepcopy(self.schemas[task])
+    def schema(self, task: str, language: str = "it") -> dict:
+        schema = copy.deepcopy(self.schemas[task])
+        if language_name_is_italian(language):
+            return schema
+        return json.loads(in_language(json.dumps(schema, ensure_ascii=False), language))
 
     def messages(self, task: str, source: dict, fmt: str, context=None) -> list[dict]:
         """``context``: the candidates for ``filter`` ({type: [items]}), the linking case
@@ -48,9 +64,11 @@ class PromptKit:
         else:
             hint = ("\nRespond with a single JSON object (no prose, no code fences) that follows "
                     "this JSON schema exactly:\n" + json.dumps(self.schemas[task], ensure_ascii=False))
+        language = language_of(source)
         system = self.templates[task].replace("{format_hint}", hint)
         if task in ("assignment", "extraction"):
             system = system.replace("{projects}", self.project_block())
+        system = in_language(system, language)
         header = f"SOURCE (type: {source['type']}, date: {source['date']})"
         if task == "linking":
             user = linking_user_message(header, context)
@@ -60,13 +78,18 @@ class PromptKit:
                 user += "\n\nCANDIDATES\n" + json.dumps(filter_candidates_view(context), ensure_ascii=False, indent=1)
         return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
-    def response_format(self, task: str, fmt: str) -> dict | None:
+    def response_format(self, task: str, fmt: str, language: str = "it") -> dict | None:
         if fmt == "json_schema":
             return {"type": "json_schema",
-                    "json_schema": {"name": f"curator_{task}", "strict": True, "schema": self.schema(task)}}
+                    "json_schema": {"name": f"curator_{task}", "strict": True,
+                                    "schema": self.schema(task, language)}}
         if fmt == "json_object":
             return {"type": "json_object"}
         return None
+
+
+def language_name_is_italian(language: str) -> bool:
+    return LANGUAGES.get(language.split("-")[0].lower(), "English") == "Italian"
 
 
 def filter_candidates_view(candidates: dict) -> dict:

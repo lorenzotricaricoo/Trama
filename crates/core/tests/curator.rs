@@ -160,6 +160,7 @@ fn eval_cases() -> (Cases, Vec<Value>) {
             source_type: t["type"].as_str().unwrap().into(),
             date: t["date"].as_str().unwrap().into(),
             text: std::fs::read_to_string(root.join(t["file"].as_str().unwrap())).unwrap(),
+            language: t["language"].as_str().unwrap_or("it").into(),
         })
         .collect();
     let projects = projects["projects"]
@@ -421,6 +422,29 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
         })
         .count();
     assert_eq!(s07, 2);
+
+    // Every source is sent in its own language (#177): the English one with the prompts
+    // saying "English", the others (Italian) with the prompts as they are.
+    let english: Vec<&str> = cases
+        .sources
+        .iter()
+        .filter(|s| s.language == "en")
+        .map(|s| s.text.trim())
+        .collect();
+    assert_eq!(english.len(), 1, "S24 is the only English source");
+    let mut seen = (0, 0);
+    for request in server.requests() {
+        let system = message(&request, 0);
+        let user = message(&request, 1);
+        if english.iter().any(|text| user.contains(text)) {
+            seen.0 += 1;
+            assert!(system.contains("English") && !system.contains("Italian"));
+        } else if step(&request) != "linking" {
+            seen.1 += 1;
+            assert!(system.contains("Italian") && !system.contains("English"));
+        }
+    }
+    assert!(seen.0 >= 3 && seen.1 > seen.0, "{seen:?}");
 
     // A second run in the same folder resumes: nothing left to do.
     let again = eval::run(&cases, &client, &options, &out, None, &|_| {}).unwrap();

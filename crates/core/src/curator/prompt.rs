@@ -23,7 +23,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{KnownProject, SourceText, UserName};
+use super::{KnownProject, SourceText, UserName, labels};
 use crate::providers::structured::{is_placeholder, lacks_content};
 use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError, language_name};
 
@@ -202,10 +202,11 @@ pub(crate) fn user_line(user: &UserName) -> String {
         .filter(|a| !a.is_empty())
         .collect();
     if aliases.is_empty() {
-        format!("THE USER (\"Io\"): {name}")
+        format!("THE USER (\"{}\"): {name}", labels::ME)
     } else {
         format!(
-            "THE USER (\"Io\"): {name} (also called: {})",
+            "THE USER (\"{}\"): {name} (also called: {})",
+            labels::ME,
             aliases.join(", ")
         )
     }
