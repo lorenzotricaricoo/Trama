@@ -41,9 +41,10 @@ source and what the knowledge base holds at that point, so its score does not de
 extraction errors. Matching extracted items to known ones by name, alias and full-text
 search, before the call, is the app's job and is not measured here.
 
-Not measured yet: matching people to known people, splitting sources longer than the
-context window, and the evidence check (quotes are compared with the source by the
-matcher, not mapped to segments).
+Not measured yet: matching people to known people, and the evidence check (quotes are
+compared with the source by the matcher, not mapped to segments). Splitting is measured
+only by the Rust curator, on S21 and S22 (see [below](#running-the-rust-curator)): the
+Python runner sends every source whole.
 
 ## Layout
 
@@ -264,8 +265,25 @@ versioned as `curator-v4`, and writes `calls.jsonl` in the format above with
   `--price-in` and `--price-out` are USD per million tokens and must match the
   provider; `--max-cost-usd` stops the run before a call that could pass it. Other
   options: `--repeats`, `--sources S07,S21`, `--label` (the `model` field,
-  `rust-<model id>` by default), `--max-output`, and `--no-auth` for a local server.
-  Running again with the same `--out` makes only the missing or failed sources.
+  `rust-<model id>` by default), `--max-output` (the model's output limit; without it
+  the limit is unknown, and a truncated reply is asked again with at most 16,384
+  tokens), and `--no-auth` for a local server. Running again with the same `--out`
+  makes only the missing or failed sources; a failure is logged with its code and
+  detail.
+
+  Long sources are split as in the app ([ADR 0009](../adr/0009-curator-pipeline.md),
+  "Long sources"): the extraction and the filter read parts of about 4,000 tokens, so
+  the extraction reply fits its 8,192-token limit. S21 (36 minutes) is read in 3 parts
+  and S22 (48 minutes) in 4, with one assignment each; the log line and the `parts`
+  field of `calls.jsonl` say how many. A reply cut at the output limit fails as
+  `truncated`, never as `schema_mismatch` (#140). To run only the long meetings:
+
+  ```sh
+  cargo run -p trama-core --example curator_eval -- \
+    --cases evals/curator/out/cases.json --out evals/curator/out/rust-haiku-long \
+    --model claude-haiku-5-5 --context 128000 --sources S21,S22 --repeats 3 \
+    --price-in 1 --price-out 5 --max-cost-usd 1
+  ```
 
 ## Page writing
 

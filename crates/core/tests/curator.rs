@@ -213,9 +213,16 @@ fn truth_items(truth: &Value, kind: &str) -> Vec<Value> {
 const INVENTED: &str = "Questa frase non compare da nessuna parte nella fonte originale";
 const WISH: &str = "Prima o poi rifare tutto da capo";
 
+/// The source text a request carries: the whole source, or a part of a long one.
+fn request_text(user: &str) -> &str {
+    let (_, rest) = user.split_once("\n-----\n").expect("a source");
+    rest.split_once("\n-----").map_or(rest, |(text, _)| text)
+}
+
 /// A fake model that answers from the ground truth, plus two wrong actions in every
 /// extraction (one with an invented quote, one the filter rejects), and a degenerate
-/// first reply to the extraction of S07.
+/// first reply to the extraction of S07. A part of a long source gets the items quoted
+/// in it.
 fn truth_responder(
     cases: &Cases,
     truths: &[Value],
@@ -229,11 +236,18 @@ fn truth_responder(
     let degenerate_sent = AtomicU32::new(0);
     move |request| {
         let user = message(request, 1);
+        let part = request_text(&user);
         let truth = &sources
             .iter()
-            .find(|(text, _)| user.contains(text.as_str()))
+            .find(|(text, _)| part.lines().all(|line| text.contains(line)))
             .expect("a known source")
             .1;
+        let quoted = |kind: &str| -> Vec<Value> {
+            truth_items(truth, kind)
+                .into_iter()
+                .filter(|item| part.contains(item["evidence"].as_str().unwrap()))
+                .collect()
+        };
         match step(request).as_str() {
             "assignment" => {
                 let assignments: Vec<Value> = truth["projects"]
@@ -247,30 +261,28 @@ fn truth_responder(
                 )
             }
             "extraction" => {
-                let mut actions = truth_items(truth, "actions");
-                // The wish quotes a real line of the source: only the filter can drop it.
-                let anchor = ["people", "actions", "decisions", "requirements"]
-                    .iter()
-                    .find_map(|kind| {
-                        truth_items(truth, kind)
-                            .first()
-                            .map(|i| i["evidence"].clone())
-                    })
-                    .expect("every source has an item");
+                let mut actions = quoted("actions");
                 actions.push(
                     json!({"text": "Azione inventata", "owner": null, "status": "open", "due_on": null,
                                     "evidence": INVENTED, "confidence": 0.7, "project": null}),
                 );
-                actions.push(
-                    json!({"text": WISH, "owner": null, "status": "open", "due_on": null,
-                                    "evidence": anchor, "confidence": 0.6, "project": null}),
-                );
+                // The wish quotes a real line of the source: only the filter can drop it.
+                // The copies from the parts of a long source are merged.
+                let anchor = ["people", "actions", "decisions", "requirements"]
+                    .iter()
+                    .find_map(|kind| quoted(kind).first().map(|i| i["evidence"].clone()));
+                if let Some(anchor) = anchor {
+                    actions.push(
+                        json!({"text": WISH, "owner": null, "status": "open", "due_on": null,
+                                        "evidence": anchor, "confidence": 0.6, "project": null}),
+                    );
+                }
                 let mut reply = json!({
-                    "people": truth_items(truth, "people"),
-                    "decisions": truth_items(truth, "decisions"),
+                    "people": quoted("people"),
+                    "decisions": quoted("decisions"),
                     "actions": actions,
-                    "requirements": truth_items(truth, "requirements"),
-                    "open_questions": truth_items(truth, "open_questions"),
+                    "requirements": quoted("requirements"),
+                    "open_questions": quoted("open_questions"),
                 });
                 if truth["id"] == "S07" && degenerate_sent.fetch_add(1, Ordering::SeqCst) == 0 {
                     for item in reply["actions"].as_array_mut().unwrap() {
@@ -358,6 +370,14 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
         // the invented one does not.
         let extraction = &line("extraction")["parsed"];
         assert_eq!(line("extraction")["prompt_version"], PROMPT_VERSION);
+        // The long meetings are read in parts small enough for the extraction reply
+        // (#140); the others in one.
+        let parts = match id {
+            "S21" => 3,
+            "S22" => 4,
+            _ => 1,
+        };
+        assert_eq!(line("extraction")["parts"], parts, "{id}");
         for kind in ["people", "decisions", "requirements", "open_questions"] {
             let expected = truth_items(truth, kind);
             let got = extraction[kind].as_array().unwrap();
@@ -690,7 +710,7 @@ fn long_sources_are_split_with_overlap_and_merged() {
 }
 
 #[test]
-fn a_part_whose_extraction_is_cut_off_is_halved() {
+fn a_part_whose_extraction_is_still_cut_with_a_larger_limit_is_halved() {
     let server = MockServer::start_with(|request: &Recorded| {
         let lines = message(request, 1).matches("] Altri: ").count();
         if step(request) == "extraction" && lines > 10 {
@@ -704,13 +724,206 @@ fn a_part_whose_extraction_is_cut_off_is_halved() {
     let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
     assert_eq!(curation.parts, 1);
     assert_eq!(curation.items().count(), 30);
-    // 30 lines, halved into 15 + 15, then into 7 + 8 + 7 + 8.
+    // 30 lines, halved into 15 + 15, then into 7 + 8 + 7 + 8; each cut request is asked
+    // again with twice the limit first (the model's own limit is unknown, so up to
+    // 16,384 tokens).
+    let limits: Vec<u64> = server
+        .requests()
+        .iter()
+        .filter(|r| step(r) == "extraction")
+        .map(|r| r.json()["max_tokens"].as_u64().unwrap())
+        .collect();
+    let cut = [8_192, 16_384];
+    let expected: Vec<u64> = [&cut[..], &cut, &[8_192; 2], &cut, &[8_192; 2]].concat();
+    assert_eq!(limits, expected);
+}
+
+#[test]
+fn many_candidates_are_judged_in_several_filter_requests() {
+    let server = MockServer::start_with(per_line_responder);
+    let (_dir, _library, client) = configured(&server, 100_000);
+    let source = SourceText::from_text(SourceType::Meeting, "2026-11-04", "it", &long_meeting(60));
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    assert_eq!(curation.parts, 1);
+    assert_eq!(curation.items().count(), 60);
+    // A reply of 4,096 tokens judges 51 candidates at 80 tokens each: 51 + 9.
+    let judged: Vec<usize> = server
+        .requests()
+        .iter()
+        .filter(|r| step(r) == "filter")
+        .map(|r| candidates(r)["actions"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(judged, [51, 9]);
+}
+
+// --- Long meetings and the output limit (#140) ---
+
+/// How the capping provider ends a reply longer than the `max_tokens` it was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cut {
+    /// The reply stops mid-JSON with `finish_reason: "length"`, as the OpenAI API does.
+    Length,
+    /// The reply is closed after the last item that fit, so it is valid JSON without
+    /// the later lists, and the finish reason says `stop`; only the usage shows that the
+    /// whole output limit was spent. This is what the calibration got from Claude
+    /// models on S21 and S22.
+    Closed,
+}
+
+/// The quote the capping provider extracts from a transcript line: its first twelve
+/// words, if the line has at least five.
+fn line_quote(line: &str) -> Option<String> {
+    let (_, text) = line.split_once("] Io: ").or(line.split_once("] Altri: "))?;
+    let words: Vec<&str> = text.split_whitespace().take(12).collect();
+    (words.len() >= 5).then(|| words.join(" "))
+}
+
+/// A fake model whose extraction finds one item per line of the part (a decision or an
+/// action, by the length of the quote, so a line in two parts is the same item) and
+/// whose reply, about three characters per token, is cut at
+/// the request's `max_tokens` as `cut` says.
+fn capping_responder(cut: Cut) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    move |request| match step(request).as_str() {
+        "assignment" => chat(&no_assignment()),
+        "filter" => chat(&keep_all(request)),
+        "extraction" => {
+            let max_tokens = request.json()["max_tokens"].as_u64().unwrap() as usize;
+            let user = message(request, 1);
+            let mut decisions = Vec::new();
+            let mut actions = Vec::new();
+            for quote in user.lines().filter_map(line_quote) {
+                if quote.len() % 2 == 0 {
+                    decisions.push(json!({"text": quote, "date": null, "reason": null,
+                        "supersedes": null, "evidence": quote, "confidence": 0.8, "project": null}));
+                } else {
+                    actions.push(json!({"text": quote, "owner": "Marco", "status": "open",
+                        "due_on": null, "evidence": quote, "confidence": 0.8, "project": null}));
+                }
+            }
+            let full = json!({"people": [], "decisions": decisions, "actions": actions,
+                              "requirements": [], "open_questions": []});
+            let text = full.to_string();
+            let tokens = text.chars().count().div_ceil(3);
+            if tokens <= max_tokens {
+                return chat_used(&text, "stop", tokens);
+            }
+            match cut {
+                Cut::Length => {
+                    let cut: String = text.chars().take(max_tokens * 3).collect();
+                    chat_used(&cut, "length", max_tokens)
+                }
+                Cut::Closed => {
+                    let mut decisions = decisions;
+                    loop {
+                        let closed = json!({"people": [], "decisions": decisions}).to_string();
+                        if closed.chars().count().div_ceil(3) <= max_tokens {
+                            return chat_used(&closed, "stop", max_tokens);
+                        }
+                        decisions.pop();
+                    }
+                }
+            }
+        }
+        other => panic!("{other}"),
+    }
+}
+
+/// A reply with `content` as it is, and the output tokens it reports.
+fn chat_used(content: &str, finish_reason: &str, completion_tokens: usize) -> Reply {
+    Reply::json(
+        200,
+        json!({
+            "model": MODEL,
+            "choices": [{"message": {"content": content}, "finish_reason": finish_reason}],
+            "usage": {"prompt_tokens": 500, "completion_tokens": completion_tokens}
+        })
+        .to_string(),
+    )
+}
+
+/// S22 of the evaluation set: a 48-minute meeting, about 6,250 words.
+fn s22() -> SourceText {
+    let text = std::fs::read_to_string(eval_root().join("data/sources/S22.md")).unwrap();
+    SourceText::from_text(SourceType::Meeting, "2026-11-10", "it", &text)
+}
+
+/// The distinct quotes the capping provider finds in `source`.
+fn distinct_quotes(source: &SourceText) -> usize {
+    let mut quotes: Vec<String> = source.text().lines().filter_map(line_quote).collect();
+    quotes.sort_unstable();
+    quotes.dedup();
+    quotes.len()
+}
+
+#[test]
+fn a_long_meeting_cut_and_closed_by_the_provider_is_curated() {
+    let server = MockServer::start_with(capping_responder(Cut::Closed));
+    // The calibration ran with a context of 128,000 tokens and no output limit.
+    let (_dir, _library, client) = configured(&server, 128_000);
+    let source = s22();
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    assert_eq!(curation.items().count(), distinct_quotes(&source));
+    assert!(
+        (2..=6).contains(&curation.parts),
+        "{} parts",
+        curation.parts
+    );
+}
+
+#[test]
+fn a_meeting_of_an_hour_is_a_handful_of_parts() {
+    // S22's lines, and its first ones again, up to an hour.
+    let text = std::fs::read_to_string(eval_root().join("data/sources/S22.md")).unwrap();
+    let (header, body) = text.split_at(text.find("\n[").unwrap() + 1);
+    let lines: Vec<&str> = body.lines().collect();
+    let mut hour = header.replace("48 min", "60 min");
+    for (i, line) in lines
+        .iter()
+        .chain(&lines)
+        .take(lines.len() * 60 / 48)
+        .enumerate()
+    {
+        let (_, rest) = line.split_once("] ").unwrap();
+        let second = i * 60 * 60 / (lines.len() * 60 / 48);
+        hour.push_str(&format!(
+            "[{:02}:{:02}:{:02}] {rest}\n",
+            second / 3600,
+            second / 60 % 60,
+            second % 60
+        ));
+    }
+    let source = SourceText::from_text(SourceType::Meeting, "2026-11-10", "it", &hour);
+    let server = MockServer::start_with(capping_responder(Cut::Length));
+    let (_dir, _library, client) = configured(&server, 128_000);
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    assert_eq!(curation.parts, 5);
+    // One assignment for the whole meeting, then an extraction per part, none cut, and
+    // a filter per part with candidates of its own.
+    let steps: Vec<String> = server.requests().iter().map(step).collect();
+    let count = |name: &str| steps.iter().filter(|s| *s == name).count();
+    assert_eq!(count("assignment"), 1);
+    assert_eq!(count("extraction"), curation.parts);
+    assert!(count("filter") <= curation.parts, "{steps:?}");
+}
+
+#[test]
+fn a_long_meeting_cut_at_the_length_limit_is_curated() {
+    let server = MockServer::start_with(capping_responder(Cut::Length));
+    let (_dir, _library, client) = configured(&server, 128_000);
+    let source = s22();
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    assert_eq!(curation.items().count(), distinct_quotes(&source));
+    // Parts sized for the reply: no extraction is cut, so one request per part.
     let extractions = server
         .requests()
         .iter()
         .filter(|r| step(r) == "extraction")
         .count();
-    assert_eq!(extractions, 1 + 2 + 4);
+    assert_eq!(extractions, curation.parts);
 }
 
 // --- Degenerate replies ---

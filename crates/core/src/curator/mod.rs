@@ -8,7 +8,9 @@
 //!    with a verbatim evidence quote, a confidence and, when the source has more than
 //!    one project, the project it is about.
 //! 3. **Filter**: a second pass on actions (an owner and a commitment) and requirements
-//!    (a stated need); the candidates it rejects are dropped.
+//!    (a stated need); the candidates it rejects are dropped. A part with more
+//!    candidates than one reply can judge ([`VERDICT_TOKENS`]) is judged in several
+//!    requests.
 //!
 //! Then [`linking`] finds the new actions that close or update a known open action and
 //! the new decisions that replace a known one (step 4), and [`apply`] writes it all
@@ -25,9 +27,13 @@
 //! - **evidence** must be found in the source, allowing for spacing and punctuation, and
 //!   is mapped to its transcript segment, recording note or stretch of note text; an item
 //!   whose quote is not found is dropped ([`Curation::unsupported`]);
-//! - **long sources** are split on segment boundaries, with some overlap, when they don't
-//!   fit the model's context window, and the results of the parts are merged. A part
-//!   whose extraction is cut at the output limit is split in two again.
+//! - **long sources** are split on segment boundaries, with some overlap, and the
+//!   results of the parts are merged. The assignment reads as much as fits the model's
+//!   context window; the extraction and the filter read parts small enough for the
+//!   extraction reply to fit its output limit ([`PART_TEXT_PERCENT`]), since the reply
+//!   quotes every item and grows with the source (#140). A reply cut at the output limit
+//!   is asked again with a larger limit by the client, when the model allows it; an
+//!   extraction still cut is split in two again.
 //!
 //! Prompts and schemas are versioned as [`PROMPT_VERSION`] and measured by the
 //! evaluation in `evals/curator/` ([`eval`]).
@@ -79,8 +85,21 @@ pub const ASSIGNMENT_OUTPUT_TOKENS: u32 = 1024;
 /// Longest filter reply asked for.
 pub const FILTER_OUTPUT_TOKENS: u32 = 4096;
 
+/// Tokens of filter reply a candidate can take: its index, the verdict, a short reason
+/// and a confidence, with room to spare. A filter request judges at most the filter's
+/// output limit over this.
+pub const VERDICT_TOKENS: u32 = 80;
+
 /// Smallest room for source text in one request, in tokens.
 pub const MIN_INPUT_TOKENS: u32 = 1024;
+
+/// Source text of an extraction part, in percent of the extraction's output limit
+/// (counted by the summary's [`Sizer`], per language). The reply quotes each item's
+/// evidence verbatim and adds its text and fields, so a dense stretch of a meeting can
+/// take more tokens of reply than of source; half the limit leaves room for that and for
+/// the reasoning some models count as output. With the default limit a part holds about
+/// 4,000 tokens: a 48-minute meeting is four parts (#140).
+pub const PART_TEXT_PERCENT: u32 = 50;
 
 /// Share of the room for text left unused, in percent, as for the summary.
 const INPUT_RESERVE_PERCENT: u32 = 20;
@@ -112,7 +131,8 @@ pub struct Curation {
     /// The extraction model, as the provider names it.
     pub model: String,
     pub prompt_version: String,
-    /// Parts the source was split into (1 when it fit one request).
+    /// Parts the source was split into for the extraction and the filter (1 when it fit
+    /// one request).
     pub parts: usize,
     pub assignment: AssignmentProposal,
     pub people: Vec<ProposedPerson>,
@@ -289,8 +309,12 @@ struct Budget {
     assignment: u32,
     extraction: u32,
     filter: u32,
-    /// Room for the source text of a part.
+    /// Room for the source text of a request in the context window: the assignment's
+    /// parts.
     text: u32,
+    /// Source text of an extraction part: what fits the context, and no more than the
+    /// extraction reply can cover ([`PART_TEXT_PERCENT`]). The filter reads the same parts.
+    part: u32,
 }
 
 impl Budget {
@@ -343,17 +367,25 @@ impl Budget {
                 ),
             ));
         }
+        // Never below half the smallest room, so a model with a tiny output limit still
+        // reads parts of a useful size.
+        let part = (extraction.saturating_mul(PART_TEXT_PERCENT) / 100)
+            .max(MIN_INPUT_TOKENS / 2)
+            .min(text);
         Ok(Self {
             assignment,
             extraction,
             filter,
             text,
+            part,
         })
     }
 
     fn halved(self) -> Self {
+        let text = (self.text / 2).max(1);
         Self {
-            text: (self.text / 2).max(1),
+            text,
+            part: self.part.min(text),
             ..self
         }
     }
@@ -379,23 +411,28 @@ impl Run<'_> {
 
     fn curate(&self, budget: Budget) -> Result<Curation, JobError> {
         let sizer = Sizer::for_language(&self.source.language);
-        let text_tokens = usize::try_from(budget.text).unwrap_or(usize::MAX);
-        let parts = split::parts(self.source, text_tokens, sizer);
+        let tokens = |budget: u32| usize::try_from(budget).unwrap_or(usize::MAX);
+        // The assignment's reply does not grow with the source: it reads as much as fits.
+        let assignment_parts = split::parts(self.source, tokens(budget.text), sizer);
+        let parts = split::parts(self.source, tokens(budget.part), sizer);
         let count = parts.len();
-        let total = (count * 3) as f32;
+        let total = (assignment_parts.len() + count * 2) as f32;
         let mut done = 0.0;
         let mut step = || {
             done += 1.0;
             (self.progress)((done / total).min(0.99));
         };
 
-        let mut assignments = Vec::with_capacity(count);
-        let mut extracted = Extracted::default();
-        for (index, lines) in parts.iter().enumerate() {
-            let header = self.header(index, count);
+        let mut assignments = Vec::with_capacity(assignment_parts.len());
+        for (index, lines) in assignment_parts.iter().enumerate() {
+            let header = self.header(index, assignment_parts.len());
             self.stop()?;
             assignments.push(self.assign(&header, lines, budget)?);
             step();
+        }
+        let mut extracted = Extracted::default();
+        for (index, lines) in parts.iter().enumerate() {
+            let header = self.header(index, count);
             for (reply, lines) in self.extract(&header, lines, budget, 0)? {
                 extracted.add(self.source, self.projects, index, &lines, reply);
             }
@@ -507,12 +544,15 @@ impl Run<'_> {
             })
             .map(|(index, _)| index)
             .collect();
-        if checked.is_empty() {
-            return Ok(());
-        }
-        let verdicts = self.judge(header, lines, candidates, &checked, budget, 0)?;
-        for (index, verdict) in checked.into_iter().zip(verdicts) {
-            candidates[index].verdict = Some(verdict);
+        // As many candidates per request as the reply can judge within its limit.
+        let per_request = usize::try_from(budget.filter / VERDICT_TOKENS)
+            .unwrap_or(usize::MAX)
+            .max(1);
+        for chunk in checked.chunks(per_request) {
+            let verdicts = self.judge(header, lines, candidates, chunk, budget, 0)?;
+            for (&index, verdict) in chunk.iter().zip(verdicts) {
+                candidates[index].verdict = Some(verdict);
+            }
         }
         Ok(())
     }
@@ -1007,10 +1047,21 @@ mod tests {
         assert_eq!(big.assignment, ASSIGNMENT_OUTPUT_TOKENS);
         assert!(big.text > 140_000 && big.text < 160_000, "{big:?}");
         assert_eq!(big.halved().text, big.text / 2);
+        // Extraction parts are sized for the reply, not for the context.
+        assert_eq!(big.part, EXTRACTION_OUTPUT_TOKENS / 2);
+        assert_eq!(big.halved().part, big.part);
 
         let small = Budget::new(limits(16_000, Some(2_000)), &source(), &[]).unwrap();
         assert_eq!(small.extraction, 2_000);
         assert!(small.text >= MIN_INPUT_TOKENS);
+        assert_eq!(small.part, 1_000);
+
+        let tiny_output = Budget::new(limits(16_000, Some(500)), &source(), &[]).unwrap();
+        assert_eq!(tiny_output.part, MIN_INPUT_TOKENS / 2);
+        let halved = Budget::new(limits(9_000, Some(2_000)), &source(), &[])
+            .unwrap()
+            .halved();
+        assert!(halved.part <= halved.text, "{halved:?}");
 
         let err = Budget::new(limits(4_000, None), &source(), &[]).unwrap_err();
         assert_eq!(err.kind, ErrorKind::ContextExceeded);

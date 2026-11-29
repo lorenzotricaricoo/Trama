@@ -95,9 +95,22 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   dropped.
 - **Dates.** A deadline or decision date that is not a calendar date (`2026-02-30`,
   "venerdì") is dropped; the item stays.
-- **Long sources.** A source longer than the model's context window (read from the
-  catalogue) is split on segment boundaries, with some overlap, and the results are
-  merged.
+- **Long sources.** A source is split on segment boundaries, with some overlap, and the
+  results are merged (an item found in two parts is kept once). The assignment reads as
+  much as fits the model's context window (read from the catalogue). The extraction and
+  the filter read smaller parts, sized so the extraction reply fits its output limit:
+  the reply quotes every item, so it grows with the source, and a 36–48 minute meeting
+  overflowed 8,192 tokens in one request (#140). A part holds half the extraction's
+  output limit in source tokens, about 4,000 by default, so a meeting of an hour is
+  about five parts. A filter or linking request takes no more candidates than its reply
+  can answer within its own limit.
+- **Truncated replies.** A reply is truncated when the provider says it stopped at the
+  output limit, or when it spent every output token it was allowed: some providers
+  close a cut structured reply and report a normal stop, so it would read as valid JSON
+  missing its last fields. A truncated reply is asked again with twice the output limit,
+  up to twice, within the model's limit (16,384 tokens when the catalogue does not say)
+  and the context window; an extraction still cut is split in two, up to three times.
+  Otherwise the job fails with `truncated`, never with an incomplete reply.
 
 ### What it may do on its own
 
