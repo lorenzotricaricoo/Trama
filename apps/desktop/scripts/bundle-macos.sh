@@ -3,7 +3,8 @@
 #
 #   scripts/bundle-macos.sh            release build
 #   scripts/bundle-macos.sh --debug    debug build (faster, same signature), named
-#                                      "Trama Dev" with the DEV icon (tauri.debug.conf.json)
+#                                      "Trama Dev" with the DEV icon and its own identifier
+#                                      (tauri.debug.conf.json), so its own library and permissions
 #
 # The signing identity is never committed. It is read from, in order:
 #   1. the TRAMA_SIGNING_IDENTITY environment variable
@@ -17,12 +18,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(cd ../.. && pwd)"
 
+RELEASE_ID=io.github.lorenzotricaricoo.trama
+DEV_ID="$RELEASE_ID.dev"
+
 PROFILE=release
 APP_NAME=Trama
+EXPECTED_ID="$RELEASE_ID"
 TAURI_ARGS=()
 if [[ "${1:-}" == "--debug" ]]; then
   PROFILE=debug
   APP_NAME="Trama Dev"
+  EXPECTED_ID="$DEV_ID"
   TAURI_ARGS+=(--debug --config src-tauri/tauri.debug.conf.json)
 elif [[ -n "${1:-}" ]]; then
   echo "Unknown option: $1 (use --debug or nothing)" >&2
@@ -60,9 +66,21 @@ BUNDLE="$REPO_ROOT/target/$PROFILE/bundle"
 APP="$BUNDLE/macos/$APP_NAME.app"
 DMG="$(ls -t "$BUNDLE"/dmg/*.dmg | head -n 1)"
 
+# The identifier names the data folder (library, models, settings) and the macOS
+# permissions. A development bundle with the released identifier would open the real library.
+BUNDLE_ID="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist")"
+if [[ "$BUNDLE_ID" != "$EXPECTED_ID" ]]; then
+  echo "Wrong identifier: $APP has '$BUNDLE_ID', expected '$EXPECTED_ID'." >&2
+  if [[ "$PROFILE" == debug ]]; then
+    echo "A --debug bundle must not use the identifier of the released app: it would open its library." >&2
+  fi
+  exit 1
+fi
+
 codesign --verify --strict --deep "$APP"
 echo
 echo "Version:     $APP_VERSION"
+echo "Identifier:  $BUNDLE_ID"
 echo "App:         $APP"
 echo "DMG:         $DMG"
 echo "Signed by:   $(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)"

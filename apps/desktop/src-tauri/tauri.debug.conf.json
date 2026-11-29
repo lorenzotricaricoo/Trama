@@ -1,6 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Trama Dev",
+  "identifier": "io.github.lorenzotricaricoo.trama.dev",
   "bundle": {
     "icon": [
       "icons/debug/32x32.png",
