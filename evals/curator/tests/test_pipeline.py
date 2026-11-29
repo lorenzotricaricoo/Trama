@@ -141,6 +141,14 @@ class FilterAndLinkingScoreTests(unittest.TestCase):
                          (0.8, True))
         self.assertEqual(scoring.model_threshold("other", {"default": 0.9}), (0.9, False))
 
+    def test_gateway_asterisk_is_ignored_for_the_threshold(self):
+        with open(Path(__file__).resolve().parents[1] / "thresholds.json", encoding="utf-8") as f:
+            thresholds = json.load(f)
+        self.assertEqual(scoring.model_threshold("claude-haiku-5-5*", thresholds), (0.8, True))
+        self.assertEqual(scoring.model_threshold("claude-sonnet-5-5*", thresholds), (0.8, True))
+        self.assertEqual(scoring.model_threshold("gpt-6-luna", thresholds), (0.9, False))
+        self.assertEqual(scoring.model_threshold("claude-haiku-5-5**", thresholds), (0.9, False))
+
 
 class ParsingTests(unittest.TestCase):
     def test_parse_fenced_and_prose(self):

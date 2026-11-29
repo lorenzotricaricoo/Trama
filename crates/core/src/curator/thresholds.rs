@@ -6,7 +6,13 @@
 //! this table by a test) for the models listed in [`CALIBRATIONS`]; any other model uses
 //! the conservative [`UNCALIBRATED_THRESHOLD`], and Settings › Models says so. This
 //! table is the only source of truth: the interface asks the core which models are
-//! calibrated. Every value is provisional, to be updated from more calibration runs.
+//! calibrated. The values come from the calibration runs of November 2026 (prompt
+//! `curator-v4`, ADR 0009, "Calibration record") and are updated from new runs.
+//!
+//! Some gateways decorate the ids they list: a trailing `*` (`claude-haiku-5-5*`) is the
+//! same model as far as its confidence goes, so the table is looked up without it
+//! ([`calibration_id`]). The id sent to the provider and stored in the library never
+//! changes.
 
 use crate::storage::ItemKind;
 
@@ -39,15 +45,39 @@ pub struct Calibration {
     pub kinds: &'static [(ReviewKind, f64)],
 }
 
-/// Models calibrated on the evaluation set.
-pub const CALIBRATIONS: &[Calibration] = &[Calibration {
-    model_id: "claude-haiku-5-5",
-    threshold: 0.8,
-    kinds: &[],
-}];
+/// Models calibrated on the evaluation set: `claude-haiku-5-5`, the recommended
+/// extraction model, with three repeats; `claude-sonnet-5-5` and `claude-opus-5-5` with
+/// one repeat each. Models whose confidence does not separate errors from correct items
+/// are left out on purpose and keep the conservative default.
+pub const CALIBRATIONS: &[Calibration] = &[
+    Calibration {
+        model_id: "claude-haiku-5-5",
+        threshold: 0.8,
+        kinds: &[],
+    },
+    Calibration {
+        model_id: "claude-sonnet-5-5",
+        threshold: 0.8,
+        kinds: &[],
+    },
+    Calibration {
+        model_id: "claude-opus-5-5",
+        threshold: 0.8,
+        kinds: &[],
+    },
+];
+
+/// The id a model is calibrated under: `model_id` without surrounding spaces and without
+/// the one trailing `*` some gateways add to the ids they list. Only for looking up the
+/// table: the provider still gets the id as it listed it.
+pub fn calibration_id(model_id: &str) -> &str {
+    let id = model_id.trim();
+    id.strip_suffix('*').unwrap_or(id)
+}
 
 fn calibration(model_id: &str) -> Option<&'static Calibration> {
-    CALIBRATIONS.iter().find(|c| c.model_id == model_id.trim())
+    let id = calibration_id(model_id);
+    CALIBRATIONS.iter().find(|c| c.model_id == id)
 }
 
 /// The threshold for a change of `kind` proposed by `model_id`.
@@ -102,7 +132,65 @@ mod tests {
             0.8
         ));
         assert!(!applies_on_its_own("other", ReviewKind::Assignment, 0.89));
-        assert_eq!(calibrated_models(), ["claude-haiku-5-5"]);
+        assert_eq!(
+            calibrated_models(),
+            ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
+        );
+    }
+
+    #[test]
+    fn the_calibration_runs_set_0_8_for_claude_and_leave_the_others_at_0_9() {
+        for model in ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"] {
+            assert_eq!(
+                review_threshold(model, ReviewKind::Assignment),
+                0.8,
+                "{model}"
+            );
+            assert!(is_calibrated(model), "{model}");
+        }
+        // Their confidence is 0.9 or more almost always, so no threshold separates errors.
+        for model in [
+            "gpt-6-luna",
+            "gemini-3.5-flash-lite",
+            "deepseek-v4-flash-sovereign",
+            "gpt-5-nano",
+        ] {
+            assert_eq!(
+                review_threshold(model, ReviewKind::Assignment),
+                0.9,
+                "{model}"
+            );
+            assert!(!is_calibrated(model), "{model}");
+        }
+    }
+
+    /// A gateway that lists `claude-haiku-5-5*` serves the calibrated model: before this
+    /// lookup its changes went through the 0.9 of a model that was not calibrated.
+    #[test]
+    fn a_trailing_asterisk_from_the_gateway_is_ignored() {
+        assert_eq!(calibration_id("claude-haiku-5-5*"), "claude-haiku-5-5");
+        assert_eq!(calibration_id(" claude-sonnet-5-5* "), "claude-sonnet-5-5");
+        assert_eq!(calibration_id("gpt-6-luna"), "gpt-6-luna");
+        for kind in [
+            ReviewKind::Assignment,
+            ReviewKind::Item(ItemKind::Requirement),
+            ReviewKind::UpdateAction,
+        ] {
+            assert_eq!(review_threshold("claude-haiku-5-5*", kind), 0.8);
+            assert_eq!(review_threshold("claude-sonnet-5-5*", kind), 0.8);
+            assert_eq!(review_threshold("claude-opus-5-5*", kind), 0.8);
+        }
+        assert!(is_calibrated("claude-haiku-5-5*"));
+        assert!(applies_on_its_own(
+            "claude-haiku-5-5*",
+            ReviewKind::Item(ItemKind::Action),
+            0.8
+        ));
+        // One trailing asterisk is taken off, nothing else.
+        assert!(!is_calibrated("claude-haiku-5-5**"));
+        assert!(!is_calibrated("*claude-haiku-5-5"));
+        assert!(!is_calibrated("anthropic/claude-haiku-5-5"));
+        assert_eq!(review_threshold("gpt-6-luna*", ReviewKind::Assignment), 0.9);
     }
 
     /// The evaluation reports what applies at these thresholds: the two must not drift.

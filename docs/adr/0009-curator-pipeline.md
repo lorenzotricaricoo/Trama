@@ -111,12 +111,19 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
 | Closing an action, replacing a decision | Confidence at or above the threshold | Below the threshold |
 
 - The **threshold** depends on the model and on the type of item:
-  - the defaults are calibrated on the evaluation set for the recommended model
-    (0.8 for `claude-haiku-5-5`);
+  - it is calibrated on the evaluation set ([calibration record](#calibration-record)):
+    0.8 for `claude-haiku-5-5`, the recommended extraction model, and 0.8 for
+    `claude-sonnet-5-5` and `claude-opus-5-5`, measured with one repeat each. The same
+    value holds for every type of item: no type called for another one;
   - a model that was not calibrated uses a conservative 0.9, and Settings › Models says
-    so next to it;
-  - both values are **provisional**: more calibration runs follow, and the values are
-    updated from their results.
+    so next to it. That includes models whose confidence does not separate errors from
+    correct items (`gpt-6-luna`, `gemini-3.5-flash-lite`,
+    `deepseek-v4-flash-sovereign`): no threshold helps them, so they are not
+    recommended for the curator;
+  - a gateway may list a model with a trailing `*` (`claude-haiku-5-5*`). The threshold
+    is looked up without it; the id sent to the provider does not change;
+  - the values are updated from new calibration runs, for example when the prompt or
+    the recommended model changes.
 - The **user's answers win.** Answering a doubt, undoing a change or editing an item is
   recorded as a change by the user. The curator never applies the same change again over
   the user's decision.
@@ -175,7 +182,7 @@ change is shown in the page's history, by the curator with its source or "by you
   ([providers](../architecture/providers.md)):
   - **extraction**, for assignment, extraction, the filter and linking. It is cheap and
     `claude-haiku-5-5` is recommended;
-  - **page writing**, which uses a strong model.
+  - **page writing**, which uses a strong model: `claude-sonnet-5-5` is recommended.
 - Usage and cost are recorded as for the summary. When a budget limit is reached, the
   curator's jobs pause and resume the next month or when the limit is raised.
 
@@ -208,6 +215,55 @@ change is shown in the page's history, by the curator with its source or "by you
 - CI runs the evaluation against a fake provider.
 - Real runs are manual, with a budget guard, and are repeated when a prompt or a
   default model changes. The results are written in the pull request.
+
+### Calibration record
+
+Real runs of 29 November 2026 ([#94](https://github.com/lorenzotricaricoo/Trama/issues/94)),
+on the 22 sources of the evaluation set, prompt `curator-v4`, through the maintainer's
+OpenAI-compatible gateway, for about 13 USD in all:
+
+| Step | Models (repeats) |
+|---|---|
+| Assignment, extraction, filter | `claude-haiku-5-5` (3), `gpt-6-luna` (3), `gemini-3.5-flash-lite` (3), `deepseek-v4-flash-sovereign` (3), `gpt-5-nano` (3), `claude-sonnet-5-5` (1), `claude-opus-5-5` (1) |
+| Linking | `claude-haiku-5-5`, `claude-sonnet-5-5`, `gpt-6-luna`, `gemini-3.5-flash-lite` (2 each) |
+| Page writing | `claude-haiku-5-5`, `claude-sonnet-5-5`, `gemini-3.5-flash-lite` (2 each) |
+
+The two longest meetings (S21, S22) failed with `claude-haiku-5-5`,
+`claude-sonnet-5-5` and `gpt-5-nano`
+([#140](https://github.com/lorenzotricaricoo/Trama/issues/140)); the thresholds are
+judged on the calls that succeeded.
+
+At each threshold: errors sent to review / correct items sent to review / share of all
+items sent to review.
+
+| Model | Step | 0.7 | 0.8 | 0.9 |
+|---|---|---|---|---|
+| `claude-haiku-5-5` | assignment | 100% / 5% / 14% | 100% / 10% / 18% | 100% / 17% / 24% |
+| `claude-haiku-5-5` | items after the filter | 51% / 9% / 14% | 77% / 23% / 29% | 96% / 71% / 74% |
+| `claude-haiku-5-5` | linking | no errors / 0% / 0% | no errors / 7% / 7% | no errors / 16% / 16% |
+| `claude-sonnet-5-5` | assignment | 100% / 5% / 14% | 100% / 5% / 14% | 100% / 10% / 18% |
+| `claude-sonnet-5-5` | items after the filter | 35% / 5% / 9% | 57% / 7% / 15% | 100% / 33% / 43% |
+| `claude-sonnet-5-5` | linking | 100% / 7% / 10% | 100% / 9% / 12% | 100% / 9% / 12% |
+| `claude-opus-5-5` | assignment | 100% / 6% / 23% | 100% / 6% / 23% | 100% / 11% / 27% |
+| `claude-opus-5-5` | items after the filter | 30% / 0% / 7% | 66% / 9% / 22% | 96% / 46% / 57% |
+
+- **`claude-haiku-5-5` at 0.8**: most errors go to review and less than a third of the
+  items do; at 0.9 three items out of four would. It stays the recommended extraction
+  model: the best confidence for the price (about half a cent per source), stable
+  assignment across repeats and a linking F1 of 0.97.
+- **`claude-sonnet-5-5` and `claude-opus-5-5` at 0.8**, from one repeat each: the same
+  shape as Haiku, at 14 and 50 times its cost per source. Another repeat would confirm
+  them.
+- **Not calibrated**: `gpt-6-luna`, `gemini-3.5-flash-lite` and
+  `deepseek-v4-flash-sovereign` give a confidence of 0.9 or more almost always. At 0.9,
+  `gemini-3.5-flash-lite` applies 99% of its items on its own with 93% precision and
+  sends 5% of its errors to review; `gpt-6-luna` applies 97% with 80% precision. Their
+  scores are good, but the review queue would not catch their errors.
+- **Not usable**: `gpt-5-nano` failed 66 of its 165 calls.
+- **Page writing**: the three models cited every sentence with no invalid citation;
+  `claude-sonnet-5-5` and `claude-haiku-5-5` covered every fact that had to be cited,
+  `gemini-3.5-flash-lite` 97%. `claude-sonnet-5-5` is recommended, as the strong model
+  this step calls for, at under two cents per page.
 
 ## Consequences
 

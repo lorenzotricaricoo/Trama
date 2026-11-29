@@ -29,14 +29,26 @@ described in the [data model](data-model.md#provider). The code is in
   [ADR 0009](../adr/0009-curator-pipeline.md#models). The review threshold depends on the
   extraction model: Settings › Models says when a model was not calibrated. Spike
   [#12](https://github.com/lorenzotricaricoo/Trama/issues/12) found that cheap models are
-  enough for the curator; the recommended default is `claude-haiku-5-5`, where the
-  provider offers it.
+  enough for the curator. The calibration runs
+  ([ADR 0009](../adr/0009-curator-pipeline.md#calibration-record)) recommend
+  `claude-haiku-5-5` for extraction and `claude-sonnet-5-5` for page writing, where the
+  provider offers them. Models whose confidence does not separate errors from correct
+  items (`gpt-6-luna`, `gemini-3.5-flash-lite`, `deepseek-v4-flash-sovereign`) work,
+  but are not recommended for the curator: the review queue would not catch their
+  errors.
+- **Model ids** are stored and sent exactly as the catalogue lists them. Some gateways
+  decorate them, for example `claude-haiku-5-5*`: only the review thresholds look a
+  model up without the trailing `*` (`curator::thresholds::calibration_id`). Prices and
+  limits belong to the exact id.
 
 ## Usage, cost and budget
 
 - **Prices.** The user can set, per model, the price of a million prompt and reply tokens
   (in the currency chosen in Settings). Providers don't expose prices in `GET /models`, so
-  they are never guessed.
+  they are never guessed. A price belongs to the exact id the catalogue lists: a gateway
+  may charge `claude-haiku-5-5*` differently from `claude-haiku-5-5`, so neither borrows
+  the other's price. A model without prices is recorded without a cost, and Settings
+  counts those requests apart.
 - **Usage.** `TaskModelClient::recording_usage` records the tokens of every reply the
   provider sends (the `usage` object), with its cost, in the library
   ([model usage](data-model.md#model-usage)). Retried and refused replies are recorded
@@ -181,8 +193,9 @@ the library; `curator::job` runs it all as the `curate` job.
   named and the known items are added to the request.
 - **Applying**: every write is a change by the curator, with the run and its confidence.
   A change at or above the review threshold of the model and kind
-  (`curator::thresholds`: 0.8 for `claude-haiku-5-5`, 0.9 for any model not
-  calibrated) is applied; one below becomes a doubt. A new project is always a doubt; a
+  (`curator::thresholds`: 0.8 for `claude-haiku-5-5`, `claude-sonnet-5-5` and
+  `claude-opus-5-5`, also when a gateway lists them with a trailing `*`; 0.9 for any
+  model not calibrated) is applied; one below becomes a doubt. A new project is always a doubt; a
   new person is created, with a `same_person` doubt when their name looks like a known
   person's (one name's words all in the other's); every item depends on the assignment
   that brought it, so undoing the assignment undoes them. A closed action keeps the quote
