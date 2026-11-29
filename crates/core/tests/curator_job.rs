@@ -1795,3 +1795,118 @@ fn without_a_curator_model_a_source_waits_instead_of_failing() {
     assert_eq!(events.curation_settles().state, JobState::Done);
     runner.stop();
 }
+
+const ORIONE: [&str; 4] = [
+    "Partiamo con il Portale Orione per il nuovo cliente.",
+    "Forse preparo io la demo del portale per la settimana prossima.",
+    "Probabilmente usiamo React per il frontend del portale.",
+    "Scrivo io il documento dei requisiti entro domani.",
+];
+
+/// The fake model for a meeting about a project that is not in the library yet: it
+/// proposes the project, is sure of one action and unsure of an action and a decision.
+fn orione(request: &Recorded) -> Reply {
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(
+            &[],
+            json!({"name": "Portale Orione", "description": "Il portale web per il nuovo cliente.",
+                   "evidence": "Partiamo con il Portale Orione", "confidence": 0.9}),
+        ),
+        "extraction" => extraction(
+            json!([]),
+            json!([decision(
+                "Il frontend del portale usa React",
+                "usiamo React per il frontend del portale",
+                0.6,
+                Value::Null
+            )]),
+            json!([
+                action(
+                    "Preparare la demo del portale",
+                    "Io",
+                    "open",
+                    "preparo io la demo del portale",
+                    0.6,
+                    Value::Null
+                ),
+                action(
+                    "Scrivere il documento dei requisiti",
+                    "Io",
+                    "open",
+                    "Scrivo io il documento dei requisiti entro domani",
+                    0.95,
+                    Value::Null
+                ),
+            ]),
+        ),
+        "filter" => keep_all(request),
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+/// Curates the meeting about Portale Orione, then answers yes to every doubt: the new
+/// project first or last.
+fn answer_orione(project_first: bool) {
+    let server = MockServer::start_with(orione);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let id = meeting(&mut setup.lib(), ManualClock::START, &ORIONE);
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, id).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let mut library = setup.lib();
+    let doubts = library.open_doubts().unwrap();
+    let (projects, items): (Vec<Doubt>, Vec<Doubt>) = doubts
+        .into_iter()
+        .partition(|d| d.kind == DoubtKind::NewProject);
+    assert_eq!(projects.len(), 1);
+    assert_eq!(items.len(), 2, "{items:#?}");
+    assert!(items.iter().all(|d| d.kind == DoubtKind::Item));
+
+    let mut order: Vec<Id> = items.iter().map(|d| d.id).collect();
+    if project_first {
+        order.insert(0, projects[0].id);
+    } else {
+        order.push(projects[0].id);
+    }
+    for doubt in order {
+        library
+            .answer_doubt(doubt, DoubtAnswer::choose("yes"))
+            .unwrap();
+    }
+
+    let orione = library.projects().unwrap()[0].id;
+    let all = library.items(&ItemFilter::default()).unwrap();
+    assert_eq!(all.len(), 3, "{all:#?}");
+    for item in &all {
+        assert_eq!(item.item.project_id, Some(orione), "{:?}", item.item.text);
+    }
+    // Each item went to the project with the assignment: undoing it takes them out.
+    let assign = library.assignment_change(id, orione).unwrap().unwrap();
+    for item in &all {
+        let moved = library
+            .history(TargetKind::Item, item.item.id)
+            .unwrap()
+            .into_iter()
+            .rfind(|c| c.after.contains_key("project_id"))
+            .unwrap();
+        assert_eq!(moved.depends_on_id, Some(assign), "{:?}", item.item.text);
+    }
+    library.undo_change(assign).unwrap();
+    for item in &all {
+        let item = library.item(item.item.id).unwrap().item;
+        assert_eq!(item.project_id, None, "{:?}", item.text);
+    }
+}
+
+#[test]
+fn the_items_of_a_new_project_join_it_when_the_project_is_accepted_first() {
+    answer_orione(true);
+}
+
+#[test]
+fn the_items_of_a_new_project_join_it_when_the_project_is_accepted_last() {
+    answer_orione(false);
+}
