@@ -452,6 +452,7 @@ erDiagram
     SOURCE_VERSION ||--o{ CURATION : "is processed by"
     CURATION ||--o{ CHANGE : "proposes"
     CURATION ||--o{ DOUBT : "asks"
+    CURATION ||--o{ CURATION_REPLY : "keeps for a retry"
     ITEM ||--|{ EVIDENCE : "is backed by"
     PERSON ||--o{ EVIDENCE : "is mentioned in"
     EVIDENCE }o--|| SOURCE_VERSION : "quotes"
@@ -593,6 +594,33 @@ One run of the curator on a source version.
 | `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v4`) |
 | `state` | `running`, `done` or `failed`. A run writes its changes and doubts and becomes `done` in one transaction (#174): a run that fails, panics or stops writes nothing and is `failed`. The usage of its model calls is recorded as they are made, and stays |
 | `started_at`, `finished_at` | Bookkeeping |
+
+**Curation reply** (migration 11, #174): a reply the curator was paid for in a run that
+did not finish, so that a retry of the same version does not pay for it again.
+
+| Field | Meaning |
+|-------|---------|
+| `curation_id` | The run that paid for it |
+| `key` | A hash of the model, the prompt version, the messages and the schema of the request. A changed source (a new version), model, prompt version, list of projects or of known items makes another key, so it is asked again |
+| `reply` | The JSON reply, as it passed its checks. Checked again before it is used |
+| `cut_at` | Instead of a reply: the reply was still cut at this output limit after the client's raises, so a retry asks for the halves of the request at once |
+| `created_at` | Bookkeeping |
+
+A retry uses the replies kept by the runs of the same version that did not end `done`.
+They are derived from the source, which is personal data, so they are kept no longer
+than they can serve:
+
+- they are deleted with their run, so with the source when it is purged;
+- they are deleted when a run of any version of the source ends `done`, in that run's
+  transaction, and when the job of their run fails for good (also after a crash on its
+  last attempt);
+- a `curate` job that is cancelled keeps them until one of the above;
+- they stay while the source is in the trash, and they are in the backups of the library
+  like every table;
+- they are never logged.
+
+Only the curate job keeps replies. The [maintenance pass](#maintenance-pass) has no run of
+its own, so its replies are not kept.
 
 ### Change
 

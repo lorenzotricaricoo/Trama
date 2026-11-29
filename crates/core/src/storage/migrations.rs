@@ -20,6 +20,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0008_change_source.sql"),
     include_str!("migrations/0009_maintenance.sql"),
     include_str!("migrations/0010_page_sections.sql"),
+    include_str!("migrations/0011_curation_replies.sql"),
 ];
 
 /// Schema version written by this build.
@@ -121,6 +122,7 @@ mod tests {
             "page_version",
             "page_citation",
             "knowledge_search",
+            "curation_reply",
         ] {
             assert!(tables.iter().any(|t| t == table), "missing table {table}");
         }
@@ -631,6 +633,80 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(open.len(), 2);
+    }
+
+    /// Schema version of a library written by 0.2.1.
+    const RELEASE_0_2_1: usize = 10;
+
+    #[test]
+    fn a_0_2_1_library_gains_curation_replies_and_keeps_its_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let curation = "01900000-0000-7000-8000-0000000000d1";
+        let (before, curations) = {
+            let mut conn = Connection::open(dir.path().join(super::super::DATABASE_FILE)).unwrap();
+            conn.pragma_update(None, "foreign_keys", true).unwrap();
+            migrate(&mut conn, &MIGRATIONS[..RELEASE_0_2_1]).unwrap();
+            conn.execute_batch(PHASE_1_DATA).unwrap();
+            conn.execute_batch(&format!(
+                "INSERT INTO curation (id, version_id, job_id, model, prompt_version, state,
+                                       started_at, finished_at)
+                 VALUES ('{curation}', '01900000-0000-7000-8000-000000000006', NULL, 'qwen',
+                         'curator-v4', 'failed', 14, 15),
+                        ('01900000-0000-7000-8000-0000000000d2',
+                         '01900000-0000-7000-8000-000000000007', NULL, 'qwen', 'curator-v4',
+                         'done', 34, 35);"
+            ))
+            .unwrap();
+            let curations: i64 = conn
+                .query_row("SELECT COUNT(*) FROM curation", [], |row| row.get(0))
+                .unwrap();
+            (dump(&conn), curations)
+        };
+
+        let library = super::super::Library::open(dir.path()).unwrap();
+        assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(dump(&library.conn), before);
+        let count = |table: &str| -> i64 {
+            library
+                .conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap()
+        };
+        assert_eq!(count("curation"), curations);
+        assert_eq!(count("curation_reply"), 0, "nothing is kept before 0.2.2");
+        let broken: i64 = library
+            .conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(broken, 0);
+
+        // A reply is a JSON reply or a cut limit, never both or neither.
+        let insert = |key: &str, reply: Option<&str>, cut_at: Option<i64>| {
+            library.conn.execute(
+                "INSERT INTO curation_reply (curation_id, key, reply, cut_at, created_at)
+                 VALUES (?1, ?2, ?3, ?4, 16)",
+                rusqlite::params![curation, key, reply, cut_at],
+            )
+        };
+        insert("a", Some("{}"), None).unwrap();
+        insert("b", None, Some(8192)).unwrap();
+        assert!(insert("c", None, None).is_err());
+        assert!(insert("d", Some("{}"), Some(8192)).is_err());
+        assert!(insert("a", Some("{}"), None).is_err(), "one reply per key");
+        // Purging the source removes its kept replies with its curations.
+        library
+            .conn
+            .execute(
+                "DELETE FROM source WHERE id = '01900000-0000-7000-8000-000000000001'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(count("curation_reply"), 0);
+        assert_eq!(count("curation"), curations - 1);
     }
 
     #[test]

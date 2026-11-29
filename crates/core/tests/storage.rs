@@ -909,6 +909,149 @@ fn search_sources_groups_hits_with_their_moment() {
     assert!(library.search_sources("2027", None, 10).unwrap().is_empty());
 }
 
+/// A transcribed meeting and its versions, the first and a second one transcribed again.
+fn transcribed_twice(library: &mut Library) -> (Id, Id, Id) {
+    let meeting = library.create_meeting("it", ManualClock::START).unwrap().id;
+    let first = library
+        .add_transcription(meeting, "engine", &[segment(Role::Others, 0, "Uno.")])
+        .unwrap()
+        .id;
+    let second = library
+        .add_transcription(meeting, "engine", &[segment(Role::Others, 0, "Due.")])
+        .unwrap()
+        .id;
+    (meeting, first, second)
+}
+
+#[test]
+fn curation_replies_are_kept_for_a_retry_of_the_same_version() {
+    let (_dir, clock, mut library) = library();
+    let (meeting, first, second) = transcribed_twice(&mut library);
+    let reply = KeptReply::Reply(r#"{"assignments": []}"#.into());
+
+    let cut_short = library.start_curation(first, None, "m", "v").unwrap();
+    library
+        .keep_curation_reply(cut_short.id, "assign", &reply)
+        .unwrap();
+    library
+        .keep_curation_reply(cut_short.id, "extract", &KeptReply::CutAt(8192))
+        .unwrap();
+    library
+        .finish_curation(cut_short.id, CurationState::Failed)
+        .unwrap();
+    // A later run of the same version finds them; another version does not.
+    clock.advance(MINUTE);
+    let retry = library.start_curation(first, None, "m", "v").unwrap();
+    assert_eq!(
+        library.kept_curation_reply(first, "assign").unwrap(),
+        Some(reply.clone())
+    );
+    assert_eq!(
+        library.kept_curation_reply(first, "extract").unwrap(),
+        Some(KeptReply::CutAt(8192))
+    );
+    assert_eq!(library.kept_curation_reply(second, "assign").unwrap(), None);
+    assert_eq!(library.kept_curation_reply(first, "other").unwrap(), None);
+    // The latest reply under a key wins.
+    let newer = KeptReply::Reply(r#"{"assignments": [1]}"#.into());
+    clock.advance(MINUTE);
+    library
+        .keep_curation_reply(retry.id, "assign", &newer)
+        .unwrap();
+    assert_eq!(
+        library.kept_curation_reply(first, "assign").unwrap(),
+        Some(newer)
+    );
+    assert_eq!(library.kept_curation_replies(meeting).unwrap(), 3);
+}
+
+#[test]
+fn a_done_run_of_any_version_forgets_the_kept_replies_of_the_source() {
+    let (_dir, _clock, mut library) = library();
+    let (meeting, first, second) = transcribed_twice(&mut library);
+    let reply = KeptReply::Reply("{}".into());
+    let old = library.start_curation(first, None, "m", "v").unwrap();
+    library.keep_curation_reply(old.id, "a", &reply).unwrap();
+    library
+        .finish_curation(old.id, CurationState::Failed)
+        .unwrap();
+    // Another source keeps its own.
+    let (other, other_version, _) = transcribed_twice(&mut library);
+    let kept = library
+        .start_curation(other_version, None, "m", "v")
+        .unwrap();
+    library.keep_curation_reply(kept.id, "a", &reply).unwrap();
+
+    let run = library.start_curation(second, None, "m", "v").unwrap();
+    library.keep_curation_reply(run.id, "b", &reply).unwrap();
+    library
+        .finish_curation(run.id, CurationState::Done)
+        .unwrap();
+    assert_eq!(library.kept_curation_replies(meeting).unwrap(), 0);
+    assert_eq!(library.kept_curation_reply(first, "a").unwrap(), None);
+    assert_eq!(library.kept_curation_replies(other).unwrap(), 1);
+}
+
+#[test]
+fn a_job_failed_for_good_forgets_the_kept_replies_of_its_runs() {
+    let (_dir, clock, mut library) = library();
+    let (meeting, first, _) = transcribed_twice(&mut library);
+    let job = library.enqueue_job(JobKind::Curate, meeting).unwrap();
+    let attempt = |library: &mut Library, key: &str| {
+        let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+        assert_eq!(claimed.id, job.id);
+        let run = library
+            .start_curation(first, Some(job.id), "m", "v")
+            .unwrap();
+        library
+            .keep_curation_reply(run.id, key, &KeptReply::Reply("{}".into()))
+            .unwrap();
+        library
+            .finish_curation(run.id, CurationState::Failed)
+            .unwrap();
+    };
+    // A retryable failure keeps them for the retry.
+    attempt(&mut library, "a");
+    let queued = library.fail_job(job.id, "network", "", true).unwrap();
+    assert_eq!(queued.state, JobState::Queued);
+    assert_eq!(library.kept_curation_replies(meeting).unwrap(), 1);
+    // A failure for good forgets those of every attempt.
+    clock.advance(DAY);
+    attempt(&mut library, "b");
+    assert_eq!(library.kept_curation_replies(meeting).unwrap(), 2);
+    let failed = library.fail_job(job.id, "truncated", "", false).unwrap();
+    assert_eq!(failed.state, JobState::Failed);
+    assert_eq!(library.kept_curation_replies(meeting).unwrap(), 0);
+}
+
+#[test]
+fn a_job_interrupted_on_its_last_attempt_forgets_the_kept_replies_of_its_runs() {
+    let (dir, clock, mut library) = library();
+    let (meeting, first, _) = transcribed_twice(&mut library);
+    let job = library.enqueue_job(JobKind::Curate, meeting).unwrap();
+    for attempt in 1..=job.max_attempts {
+        let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+        let run = library
+            .start_curation(first, Some(job.id), "m", "v")
+            .unwrap();
+        library
+            .keep_curation_reply(run.id, &format!("k{attempt}"), &KeptReply::CutAt(1))
+            .unwrap();
+        if attempt < job.max_attempts {
+            library
+                .finish_curation(run.id, CurationState::Failed)
+                .unwrap();
+            library.fail_job(claimed.id, "network", "", true).unwrap();
+            clock.advance(DAY);
+        }
+    }
+    // The app stops in the middle of the last attempt.
+    drop(library);
+    let library = Library::open_with_clock(dir.path(), Box::new(clock.clone())).unwrap();
+    assert_eq!(library.recovery().failed_jobs, [job.id]);
+    assert_eq!(library.kept_curation_replies(meeting).unwrap(), 0);
+}
+
 #[test]
 fn a_transaction_keeps_all_its_writes_or_none() {
     let (dir, clock, mut library) = library();

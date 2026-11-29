@@ -1327,16 +1327,22 @@ impl Library {
         self.curation(id)
     }
 
-    /// Marks a run of the curator as `done` or `failed`.
+    /// Marks a run of the curator as `done` or `failed`. A run that ends done forgets the
+    /// replies kept for a retry by the runs of every version of its source (#174).
     pub fn finish_curation(&mut self, id: Id, state: CurationState) -> Result<Curation> {
         if state == CurationState::Running {
             return Err(StorageError::Invalid("a curation finishes done or failed"));
         }
         let now = self.now();
-        self.conn.execute(
+        let tx = self.conn.savepoint()?;
+        let finished = tx.execute(
             "UPDATE curation SET state = ?2, finished_at = ?3 WHERE id = ?1 AND state = 'running'",
             params![id.to_string(), state.as_str(), now],
         )?;
+        if finished > 0 && state == CurationState::Done {
+            super::replies::forget_for_source_of(&tx, id)?;
+        }
+        tx.commit()?;
         self.curation(id)
     }
 
