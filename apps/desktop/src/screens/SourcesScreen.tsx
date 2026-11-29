@@ -377,6 +377,7 @@ export function SourcesScreen({
 
   const library =
     !trash &&
+    projectId === null &&
     rows !== null &&
     counts !== null &&
     counts.meetings + counts.notes === 0 &&
