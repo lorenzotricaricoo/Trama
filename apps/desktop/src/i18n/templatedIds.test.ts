@@ -26,31 +26,35 @@ import { createBundle, SUPPORTED_LOCALES } from './catalogs';
  * (`onboarding-welcome-*`, `onboarding-menubar-*`, `onboarding-check-*`,
  * `curator-welcome-point-*`).
  */
-const TEMPLATES: { template: string; values: readonly string[]; suffixes?: string[] }[] = [
-  { template: 'settings-theme-$', values: THEMES },
-  { template: 'settings-accent-$', values: ACCENTS },
-  { template: 'settings-retention-$', values: RETENTIONS, suffixes: ['', '-desc'] },
-  { template: 'settings-task-$', values: TASKS, suffixes: ['', '-desc'] },
-  { template: 'settings-leaves-$', values: LEAVES_ITEMS, suffixes: ['', '-desc'] },
-  { template: 'settings-model-state-$', values: MODEL_STATES },
-  { template: 'settings-model-fact-$', values: MODEL_FACTS, suffixes: ['', '-desc'] },
-  { template: 'curator-welcome-proposed-$', values: CURATOR_TASKS },
-  { template: 'curator-welcome-task-$', values: CURATOR_TASKS },
-  { template: 'job-$', values: JOB_KINDS },
+const TEMPLATES: {
+  id: (value: string) => string;
+  values: readonly string[];
+  suffixes?: string[];
+}[] = [
+  { id: (value) => `settings-theme-${value}`, values: THEMES },
+  { id: (value) => `settings-accent-${value}`, values: ACCENTS },
+  { id: (value) => `settings-retention-${value}`, values: RETENTIONS, suffixes: ['', '-desc'] },
+  { id: (value) => `settings-task-${value}`, values: TASKS, suffixes: ['', '-desc'] },
+  { id: (value) => `settings-leaves-${value}`, values: LEAVES_ITEMS, suffixes: ['', '-desc'] },
+  { id: (value) => `settings-model-state-${value}`, values: MODEL_STATES },
+  { id: (value) => `settings-model-fact-${value}`, values: MODEL_FACTS, suffixes: ['', '-desc'] },
+  { id: (value) => `curator-welcome-proposed-${value}`, values: CURATOR_TASKS },
+  { id: (value) => `curator-welcome-task-${value}`, values: CURATOR_TASKS },
+  { id: (value) => `job-${value}`, values: JOB_KINDS },
   {
-    template: 'source-curator-$',
+    id: (value) => `source-curator-${value}`,
     // `curatorNote` names the other states one by one.
     values: CURATOR_STATES.filter((s) => !['done', 'none', 'stale', 'waitingModel'].includes(s)),
   },
-  { template: 'history-field-$', values: HISTORY_FIELD_KEYS },
-  { template: 'history-reason-$', values: HISTORY_REASONS },
-  { template: 'history-state-$', values: ITEM_STATES },
-  { template: 'overview-empty-$', values: OVERVIEW_SUBJECTS },
-  { template: 'import-skip-$', values: SKIP_REASONS },
-  { template: 'onboarding-$-title', values: STEPS },
-  { template: 'onboarding-$-desc', values: STEPS },
-  { template: 'onboarding-step-$', values: STEPS },
-  { template: 'onboarding-home-$', values: Object.keys(NEED_STEPS) },
+  { id: (value) => `history-field-${value}`, values: HISTORY_FIELD_KEYS },
+  { id: (value) => `history-reason-${value}`, values: HISTORY_REASONS },
+  { id: (value) => `history-state-${value}`, values: ITEM_STATES },
+  { id: (value) => `overview-empty-${value}`, values: OVERVIEW_SUBJECTS },
+  { id: (value) => `import-skip-${value}`, values: SKIP_REASONS },
+  { id: (value) => `onboarding-${value}-title`, values: STEPS },
+  { id: (value) => `onboarding-${value}-desc`, values: STEPS },
+  { id: (value) => `onboarding-step-${value}`, values: STEPS },
+  { id: (value) => `onboarding-home-${value}`, values: Object.keys(NEED_STEPS) },
 ];
 
 describe('templated message ids', () => {
@@ -58,11 +62,11 @@ describe('templated message ids', () => {
 
   it.each(bundles)('every expanded id has a message in %s', (_locale, bundle) => {
     const missing: string[] = [];
-    for (const { template, values, suffixes = [''] } of TEMPLATES) {
-      expect(values.length, template).toBeGreaterThan(0);
+    for (const { id: idOf, values, suffixes = [''] } of TEMPLATES) {
+      expect(values.length, idOf('$')).toBeGreaterThan(0);
       for (const value of values) {
         for (const suffix of suffixes) {
-          const id = template.replace('$', value) + suffix;
+          const id = idOf(value) + suffix;
           if (!bundle.hasMessage(id)) missing.push(id);
         }
       }
