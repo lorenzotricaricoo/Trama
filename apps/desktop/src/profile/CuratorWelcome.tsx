@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { useProviders } from '../settings/ProvidersSection';
-import { api, errorCode, RECOMMENDED_MODELS, type Provider, type TaskModel } from '../settings/api';
+import { api, errorCode, type Provider, type TaskModel } from '../settings/api';
 import { ErrorText, Row, SelectField } from '../settings/ui';
 import {
   ArrowRightIcon,
@@ -40,7 +40,9 @@ const configured = (provider: Provider) => provider.hasKey || !provider.needsKey
 
 /**
  * The model to propose for a task: the one already chosen, else the recommended one
- * (`claude-haiku-5-5` for the curator) when a configured provider offers it.
+ * (`claude-haiku-5-5` for extraction, `claude-sonnet-5-5` for pages, also as a gateway
+ * lists them, `claude-haiku-5-5*`) when a configured provider offers it. The core says
+ * which listed model is the recommended one.
  */
 export function proposedModel(
   task: CuratorTask,
@@ -49,12 +51,20 @@ export function proposedModel(
 ): string {
   const chosen = tasks.find((existing) => existing.task === task);
   if (chosen) return keyOf(chosen.providerId, chosen.modelId);
-  const recommended = RECOMMENDED_MODELS[task];
-  if (!recommended) return NO_MODEL;
-  const provider = providers.find(
-    (p) => configured(p) && p.models.some((model) => model.modelId === recommended),
-  );
-  return provider ? keyOf(provider.id, recommended) : NO_MODEL;
+  for (const provider of providers) {
+    if (!configured(provider)) continue;
+    const model = provider.models.find((m) => m.recommendedFor.includes(task));
+    if (model) return keyOf(provider.id, model.modelId);
+  }
+  return NO_MODEL;
+}
+
+/** The model of a choice's key, if a provider lists it. */
+function modelOf(providers: readonly Provider[], key: string) {
+  const [providerId, modelId] = key.split(SEPARATOR);
+  return providers
+    .find((provider) => provider.id === providerId)
+    ?.models.find((model) => model.modelId === modelId);
 }
 
 /**
@@ -101,11 +111,12 @@ export function CuratorWelcome({ isOpen, onClose }: { isOpen: boolean; onClose: 
     ),
   ];
   const extraction = choice('extraction');
-  const recommended = RECOMMENDED_MODELS.extraction;
-  const proposed =
-    picked.extraction === undefined &&
-    recommended !== undefined &&
-    extraction.endsWith(`${SEPARATOR}${recommended}`);
+  // The recommended model shown for a task, until the user picks another.
+  const proposedFor = (task: CuratorTask) => {
+    if (picked[task] !== undefined) return undefined;
+    const model = modelOf(list, choice(task));
+    return model?.recommendedFor.includes(task) ? model.modelId : undefined;
+  };
 
   const skip = async () => {
     setBusy(true);
@@ -203,31 +214,34 @@ export function CuratorWelcome({ isOpen, onClose }: { isOpen: boolean; onClose: 
                 </p>
               ) : (
                 <div className="welcome-models">
-                  {CURATOR_TASKS.map((task) => (
-                    <Row
-                      key={task}
-                      label={t(`settings-task-${task}`)}
-                      description={
-                        task === 'extraction' && proposed ? (
-                          <span className="welcome-suggest">
-                            <SparkleIcon aria-hidden />
-                            {t('curator-welcome-proposed', { model: recommended })}
-                          </span>
-                        ) : (
-                          t(`curator-welcome-task-${task}`)
-                        )
-                      }
-                    >
-                      <SelectField
+                  {CURATOR_TASKS.map((task) => {
+                    const proposed = proposedFor(task);
+                    return (
+                      <Row
+                        key={task}
                         label={t(`settings-task-${task}`)}
-                        labelHidden
-                        mono
-                        options={options}
-                        value={choice(task)}
-                        onChange={(key) => setPicked((current) => ({ ...current, [task]: key }))}
-                      />
-                    </Row>
-                  ))}
+                        description={
+                          proposed ? (
+                            <span className="welcome-suggest">
+                              <SparkleIcon aria-hidden />
+                              {t(`curator-welcome-proposed-${task}`, { model: proposed })}
+                            </span>
+                          ) : (
+                            t(`curator-welcome-task-${task}`)
+                          )
+                        }
+                      >
+                        <SelectField
+                          label={t(`settings-task-${task}`)}
+                          labelHidden
+                          mono
+                          options={options}
+                          value={choice(task)}
+                          onChange={(key) => setPicked((current) => ({ ...current, [task]: key }))}
+                        />
+                      </Row>
+                    );
+                  })}
                 </div>
               )}
               {extraction === NO_MODEL && (

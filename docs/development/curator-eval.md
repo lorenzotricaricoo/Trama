@@ -23,8 +23,11 @@ On top of that the summary shows:
 
 - **review threshold**: with the threshold of each model in
   [`thresholds.json`](../../evals/curator/thresholds.json) (0.8 calibrated for
-  `claude-haiku-5-5`, 0.9 for every other model), the share of items applied on their
-  own, their precision and the share of errors sent to review;
+  `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5`, 0.9 for every other
+  model; a trailing `*` that a gateway adds to an id is ignored), the share of items
+  applied on their own, their precision and the share of errors sent to review. The
+  values come from the runs in the
+  [calibration record](../adr/0009-curator-pipeline.md#calibration-record);
 - **threshold calibration**: errors caught, correct items sent to review and review load
   at 0.5–0.9, for every step;
 - **degenerate replies**: valid JSON matching the schema, but with empty texts or
@@ -329,6 +332,15 @@ of its sentences.
 - **Review threshold**: a usable threshold applies most items on its own with high
   precision and still sends most errors to review. A model whose errors all sit above
   the threshold has an uninformative confidence: keep it at the default, or calibrate
-  it before raising it.
+  it before raising it. To calibrate, pick the threshold where most errors are caught
+  while the review load stays low, and look at it per step (assignment, items after the
+  filter, linking): `claude-haiku-5-5` at 0.8 catches 77% of item errors with 29% of
+  the items sent to review, against 74% at 0.9. A model whose confidence is 0.9 or more
+  almost always (`gpt-6-luna`, `gemini-3.5-flash-lite`) cannot be calibrated: it keeps
+  the default and is not recommended for the curator.
+- **Gateway ids**: a gateway may list a model as `claude-haiku-5-5*`, at its own price.
+  The threshold ignores the `*`; prices don't. A decorated id missing from `prices.json`
+  is priced as the most expensive class, so add it with the gateway's price (in a copy
+  passed with `--prices`) for the cost columns to be right.
 - Entity scores use a deterministic matcher (normalized text, keywords and evidence
   overlap), so a correct paraphrase can be missed: the scores are a lower bound.

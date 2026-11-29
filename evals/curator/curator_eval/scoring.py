@@ -38,7 +38,8 @@ Missed items (false negatives) carry no confidence and can never be caught.
 
 Review threshold (ADR 0009, thresholds.json): the model's threshold, calibrated or the
 default; at that threshold, the share of items applied on their own, their precision,
-and the share of errors sent to review.
+and the share of errors sent to review. As in the app, a trailing '*' that some gateways
+add to model ids is ignored when looking the model up.
 """
 
 from __future__ import annotations
@@ -148,9 +149,17 @@ def threshold_row(pairs: list[tuple], t: float) -> dict:
             "n": len(pts)}
 
 
+def calibration_id(model: str) -> str:
+    """The id a model is calibrated under: without spaces around it and without the one
+    trailing '*' some gateways add (crates/core/src/curator/thresholds.rs does the same)."""
+    model = model.strip()
+    return model[:-1] if model.endswith("*") else model
+
+
 def model_threshold(model: str, thresholds: dict | None) -> tuple[float, bool]:
     thresholds = thresholds or {}
     cal = thresholds.get("calibrated", {})
+    model = calibration_id(model)
     if model in cal:
         return float(cal[model]), True
     return float(thresholds.get("default", 0.9)), False

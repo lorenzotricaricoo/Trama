@@ -123,7 +123,9 @@ settings-task-summary = Summaries
 settings-task-summary-desc = Title, summary and key points of each meeting. A small, cheap model is enough.
 settings-task-no-model = No model
 settings-task-extraction = Curator
-settings-task-extraction-desc = Assigns each source to projects and finds people, decisions, actions, requirements and open questions. A small, cheap model is enough: { $model } is recommended.
+settings-task-extraction-desc = Assigns each source to projects and finds people, decisions, actions, requirements and open questions. A small, cheap model is enough.
+# Added after a task's description; $model: the id of the model recommended for it.
+settings-task-recommended = { $model } is recommended.
 settings-task-model-option = { $provider } › { $model }
 settings-task-uncalibrated = { $model } is not calibrated for the curator yet: it applies on its own only the changes it is surest of, and sends more of them to your review.
 settings-task-page_writing = Pages

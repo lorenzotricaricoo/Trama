@@ -1,7 +1,9 @@
 {
-  "_comment": "Review thresholds of ADR 0009: an item with a confidence at or above the threshold is applied on its own, one below it becomes a doubt. 'calibrated' holds the models calibrated on this evaluation set; every other model uses 'default'. Both values are provisional: update them from the results of real runs.",
+  "_comment": "Review thresholds of ADR 0009: an item with a confidence at or above the threshold is applied on its own, one below it becomes a doubt. 'calibrated' holds the models calibrated on this evaluation set (runs of November 2026, prompt curator-v4: see 'Calibration record' in ADR 0009); every other model uses 'default'. A trailing '*' that some gateways add to model ids is ignored when looking a model up. Kept equal to crates/core/src/curator/thresholds.rs by a test.",
   "default": 0.9,
   "calibrated": {
-    "claude-haiku-5-5": 0.8
+    "claude-haiku-5-5": 0.8,
+    "claude-sonnet-5-5": 0.8,
+    "claude-opus-5-5": 0.8
   }
 }

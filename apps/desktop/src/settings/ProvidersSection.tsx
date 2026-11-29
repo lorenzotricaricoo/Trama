@@ -30,13 +30,13 @@ import {
   api,
   errorCode,
   fromMicros,
-  RECOMMENDED_MODELS,
   TASKS,
   toMicros,
   type Budget,
   type LibrarySettings,
   type Provider,
   type ProviderModel,
+  type RecommendedModel,
   type TaskModel,
 } from './api';
 import type { UpdateLibrary } from './SettingsScreen';
@@ -204,12 +204,12 @@ export function TasksGroup({ state }: { state: ProvidersState }) {
   const { t } = useI18n();
   const { providers, tasks, setTasks } = state;
   const [taskError, setTaskError] = useState<string | null>(null);
-  // The calibrated models, from the core; no warning until they are known.
-  const [calibrated, setCalibrated] = useState<readonly string[] | null>(null);
+  // The recommended models, from the core; named once they are known.
+  const [recommendations, setRecommendations] = useState<readonly RecommendedModel[]>([]);
   useEffect(() => {
     let current = true;
-    api.calibratedModels().then(
-      (models) => current && setCalibrated(models),
+    api.recommendedModels().then(
+      (models) => current && setRecommendations(models),
       () => {},
     );
     return () => {
@@ -252,20 +252,24 @@ export function TasksGroup({ state }: { state: ProvidersState }) {
     <Group title={t('settings-group-tasks')} description={t('settings-tasks-desc')}>
       {TASKS.map((task) => {
         const choice = tasks.find((existing) => existing.task === task);
-        const recommended = RECOMMENDED_MODELS[task];
-        const uncalibrated =
-          task === 'extraction' &&
-          choice !== undefined &&
-          calibrated !== null &&
-          !calibrated.includes(choice.modelId);
+        const recommended = recommendations.find((r) => r.task === task)?.modelId;
+        // The core says whether the chosen model is calibrated; a model it does not
+        // list (yet) gets no warning.
+        const chosenModel =
+          choice &&
+          providers
+            ?.find((provider) => provider.id === choice.providerId)
+            ?.models.find((model) => model.modelId === choice.modelId);
+        const description = t(`settings-task-${task}-desc`);
         return (
           <Fragment key={task}>
             <Row
               label={t(`settings-task-${task}`)}
-              description={t(
-                `settings-task-${task}-desc`,
-                recommended ? { model: recommended } : {},
-              )}
+              description={
+                recommended
+                  ? `${description} ${t('settings-task-recommended', { model: recommended })}`
+                  : description
+              }
             >
               <SelectField
                 label={t(`settings-task-${task}`)}
@@ -276,10 +280,10 @@ export function TasksGroup({ state }: { state: ProvidersState }) {
                 onChange={(key) => void chooseTask(task, key)}
               />
             </Row>
-            {uncalibrated && (
+            {task === 'extraction' && chosenModel?.calibrated === false && (
               <p className="set-warn">
                 <WarningIcon aria-hidden />
-                {t('settings-task-uncalibrated', { model: choice.modelId })}
+                {t('settings-task-uncalibrated', { model: chosenModel.modelId })}
               </p>
             )}
           </Fragment>

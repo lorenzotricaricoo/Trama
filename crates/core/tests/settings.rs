@@ -276,6 +276,63 @@ fn usage_of_an_unpriced_model_is_counted_apart() {
     assert_eq!(totals.cost_micros, 0);
 }
 
+/// A gateway lists some models with a trailing `*` (`claude-haiku-5-5*`), at a price of
+/// their own. Usage is priced from the row of the exact id the catalogue listed, so the
+/// user sets the price on that row; it never borrows the price of the plain id.
+#[test]
+fn a_model_id_with_a_trailing_asterisk_is_priced_from_its_own_row() {
+    let (_dir, clock, mut library) = library();
+    let provider = library
+        .add_provider(&NewProvider {
+            name: "Gateway".into(),
+            base_url: "http://127.0.0.1:1/v1".into(),
+            needs_key: false,
+        })
+        .unwrap();
+    library
+        .replace_catalog(
+            provider.id,
+            &[
+                CatalogEntry {
+                    model_id: "claude-haiku-5-5".into(),
+                    limits: ModelLimits::default(),
+                },
+                CatalogEntry {
+                    model_id: "claude-haiku-5-5*".into(),
+                    limits: ModelLimits::default(),
+                },
+            ],
+        )
+        .unwrap();
+    library
+        .set_model_prices(provider.id, "claude-haiku-5-5", priced(110_000, 550_000))
+        .unwrap();
+    let record = |model_id: &str| UsageRecord {
+        provider_id: provider.id,
+        model_id: model_id.into(),
+        task: Some(ModelTask::Extraction),
+        input_tokens: 1_000_000,
+        output_tokens: 1_000_000,
+    };
+
+    // Without a price of its own the call is unpriced, not priced as the plain id.
+    assert_eq!(
+        library.record_usage(&record("claude-haiku-5-5*")).unwrap(),
+        None
+    );
+
+    library
+        .set_model_prices(provider.id, "claude-haiku-5-5*", priced(220_000, 1_100_000))
+        .unwrap();
+    assert_eq!(
+        library.record_usage(&record("claude-haiku-5-5*")).unwrap(),
+        Some(220_000 + 1_100_000)
+    );
+    let totals = library.usage_since(month_start(clock.now())).unwrap();
+    assert_eq!((totals.requests, totals.unpriced_requests), (2, 1));
+    assert_eq!(totals.cost_micros, 1_320_000);
+}
+
 #[test]
 fn the_budget_warns_then_blocks_when_enforced() {
     let server = MockServer::start();
