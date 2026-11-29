@@ -11,6 +11,11 @@ and signed on the maintainer's Mac, never in CI.
 suffix (`0.1.0-alpha.1`, `0.1.0-beta.1`) and are published as GitHub pre-releases. The
 tag is the version with a `v` in front (`v0.1.0-alpha.1`).
 
+A phase ends with a minor version (`0.1.0`, `0.2.0`); the next minor (`0.3.0`) is reserved
+for the next phase. Between phases, fixes ship as patch releases (`0.2.1`, `0.2.2`, ...).
+Each patch release has one GitHub milestone, named after the version, that groups its
+issues and closes when the release is published.
+
 The version is written in three places, and `npm run bundle` stops if they differ:
 
 | File | Field |
@@ -26,8 +31,17 @@ The version is written in three places, and `npm run bundle` stops if they diffe
 2. Add the version to [CHANGELOG.md](../../CHANGELOG.md), written from the Conventional
    Commits merged since the previous tag (`git log --oneline v<previous>..main`): what a
    user notices, not the internals.
-3. Open the PR, let CI pass, merge it.
-4. On the merged `main`, build and sign from `apps/desktop`:
+3. Check that what describes the product matches the version being released:
+   - `README.md`: the features, the Platforms row and the screenshots;
+   - `SECURITY.md`: the supported versions;
+   - the repository's About: description and topics;
+   - the Wiki: Home and Labels and Milestones;
+   - the Dependabot milestone in `.github/dependabot.yml`.
+
+   The About, the Wiki and the Dependabot milestone (created on GitHub, then its number set
+   in the file) are the maintainer's to change.
+4. Open the PR, let CI pass, merge it.
+5. On the merged `main`, build and sign from `apps/desktop`:
 
    ```sh
    npm ci
@@ -37,8 +51,8 @@ The version is written in three places, and `npm run bundle` stops if they diffe
    The script prints the version, the signing certificate, the designated requirement
    and the SHA-256 of the `.dmg`. The designated requirement must be the same as the
    previous release's, or macOS will ask for the audio permissions again.
-5. Run the [manual checks](#manual-checks) on the built app.
-6. Tag and publish, attaching the `.dmg`:
+6. Run the [manual checks](#manual-checks) on the built app.
+7. Tag and publish, attaching the `.dmg`:
 
    ```sh
    git tag -a v0.1.0 -m "Trama 0.1.0"
@@ -50,9 +64,9 @@ The version is written in three places, and `npm run bundle` stops if they diffe
 
    The notes are the version's section of the changelog, the [install](../../README.md#install)
    steps and the SHA-256. Add `--prerelease` for a pre-release.
-7. Download the `.dmg` from the release page and open it once more: the download is
+8. Download the `.dmg` from the release page and open it once more: the download is
    quarantined, so this is the path users take, Gatekeeper step included.
-8. Open the **post-release review**: a new issue from the
+9. Open the **post-release review**: a new issue from the
    [Post-release review](../../.github/ISSUE_TEMPLATE/post_release_review.yml) template,
    with this version and the previous one, in the milestone the release closed. It looks
    back at the slice of work just shipped (technical debt, duplicated and dead code,
@@ -68,7 +82,7 @@ The version is written in three places, and `npm run bundle` stops if they diffe
 
 ## Manual checks
 
-On the bundle built in step 4, installed in `/Applications`. The flows are those of the
+On the bundle built in step 5, installed in `/Applications`. The flows are those of the
 [information architecture](../design/information-architecture.md#main-flows); what a version
 does not have yet is skipped.
 
