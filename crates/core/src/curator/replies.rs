@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::prompt::PROMPT_VERSION;
+use crate::providers::structured::parse_structured;
 use crate::providers::{
     ErrorKind, JsonSchema, Message, OutputLimit, ProviderError, TaskModelClient, from_reply,
 };
@@ -66,7 +67,8 @@ impl Asker<'_> {
         let key = reply_key(self.model, &messages, schema);
         match self.replies.get(&key) {
             Some(KeptReply::Reply(text)) => {
-                let kept = serde_json::from_str::<Value>(&text)
+                // The client's checks (schema, placeholders), then the curator's.
+                let kept = parse_structured(&text, &schema.schema)
                     .ok()
                     .filter(|value| check(value).is_ok())
                     .and_then(|value| from_reply(value).ok());
@@ -80,7 +82,7 @@ impl Asker<'_> {
             {
                 return Err(ProviderError::new(
                     ErrorKind::Truncated,
-                    format!("reply cut at {limit} tokens of output in an earlier run"),
+                    format!("{CUT_IN_AN_EARLIER_RUN} at {limit} tokens of output"),
                 )
                 .cut_at(Some(limit)));
             }
@@ -103,12 +105,18 @@ impl Asker<'_> {
     }
 
     /// The output limit for the halves of a request whose reply `err` was still cut, and
-    /// one more halving counted.
+    /// one more halving counted, unless the cut was kept by an earlier run, which paid
+    /// for it and counted it.
     pub(crate) fn halving(&self, output: OutputLimit, err: &ProviderError) -> OutputLimit {
-        self.halvings.set(self.halvings.get() + 1);
+        if !err.detail.starts_with(CUT_IN_AN_EARLIER_RUN) {
+            self.halvings.set(self.halvings.get() + 1);
+        }
         output.for_halves(err)
     }
 }
+
+/// How the error for a reply kept as cut starts.
+const CUT_IN_AN_EARLIER_RUN: &str = "reply cut in an earlier run";
 
 /// The key of a request: a hash of the provider (its id and address), the model, the
 /// prompt version, the messages and the schema.
@@ -275,6 +283,49 @@ mod tests {
             ErrorKind::Network
         );
         assert!(kept.kept.borrow().is_empty() && broken.kept.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_halving_reached_through_a_reply_kept_as_cut_is_not_counted_again() {
+        let model = unreachable_model();
+        let halvings = Cell::new(0);
+        let cut = store(Some(KeptReply::CutAt(8192)));
+        let asker = Asker {
+            model: &model,
+            replies: &cut,
+            halvings: &halvings,
+        };
+        let output = OutputLimit::new(100);
+        let err = asker
+            .ask::<Value>(
+                vec![Message::system("s"), Message::user("u")],
+                &schema("a"),
+                output,
+                &|_| Ok(()),
+            )
+            .unwrap_err();
+        // The earlier run counted it; the halves still start at the limit it was cut at.
+        assert_eq!(asker.halving(output, &err).tokens, 8192);
+        assert_eq!(halvings.get(), 0);
+        let fresh = ProviderError::new(ErrorKind::Truncated, "cut").cut_at(Some(400));
+        assert_eq!(asker.halving(output, &fresh).tokens, 400);
+        assert_eq!(halvings.get(), 1);
+    }
+
+    #[test]
+    fn a_kept_reply_passes_the_clients_own_checks_too() {
+        // Not of the schema (an object): asked.
+        let mismatch = store(Some(KeptReply::Reply("[1]".into())));
+        assert_eq!(
+            ask(&mismatch, &|_| Ok(())).unwrap_err().kind,
+            ErrorKind::Network
+        );
+        // A placeholder where text is due: asked.
+        let placeholder = store(Some(KeptReply::Reply(r#"{"title": "lorem ipsum"}"#.into())));
+        assert_eq!(
+            ask(&placeholder, &|_| Ok(())).unwrap_err().kind,
+            ErrorKind::Network
+        );
     }
 
     #[test]
