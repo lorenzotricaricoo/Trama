@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::http::{MockServer, Recorded, Reply};
-use common::{DAY, ManualClock, library};
+use common::{DAY, MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Curate;
@@ -83,6 +83,7 @@ impl Events {
 /// runner on it.
 struct Setup {
     _dir: TempDir,
+    clock: ManualClock,
     library: SharedLibrary,
     runner: Runner,
     events: Events,
@@ -90,7 +91,7 @@ struct Setup {
 
 impl Setup {
     fn new(server: &MockServer) -> Self {
-        let (dir, _clock, mut library) = library();
+        let (dir, clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
         let provider = providers::add_provider(
             &mut library,
@@ -127,6 +128,7 @@ impl Setup {
         let runner = Runner::start(Arc::clone(&library), handlers, sink);
         Self {
             _dir: dir,
+            clock,
             library,
             runner,
             events,
@@ -142,6 +144,14 @@ impl Setup {
     fn read(&self, meeting: Id, lines: &[&str]) {
         transcribe(&mut self.lib(), meeting, lines);
         self.runner.enqueue(JobKind::Summarize, meeting).unwrap();
+        assert_eq!(self.events.curation_settles().state, JobState::Done);
+    }
+
+    /// Curates a note, once nobody has edited it for ten minutes.
+    #[track_caller]
+    fn read_note(&self, note: Id) {
+        self.clock.advance(10 * MINUTE);
+        trama_core::curator::job::enqueue(&self.runner, note).unwrap();
         assert_eq!(self.events.curation_settles().state, JobState::Done);
     }
 }
@@ -379,8 +389,8 @@ fn meetings(library: &mut Library, count: i64) -> Vec<Id> {
 }
 
 const FAIR: &str = "Per Orsa prenoto io lo stand alla fiera e stampo io i volantini.";
-const FAIR_EDITED: &str =
-    "Per Orsa alla fine lo stand alla fiera lo prenoto io domani, e stampo io i volantini.";
+/// The same meeting transcribed again, one word lost: not the user's edit.
+const FAIR_RETRANSCRIBED: &str = "Per Orsa prenoto lo stand alla fiera e stampo io i volantini.";
 const STAND: &str = "Prenotare lo stand alla fiera";
 const STAND_REWORDED: &str = "Prenotare lo stand per la fiera";
 const FLYERS: &str = "Stampare i volantini per la fiera";
@@ -388,7 +398,8 @@ const FLYERS_REWORDED: &str = "Stampare i volantini della fiera";
 
 /// X-02: the doubts of the first read are answered; the second read is sure of the same
 /// changes, in other words. What the user refused stays refused; what they accepted is
-/// found again. Once the user edits what they refused away, the source is listened to.
+/// found again. A meeting transcribed again with other words is not the user's edit: the
+/// same change stays refused, and one that may be it is asked, never applied on its own.
 #[test]
 fn a_change_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
     let round = Arc::new(AtomicU32::new(0));
@@ -400,7 +411,8 @@ fn a_change_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
             let (stand, said, flyers) = match round {
                 0 => (STAND, "prenoto io lo stand", FLYERS),
                 1 => (STAND_REWORDED, "prenoto io lo stand", FLYERS_REWORDED),
-                _ => (STAND, "lo stand alla fiera lo prenoto io", FLYERS),
+                2 => (STAND, "prenoto lo stand", FLYERS),
+                _ => (STAND_REWORDED, "prenoto lo stand", FLYERS),
             };
             match step(request).as_str() {
                 "meeting_summary" => summary(),
@@ -482,15 +494,143 @@ fn a_change_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
         assert!(library.open_doubts().unwrap().is_empty());
     }
 
-    // The meeting transcribed again says the stand anew: the old "no" was about words
-    // that are gone. The assignment, refused without a quote, stays refused.
+    // Transcribed again, one word lost: the refused quote is gone word for word, but the
+    // same action is still refused.
     round.store(2, Ordering::SeqCst);
-    setup.read(id, &[FAIR_EDITED]);
+    setup.read(id, &[FAIR_RETRANSCRIBED]);
+    {
+        let library = setup.lib();
+        assert!(stands(&library).is_empty(), "{:#?}", stands(&library));
+        assert!(!assigned(&library));
+        assert!(library.open_doubts().unwrap().is_empty());
+    }
+
+    // In other words too: it may be what the user refused, so it is asked.
+    round.store(3, Ordering::SeqCst);
+    setup.read(id, &[FAIR_RETRANSCRIBED]);
     setup.runner.stop();
     let library = setup.lib();
-    assert_eq!(stands(&library).len(), 1, "{:#?}", stands(&library));
+    assert!(stands(&library).is_empty(), "{:#?}", stands(&library));
     assert!(!assigned(&library));
+    let doubts = library.open_doubts().unwrap();
+    assert_eq!(doubts.len(), 1, "{doubts:#?}");
+    item_doubt(&doubts, STAND_REWORDED);
     assert_eq!(actions_with_text(&library, FLYERS).len(), 1);
+}
+
+/// N1: the user edits a note and takes out what they refused; the note says it anew
+/// in other words, sure of it. That is the user's word now: applied on its own.
+#[test]
+fn a_refusal_whose_words_the_user_edited_out_of_a_note_no_longer_holds() {
+    let edited = Arc::new(AtomicBool::new(false));
+    let server = MockServer::start_with({
+        let edited = Arc::clone(&edited);
+        move |request: &Recorded| {
+            let (said, confidence) = if edited.load(Ordering::SeqCst) {
+                ("lo stand alla fiera lo prenoto io domani", SURE)
+            } else {
+                ("prenoto io lo stand", UNSURE)
+            };
+            match step(request).as_str() {
+                "assignment" => assignment(&[]),
+                "extraction" => extraction(
+                    json!([]),
+                    json!([action(STAND, "Io", "open", said, confidence)]),
+                ),
+                "filter" => keep_all(request),
+                "linking" => links(&[]),
+                other => panic!("unexpected request {other}"),
+            }
+        }
+    });
+    let setup = Setup::new(&server);
+    let note = setup
+        .lib()
+        .import_note(
+            "Fiera",
+            "Per la fiera prenoto io lo stand.",
+            ManualClock::START,
+        )
+        .unwrap()
+        .unwrap()
+        .id;
+    setup.read_note(note);
+    {
+        let mut library = setup.lib();
+        let doubts = library.open_doubts().unwrap();
+        let stand = item_doubt(&doubts, STAND).id;
+        library
+            .answer_doubt(stand, DoubtAnswer::choose("no"))
+            .unwrap();
+        library
+            .save_note(
+                note,
+                "Per la fiera: lo stand alla fiera lo prenoto io domani.",
+            )
+            .unwrap();
+    }
+    edited.store(true, Ordering::SeqCst);
+    setup.read_note(note);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(actions_with_text(&library, STAND).len(), 1);
+}
+
+const REPORT_SENTENCE: &str = "Il report settimanale lo manda Anna, anzi no, lo manda Luca.";
+
+/// N5: the same sentence read again gives an action close to the refused one but with
+/// another owner: it may be another action, so it is asked, not dropped.
+#[test]
+fn a_close_action_with_another_owner_is_asked_not_dropped() {
+    let second_read = Arc::new(AtomicBool::new(false));
+    let server = MockServer::start_with({
+        let second_read = Arc::clone(&second_read);
+        move |request: &Recorded| {
+            let (text, owner, confidence) = if second_read.load(Ordering::SeqCst) {
+                ("Mandare il report settimanale a Luca", "Luca", SURE)
+            } else {
+                ("Mandare il report settimanale ad Anna", "Anna", UNSURE)
+            };
+            match step(request).as_str() {
+                "meeting_summary" => summary(),
+                "assignment" => assignment(&[]),
+                "extraction" => extraction(
+                    json!([]),
+                    json!([action(
+                        text,
+                        owner,
+                        "open",
+                        "Il report settimanale lo manda",
+                        confidence
+                    )]),
+                ),
+                "filter" => keep_all(request),
+                "linking" => links(&[]),
+                other => panic!("unexpected request {other}"),
+            }
+        }
+    });
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    setup.read(id, &[REPORT_SENTENCE]);
+    {
+        let mut library = setup.lib();
+        let doubts = library.open_doubts().unwrap();
+        let anna = item_doubt(&doubts, "Mandare il report settimanale ad Anna").id;
+        library
+            .answer_doubt(anna, DoubtAnswer::choose("no"))
+            .unwrap();
+    }
+    second_read.store(true, Ordering::SeqCst);
+    setup.read(id, &[REPORT_SENTENCE]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert!(
+        actions_with_text(&library, "Mandare il report settimanale a Luca").is_empty(),
+        "applied on its own"
+    );
+    let doubts = library.open_doubts().unwrap();
+    item_doubt(&doubts, "Mandare il report settimanale a Luca");
 }
 
 const PLAN: &str = "Sono Paola Neri, preparo io il piano di comunicazione di Orsa entro venerdì.";
@@ -1012,6 +1152,131 @@ fn a_second_read_does_not_give_a_shared_name_to_someone_it_names_otherwise() {
         others(&library)
     );
     assert_eq!(same_person(&library).len(), 1);
+}
+
+/// N2: "Marco" (alias of two people) is only the owner of an action the model is unsure
+/// of, so the person made for it has no quote. Once the user answers who they are,
+/// reading the meeting again makes nobody new and asks nothing new.
+fn an_owner_named_like_two_people(answer_is_rossi: bool) {
+    let server = MockServer::start_with(|request: &Recorded| match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[]),
+        "extraction" => extraction(
+            json!([]),
+            json!([action(
+                "Preparare il preventivo",
+                "Marco",
+                "open",
+                "Marco prepara il preventivo",
+                UNSURE
+            )]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => links(&[]),
+        other => panic!("unexpected request {other}"),
+    });
+    let setup = Setup::new(&server);
+    let (rossi, id) = {
+        let mut library = setup.lib();
+        let rossi = create(
+            &mut library,
+            TargetKind::Person,
+            json!({"name": "Marco Rossi", "aliases": ["Marco"]}),
+        );
+        create(
+            &mut library,
+            TargetKind::Person,
+            json!({"name": "Marco Bianchi", "aliases": ["Marco"]}),
+        );
+        (rossi, meetings(&mut library, 1)[0])
+    };
+    let line = "Marco prepara il preventivo entro venerdì.";
+    setup.read(id, &[line]);
+    {
+        let mut library = setup.lib();
+        assert_eq!(others(&library).len(), 3);
+        let doubts = same_person(&library);
+        assert_eq!(doubts.len(), 1, "{doubts:#?}");
+        let answer = if answer_is_rossi {
+            format!("person:{rossi}")
+        } else {
+            "no".to_owned()
+        };
+        library
+            .answer_doubt(doubts[0].id, DoubtAnswer::choose(answer))
+            .unwrap();
+    }
+    let people = others(&setup.lib()).len();
+
+    for _ in 0..2 {
+        setup.read(id, &[line]);
+        let library = setup.lib();
+        assert_eq!(others(&library).len(), people, "{:#?}", others(&library));
+        assert!(
+            same_person(&library).is_empty(),
+            "{:#?}",
+            same_person(&library)
+        );
+    }
+    setup.runner.stop();
+}
+
+#[test]
+fn an_owner_named_like_two_people_is_not_made_again_once_merged() {
+    an_owner_named_like_two_people(true);
+}
+
+#[test]
+fn an_owner_named_like_two_people_is_not_made_again_once_told_apart() {
+    an_owner_named_like_two_people(false);
+}
+
+/// N3: the meeting names "Marco Rossi" and "Marco" (alias of Rossi and of Bianchi); the
+/// user answers that "Marco" is Rossi. Read again, "Marco" is Rossi: the user's answer
+/// wins over "the run names Rossi otherwise".
+#[test]
+fn the_users_answer_about_a_name_holds_when_the_meeting_also_says_the_full_name() {
+    let never = Arc::new(AtomicBool::new(false));
+    let both = json!([
+        person("Marco Rossi", "Marco Rossi apre"),
+        person("Marco", "Marco dice"),
+    ]);
+    let server = MockServer::start_with(people_reads(&never, both.clone(), both));
+    let setup = Setup::new(&server);
+    let (rossi, id) = {
+        let mut library = setup.lib();
+        let rossi = create(
+            &mut library,
+            TargetKind::Person,
+            json!({"name": "Marco Rossi", "aliases": ["Marco"]}),
+        );
+        create(
+            &mut library,
+            TargetKind::Person,
+            json!({"name": "Marco Bianchi", "aliases": ["Marco"]}),
+        );
+        (rossi, meetings(&mut library, 1)[0])
+    };
+    let lines = ["Marco Rossi apre la riunione.", MARCO];
+    setup.read(id, &lines);
+    {
+        let mut library = setup.lib();
+        assert_eq!(others(&library).len(), 3);
+        let doubts = same_person(&library);
+        assert_eq!(doubts.len(), 1, "{doubts:#?}");
+        library
+            .answer_doubt(doubts[0].id, DoubtAnswer::choose(format!("person:{rossi}")))
+            .unwrap();
+    }
+    setup.read(id, &lines);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(others(&library).len(), 2, "{:#?}", others(&library));
+    assert!(
+        same_person(&library).is_empty(),
+        "{:#?}",
+        same_person(&library)
+    );
 }
 
 const REPORT: &str = "Mandare il report settimanale";

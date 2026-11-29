@@ -1672,6 +1672,20 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// People that runs of the curator on any version of this source created, and whose
+    /// creation is in place (they may since be merged into someone else).
+    pub fn people_created_by_source(&self, source_id: Id) -> Result<Vec<Id>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT DISTINCT c.target_id FROM change c
+             JOIN curation cu ON cu.id = c.curation_id
+             JOIN source_version v ON v.id = cu.version_id
+             WHERE v.source_id = ?1 AND c.target_kind = 'person' AND c.operation = 'create'
+               AND c.state = 'applied'",
+        )?;
+        let rows = stmt.query_map([source_id.to_string()], |row| id_column(row, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Open or skipped doubts asked by runs of the curator on any version of this source.
     pub fn pending_source_doubts(&self, source_id: Id) -> Result<Vec<Doubt>> {
         self.source_doubts(source_id, "'open', 'skipped'")
