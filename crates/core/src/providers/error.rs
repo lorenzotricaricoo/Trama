@@ -230,7 +230,7 @@ impl From<ProviderError> for JobError {
 /// off the schema, degenerate) to a structured call: the client already asked again,
 /// up to [`super::RetryPolicy::content_attempts`], and running the job again would pay
 /// for the same calls once more with the same prompt. For jobs whose every model call is
-/// structured, like `curate` and `write_page`.
+/// structured, like `summarize`, `curate` and `write_page`.
 pub fn bad_content_is_final(mut err: JobError) -> JobError {
     use error_code::*;
     if [

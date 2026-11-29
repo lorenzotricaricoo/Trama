@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{KnownProject, SourceText, UserName};
-use crate::providers::structured::is_placeholder;
+use crate::providers::structured::{is_placeholder, lacks_content};
 use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError};
 use crate::summary::prompt::language_name;
 
@@ -489,6 +489,16 @@ impl Problems {
         }
     }
 
+    /// A name: at least two letters and some content, but a short word such as "Na" or
+    /// "Nil" is a name, not a placeholder.
+    fn name(&mut self, path: String, name: &str) {
+        if lacks_content(name)
+            || name.chars().filter(|c| c.is_alphabetic()).count() < MIN_NAME_LETTERS
+        {
+            self.0.push(path);
+        }
+    }
+
     fn into_result(self) -> Result<(), ProviderError> {
         if self.0.is_empty() {
             return Ok(());
@@ -525,7 +535,7 @@ pub(crate) fn check_assignment(value: &Value) -> Result<(), ProviderError> {
     }
     if let Some(new) = &reply.new_project {
         problems.confidence("$.new_project".into(), new.confidence);
-        problems.text("$.new_project.name".into(), &new.name, MIN_NAME_LETTERS);
+        problems.name("$.new_project.name".into(), &new.name);
         problems.text(
             "$.new_project.evidence".into(),
             &new.evidence,
@@ -541,7 +551,7 @@ pub(crate) fn check_extraction(value: &Value) -> Result<(), ProviderError> {
     for (i, row) in reply.people.iter().enumerate() {
         let path = format!("$.people[{i}]");
         problems.confidence(path.clone(), row.confidence);
-        problems.text(format!("{path}.name"), &row.name, MIN_NAME_LETTERS);
+        problems.name(format!("{path}.name"), &row.name);
         problems.text(format!("{path}.evidence"), &row.evidence, MIN_NAME_LETTERS);
     }
     let mut texts = |kind: &str, rows: Vec<(&str, &str, f64)>| {

@@ -139,6 +139,7 @@ fn chat_sends_the_request_and_clamps_the_reply_to_the_model_limit() {
     assert_eq!(server.requests()[0].path, "/v1/chat/completions");
     assert_eq!(sent["model"], "cheap-model");
     assert_eq!(sent["max_tokens"], 1000);
+    assert!(sent.get("max_completion_tokens").is_none());
     assert_eq!(sent["temperature"], 0.0);
     assert_eq!(sent["messages"][0]["role"], "system");
     assert_eq!(sent["messages"][1]["content"], "Hello");
@@ -146,8 +147,10 @@ fn chat_sends_the_request_and_clamps_the_reply_to_the_model_limit() {
     assert!(sleeps.lock().unwrap().is_empty());
 }
 
+/// A timed-out completion may be billed and records no usage, and each attempt waits the
+/// whole timeout: it is asked again once, not up to `max_attempts` times.
 #[test]
-fn a_timeout_is_retried_and_then_reported() {
+fn a_timeout_is_retried_once_and_then_reported() {
     let server = MockServer::start();
     for _ in 0..3 {
         server.push(ok("late").delayed(Duration::from_secs(2)));
@@ -157,8 +160,26 @@ fn a_timeout_is_retried_and_then_reported() {
     assert_eq!(err.kind, ErrorKind::Timeout);
     assert_eq!(err.code(), "timeout");
     assert!(err.is_retryable());
-    assert_eq!(server.requests().len(), 3);
-    assert_eq!(sleeps.lock().unwrap().len(), 2);
+    assert_eq!(server.requests().len(), 2);
+    assert_eq!(sleeps.lock().unwrap().len(), 1);
+}
+
+/// A call asked again with a raised output limit already waits a multiple of the
+/// timeout: when it times out, it is not asked again.
+#[test]
+fn a_raised_call_that_times_out_is_not_retried() {
+    let server = MockServer::start();
+    server.push(used("cut", "length", 100));
+    for _ in 0..3 {
+        server.push(ok("late").delayed(Duration::from_secs(2)));
+    }
+    let (client, sleeps) = timing_out_client(&server);
+    let mut req = request();
+    req.max_output_tokens = Some(100);
+    let err = client.chat(&req, limits()).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Timeout);
+    assert_eq!(sent_limits(&server), [100, 200]);
+    assert!(sleeps.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -258,6 +279,15 @@ fn rate_limited_once(name: &str, value: &str) -> (Result<(), ErrorKind>, usize, 
         .map_err(|err| err.kind);
     let sleeps = sleeps.lock().unwrap().clone();
     (kind, server.requests().len(), sleeps)
+}
+
+#[test]
+fn zero_retry_after_waits_at_least_the_base_delay() {
+    let (kind, requests, sleeps) = rate_limited_once("Retry-After", "0");
+    assert_eq!(kind, Ok(()));
+    assert_eq!(requests, 2);
+    assert_eq!(sleeps.len(), 1);
+    assert!(sleeps[0] >= Duration::from_millis(100));
 }
 
 #[test]
@@ -762,4 +792,97 @@ fn real_provider_lists_models_and_answers() {
         )
         .unwrap();
     println!("structured: {}", reply.value);
+}
+
+#[test]
+fn client_remembers_accepted_format() {
+    let server = MockServer::start();
+    server
+        .push(Reply::json(400, "{}"))
+        .push(ok(GOOD_SUMMARY))
+        .push(ok(GOOD_SUMMARY));
+    let (client, _) = fast_client(&server);
+    for _ in 0..2 {
+        client
+            .chat_structured(&request(), &summary_schema(), limits())
+            .unwrap();
+    }
+    assert_eq!(
+        server.requests()[2].json()["response_format"]["type"],
+        "json_object"
+    );
+}
+
+#[test]
+fn prompted_reply_reads_first_object_among_prose() {
+    let server = MockServer::start();
+    server
+        .push(Reply::json(400, "{}"))
+        .push(Reply::json(400, "{}"))
+        .push(ok(&format!("My reply: {GOOD_SUMMARY} and another {{}}")));
+    let (client, _) = fast_client(&server);
+    let reply = client
+        .chat_structured(&request(), &summary_schema(), limits())
+        .unwrap();
+    assert_eq!(reply.value["title"], "Kick-off");
+}
+
+#[test]
+fn a_budget_guard_can_stop_a_transport_retry() {
+    use trama_core::providers::ProviderError;
+    let server = MockServer::start();
+    server.push(Reply::json(503, "{}")).push(ok("unexpected"));
+    let (client, _) = fast_client(&server);
+    let calls = Mutex::new(0);
+    let client = client.with_request_guard(Arc::new(move || {
+        let mut n = calls.lock().unwrap();
+        *n += 1;
+        if *n == 1 {
+            Ok(())
+        } else {
+            Err(ProviderError::new(
+                ErrorKind::BudgetExceeded,
+                "budget reached",
+            ))
+        }
+    }));
+    assert_eq!(
+        client.chat(&request(), limits()).unwrap_err().kind,
+        ErrorKind::BudgetExceeded
+    );
+    assert_eq!(server.requests().len(), 1);
+}
+
+/// Raised twice, the limit is four times the first one, and so is the timeout: a reply
+/// that takes twice the base timeout still arrives, with a margin of two base timeouts
+/// for a loaded runner.
+#[test]
+fn a_raised_output_limit_allows_a_longer_exchange() {
+    let server = MockServer::start();
+    server
+        .push(used("cut", "length", 100))
+        .push(used("cut", "length", 200))
+        .push(ok("done").delayed(Duration::from_millis(1000)));
+    let (client, _) = client_with(&server, config(Duration::from_millis(500)));
+    let mut req = request();
+    req.max_output_tokens = Some(100);
+    assert_eq!(client.chat(&req, limits()).unwrap().content, "done");
+    assert_eq!(sent_limits(&server), [100, 200, 400]);
+}
+
+#[test]
+fn short_name_and_label_can_match_placeholder_words() {
+    let server = MockServer::start();
+    server.push(ok(r#"{"name":"Na","title":"TODO","label":"TODO"}"#));
+    let schema = JsonSchema {
+        strict: true,
+        name: "item".into(),
+        schema: json!({"type":"object","required":["name","title","label"],"properties":{"name":{"type":"string"},"label":{"type":"string"}}}),
+    };
+    let (client, _) = fast_client(&server);
+    assert!(
+        client
+            .chat_structured(&request(), &schema, limits())
+            .is_ok()
+    );
 }

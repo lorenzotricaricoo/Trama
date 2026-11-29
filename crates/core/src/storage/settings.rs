@@ -132,8 +132,16 @@ fn is_currency(code: &str) -> bool {
 }
 
 impl Library {
+    /// Whether a monthly budget is stored but can't be read.
+    pub(crate) fn budget_is_damaged(&self) -> Result<bool> {
+        Ok(self
+            .setting(setting_key::BUDGET_MONTHLY_MICROS)?
+            .is_some_and(|raw| raw.parse::<u64>().is_err()))
+    }
+
     /// The library settings. A missing or unreadable value gives its default, so a damaged
-    /// setting never stops the app. Audio retention is the exception: a value that is
+    /// setting never stops the app. For an enforced budget, an unreadable amount is treated as zero.
+    /// Audio retention also fails conservatively: a value that is
     /// present but unreadable (damaged, or written by a newer build) keeps the audio,
     /// because the default deletes it and a deletion cannot be undone.
     pub fn library_settings(&self) -> Result<LibrarySettings> {
@@ -151,9 +159,7 @@ impl Library {
             .setting(setting_key::USAGE_CURRENCY)?
             .filter(|code| is_currency(code))
             .unwrap_or(defaults.usage.currency);
-        let monthly_budget_micros = self
-            .setting(setting_key::BUDGET_MONTHLY_MICROS)?
-            .and_then(|value| value.parse().ok());
+
         let warn_percent = self
             .setting(setting_key::BUDGET_WARN_PERCENT)?
             .and_then(|value| value.parse().ok())
@@ -162,6 +168,9 @@ impl Library {
         let enforce_budget = self
             .setting(setting_key::BUDGET_ENFORCE)?
             .is_some_and(|value| value == "true");
+        let monthly_budget_micros = self
+            .setting(setting_key::BUDGET_MONTHLY_MICROS)?
+            .and_then(|raw| raw.parse::<u64>().ok().or(enforce_budget.then_some(0)));
         Ok(LibrarySettings {
             meeting_language,
             audio_retention,
@@ -201,6 +210,10 @@ impl Library {
         {
             return Err(StorageError::Invalid("budget too large"));
         }
+        // A damaged budget the user left as it reads stays as it is: writing back the zero
+        // it reads as would turn the damage into a real budget of zero.
+        let keep_damaged_budget = self.budget_is_damaged()?
+            && usage.monthly_budget_micros == self.library_settings()?.usage.monthly_budget_micros;
 
         let tx = self.conn.transaction()?;
         let set = |key: &str, value: Option<String>| -> Result<()> {
@@ -220,10 +233,12 @@ impl Library {
             Some(settings.audio_retention.as_str().to_owned()),
         )?;
         set(setting_key::USAGE_CURRENCY, Some(usage.currency.clone()))?;
-        set(
-            setting_key::BUDGET_MONTHLY_MICROS,
-            usage.monthly_budget_micros.map(|budget| budget.to_string()),
-        )?;
+        if !keep_damaged_budget {
+            set(
+                setting_key::BUDGET_MONTHLY_MICROS,
+                usage.monthly_budget_micros.map(|budget| budget.to_string()),
+            )?;
+        }
         set(
             setting_key::BUDGET_WARN_PERCENT,
             Some(usage.warn_percent.to_string()),

@@ -126,7 +126,7 @@ pub fn collect_files(paths: &[PathBuf]) -> (Vec<PathBuf>, Vec<Skipped>) {
     for path in paths {
         if path.is_dir() {
             let mut found = Vec::new();
-            walk(path, 0, &mut found);
+            walk(path, 0, &mut found, &mut skipped);
             found.sort();
             files.extend(found);
         } else if is_markdown(path) {
@@ -152,11 +152,15 @@ pub fn collect_files(paths: &[PathBuf]) -> (Vec<PathBuf>, Vec<Skipped>) {
 /// Adds the Markdown files under `dir` to `found`. Symbolic links are left out: a link
 /// named `.md` inside a dropped folder could point anywhere, and a link to a folder could
 /// trap the walk in a loop. Files the user picks or drops themselves are read as given.
-fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
-    if depth > MAX_DEPTH {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(dir) else {
+fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>, skipped: &mut Vec<Skipped>) {
+    let Some(entries) = (depth <= MAX_DEPTH)
+        .then(|| fs::read_dir(dir).ok())
+        .flatten()
+    else {
+        skipped.push(Skipped {
+            path: dir.to_owned(),
+            reason: SkipReason::Unreadable,
+        });
         return;
     };
     for entry in entries.flatten() {
@@ -171,7 +175,7 @@ fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
             continue;
         }
         if kind.is_dir() {
-            walk(&path, depth + 1, found);
+            walk(&path, depth + 1, found, skipped);
         } else if is_markdown(&path) {
             found.push(path);
         }
@@ -302,4 +306,33 @@ fn import_with(
     }
     report.skipped = skipped;
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deeply_nested_folder_is_reported() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = (0..=MAX_DEPTH).fold(root.path().to_owned(), |dir, _| dir.join("child"));
+        fs::create_dir_all(&folder).unwrap();
+        let (_, skipped) = collect_files(&[root.path().to_owned()]);
+        assert!(skipped.iter().any(|item| item.path == folder));
+    }
+
+    #[test]
+    fn a_folder_removed_during_traversal_is_reported() {
+        let root = tempfile::tempdir().unwrap();
+        let vanished = root.path().join("vanished");
+        let mut skipped = Vec::new();
+        walk(&vanished, 1, &mut Vec::new(), &mut skipped);
+        assert_eq!(
+            skipped,
+            [Skipped {
+                path: vanished,
+                reason: SkipReason::Unreadable
+            }]
+        );
+    }
 }

@@ -2,7 +2,8 @@
 //!
 //! Blocking on purpose: provider calls run inside background jobs, on the runner's worker
 //! thread. Every call has a timeout; transient failures (timeouts, network errors, HTTP 429
-//! and 5xx) are retried with exponential backoff, honouring `Retry-After`. Replies are
+//! and 5xx) are retried with exponential backoff, honouring `Retry-After`; a timed-out
+//! completion at most once. Replies are
 //! checked before they are returned: truncated, filtered or empty replies become coded
 //! errors, and structured replies go through [`super::structured`] (principle A4).
 //!
@@ -13,7 +14,7 @@
 //! asked again with twice the output limit, while the model allows it
 //! ([`MAX_OUTPUT_RAISES`]), before the call fails with `truncated`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -231,6 +232,7 @@ pub struct Client {
     sleep: Sleeper,
     usage_hook: Option<UsageHook>,
     request_guard: Option<RequestGuard>,
+    structured_format: Arc<Mutex<Format>>,
 }
 
 impl std::fmt::Debug for Client {
@@ -242,20 +244,24 @@ impl std::fmt::Debug for Client {
     }
 }
 
+pub(crate) fn http_agent_builder() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    Agent::config_builder()
+        .http_status_as_error(false)
+        // Trust the certificates the user trusts in macOS, company CAs included.
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .user_agent(concat!("Trama/", env!("CARGO_PKG_VERSION")))
+}
+
 impl Client {
     /// A client for the API at `base_url` (for example `https://api.example.com/v1`).
     pub fn new(base_url: &str, key: Option<Secret>, config: ClientConfig) -> Self {
-        let agent = Agent::config_builder()
-            .http_status_as_error(false)
+        let agent = http_agent_builder()
             .timeout_per_call(Some(config.timeout))
             .timeout_connect(Some(config.connect_timeout))
-            // Trust the certificates the user trusts in macOS, company CAs included.
-            .tls_config(
-                TlsConfig::builder()
-                    .root_certs(RootCerts::PlatformVerifier)
-                    .build(),
-            )
-            .user_agent(concat!("Trama/", env!("CARGO_PKG_VERSION")))
             .build()
             .new_agent();
         Self {
@@ -266,6 +272,7 @@ impl Client {
             sleep: Arc::new(std::thread::sleep),
             usage_hook: None,
             request_guard: None,
+            structured_format: Arc::new(Mutex::new(Format::JsonSchema)),
         }
     }
 
@@ -290,7 +297,7 @@ impl Client {
 
     /// The provider's model catalogue.
     pub fn list_models(&self) -> Result<Vec<CatalogEntry>, ProviderError> {
-        let body = self.request("models", None)?;
+        let body = self.request("models", None, self.config.timeout)?;
         parse_catalog(&body).map_err(|err| self.scrub(err))
     }
 
@@ -301,9 +308,10 @@ impl Client {
         request: &ChatRequest,
         limits: ModelLimits,
     ) -> Result<ChatReply, ProviderError> {
+        let initial_output = request.max_output_tokens;
         let mut request = request.clone();
         self.with_content_retries(|| {
-            self.complete_raising(&mut request, limits, Format::Text, None)
+            self.complete_raising(&mut request, limits, Format::Text, None, initial_output)
         })
     }
 
@@ -329,11 +337,18 @@ impl Client {
         limits: ModelLimits,
         check: &dyn Fn(&Value) -> Result<(), ProviderError>,
     ) -> Result<StructuredReply, ProviderError> {
-        let mut format = Format::JsonSchema;
+        let mut format = *self.structured_format.lock().unwrap();
+        let initial_output = request.max_output_tokens;
         let mut request = request.clone();
         self.with_content_retries(|| {
             loop {
-                match self.complete_raising(&mut request, limits, format, Some(schema)) {
+                match self.complete_raising(
+                    &mut request,
+                    limits,
+                    format,
+                    Some(schema),
+                    initial_output,
+                ) {
                     Err(err) if err.kind == ErrorKind::BadRequest && format != Format::Prompted => {
                         // The provider may not support this response format: step down.
                         format = match format {
@@ -343,9 +358,15 @@ impl Client {
                     }
                     Err(err) => return Err(err),
                     Ok(reply) => {
-                        let value = parse_structured(&reply.content, &schema.schema)
+                        let content = if format == Format::Prompted {
+                            super::structured::prompted_object(&reply.content)
+                        } else {
+                            &reply.content
+                        };
+                        let value = parse_structured(content, &schema.schema)
                             .map_err(|err| self.scrub(err))?;
                         check(&value).map_err(|err| self.scrub(err))?;
+                        *self.structured_format.lock().unwrap() = format;
                         return Ok(StructuredReply { value, reply });
                     }
                 }
@@ -365,11 +386,12 @@ impl Client {
         limits: ModelLimits,
         format: Format,
         schema: Option<&JsonSchema>,
+        initial_output: Option<u32>,
     ) -> Result<ChatReply, ProviderError> {
         let mut cut: Option<ProviderError> = None;
         let mut raises = 0;
         loop {
-            match self.complete(request, limits, format, schema) {
+            match self.complete(request, limits, format, schema, initial_output) {
                 Err(err) if err.kind == ErrorKind::Truncated => {
                     let larger = (raises < MAX_OUTPUT_RAISES)
                         .then(|| larger_output(request, &prompt(request, format, schema), limits))
@@ -408,6 +430,7 @@ impl Client {
         limits: ModelLimits,
         format: Format,
         schema: Option<&JsonSchema>,
+        initial_output: Option<u32>,
     ) -> Result<ChatReply, ProviderError> {
         let messages = prompt(request, format, schema);
         let max_tokens = output_budget(request, &messages, limits)?;
@@ -439,10 +462,18 @@ impl Client {
             _ => {}
         }
 
-        if let Some(guard) = &self.request_guard {
-            guard()?;
-        }
-        let text = self.request("chat/completions", Some(&body))?;
+        let scale = max_tokens
+            .zip(initial_output)
+            .map_or(1, |(actual, initial)| {
+                actual
+                    .div_ceil(initial.max(1))
+                    .clamp(1, 1 << MAX_OUTPUT_RAISES)
+            });
+        let text = self.request(
+            "chat/completions",
+            Some(&body),
+            self.config.timeout.saturating_mul(scale),
+        )?;
         let usage = parse_usage(&text);
         if let (Some(hook), Some(usage)) = (&self.usage_hook, usage) {
             hook(usage);
@@ -477,16 +508,42 @@ impl Client {
     }
 
     /// Sends a request with transport retries; returns the body of a 2xx reply.
-    fn request(&self, path: &str, body: Option<&Value>) -> Result<String, ProviderError> {
+    ///
+    /// A completion that timed out is asked again at most once, and not at all when its
+    /// timeout was already raised with its output limit: each attempt waits the whole
+    /// timeout, and the provider may bill a reply the client never reads, so its usage is
+    /// never recorded.
+    fn request(
+        &self,
+        path: &str,
+        body: Option<&Value>,
+        timeout: Duration,
+    ) -> Result<String, ProviderError> {
         let policy = &self.config.retry;
         let mut attempt = 1;
+        let mut timeout_retries = match body {
+            Some(_) if timeout > self.config.timeout => 0,
+            Some(_) => 1,
+            None => u32::MAX,
+        };
         loop {
-            let err = match self.request_once(path, body) {
+            if body.is_some()
+                && let Some(guard) = &self.request_guard
+            {
+                guard()?;
+            }
+            let err = match self.request_once(path, body, timeout) {
                 Ok(text) => return Ok(text),
                 Err(err) => err,
             };
             if !err.is_transient() || attempt >= policy.max_attempts.max(1) {
                 return Err(err);
+            }
+            if err.kind == ErrorKind::Timeout {
+                if timeout_retries == 0 {
+                    return Err(err);
+                }
+                timeout_retries -= 1;
             }
             let delay = match err.kind {
                 ErrorKind::RateLimited {
@@ -495,7 +552,7 @@ impl Client {
                     if wait > policy.max_retry_after {
                         return Err(err);
                     }
-                    wait
+                    wait.max(policy.base_delay.min(policy.max_retry_after))
                 }
                 _ => policy.backoff(attempt),
             };
@@ -504,7 +561,12 @@ impl Client {
         }
     }
 
-    fn request_once(&self, path: &str, body: Option<&Value>) -> Result<String, ProviderError> {
+    fn request_once(
+        &self,
+        path: &str,
+        body: Option<&Value>,
+        timeout: Duration,
+    ) -> Result<String, ProviderError> {
         let url = format!("{}/{path}", self.base_url);
         let auth = self
             .key
@@ -515,6 +577,9 @@ impl Client {
                 let mut request = self
                     .agent
                     .post(&url)
+                    .config()
+                    .timeout_per_call(Some(timeout))
+                    .build()
                     .header("Accept", "application/json")
                     .content_type("application/json");
                 if let Some(auth) = &auth {

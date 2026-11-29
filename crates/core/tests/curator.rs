@@ -1005,3 +1005,37 @@ fn a_stop_between_calls_ends_the_run() {
     assert_eq!(err.code, "stopped");
     assert!(server.requests().is_empty());
 }
+
+/// A short name that models also write as a placeholder ("Na", "Nil") is a name: the
+/// client's check and the curator's own agree. A word that is never content ("string",
+/// "null") is degenerate in both.
+#[test]
+fn a_person_or_project_named_like_a_placeholder_word_is_curated() {
+    let responder = |project: &'static str, person: &'static str| {
+        move |request: &Recorded| match step(request).as_str() {
+            "assignment" => chat(&json!({
+                "assignments": [], "decision_confidence": 0.8,
+                "new_project": {"name": project, "description": "Il progetto di cui si parla",
+                                "evidence": "porta i dati", "confidence": 0.6}
+            })),
+            _ => chat(&json!({
+                "people": [{"name": person, "role": null, "evidence": "Na porta i dati", "confidence": 0.9}],
+                "decisions": [], "actions": [], "requirements": [], "open_questions": []
+            })),
+        }
+    };
+    let source = SourceText::from_text(SourceType::Note, "2026-10-01", "it", "Na porta i dati.");
+
+    let server = MockServer::start_with(responder("Na", "Na"));
+    let (_dir, _library, client) = configured(&server, 100_000);
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    assert_eq!(curation.people[0].name, "Na");
+    assert_eq!(curation.assignment.new_project.unwrap().name, "Na");
+
+    for (project, person) in [("string", "Na"), ("Na", "string"), ("Na", "null")] {
+        let server = MockServer::start_with(responder(project, person));
+        let (_dir, _library, client) = configured(&server, 100_000);
+        let err = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap_err();
+        assert_eq!(err.code, "degenerate_output", "{project} {person}");
+    }
+}

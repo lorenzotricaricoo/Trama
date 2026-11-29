@@ -170,7 +170,7 @@ fn provider_row(row: &Row<'_>) -> rusqlite::Result<Provider> {
 fn price_column(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<u64>> {
     Ok(row
         .get::<_, Option<i64>>(index)?
-        .map(|price| u64::try_from(price).unwrap_or(0)))
+        .and_then(|price| u64::try_from(price).ok()))
 }
 
 fn model_row(row: &Row<'_>) -> rusqlite::Result<ProviderModel> {
@@ -793,5 +793,15 @@ mod tests {
         for task in ModelTask::ALL {
             assert_eq!(task.as_str().parse::<ModelTask>().unwrap(), *task);
         }
+    }
+
+    #[test]
+    fn negative_price_is_absent() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        assert_eq!(
+            db.query_row("SELECT -1", [], |row| price_column(row, 0))
+                .unwrap(),
+            None
+        );
     }
 }

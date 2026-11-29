@@ -207,7 +207,7 @@ Keychain and the database keeps only a reference.
 | `meeting.language` | Language of new meetings and of their summaries (BCP 47, for example `it`) | `en` |
 | `audio.retention` | How long audio is kept after a successful transcription: `never`, `7_days`, `30_days` or `always` ([audio retention](#trash-and-audio)) | `never` |
 | `usage.currency` | Currency of model prices and of the budget (ISO 4217), for display only: nothing is converted | `USD` |
-| `budget.monthly_micros` | Monthly budget for language models, in millionths of the currency unit; absent for no budget | absent |
+| `budget.monthly_micros` | Monthly budget for language models, in millionths of the currency unit; absent for no budget. A value that can't be read counts as no budget, unless `budget.enforce` is on: then it reads as a budget of zero and every model call is refused (`budget_exceeded`, the detail says the stored budget is damaged) until the user sets a budget again. Saving the other settings leaves the damaged value as it is | absent |
 | `budget.warn_percent` | Share of the budget (1–100) from which the interface warns | `80` |
 | `budget.enforce` | `true` to refuse model calls once the month's spend reaches the budget | `false` |
 | `curator.backlog_ready` | `true` once the user has answered or skipped the phase 2 welcome (#91), or has chosen a model for `extraction` in Settings (#117). From then on the sources the library had before the curator may be queued for it (#87); they still wait while `extraction` has no model. Not part of `LibrarySettings` | absent |
