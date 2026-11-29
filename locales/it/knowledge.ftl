@@ -360,6 +360,7 @@ nav-doubts = Dubbi
 nav-count = { $label }, { $count } in attesa
 doubts-title = Dubbi
 doubts-desc = Una carta alla volta: a destra accetti la proposta del curatore, a sinistra salti.
+doubts-progress-label = Avanzamento
 doubts-progress = { $current } di { $total }
 doubts-progress-done = { $done } su { $total } risolti
 # Il ruolo della carta in cima, per VoiceOver.

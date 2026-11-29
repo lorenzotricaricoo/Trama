@@ -36,6 +36,7 @@
 
 .ds-progl {
   font-family: var(--font-mono);
+  white-space: nowrap;
 }
 
 .ds-steps {
@@ -64,6 +65,27 @@
 
 .ds-step[data-step='skip'] {
   background: var(--faint);
+}
+
+/* Past about 20 doubts the steps become one continuous bar of fixed width, so that it
+   and the counter stay inside the window whatever the count. */
+.ds-steps[data-compact] {
+  flex: 0 1 220px;
+  min-width: 0;
+  gap: 0;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.ds-steps[data-compact] .ds-step {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  border-radius: 0;
+}
+
+.ds-steps[data-compact] .ds-step[data-step='cur'] {
+  width: auto;
 }
 
 /* ---------- The stack */

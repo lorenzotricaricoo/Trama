@@ -348,6 +348,7 @@ nav-doubts = Doubts
 nav-count = { $label }, { $count } waiting
 doubts-title = Doubts
 doubts-desc = One card at a time: right accepts the curator's proposal, left skips.
+doubts-progress-label = Progress
 doubts-progress = { $current } of { $total }
 doubts-progress-done = { $done } of { $total } resolved
 # The role of the card on top, for VoiceOver.
