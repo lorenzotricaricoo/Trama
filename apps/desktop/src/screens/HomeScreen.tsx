@@ -17,6 +17,7 @@ import type { OpenCitation } from '../knowledge/Citations';
 import { citationHint, initials, personName } from '../knowledge/format';
 import { historyTag } from '../knowledge/HistoryDrawer';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
+import { useBusyRows } from '../knowledge/useBusyRows';
 import { useUndoRedo } from '../knowledge/useChangeNotice';
 import { duration, ease } from '../motion';
 import { listSources, type SourceRow } from '../notes/api';
@@ -564,7 +565,7 @@ function ChangesTile({
 }) {
   const { t } = useI18n();
   const format = useSourceFormat();
-  const [busy, setBusy] = useState<string | null>(null);
+  const { busy, run } = useBusyRows();
   return (
     <motion.section className="mt-tile home-tile" variants={rise} aria-labelledby="home-changes">
       <h2 className="mt-th" id="home-changes">
@@ -592,12 +593,9 @@ function ChangesTile({
                     </time>
                     <Button
                       className="home-undo"
-                      isDisabled={busy === entry.id}
+                      isDisabled={busy.has(entry.id)}
                       aria-label={t('history-undo-label', { what })}
-                      onPress={() => {
-                        setBusy(entry.id);
-                        void onUndo(entry.id).finally(() => setBusy(null));
-                      }}
+                      onPress={() => run(entry.id, () => onUndo(entry.id))}
                     >
                       {t('history-undo')}
                     </Button>

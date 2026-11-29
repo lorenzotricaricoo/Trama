@@ -13,6 +13,8 @@ const core = vi.hoisted(() => ({
   history: [] as unknown[],
   /** Commands that reject, to see what the screen does on a failure. */
   failing: new Set<string>(),
+  /** When set, undos wait here until the test lets them finish. */
+  held: null as (() => void)[] | null,
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -34,6 +36,11 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'remove_curator_note':
         return Promise.resolve('remove-1');
       case 'undo_change':
+        if (core.held) {
+          const held = core.held;
+          return new Promise<void>((resolve) => held.push(resolve));
+        }
+        return Promise.resolve();
       case 'redo_change':
         return Promise.resolve();
       default:
@@ -172,6 +179,7 @@ beforeEach(() => {
   core.page = page();
   core.history = HISTORY;
   core.failing = new Set();
+  core.held = null;
 });
 
 describe('History drawer', () => {
@@ -278,6 +286,36 @@ describe('Actions', () => {
     await user.click(within(row).getByRole('button', { name: 'More on this action' }));
     await user.click(await screen.findByRole('menuitem', { name: /Open the source/ }));
     expect(onOpenCitation).toHaveBeenCalledWith(KEYS.citations[0], KICKOFF);
+  });
+});
+
+describe('History drawer: undoing two rows at once', () => {
+  it('keeps each row busy until its own undo ends', async () => {
+    core.held = [];
+    const held = core.held;
+    const { user } = renderProject();
+    await user.click(await screen.findByRole('button', { name: /History/ }));
+    const drawer = await screen.findByRole('dialog', { name: 'History' });
+    const first = within(drawer).getByRole('button', {
+      name: 'Undo: Action closed · Send the test keys',
+    });
+    const second = within(drawer).getByRole('button', {
+      name: 'Undo: New action · Send the test keys',
+    });
+
+    await user.click(first);
+    await user.click(second);
+    await waitFor(() => expect(commands('undo_change')).toHaveLength(2));
+    expect(first).toBeDisabled();
+    expect(second).toBeDisabled();
+
+    // The first undo ends: only its own row comes back.
+    held[0]!();
+    await waitFor(() => expect(first).toBeEnabled());
+    expect(second).toBeDisabled();
+
+    held[1]!();
+    await waitFor(() => expect(second).toBeEnabled());
   });
 });
 
