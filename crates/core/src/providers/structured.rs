@@ -65,6 +65,22 @@ pub fn parse_structured(content: &str, schema: &Value) -> Result<Value, Provider
     Ok(value)
 }
 
+/// Extract the first object from a prompted reply. The JSON parser handles nesting,
+/// quoted braces, and escapes and stops before any trailing commentary.
+pub(super) fn prompted_object(content: &str) -> &str {
+    let Some(start) = content.find('{') else {
+        return content;
+    };
+    let candidate = &content[start..];
+    let mut stream =
+        serde_json::Deserializer::from_str(candidate).into_iter::<serde::de::IgnoredAny>();
+    if matches!(stream.next(), Some(Ok(_))) {
+        &candidate[..stream.byte_offset()]
+    } else {
+        content
+    }
+}
+
 /// Removes a Markdown code fence (```json … ```) around the reply.
 fn strip_code_fence(content: &str) -> &str {
     let text = content.trim();
@@ -78,15 +94,13 @@ fn strip_code_fence(content: &str) -> &str {
 /// Whether a string carries no content: blank, a known placeholder, a template slot such
 /// as `<title>`, or no letter or digit at all.
 pub fn is_placeholder(text: &str) -> bool {
+    lacks_content(text) || PLACEHOLDERS.contains(&text.trim().to_lowercase().as_str())
+}
+
+fn lacks_content(text: &str) -> bool {
     let trimmed = text.trim();
-    if trimmed.is_empty() || !trimmed.chars().any(char::is_alphanumeric) {
-        return true;
-    }
-    if trimmed.starts_with('<') && trimmed.ends_with('>') {
-        return true;
-    }
-    let lower = trimmed.to_lowercase();
-    PLACEHOLDERS.contains(&lower.as_str())
+    !trimmed.chars().any(char::is_alphanumeric)
+        || (trimmed.starts_with('<') && trimmed.ends_with('>'))
 }
 
 fn type_name(value: &Value) -> &'static str {
@@ -179,10 +193,10 @@ fn required(schema: &Map<String, Value>) -> impl Iterator<Item = &str> {
 /// Paths of the fields that make a schema-valid reply degenerate; empty if it is fine.
 pub fn degenerate_fields(value: &Value, schema: &Value) -> Vec<String> {
     let mut fields = Vec::new();
-    required_placeholders(value, schema, "$", true, &mut fields);
+    required_placeholders(value, schema, "$", "", true, &mut fields);
     if fields.is_empty() {
         let mut leaves = Leaves::default();
-        leaves.visit(value, schema);
+        leaves.visit(value, schema, "");
         if leaves.any && !leaves.meaningful {
             fields.push("$".to_owned());
         }
@@ -190,11 +204,22 @@ pub fn degenerate_fields(value: &Value, schema: &Value) -> Vec<String> {
     fields
 }
 
+/// Fields that carry natural-language prose in Trama's structured replies.
+fn field_lacks_content(field: &str, text: &str) -> bool {
+    match field {
+        "body" | "summary" | "evidence" | "text" | "key_points" | "description" | "reason" => {
+            is_placeholder(text)
+        }
+        _ => lacks_content(text),
+    }
+}
+
 /// Collects required strings (and strings inside required arrays) that are placeholders.
 fn required_placeholders(
     value: &Value,
     schema: &Value,
     path: &str,
+    field: &str,
     is_required: bool,
     out: &mut Vec<String>,
 ) {
@@ -205,7 +230,7 @@ fn required_placeholders(
         .and_then(Value::as_array)
         .is_some_and(|values| values.contains(value));
     match value {
-        Value::String(text) if is_required && !allowed && is_placeholder(text) => {
+        Value::String(text) if is_required && !allowed && field_lacks_content(field, text) => {
             out.push(path.to_owned());
         }
         Value::Object(object) => {
@@ -218,6 +243,7 @@ fn required_placeholders(
                     child,
                     child_schema,
                     &format!("{path}.{name}"),
+                    name,
                     required.contains(&name.as_str()),
                     out,
                 );
@@ -227,7 +253,14 @@ fn required_placeholders(
             let item_schema = schema.and_then(|s| s.get("items")).unwrap_or(&Value::Null);
             for (i, item) in items.iter().enumerate() {
                 // An item of a required array must carry content too.
-                required_placeholders(item, item_schema, &format!("{path}[{i}]"), is_required, out);
+                required_placeholders(
+                    item,
+                    item_schema,
+                    &format!("{path}[{i}]"),
+                    field,
+                    is_required,
+                    out,
+                );
             }
         }
         _ => {}
@@ -242,7 +275,7 @@ struct Leaves {
 }
 
 impl Leaves {
-    fn visit(&mut self, value: &Value, schema: &Value) {
+    fn visit(&mut self, value: &Value, schema: &Value, field: &str) {
         let schema = schema.as_object();
         let child_schema = |key: &str, name: &str| {
             schema
@@ -262,7 +295,7 @@ impl Leaves {
                 let listed = child_schema("enum", "")
                     .as_array()
                     .is_some_and(|values| values.contains(value));
-                self.meaningful |= listed || !is_placeholder(text);
+                self.meaningful |= listed || !field_lacks_content(field, text);
             }
             Value::Number(n) => {
                 self.any = true;
@@ -274,11 +307,13 @@ impl Leaves {
             }
             Value::Array(items) => {
                 let item_schema = child_schema("items", "");
-                items.iter().for_each(|item| self.visit(item, item_schema));
+                items
+                    .iter()
+                    .for_each(|item| self.visit(item, item_schema, field));
             }
-            Value::Object(object) => object
-                .iter()
-                .for_each(|(name, child)| self.visit(child, child_schema("properties", name))),
+            Value::Object(object) => object.iter().for_each(|(name, child)| {
+                self.visit(child, child_schema("properties", name), name)
+            }),
             Value::Null => {}
         }
     }
@@ -348,9 +383,9 @@ mod tests {
     #[test]
     fn placeholders_and_garbled_text_are_degenerate() {
         for bad in ["...", "N/A", "<title>", "}}}", "string", "—"] {
-            let reply = json!({"title": bad, "body": "Real text", "key_points": ["a point"]});
+            let reply = json!({"title": "A title", "body": bad, "key_points": ["a point"]});
             let fields = degenerate_fields(&reply, &summary_schema());
-            assert_eq!(fields, ["$.title"], "{bad}");
+            assert_eq!(fields, ["$.body"], "{bad}");
         }
         let reply = json!({"title": "T", "body": "B", "key_points": ["ok", ""]});
         assert_eq!(
@@ -401,4 +436,18 @@ mod tests {
             degenerate_fields(&json!({"project": null, "confidence": 0.4}), &schema).is_empty()
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_short_field_must_still_have_content() {
+    let schema = serde_json::json!({"type":"object","required":["name"],"properties":{"name":{"type":"string"}}});
+    assert!(parse_structured(r#"{"name":"..."}"#, &schema).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn optional_prose_alone_cannot_be_a_placeholder() {
+    let schema = serde_json::json!({"type":"object","properties":{"body":{"type":"string"}}});
+    assert!(parse_structured(r#"{"body":"TODO"}"#, &schema).is_err());
 }

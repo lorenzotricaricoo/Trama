@@ -19,6 +19,7 @@
 
 mod catalog;
 mod client;
+pub(crate) use client::http_agent_builder;
 mod error;
 pub mod secrets;
 pub mod structured;

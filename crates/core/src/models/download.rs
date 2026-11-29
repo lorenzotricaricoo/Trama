@@ -18,12 +18,10 @@ pub(super) const CHUNK: usize = 256 * 1024;
 /// HTTP errors returned as responses, and a timeout on every read so a stalled
 /// connection is noticed and resumed.
 pub(super) fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .http_status_as_error(false)
+    crate::providers::http_agent_builder()
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_recv_response(Some(Duration::from_secs(60)))
         .timeout_per_read(Some(Duration::from_secs(60)))
-        .user_agent(concat!("Trama/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
 }
@@ -274,4 +272,13 @@ mod tests {
         let expected: Vec<u64> = (1..=50).map(|i| i * 10).chain([0]).collect();
         assert_eq!(*seen.borrow(), expected);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn download_uses_platform_trust() {
+    assert!(matches!(
+        agent().config().tls_config().root_certs(),
+        ureq::tls::RootCerts::PlatformVerifier
+    ));
 }
