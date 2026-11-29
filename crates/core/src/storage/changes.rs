@@ -408,31 +408,33 @@ fn refused_by_user(conn: &Connection, fingerprint: &str) -> Result<bool> {
             .collect::<rusqlite::Result<_>>()?
     };
     for change in earlier {
-        if change.state == ChangeState::Undone {
-            let chain = chain_of(conn, change.id)?;
-            if chain.last().map(|undo| undo.actor) == Some(Actor::User) {
-                return Ok(true);
-            }
-            continue;
+        if refused(conn, &change)? {
+            return Ok(true);
         }
-        let creates = matches!(
-            change.operation,
-            Operation::Create | Operation::Assign | Operation::Note
-        );
-        if creates && record_exists(conn, change.target_kind, change.target_id)? {
-            let removed = read_fields(
-                conn,
-                change.target_kind,
-                change.target_id,
-                [&REMOVED_AT.to_owned()],
-            )?;
-            if !removed[REMOVED_AT].is_null()
-                && last_actor(conn, change.target_kind, change.target_id, REMOVED_AT)?
-                    == Some(Actor::User)
-            {
-                return Ok(true);
-            }
-        }
+    }
+    Ok(false)
+}
+
+/// Whether the user refused this change: they undid it, or removed the record it created.
+fn refused(conn: &Connection, change: &Change) -> Result<bool> {
+    if change.state == ChangeState::Undone {
+        let chain = chain_of(conn, change.id)?;
+        return Ok(chain.last().map(|undo| undo.actor) == Some(Actor::User));
+    }
+    let creates = matches!(
+        change.operation,
+        Operation::Create | Operation::Assign | Operation::Note
+    );
+    if creates && record_exists(conn, change.target_kind, change.target_id)? {
+        let removed = read_fields(
+            conn,
+            change.target_kind,
+            change.target_id,
+            [&REMOVED_AT.to_owned()],
+        )?;
+        return Ok(!removed[REMOVED_AT].is_null()
+            && last_actor(conn, change.target_kind, change.target_id, REMOVED_AT)?
+                == Some(Actor::User));
     }
     Ok(false)
 }
@@ -1448,6 +1450,36 @@ impl Library {
     /// A change by id.
     pub fn change(&self, id: Id) -> Result<Change> {
         load_change(&self.conn, id)
+    }
+
+    /// The names that runs of the curator on any version of this source gave the people
+    /// they created and the user refused: removed, or whose creation they undid (as the
+    /// curator wrote them, whatever the person was renamed to since). The fingerprint of
+    /// a creation holds every field, so a later read that gives such a person another
+    /// role or alias would not be refused by it: the curator refuses the name.
+    pub fn people_refused_by_user(&self, source_id: Id) -> Result<Vec<String>> {
+        let creations: Vec<Change> = {
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT {CHANGE_COLUMNS} FROM change
+                 WHERE target_kind = 'person' AND operation = 'create' AND undoes_id IS NULL
+                   AND curation_id IN (
+                       SELECT cu.id FROM curation cu
+                       JOIN source_version v ON v.id = cu.version_id
+                       WHERE v.source_id = ?1)
+                 ORDER BY rowid"
+            ))?;
+            stmt.query_map([source_id.to_string()], change_row)?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let mut names = Vec::new();
+        for change in creations {
+            if refused(&self.conn, &change)?
+                && let Some(name) = change.after.get("name").and_then(Value::as_str)
+            {
+                names.push(name.to_owned());
+            }
+        }
+        Ok(names)
     }
 
     /// The history of a record, oldest first.

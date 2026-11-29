@@ -1542,3 +1542,134 @@ fn an_owner_another_source_handed_over_to_is_not_named_by_this_one() {
         same_person(&library)
     );
 }
+
+const GIULIA: &str = "Giulia Ferri della grafica prepara le bozze del catalogo.";
+const LUCA: &str = "Luca Moretti del fornitore porta i campioni giovedì.";
+
+/// The fake model for people only, a different reply on each read (the last one from
+/// then on).
+fn people_by_read(replies: Vec<Value>) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    let read = AtomicU32::new(0);
+    move |request: &Recorded| match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[]),
+        "extraction" => {
+            let at = read.fetch_add(1, Ordering::SeqCst) as usize;
+            extraction(replies[at.min(replies.len() - 1)].clone(), json!([]))
+        }
+        "filter" => keep_all(request),
+        "linking" => links(&[]),
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+fn named<'a>(people: &'a [Person], name: &str) -> Vec<&'a Person> {
+    people.iter().filter(|p| p.name == name).collect()
+}
+
+/// B19: a person the curator created and the user removed is not created again when the
+/// meeting is read again and the model gives them another role, or the name another
+/// alias (here none: someone else now goes by "Giulia"). Nor one whose creation the user
+/// undid.
+#[test]
+fn a_person_the_user_removed_stays_removed_when_the_model_changes_the_role() {
+    let server = MockServer::start_with(people_by_read(vec![
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Grafica",
+            "Giulia Ferri della grafica"
+        )]),
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Designer",
+            "Giulia Ferri della grafica"
+        )]),
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Grafica",
+            "Giulia Ferri della grafica"
+        )]),
+        json!([person_with_role(
+            "Luca Moretti",
+            "Fornitore",
+            "Luca Moretti del fornitore"
+        )]),
+        json!([person_with_role(
+            "Luca Moretti",
+            "Consulente esterno",
+            "Luca Moretti del fornitore"
+        )]),
+    ]));
+    let setup = Setup::new(&server);
+    let ids = meetings(&mut setup.lib(), 2);
+
+    setup.read(ids[0], &[GIULIA]);
+    {
+        let mut library = setup.lib();
+        let people = others(&library);
+        let giulia = named(&people, "Giulia Ferri");
+        assert_eq!(giulia.len(), 1, "{people:#?}");
+        assert_eq!(giulia[0].aliases, vec!["Giulia".to_owned()]);
+        library
+            .apply_change(NewChange::remove(
+                Actor::User,
+                TargetKind::Person,
+                giulia[0].id,
+            ))
+            .unwrap();
+    }
+
+    // Read again, with another role.
+    setup.read(ids[0], &[GIULIA]);
+    {
+        let people = others(&setup.lib());
+        assert!(
+            named(&people, "Giulia Ferri").is_empty(),
+            "the removed person came back with another role: {people:#?}"
+        );
+    }
+
+    // Read again with the first role, once someone else goes by "Giulia": the name gets
+    // no alias this time.
+    create(
+        &mut setup.lib(),
+        TargetKind::Person,
+        json!({"name": "Giulia Neri", "aliases": ["Giulia"]}),
+    );
+    setup.read(ids[0], &[GIULIA]);
+    {
+        let library = setup.lib();
+        let people = others(&library);
+        assert!(
+            named(&people, "Giulia Ferri").is_empty(),
+            "the removed person came back without the alias: {people:#?}"
+        );
+        assert!(
+            same_person(&library).is_empty(),
+            "{:#?}",
+            same_person(&library)
+        );
+    }
+
+    // A creation the user undid, read again with another role.
+    setup.read(ids[1], &[LUCA]);
+    {
+        let mut library = setup.lib();
+        let people = others(&library);
+        let luca = named(&people, "Luca Moretti");
+        assert_eq!(luca.len(), 1, "{people:#?}");
+        let creation = library
+            .creation(TargetKind::Person, luca[0].id)
+            .unwrap()
+            .unwrap();
+        library.undo_change(creation.id).unwrap();
+        assert!(named(&others(&library), "Luca Moretti").is_empty());
+    }
+    setup.read(ids[1], &[LUCA]);
+    setup.runner.stop();
+    let people = others(&setup.lib());
+    assert!(
+        named(&people, "Luca Moretti").is_empty(),
+        "the undone person came back with another role: {people:#?}"
+    );
+}
