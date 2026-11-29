@@ -36,11 +36,12 @@ use std::sync::Arc;
 use super::apply::{self, Input, Report};
 use super::linking::{self, KnownItem};
 use super::{KnownProject, PROMPT_VERSION, SourceError, SourceText, curate};
-use crate::jobs::{JobContext, JobError, JobHandler};
+use crate::jobs::{self, JobContext, JobError, JobHandler};
 use crate::providers::{self, ClientConfig, ProviderError, SecretStore, TaskModelClient};
 use crate::storage::{
     CurationState, Id, ItemFilter, ItemKind, ItemState, JOB_ERROR_NO_MODEL, JOB_WAITS_FOR_USER,
-    Job, JobKind, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind, TargetKind,
+    Job, JobKind, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind, StorageError,
+    TargetKind,
     Timestamp, date_of,
 };
 
@@ -336,8 +337,10 @@ impl Curate {
             text: &prepared.text,
         };
         let mut report = library.transaction(|library| -> Result<Report, JobError> {
-            let report = apply::apply(library, &input)?;
-            library.finish_curation(prepared.curation_id, CurationState::Done)?;
+            let report = apply::apply(library, &input).map_err(apply_error)?;
+            library
+                .finish_curation(prepared.curation_id, CurationState::Done)
+                .map_err(apply_error)?;
             Ok(report)
         })?;
         report.known_left_out = linked.known_left_out;
@@ -480,6 +483,26 @@ fn known_items(
     Ok((known.into_iter().map(|(_, item)| item).collect(), notes))
 }
 
+/// A storage error while applying a run, as the job's error. One that will happen again
+/// on the same run fails the job for good: a broken invariant (`Invalid`), a damaged value
+/// (`Corrupt`) or a broken constraint, since every retry would pay all the model calls
+/// again before failing the same way. The others (a busy database, a disk error, a record
+/// gone meanwhile) are retried, as any storage error.
+fn apply_error(err: StorageError) -> JobError {
+    let lasting = match &err {
+        StorageError::Invalid(_) | StorageError::Corrupt(_) => true,
+        StorageError::Sqlite(rusqlite::Error::SqliteFailure(failure, _)) => {
+            failure.code == rusqlite::ErrorCode::ConstraintViolation
+        }
+        _ => false,
+    };
+    if lasting {
+        JobError::permanent(jobs::error_code::STORAGE, err)
+    } else {
+        err.into()
+    }
+}
+
 /// Without a model for `extraction` the source waits in the queue instead of failing,
 /// until the user chooses one (#91): the processing indicator says why it waits, and the
 /// job runs as soon as a model is set ([`Library::set_task_model`]).
@@ -523,5 +546,40 @@ impl JobHandler for Curate {
         }
         library.start_backlog_reread()?;
         library.backlog_reread_source()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sqlite(code: std::os::raw::c_int) -> StorageError {
+        StorageError::Sqlite(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(code),
+            None,
+        ))
+    }
+
+    #[test]
+    fn a_storage_error_that_would_repeat_fails_the_run_for_good() {
+        for lasting in [
+            StorageError::Invalid("a new item is created with its id"),
+            StorageError::Corrupt("bad value".into()),
+            sqlite(rusqlite::ffi::SQLITE_CONSTRAINT),
+        ] {
+            let err = apply_error(lasting);
+            assert!(!err.retryable, "{err:?}");
+            assert_eq!(err.code, jobs::error_code::STORAGE);
+        }
+        for passing in [
+            sqlite(rusqlite::ffi::SQLITE_BUSY),
+            sqlite(rusqlite::ffi::SQLITE_IOERR),
+            sqlite(rusqlite::ffi::SQLITE_FULL),
+            StorageError::not_found("item", "x"),
+        ] {
+            let err = apply_error(passing);
+            assert!(err.retryable, "{err:?}");
+            assert_eq!(err.code, jobs::error_code::STORAGE);
+        }
     }
 }

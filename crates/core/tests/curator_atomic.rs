@@ -264,26 +264,70 @@ fn stand(request: &Recorded) -> Reply {
     }
 }
 
-#[test]
-fn a_failure_in_the_middle_of_apply_leaves_no_knowledge() {
+/// What a run of the curator can write, as one row per query: the knowledge, its
+/// history, the doubts, the pages and their jobs, and the knowledge search index.
+fn knowledge_snapshot(database: &rusqlite::Connection) -> Vec<(String, String)> {
+    let mut queries: Vec<String> = [
+        "assignment",
+        "person",
+        "person_alias",
+        "project",
+        "project_alias",
+        "item",
+        "evidence",
+        "change",
+        "doubt",
+        "curator_note",
+        "page",
+        "page_version",
+        "page_citation",
+        "knowledge_search",
+    ]
+    .iter()
+    .map(|table| format!("SELECT COUNT(*) FROM {table}"))
+    .collect();
+    queries.extend([
+        "SELECT COALESCE(group_concat(id || ':' || COALESCE(stale_since, '-'), ','), '')
+         FROM (SELECT id, stale_since FROM page ORDER BY id)"
+            .to_owned(),
+        "SELECT COUNT(*) FROM job WHERE kind = 'write_page'".to_owned(),
+    ]);
+    queries
+        .into_iter()
+        .map(|query| {
+            let value: rusqlite::types::Value =
+                database.query_row(&query, [], |row| row.get(0)).unwrap();
+            (query, format!("{value:?}"))
+        })
+        .collect()
+}
+
+/// Runs the curator on a meeting on Orsa whose write of the doubt about the new project
+/// fails with `trigger_body`: by then the run has assigned the source and created a
+/// person and an action. Returns the job as it settled, and checks that nothing of the
+/// run is left, that its curation is failed and that the usage of its calls stays.
+#[track_caller]
+fn fail_writing_the_doubt(trigger_body: &str) -> (Job, usize) {
     let server = MockServer::start_with(stand);
     let setup = Setup::new(&server);
-    let (orsa, meeting) = {
+    let meeting = {
         let mut library = setup.lib();
-        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
         let meeting = meeting(&mut library, ManualClock::START, &[STAND]);
-        (orsa, meeting)
+        // With a model for page writing, a page touched by the run queues its job.
+        let provider = library.providers().unwrap()[0].id;
+        library
+            .set_task_model(ModelTask::PageWriting, provider, MODEL)
+            .unwrap();
+        meeting
     };
-    // Writing the doubt about the new project fails: by then the run has assigned the
-    // source and created a person and an action.
-    setup
-        .database()
-        .execute_batch(
-            "CREATE TRIGGER fail_on_doubt BEFORE INSERT ON doubt
-             BEGIN SELECT RAISE(ABORT, 'injected failure'); END;",
-        )
+    let database = setup.database();
+    database
+        .execute_batch(&format!(
+            "CREATE TRIGGER fail_on_doubt BEFORE INSERT ON doubt BEGIN {trigger_body}; END;"
+        ))
         .unwrap();
-    let people_before = setup.lib().people().unwrap().len();
+    let before = knowledge_snapshot(&database);
 
     let (runner, events) = setup.start();
     runner.enqueue(JobKind::Curate, meeting).unwrap();
@@ -291,18 +335,12 @@ fn a_failure_in_the_middle_of_apply_leaves_no_knowledge() {
     runner.stop();
     assert_eq!(job.error_code.as_deref(), Some("storage"), "{job:?}");
 
+    // Nothing of the run is left: no assignment, person, item, evidence, change or
+    // doubt, no page marked stale or job queued for it, nothing in the search index.
+    assert_eq!(knowledge_snapshot(&database), before);
     let library = setup.lib();
-    // Nothing of the run is left: no assignment, no person, no item, no change.
     assert!(library.assignments(meeting).unwrap().is_empty());
-    assert_eq!(library.people().unwrap().len(), people_before);
     assert!(library.items(&ItemFilter::default()).unwrap().is_empty());
-    assert!(
-        library
-            .recent_changes(Actor::Curator, 100)
-            .unwrap()
-            .is_empty()
-    );
-    assert!(library.project_history(orsa).unwrap().len() == 1);
     // The run is recorded as failed, not running.
     let version = library.current_version(meeting).unwrap().unwrap().id;
     let states: Vec<CurationState> = library
@@ -313,7 +351,29 @@ fn a_failure_in_the_middle_of_apply_leaves_no_knowledge() {
         .collect();
     assert_eq!(states, [CurationState::Failed]);
     // The calls were paid for: their usage stays.
-    assert_eq!(library.usage_since(0).unwrap().requests, 3);
+    let paid = library.usage_since(0).unwrap().requests as usize;
+    assert_eq!(paid, server.requests().len());
+    (job, paid)
+}
+
+#[test]
+fn a_failure_in_the_middle_of_apply_leaves_no_knowledge() {
+    // A constraint broken while writing would break again: the job fails for good after
+    // one paid run, instead of paying every call again on each retry.
+    let (job, paid) = fail_writing_the_doubt("SELECT RAISE(ABORT, 'injected failure')");
+    assert_eq!(job.state, JobState::Failed, "{job:?}");
+    assert_eq!(job.attempts, 1);
+    assert_eq!(paid, 3);
+}
+
+#[test]
+fn a_storage_error_of_another_kind_while_applying_is_retried() {
+    // An error that is not a broken invariant or constraint (here an unknown function,
+    // `SQLITE_ERROR`) puts the job back in the queue, as a busy database does.
+    let (job, paid) = fail_writing_the_doubt("SELECT no_such_function()");
+    assert_eq!(job.state, JobState::Queued, "{job:?}");
+    assert_eq!(job.attempts, 1);
+    assert_eq!(paid, 3);
 }
 
 #[test]
