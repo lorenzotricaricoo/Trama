@@ -40,7 +40,7 @@ import { ActionRow, useActionHandlers } from './ActionRow';
 import { AliasDialog } from './AliasDialog';
 import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes, type CuratorNotesHandle } from './CuratorNotes';
-import { initials, personName, useDay } from './format';
+import { initials, personName, quoteText, useDay } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
 import { MergeDialog } from './MergeDialog';
 import { Overview } from './Overview';
@@ -430,7 +430,7 @@ function PersonDetail({
               const atMeeting = source.kind === 'meeting' && mention.atMs !== null;
               return (
                 <li key={`${mention.sourceId}-${index}`} className="pp-mention">
-                  <q className="pp-quote">{mention.quote}</q>
+                  <q className="pp-quote">{quoteText(source, mention.quote)}</q>
                   <Button
                     className="pp-ts"
                     aria-label={

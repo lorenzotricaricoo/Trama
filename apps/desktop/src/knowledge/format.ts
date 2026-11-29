@@ -46,6 +46,38 @@ export function personName(t: Translate, person: Pick<Person, 'name' | 'isMe'>):
   return person.name || (person.isMe ? t('person-me') : '');
 }
 
+/**
+ * A quote from a note as plain text: the Markdown marks (emphasis, code, headings, list and
+ * quote markers, links, images) are dropped and lines run together. Display only: the stored
+ * quote is left as it is, so it still matches the source it is opened in.
+ */
+export function plainQuote(quote: string): string {
+  return quote
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/^\s*(?:>\s*)*/, '')
+        .replace(/^(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/, ''),
+    )
+    .join(' ')
+    .replace(/!?\[\[([^\]]*)\]\]/g, '$1')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__|~~)(.+?)\1/g, '$2')
+    .replace(/(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])/g, '$1')
+    .replace(/(?<![\w_])_(?!\s)(.+?)(?<!\s)_(?![\w_])/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * A quote as it is shown: a note's quote loses its Markdown marks; a meeting's quote is
+ * speech and is shown as it is (`2 * 3`, `# 5`, `a > b` are not Markdown there).
+ */
+export function quoteText(source: Pick<SourceRow, 'kind'> | null | undefined, quote: string) {
+  return source?.kind === 'note' ? plainQuote(quote) : quote;
+}
+
 /** The number a citation shows: its source's position in the page's list, from 1. */
 export function citationNumber(sources: readonly SourceRow[], citation: Citation): number {
   return sources.findIndex((source) => source.id === citation.sourceId) + 1;
