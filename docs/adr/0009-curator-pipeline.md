@@ -169,7 +169,9 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   recorded as a change by the user. The curator never applies the same change again over
   the user's decision. Accepting a doubt about an item is not an edit of it, though: the
   curator may still update and close that item from later sources, until the user edits
-  it by hand ([data model](../architecture/data-model.md#change), #178).
+  it by hand ([data model](../architecture/data-model.md#change), #178). A "no" to
+  closing or updating an item, from any source or from the maintenance pass, makes that
+  kind of change to the item asked, never applied on its own.
 - The **maintenance pass** (the `maintain` job, [data model](../architecture/data-model.md#maintenance-pass))
   applies nothing on its own. It only asks: two people or two projects that may be the
   same, two decisions in force that may contradict each other, and an action open for a

@@ -1764,3 +1764,373 @@ fn undoing_a_mention_refuses_it_from_that_source_only() {
     assert_eq!(quotes_of(&library, bianchi), ["Luca Bianchi conferma"]);
     assert_eq!(library.person(bianchi).unwrap().role, "");
 }
+
+// A "no" about an item, from any source or from the maintenance pass (#178).
+
+/// The first change of the option a doubt proposes.
+fn proposal(doubt: &Doubt) -> &ProposedChange {
+    &doubt
+        .question
+        .options
+        .iter()
+        .find(|o| o.key == doubt.question.proposal)
+        .unwrap()
+        .changes[0]
+}
+
+/// The open doubts that propose changing `item` with `operation`.
+fn doubts_about(library: &Library, item: Id, operation: Operation) -> Vec<Doubt> {
+    library
+        .open_doubts()
+        .unwrap()
+        .into_iter()
+        .filter(|d| proposal(d).target_id == Some(item) && proposal(d).operation == operation)
+        .collect()
+}
+
+/// What a meeting says of Paola's plan: its line, and the action the model finds in it
+/// (its text, status and quote).
+struct News {
+    line: &'static str,
+    text: &'static str,
+    status: &'static str,
+    said: &'static str,
+}
+
+const PLAN_SENT: News = News {
+    line: PLAN_DONE,
+    text: "Il piano di comunicazione di Orsa è stato inviato",
+    status: "closed",
+    said: "il piano di comunicazione di Orsa è pronto",
+};
+const PLAN_SHIPPED: News = News {
+    line: "Paola conferma: il piano di comunicazione di Orsa è stato spedito al cliente.",
+    text: "Il piano di comunicazione di Orsa è stato spedito",
+    status: "closed",
+    said: "il piano di comunicazione di Orsa è stato spedito",
+};
+const PLAN_FOR_PRINT: News = News {
+    line: PLAN_WIDER,
+    text: PLAN_PRINT,
+    status: "open",
+    said: "il piano di comunicazione di Orsa va esteso anche alla stampa",
+};
+const PLAN_FOR_LOCAL_PRINT: News = News {
+    line: "Paola: il piano di comunicazione di Orsa copre anche la stampa locale.",
+    text: "Preparare il piano di comunicazione di Orsa anche per la stampa locale",
+    status: "open",
+    said: "copre anche la stampa locale",
+};
+
+/// The fake model for Paola's plan. The meeting that opens it is unsure of it (a doubt
+/// the user accepts); a meeting that says `sure` links it to the plan with `relation`,
+/// sure; any other says `asked`, linked the same way, unsure.
+fn plan_news(
+    relation: &'static str,
+    asked: &'static News,
+    sure: &'static News,
+) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    move |request: &Recorded| {
+        let text = user(request);
+        if text.contains("preparo io il piano") {
+            return match step(request).as_str() {
+                "meeting_summary" => summary(),
+                "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+                "extraction" => extraction(
+                    json!([person("Paola Neri", "Sono Paola Neri")]),
+                    json!([action(
+                        PLAN_TEXT,
+                        "Paola Neri",
+                        "open",
+                        "preparo io il piano di comunicazione di Orsa entro venerdì",
+                        UNSURE
+                    )]),
+                ),
+                "filter" => keep_all(request),
+                "linking" => links(&[]),
+                other => panic!("unexpected request {other}"),
+            };
+        }
+        let (news, confidence) = if text.contains(sure.said) {
+            (sure, SURE)
+        } else {
+            (asked, UNSURE)
+        };
+        match step(request).as_str() {
+            "meeting_summary" => summary(),
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+            "extraction" => extraction(
+                json!([person("Paola", "Paola")]),
+                json!([action(news.text, "Paola", news.status, news.said, SURE)]),
+            ),
+            "filter" => keep_all(request),
+            "linking" => {
+                let known = linking_list(request, "KNOWN ITEMS");
+                let new = linking_list(request, "NEW ITEMS");
+                let plan = id_exact(&known, PLAN_TEXT);
+                let found = id_exact(&new, news.text);
+                links(&[(&found, &plan, relation, confidence)])
+            }
+            other => panic!("unexpected request {other}"),
+        }
+    }
+}
+
+/// Paola's plan, made by the user accepting the doubt of the meeting that opens it.
+fn accept_the_plan(setup: &Setup, meeting: Id) -> Id {
+    setup.read(meeting, &[PLAN]);
+    let mut library = setup.lib();
+    let doubts = library.open_doubts().unwrap();
+    let doubt = item_doubt(&doubts, PLAN_TEXT).id;
+    library
+        .answer_doubt(doubt, DoubtAnswer::choose("yes"))
+        .unwrap();
+    actions_with_text(&library, PLAN_TEXT).pop().unwrap().id
+}
+
+/// Answers "no" to the one open doubt that proposes changing `item` with `operation`.
+fn decline(setup: &Setup, item: Id, operation: Operation) {
+    let mut library = setup.lib();
+    let doubts = doubts_about(&library, item, operation);
+    assert_eq!(doubts.len(), 1, "{:#?}", library.open_doubts().unwrap());
+    library
+        .answer_doubt(doubts[0].id, DoubtAnswer::choose("no"))
+        .unwrap();
+}
+
+/// What a doubt proposes for `change`.
+fn as_proposed(change: NewChange) -> ProposedChange {
+    ProposedChange {
+        operation: change.operation,
+        target_kind: change.target_kind,
+        target_id: change.target_id,
+        after: change.after,
+        evidence: vec![],
+        depends_on: None,
+        depends_on_id: None,
+    }
+}
+
+/// A doubt of the maintenance pass (no run), answered `answer`; its proposal is the
+/// first option.
+fn answered_maintenance_doubt(
+    library: &mut Library,
+    kind: DoubtKind,
+    options: Vec<(&str, Option<NewChange>)>,
+    answer: &str,
+) {
+    let options: Vec<DoubtOption> = options
+        .into_iter()
+        .map(|(key, change)| DoubtOption {
+            key: key.into(),
+            changes: change.map(as_proposed).into_iter().collect(),
+        })
+        .collect();
+    let doubt = library
+        .add_doubt(NewDoubt {
+            kind,
+            curation_id: None,
+            question: DoubtQuestion {
+                proposal: options[0].key.clone(),
+                confidence: Some(0.5),
+                options,
+            },
+            evidence: vec![],
+        })
+        .unwrap();
+    library
+        .answer_doubt(doubt.id, DoubtAnswer::choose(answer))
+        .unwrap();
+}
+
+/// B6 opened a gap: "no" to closing an item the user accepted writes nothing on it.
+/// Another meeting sure that it is done asks again, and does not close it.
+#[test]
+fn an_accepted_action_the_user_said_is_not_done_is_asked_about_not_closed() {
+    let server = MockServer::start_with(plan_news("closes", &PLAN_SENT, &PLAN_SHIPPED));
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 3)
+    };
+    let plan = accept_the_plan(&setup, ids[0]);
+    setup.read(ids[1], &[PLAN_SENT.line]);
+    decline(&setup, plan, Operation::Close);
+
+    setup.read(ids[2], &[PLAN_SHIPPED.line]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(
+        library.item(plan).unwrap().item.state,
+        ItemState::Open,
+        "closed on its own after the user said it was not done"
+    );
+    let asked = doubts_about(&library, plan, Operation::Close);
+    assert_eq!(asked.len(), 1, "{:#?}", library.open_doubts().unwrap());
+    assert_eq!(asked[0].kind, DoubtKind::CloseAction);
+}
+
+/// The same for an update the user said no to: asked again, not applied.
+#[test]
+fn an_accepted_action_whose_update_the_user_refused_is_asked_about_not_updated() {
+    let server =
+        MockServer::start_with(plan_news("updates", &PLAN_FOR_PRINT, &PLAN_FOR_LOCAL_PRINT));
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 3)
+    };
+    let plan = accept_the_plan(&setup, ids[0]);
+    setup.read(ids[1], &[PLAN_FOR_PRINT.line]);
+    decline(&setup, plan, Operation::Update);
+
+    setup.read(ids[2], &[PLAN_FOR_LOCAL_PRINT.line]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(
+        library.item(plan).unwrap().item.text,
+        PLAN_TEXT,
+        "updated on its own after the user said no"
+    );
+    let asked = doubts_about(&library, plan, Operation::Update);
+    assert_eq!(asked.len(), 1, "{:#?}", library.open_doubts().unwrap());
+    assert_eq!(asked[0].kind, DoubtKind::Item);
+}
+
+/// "Is it still open?" from the maintenance pass, answered "still open": a meeting sure
+/// that the action is done asks, and does not close it.
+#[test]
+fn an_action_the_maintenance_pass_was_told_is_open_is_asked_about_not_closed() {
+    let server = MockServer::start_with(plan_news("closes", &PLAN_SENT, &PLAN_SHIPPED));
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let plan = accept_the_plan(&setup, ids[0]);
+    {
+        let close = |state| Some(NewChange::close(Actor::User, plan, state));
+        answered_maintenance_doubt(
+            &mut setup.lib(),
+            DoubtKind::CloseAction,
+            vec![
+                ("done", close(ItemState::Done)),
+                ("open", None),
+                ("dropped", close(ItemState::Dropped)),
+            ],
+            "open",
+        );
+    }
+
+    setup.read(ids[1], &[PLAN_SHIPPED.line]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(
+        library.item(plan).unwrap().item.state,
+        ItemState::Open,
+        "closed on its own after the user said it was still open"
+    );
+    let asked = doubts_about(&library, plan, Operation::Close);
+    assert_eq!(asked.len(), 1, "{:#?}", library.open_doubts().unwrap());
+}
+
+/// "Does the newer decision replace this one?" from the maintenance pass, answered no,
+/// about a decision the user accepted: a meeting sure that another decision replaces it
+/// asks, and does not mark it replaced.
+#[test]
+fn a_decision_the_maintenance_pass_was_told_stands_is_asked_about_not_replaced() {
+    let server = MockServer::start_with(|request: &Recorded| {
+        let first = user(request).contains("è fissato al 12 maggio");
+        let (text, said, confidence) = if first {
+            (
+                "Il lancio di Orsa è il 12 maggio",
+                "fissato al 12 maggio",
+                UNSURE,
+            )
+        } else {
+            (
+                "Il lancio di Orsa slitta al 19 maggio",
+                "slitta al 19 maggio",
+                SURE,
+            )
+        };
+        match step(request).as_str() {
+            "meeting_summary" => summary(),
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+            "extraction" => extraction_with_decisions(
+                json!([]),
+                json!([decision(text, said, confidence)]),
+                json!([]),
+            ),
+            "filter" => keep_all(request),
+            "linking" if first => links(&[]),
+            "linking" => {
+                let known = linking_list(request, "KNOWN ITEMS");
+                let new = linking_list(request, "NEW ITEMS");
+                let old = id_exact(&known, "Il lancio di Orsa è il 12 maggio");
+                let moved = id_exact(&new, text);
+                links(&[(&moved, &old, "replaces", SURE)])
+            }
+            other => panic!("unexpected request {other}"),
+        }
+    });
+    let setup = Setup::new(&server);
+    let (orsa, ids) = {
+        let mut library = setup.lib();
+        (project(&mut library, "Orsa"), meetings(&mut library, 2))
+    };
+    setup.read(ids[0], &[DATE]);
+    let old = {
+        let mut library = setup.lib();
+        let doubts = library.open_doubts().unwrap();
+        assert_eq!(doubts.len(), 1, "{doubts:#?}");
+        assert_eq!(doubts[0].kind, DoubtKind::Item);
+        library
+            .answer_doubt(doubts[0].id, DoubtAnswer::choose("yes"))
+            .unwrap();
+        let old = library
+            .items(&ItemFilter {
+                kind: Some(ItemKind::Decision),
+                ..ItemFilter::default()
+            })
+            .unwrap()
+            .pop()
+            .unwrap()
+            .item
+            .id;
+        let newer = create(
+            &mut library,
+            TargetKind::Item,
+            json!({"kind": "decision", "text": "Il lancio di Orsa è a giugno",
+                   "project_id": orsa.to_string()}),
+        );
+        let replace = NewChange::update(
+            Actor::User,
+            TargetKind::Item,
+            old,
+            fields(json!({"state": "replaced", "replaced_by_id": newer.to_string()})),
+        );
+        answered_maintenance_doubt(
+            &mut library,
+            DoubtKind::ReplaceDecision,
+            vec![("yes", Some(replace)), ("no", None)],
+            "no",
+        );
+        old
+    };
+
+    setup.read(ids[1], &[NEW_DATE]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(
+        library.item(old).unwrap().item.state,
+        ItemState::Active,
+        "replaced on its own after the user said it stands"
+    );
+    let asked = doubts_about(&library, old, Operation::Update);
+    assert_eq!(asked.len(), 1, "{:#?}", library.open_doubts().unwrap());
+    assert_eq!(asked[0].kind, DoubtKind::ReplaceDecision);
+}

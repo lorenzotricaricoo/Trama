@@ -694,10 +694,28 @@ undid is not applied again ([ADR 0009](../adr/0009-curator-pipeline.md#what-it-m
 But **on an item it is not an edit**: accepting a doubt takes the curator's proposal, so
 an item that exists, was closed or was marked replaced because the user accepted a doubt
 is still the curator's to update (text, owner, deadline) and close from later sources,
-like one it made on its own (decision of 2026-11-29, #178). A field the user then edits by
-hand is theirs again. A project created or an assignment made by answering a doubt stays
-the user's, as before, and so does an item the user accepted when its source no longer
-says it: the curator does not take it back.
+like one it made on its own (decision of 2026-11-29, #178). A field the user then edits
+by hand is theirs again. A project created or an assignment made by answering a doubt
+stays the user's, as before, and so does an item the user accepted when its source no
+longer says it: the curator does not take it back.
+
+A "no" to changing an item writes nothing on the item, so the field guard does not see
+it. The curator remembers it from the doubt instead. Every answered doubt (`item`,
+`close_action` or `replace_decision`, from any source or from the maintenance pass)
+whose proposal closes or updates a known item, and whose answer is another option ("no",
+"still open", "dropped" for "done"…), makes the curator ask, never apply on its own, the
+same kind of change to that item: a doubt of the same kind, with the same operation
+(close or update) on the same item. An update is any update: a "no" to its new text also
+makes a new owner or deadline asked. The curator still applies on its own what it is
+sure of about other items, and the same source's refusals still drop a change outright.
+This holds for every item, also one the curator made on its own, where the "no" was
+already not seen before 2026-11-30.
+
+Purging a source from the trash deletes its doubts, and the changes made by answering
+them lose their `doubt_id`. An item the user accepted from a purged source then counts
+as made by hand: its fields are the user's, and the curator no longer changes them (the
+conservative side). A "no" to a doubt of a purged source no longer makes the curator
+ask.
 
 **Items changed by mistake in 0.2.0 and 0.2.1.** When the known items of a source's
 projects did not all fit in the linking request, a link could go to the wrong known item

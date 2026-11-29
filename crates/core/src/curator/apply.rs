@@ -224,6 +224,9 @@ struct Applier<'a, 'l> {
     /// Changes the user answered "no" to about this source, whose quote it still says:
     /// they are not made on its own either.
     refused: Vec<Refusal>,
+    /// Changes to known items the user did not take in a doubt, about any source: the
+    /// same kind of change to that item is asked, not applied on its own.
+    declined: Vec<Declined>,
     /// Answered questions that may be the refused change but may not (another owner, a
     /// note the user edited since): asked once more by this run.
     asked_once_more: HashSet<(DoubtKind, String)>,
@@ -631,6 +634,54 @@ impl Refusal {
     }
 }
 
+/// A change to a known item that the user did not take in a doubt, from any source or
+/// from the maintenance pass: closing it ("no", "still open", or another state) or
+/// updating it (its text, owner or deadline, or marking a decision replaced). The "no"
+/// writes nothing on the item, so neither the field guard nor a source's [`Refusal`]
+/// sees it. A change of the same doubt kind and operation to that item may be what the
+/// user said no to, or news from a later source: it is asked, never applied on its own
+/// (#178). This holds for items the curator made on its own too.
+struct Declined {
+    kind: DoubtKind,
+    operation: Operation,
+    item: Id,
+}
+
+impl Declined {
+    /// What an answered doubt declined, if it proposed closing or updating an item and
+    /// the user chose another option.
+    fn of(doubt: &Doubt) -> Option<Self> {
+        if doubt.answer.as_ref()?.option == doubt.question.proposal {
+            return None;
+        }
+        let first = doubt
+            .question
+            .options
+            .iter()
+            .find(|option| option.key == doubt.question.proposal)?
+            .changes
+            .first()?;
+        let changes_item = first.target_kind == TargetKind::Item
+            && matches!(first.operation, Operation::Close | Operation::Update);
+        changes_item.then_some(Self {
+            kind: doubt.kind,
+            operation: first.operation,
+            item: first.target_id?,
+        })
+    }
+
+    fn verdict(&self, kind: DoubtKind, change: &NewChange) -> Verdict {
+        if self.kind == kind
+            && self.operation == change.operation
+            && change.target_id == Some(self.item)
+        {
+            Verdict::Ask
+        } else {
+            Verdict::Free
+        }
+    }
+}
+
 impl<'a, 'l> Applier<'a, 'l> {
     fn new(library: &'l mut Library, input: &'a Input<'a>) -> Result<Self> {
         let mut asked: HashMap<DoubtKind, HashSet<String>> = HashMap::new();
@@ -686,6 +737,16 @@ impl<'a, 'l> Applier<'a, 'l> {
             };
             refused.extend(Refusal::of(&doubt, &subject, input.text));
             asked.entry(doubt.kind).or_default().insert(subject);
+        }
+        let mut declined = Vec::new();
+        for kind in [
+            DoubtKind::Item,
+            DoubtKind::CloseAction,
+            DoubtKind::ReplaceDecision,
+        ] {
+            for doubt in library.answered_doubts(kind)? {
+                declined.extend(Declined::of(&doubt));
+            }
         }
 
         let mut previous = HashMap::new();
@@ -810,6 +871,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             report: Report::default(),
             asked,
             refused,
+            declined,
             asked_once_more: HashSet::new(),
             earlier,
             asked_again: HashSet::new(),
@@ -877,6 +939,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             .refused
             .iter()
             .map(|refusal| refusal.verdict(kind, change, subject.as_deref(), &quote))
+            .chain(self.declined.iter().map(|d| d.verdict(kind, change)))
             .max()
             .unwrap_or(Verdict::Free);
         if verdict == Verdict::Refused {
