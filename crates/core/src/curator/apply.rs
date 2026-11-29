@@ -11,7 +11,9 @@
 //!   A source read again finds the person it gave that name to (quoted, owner of its
 //!   items, or created by it), or the one the user said they are, instead of making a new
 //!   one each time (never someone the run names otherwise, nor someone with a longer
-//!   name, unless the user said so); a first read is unchanged;
+//!   name, unless the user said so); a first read is unchanged. A person a run on the
+//!   source created and the user removed (or undid) is not created again by a later read
+//!   of it for the same name, whatever role or alias the model gives them this time;
 //! - every item depends on the **assignment** that brought it (`depends_on_id`), so
 //!   undoing the assignment undoes its items;
 //! - the change API leaves alone a change the user undid and a field the user changed
@@ -257,6 +259,10 @@ struct People {
     claimed: HashMap<Id, HashSet<String>>,
     /// Names resolved during this run.
     resolved: HashMap<String, Option<Id>>,
+    /// Folded names of the people earlier runs on the source created and the user
+    /// removed, or whose creation they undid: not created again, whatever role or alias
+    /// this run gives them.
+    refused: HashSet<String>,
 }
 
 impl People {
@@ -743,11 +749,17 @@ impl<'a, 'l> Applier<'a, 'l> {
                     .insert(last);
             }
         }
+        let refused_people = library
+            .people_refused_by_user(input.source_id)?
+            .iter()
+            .map(|name| fold_name(name))
+            .collect();
         let mut people = People {
             mentioned,
             mentioned_before,
             merged_names,
             in_earlier_doubt,
+            refused: refused_people,
             ..People::default()
         };
         for person in library.people()? {
@@ -1028,6 +1040,13 @@ impl<'a, 'l> Applier<'a, 'l> {
             }
             self.people.resolved.insert(folded, Some(id));
             return Ok(Some(id));
+        }
+        if self.people.refused.contains(&folded) {
+            // The user removed the person an earlier read of the source made for this
+            // name, or undid them: not again, though the role or alias may differ.
+            self.report.refused += 1;
+            self.people.resolved.insert(folded, None);
+            return Ok(None);
         }
         let alike = if exact.is_empty() {
             self.people.alike(&folded)
