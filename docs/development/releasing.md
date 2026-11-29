@@ -59,6 +59,13 @@ The version is written in three places, and `npm run bundle` stops if they diffe
    consistency between the layers, docs and Wiki) and ends with a refactor plan; the
    chosen refactors become their own issues.
 
+   **When.** The review is done once per phase: after the release that closes a phase
+   (`0.1.0` for phase 1, `0.2.0` for phase 2), comparing it with the previous phase's
+   release. Pre-releases and patch releases inside a phase have none. If a review is
+   skipped, the next one covers the whole codebase, not only the changes since the
+   previous version: the review of `0.1.0`, skipped when it was released, covers the whole
+   codebase.
+
 ## Manual checks
 
 On the bundle built in step 4, installed in `/Applications`. The flows are those of the
