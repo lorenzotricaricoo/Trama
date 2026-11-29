@@ -1,9 +1,26 @@
-import { motion } from 'motion/react';
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { motion, type Variants } from 'motion/react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { Button, ToggleButton, ToggleButtonGroup, Toolbar, type Key } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import type { Job } from '../jobs/useJobs';
+import type { Citation, Project } from '../knowledge/api';
+import {
+  ExtractedTile,
+  LinksTile,
+  ProjectChip,
+  useSourceKnowledge,
+} from '../knowledge/SourceKnowledge';
 import { duration, ease } from '../motion';
 import type { NotePassage } from '../shell/navigation';
+import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
 import {
   CheckSquareIcon,
@@ -16,6 +33,7 @@ import {
   NoteIcon,
   PencilSimpleLineIcon,
   QuotesIcon,
+  SidebarSimpleIcon,
   TextBIcon,
   TextHIcon,
   TextItalicIcon,
@@ -27,6 +45,7 @@ import { onQuitFlush } from './flush';
 import { afterLeftScreens, trackLeftScreen } from './pending';
 import { NoteEditor, type FormatAction, type NoteEditorHandle } from './NoteEditor';
 import { NotePreview } from './NotePreview';
+import { useCuratorColumn } from './useCuratorColumn';
 
 interface NoteScreenProps {
   /** The note to open; undefined for a new note, created when the first text is saved. */
@@ -34,11 +53,36 @@ interface NoteScreenProps {
   /** Navigation entry of this screen, to record the new note's id in it. */
   entry: number;
   onCreated: (entry: number, noteId: string) => void;
-  /** Shows a short message, for a link that can't be opened. */
-  onNotice: (message: string) => void;
+  /** Shows a short message: a link that can't be opened, a project linked (with Undo). */
+  onNotice: ShowNotice;
   /** A passage to open at, from a citation: it is selected in the text. */
   passage?: NotePassage;
+  /** The jobs, to read the curator's work again when one on this note starts or ends. */
+  jobs?: readonly Job[];
+  /** Every project, to link the note to one. */
+  projects?: readonly Project[];
+  /** The note's projects changed: the projects' counts change too. */
+  onProjectsChanged?: () => void;
+  onOpenProject?: (projectId: string) => void;
+  onOpenPerson?: (personId: string) => void;
 }
+
+const noop = () => undefined;
+
+/** The curator's column fades in, its tiles one after the other. */
+const column: Variants = {
+  hide: { opacity: 0, x: 8 },
+  show: {
+    opacity: 1,
+    x: 0,
+    transition: {
+      duration: duration.d3,
+      ease: ease.out,
+      staggerChildren: 0.045,
+      delayChildren: 0.03,
+    },
+  },
+};
 
 type Loaded =
   | { state: 'loading' }
@@ -117,6 +161,11 @@ export default function NoteScreen({
   onCreated,
   onNotice,
   passage,
+  jobs = [],
+  projects = [],
+  onProjectsChanged = noop,
+  onOpenProject = noop,
+  onOpenPerson = noop,
 }: NoteScreenProps) {
   const { t, locale } = useI18n();
   // What this screen opened with; a new note gets its id later without reloading.
@@ -139,6 +188,12 @@ export default function NoteScreen({
   useEffect(() => {
     latest.current = { entry, onCreated };
   });
+  // The note's id once it exists: a new note gets one with its first save.
+  const [sourceId, setSourceId] = useState<string | undefined>(noteId);
+  // Saves since the page opened: an edit after the curator read the note makes its work
+  // belong to an earlier version, so the column is read again after each save.
+  const [saves, setSaves] = useState(0);
+  const [asideOpen, setAsideOpen] = useCuratorColumn();
 
   // Reads the note once the writes of screens left earlier are done: coming Back to a new
   // note whose creation was still running opens that note instead of creating another.
@@ -162,6 +217,7 @@ export default function NoteScreen({
         if (!active) return;
         if (ready.state === 'ready') {
           draft.current = { title: ready.title, body: ready.body };
+          setSourceId(ready.id);
           setTitle(ready.title);
           setBody(ready.body);
           // Nothing to read yet: open ready to write.
@@ -193,6 +249,7 @@ export default function NoteScreen({
           const note = await createNote(next.title, next.body);
           id = note.id;
           stored = next;
+          setSourceId(note.id);
           latest.current.onCreated(opened.entry, note.id);
           return;
         }
@@ -207,7 +264,10 @@ export default function NoteScreen({
       },
       (next) => {
         setStatus(next);
-        if (next === 'saved') setSavedAt(Date.now());
+        if (next === 'saved') {
+          setSavedAt(Date.now());
+          setSaves((count) => count + 1);
+        }
       },
     );
     saver.current = autosaver;
@@ -236,6 +296,35 @@ export default function NoteScreen({
     };
   }, [ready, readyId, opened]);
 
+  // What the curator made of the note, read again when a job on it starts or ends, and
+  // after each save.
+  const jobsKey = jobs
+    .filter((job) => job.targetId === sourceId)
+    .map((job) => `${job.id}:${job.state}`)
+    .join(',');
+  const knowledge = useSourceKnowledge(sourceId, `${jobsKey}|${saves}`);
+  const reloadLinks = knowledge.reload;
+  const linksChanged = useCallback(() => {
+    reloadLinks();
+    onProjectsChanged();
+  }, [reloadLinks, onProjectsChanged]);
+
+  /** Opens a quote of this note: its stretch selected in the editor, and in view. */
+  const cite = (citation: Citation) => {
+    const range = findPassage(draft.current.body, {
+      quote: citation.quote,
+      start: citation.charStart,
+      end: citation.charEnd,
+    });
+    if (!range) {
+      onNotice(t('note-passage-gone'));
+      return;
+    }
+    if (mode === 'read') setMode('write');
+    // After the editor pane is shown again.
+    requestAnimationFrame(() => editor.current?.select(range));
+  };
+
   const change = (next: Partial<Draft>) => {
     draft.current = { ...draft.current, ...next };
     saver.current?.change(encode(draft.current));
@@ -255,6 +344,7 @@ export default function NoteScreen({
     [loaded, locale],
   );
   const words = useMemo(() => countWords(preview), [preview]);
+  const showAside = asideOpen && sourceId !== undefined && knowledge.knowledge !== null;
   const statusText =
     status === 'saved' && savedAt !== null
       ? t('note-status-saved-at', {
@@ -315,6 +405,13 @@ export default function NoteScreen({
           {statusText}
         </span>
       </header>
+      {(knowledge.knowledge?.projects.length ?? 0) > 0 && (
+        <div className="mt-metas note-metas">
+          {knowledge.knowledge?.projects.map((project) => (
+            <ProjectChip key={project.id} project={project} onOpen={onOpenProject} />
+          ))}
+        </div>
+      )}
       <div className="visually-hidden" role="alert">
         {status === 'error' ? t('note-status-error') : ''}
       </div>
@@ -365,40 +462,77 @@ export default function NoteScreen({
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
+        {sourceId !== undefined && (
+          <Hint
+            label={asideOpen ? t('note-curator-hide') : t('note-curator-show')}
+            placement="bottom"
+          >
+            <ToggleButton
+              className="icon-btn note-aside-toggle"
+              aria-label={t('source-curator-aside')}
+              isSelected={asideOpen}
+              onChange={setAsideOpen}
+            >
+              <SidebarSimpleIcon aria-hidden />
+            </ToggleButton>
+          </Hint>
+        )}
       </div>
 
-      <div className="note-panes" data-mode={mode}>
-        {/* The editor stays mounted in every mode, so undo and the caret survive a switch. */}
-        <div className="note-pane note-pane-edit" hidden={mode === 'read'}>
-          {loaded.state === 'ready' && (
-            <NoteEditor
-              ref={editor}
-              initialText={loaded.body}
-              label={t('note-editor-label')}
-              placeholder={t('note-placeholder')}
-              autoFocus={opened.noteId === undefined}
-              selection={passage ? findPassage(loaded.body, passage) : undefined}
-              onChange={(text) => {
-                setBody(text);
-                change({ body: text });
+      <div className="note-work" data-aside={showAside || undefined}>
+        <div className="note-panes" data-mode={mode}>
+          {/* The editor stays mounted in every mode, so undo and the caret survive a switch. */}
+          <div className="note-pane note-pane-edit" hidden={mode === 'read'}>
+            {loaded.state === 'ready' && (
+              <NoteEditor
+                ref={editor}
+                initialText={loaded.body}
+                label={t('note-editor-label')}
+                placeholder={t('note-placeholder')}
+                autoFocus={opened.noteId === undefined}
+                selection={passage ? findPassage(loaded.body, passage) : undefined}
+                onChange={(text) => {
+                  setBody(text);
+                  change({ body: text });
+                }}
+                onBlur={() => void saver.current?.flush()}
+              />
+            )}
+          </div>
+          {mode !== 'write' && (
+            <div
+              className="note-pane note-pane-preview"
+              onDoubleClick={() => {
+                if (mode === 'read') setMode('write');
               }}
-              onBlur={() => void saver.current?.flush()}
-            />
+            >
+              <NotePreview
+                text={preview}
+                empty={t('note-preview-empty')}
+                onLinkFailed={() => onNotice(t('note-link-failed'))}
+              />
+            </div>
           )}
         </div>
-        {mode !== 'write' && (
-          <div
-            className="note-pane note-pane-preview"
-            onDoubleClick={() => {
-              if (mode === 'read') setMode('write');
-            }}
+        {showAside && sourceId !== undefined && (
+          <motion.aside
+            className="note-aside"
+            aria-label={t('source-curator-aside')}
+            variants={column}
+            initial="hide"
+            animate="show"
           >
-            <NotePreview
-              text={preview}
-              empty={t('note-preview-empty')}
-              onLinkFailed={() => onNotice(t('note-link-failed'))}
+            <ExtractedTile knowledge={knowledge.knowledge} onCite={cite} kind="note" />
+            <LinksTile
+              sourceId={sourceId}
+              knowledge={knowledge.knowledge}
+              projects={projects}
+              onChanged={linksChanged}
+              onNotice={onNotice}
+              onOpenProject={onOpenProject}
+              onOpenPerson={onOpenPerson}
             />
-          </div>
+          </motion.aside>
         )}
       </div>
 

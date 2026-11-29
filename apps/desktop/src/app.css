@@ -1300,6 +1300,7 @@ button {
 .note-modes {
   display: flex;
   flex: none;
+  margin-left: auto;
   padding: 2px;
   border-radius: 8px;
   background: var(--panel-2);
@@ -1337,8 +1338,47 @@ button {
   outline-offset: 1px;
 }
 
-.note-panes {
+/* The panes and, beside them, the curator's column (phase 2), which the user can close. */
+.note-work {
   flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.note-work[data-aside] {
+  grid-template-columns: minmax(0, 1fr) 290px;
+}
+
+.note-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 2px 24px 18px;
+  border-left: 1px solid var(--edge);
+  margin-left: 18px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+
+/* The sidebar icon, mirrored: the column is on the right. */
+.note-aside-toggle svg {
+  transform: scaleX(-1);
+}
+
+.note-aside-toggle[data-selected] {
+  background: var(--panel-2);
+  color: var(--ink);
+}
+
+/* The note's projects, under its title, as on the meeting page. */
+.note-metas {
+  margin-top: 8px;
+}
+
+.note-panes {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);

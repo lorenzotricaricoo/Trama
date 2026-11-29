@@ -58,19 +58,32 @@ export function itemLabel(t: Translate, item: Item, people: readonly Person[]): 
   return owner ? `${kind} · ${personName(t, owner)}` : kind;
 }
 
-/** What the curator says about a source when it has nothing to show, or a caveat. */
-function curatorNote(t: Translate, state: CuratorState, empty: boolean): string | null {
+/**
+ * What the curator says about a source when it has nothing to show, or a caveat. A note
+ * is read a while after the last edit, so "not read yet" says when.
+ */
+function curatorNote(
+  t: Translate,
+  state: CuratorState,
+  empty: boolean,
+  kind: SourceKind,
+): string | null {
   switch (state) {
     case 'done':
       return empty ? t('source-curator-empty') : null;
+    case 'none':
+      return kind === 'note' ? t('source-curator-none-note') : t('source-curator-none');
     case 'stale':
-      return t('source-curator-stale');
+      return kind === 'note' ? t('source-curator-stale-note') : t('source-curator-stale');
     case 'waitingModel':
       return t('source-curator-waiting-model');
     default:
       return t(`source-curator-${state}`);
   }
 }
+
+/** The kind of source a curator tile is about. */
+export type SourceKind = 'meeting' | 'note';
 
 /**
  * The tile of what the curator extracted from a source: decisions, actions, requirements
@@ -80,15 +93,17 @@ function curatorNote(t: Translate, state: CuratorState, empty: boolean): string 
 export function ExtractedTile({
   knowledge,
   onCite,
+  kind = 'meeting',
 }: {
   knowledge: SourceKnowledge | null;
   /** Opens a quote: the transcript at its minute, or the note at its passage. */
   onCite: (citation: Citation) => void;
+  kind?: SourceKind;
 }) {
   const { t } = useI18n();
   if (!knowledge) return null;
   const { items, people, curator } = knowledge;
-  const note = curatorNote(t, curator, items.length === 0);
+  const note = curatorNote(t, curator, items.length === 0, kind);
   return (
     <motion.section className="mt-tile" variants={rise} aria-labelledby="sk-extracted">
       <h2 className="mt-th" id="sk-extracted">

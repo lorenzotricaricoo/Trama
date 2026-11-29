@@ -501,6 +501,59 @@ mod tests {
     }
 
     #[test]
+    fn a_note_cites_its_stretch_and_turns_stale_once_edited() {
+        let (_dir, mut library) = open();
+        let body = "Roles\n\nNo local passwords: only the company SSO.";
+        let note = library.create_note("Roles", body).unwrap();
+        assert_eq!(source_knowledge(&library, note.id).unwrap().curator, "none");
+
+        // The curator seals the version it reads, and quotes a stretch of it.
+        let version = library.seal_current_version(note.id).unwrap().unwrap();
+        let run = library
+            .start_curation(version.id, None, "test", "v1")
+            .unwrap();
+        let quote = "No local passwords: only the company SSO.";
+        let start = u32::try_from(body.find(quote).unwrap()).unwrap();
+        let end = start + u32::try_from(quote.len()).unwrap();
+        library
+            .apply_change(
+                NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Item,
+                    fields(json!({"kind": "decision", "text": "Sign in through the SSO"})),
+                )
+                .with_evidence(vec![NewEvidence {
+                    role: EvidenceRole::Opened,
+                    version_id: version.id,
+                    segment_id: None,
+                    recording_note_id: None,
+                    char_start: Some(start),
+                    char_end: Some(end),
+                    quote: quote.to_owned(),
+                }]),
+            )
+            .unwrap();
+        library
+            .finish_curation(run.id, CurationState::Done)
+            .unwrap();
+
+        let page = source_knowledge(&library, note.id).unwrap();
+        assert_eq!(page.curator, "done");
+        let citation = &page.items[0].citations[0];
+        assert_eq!(citation.at_ms, None);
+        assert_eq!(citation.char_start, Some(start));
+        assert_eq!(citation.char_end, Some(end));
+
+        // An edit after the reading starts a new version: what it found still shows.
+        library
+            .save_note(note.id, &format!("{body}\n\nMore."))
+            .unwrap();
+        let page = source_knowledge(&library, note.id).unwrap();
+        assert_eq!(page.curator, "stale");
+        assert_eq!(page.items.len(), 1);
+    }
+
+    #[test]
     fn a_source_in_the_trash_is_not_found() {
         let (_dir, mut library) = open();
         let (kickoff, _) = meeting(&mut library, &["Hello"]);
