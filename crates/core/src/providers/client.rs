@@ -5,6 +5,13 @@
 //! and 5xx) are retried with exponential backoff, honouring `Retry-After`. Replies are
 //! checked before they are returned: truncated, filtered or empty replies become coded
 //! errors, and structured replies go through [`super::structured`] (principle A4).
+//!
+//! A reply is truncated when the provider says it stopped at the output limit
+//! (`finish_reason` `length` or `max_tokens`) or when its usage shows it spent every
+//! output token it was allowed: some providers close a cut structured reply and report
+//! `stop`, so it reads as valid JSON missing its last fields (#140). A truncated reply is
+//! asked again with twice the output limit, while the model allows it
+//! ([`MAX_OUTPUT_RAISES`]), before the call fails with `truncated`.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -29,6 +36,13 @@ const DETAIL_CHARS: usize = 300;
 
 /// Tokens added per message for the chat format's framing, in the prompt estimate.
 const MESSAGE_OVERHEAD_TOKENS: u32 = 8;
+
+/// How many times a truncated reply is asked again with twice the output limit.
+pub const MAX_OUTPUT_RAISES: u32 = 2;
+
+/// Largest output limit a truncated reply is asked again with when the model's own
+/// limit is unknown. A model that refuses it (HTTP 400) fails the call as `truncated`.
+pub const UNKNOWN_OUTPUT_CEILING: u32 = 16_384;
 
 /// How often and how long to retry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,13 +294,17 @@ impl Client {
         parse_catalog(&body).map_err(|err| self.scrub(err))
     }
 
-    /// A chat completion, checked: never truncated, filtered or empty.
+    /// A chat completion, checked: never truncated, filtered or empty. A truncated reply
+    /// is asked again with a larger output limit when the model allows it.
     pub fn chat(
         &self,
         request: &ChatRequest,
         limits: ModelLimits,
     ) -> Result<ChatReply, ProviderError> {
-        self.with_content_retries(|| self.complete(request, limits, Format::Text, None))
+        let mut request = request.clone();
+        self.with_content_retries(|| {
+            self.complete_raising(&mut request, limits, Format::Text, None)
+        })
     }
 
     /// A chat completion whose reply must be JSON following `schema`. Empty, invalid and
@@ -312,9 +330,10 @@ impl Client {
         check: &dyn Fn(&Value) -> Result<(), ProviderError>,
     ) -> Result<StructuredReply, ProviderError> {
         let mut format = Format::JsonSchema;
+        let mut request = request.clone();
         self.with_content_retries(|| {
             loop {
-                match self.complete(request, limits, format, Some(schema)) {
+                match self.complete_raising(&mut request, limits, format, Some(schema)) {
                     Err(err) if err.kind == ErrorKind::BadRequest && format != Format::Prompted => {
                         // The provider may not support this response format: step down.
                         format = match format {
@@ -332,6 +351,40 @@ impl Client {
                 }
             }
         })
+    }
+
+    /// [`Self::complete`], asking again with twice the output limit, up to
+    /// [`MAX_OUTPUT_RAISES`] times, while the reply is truncated and the model's output
+    /// limit (or [`UNKNOWN_OUTPUT_CEILING`]) and the context window allow a larger one.
+    /// The raised limit stays in `request` for the caller's later attempts. If the
+    /// provider refuses the larger limit as a bad request, the call fails with the
+    /// truncation.
+    fn complete_raising(
+        &self,
+        request: &mut ChatRequest,
+        limits: ModelLimits,
+        format: Format,
+        schema: Option<&JsonSchema>,
+    ) -> Result<ChatReply, ProviderError> {
+        let mut cut: Option<ProviderError> = None;
+        let mut raises = 0;
+        loop {
+            match self.complete(request, limits, format, schema) {
+                Err(err) if err.kind == ErrorKind::Truncated => {
+                    let larger = (raises < MAX_OUTPUT_RAISES)
+                        .then(|| larger_output(request, &prompt(request, format, schema), limits))
+                        .flatten();
+                    let Some(larger) = larger else {
+                        return Err(err);
+                    };
+                    request.max_output_tokens = Some(larger);
+                    raises += 1;
+                    cut = Some(err);
+                }
+                Err(err) if err.kind == ErrorKind::BadRequest => return Err(cut.unwrap_or(err)),
+                result => return result,
+            }
+        }
     }
 
     fn with_content_retries<T>(
@@ -356,13 +409,7 @@ impl Client {
         format: Format,
         schema: Option<&JsonSchema>,
     ) -> Result<ChatReply, ProviderError> {
-        let mut messages = request.messages.clone();
-        if let (Format::JsonObject | Format::Prompted, Some(schema)) = (format, schema) {
-            messages.push(Message::system(format!(
-                "Reply with one JSON object only, no other text, following this JSON schema:\n{}",
-                schema.schema
-            )));
-        }
+        let messages = prompt(request, format, schema);
         let max_tokens = output_budget(request, &messages, limits)?;
 
         let mut body = json!({
@@ -396,10 +443,37 @@ impl Client {
             guard()?;
         }
         let text = self.request("chat/completions", Some(&body))?;
-        if let (Some(hook), Some(usage)) = (&self.usage_hook, parse_usage(&text)) {
+        let usage = parse_usage(&text);
+        if let (Some(hook), Some(usage)) = (&self.usage_hook, usage) {
             hook(usage);
         }
-        parse_chat_reply(&text).map_err(|err| self.scrub(err))
+        let limit =
+            max_tokens.map_or_else(|| "the output limit".to_owned(), |m| format!("{m} tokens"));
+        // A reply that spent every token it was allowed was cut, whatever the provider
+        // says: some close a cut structured reply and report `stop` (#140).
+        let spent = match (max_tokens, usage) {
+            (Some(max), Some(usage)) => usage.output_tokens >= u64::from(max),
+            _ => false,
+        };
+        match parse_chat_reply(&text) {
+            Err(err) if err.kind == ErrorKind::Truncated => Err(ProviderError::new(
+                ErrorKind::Truncated,
+                format!("{} (limit {limit})", err.detail),
+            )),
+            Ok(reply) if spent => Err(ProviderError::new(
+                ErrorKind::Truncated,
+                format!(
+                    "reply spent all {limit} of output (finish_reason {:?}, {} characters)",
+                    reply.finish_reason,
+                    reply.content.chars().count()
+                ),
+            )),
+            Err(err) if spent && err.kind == ErrorKind::EmptyReply => Err(ProviderError::new(
+                ErrorKind::Truncated,
+                format!("{} after spending all {limit} of output", err.detail),
+            )),
+            result => result.map_err(|err| self.scrub(err)),
+        }
     }
 
     /// Sends a request with transport retries; returns the body of a 2xx reply.
@@ -520,6 +594,34 @@ impl Client {
             _ => text.to_owned(),
         }
     }
+}
+
+/// The messages sent for `request`: a JSON object or plain request carries the schema
+/// in a last system message.
+fn prompt(request: &ChatRequest, format: Format, schema: Option<&JsonSchema>) -> Vec<Message> {
+    let mut messages = request.messages.clone();
+    if let (Format::JsonObject | Format::Prompted, Some(schema)) = (format, schema) {
+        messages.push(Message::system(format!(
+            "Reply with one JSON object only, no other text, following this JSON schema:\n{}",
+            schema.schema
+        )));
+    }
+    messages
+}
+
+/// The output limit to ask again with after a truncated reply: twice the one sent,
+/// within the model's limit ([`UNKNOWN_OUTPUT_CEILING`] when unknown) and the room the
+/// prompt leaves in the context window. `None` when it would not be larger, or when no
+/// limit was sent (the provider's default is unknown).
+fn larger_output(request: &ChatRequest, messages: &[Message], limits: ModelLimits) -> Option<u32> {
+    let sent = output_budget(request, messages, limits).ok().flatten()?;
+    let context = limits.context_tokens?;
+    let room = context.saturating_sub(estimate_prompt_tokens(messages));
+    let ceiling = limits
+        .max_output_tokens
+        .unwrap_or_else(|| UNKNOWN_OUTPUT_CEILING.max(sent));
+    let larger = sent.saturating_mul(2).min(ceiling).min(room);
+    (larger > sent).then_some(larger)
 }
 
 /// `max_tokens` to send: what the request wants, within the model's output limit and the
