@@ -70,8 +70,8 @@
 /* Past about 20 doubts the steps become one continuous bar of fixed width, so that it
    and the counter stay inside the window whatever the count. */
 .ds-steps[data-compact] {
-  flex: 0 1 220px;
-  min-width: 0;
+  flex: none;
+  width: 220px;
   gap: 0;
   border-radius: 2px;
   overflow: hidden;
@@ -84,8 +84,11 @@
   border-radius: 0;
 }
 
+/* The current doubt stays a visible mark, even when a slice is only 2 px wide. */
 .ds-steps[data-compact] .ds-step[data-step='cur'] {
-  width: auto;
+  flex: 0 0 6px;
+  width: 6px;
+  background: var(--ink);
 }
 
 /* ---------- The stack */
