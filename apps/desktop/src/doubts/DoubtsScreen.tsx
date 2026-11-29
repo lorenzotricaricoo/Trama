@@ -54,8 +54,12 @@ const STACK = 3;
 
 type Direction = 1 | -1;
 
+const bySeq = (a: Step, b: Step) => a.seq - b.seq;
+
 /** A step of the session that Undo takes back. */
 interface Step {
+  /** The order of the steps, to put one back where it was when saving it fails. */
+  seq: number;
   id: string;
   type: 'answer' | 'skip';
   direction: Direction;
@@ -289,26 +293,54 @@ export default function DoubtsScreen({
   const stage = useRef<HTMLDivElement>(null);
   // Answers reach the core in the order they were given.
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+  // The doubts with an answer, a skip or an undo on its way to the core, and how many: a
+  // re-list shows them as they were before, so it leaves them as the user put them.
+  const pending = useRef(new Map<string, number>());
+  const seq = useRef(0);
+  // What the queue holds now, for a re-list.
+  const latest = useRef({ queue, skipped });
+  useEffect(() => {
+    latest.current = { queue, skipped };
+  });
 
   const merge = useCallback((list: DoubtCard[], initial: boolean) => {
+    if (initial) {
+      setCards(new Map(list.map((card) => [card.id, card])));
+      setSession(list.map((card) => card.id));
+      setQueue(list.filter((card) => card.state === 'open').map((card) => card.id));
+      setSkipped(list.filter((card) => card.state === 'skipped').map((card) => card.id));
+      return;
+    }
+    // A re-list: new open doubts join the end of the queue, and the ones the core no longer
+    // has (withdrawn by the curator) leave it. The doubts on their way to the core keep
+    // what the user did with them.
+    const busy = pending.current;
+    const fresh = list.filter((card) => !busy.has(card.id));
+    const listed = new Set(list.map((card) => card.id));
+    const waiting = new Set([...latest.current.queue, ...latest.current.skipped]);
+    const withdrawn = new Set([...waiting].filter((id) => !busy.has(id) && !listed.has(id)));
+    const added = fresh
+      .filter((card) => card.state === 'open' && !waiting.has(card.id))
+      .map((card) => card.id);
     setCards((current) => {
-      const next = new Map(initial ? [] : (current ?? []));
-      for (const card of list) next.set(card.id, card);
+      const next = new Map(current ?? []);
+      for (const card of fresh) next.set(card.id, card);
+      for (const id of withdrawn) next.delete(id);
       return next;
     });
-    const known = (ids: readonly string[]) => new Set(ids);
     setSession((current) => {
-      const seen = known(current);
-      return [...current, ...list.map((card) => card.id).filter((id) => !seen.has(id))];
+      const seen = new Set(current);
+      return [
+        ...current.filter((id) => !withdrawn.has(id)),
+        ...fresh.map((card) => card.id).filter((id) => !seen.has(id)),
+      ];
     });
-    setQueue((current) => {
-      const seen = known(current);
-      const open = list.filter((card) => card.state === 'open').map((card) => card.id);
-      return initial ? open : [...current, ...open.filter((id) => !seen.has(id))];
-    });
-    if (initial) {
-      setSkipped(list.filter((card) => card.state === 'skipped').map((card) => card.id));
-    }
+    setQueue((current) => [
+      ...current.filter((id) => !withdrawn.has(id)),
+      ...added.filter((id) => !current.includes(id)),
+    ]);
+    setSkipped((current) => current.filter((id) => !withdrawn.has(id)));
+    setLog((current) => current.filter((step) => !withdrawn.has(step.id)));
   }, []);
 
   useEffect(() => {
@@ -329,11 +361,13 @@ export default function DoubtsScreen({
     };
   }, [merge, onNotice, t]);
 
-  // New doubts from the curator join the end of the queue.
+  // New doubts from the curator join the end of the queue. The list is read after the
+  // answers already given reach the core, so it shows them.
   useEffect(() => {
     if (!isTauri()) return;
     const unlisten = listen<number>(DOUBTS_EVENT, () => {
-      listDoubts()
+      chain.current = chain.current
+        .then(listDoubts)
         .then((list) => {
           merge(list, false);
         })
@@ -348,8 +382,11 @@ export default function DoubtsScreen({
     };
   }, [merge]);
 
+  /** Sends a step to the core after the others; on failure, `undo` puts it back. */
   const run = useCallback(
-    (work: () => Promise<void>, undo: () => void) => {
+    (ids: readonly string[], work: () => Promise<void>, undo: () => void) => {
+      const held = pending.current;
+      for (const id of ids) held.set(id, (held.get(id) ?? 0) + 1);
       chain.current = chain.current
         .then(work)
         .then(onCountChange)
@@ -357,6 +394,13 @@ export default function DoubtsScreen({
           console.error('Cannot save the answer to a doubt', error);
           undo();
           onNotice(t('doubts-failed'));
+        })
+        .finally(() => {
+          for (const id of ids) {
+            const count = (held.get(id) ?? 1) - 1;
+            if (count > 0) held.set(id, count);
+            else held.delete(id);
+          }
         });
     },
     [onCountChange, onNotice, t],
@@ -395,19 +439,26 @@ export default function DoubtsScreen({
     const { id } = head;
     const together = cards ? answeredWith(head, [...queue, ...skipped], cards) : [];
     const gone = new Set(together);
+    // Where the cards answered with it were, to put them back if the answer fails.
+    const wasQueued = together.filter((other) => queue.includes(other));
+    const wasSkipped = together.filter((other) => skipped.includes(other));
+    const dropped = log.filter((step) => gone.has(step.id));
+    const step: Step = { seq: ++seq.current, id, type: 'answer', direction: 1, with: together };
     leave(id, 1);
     setQueue((current) => current.filter((other) => !gone.has(other)));
     setSkipped((current) => current.filter((other) => !gone.has(other)));
-    setLog((current) => [
-      ...current.filter((step) => !gone.has(step.id)),
-      { id, type: 'answer', direction: 1, with: together },
-    ]);
+    setLog((current) => [...current.filter((other) => !gone.has(other.id)), step]);
     setStatus(t('doubts-announce-answered', { answer: overrides?.name ?? choice.label }));
     run(
+      [id, ...together],
       () => answerDoubt(id, choice.option, overrides),
       () => {
-        setQueue((current) => [id, ...together, ...current]);
-        setLog((current) => current.filter((step) => step.id !== id));
+        const back = new Set([id, ...together]);
+        setQueue((current) => [id, ...wasQueued, ...current.filter((other) => !back.has(other))]);
+        setSkipped((current) => [...current.filter((other) => !back.has(other)), ...wasSkipped]);
+        setLog((current) =>
+          [...current.filter((other) => other.seq !== step.seq), ...dropped].sort(bySeq),
+        );
       },
     );
   };
@@ -415,15 +466,18 @@ export default function DoubtsScreen({
   const skip = () => {
     if (!head) return;
     const { id } = head;
+    const step: Step = { seq: ++seq.current, id, type: 'skip', direction: -1, with: [] };
     leave(id, -1);
     setSkipped((current) => [...current, id]);
-    setLog((current) => [...current, { id, type: 'skip', direction: -1, with: [] }]);
+    setLog((current) => [...current, step]);
     setStatus(t('doubts-announce-skipped'));
     run(
+      [id],
       () => skipDoubt(id),
       () => {
         setSkipped((current) => current.filter((other) => other !== id));
-        setQueue((current) => [id, ...current]);
+        setQueue((current) => [id, ...current.filter((other) => other !== id)]);
+        setLog((current) => current.filter((other) => other.seq !== step.seq));
       },
     );
   };
@@ -441,10 +495,12 @@ export default function DoubtsScreen({
     setStatus(t('doubts-announce-undone'));
     refocus();
     run(
+      back,
       () => (last.type === 'answer' ? unanswerDoubt(last.id) : reopenDoubt(last.id)),
       () => {
         setQueue((current) => current.filter((id) => !back.includes(id)));
         if (last.type === 'skip') setSkipped((current) => [...current, last.id]);
+        setLog((current) => [...current, last].sort(bySeq));
       },
     );
   };
@@ -452,14 +508,31 @@ export default function DoubtsScreen({
   const review = () => {
     const ids = skipped;
     if (ids.length === 0) return;
+    const dropped = log.filter((step) => step.type === 'skip');
     setFlow({ direction: -1, undo: true, reduced });
     setSkipped([]);
     setQueue((current) => [...ids, ...current]);
     setLog((current) => current.filter((step) => step.type !== 'skip'));
     refocus();
+    // The doubts the core could not open again go back among the skipped ones.
+    let failed: string[] = [];
     run(
-      () => Promise.all(ids.map((id) => reopenDoubt(id))).then(() => undefined),
-      () => undefined,
+      ids,
+      async () => {
+        const results = await Promise.allSettled(ids.map((id) => reopenDoubt(id)));
+        failed = ids.filter((_, index) => results[index]?.status === 'rejected');
+        const rejected = results.find((result) => result.status === 'rejected');
+        if (rejected)
+          throw new Error('Cannot open the skipped doubts again', { cause: rejected.reason });
+      },
+      () => {
+        const back = new Set(failed);
+        setQueue((current) => current.filter((id) => !back.has(id)));
+        setSkipped((current) => [...current, ...failed.filter((id) => !current.includes(id))]);
+        setLog((current) =>
+          [...current, ...dropped.filter((step) => back.has(step.id))].sort(bySeq),
+        );
+      },
     );
   };
 

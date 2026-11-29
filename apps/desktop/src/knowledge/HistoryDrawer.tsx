@@ -26,6 +26,7 @@ import type { OpenCitation } from './Citations';
 import { initials, useDay } from './format';
 import './history.css';
 import { COLOR_LABELS, PROJECT_ICONS } from './projectIcons';
+import { useBusyRows } from './useBusyRows';
 
 type Filter = 'all' | 'curator' | 'mine';
 
@@ -62,7 +63,7 @@ export function HistoryDrawer({
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
-  const [busy, setBusy] = useState<string | null>(null);
+  const { busy, run: runRow } = useBusyRows();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -97,9 +98,8 @@ export function HistoryDrawer({
   ];
 
   const toggle = (entry: HistoryEntry) => {
-    setBusy(entry.id);
     const run = entry.state === 'applied' ? onUndo : onRedo;
-    void run(entry.id).finally(() => setBusy(null));
+    runRow(entry.id, () => run(entry.id));
   };
 
   return (
@@ -186,7 +186,7 @@ function HistoryRows({
   onOpenCitation,
 }: {
   entries: readonly HistoryEntry[];
-  busy: string | null;
+  busy: ReadonlySet<string>;
   onToggle: (entry: HistoryEntry) => void;
   onOpenCitation: OpenCitation;
 }) {
@@ -226,7 +226,7 @@ function HistoryRows({
                 key={entry.id}
                 entry={entry}
                 time={time.format(entry.at)}
-                busy={busy === entry.id}
+                busy={busy.has(entry.id)}
                 onToggle={() => onToggle(entry)}
                 onOpenCitation={onOpenCitation}
               />

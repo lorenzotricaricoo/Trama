@@ -13,6 +13,8 @@ const core = vi.hoisted(() => ({
   rows: [] as SourceRow[],
   overview: null as HomeOverview | null,
   doubts: [] as DoubtCard[],
+  /** When set, undos wait here until the test lets them finish. */
+  held: null as (() => void)[] | null,
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -29,9 +31,14 @@ vi.mock('@tauri-apps/api/core', () => ({
         return Promise.resolve(core.overview);
       case 'list_doubts':
         return Promise.resolve(core.doubts);
+      case 'undo_change':
+        if (core.held) {
+          const held = core.held;
+          return new Promise((resolve) => held.push(() => resolve(null)));
+        }
+        return Promise.resolve(null);
       case 'answer_doubt':
       case 'unanswer_doubt':
-      case 'undo_change':
       case 'redo_change':
         return Promise.resolve(null);
       default:
@@ -163,6 +170,7 @@ function showHome(doubtCount = 1) {
 
 beforeEach(() => {
   core.calls = [];
+  core.held = null;
   core.rows = [KICKOFF];
   core.overview = overview();
   core.doubts = [DOUBT];
@@ -226,6 +234,38 @@ describe('Home (phase 2)', () => {
     );
     await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'c1' }));
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith('Change undone', expect.anything()));
+  });
+
+  it('keeps each change busy until its own undo ends', async () => {
+    const [decision] = overview().changes;
+    core.overview = overview({
+      changes: [
+        decision!,
+        { ...decision!, id: 'c2', subject: 'Roles still open', itemKind: 'openQuestion' },
+      ],
+    });
+    core.held = [];
+    const held = core.held;
+    const { user } = showHome();
+    const changes = await screen.findByRole('region', { name: /Curator.s changes/ });
+    const first = within(changes).getByRole('button', {
+      name: /Undo: New decision · OAuth for the SSO/,
+    });
+    const second = within(changes).getByRole('button', { name: /Undo: .* · Roles still open/ });
+
+    await user.click(first);
+    await user.click(second);
+    await waitFor(() => expect(commands('undo_change')).toHaveLength(2));
+    expect(first).toBeDisabled();
+    expect(second).toBeDisabled();
+
+    // The first undo ends: only its own row comes back.
+    held[0]!();
+    await waitFor(() => expect(first).toBeEnabled());
+    expect(second).toBeDisabled();
+
+    held[1]!();
+    await waitFor(() => expect(second).toBeEnabled());
   });
 
   it('opens a project, a person and where they were last mentioned', async () => {

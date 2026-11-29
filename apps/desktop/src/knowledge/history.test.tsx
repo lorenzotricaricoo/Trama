@@ -11,12 +11,17 @@ const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   page: null as unknown,
   history: [] as unknown[],
+  /** Commands that reject, to see what the screen does on a failure. */
+  failing: new Set<string>(),
+  /** When set, undos wait here until the test lets them finish. */
+  held: null as (() => void)[] | null,
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
   invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
     core.calls.push({ cmd, args });
+    if (core.failing.has(cmd)) return Promise.reject(new Error(`${cmd} failed`));
     switch (cmd) {
       case 'get_project_page':
         return Promise.resolve(core.page);
@@ -31,6 +36,11 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'remove_curator_note':
         return Promise.resolve('remove-1');
       case 'undo_change':
+        if (core.held) {
+          const held = core.held;
+          return new Promise<void>((resolve) => held.push(resolve));
+        }
+        return Promise.resolve();
       case 'redo_change':
         return Promise.resolve();
       default:
@@ -168,6 +178,8 @@ beforeEach(() => {
   core.calls = [];
   core.page = page();
   core.history = HISTORY;
+  core.failing = new Set();
+  core.held = null;
 });
 
 describe('History drawer', () => {
@@ -277,6 +289,36 @@ describe('Actions', () => {
   });
 });
 
+describe('History drawer: undoing two rows at once', () => {
+  it('keeps each row busy until its own undo ends', async () => {
+    core.held = [];
+    const held = core.held;
+    const { user } = renderProject();
+    await user.click(await screen.findByRole('button', { name: /History/ }));
+    const drawer = await screen.findByRole('dialog', { name: 'History' });
+    const first = within(drawer).getByRole('button', {
+      name: 'Undo: Action closed · Send the test keys',
+    });
+    const second = within(drawer).getByRole('button', {
+      name: 'Undo: New action · Send the test keys',
+    });
+
+    await user.click(first);
+    await user.click(second);
+    await waitFor(() => expect(commands('undo_change')).toHaveLength(2));
+    expect(first).toBeDisabled();
+    expect(second).toBeDisabled();
+
+    // The first undo ends: only its own row comes back.
+    held[0]!();
+    await waitFor(() => expect(first).toBeEnabled());
+    expect(second).toBeDisabled();
+
+    held[1]!();
+    await waitFor(() => expect(second).toBeEnabled());
+  });
+});
+
 describe('Notes for the curator', () => {
   it('writes a note on the page with ⌘↵', async () => {
     const { user, onNotice } = renderProject();
@@ -317,6 +359,31 @@ describe('Notes for the curator', () => {
         text: 'Marco sends them',
       }),
     );
+  });
+
+  it('keeps the composer and its text when the note is not saved, to try again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.failing.add('add_curator_note');
+    const { user, onNotice } = renderProject();
+    await screen.findByText('Send the test keys');
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Note for the curator' }),
+      'Atlas is also called Portal',
+    );
+    await user.click(screen.getByRole('button', { name: /Save the note/ }));
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenLastCalledWith('The note was not saved. Try again.'),
+    );
+    expect(screen.getByRole('textbox', { name: 'Note for the curator' })).toHaveValue(
+      'Atlas is also called Portal',
+    );
+
+    core.failing.delete('add_curator_note');
+    await user.click(screen.getByRole('button', { name: /Save the note/ }));
+    await waitFor(() => expect(onNotice.mock.lastCall?.[0]).toBe('Note for the curator saved'));
+    expect(screen.queryByRole('textbox', { name: 'Note for the curator' })).not.toBeInTheDocument();
+    expect(commands('add_curator_note')).toHaveLength(2);
   });
 
   it('cancels the composer with Escape', async () => {

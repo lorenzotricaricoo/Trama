@@ -17,6 +17,7 @@ import { recordingNotes, showRecordingPanel, type RecordingNote } from '../recor
 import { formatClock, minutes } from '../recording/format';
 import { api as settingsApi, type Retention } from '../settings/api';
 import type { ShowNotice } from '../shell/Notice';
+import { WarningIcon } from '../ui/icons';
 import { AudioPlayer, type PlayerHandle } from './AudioPlayer';
 import {
   editSummary,
@@ -30,7 +31,7 @@ import {
   type Meeting,
   type Summary,
 } from './api';
-import { meetingErrorMessage } from './errors';
+import { isMissingError, meetingErrorMessage } from './errors';
 import { MeetingTitle } from './MeetingTitle';
 import { SummaryTile, Timestamp } from './SummaryTile';
 import { SourceMenu } from '../trash/SourceMenu';
@@ -53,6 +54,9 @@ interface MeetingScreenProps {
 }
 
 const noop = () => undefined;
+
+/** Reading the meeting failed because it does not exist, not because the read failed. */
+class MeetingMissing extends Error {}
 
 const list: Variants = { show: { transition: { staggerChildren: 0.045, delayChildren: 0.03 } } };
 const rise: Variants = {
@@ -170,7 +174,16 @@ export default function MeetingScreen({
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [notes, setNotes] = useState<RecordingNote[]>([]);
-  const [missing, setMissing] = useState(false);
+  // Why the meeting cannot be shown: it does not exist, or reading it failed (to retry).
+  const [failure, setFailure] = useState<'missing' | 'failed' | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retryLoad = useCallback(() => setAttempt((count) => count + 1), []);
+  // A failed reload keeps the page shown and says so in a notice, with *Try again*.
+  const shown = useRef(false);
+  const notice = useRef({ onNotice, t });
+  useEffect(() => {
+    notice.current = { onNotice, t };
+  });
   const [retention, setRetention] = useState<Retention | null>(null);
   const [playingMs, setPlayingMs] = useState<number | null>(null);
   const [flashKey, setFlashKey] = useState<string | null>(null);
@@ -180,7 +193,9 @@ export default function MeetingScreen({
 
   const load = useCallback(async () => {
     const [found, latest, taken] = await Promise.all([
-      getMeeting(meetingId),
+      getMeeting(meetingId).catch((error: unknown) => {
+        throw isMissingError(error) ? new MeetingMissing(String(error)) : error;
+      }),
       sourceSummary(meetingId),
       recordingNotes(meetingId),
     ]);
@@ -203,18 +218,33 @@ export default function MeetingScreen({
     load()
       .then(({ found, latest, taken }) => {
         if (!active) return;
+        shown.current = true;
+        setFailure(null);
         setMeeting(found);
         setSummary(latest);
         setNotes(taken);
       })
       .catch((error: unknown) => {
         console.error('Cannot read the meeting', error);
-        if (active) setMissing(true);
+        if (!active) return;
+        if (error instanceof MeetingMissing) {
+          shown.current = false;
+          setMeeting(null);
+          setFailure('missing');
+        } else if (shown.current) {
+          const { onNotice: show, t: translate } = notice.current;
+          show(translate('meeting-reload-failed'), {
+            label: translate('meeting-retry'),
+            run: retryLoad,
+          });
+        } else {
+          setFailure('failed');
+        }
       });
     return () => {
       active = false;
     };
-  }, [load, jobsKey]);
+  }, [load, jobsKey, attempt, retryLoad]);
 
   // Why the audio is gone: the retention setting, named in the transcript header.
   const audioDeleted = meeting?.audioDeleted ?? false;
@@ -279,12 +309,28 @@ export default function MeetingScreen({
     jump(startAtMs);
   }, [startAtMs, transcript, jump]);
 
-  if (missing) {
+  if (failure === 'missing') {
     return (
       <div className="screen">
         <header className="screen-top">
           <h1 className="screen-title">{t('meeting-missing')}</h1>
         </header>
+      </div>
+    );
+  }
+  if (!meeting && failure === 'failed') {
+    return (
+      <div className="screen">
+        <section className="empty" role="alert">
+          <span className="empty-ic" aria-hidden>
+            <WarningIcon />
+          </span>
+          <h1 className="empty-title">{t('meeting-load-failed-title')}</h1>
+          <p className="empty-body">{t('meeting-load-failed-body')}</p>
+          <Button className="btn" onPress={retryLoad}>
+            {t('meeting-retry')}
+          </Button>
+        </section>
       </div>
     );
   }
