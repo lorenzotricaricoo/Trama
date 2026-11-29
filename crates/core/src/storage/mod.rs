@@ -240,29 +240,46 @@ impl Library {
     where
         E: From<StorageError>,
     {
+        let outermost = self.conn.is_autocommit();
         self.conn
             .execute_batch(&format!("SAVEPOINT {TRANSACTION_SAVEPOINT}"))
             .map_err(StorageError::from)?;
-        match catch_unwind(AssertUnwindSafe(|| work(self))) {
-            Ok(Ok(value)) => {
+        let outcome = catch_unwind(AssertUnwindSafe(|| work(self)));
+        let closed = match &outcome {
+            Ok(Ok(_)) => {
                 let released = self
                     .conn
                     .execute_batch(&format!("RELEASE {TRANSACTION_SAVEPOINT}"));
-                match released {
-                    Ok(()) => Ok(value),
-                    Err(err) => {
-                        self.roll_back_transaction();
-                        Err(StorageError::from(err).into())
-                    }
+                if released.is_err() {
+                    self.roll_back_transaction();
                 }
+                released.map_err(StorageError::from)
             }
-            Ok(Err(err)) => {
+            _ => {
                 self.roll_back_transaction();
-                Err(err)
+                Ok(())
             }
-            Err(panic) => {
-                self.roll_back_transaction();
-                resume_unwind(panic)
+        };
+        // The outermost call never leaves a transaction open, whatever failed: every
+        // later write would land in it, the library's own included (they are savepoints
+        // and only release), and be lost when the app quits. Undo it all instead.
+        let left_open = outermost && !self.conn.is_autocommit();
+        if left_open && let Err(err) = self.conn.execute_batch("ROLLBACK") {
+            eprintln!("trama: cannot roll back a transaction left open: {err}");
+        }
+        debug_assert!(!outermost || self.conn.is_autocommit());
+        match outcome {
+            Err(panic) => resume_unwind(panic),
+            Ok(Err(err)) => Err(err),
+            Ok(Ok(value)) => {
+                closed?;
+                if left_open {
+                    return Err(StorageError::Invalid(
+                        "a transaction was left open and has been undone",
+                    )
+                    .into());
+                }
+                Ok(value)
             }
         }
     }
@@ -355,6 +372,37 @@ mod tests {
         assert!(library_relative(Path::new("audio/../../me.wav")).is_err());
         assert!(library_relative(Path::new("./me.wav")).is_err());
         assert!(library_relative(Path::new("")).is_err());
+    }
+
+    #[test]
+    fn a_transaction_that_cannot_close_is_undone_not_left_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+
+        // The work closes the savepoint itself and opens a plain transaction in its place:
+        // the RELEASE and the ROLLBACK TO that close the call both fail.
+        let err = library
+            .transaction(|library| {
+                library.set_setting("test.lost", "yes")?;
+                library.conn.execute_batch(&format!(
+                    "RELEASE {TRANSACTION_SAVEPOINT}; BEGIN; \
+                     INSERT INTO setting (key, value) VALUES ('test.open', 'yes')"
+                ))?;
+                Ok::<_, StorageError>(())
+            })
+            .unwrap_err();
+        assert!(matches!(err, StorageError::Sqlite(_)), "{err:?}");
+        assert!(library.conn.is_autocommit(), "a transaction was left open");
+        assert_eq!(library.setting("test.open").unwrap(), None);
+
+        // Later writes are kept, not lost in a transaction nobody commits.
+        library.set_setting("test.after", "yes").unwrap();
+        drop(library);
+        let library = Library::open(dir.path()).unwrap();
+        assert_eq!(
+            library.setting("test.after").unwrap().as_deref(),
+            Some("yes")
+        );
     }
 
     #[test]
