@@ -641,6 +641,18 @@ What the curator may not do (the user's decisions win, [ADR 0009](../adr/0009-cu
   the user created counts as changed by the user in every field. The other fields of the
   same change are still applied.
 
+**Items changed by mistake in 0.2.0 and 0.2.1.** When the known items of a source's
+projects did not all fit in the linking request, a link could go to the wrong known item
+([#186](https://github.com/lorenzotricaricoo/Trama/issues/186), fixed in 0.2.2), or be
+lost. It takes many open actions and decisions in force: hundreds with a large context,
+a few tens with a small one. An item changed by mistake shows it in its history: an
+action closed or updated, or a decision marked `replaced`, by the curator (or by the
+user, answering its doubt) for a source that does not talk about that item. The quote of
+the change, opened from the history, is about another item. Undoing the change puts the
+item back, and the curator does not make it again. A lost link leaves as it was the item
+the source did talk about: an action said to be done stays open, a decision replaced
+stays in force. The user closes or updates it by hand.
+
 ### Doubt
 
 A question the curator asks instead of applying a change it is not sure of.
