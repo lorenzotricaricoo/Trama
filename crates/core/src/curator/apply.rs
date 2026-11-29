@@ -738,6 +738,9 @@ impl<'a, 'l> Applier<'a, 'l> {
             if item.state == ItemState::Done {
                 after.insert("closed_by".into(), Actor::Curator.as_str().into());
             }
+            if let Some(due_on) = &item.due_on {
+                after.insert("due_on".into(), due_on.as_str().into());
+            }
         }
         if let Some(date) = &item.decided_on {
             after.insert("decided_on".into(), date.as_str().into());
@@ -894,6 +897,11 @@ impl<'a, 'l> Applier<'a, 'l> {
             && let Some(owner) = self.owner(item)?
         {
             after.insert("owner_id".into(), owner.to_string().into());
+        }
+        if item.kind == ItemKind::Action
+            && let Some(due_on) = &item.due_on
+        {
+            after.insert("due_on".into(), due_on.as_str().into());
         }
         if let Some(date) = &item.decided_on {
             after.insert("decided_on".into(), date.as_str().into());
@@ -1069,7 +1077,8 @@ impl<'a, 'l> Applier<'a, 'l> {
         self.ask_about_known(plan, item, change, DoubtKind::CloseAction, confidence)
     }
 
-    /// Updates a known open action that a new one changes (text, owner).
+    /// Updates a known open action that a new one changes (text, owner, deadline). A
+    /// deadline the new one does not say is left as it is.
     fn update(&mut self, plan: &Plan, item: &ProposedItem, link: &Link) -> Result<()> {
         let input = self.input;
         let known = &input.known[link.known];
@@ -1077,6 +1086,9 @@ impl<'a, 'l> Applier<'a, 'l> {
         let mut after = fields([("text", Value::from(item.text.as_str()))]);
         if let Some(owner) = self.owner(item)? {
             after.insert("owner_id".into(), owner.to_string().into());
+        }
+        if let Some(due_on) = &item.due_on {
+            after.insert("due_on".into(), due_on.as_str().into());
         }
         let quotes = if self.has_evidence_from_source(known.id)? {
             Vec::new()
@@ -1223,7 +1235,9 @@ impl<'a, 'l> Applier<'a, 'l> {
     }
 
     /// A new project is always a doubt: "yes" creates it, assigns the source to it and,
-    /// when the source has no other project, moves its items there.
+    /// when the source has no other project, moves its items there. The items still in
+    /// doubts follow when they are accepted, before or after the project: the change API
+    /// gives an item the project of a source that has exactly one.
     fn ask_new_project(&mut self, plan: &Plan, placed: &[Placed]) -> Result<()> {
         let Some(new) = &self.input.curation.assignment.new_project else {
             return Ok(());

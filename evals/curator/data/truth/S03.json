@@ -18,7 +18,7 @@
     "actions": [
       {"id": "S03-a1", "text": "Preparare uno script che confronti i numeri del vecchio warehouse con quelli nuovi, report per report", "keywords": ["script", "confront"], "owner": "Marco Ricci", "status": "open", "evidence": "ci serve uno script che confronti i numeri del vecchio warehouse con quelli nuovi"},
       {"id": "S03-a2", "text": "Creare il service account sulla nuova piattaforma", "keywords": ["service account"], "owner": "Tommaso Rinaldi", "status": "open", "evidence": "vi serve un service account sulla nuova piattaforma, giusto? Lo creo io"},
-      {"id": "S03-a3", "text": "Mandare a Tommaso l'elenco dei permessi del service account", "keywords": ["permessi"], "owner": "Io", "status": "open", "evidence": "Ti mando l'elenco dei permessi oggi."}
+      {"id": "S03-a3", "text": "Mandare a Tommaso l'elenco dei permessi del service account", "keywords": ["permessi"], "owner": "Io", "status": "open", "due_on": "2026-09-10", "evidence": "Ti mando l'elenco dei permessi oggi."}
     ],
     "requirements": [
       {"text": "I report vendite devono essere aggiornati con i numeri del giorno prima entro le sette di mattina", "keywords": ["sette"], "vague": false, "evidence": "Entro le sette, quando arrivano i commerciali, i numeri del giorno prima devono essere aggiornati."}

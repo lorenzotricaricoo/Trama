@@ -56,6 +56,15 @@ pub trait CaptureBackend: Send + Sync {
 pub trait ActiveStream {
     /// Format of the buffers pushed to the sink.
     fn format(&self) -> StreamFormat;
+    /// The format the device delivers now, if the backend can tell and it can change
+    /// while the stream runs: Bluetooth headphones drop their sample rate when their
+    /// microphone opens, under a tap that keeps running. The supervisor polls it and
+    /// reopens the stream when it differs from [`format`](Self::format). `None` (the
+    /// default) when unknown; the writer still checks the rate against the buffers'
+    /// time stamps.
+    fn current_format(&self) -> Option<StreamFormat> {
+        None
+    }
     /// The device being captured.
     fn device(&self) -> DeviceInfo;
     /// Name of the capture method, for the sidecar (for example `"cpal"`).

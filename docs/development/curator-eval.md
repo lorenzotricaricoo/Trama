@@ -29,9 +29,9 @@ On top of that the summary shows:
   at 0.5–0.9, for every step;
 - **degenerate replies**: valid JSON matching the schema, but with empty texts or
   confidence 0;
-- field accuracy (action owner and status, decision date, `supersedes`, and the project
-  of each item in sources with more than one project), cost, tokens and latency per
-  source.
+- field accuracy (action owner, status and deadline, decision date, `supersedes`, and
+  the project of each item in sources with more than one project), cost, tokens and
+  latency per source.
 
 Linking is measured **from the ground truth**: the model receives the true items of the
 source and what the knowledge base holds at that point, so its score does not depend on
@@ -69,6 +69,9 @@ transcripts (`Io` is the user, `Altri` everybody else), notes and documents.
 - Hard cases: no project, a project named only as an example, an ambiguous source (S11),
   two projects, projects named only indirectly, people with the same first name, vague
   requirements, requirements in tables and checklists, owners reported by a third person.
+- Deadlines: weekdays ("entro venerdì", "mercoledì prossimo"), "oggi", "domani",
+  "entro fine mese", "la settimana prossima", "metà dicembre", dates without a year,
+  and durations or start dates that are not deadlines.
 - Linking: actions closed in a later source, an action updated (new deadline) without
   being closed, decisions replaced, and look-alike new items that must not be linked
   (S07, S10, S12, S16, S17, S19, S20, S21, S22).
@@ -83,6 +86,15 @@ borderline: predicting them is neither right nor wrong. In a source with more th
 project, every decision, action, requirement and open question also has a `project`:
 the id of the project it is about, or `null` when it is about none or several of them
 (the extraction is asked for the same, and scored on it as `items.project`).
+
+An action whose source says a deadline has `due_on`: the calendar date, worked out from
+the date of the source with the conventions of the extraction prompt (a week ends on its
+Friday, "fine mese" is the last day of the month, "metà mese" the 15th). A vague one has
+the list of the values that are right, `null` included when no date is also right
+(`"due_on": [null, "2026-10-09"]`). An action without `due_on` has no deadline, so a date
+predicted for it is wrong. The deadline is scored as `actions.due_on` on every matched
+action, apart from the strict match, and shown in the linking input (the first value of
+a list).
 
 To add a case, write the source and its truth file with the next free id, then run
 `validate`. It checks that every evidence is a verbatim quote, that owners are people of
@@ -180,7 +192,7 @@ reference: an implementation that changes them should change them here too, so t
 1. **Inputs.** `cases` writes one JSON file with the projects, the sources in processing
    order (id, type, date, file, text) and, for every source with something to link, the
    linking input: `known` (decisions in force and open actions, with id, type, text,
-   owner, status, source and date) and `new` (the source's decisions and actions). The
+   owner, status, deadline, source and date) and `new` (the source's decisions and actions). The
    expected links are not in it.
 
    ```sh
@@ -217,7 +229,7 @@ scores test the plumbing; with a real model they measure the implementation.
 ## Running the Rust curator
 
 The app's curator (`crates/core/src/curator/`) uses the same prompts and schemas,
-versioned as `curator-v3`, and writes `calls.jsonl` in the format above with
+versioned as `curator-v4`, and writes `calls.jsonl` in the format above with
 `curator::eval::run`.
 
 - **Offline**, with a fake provider that answers from the ground truth (an invented
@@ -258,9 +270,10 @@ The page writer (#86) turns what the curator knows about a project or a person i
 overview: a project's goal and state, a person's role, what they work on and their open
 actions. Every statement must cite the facts or quotes it comes from, and the app drops
 a statement whose citations are missing or not among the facts of its section before it
-stores the page. The prompt and schema are `prompts/page_writing.txt` and
-`schemas/page_writing.schema.json`, versioned as `pages-v1` and identical to the app's
-copies in `crates/core/src/curator/` (a test checks it).
+stores the page, and a section left without a statement. The prompt and schema are
+`prompts/page_writing.txt` and `schemas/page_writing.schema.json`, versioned as
+`pages-v2` and identical to the app's copies in `crates/core/src/curator/` (a test
+checks it).
 
 Each case in `data/pages/` (`P01`…) holds the input of one page, in the format the app
 sends, with its ground truth: the facts the page must cite (`must_cite`), words a

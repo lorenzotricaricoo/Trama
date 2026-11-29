@@ -50,7 +50,7 @@ flowchart LR
 | Track | Method | Permission |
 |-------|--------|------------|
 | `me` | `cpal` default input (or a chosen device), `f32` at the device rate; timestamps are the capture time on the host clock | Microphone (AVFoundation) |
-| `others` | Core Audio **process tap** (`objc2-core-audio`): a stereo global tap that excludes Trama, in a private aggregate device clocked by the default output device, read by an IOProc | System Audio Recording |
+| `others` | Core Audio **process tap** (`objc2-core-audio`): a stereo global tap that excludes Trama, in a private aggregate device clocked by the default output device, read by an IOProc at the aggregate device's nominal rate (not the tap's format, which is read once) | System Audio Recording |
 | `others`, fallback | **ScreenCaptureKit** audio-only stream, used only when the tap cannot be created; cargo feature `screencapturekit`, off by default | Screen & System Audio Recording |
 
 The app's minimum macOS (14.2) always has the process tap, so the fallback is for
@@ -90,9 +90,9 @@ JSON Lines, one object per line, tagged by `t`:
 | `t` | Fields | Meaning |
 |-----|--------|---------|
 | `start` | `version`, `source`, `sample_rate`, `channels`, `recording_start_ns`, `unix_ms` | First line: the track's format and the recording's time origin |
-| `segment` | `frame`, `device_id`, `device_name`, `backend`, `sample_rate`, `channels` | A stream was opened; its audio starts at `frame` |
+| `segment` | `frame`, `device_id`, `device_name`, `backend`, `sample_rate`, `channels` | A stream was opened; its audio starts at `frame`. Also written mid-stream when the stream turns out to deliver at another rate than it declared: `sample_rate` is the real rate from `frame` on |
 | `anchor` | `frame`, `host_ns` | File frame `frame` was captured at host time `host_ns`; about once a second, and on both sides of every discontinuity |
-| `pad` | `frame`, `frames`, `reason` | Silence written at `frame`: `start`, `gap`, `dropped` or `end` |
+| `pad` | `frame`, `frames`, `reason` | Silence written at `frame`: `start`, `gap`, `dropped`, `end`, or `rate` (time lost by audio written at a wrong rate before the real one was found; its two anchors have the same host time) |
 | `interrupted` | `host_ns`, `code` | The stream was lost |
 | `stop` | `frame`, `host_ns`, `unix_ms` | Last line of a track that stopped normally; `host_ns` is the host time of the end of the file |
 
@@ -120,6 +120,8 @@ with a 4 s offset: realigned within 0.1 ms over an hour, against 252 ms played n
 | **Headset on a separate clock** | Anchors capture the drift; `Timeline::drift_ppm` measures it and `Timeline` removes it |
 | **Default device changes** (headphones connected, AirPods selected) | The supervisor polls the default device every 500 ms and reopens the stream on the new one (`DeviceChanged`). For system audio, the tap is rebuilt on the new output device. A pinned microphone (`microphone_device`) is not switched |
 | **Device with another format** (Bluetooth HFP at 16 kHz) | The track keeps its format; the writer converts channels and resamples linearly |
+| **Same device, new sample rate** (AirPods used as microphone switch to the headset profile: their output drops from 48 to 24 kHz under the running tap) | The supervisor polls the stream's current format with the default device; when it differs, the stream is reopened at the new rate (`format_changed`) and resampled to the track's; a new stream that still declares the old format is not reopened again (the writer follows its buffers, below). `cpal` reports a microphone rate change as a stream error, which reopens it too |
+| **Stream delivering at another rate than it declares** (nothing reported the change) | The writer counts frames per second of host time over 500 ms windows (dropouts and gaps left out). Two windows in a row at another standard rate switch the conversion to the real rate, pad the time lost since the last good window (`pad` `rate`), write a `segment` line with the real rate and report `stream_rate_mismatch`. At most about 1.5 s of audio plays at the wrong speed |
 | **Device removed, stream error** | The stream is closed (`TrackInterrupted`), reopened at once and then every second until it works; the gap is padded |
 | **Stream stops delivering** (the aggregate device lost its clock) | After 3 s without buffers, once it has started, the stream is reopened (`stream_stalled`) |
 | **Default device cannot be read** | After three failed checks in a row, `device_watch_failed` is reported once per streak; the current stream keeps recording and changes are followed again when the check works |

@@ -17,9 +17,9 @@
     ],
     "actions": [
       {"id": "S19-a1", "links": [{"to": "S18-a1", "relation": "closes"}], "text": "Mandare un campione dei codici di tracking dei corrieri", "keywords": ["campione", "codici"], "owner": "Andrea Fontana", "status": "closed", "evidence": "il campione dei codici di tracking ve l'ho mandato giovedì"},
-      {"id": "S19-a2", "text": "Mandare i codici di esempio del corriere estero entro venerdì", "keywords": ["estero"], "owner": "Andrea Fontana", "status": "open", "evidence": "Vi mando anche i loro codici di esempio, entro venerdì."},
-      {"id": "S19-a3", "text": "Mandare i nomi dei dieci clienti in più del pilota entro mercoledì", "keywords": ["dieci", "nomi"], "owner": "Elena Sartori", "status": "open", "evidence": "Elena, ci mandi i dieci nomi in più?"},
-      {"id": "S19-a4", "links": [{"to": "S08-a3", "relation": "updates"}], "text": "Aggiornare il piano risorse entro venerdì tenendo conto dei clienti in più", "keywords": ["piano risorse"], "owner": "Io", "status": "open", "evidence": "lo aggiorno entro venerdì tenendo conto dei clienti in più"}
+      {"id": "S19-a2", "text": "Mandare i codici di esempio del corriere estero entro venerdì", "keywords": ["estero"], "owner": "Andrea Fontana", "status": "open", "due_on": "2026-10-30", "evidence": "Vi mando anche i loro codici di esempio, entro venerdì."},
+      {"id": "S19-a3", "text": "Mandare i nomi dei dieci clienti in più del pilota entro mercoledì", "keywords": ["dieci", "nomi"], "owner": "Elena Sartori", "status": "open", "due_on": "2026-10-28", "evidence": "Elena, ci mandi i dieci nomi in più?"},
+      {"id": "S19-a4", "links": [{"to": "S08-a3", "relation": "updates"}], "text": "Aggiornare il piano risorse entro venerdì tenendo conto dei clienti in più", "keywords": ["piano risorse"], "owner": "Io", "status": "open", "due_on": "2026-10-30", "evidence": "lo aggiorno entro venerdì tenendo conto dei clienti in più"}
     ],
     "requirements": [
       {"text": "I nuovi clienti devono ricevere l'invito al portale almeno una settimana prima della partenza", "keywords": ["invito", "settimana"], "vague": false, "evidence": "i nuovi clienti devono ricevere l'invito al portale almeno una settimana prima della partenza"}

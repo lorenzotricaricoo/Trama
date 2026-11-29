@@ -1752,19 +1752,7 @@ impl Library {
     /// that what the assignment brought can depend on it; `None` if the assignment is
     /// removed or was never made.
     pub fn assignment_change(&self, source_id: Id, project_id: Id) -> Result<Option<Id>> {
-        let id: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT c.id FROM change c JOIN assignment a ON a.id = c.target_id
-                 WHERE c.target_kind = 'assignment' AND a.source_id = ?1 AND a.project_id = ?2
-                   AND a.removed_at IS NULL AND c.operation = 'assign'
-                   AND c.undoes_id IS NULL AND c.state = 'applied'
-                 ORDER BY c.rowid DESC LIMIT 1",
-                params![source_id.to_string(), project_id.to_string()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        id.map(|id| super::parse_id(&id)).transpose()
+        changes::assignment_change(&self.conn, source_id, project_id)
     }
 
     /// Notes whose current version is still open and was last edited at or before

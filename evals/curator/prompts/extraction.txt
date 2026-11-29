@@ -8,13 +8,13 @@ PROJECTS
 WHAT TO EXTRACT
 - people: every person mentioned by name, except the user ("Io"). Use the most complete name present in the source (do not invent surnames). "role": their role or organisation if the source states it, otherwise null.
 - decisions: choices that were actually made or agreed (not proposals still under discussion). "date": the date of the decision (YYYY-MM-DD; normally the source date), "reason": why, if stated, otherwise null. "supersedes": if the source says this decision changes or replaces an earlier one, describe the earlier decision briefly; otherwise null.
-- actions: tasks someone has to do or has done. "owner": the person responsible, as named in the source; use "Io" when it is the user; null if nobody is responsible. "status": "open" if still to do, "closed" if the source says it has been done.
+- actions: tasks someone has to do or has done. "owner": the person responsible, as named in the source; use "Io" when it is the user; null if nobody is responsible. "status": "open" if still to do, "closed" if the source says it has been done. "due_on": the deadline, only when the source says one, as a calendar date (YYYY-MM-DD); otherwise null. Work it out from the date of the source, given in the line that opens it: "oggi" and "stasera" are that date, "domani" the day after; a weekday ("entro venerdì", "lunedì prossimo") is the first such day after the source date; a week ("entro la settimana", "la settimana prossima") ends on its Friday; "entro fine mese" is the last day of the month, "metà dicembre" the 15th; a day without a year ("entro il 4 dicembre") is the next such date. A duration ("un paio di giorni"), a vague time ("presto", "nel prossimo sprint", "appena possibile") or a date that is not a deadline (when something starts or took place, when a task was done) is not a deadline: null. Never invent a date.
 - requirements: what the product, system or process must do or satisfy, including vague ones (for example "deve essere veloce").
 - open_questions: questions raised and left unanswered in the source.
 
 RULES
 - Extract only what is in this source. Do not invent.
-- Write "text" in Italian, short and self-contained (one sentence), keeping technical terms as they are.
+- Write "text" in Italian: the item alone, in one short self-contained sentence, keeping technical terms as they are. No remarks about the source, the transcript or the extraction (not "la trascrizione dice...", "decisione presa", "come detto"). An obvious transcription error may be corrected in the text ("My Sequel" is "MySQL"), without remarking on it.
 - "evidence": a short verbatim quote from the source (copy the exact words, at most about 25 words) that supports the item.
 - "project": for decisions, actions, requirements and open questions, the id of the project in the list that the item is about. Use null when it is about none of them, about more than one, or you cannot tell.
 - "confidence": between 0 and 1, how sure you are that the item is correct (right type, right content, right owner/status). Be calibrated.

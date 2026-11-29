@@ -10,13 +10,22 @@
 //!   a change made while it runs is written by the next run.
 //! - Only the sections whose facts changed are written; the others are copied. When
 //!   nothing changed, no version is added.
+//! - A section the reply leaves without a cited sentence is left out of the version. When
+//!   no section is left, no version is added and the job fails for good
+//!   (`degenerate_output`): the page stays stale, and the sweep leaves it alone until a
+//!   change touches it again ([`Library::pages_to_write`]).
+//! - A bad reply (not the JSON asked for, or citing only ids it was not given) is asked
+//!   again once ([`PAGE_CONTENT_ATTEMPTS`]); then the job fails for good, without the
+//!   job's own retries ([`providers::bad_content_is_final`]): each would pay again.
 
 use std::sync::Arc;
 
 use super::input::{self, BuiltInput};
-use super::{PAGE_PROMPT_VERSION, Plan, Previous, compose, only, parse_body, plan};
+use super::{
+    PAGE_CONTENT_ATTEMPTS, PAGE_PROMPT_VERSION, Plan, Previous, compose, only, parse_body, plan,
+};
 use crate::jobs::{JobContext, JobError, JobHandler};
-use crate::providers::{self, ClientConfig, ErrorKind, SecretStore, TaskModelClient};
+use crate::providers::{self, ClientConfig, ErrorKind, SecretStore, TaskModelClient, error_code};
 use crate::storage::{
     Id, Job, JobKind, JobState, Library, ModelTask, NewPageVersion, Result, Timestamp,
 };
@@ -51,6 +60,8 @@ struct Prepared {
 
 impl WritePage {
     pub fn new(secrets: Arc<dyn SecretStore>, config: ClientConfig, language: Language) -> Self {
+        let mut config = config;
+        config.retry.content_attempts = config.retry.content_attempts.min(PAGE_CONTENT_ATTEMPTS);
         Self {
             secrets,
             config,
@@ -130,10 +141,29 @@ impl WritePage {
         let cite = |id: &str| built.citations.get(id).copied();
         let sections = compose(&built.input, previous.as_ref(), &plan, &written, &cite);
         if sections.is_empty() {
-            return Ok(());
+            // Not a passing failure: the same facts would get the same reply.
+            return Err(JobError::permanent(
+                error_code::DEGENERATE_OUTPUT,
+                format!(
+                    "no section with a cited sentence: {}",
+                    plan.rewrite.join(", ")
+                ),
+            ));
         }
+        let left_out: Vec<&str> = plan
+            .rewrite
+            .iter()
+            .filter(|key| !sections.iter().any(|s| &s.key == *key))
+            .map(String::as_str)
+            .collect();
         let mut fingerprints = plan.fingerprints.clone();
         fingerprints.retain(|key, _| sections.iter().any(|s| &s.key == key));
+        if previous.as_ref().is_some_and(|p| {
+            p.language == language && p.sections == sections && p.fingerprints == fingerprints
+        }) {
+            // The sections asked for were all left out again: nothing new to say.
+            return Ok(());
+        }
         let version = NewPageVersion {
             body: super::render_body(&sections),
             language,
@@ -148,10 +178,12 @@ impl WritePage {
         }
         let stored = library.add_page_version(page_id, &version)?;
         eprintln!(
-            "trama: wrote version {} of page {page_id}: {} sections written, {} copied, {} sentences dropped",
+            "trama: wrote version {} of page {page_id}: {} sections written, {} copied, {} left out without a citation ({}), {} sentences dropped",
             stored.number,
-            plan.rewrite.len(),
+            plan.rewrite.len() - left_out.len(),
             plan.copied.len(),
+            left_out.len(),
+            left_out.join(", "),
             written.dropped,
         );
         Ok(())
@@ -169,7 +201,9 @@ impl JobHandler for WritePage {
             return Ok(());
         };
         let stale_since = prepared.stale_since;
-        let result = self.attempt(job, ctx, prepared);
+        let result = self
+            .attempt(job, ctx, prepared)
+            .map_err(providers::bad_content_is_final);
         if result.is_err()
             && let Err(err) = ctx.library().restore_page_stale(page_id, stale_since)
         {

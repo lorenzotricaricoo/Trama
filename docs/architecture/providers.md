@@ -200,7 +200,7 @@ the library; `curator::job` runs it all as the `curate` job.
   only the curator's) until the first day of the next month, without using an attempt;
   changing the budget settings makes paused jobs due again.
 - **Prompts and schemas** live in `crates/core/src/curator/prompts/` and `schemas/`,
-  versioned as `curator-v3` (`PROMPT_VERSION`). They are those of `evals/curator`; a test
+  versioned as `curator-v4` (`PROMPT_VERSION`). They are those of `evals/curator`; a test
   keeps them in sync. The user's identity is not in them: once the user has a name
   (Settings › Profile), the header of the source gets a line `THE USER ("Io"): name (also
   called: …)`, so that the microphone track and "I'll do it" are the user. Without a name

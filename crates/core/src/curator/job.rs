@@ -411,6 +411,7 @@ fn known_items(
                         kind: item.kind,
                         text: item.text,
                         owner,
+                        due_on: item.due_on,
                         project_id: item.project_id,
                         date,
                     },
@@ -467,8 +468,11 @@ impl JobHandler for Curate {
         JobKind::Curate
     }
 
+    /// A bad reply the client already asked again for fails the job for good: running
+    /// it again would pay for the whole pipeline once more.
     fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
         self.attempt(job, ctx)
+            .map_err(providers::bad_content_is_final)
     }
 
     /// Notes nobody has edited for [`NOTE_VERSION_PAUSE_MS`] whose version is still open.

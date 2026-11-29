@@ -14,7 +14,7 @@
       {"id": "S14-d1", "text": "Timesheet compilati ogni venerdì entro le diciotto, con promemoria automatico", "keywords": ["timesheet", "venerdi"], "date": "2026-10-05", "reason": "a fine mese metà delle ore non sono segnate e non si riesce a fatturare", "supersedes": null, "evidence": "timesheet compilati ogni venerdì entro le diciotto, con promemoria automatico"}
     ],
     "actions": [
-      {"id": "S14-a1", "text": "Proporre un template unico per le stime entro fine mese", "keywords": ["template", "stime"], "owner": "Io", "status": "open", "evidence": "Sì, proponilo tu entro fine mese"},
+      {"id": "S14-a1", "text": "Proporre un template unico per le stime entro fine mese", "keywords": ["template", "stime"], "owner": "Io", "status": "open", "due_on": "2026-10-31", "evidence": "Sì, proponilo tu entro fine mese"},
       {"id": "S14-a2", "text": "Attivare il promemoria automatico del venerdì per i timesheet", "keywords": ["promemoria"], "owner": null, "status": "open", "optional": true, "evidence": "Si può fare, lo attivo io."}
     ],
     "requirements": [],

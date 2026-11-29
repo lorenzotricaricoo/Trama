@@ -16,7 +16,7 @@
     ],
     "actions": [
       {"id": "S10-a1", "links": [{"to": "S03-a1", "relation": "closes"}], "text": "Preparare lo script di confronto tra i numeri del vecchio warehouse e quelli nuovi", "keywords": ["script", "confront"], "owner": "Marco Ricci", "status": "closed", "evidence": "Fatto e girato su tutti i report vendite. I numeri tornano al centesimo"},
-      {"id": "S10-a2", "text": "Preparare la dashboard vendite in staging per la demo a Paolo", "keywords": ["dashboard", "demo"], "owner": "Marco Ricci", "status": "open", "evidence": "prepari la dashboard vendite in staging?"}
+      {"id": "S10-a2", "text": "Preparare la dashboard vendite in staging per la demo a Paolo", "keywords": ["dashboard", "demo"], "owner": "Marco Ricci", "status": "open", "due_on": [null, "2026-10-09"], "evidence": "prepari la dashboard vendite in staging?"}
     ],
     "requirements": [
       {"text": "Le nuove dashboard devono essere leggibili anche dal management", "keywords": ["leggibil", "management"], "vague": true, "evidence": "le nuove dashboard devono essere leggibili anche dal management"}

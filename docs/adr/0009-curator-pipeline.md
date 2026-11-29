@@ -58,7 +58,13 @@ alone:
    known projects (name, aliases, a one-line description), with a confidence for each.
    It can also propose a project that does not exist yet.
 2. **Extraction.** People, decisions, actions, requirements and open questions. Each
-   item has a verbatim **evidence** quote and a confidence.
+   item has a verbatim **evidence** quote and a confidence. Its text is the item alone,
+   in one sentence in the language of the source, with no remarks about the source or
+   the transcript (an obvious transcription error may be corrected, not commented on).
+   An action also has an owner, a status and, when the source says one, a **deadline**
+   (`due_on`): a calendar date the model works out from the date of the source
+   ("entro venerdì", "entro fine mese"). It is never invented: no date said, no
+   deadline.
 3. **Filter.** A second pass with the same cheap model checks only actions and
    requirements:
    - an action needs an owner and a commitment;
@@ -68,7 +74,8 @@ alone:
 4. **Linking.** The items are compared with the open items of the same projects and with
    the known people:
    - a person matches someone already known, or is new;
-   - an action may close or update an open one;
+   - an action may close or update an open one (a new deadline, a new owner). A deadline
+     the new action does not say is left as it is;
    - a decision may replace an earlier one.
 5. **Apply.** Every result becomes a **change**:
    - confident changes are applied at once;
@@ -79,12 +86,15 @@ alone:
 Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-are-robust-from-day-one)):
 
 - **Degenerate replies.** A reply with empty fields, a confidence of 0 or text that is
-  not a sentence is retried, and after the last attempt the job fails visibly. A
-  degenerate reply is never stored.
+  not a sentence is asked again by the call, and after its last attempt the job fails
+  visibly, without being run again: the same prompt would pay for the same calls once
+  more. A degenerate reply is never stored.
 - **Evidence.** Every quote must be found in the source text, allowing for small
   differences in spacing and punctuation. The quote is then mapped to its transcript
   segment, stretch of note text or recording note. An item whose quote is not found is
   dropped.
+- **Dates.** A deadline or decision date that is not a calendar date (`2026-02-30`,
+  "venerdì") is dropped; the item stays.
 - **Long sources.** A source longer than the model's context window (read from the
   catalogue) is split on segment boundaries, with some overlap, and the results are
   merged.
@@ -141,13 +151,22 @@ change is shown in the page's history, by the curator with its source or "by you
 - **Undo** reverts a change and the changes that depend on it, such as the actions
   extracted from a source assigned to the wrong project. It is itself a change, so it
   can be redone.
+- Items follow the project of their source. An item accepted before its source had a
+  project (the new project was still a doubt) moves there once the source has exactly
+  one, with a change that depends on the assignment, whoever made it and in whatever
+  order the doubts were answered.
 - Changes are kept forever. They are small, and they are the history of every page.
 
 ### Pages
 
 - A **page-writing** job uses the strong model.
 - It rewrites only the sections whose items changed, not the whole page.
-- Every statement cites the items and source versions it comes from.
+- Every statement cites the items and source versions it comes from. A statement
+  without a valid citation is dropped, and so is a section left without one: a person
+  the sources only mention gets a page with their role. A reply with nothing to cite
+  writes no version and fails the job, which is not run again until a change touches the
+  page; a reply that is not the JSON asked for, or cites only what it was not given, is
+  asked again once.
 - Pages are versioned like sources, so their history can be read and compared.
 
 ### Models

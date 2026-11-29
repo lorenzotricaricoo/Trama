@@ -479,7 +479,13 @@ erDiagram
   ([sources that change](#sources-that-change)).
 - **Items belong to sources, and through them to projects.** An item has the project of
   the source it was found in. When a source has more than one project, the extraction
-  says which one, and when it can't tell, the item has no project.
+  says which one, and when it can't tell, the item has no project. An item can also come
+  before the project: accepted from a doubt while the new project was still a doubt, or
+  found before the source was linked. When the source ends up with exactly one project
+  (it is assigned, its new project is accepted, or two of its projects are merged), its
+  items without a project go there, each with a change that depends on that assignment
+  (or merge), so undoing it takes them out again. An item the user took out of a project
+  by hand stays out.
 - **Everything the curator says points to a version** ([source version](#source-version)),
   so a source transcribed again is processed again and the two runs can be compared.
 
@@ -542,11 +548,11 @@ A decision, an action, a requirement or an open question.
 |-------|---------|
 | `id` | UUIDv7 |
 | `kind` | `decision`, `action`, `requirement` or `open_question` |
-| `text` | The item in one sentence, in the language of the source |
+| `text` | The item alone in one sentence, in the language of the source, without remarks about the source |
 | `project_id` | The project, or empty |
 | `state` | For actions `open`, `done` or `dropped`; for decisions `active` or `replaced`; for open questions `open` or `answered`; for requirements `active` or `dropped` |
 | `owner_id` | For actions: the person who committed to it |
-| `due_on` | For actions: the date mentioned, as a calendar date (`YYYY-MM-DD`), if any |
+| `due_on` | For actions: the deadline the source says, as a calendar date (`YYYY-MM-DD`), worked out from the date of the source ("entro venerdì"); empty when none was said. A later source with a new deadline updates it, unless the user changed it last |
 | `decided_on` | For decisions: when it was taken (the date of the source, unless the source says otherwise) |
 | `replaced_by_id` | For a decision that was replaced: the decision that replaces it |
 | `closed_by` | For an action that is `done` or `dropped`: `curator` (with evidence) or `user` ("closed by you") |
@@ -583,7 +589,7 @@ One run of the curator on a source version.
 | `id` | UUIDv7 |
 | `version_id` | The version processed |
 | `job_id` | The `curate` job that ran it |
-| `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v3`) |
+| `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v4`) |
 | `state` | `running`, `done` or `failed` |
 | `started_at`, `finished_at` | Bookkeeping |
 
@@ -698,7 +704,7 @@ tried again on its own: the page waits until a change touches it again.
 
 **Page version**: `id`, `page_id`, `number`, `body` (Markdown, one section per heading),
 `language` (the app's language when it was written), `model`, `prompt_version`
-(`pages-v1`), `sections` (JSON: the fingerprint of each section's input), `created_at`. A
+(`pages-v2`), `sections` (JSON: the fingerprint of each section's input), `created_at`. A
 new version rewrites only the sections whose fingerprint changed and copies the others; a
 different language rewrites them all. A version never changes once written.
 
@@ -708,7 +714,10 @@ citations: `[item:<id>]` or `[evidence:<id>]`.
 
 **Page citation**: `id`, `page_version_id`, `item_id` or `evidence_id`. The body marks each
 statement with the ids of its citations. A statement without a citation, or citing
-something the writer was not given for its section, is not stored.
+something the writer was not given for its section, is not stored, and a section left
+without a statement is left out of the version (a person who is only mentioned may have a
+`role` and no `work`). When no section is left, no version is written and the
+`write_page` job fails for good (`degenerate_output`), like any failed write.
 
 ### Sources that change
 

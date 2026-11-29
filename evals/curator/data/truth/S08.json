@@ -19,8 +19,8 @@
     ],
     "actions": [
       {"id": "S08-a1", "text": "Comunicare a Elena lo slittamento dei wireframe del portale", "project": "faro", "keywords": ["elena"], "owner": "Io", "status": "open", "evidence": "Lo comunico io a Elena."},
-      {"id": "S08-a2", "text": "Avvisare il cliente dei forni (Giulia Conti) che Davide non è al 100%", "project": "ghianda", "keywords": ["avvis", "giulia conti"], "owner": "Giulia Ferri", "status": "open", "evidence": "Giulia, avvisi tu il cliente dei forni che Davide non è al cento per cento?"},
-      {"id": "S08-a3", "text": "Aggiornare il piano risorse", "project": null, "keywords": ["piano risorse"], "owner": "Io", "status": "open", "evidence": "Io aggiorno il piano risorse stasera."}
+      {"id": "S08-a2", "text": "Avvisare il cliente dei forni (Giulia Conti) che Davide non è al 100%", "project": "ghianda", "keywords": ["avvis", "giulia conti"], "owner": "Giulia Ferri", "status": "open", "due_on": "2026-09-25", "evidence": "Giulia, avvisi tu il cliente dei forni che Davide non è al cento per cento?"},
+      {"id": "S08-a3", "text": "Aggiornare il piano risorse", "project": null, "keywords": ["piano risorse"], "owner": "Io", "status": "open", "due_on": "2026-09-24", "evidence": "Io aggiorno il piano risorse stasera."}
     ],
     "requirements": [],
     "open_questions": []

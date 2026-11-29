@@ -293,7 +293,7 @@ fn action(
     confidence: f64,
     project: Value,
 ) -> Value {
-    json!({"text": text, "owner": owner, "status": status, "evidence": evidence,
+    json!({"text": text, "owner": owner, "status": status, "due_on": null, "evidence": evidence,
            "confidence": confidence, "project": project})
 }
 
@@ -964,6 +964,45 @@ fn an_imported_note_is_curated_right_away() {
     );
     // A source with no project and no new one: nothing else to ask.
     assert!(library.open_doubts().unwrap().is_empty());
+}
+
+#[test]
+fn a_degenerate_reply_fails_the_curation_without_running_it_again() {
+    let server = MockServer::start_with(|request: &Recorded| match step(request).as_str() {
+        "assignment" => assignment(&[], Value::Null),
+        // A confidence of 0 is degenerate, on every attempt.
+        "extraction" => extraction(
+            json!([{"name": "Paola Neri", "role": null, "evidence": "Paola Neri", "confidence": 0.0}]),
+            json!([]),
+            json!([]),
+        ),
+        other => panic!("unexpected request {other}"),
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let note = setup
+        .lib()
+        .import_note("Appunti", "Chiamata con Paola Neri.", ManualClock::START)
+        .unwrap()
+        .unwrap()
+        .id;
+    let (runner, events) = setup.start();
+    trama_core::curator::job::enqueue(&runner, note).unwrap();
+    let job = events.curation_settles();
+    runner.stop();
+    // The client asked again already: the job fails at once, with the code, instead of
+    // paying for the whole pipeline again on each of its attempts.
+    assert_eq!(job.state, JobState::Failed, "{job:#?}");
+    assert_eq!(job.attempts, 1);
+    assert_eq!(job.error_code.as_deref(), Some("degenerate_output"));
+    let extractions = server
+        .requests()
+        .iter()
+        .filter(|r| step(r) == "extraction")
+        .count();
+    assert_eq!(
+        extractions,
+        RetryPolicy::default().content_attempts as usize
+    );
 }
 
 #[test]
@@ -1794,4 +1833,367 @@ fn without_a_curator_model_a_source_waits_instead_of_failing() {
     runner.notify();
     assert_eq!(events.curation_settles().state, JobState::Done);
     runner.stop();
+}
+
+const ORIONE: [&str; 4] = [
+    "Partiamo con il Portale Orione per il nuovo cliente.",
+    "Forse preparo io la demo del portale per la settimana prossima.",
+    "Probabilmente usiamo React per il frontend del portale.",
+    "Scrivo io il documento dei requisiti entro domani.",
+];
+
+/// The fake model for a meeting about a project that is not in the library yet: it
+/// proposes the project, is sure of one action and unsure of an action and a decision.
+fn orione(request: &Recorded) -> Reply {
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(
+            &[],
+            json!({"name": "Portale Orione", "description": "Il portale web per il nuovo cliente.",
+                   "evidence": "Partiamo con il Portale Orione", "confidence": 0.9}),
+        ),
+        "extraction" => extraction(
+            json!([]),
+            json!([decision(
+                "Il frontend del portale usa React",
+                "usiamo React per il frontend del portale",
+                0.6,
+                Value::Null
+            )]),
+            json!([
+                action(
+                    "Preparare la demo del portale",
+                    "Io",
+                    "open",
+                    "preparo io la demo del portale",
+                    0.6,
+                    Value::Null
+                ),
+                action(
+                    "Scrivere il documento dei requisiti",
+                    "Io",
+                    "open",
+                    "Scrivo io il documento dei requisiti entro domani",
+                    0.95,
+                    Value::Null
+                ),
+            ]),
+        ),
+        "filter" => keep_all(request),
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+/// Curates the meeting about Portale Orione, then answers yes to every doubt: the new
+/// project first or last.
+fn answer_orione(project_first: bool) {
+    let server = MockServer::start_with(orione);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let id = meeting(&mut setup.lib(), ManualClock::START, &ORIONE);
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, id).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let mut library = setup.lib();
+    let doubts = library.open_doubts().unwrap();
+    let (projects, items): (Vec<Doubt>, Vec<Doubt>) = doubts
+        .into_iter()
+        .partition(|d| d.kind == DoubtKind::NewProject);
+    assert_eq!(projects.len(), 1);
+    assert_eq!(items.len(), 2, "{items:#?}");
+    assert!(items.iter().all(|d| d.kind == DoubtKind::Item));
+
+    let mut order: Vec<Id> = items.iter().map(|d| d.id).collect();
+    if project_first {
+        order.insert(0, projects[0].id);
+    } else {
+        order.push(projects[0].id);
+    }
+    for doubt in order {
+        library
+            .answer_doubt(doubt, DoubtAnswer::choose("yes"))
+            .unwrap();
+    }
+
+    let orione = library.projects().unwrap()[0].id;
+    let all = library.items(&ItemFilter::default()).unwrap();
+    assert_eq!(all.len(), 3, "{all:#?}");
+    for item in &all {
+        assert_eq!(item.item.project_id, Some(orione), "{:?}", item.item.text);
+    }
+    // Each item went to the project with the assignment: undoing it takes them out.
+    let assign = library.assignment_change(id, orione).unwrap().unwrap();
+    for item in &all {
+        let moved = library
+            .history(TargetKind::Item, item.item.id)
+            .unwrap()
+            .into_iter()
+            .rfind(|c| c.after.contains_key("project_id"))
+            .unwrap();
+        assert_eq!(moved.depends_on_id, Some(assign), "{:?}", item.item.text);
+    }
+    library.undo_change(assign).unwrap();
+    for item in &all {
+        let item = library.item(item.item.id).unwrap().item;
+        assert_eq!(item.project_id, None, "{:?}", item.text);
+    }
+}
+
+#[test]
+fn the_items_of_a_new_project_join_it_when_the_project_is_accepted_first() {
+    answer_orione(true);
+}
+
+#[test]
+fn the_items_of_a_new_project_join_it_when_the_project_is_accepted_last() {
+    answer_orione(false);
+}
+
+const DUE_PROTOTYPE: &str = "Preparo io il prototipo di Orsa entro venerdì 22 gennaio.";
+const DUE_DEMO: &str = "Paola Neri qui: la demo di Orsa per il cliente la preparo entro lunedì.";
+const DUE_SUPPLIER: &str = "Luca Gatti scrive al fornitore di Orsa entro fine febbraio.";
+const DUE_PRICES: &str = "Io aggiorno il listino di Orsa, quando capita.";
+const PROTOTYPE_LATER: &str = "Il prototipo di Orsa lo finisco entro venerdì 29 gennaio.";
+const DEMO_LATER: &str = "Paola: la demo di Orsa slitta a lunedì 1 febbraio.";
+
+/// An action as the extraction gives it, with a deadline.
+fn due(action: Value, due_on: Value) -> Value {
+    let mut action = action;
+    action["due_on"] = due_on;
+    action
+}
+
+/// The fake model for two meetings on Orsa with deadlines: the first opens four actions
+/// (a date said, a relative one the model resolves against the source date, a date that
+/// does not exist and words instead of a date); the second gives two of them a new
+/// deadline.
+fn deadlines(request: &Recorded) -> Reply {
+    let user = user(request);
+    let first = user.contains("entro venerdì 22 gennaio");
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+        "extraction" if first => {
+            // "Entro lunedì" is resolved against the date the request carries.
+            assert!(user.contains("date: 2027-01-15"), "{user}");
+            extraction(
+                json!([
+                    person("Paola Neri", "Paola Neri qui"),
+                    person("Luca Gatti", "Luca Gatti scrive al fornitore")
+                ]),
+                json!([]),
+                json!([
+                    due(
+                        action(
+                            "Preparare il prototipo di Orsa entro venerdì 22 gennaio",
+                            "Io",
+                            "open",
+                            "Preparo io il prototipo di Orsa entro venerdì 22 gennaio",
+                            0.95,
+                            Value::Null
+                        ),
+                        json!("2027-01-22")
+                    ),
+                    due(
+                        action(
+                            "Preparare la demo di Orsa per il cliente entro lunedì",
+                            "Paola Neri",
+                            "open",
+                            "la demo di Orsa per il cliente la preparo entro lunedì",
+                            0.95,
+                            Value::Null
+                        ),
+                        json!(" 2027-01-18 ")
+                    ),
+                    due(
+                        action(
+                            "Scrivere al fornitore di Orsa entro fine febbraio",
+                            "Luca Gatti",
+                            "open",
+                            "Luca Gatti scrive al fornitore di Orsa entro fine febbraio",
+                            0.95,
+                            Value::Null
+                        ),
+                        json!("2027-02-30")
+                    ),
+                    due(
+                        action(
+                            "Aggiornare il listino di Orsa",
+                            "Io",
+                            "open",
+                            "Io aggiorno il listino di Orsa",
+                            0.95,
+                            Value::Null
+                        ),
+                        json!("quando capita")
+                    ),
+                ]),
+            )
+        }
+        "extraction" => extraction(
+            json!([person("Paola", "Paola")]),
+            json!([]),
+            json!([
+                due(
+                    action(
+                        "Finire il prototipo di Orsa entro venerdì 29 gennaio",
+                        "Io",
+                        "open",
+                        "Il prototipo di Orsa lo finisco entro venerdì 29 gennaio",
+                        0.95,
+                        Value::Null
+                    ),
+                    json!("2027-01-29")
+                ),
+                due(
+                    action(
+                        "Preparare la demo di Orsa entro lunedì 1 febbraio",
+                        "Paola",
+                        "open",
+                        "la demo di Orsa slitta a lunedì 1 febbraio",
+                        0.95,
+                        Value::Null
+                    ),
+                    json!("2027-02-01")
+                ),
+            ]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => {
+            let known = linking_list(request, "KNOWN ITEMS");
+            let new = linking_list(request, "NEW ITEMS");
+            let find = |list: &Value, text: &str| -> Value {
+                list.as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|i| i["text"].as_str().unwrap().contains(text))
+                    .unwrap_or_else(|| panic!("{text} not in {list}"))
+                    .clone()
+            };
+            // The deadlines the knowledge base holds, and the new ones.
+            let prototype = find(&known, "prototipo");
+            let demo = find(&known, "demo");
+            assert_eq!(prototype["due_on"], "2027-01-22");
+            assert_eq!(demo["due_on"], "2027-01-20", "the user's");
+            assert_eq!(find(&known, "fornitore")["due_on"], Value::Null);
+            let later = find(&new, "prototipo");
+            let moved = find(&new, "demo");
+            assert_eq!(later["due_on"], "2027-01-29");
+            links(&[
+                (
+                    later["id"].as_str().unwrap(),
+                    prototype["id"].as_str().unwrap(),
+                    "updates",
+                    0.93,
+                ),
+                (
+                    moved["id"].as_str().unwrap(),
+                    demo["id"].as_str().unwrap(),
+                    "updates",
+                    0.93,
+                ),
+            ])
+        }
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+#[test]
+fn deadlines_are_extracted_checked_and_moved_by_a_later_source() {
+    let server = MockServer::start_with(deadlines);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, first, second) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let first = meeting(
+            &mut library,
+            ManualClock::START,
+            &[DUE_PROTOTYPE, DUE_DEMO, DUE_SUPPLIER, DUE_PRICES],
+        );
+        let second = meeting(
+            &mut library,
+            ManualClock::START + 7 * common::DAY,
+            &[PROTOTYPE_LATER, DEMO_LATER],
+        );
+        (orsa, first, second)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+
+    let actions = |library: &Library| {
+        library
+            .items(&ItemFilter {
+                project_id: Some(orsa),
+                kind: Some(ItemKind::Action),
+                ..ItemFilter::default()
+            })
+            .unwrap()
+    };
+    let find = |all: &[ItemWithEvidence], text: &str| -> ItemWithEvidence {
+        all.iter()
+            .find(|a| a.item.text.contains(text))
+            .unwrap_or_else(|| panic!("{text} not in {all:#?}"))
+            .clone()
+    };
+    let demo = {
+        let mut library = setup.lib();
+        let all = actions(&library);
+        assert_eq!(all.len(), 4, "{all:#?}");
+        // A date said, and a relative one resolved, are kept.
+        assert_eq!(
+            find(&all, "prototipo").item.due_on.as_deref(),
+            Some("2027-01-22")
+        );
+        let demo = find(&all, "demo");
+        assert_eq!(demo.item.due_on.as_deref(), Some("2027-01-18"));
+        // A date that does not exist, or words instead of a date, are left out; the
+        // action stays.
+        assert_eq!(find(&all, "fornitore").item.due_on, None);
+        assert_eq!(find(&all, "listino").item.due_on, None);
+        // The user moves the demo themselves.
+        library
+            .apply_change(NewChange::update(
+                Actor::User,
+                TargetKind::Item,
+                demo.item.id,
+                fields(json!({"due_on": "2027-01-20"})),
+            ))
+            .unwrap();
+        demo.item.id
+    };
+
+    runner.enqueue(JobKind::Summarize, second).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let library = setup.lib();
+    let all = actions(&library);
+    assert_eq!(all.len(), 4, "updated, not created: {all:#?}");
+    // The new deadline moves the open action, which stays open, with a quote of both.
+    let prototype = find(&all, "prototipo");
+    assert_eq!(prototype.item.state, ItemState::Open);
+    assert_eq!(prototype.item.due_on.as_deref(), Some("2027-01-29"));
+    let second_version = library.current_version(second).unwrap().unwrap().id;
+    assert!(
+        prototype
+            .evidence
+            .iter()
+            .any(|e| e.role == EvidenceRole::Updated && e.version_id == second_version),
+        "{prototype:#?}"
+    );
+    // The deadline the user set last stays theirs; the rest of the update applies.
+    let demo = library.item(demo).unwrap();
+    assert_eq!(demo.item.due_on.as_deref(), Some("2027-01-20"));
+    assert!(demo.item.text.contains("1 febbraio"), "{demo:#?}");
+    assert!(library.open_doubts().unwrap().is_empty());
+
+    // The extraction prompt asks for deadlines, never invented.
+    let extraction = server
+        .requests()
+        .into_iter()
+        .find(|r| step(r) == "extraction")
+        .unwrap();
+    assert!(system(&extraction).contains("Never invent a date."));
 }

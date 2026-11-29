@@ -16,6 +16,11 @@
 //! when the source behind it was moved to the trash or no longer says it: that undo is a
 //! change by the curator, so it does not count as the user's refusal.
 //!
+//! Items follow the project of their source: when a change leaves a source with exactly
+//! one project, or creates an item of such a source by the user, the items of the source
+//! without a project go there, each with a change that depends on the assignment
+//! ([`follow_source_project`]).
+//!
 //! Every change marks for rewriting the pages of the projects and people it touches
 //! (`page.stale_since`).
 
@@ -674,12 +679,37 @@ fn insert_evidence(
     Ok(())
 }
 
-/// Applies a change inside the caller's transaction.
+/// Applies a change inside the caller's transaction, with what follows from it: the items
+/// of a source that gets a single project go to that project ([`follow_source_project`]).
 pub(super) fn apply(
     conn: &Connection,
     now: Timestamp,
     change: NewChange,
     doubt_id: Option<Id>,
+) -> Result<ChangeOutcome> {
+    let outcome = write(conn, now, change, doubt_id, Guard::UsersFields)?;
+    if let ChangeOutcome::Applied(change) = &outcome {
+        follow_source_project(conn, now, change)?;
+    }
+    Ok(outcome)
+}
+
+/// Which fields a change by the curator leaves alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Guard {
+    /// Those the user changed last (a creation by the user counts as changing them all).
+    UsersFields,
+    /// None: the caller checked them already ([`project_set_by_user`]).
+    Checked,
+}
+
+/// Writes a change and records it.
+fn write(
+    conn: &Connection,
+    now: Timestamp,
+    change: NewChange,
+    doubt_id: Option<Id>,
+    guard: Guard,
 ) -> Result<ChangeOutcome> {
     let NewChange {
         actor,
@@ -838,7 +868,7 @@ pub(super) fn apply(
         let current = read_fields(conn, target_kind, target_id, after.keys())?;
         after.retain(|key, value| current[key] != *value);
         let mut dropped = false;
-        if actor == Actor::Curator {
+        if actor == Actor::Curator && guard == Guard::UsersFields {
             let keys: Vec<String> = after.keys().cloned().collect();
             for key in keys {
                 if last_actor(conn, target_kind, target_id, &key)? == Some(Actor::User) {
@@ -908,6 +938,221 @@ pub(super) fn apply(
 
 fn table_name(kind: TargetKind) -> &'static str {
     table(kind).name
+}
+
+/// The change that assigned a source to a project and whose effect is in place; `None`
+/// if the assignment is removed or was never made.
+pub(super) fn assignment_change(
+    conn: &Connection,
+    source_id: Id,
+    project_id: Id,
+) -> Result<Option<Id>> {
+    let id: Option<String> = conn
+        .query_row(
+            "SELECT c.id FROM change c JOIN assignment a ON a.id = c.target_id
+             WHERE c.target_kind = 'assignment' AND a.source_id = ?1 AND a.project_id = ?2
+               AND a.removed_at IS NULL AND c.operation = 'assign'
+               AND c.undoes_id IS NULL AND c.state = 'applied'
+             ORDER BY c.rowid DESC LIMIT 1",
+            params![source_id.to_string(), project_id.to_string()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    id.map(|id| super::parse_id(&id)).transpose()
+}
+
+fn ids(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Id>> {
+    let mut stmt = conn.prepare_cached(sql)?;
+    let rows = stmt.query_map(params, |row| super::id_column(row, 0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The project a source belongs to when it belongs to exactly one, with the project of
+/// the assignment that brings it: assignments not removed, to projects not removed, a
+/// merged project read as the one it was merged into.
+fn single_project(conn: &Connection, source_id: Id) -> Result<Option<(Id, Id)>> {
+    let assigned = ids(
+        conn,
+        "SELECT project_id FROM assignment WHERE source_id = ?1 AND removed_at IS NULL
+         ORDER BY created_at, id",
+        [source_id.to_string()],
+    )?;
+    let mut found: Vec<(Id, Id)> = Vec::new();
+    for project in assigned {
+        let mut current = project;
+        let live = loop {
+            let (merged_into, removed): (Option<String>, Option<i64>) = conn.query_row(
+                "SELECT merged_into_id, removed_at FROM project WHERE id = ?1",
+                [current.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            match (merged_into, removed) {
+                (_, Some(_)) => break false,
+                (Some(into), None) => current = super::parse_id(&into)?,
+                (None, None) => break true,
+            }
+        };
+        if live {
+            found.push((current, project));
+        }
+    }
+    let Some(&(root, _)) = found.first() else {
+        return Ok(None);
+    };
+    if found.iter().any(|(other, _)| *other != root) {
+        return Ok(None);
+    }
+    // The assignment to the project itself, rather than to one merged into it.
+    let through = found
+        .iter()
+        .find(|(_, project)| *project == root)
+        .unwrap_or(&found[0])
+        .1;
+    Ok(Some((root, through)))
+}
+
+/// Whether the user chose the project of an item, or chose to leave it without one: the
+/// last change to write `project_id` is the user's own. An undo that went with another
+/// one (the assignment that brought the project) and an answer taken back are not.
+fn project_set_by_user(conn: &Connection, item_id: Id) -> Result<bool> {
+    let last: Option<(String, Option<String>, Option<String>)> = conn
+        .query_row(
+            "SELECT actor, undoes_id, depends_on_id FROM change
+             WHERE target_kind = 'item' AND target_id = ?1
+               AND EXISTS (SELECT 1 FROM json_each(change.after) WHERE json_each.key = 'project_id')
+             ORDER BY rowid DESC LIMIT 1",
+            [item_id.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let Some((actor, undoes, depends_on)) = last else {
+        return Ok(false);
+    };
+    if actor.parse::<Actor>()? != Actor::User {
+        return Ok(false);
+    }
+    let Some(undoes) = undoes else {
+        return Ok(true);
+    };
+    if depends_on.is_some() {
+        return Ok(false);
+    }
+    let root = root_of(conn, super::parse_id(&undoes)?)?;
+    Ok(load_change(conn, root)?.doubt_id.is_none())
+}
+
+/// Gives the items of a source that have no project the source's project, when it has
+/// exactly one (data model, "How the tables work together"): `only` limits it to one
+/// item. Each is a change by whoever made `trigger`, depending on `depends_on` or else on
+/// the assignment, so undoing that takes the item out again. An item whose project the
+/// user chose (or took away) is left alone.
+fn give_items_the_project(
+    conn: &Connection,
+    now: Timestamp,
+    trigger: &Change,
+    source_id: Id,
+    only: Option<Id>,
+    depends_on: Option<Id>,
+) -> Result<()> {
+    let Some((project, through)) = single_project(conn, source_id)? else {
+        return Ok(());
+    };
+    let depends_on = match depends_on {
+        Some(id) => Some(id),
+        None => assignment_change(conn, source_id, through)?,
+    };
+    let items = ids(
+        conn,
+        "SELECT i.id FROM item i
+         WHERE i.project_id IS NULL AND i.removed_at IS NULL AND i.merged_into_id IS NULL
+           AND (?2 IS NULL OR i.id = ?2)
+           AND EXISTS (
+               SELECT 1 FROM evidence e
+               JOIN source_version v ON v.id = e.version_id
+               LEFT JOIN change c ON c.id = e.change_id
+               WHERE e.item_id = i.id AND v.source_id = ?1 AND e.role = 'opened'
+                 AND (e.change_id IS NULL OR c.state = 'applied'))
+         ORDER BY i.created_at, i.id",
+        params![source_id.to_string(), only.map(|id| id.to_string())],
+    )?;
+    for item in items {
+        if project_set_by_user(conn, item)? {
+            continue;
+        }
+        let mut after = Fields::new();
+        after.insert("project_id".into(), project.to_string().into());
+        let change = NewChange {
+            actor: trigger.actor,
+            operation: Operation::Update,
+            target_kind: TargetKind::Item,
+            target_id: Some(item),
+            after,
+            evidence: Vec::new(),
+            curation_id: trigger.curation_id,
+            confidence: trigger.confidence,
+            depends_on_id: depends_on,
+            source_id: trigger.source_id,
+            reason: None,
+        };
+        write(conn, now, change, None, Guard::Checked)?;
+    }
+    Ok(())
+}
+
+/// What a change means for the projects of items, which follow their source's:
+///
+/// - an assignment, or a merge of projects, may leave a source with a single project:
+///   its items without a project go there, depending on that change;
+/// - an item the user creates (answering a doubt) in a source that already has a single
+///   project goes there, depending on the assignment. The curator's own items get their
+///   project when they are created ([`crate::curator`]).
+///
+/// The changes for the items are not recorded with the doubt the trigger answers, so
+/// taking that answer back undoes them through the assignment, like the user's undo.
+fn follow_source_project(conn: &Connection, now: Timestamp, change: &Change) -> Result<()> {
+    match (change.operation, change.target_kind) {
+        (Operation::Assign, _) => {
+            let source: String = conn.query_row(
+                "SELECT source_id FROM assignment WHERE id = ?1",
+                [change.target_id.to_string()],
+                |row| row.get(0),
+            )?;
+            let source = super::parse_id(&source)?;
+            give_items_the_project(conn, now, change, source, None, None)
+        }
+        (Operation::Merge, TargetKind::Project) => {
+            let sources = ids(
+                conn,
+                &format!(
+                    "{} SELECT DISTINCT a.source_id FROM assignment a
+                     WHERE a.project_id IN family AND a.removed_at IS NULL
+                     ORDER BY a.source_id",
+                    super::knowledge::merged_family("project")
+                ),
+                [change.target_id.to_string()],
+            )?;
+            for source in sources {
+                give_items_the_project(conn, now, change, source, None, Some(change.id))?;
+            }
+            Ok(())
+        }
+        (Operation::Create, TargetKind::Item)
+            if change.actor == Actor::User && !change.after.contains_key("project_id") =>
+        {
+            let sources = ids(
+                conn,
+                "SELECT DISTINCT v.source_id FROM evidence e
+                 JOIN source_version v ON v.id = e.version_id
+                 WHERE e.change_id = ?1 AND e.role = 'opened'",
+                [change.id.to_string()],
+            )?;
+            if let [source] = sources.as_slice() {
+                give_items_the_project(conn, now, change, *source, Some(change.target_id), None)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The first change of the chain `id` belongs to.

@@ -17,6 +17,12 @@ Decisions, actions, requirements, open questions
                evidence quote (0 when either has fewer than 3 content tokens).
     A pair matches ("lenient match") when score >= TEXT_THRESHOLD (0.45).
 
+Deadlines
+    the ``due_on`` of a matched action is scored as a field (``actions.due_on``), not as
+    part of the strict match: right when it is one of the values the truth accepts (null
+    when the truth has none, so an invented date is wrong); a value that is not a
+    calendar date counts as null.
+
 Strict match (used for the headline precision/recall)
     a lenient match whose key fields are also right:
       actions: owner (``owner_match``) and status (open/closed);
@@ -32,6 +38,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .dataset import due_values, is_date
 from .text import (all_tokens, content_tokens, dice, overlap, owner_match,
                    person_match_score)
 
@@ -136,6 +143,9 @@ def match_type(typ: str, preds: list[dict], truths: list[dict], roster: list[str
             s_ok = (p.get("status") or "").lower() == t["status"]
             res.add_field("owner", o_ok)
             res.add_field("status", s_ok)
+            due = p.get("due_on")
+            due = due.strip() if isinstance(due, str) else None
+            res.add_field("due_on", (due if is_date(due) else None) in due_values(t))
             strict_ok = o_ok and s_ok
         res.tp_lenient += 1
         if strict_ok:

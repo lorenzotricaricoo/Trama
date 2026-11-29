@@ -259,7 +259,7 @@ pub fn lines(curation: &Curation, base: &Value) -> Vec<Value> {
         .map(|a| {
             json!({"text": a.text, "owner": a.owner.as_ref().map(Owner::as_prompt),
                    "status": if a.state == ItemState::Done { "closed" } else { "open" },
-                   "evidence": a.evidence.quote, "confidence": a.confidence,
+                   "due_on": a.due_on, "evidence": a.evidence.quote, "confidence": a.confidence,
                    "project": a.project})
         })
         .collect();

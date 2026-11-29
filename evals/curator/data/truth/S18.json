@@ -15,7 +15,7 @@
       {"id": "S18-d2", "text": "Criterio di velocità: la pagina ordini deve caricarsi in meno di due secondi", "keywords": ["due secondi"], "date": "2026-10-19", "reason": "fissare un numero al posto di 'deve essere più veloce'", "supersedes": null, "optional": true, "evidence": "la pagina ordini deve caricarsi in meno di due secondi"}
     ],
     "actions": [
-      {"id": "S18-a1", "text": "Mandare un campione dei codici di tracking dei corrieri entro mercoledì", "keywords": ["campione", "codici"], "owner": "Andrea Fontana", "status": "open", "evidence": "Ve lo mando entro mercoledì."},
+      {"id": "S18-a1", "text": "Mandare un campione dei codici di tracking dei corrieri entro mercoledì", "keywords": ["campione", "codici"], "owner": "Andrea Fontana", "status": "open", "due_on": "2026-10-21", "evidence": "Ve lo mando entro mercoledì."},
       {"id": "S18-a2", "text": "Verificare se il corriere per l'estero ha un tracking via API", "keywords": ["estero"], "owner": "Andrea Fontana", "status": "open", "optional": true, "evidence": "Devo verificare."}
     ],
     "requirements": [
