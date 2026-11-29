@@ -30,6 +30,7 @@
 //! until the user chooses one.
 
 use std::collections::{HashMap, HashSet};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
 use super::apply::{self, Input, Report};
@@ -203,18 +204,21 @@ impl Curate {
             return Ok(());
         };
         prepared.model = prepared.model.recording_usage(ctx.shared_library());
-        let result = self.run_pipeline(job, ctx, &prepared);
-        let state = if matches!(result, Ok(Some(_))) {
-            CurationState::Done
-        } else {
-            CurationState::Failed
-        };
-        if let Err(err) = ctx.library().finish_curation(prepared.curation_id, state) {
+        // A run that wrote its changes was marked done with them, in one transaction.
+        // Any other end, a panic included, leaves nothing of the run: it is marked
+        // failed, so it never stays `running`.
+        let result = catch_unwind(AssertUnwindSafe(|| self.run_pipeline(job, ctx, &prepared)));
+        if !matches!(result, Ok(Ok(Some(_))))
+            && let Err(err) = ctx
+                .library()
+                .finish_curation(prepared.curation_id, CurationState::Failed)
+        {
             eprintln!(
                 "trama: cannot finish curation {}: {err}",
                 prepared.curation_id
             );
         }
+        let result = result.unwrap_or_else(|panic| resume_unwind(panic));
         let Some(report) = result? else {
             // The source went to the trash while the model read it: nothing was written,
             // and the run does not count as done, so restoring the source queues it
@@ -307,20 +311,25 @@ impl Curate {
         if library.source(source_id)?.deleted_at.is_some() {
             return Ok(None);
         }
-        let mut report = apply::apply(
-            &mut library,
-            &Input {
-                source_id,
-                version_id: prepared.version_id,
-                curation_id: prepared.curation_id,
-                model: &prepared.model.model.model_id,
-                projects: &prepared.project_ids,
-                curation: &curation,
-                known: &known,
-                links: &linked.links,
-                text: &prepared.text,
-            },
-        )?;
+        // Everything the run writes, and the run marked done, or nothing: an error or a
+        // panic in the middle leaves no partial knowledge. The usage of the calls was
+        // recorded as they were made, outside it, and stays: it was paid for.
+        let input = Input {
+            source_id,
+            version_id: prepared.version_id,
+            curation_id: prepared.curation_id,
+            model: &prepared.model.model.model_id,
+            projects: &prepared.project_ids,
+            curation: &curation,
+            known: &known,
+            links: &linked.links,
+            text: &prepared.text,
+        };
+        let mut report = library.transaction(|library| -> Result<Report, JobError> {
+            let report = apply::apply(library, &input)?;
+            library.finish_curation(prepared.curation_id, CurationState::Done)?;
+            Ok(report)
+        })?;
         report.known_left_out = linked.known_left_out;
         Ok(Some(report))
     }

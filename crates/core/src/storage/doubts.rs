@@ -160,7 +160,7 @@ impl Library {
     /// back too. Returns the undos.
     pub fn unanswer_doubt(&mut self, id: Id) -> Result<Vec<Change>> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let doubt = load_doubt(&tx, id)?;
         if doubt.state != DoubtState::Answered {
             return Err(StorageError::Invalid("this doubt is not answered"));

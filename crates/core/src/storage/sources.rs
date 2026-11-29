@@ -413,7 +413,7 @@ impl Library {
         } else {
             TitleOrigin::User
         };
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         tx.execute(
             "INSERT INTO source (id, kind, title, title_origin, occurred_at, created_at, updated_at)
              VALUES (?1, 'note', ?2, ?3, ?4, ?4, ?4)",
@@ -437,7 +437,7 @@ impl Library {
         occurred_at: Timestamp,
     ) -> Result<Option<Source>> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let existing: Option<String> = tx
             .query_row(
                 "SELECT s.id FROM source s
@@ -478,7 +478,7 @@ impl Library {
     /// sealed, the text starts a new version. Returns the version holding the text.
     pub fn save_note(&mut self, id: Id, body: &str) -> Result<Version> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         live_source(&tx, id, SourceKind::Note)?;
         let current = current_version(&tx, id)?;
         let version = match current {
@@ -524,7 +524,7 @@ impl Library {
         let id = new_id();
         let key_points = serde_json::to_string(&summary.key_points)
             .map_err(|err| StorageError::Corrupt(err.to_string()))?;
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let version = load_version(&tx, version_id)?;
         tx.execute(
             "INSERT INTO summary (id, version_id, title, body, key_points, language, model, prompt_version, created_at)
@@ -605,7 +605,7 @@ impl Library {
     /// use. One left `processing` with no job can go.
     pub fn trash(&mut self, id: Id) -> Result<()> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let busy = tx
             .query_row(
                 "SELECT CASE
@@ -654,7 +654,7 @@ impl Library {
         let now = self.now();
         let since = self.curator_since()?;
         let mark = self.backlog_reread_mark()?;
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let was_trashed = load_source(&tx, id)?.deleted_at.is_some();
         tx.execute(
             "UPDATE source SET deleted_at = NULL WHERE id = ?1",
@@ -697,7 +697,7 @@ impl Library {
     /// The curator removes the items left without evidence ([`super::source_changes`]).
     pub fn purge_trash(&mut self, cutoff: Timestamp) -> Result<Purged> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let sources: Vec<Id> = {
             let mut stmt = tx.prepare(
                 "SELECT id FROM source WHERE deleted_at IS NOT NULL AND deleted_at < ?1 ORDER BY id",
@@ -717,7 +717,7 @@ impl Library {
     /// refused.
     pub fn delete_for_good(&mut self, id: Id) -> Result<Purged> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         if load_source(&tx, id)?.deleted_at.is_none() {
             return Err(StorageError::Invalid(
                 "only a source in the trash can be deleted for good",

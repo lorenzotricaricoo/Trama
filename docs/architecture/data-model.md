@@ -590,7 +590,7 @@ One run of the curator on a source version.
 | `version_id` | The version processed |
 | `job_id` | The `curate` job that ran it |
 | `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v4`) |
-| `state` | `running`, `done` or `failed` |
+| `state` | `running`, `done` or `failed`. A run writes its changes and doubts and becomes `done` in one transaction (#174): a run that fails, panics or stops writes nothing and is `failed`. The usage of its model calls is recorded as they are made, and stays |
 | `started_at`, `finished_at` | Bookkeeping |
 
 ### Change

@@ -251,7 +251,7 @@ impl Library {
             return Err(StorageError::Invalid("this job has no target"));
         }
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         if kind == JobKind::WritePage {
             let page: Option<String> = tx
                 .query_row(
@@ -307,7 +307,7 @@ impl Library {
             return Err(StorageError::Invalid("this job needs a target"));
         }
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let existing = tx
             .query_row(
                 &format!(
@@ -367,7 +367,7 @@ impl Library {
             return Ok(None);
         }
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let next: Option<String> = tx
             .query_row(
                 &format!(

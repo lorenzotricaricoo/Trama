@@ -30,6 +30,7 @@ mod trash;
 mod usage;
 
 use std::fs::{File, TryLockError};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -224,7 +225,64 @@ impl Library {
     pub fn now(&self) -> Timestamp {
         self.clock.now()
     }
+
+    /// Runs `work` as one transaction: what it writes is kept when it returns `Ok`, and
+    /// undone when it returns `Err` or panics (the panic then goes on). The library's own
+    /// transactions are savepoints, and so is a call of this method inside another one:
+    /// they nest, so nothing is committed before the outermost call returns `Ok`, and a
+    /// nested call that fails undoes only its own writes.
+    ///
+    /// Don't call a model inside it: the library stays locked while `work` runs.
+    pub fn transaction<T, E>(
+        &mut self,
+        work: impl FnOnce(&mut Self) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E>
+    where
+        E: From<StorageError>,
+    {
+        self.conn
+            .execute_batch(&format!("SAVEPOINT {TRANSACTION_SAVEPOINT}"))
+            .map_err(StorageError::from)?;
+        match catch_unwind(AssertUnwindSafe(|| work(self))) {
+            Ok(Ok(value)) => {
+                let released = self
+                    .conn
+                    .execute_batch(&format!("RELEASE {TRANSACTION_SAVEPOINT}"));
+                match released {
+                    Ok(()) => Ok(value),
+                    Err(err) => {
+                        self.roll_back_transaction();
+                        Err(StorageError::from(err).into())
+                    }
+                }
+            }
+            Ok(Err(err)) => {
+                self.roll_back_transaction();
+                Err(err)
+            }
+            Err(panic) => {
+                self.roll_back_transaction();
+                resume_unwind(panic)
+            }
+        }
+    }
+
+    /// Undoes the innermost [`Library::transaction`] and closes it.
+    fn roll_back_transaction(&self) {
+        let rolled_back = self.conn.execute_batch(&format!(
+            "ROLLBACK TO {TRANSACTION_SAVEPOINT}; RELEASE {TRANSACTION_SAVEPOINT}"
+        ));
+        if let Err(err) = rolled_back {
+            // SQLite undoes the whole transaction on its own after some errors (a full
+            // disk, an I/O error), and then the savepoint is gone: nothing is left to undo.
+            eprintln!("trama: cannot roll back a transaction: {err}");
+        }
+    }
 }
+
+/// Name of the savepoint of [`Library::transaction`]. Nested calls reuse it: SQLite rolls
+/// back to, and releases, the innermost savepoint of that name.
+const TRANSACTION_SAVEPOINT: &str = "library_transaction";
 
 /// Checks that a path stored in the library is relative and stays inside it.
 fn library_relative(path: &Path) -> Result<String> {

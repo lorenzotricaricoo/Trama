@@ -422,7 +422,7 @@ impl Library {
     /// Removes a provider with its models; tasks that used one of them are left without a
     /// model. Returns the removed provider, so the caller can delete its Keychain item.
     pub fn remove_provider(&mut self, id: Id) -> Result<Provider> {
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let provider = load_provider(&tx, id)?;
         tx.execute("DELETE FROM provider WHERE id = ?1", [id.to_string()])?;
         tx.commit()?;
@@ -434,7 +434,7 @@ impl Library {
     /// overrides are never touched.
     pub fn replace_catalog(&mut self, provider_id: Id, entries: &[CatalogEntry]) -> Result<()> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         load_provider(&tx, provider_id)?;
         let provider = provider_id.to_string();
         tx.execute(
@@ -509,7 +509,7 @@ impl Library {
         }
         check_limits(overrides)?;
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         load_provider(&tx, provider_id)?;
         tx.execute(
             "INSERT INTO provider_model (provider_id, model_id, listed,
@@ -553,7 +553,7 @@ impl Library {
         };
         let (input, output) = (to_sql(prices.input_micros)?, to_sql(prices.output_micros)?);
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         load_provider(&tx, provider_id)?;
         tx.execute(
             "INSERT INTO provider_model (provider_id, model_id, listed,
@@ -579,7 +579,7 @@ impl Library {
         model_id: &str,
     ) -> Result<TaskModel> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         load_model(&tx, provider_id, model_id)?;
         tx.execute(
             "INSERT INTO task_model (task, provider_id, model_id, updated_at)
