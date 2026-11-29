@@ -315,7 +315,7 @@ button {
 .app[data-collapsed] .side-cnt {
   position: absolute;
   top: 1px;
-  left: 30px;
+  left: 36px;
   margin: 0;
   padding: 0 4px;
   font-size: 9.5px;
@@ -380,22 +380,28 @@ button {
   box-shadow: 0 0 0 3px var(--fhover);
 }
 
-/* Collapsed: the icon rail. Labels fade, icons slide to the middle of the rail. */
+/* Collapsed: the icon rail. Labels fade, icons slide to the middle of the rail.
+   The rail is 76px wide and the sidebar has 2px of padding on each side, so the
+   middle is 36px from the left edge of an item. Each shift moves the icon's centre
+   there from where the item's padding puts it. */
 .app[data-collapsed] .side-label,
 .app[data-collapsed] .side-kbd {
   opacity: 0;
 }
 
+/* Icon at 10px (padding) + 9px (half of 18px): 19px → 36px. */
 .app[data-collapsed] .side-item .side-ic {
-  transform: translateX(11px);
+  transform: translateX(17px);
 }
 
+/* Icon at 2px (margin) + 1px (border) + 10px (padding) + 9px: 22px → 36px. */
 .app[data-collapsed] .side-search .side-ic {
-  transform: translateX(8px);
+  transform: translateX(14px);
 }
 
+/* Dot at 2px (margin) + 11px (padding) + 4px (half of 8px): 17px → 36px. */
 .app[data-collapsed] .side-recdot {
-  transform: translateX(13px) scale(1.25);
+  transform: translateX(19px) scale(1.25);
 }
 
 /* ---------- Keyboard hints and tooltips */
