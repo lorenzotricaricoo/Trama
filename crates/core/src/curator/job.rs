@@ -474,9 +474,7 @@ fn known_items(
             }
         }
     }
-    // In a total order, so the same items give the same linking request, and a retry
-    // finds the reply kept for it (#174).
-    known.sort_by_key(|(created, item)| (*created, item.id));
+    known.sort_by_key(|(created, _)| *created);
     // Notes about the people the source names, when they are known by that name.
     let names: HashSet<String> = curation
         .people
@@ -539,8 +537,8 @@ impl ReplyStore for KeptReplies<'_> {
 
 /// A storage error while applying a run, as the job's error. One that will happen again
 /// on the same run fails the job for good: a broken invariant (`Invalid`), a damaged value
-/// (`Corrupt`) or a broken constraint, since every retry would pay all the model calls
-/// again before failing the same way. The others (a busy database, a disk error, a record
+/// (`Corrupt`) or a broken constraint, since every retry would reuse the same replies and
+/// fail the same way. The others (a busy database, a disk error, a record
 /// gone meanwhile) are retried, as any storage error.
 fn apply_error(err: StorageError) -> JobError {
     let lasting = match &err {
@@ -575,8 +573,9 @@ impl JobHandler for Curate {
         JobKind::Curate
     }
 
-    /// A bad reply the client already asked again for fails the job for good: running
-    /// it again would pay for the whole pipeline once more.
+    /// A bad reply the client already asked again for fails the job for good: the retry
+    /// would reuse the replies kept before it and ask the same request again, most
+    /// likely with the same result.
     fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
         self.attempt(job, ctx)
             .map_err(providers::bad_content_is_final)
