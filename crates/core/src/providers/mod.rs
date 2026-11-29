@@ -19,12 +19,12 @@
 
 mod catalog;
 mod client;
-pub(crate) use client::http_agent_builder;
 mod error;
 pub mod secrets;
 pub mod structured;
 
 pub use catalog::parse_catalog;
+pub(crate) use client::http_agent_builder;
 pub use client::{
     ChatReply, ChatRequest, Client, ClientConfig, JsonSchema, MAX_OUTPUT_RAISES, Message,
     MessageRole, RequestGuard, RetryPolicy, StructuredReply, TokenUsage, UNKNOWN_OUTPUT_CEILING,
@@ -281,11 +281,18 @@ impl TaskModelClient {
 
 /// Whether a call to `model` fits the monthly budget. Only an enforced budget refuses:
 /// with `price_missing` if the model lacks a price (its cost could not be counted), with
-/// `budget_exceeded` once the month's spend reached the budget.
+/// `budget_exceeded` once the month's spend reached the budget, or when the stored budget
+/// can't be read.
 pub fn check_budget(library: &Library, model: &ProviderModel) -> Result<(), ProviderError> {
     let budget = library.budget_status()?;
     if !budget.enforce || budget.budget_micros.is_none() {
         return Ok(());
+    }
+    if library.budget_is_damaged()? {
+        return Err(ProviderError::new(
+            ErrorKind::BudgetExceeded,
+            "the stored monthly budget is damaged and the budget is enforced: set the budget again",
+        ));
     }
     if model.prices.input_micros.is_none() || model.prices.output_micros.is_none() {
         return Err(ProviderError::new(

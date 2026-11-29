@@ -132,6 +132,13 @@ fn is_currency(code: &str) -> bool {
 }
 
 impl Library {
+    /// Whether a monthly budget is stored but can't be read.
+    pub(crate) fn budget_is_damaged(&self) -> Result<bool> {
+        Ok(self
+            .setting(setting_key::BUDGET_MONTHLY_MICROS)?
+            .is_some_and(|raw| raw.parse::<u64>().is_err()))
+    }
+
     /// The library settings. A missing or unreadable value gives its default, so a damaged
     /// setting never stops the app. For an enforced budget, an unreadable amount is treated as zero.
     /// Audio retention also fails conservatively: a value that is
@@ -203,6 +210,10 @@ impl Library {
         {
             return Err(StorageError::Invalid("budget too large"));
         }
+        // A damaged budget the user left as it reads stays as it is: writing back the zero
+        // it reads as would turn the damage into a real budget of zero.
+        let keep_damaged_budget = self.budget_is_damaged()?
+            && usage.monthly_budget_micros == self.library_settings()?.usage.monthly_budget_micros;
 
         let tx = self.conn.transaction()?;
         let set = |key: &str, value: Option<String>| -> Result<()> {
@@ -222,10 +233,12 @@ impl Library {
             Some(settings.audio_retention.as_str().to_owned()),
         )?;
         set(setting_key::USAGE_CURRENCY, Some(usage.currency.clone()))?;
-        set(
-            setting_key::BUDGET_MONTHLY_MICROS,
-            usage.monthly_budget_micros.map(|budget| budget.to_string()),
-        )?;
+        if !keep_damaged_budget {
+            set(
+                setting_key::BUDGET_MONTHLY_MICROS,
+                usage.monthly_budget_micros.map(|budget| budget.to_string()),
+            )?;
+        }
         set(
             setting_key::BUDGET_WARN_PERCENT,
             Some(usage.warn_percent.to_string()),

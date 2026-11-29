@@ -570,6 +570,37 @@ fn unreadable_enforced_budget_refuses_a_request() {
     assert!(server.requests().is_empty());
 }
 
+/// The refusal says the stored budget is damaged, and saving the other settings does not
+/// replace it with the zero it reads as; a budget the user sets does.
+#[test]
+fn a_damaged_budget_is_reported_and_kept_until_the_user_sets_one() {
+    let server = MockServer::start();
+    let (_dir, _clock, mut library, secrets) = priced_library(&server);
+    enforce_budget(&mut library, 100);
+    library
+        .set_setting("budget.monthly_micros", "invalid")
+        .unwrap();
+    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config()).unwrap_err();
+    assert_eq!(err.code(), "budget_exceeded");
+    assert!(err.detail.contains("damaged"), "{}", err.detail);
+
+    let mut settings = library.library_settings().unwrap();
+    settings.meeting_language = "it".into();
+    library.set_library_settings(&settings).unwrap();
+    assert_eq!(
+        library.setting("budget.monthly_micros").unwrap().as_deref(),
+        Some("invalid")
+    );
+
+    settings.usage.monthly_budget_micros = Some(500);
+    library.set_library_settings(&settings).unwrap();
+    assert_eq!(
+        library.setting("budget.monthly_micros").unwrap().as_deref(),
+        Some("500")
+    );
+    assert!(providers::task_client(&library, &secrets, ModelTask::Summary, config()).is_ok());
+}
+
 #[test]
 fn a_cut_reply_and_its_retry_each_count_toward_the_budget() {
     for (budget, sent) in [(160, 1), (200, 2)] {
