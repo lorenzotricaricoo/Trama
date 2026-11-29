@@ -246,6 +246,10 @@ fn series_meeting_saying(library: &mut Library, n: usize, at: Timestamp, more: &
     library
         .add_transcription(id, "fake-engine", &segments)
         .unwrap();
+    // Done recording, so it can go to the trash.
+    library
+        .set_meeting_status(id, MeetingStatus::Ready, Some(60_000))
+        .unwrap();
     id
 }
 
