@@ -622,6 +622,13 @@ than they can serve:
   like every table;
 - they are never logged.
 
+Reading or keeping a reply that fails is logged, without the reply, and the request is
+simply asked: it never stops a run. Deleting them is part of the step that deletes them,
+so a failed delete fails that step: a run that ends done is rolled back (and retried, as
+any storage error while applying), a job failed for good stays `running` until the
+library is next opened, and the repairs on opening fail with the open, as any of their
+writes would. The weekly cleanup on opening only logs a failure.
+
 Only the curate job keeps replies. The [maintenance pass](#maintenance-pass) has no run of
 its own, so its replies are not kept.
 

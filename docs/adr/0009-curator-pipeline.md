@@ -134,7 +134,8 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   replies go when a run of any version of the source ends done, when a curate job of the
   source fails for good (those of earlier jobs too, which a retry would reuse), with
   the source, and, when the library opens, after seven days if no queued job will use
-  them; they are never logged. The maintenance pass keeps none.
+  them; they are never logged. Failing to read or keep one only logs it and asks the
+  request; failing to delete them fails the step that deletes them (see the data model). The maintenance pass keeps none.
 
 ### What it may do on its own
 

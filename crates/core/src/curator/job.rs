@@ -499,8 +499,9 @@ fn known_items(
 }
 
 /// The replies kept in the library for the runs of one version (#174). A failure to read
-/// or keep one is logged, without the reply, and the request is asked: keeping replies
-/// saves money, it never stops a run.
+/// or keep one is logged, without the reply, and the request is asked: reading and
+/// keeping replies saves money, it never stops a run. (Deleting them is part of the
+/// step that deletes them: a failure there fails that step.)
 struct KeptReplies<'a> {
     ctx: &'a JobContext,
     version_id: Id,
