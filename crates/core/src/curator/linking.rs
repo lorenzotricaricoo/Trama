@@ -521,6 +521,58 @@ mod tests {
     }
 
     #[test]
+    fn linking_without_room_reports_the_known_items_left_out() {
+        use crate::providers::{Client, ClientConfig};
+        use crate::storage::{ModelLimits, ModelPrices, ModelTask, Provider, ProviderModel};
+        // A context so small that not even the most recent known item fits: no request
+        // is sent (nothing listens at the address), and the count comes back.
+        let limits = ModelLimits {
+            context_tokens: Some(1_000),
+            max_output_tokens: None,
+        };
+        let provider_id = crate::storage::new_id();
+        let model = TaskModelClient {
+            task: ModelTask::Extraction,
+            provider: Provider {
+                id: provider_id,
+                name: "Mock".into(),
+                base_url: "http://127.0.0.1:9".into(),
+                key_ref: None,
+                catalog_fetched_at: None,
+                created_at: 0,
+                updated_at: 0,
+            },
+            model: ProviderModel {
+                provider_id,
+                model_id: "m".into(),
+                listed: true,
+                catalog: limits,
+                overrides: ModelLimits::default(),
+                prices: ModelPrices::default(),
+                updated_at: 0,
+            },
+            client: Client::new("http://127.0.0.1:9", None, ClientConfig::default()),
+        };
+        let source = SourceText::from_text(
+            super::super::SourceType::Meeting,
+            "2026-11-02",
+            "it",
+            "Paola: il preventivo è partito ieri.",
+        );
+        let curation = curation(vec![item(
+            ItemKind::Action,
+            "Ho inviato il preventivo.",
+            ItemState::Done,
+        )]);
+        let known: Vec<KnownItem> = (0..3)
+            .map(|i| known(ItemKind::Action, &format!("Inviare il preventivo {i}.")))
+            .collect();
+        let linked = link(&model, &source, &curation, &known, &[], &|| false).unwrap();
+        assert!(linked.links.is_empty());
+        assert_eq!(linked.known_left_out, 3);
+    }
+
+    #[test]
     fn mock_replies_pass_the_check() {
         let value = reply(&[("n1", "k1", "closes", 0.9)]);
         assert!(prompt::check_linking(&value).is_ok());

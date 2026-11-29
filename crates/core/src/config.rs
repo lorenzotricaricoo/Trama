@@ -48,7 +48,6 @@ pub const ONBOARDING_DONE: &str = "done";
 /// Modifiers of a shortcut, in the order they are written.
 const MODIFIERS: &[&str] = &["Control", "Alt", "Shift", "Super"];
 
-/// Why a value is refused, as stable codes the interface translates.
 /// Writes a small file so that it is either all there or not there at all: the content
 /// goes to `<name>.tmp` next to it, which then replaces the file in one step.
 pub(crate) fn write_atomically(path: &Path, content: &[u8]) -> std::io::Result<()> {
@@ -63,6 +62,7 @@ pub(crate) fn write_atomically(path: &Path, content: &[u8]) -> std::io::Result<(
     fs::rename(&temp, path)
 }
 
+/// Why a value is refused, as stable codes the interface translates.
 pub mod config_error {
     /// Not one of the supported interface languages.
     pub const UNSUPPORTED_LANGUAGE: &str = "unsupported_language";

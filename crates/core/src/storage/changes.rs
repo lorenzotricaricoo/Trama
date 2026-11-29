@@ -974,6 +974,11 @@ fn ids(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<Ve
 /// The project a source belongs to when it belongs to exactly one, with the project of
 /// the assignment that brings it: assignments not removed, to projects not removed, a
 /// merged project read as the one it was merged into.
+///
+/// A merge chain longer than [`MAX_MERGE_DEPTH`] (a cycle, in a damaged library) is
+/// dropped like a removed project: on its own, the source has no project and its items
+/// get none; next to an assignment to a live project, the source counts as that
+/// project's alone, and its items go there.
 fn single_project(conn: &Connection, source_id: Id) -> Result<Option<(Id, Id)>> {
     let assigned = ids(
         conn,
@@ -984,7 +989,7 @@ fn single_project(conn: &Connection, source_id: Id) -> Result<Option<(Id, Id)>> 
     let mut found: Vec<(Id, Id)> = Vec::new();
     for project in assigned {
         let mut current = project;
-        // A chain longer than that is a damaged library: no project.
+        // A chain longer than that is a damaged library: read as a removed project.
         let mut live = false;
         for _ in 0..MAX_MERGE_DEPTH {
             let (merged_into, removed): (Option<String>, Option<i64>) = conn.query_row(
@@ -1536,6 +1541,21 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(single_project(&library.conn, source).unwrap(), None);
+        // Next to a live project, the cycle is dropped like a removed project.
+        let c = {
+            let mut fields = Fields::new();
+            fields.insert("name".into(), "C".into());
+            library
+                .apply_change(NewChange::create(Actor::User, TargetKind::Project, fields))
+                .unwrap()
+                .applied()
+                .unwrap()
+                .target_id
+        };
+        library
+            .apply_change(NewChange::assign(Actor::User, source, c, None))
+            .unwrap();
+        assert_eq!(single_project(&library.conn, source).unwrap(), Some((c, c)));
     }
 
     #[test]
