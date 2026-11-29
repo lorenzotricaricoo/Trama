@@ -15,7 +15,10 @@
 //!   [`Library::next_backlog_source`]);
 //! - once that backlog is over, a source the curator read **before the backlog was
 //!   over**, again, once ([`Library::next_backlog_reread`]): it may now close actions
-//!   and update items of the older sources read after it.
+//!   and update items of the older sources read after it;
+//! - a source **restored from the trash** that went there while the job read it, again
+//!   ([`Library::restore`]; one restored by 0.2.0 when nothing else is due,
+//!   [`Library::next_cut_short_source`]).
 //!
 //! A version already curated is not curated again, except by that pass; a new version
 //! (a meeting transcribed again) is. Both are compared with the previous runs
@@ -214,7 +217,8 @@ impl Curate {
         }
         let Some(report) = result? else {
             // The source went to the trash while the model read it: nothing was written,
-            // and the run does not count as done, so it can be read again once restored.
+            // and the run does not count as done, so restoring the source queues it
+            // again ([`Library::restore`]).
             eprintln!(
                 "trama: source {} went to the trash while it was curated; nothing written",
                 job.target()?
@@ -481,12 +485,16 @@ impl JobHandler for Curate {
     }
 
     /// The next source of the backlog, the sources recorded before the curator (#87):
-    /// one at a time, oldest first, when nothing else is due. Once it is over, the next
-    /// source read before it was over, to read again (#117).
+    /// one at a time, oldest first, when nothing else is due. Then a source whose read
+    /// the trash cut short, restored before restoring queued it again (#154). Once the
+    /// backlog is over, the next source read before it was over, to read again (#117).
     fn when_idle(&self, library: &mut Library) -> Result<Option<Id>> {
-        match library.next_backlog_source()? {
-            Some(next) => Ok(Some(next)),
-            None => library.next_backlog_reread(),
+        if let Some(next) = library.next_backlog_source()? {
+            return Ok(Some(next));
         }
+        if let Some(next) = library.next_cut_short_source()? {
+            return Ok(Some(next));
+        }
+        library.next_backlog_reread()
     }
 }

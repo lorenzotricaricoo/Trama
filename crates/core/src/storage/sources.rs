@@ -647,9 +647,13 @@ impl Library {
     /// good, so it comes back `failed` with
     /// [`crate::transcription::error_code::MEETING_DELETED`], ready to transcribe again.
     ///
-    /// What trashing it hid comes back ([`super::source_changes`]).
+    /// What trashing it hid comes back ([`super::source_changes`]). A source that went to
+    /// the trash while the curator read it is queued for the curator again
+    /// ([`super::backlog::queue_cut_short_curation`]); the caller wakes the runner.
     pub fn restore(&mut self, id: Id) -> Result<()> {
         let now = self.now();
+        let since = self.curator_since()?;
+        let mark = self.backlog_reread_mark()?;
         let tx = self.conn.transaction()?;
         let was_trashed = load_source(&tx, id)?.deleted_at.is_some();
         tx.execute(
@@ -658,6 +662,7 @@ impl Library {
         )?;
         if was_trashed {
             source_changes::bring_back(&tx, now, id)?;
+            super::backlog::queue_cut_short_curation(&tx, now, id, since, mark)?;
         }
         tx.execute(
             "UPDATE meeting SET status = 'failed', error_code = ?2
