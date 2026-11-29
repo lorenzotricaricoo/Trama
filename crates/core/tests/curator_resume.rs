@@ -406,6 +406,53 @@ fn a_retry_with_another_model_pays_again() {
 }
 
 #[test]
+fn a_retry_with_the_same_model_on_another_provider_pays_again() {
+    let (server, _, first_run) = fail_at_linking_then_retry(|setup, _| {
+        let mut library = setup.lib();
+        let base_url = server_url(&library, setup.provider);
+        let other = providers::add_provider(
+            &mut library,
+            setup.secrets.as_ref(),
+            &NewProvider {
+                name: "Mirror".into(),
+                base_url,
+                needs_key: true,
+            },
+            Some(&Secret::new(KEY)),
+        )
+        .unwrap();
+        library
+            .replace_catalog(
+                other.id,
+                &[CatalogEntry {
+                    model_id: MODEL.into(),
+                    limits: ModelLimits {
+                        context_tokens: Some(100_000),
+                        max_output_tokens: None,
+                    },
+                }],
+            )
+            .unwrap();
+        library
+            .set_task_model(ModelTask::Extraction, other.id, MODEL)
+            .unwrap();
+    });
+    assert_eq!(first_run, (1, 1, 1));
+    assert_eq!(paid(&server), (2, 2, 2));
+}
+
+/// The address of the provider `id`.
+fn server_url(library: &Library, id: Id) -> String {
+    library
+        .providers()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == id)
+        .unwrap()
+        .base_url
+}
+
+#[test]
 fn a_retry_with_another_list_of_projects_pays_again() {
     let (server, _, _) = fail_at_linking_then_retry(|setup, _| {
         setup

@@ -128,8 +128,9 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   model](../architecture/data-model.md#curation)): the retry of the same version uses
   them, after checking them again, and asks only the rest. A reply still cut is kept as
   the limit it was cut at, so the retry goes straight to the halves. A request is known
-  by a hash of the model, the prompt version, its messages and its schema, so a changed
-  source, model, prompt version, list of projects or of known items pays again. The
+  by a hash of the provider (its id and address), the model, the prompt version, its
+  messages and its schema, so a changed source, provider, model, prompt version, list of
+  projects or of known items pays again. The
   replies go when a run of any version of the source ends done, when a curate job of the
   source fails for good (those of earlier jobs too, which a retry would reuse), and with
   the source; they are never logged. The maintenance pass keeps none.

@@ -1,10 +1,11 @@
 //! How a run of the curator asks the model, keeping the replies it pays for so that a
 //! retry of the same version of the source does not pay for them again (#174).
 //!
-//! Each request has a key: a hash of the model, the prompt version, the messages and the
-//! schema, computed here from what the curator builds, before the client's own format
-//! handling. A changed source, model, prompt version, list of projects or of known items
-//! makes another key, so it is asked again. A kept reply is checked again before it is
+//! Each request has a key: a hash of the provider (its id and address), the model, the
+//! prompt version, the messages and the schema, computed here from what the curator
+//! builds, before the client's own format handling. A changed source, provider, model,
+//! prompt version, list of projects or of known items makes another key, so it is asked
+//! again. A kept reply is checked again before it is
 //! used, and asked again if it no longer passes. A reply still cut at the output limit
 //! after the client's raises is kept as the limit it was cut at, so a retry goes straight
 //! to the halves of the request.
@@ -62,7 +63,7 @@ impl Asker<'_> {
         output: OutputLimit,
         check: &dyn Fn(&Value) -> Result<(), ProviderError>,
     ) -> Result<T, ProviderError> {
-        let key = reply_key(&self.model.model.model_id, &messages, schema);
+        let key = reply_key(self.model, &messages, schema);
         match self.replies.get(&key) {
             Some(KeptReply::Reply(text)) => {
                 let kept = serde_json::from_str::<Value>(&text)
@@ -106,11 +107,16 @@ impl Asker<'_> {
     }
 }
 
-/// The key of a request: a hash of the model, the prompt version, the messages and the
-/// schema.
-pub(crate) fn reply_key(model: &str, messages: &[Message], schema: &JsonSchema) -> String {
+/// The key of a request: a hash of the provider (its id and address), the model, the
+/// prompt version, the messages and the schema.
+pub(crate) fn reply_key(
+    model: &TaskModelClient,
+    messages: &[Message],
+    schema: &JsonSchema,
+) -> String {
     let request = json!({
-        "model": model,
+        "provider": {"id": model.provider.id.to_string(), "base_url": model.provider.base_url},
+        "model": model.model.model_id,
         "prompt_version": PROMPT_VERSION,
         "messages": messages,
         "schema": {"name": schema.name, "schema": schema.schema},
@@ -248,14 +254,25 @@ mod tests {
     }
 
     #[test]
-    fn the_key_changes_with_the_model_the_messages_and_the_schema() {
+    fn the_key_changes_with_the_provider_the_model_the_messages_and_the_schema() {
+        let model = unreachable_model();
         let messages = vec![Message::system("s"), Message::user("u")];
-        let key = reply_key("m", &messages, &schema("a"));
-        assert_eq!(key, reply_key("m", &messages.clone(), &schema("a")));
+        let key = reply_key(&model, &messages, &schema("a"));
+        assert_eq!(key, reply_key(&model, &messages.clone(), &schema("a")));
         assert_eq!(key.len(), 64);
-        assert_ne!(key, reply_key("other", &messages, &schema("a")));
-        assert_ne!(key, reply_key("m", &messages, &schema("b")));
+        let mut other_model = unreachable_model();
+        other_model.provider = model.provider.clone();
+        other_model.model.model_id = "other".into();
+        assert_ne!(key, reply_key(&other_model, &messages, &schema("a")));
+        // The same model id on another provider, or at another address.
+        let other_provider = unreachable_model();
+        assert_ne!(key, reply_key(&other_provider, &messages, &schema("a")));
+        let mut moved = unreachable_model();
+        moved.provider.id = model.provider.id;
+        moved.provider.base_url = "http://127.0.0.1:10".into();
+        assert_ne!(key, reply_key(&moved, &messages, &schema("a")));
+        assert_ne!(key, reply_key(&model, &messages, &schema("b")));
         let other = vec![Message::system("s"), Message::user("v")];
-        assert_ne!(key, reply_key("m", &other, &schema("a")));
+        assert_ne!(key, reply_key(&model, &other, &schema("a")));
     }
 }
