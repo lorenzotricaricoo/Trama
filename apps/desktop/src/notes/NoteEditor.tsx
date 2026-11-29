@@ -13,6 +13,8 @@ export type FormatAction =
 export interface NoteEditorHandle {
   format: (action: FormatAction) => void;
   focus: () => void;
+  /** Selects a stretch of the text (a cited passage), scrolls it into view and focuses. */
+  select: (range: { from: number; to: number }) => void;
 }
 
 interface NoteEditorProps {
@@ -145,6 +147,18 @@ function insertLink(view: EditorView) {
   );
 }
 
+/** Selects a cited passage, in view and with the focus; clamped to the text. */
+function selectPassage(view: EditorView, range: { from: number; to: number }) {
+  const length = view.state.doc.length;
+  const from = Math.min(Math.max(range.from, 0), length);
+  const to = Math.min(Math.max(range.to, from), length);
+  view.dispatch({
+    selection: { anchor: from, head: to },
+    effects: EditorView.scrollIntoView(from, { y: 'center' }),
+  });
+  view.focus();
+}
+
 function applyFormat(view: EditorView, action: FormatAction) {
   const inline = INLINE[action];
   const line = LINE[action];
@@ -174,6 +188,9 @@ export function NoteEditor({ ref, ...props }: NoteEditorProps) {
       if (view.current) applyFormat(view.current, action);
     },
     focus: () => view.current?.focus(),
+    select: (range) => {
+      if (view.current) selectPassage(view.current, range);
+    },
   }));
 
   useEffect(() => {
@@ -218,12 +235,7 @@ export function NoteEditor({ ref, ...props }: NoteEditorProps) {
     });
     view.current = editor;
     if (selection) {
-      // The cited passage, selected and in view.
-      editor.dispatch({
-        selection: { anchor: selection.from, head: selection.to },
-        effects: EditorView.scrollIntoView(selection.from, { y: 'center' }),
-      });
-      editor.focus();
+      selectPassage(editor, selection);
     } else if (autoFocus) {
       // At the end of the text, ready to type.
       editor.dispatch({ selection: { anchor: editor.state.doc.length } });

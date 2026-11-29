@@ -177,6 +177,11 @@ export function Screen({
             entry={nav.entry}
             onCreated={nav.setNoteId}
             onNotice={onNotice}
+            jobs={jobs}
+            projects={projects.list ?? []}
+            onProjectsChanged={projects.reload}
+            onOpenProject={(projectId) => nav.navigate('project', projectId)}
+            onOpenPerson={(personId) => nav.navigate('people', personId)}
           />
         </Suspense>
       );
