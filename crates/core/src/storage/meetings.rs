@@ -60,7 +60,7 @@ impl Library {
     pub fn create_meeting(&mut self, language: &str, started_at: Timestamp) -> Result<Source> {
         let now = self.now();
         let id = new_id();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         tx.execute(
             "INSERT INTO source (id, kind, language, occurred_at, created_at, updated_at)
              VALUES (?1, 'meeting', ?2, ?3, ?4, ?4)",
@@ -94,7 +94,7 @@ impl Library {
         duration_ms: Option<i64>,
     ) -> Result<Meeting> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         live_source(&tx, id, SourceKind::Meeting)?;
         tx.execute(
             "UPDATE meeting SET status = ?2, duration_ms = COALESCE(?3, duration_ms), error_code = NULL
@@ -111,7 +111,7 @@ impl Library {
     /// [`meeting_error`]: super::meeting_error
     pub fn set_meeting_failed(&mut self, id: Id, error_code: &str) -> Result<Meeting> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         live_source(&tx, id, SourceKind::Meeting)?;
         tx.execute(
             "UPDATE meeting SET status = 'failed', error_code = ?2 WHERE source_id = ?1",
@@ -126,7 +126,7 @@ impl Library {
     /// and no transcript. Used when the capture fails to start, so no empty meeting is left
     /// behind; any other meeting is refused (it goes to the trash instead).
     pub fn discard_meeting(&mut self, id: Id) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         live_source(&tx, id, SourceKind::Meeting)?;
         let (status, tracks, versions): (String, i64, i64) = tx.query_row(
             "SELECT m.status,
@@ -207,7 +207,7 @@ impl Library {
         segments: &[NewSegment],
     ) -> Result<Version> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         live_source(&tx, meeting_id, SourceKind::Meeting)?;
         let version = insert_transcription(&tx, meeting_id, engine, segments, now)?;
         touch_source(&tx, meeting_id, now)?;
@@ -230,7 +230,7 @@ impl Library {
         segments: &[NewSegment],
     ) -> Result<Version> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         live_source(&tx, meeting_id, SourceKind::Meeting)?;
         let version = insert_transcription(&tx, meeting_id, engine, segments, now)?;
         tx.execute(

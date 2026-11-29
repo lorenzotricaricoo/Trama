@@ -1387,7 +1387,7 @@ impl Library {
     /// are left out; a change that would change nothing is skipped.
     pub fn apply_change(&mut self, change: NewChange) -> Result<ChangeOutcome> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let outcome = apply(&tx, now, change, None)?;
         tx.commit()?;
         Ok(outcome)
@@ -1398,8 +1398,9 @@ impl Library {
     /// a change the user refused or one already in place.
     pub fn preview_change(&mut self, change: NewChange) -> Result<ChangeOutcome> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let mut tx = self.conn.savepoint()?;
         let outcome = apply(&tx, now, change, None)?;
+        // Undone, then released when dropped.
         tx.rollback()?;
         Ok(outcome)
     }
@@ -1409,7 +1410,7 @@ impl Library {
     /// the undo of `id` first.
     pub fn undo_change(&mut self, id: Id) -> Result<Vec<Change>> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         if load_change(&tx, id)?.state != ChangeState::Applied {
             return Err(StorageError::Invalid("this change is already undone"));
         }
@@ -1424,7 +1425,7 @@ impl Library {
     /// new changes, the redo of `id` first.
     pub fn redo_change(&mut self, id: Id) -> Result<Vec<Change>> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let change = load_change(&tx, id)?;
         if change.undoes_id.is_some() {
             return Err(StorageError::Invalid(
@@ -1451,7 +1452,7 @@ impl Library {
         reason: ChangeReason,
     ) -> Result<Vec<Change>> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let out = retract(&tx, now, id, source_id, reason)?;
         tx.commit()?;
         Ok(out)

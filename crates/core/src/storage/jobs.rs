@@ -234,6 +234,13 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
         )?;
         recovery.interrupted_recordings.push(super::parse_id(&id)?);
     }
+    // A run of the curator cut short wrote nothing: its changes are written with its end,
+    // in one transaction (#174). Its job, handled above, either goes back in the queue
+    // and starts a new run, or, if that was its last attempt, fails as interrupted.
+    tx.execute(
+        "UPDATE curation SET state = 'failed', finished_at = ?1 WHERE state = 'running'",
+        [now],
+    )?;
     tx.commit()?;
     Ok(recovery)
 }
@@ -251,7 +258,7 @@ impl Library {
             return Err(StorageError::Invalid("this job has no target"));
         }
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         if kind == JobKind::WritePage {
             let page: Option<String> = tx
                 .query_row(
@@ -307,7 +314,7 @@ impl Library {
             return Err(StorageError::Invalid("this job needs a target"));
         }
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let existing = tx
             .query_row(
                 &format!(
@@ -367,7 +374,7 @@ impl Library {
             return Ok(None);
         }
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let next: Option<String> = tx
             .query_row(
                 &format!(

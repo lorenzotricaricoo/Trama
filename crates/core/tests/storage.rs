@@ -908,3 +908,89 @@ fn search_sources_groups_hits_with_their_moment() {
     library.trash(titled.id).unwrap();
     assert!(library.search_sources("2027", None, 10).unwrap().is_empty());
 }
+
+#[test]
+fn a_transaction_keeps_all_its_writes_or_none() {
+    let (dir, clock, mut library) = library();
+
+    // Kept: a plain write and one of the API's own transactions, inside it.
+    let kept = library
+        .transaction(|library| {
+            library.set_setting("test.kept", "yes")?;
+            let meeting = library.create_meeting("it", ManualClock::START)?;
+            Ok::<_, StorageError>(meeting.id)
+        })
+        .unwrap();
+
+    // An error undoes everything the work wrote, the API's own transactions included.
+    let mut written = None;
+    let err = library
+        .transaction(|library| {
+            library.set_setting("test.failed", "yes")?;
+            written = Some(library.create_meeting("it", ManualClock::START)?.id);
+            Err::<(), _>(StorageError::Invalid("the work failed"))
+        })
+        .unwrap_err();
+    assert!(matches!(err, StorageError::Invalid("the work failed")));
+    assert_eq!(library.setting("test.failed").unwrap(), None);
+    assert!(library.source(written.unwrap()).is_err());
+
+    // A nested call cannot commit early: the outer error undoes it too.
+    library
+        .transaction(|library| {
+            library.transaction(|library| library.set_setting("test.nested", "yes"))?;
+            assert_eq!(
+                library.setting("test.nested").unwrap().as_deref(),
+                Some("yes")
+            );
+            Err::<(), _>(StorageError::Invalid("the outer work failed"))
+        })
+        .unwrap_err();
+    assert_eq!(library.setting("test.nested").unwrap(), None);
+
+    // A nested call that fails undoes only its own writes when the outer one goes on.
+    library
+        .transaction(|library| {
+            library.set_setting("test.outer", "yes")?;
+            let inner = library.transaction(|library| {
+                library.set_setting("test.inner", "yes")?;
+                Err::<(), _>(StorageError::Invalid("the inner work failed"))
+            });
+            assert!(inner.is_err());
+            Ok::<_, StorageError>(())
+        })
+        .unwrap();
+    assert_eq!(library.setting("test.inner").unwrap(), None);
+    assert_eq!(
+        library.setting("test.outer").unwrap().as_deref(),
+        Some("yes")
+    );
+
+    // A panic undoes the writes and goes on; the library stays usable.
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        library.transaction(|library| -> Result<()> {
+            library.set_setting("test.panicked", "yes")?;
+            library.create_meeting("it", ManualClock::START)?;
+            panic!("a bug in the middle of the work");
+        })
+    }));
+    assert!(panicked.is_err());
+    assert_eq!(library.setting("test.panicked").unwrap(), None);
+    library.set_setting("test.after", "yes").unwrap();
+
+    // What was kept is on disk, and only that.
+    drop(library);
+    let library = Library::open_with_clock(dir.path(), Box::new(clock)).unwrap();
+    assert_eq!(
+        library.setting("test.kept").unwrap().as_deref(),
+        Some("yes")
+    );
+    assert_eq!(
+        library.setting("test.after").unwrap().as_deref(),
+        Some("yes")
+    );
+    assert_eq!(library.setting("test.panicked").unwrap(), None);
+    let sources = library.list_source_items(None, None, 10).unwrap();
+    let ids: Vec<Id> = sources.iter().map(|s| s.source.id).collect();
+    assert_eq!(ids, [kept]);
+}

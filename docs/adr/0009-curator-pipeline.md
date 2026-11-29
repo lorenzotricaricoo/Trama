@@ -110,7 +110,14 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   missing its last fields. A truncated reply is asked again with twice the output limit,
   up to twice, within the model's limit (16,384 tokens when the catalogue does not say)
   and the context window; an extraction still cut is split in two, up to three times.
-  Otherwise the job fails with `truncated`, never with an incomplete reply.
+  Otherwise the job fails with `truncated`, never with an incomplete reply. The raises
+  are counted per call: a reply asked again because it was not valid JSON starts from
+  the limit already raised, and the halves of a request start at the limit it was cut at,
+  with no raise of their own (#174). Starting above the base limit, the halves get the
+  timeout scaled to it and no retry after a timeout, like any raised request (#184).
+  Per-call raises hold for every structured call: summaries and page writing too. The
+  curator's log line says how many replies were asked again and how many requests were
+  halved, when the run fails too.
 
 ### What it may do on its own
 

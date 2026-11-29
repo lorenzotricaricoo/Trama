@@ -58,7 +58,7 @@ use super::{Curation, Evidence, Owner, ProposedItem, SourceText, SourceType, evi
 use crate::storage::{
     Actor, ChangeOutcome, ChangeReason, ChangeState, Doubt, DoubtKind, DoubtOption, DoubtQuestion,
     EvidenceRole, Fields, Id, ItemKind, ItemState, Library, NewChange, NewDoubt, NewEvidence,
-    Operation, ProposedChange, Result, SkipReason, TargetKind, new_id,
+    Operation, ProposedChange, Result, SkipReason, StorageError, TargetKind, new_id,
 };
 
 /// How close a new item must be to one an earlier version said, in shared words (their
@@ -105,6 +105,12 @@ pub struct Report {
     /// Known items the linking step left out for lack of room in the context
     /// ([`super::linking::Linked::known_left_out`]); the job sets it, not [`apply`].
     pub known_left_out: usize,
+    /// Truncated replies the client asked again with a larger output limit
+    /// ([`crate::providers::Client::raises`]); the job sets it.
+    pub raises: u32,
+    /// Requests split in two because their reply was still cut after the raises
+    /// ([`super::Curation::halvings`]); the job sets it.
+    pub halvings: u32,
 }
 
 /// Applies a run of the curator to the library. See the module documentation.
@@ -1275,9 +1281,11 @@ impl<'a, 'l> Applier<'a, 'l> {
                 continue;
             }
             let link = links.get(&index).copied();
-            match link.map(|l| l.relation) {
-                Some(Relation::Closes) => self.close(plan, item, link.expect("a link"))?,
-                Some(Relation::Updates) => self.update(plan, item, link.expect("a link"))?,
+            match link {
+                Some(link) if link.relation == Relation::Closes => self.close(plan, item, link)?,
+                Some(link) if link.relation == Relation::Updates => {
+                    self.update(plan, item, link)?;
+                }
                 _ => {
                     let placement = if let Some(previous) = reworded.get(&index) {
                         self.reword(plan, item, previous)?
@@ -1464,7 +1472,9 @@ impl<'a, 'l> Applier<'a, 'l> {
             return Ok(None);
         }
         let change = self.item_change(item, project, depends_on)?;
-        let id = change.target_id.expect("an id is given");
+        let id = change
+            .target_id
+            .ok_or(StorageError::Invalid("a new item is created with its id"))?;
         let verdict = self.verdict(DoubtKind::Item, &change, Some(&item.evidence.quote));
         if verdict == Verdict::Refused {
             return Ok(None);

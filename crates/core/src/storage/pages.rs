@@ -276,7 +276,7 @@ impl Library {
     /// writer was chosen.
     pub fn mark_page_stale(&mut self, kind: PageSubject, subject_id: Id) -> Result<Page> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         touch_page(&tx, now, kind, subject_id)?;
         let page = tx.query_row(
             &format!("SELECT {PAGE_COLUMNS} FROM page WHERE subject_kind = ?1 AND subject_id = ?2"),
@@ -351,7 +351,7 @@ impl Library {
     /// Takes the stale mark off a page as its writer starts reading, and returns when it
     /// went stale. A change made while the writer runs marks it stale again.
     pub fn take_page_stale(&mut self, page_id: Id) -> Result<Option<Timestamp>> {
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let since = load_page(&tx, page_id)?.stale_since;
         tx.execute(
             "UPDATE page SET stale_since = NULL WHERE id = ?1",
@@ -381,7 +381,7 @@ impl Library {
             return Err(StorageError::Invalid("a page version needs a body"));
         }
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         load_page(&tx, page_id)?;
         let number: u32 = tx.query_row(
             "SELECT ifnull(MAX(number), 0) + 1 FROM page_version WHERE page_id = ?1",

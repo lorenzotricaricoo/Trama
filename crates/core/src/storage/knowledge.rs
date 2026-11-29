@@ -1497,7 +1497,7 @@ impl Library {
     /// new project, `answer.project` gives it another name, icon or colour.
     pub fn answer_doubt(&mut self, id: Id, answer: DoubtAnswer) -> Result<Vec<Change>> {
         let now = self.now();
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let doubt = load_doubt(&tx, id)?;
         if !matches!(doubt.state, DoubtState::Open | DoubtState::Skipped) {
             return Err(StorageError::Invalid("this doubt was already answered"));

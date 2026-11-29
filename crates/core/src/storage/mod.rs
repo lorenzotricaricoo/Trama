@@ -30,6 +30,7 @@ mod trash;
 mod usage;
 
 use std::fs::{File, TryLockError};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -224,7 +225,81 @@ impl Library {
     pub fn now(&self) -> Timestamp {
         self.clock.now()
     }
+
+    /// Runs `work` as one transaction: what it writes is kept when it returns `Ok`, and
+    /// undone when it returns `Err` or panics (the panic then goes on). The library's own
+    /// transactions are savepoints, and so is a call of this method inside another one:
+    /// they nest, so nothing is committed before the outermost call returns `Ok`, and a
+    /// nested call that fails undoes only its own writes.
+    ///
+    /// Don't call a model inside it: the library stays locked while `work` runs.
+    pub fn transaction<T, E>(
+        &mut self,
+        work: impl FnOnce(&mut Self) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E>
+    where
+        E: From<StorageError>,
+    {
+        let outermost = self.conn.is_autocommit();
+        self.conn
+            .execute_batch(&format!("SAVEPOINT {TRANSACTION_SAVEPOINT}"))
+            .map_err(StorageError::from)?;
+        let outcome = catch_unwind(AssertUnwindSafe(|| work(self)));
+        let closed = match &outcome {
+            Ok(Ok(_)) => {
+                let released = self
+                    .conn
+                    .execute_batch(&format!("RELEASE {TRANSACTION_SAVEPOINT}"));
+                if released.is_err() {
+                    self.roll_back_transaction();
+                }
+                released.map_err(StorageError::from)
+            }
+            _ => {
+                self.roll_back_transaction();
+                Ok(())
+            }
+        };
+        // The outermost call never leaves a transaction open, whatever failed: every
+        // later write would land in it, the library's own included (they are savepoints
+        // and only release), and be lost when the app quits. Undo it all instead.
+        let left_open = outermost && !self.conn.is_autocommit();
+        if left_open && let Err(err) = self.conn.execute_batch("ROLLBACK") {
+            eprintln!("trama: cannot roll back a transaction left open: {err}");
+        }
+        debug_assert!(!outermost || self.conn.is_autocommit());
+        match outcome {
+            Err(panic) => resume_unwind(panic),
+            Ok(Err(err)) => Err(err),
+            Ok(Ok(value)) => {
+                closed?;
+                if left_open {
+                    return Err(StorageError::Invalid(
+                        "a transaction was left open and has been undone",
+                    )
+                    .into());
+                }
+                Ok(value)
+            }
+        }
+    }
+
+    /// Undoes the innermost [`Library::transaction`] and closes it.
+    fn roll_back_transaction(&self) {
+        let rolled_back = self.conn.execute_batch(&format!(
+            "ROLLBACK TO {TRANSACTION_SAVEPOINT}; RELEASE {TRANSACTION_SAVEPOINT}"
+        ));
+        if let Err(err) = rolled_back {
+            // SQLite undoes the whole transaction on its own after some errors (a full
+            // disk, an I/O error), and then the savepoint is gone: nothing is left to undo.
+            eprintln!("trama: cannot roll back a transaction: {err}");
+        }
+    }
 }
+
+/// Name of the savepoint of [`Library::transaction`]. Nested calls reuse it: SQLite rolls
+/// back to, and releases, the innermost savepoint of that name.
+const TRANSACTION_SAVEPOINT: &str = "library_transaction";
 
 /// Checks that a path stored in the library is relative and stays inside it.
 fn library_relative(path: &Path) -> Result<String> {
@@ -297,6 +372,37 @@ mod tests {
         assert!(library_relative(Path::new("audio/../../me.wav")).is_err());
         assert!(library_relative(Path::new("./me.wav")).is_err());
         assert!(library_relative(Path::new("")).is_err());
+    }
+
+    #[test]
+    fn a_transaction_that_cannot_close_is_undone_not_left_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+
+        // The work closes the savepoint itself and opens a plain transaction in its place:
+        // the RELEASE and the ROLLBACK TO that close the call both fail.
+        let err = library
+            .transaction(|library| {
+                library.set_setting("test.lost", "yes")?;
+                library.conn.execute_batch(&format!(
+                    "RELEASE {TRANSACTION_SAVEPOINT}; BEGIN; \
+                     INSERT INTO setting (key, value) VALUES ('test.open', 'yes')"
+                ))?;
+                Ok::<_, StorageError>(())
+            })
+            .unwrap_err();
+        assert!(matches!(err, StorageError::Sqlite(_)), "{err:?}");
+        assert!(library.conn.is_autocommit(), "a transaction was left open");
+        assert_eq!(library.setting("test.open").unwrap(), None);
+
+        // Later writes are kept, not lost in a transaction nobody commits.
+        library.set_setting("test.after", "yes").unwrap();
+        drop(library);
+        let library = Library::open(dir.path()).unwrap();
+        assert_eq!(
+            library.setting("test.after").unwrap().as_deref(),
+            Some("yes")
+        );
     }
 
     #[test]

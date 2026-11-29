@@ -211,7 +211,7 @@ impl Library {
         let keep_damaged_budget = self.budget_is_damaged()?
             && usage.monthly_budget_micros == self.library_settings()?.usage.monthly_budget_micros;
 
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.savepoint()?;
         let set = |key: &str, value: Option<String>| -> Result<()> {
             match value {
                 Some(value) => tx.execute(

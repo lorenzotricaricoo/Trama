@@ -248,8 +248,9 @@ so they survive a restart, and run one at a time.
 - **Quitting the app** stops the running job and leaves it in the queue, without
   counting the attempt; it resumes at the next start in the same place.
 - **After a crash**, opening the library puts running jobs back in the queue (or marks
-  them `failed` with `interrupted` if that was their last attempt) and marks meetings
-  that were recording as failed with `recording_interrupted`.
+  them `failed` with `interrupted` if that was their last attempt), marks meetings
+  that were recording as failed with `recording_interrupted`, and marks the
+  [curations](#curation) still `running` as `failed`: they wrote nothing.
 - Jobs on a source in the trash wait until it is restored, and are removed with it.
 - Progress (for example "transcribing 62%") is not stored: the core sends it to the
   interface as an event, together with every state change.
@@ -590,7 +591,7 @@ One run of the curator on a source version.
 | `version_id` | The version processed |
 | `job_id` | The `curate` job that ran it |
 | `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v4`) |
-| `state` | `running`, `done` or `failed` |
+| `state` | `running`, `done` or `failed`. A run writes its changes and doubts and becomes `done` in one transaction (#174): a run that fails, panics or stops writes nothing and is `failed`. The usage of its model calls is recorded as they are made, and stays |
 | `started_at`, `finished_at` | Bookkeeping |
 
 ### Change

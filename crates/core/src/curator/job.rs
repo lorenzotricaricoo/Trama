@@ -29,18 +29,20 @@
 //! the `extraction` task the job waits in the queue, with the error `no_model_for_task`,
 //! until the user chooses one.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
 use super::apply::{self, Input, Report};
 use super::linking::{self, KnownItem};
-use super::{KnownProject, PROMPT_VERSION, SourceError, SourceText, curate};
-use crate::jobs::{JobContext, JobError, JobHandler};
+use super::{KnownProject, PROMPT_VERSION, SourceError, SourceText, curate_counting};
+use crate::jobs::{self, JobContext, JobError, JobHandler};
 use crate::providers::{self, ClientConfig, ProviderError, SecretStore, TaskModelClient};
 use crate::storage::{
     CurationState, Id, ItemFilter, ItemKind, ItemState, JOB_ERROR_NO_MODEL, JOB_WAITS_FOR_USER,
-    Job, JobKind, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind, TargetKind,
-    Timestamp, date_of,
+    Job, JobKind, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind, StorageError,
+    TargetKind, Timestamp, date_of,
 };
 
 /// Share of the progress bar taken by assignment, extraction and filter; linking and
@@ -203,16 +205,31 @@ impl Curate {
             return Ok(());
         };
         prepared.model = prepared.model.recording_usage(ctx.shared_library());
-        let result = self.run_pipeline(job, ctx, &prepared);
-        let state = if matches!(result, Ok(Some(_))) {
-            CurationState::Done
-        } else {
-            CurationState::Failed
-        };
-        if let Err(err) = ctx.library().finish_curation(prepared.curation_id, state) {
+        // A run that wrote its changes was marked done with them, in one transaction.
+        // Any other end, a panic included, leaves nothing of the run: it is marked
+        // failed, so it never stays `running`.
+        let halvings = Cell::new(0);
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            self.run_pipeline(job, ctx, &prepared, &halvings)
+        }));
+        if !matches!(result, Ok(Ok(Some(_))))
+            && let Err(err) = ctx
+                .library()
+                .finish_curation(prepared.curation_id, CurationState::Failed)
+        {
             eprintln!(
                 "trama: cannot finish curation {}: {err}",
                 prepared.curation_id
+            );
+        }
+        let result = result.unwrap_or_else(|panic| resume_unwind(panic));
+        if let Err(err) = &result {
+            eprintln!(
+                "trama: curation of source {} wrote nothing ({}); {} replies asked again with a larger output limit, {} requests halved",
+                job.target()?,
+                err.code,
+                prepared.model.client.raises(),
+                halvings.get(),
             );
         }
         let Some(report) = result? else {
@@ -226,7 +243,7 @@ impl Curate {
             return Ok(());
         };
         eprintln!(
-            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} known items left out of linking for lack of room",
+            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} known items left out of linking for lack of room, {} replies asked again with a larger output limit, {} requests halved",
             job.target()?,
             report.applied,
             report.doubts,
@@ -237,6 +254,8 @@ impl Curate {
             report.refused,
             report.obsolete,
             report.known_left_out,
+            report.raises,
+            report.halvings,
         );
         ctx.progress(1.0);
         Ok(())
@@ -249,14 +268,16 @@ impl Curate {
         job: &Job,
         ctx: &JobContext,
         prepared: &Prepared,
+        halvings: &Cell<u32>,
     ) -> Result<Option<Report>, JobError> {
         let source_id = job.target()?;
-        let curation = curate(
+        let curation = curate_counting(
             &prepared.model,
             &prepared.text,
             &prepared.projects,
             &|f| ctx.progress(f * PIPELINE_SHARE),
             &|| ctx.should_stop(),
+            halvings,
         )?;
 
         let (known, notes) = {
@@ -307,21 +328,30 @@ impl Curate {
         if library.source(source_id)?.deleted_at.is_some() {
             return Ok(None);
         }
-        let mut report = apply::apply(
-            &mut library,
-            &Input {
-                source_id,
-                version_id: prepared.version_id,
-                curation_id: prepared.curation_id,
-                model: &prepared.model.model.model_id,
-                projects: &prepared.project_ids,
-                curation: &curation,
-                known: &known,
-                links: &linked.links,
-                text: &prepared.text,
-            },
-        )?;
+        // Everything the run writes, and the run marked done, or nothing: an error or a
+        // panic in the middle leaves no partial knowledge. The usage of the calls was
+        // recorded as they were made, outside it, and stays: it was paid for.
+        let input = Input {
+            source_id,
+            version_id: prepared.version_id,
+            curation_id: prepared.curation_id,
+            model: &prepared.model.model.model_id,
+            projects: &prepared.project_ids,
+            curation: &curation,
+            known: &known,
+            links: &linked.links,
+            text: &prepared.text,
+        };
+        let mut report = library.transaction(|library| -> Result<Report, JobError> {
+            let report = apply::apply(library, &input).map_err(apply_error)?;
+            library
+                .finish_curation(prepared.curation_id, CurationState::Done)
+                .map_err(apply_error)?;
+            Ok(report)
+        })?;
         report.known_left_out = linked.known_left_out;
+        report.raises = prepared.model.client.raises();
+        report.halvings = curation.halvings;
         Ok(Some(report))
     }
 }
@@ -459,6 +489,26 @@ fn known_items(
     Ok((known.into_iter().map(|(_, item)| item).collect(), notes))
 }
 
+/// A storage error while applying a run, as the job's error. One that will happen again
+/// on the same run fails the job for good: a broken invariant (`Invalid`), a damaged value
+/// (`Corrupt`) or a broken constraint, since every retry would pay all the model calls
+/// again before failing the same way. The others (a busy database, a disk error, a record
+/// gone meanwhile) are retried, as any storage error.
+fn apply_error(err: StorageError) -> JobError {
+    let lasting = match &err {
+        StorageError::Invalid(_) | StorageError::Corrupt(_) => true,
+        StorageError::Sqlite(rusqlite::Error::SqliteFailure(failure, _)) => {
+            failure.code == rusqlite::ErrorCode::ConstraintViolation
+        }
+        _ => false,
+    };
+    if lasting {
+        JobError::permanent(jobs::error_code::STORAGE, err)
+    } else {
+        err.into()
+    }
+}
+
 /// Without a model for `extraction` the source waits in the queue instead of failing,
 /// until the user chooses one (#91): the processing indicator says why it waits, and the
 /// job runs as soon as a model is set ([`Library::set_task_model`]).
@@ -502,5 +552,40 @@ impl JobHandler for Curate {
         }
         library.start_backlog_reread()?;
         library.backlog_reread_source()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sqlite(code: std::os::raw::c_int) -> StorageError {
+        StorageError::Sqlite(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(code),
+            None,
+        ))
+    }
+
+    #[test]
+    fn a_storage_error_that_would_repeat_fails_the_run_for_good() {
+        for lasting in [
+            StorageError::Invalid("a new item is created with its id"),
+            StorageError::Corrupt("bad value".into()),
+            sqlite(rusqlite::ffi::SQLITE_CONSTRAINT),
+        ] {
+            let err = apply_error(lasting);
+            assert!(!err.retryable, "{err:?}");
+            assert_eq!(err.code, jobs::error_code::STORAGE);
+        }
+        for passing in [
+            sqlite(rusqlite::ffi::SQLITE_BUSY),
+            sqlite(rusqlite::ffi::SQLITE_IOERR),
+            sqlite(rusqlite::ffi::SQLITE_FULL),
+            StorageError::not_found("item", "x"),
+        ] {
+            let err = apply_error(passing);
+            assert!(err.retryable, "{err:?}");
+            assert_eq!(err.code, jobs::error_code::STORAGE);
+        }
     }
 }
