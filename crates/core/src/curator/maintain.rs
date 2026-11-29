@@ -1180,7 +1180,7 @@ impl Maintain {
             writer.obsolete_earlier_doubts()?;
             let report = writer.report;
             let plan = Plan::gather(&library, self.utc_offset_minutes)?;
-            let language = library.library_settings()?.meeting_language;
+            let language = library.meeting_language()?;
             (plan, language, report)
         };
         ctx.progress(0.3);

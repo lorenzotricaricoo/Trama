@@ -20,7 +20,7 @@ mod download;
 mod manager;
 
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -507,16 +507,10 @@ fn remove_if_exists(path: &Path) -> Result<()> {
     }
 }
 
-/// Writes a small file so that it is either all there or not there at all.
+/// Writes a small file so that it is either all there or not there at all
+/// ([`crate::config::write_atomically`]).
 fn write_atomically(path: &Path, content: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("tmp");
-    let write = || -> io::Result<()> {
-        let mut file = File::create(&tmp)?;
-        file.write_all(content)?;
-        file.sync_all()?;
-        fs::rename(&tmp, path)
-    };
-    write().map_err(|err| ModelError::io(path, err))
+    crate::config::write_atomically(path, content).map_err(|err| ModelError::io(path, err))
 }
 
 /// SHA-256 of a whole file, lowercase hex.

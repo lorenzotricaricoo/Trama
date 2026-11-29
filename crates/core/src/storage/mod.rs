@@ -74,6 +74,10 @@ pub const MEETING_LANGUAGE_SETTING: &str = "meeting.language";
 /// Meeting language until the user chooses one.
 pub const DEFAULT_MEETING_LANGUAGE: &str = "en";
 
+/// How far a chain of merges (of projects, people or items) is followed: a cycle is not
+/// possible, but a damaged library must not hang a walk along it.
+pub(crate) const MAX_MERGE_DEPTH: usize = 64;
+
 /// How long to wait for a busy database before failing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -206,12 +210,13 @@ impl Library {
 
     /// The language new meetings are recorded in, and their summaries written in (BCP 47,
     /// setting [`MEETING_LANGUAGE_SETTING`]); [`DEFAULT_MEETING_LANGUAGE`] until the user
-    /// chooses one.
+    /// chooses one, or when the stored value is not a language tag. The one getter:
+    /// [`Library::library_settings`] reads it here too.
     pub fn meeting_language(&self) -> Result<String> {
         Ok(self
             .setting(MEETING_LANGUAGE_SETTING)?
             .map(|tag| tag.trim().to_owned())
-            .filter(|tag| !tag.is_empty())
+            .filter(|tag| is_language_tag(tag))
             .unwrap_or_else(|| DEFAULT_MEETING_LANGUAGE.to_owned()))
     }
 

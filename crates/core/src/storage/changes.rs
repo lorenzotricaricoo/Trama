@@ -38,7 +38,7 @@ use super::knowledge::{
     NewEvidence, Operation, SkipReason, TargetKind, change_row,
 };
 use super::pages::touch_page;
-use super::{Id, Library, PageSubject, Result, StorageError, Timestamp, new_id};
+use super::{Id, Library, MAX_MERGE_DEPTH, PageSubject, Result, StorageError, Timestamp, new_id};
 
 /// Field values by column name, as stored in a change.
 pub type Fields = serde_json::Map<String, Value>;
@@ -984,18 +984,23 @@ fn single_project(conn: &Connection, source_id: Id) -> Result<Option<(Id, Id)>> 
     let mut found: Vec<(Id, Id)> = Vec::new();
     for project in assigned {
         let mut current = project;
-        let live = loop {
+        // A chain longer than that is a damaged library: no project.
+        let mut live = false;
+        for _ in 0..MAX_MERGE_DEPTH {
             let (merged_into, removed): (Option<String>, Option<i64>) = conn.query_row(
                 "SELECT merged_into_id, removed_at FROM project WHERE id = ?1",
                 [current.to_string()],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
             match (merged_into, removed) {
-                (_, Some(_)) => break false,
+                (_, Some(_)) => break,
                 (Some(into), None) => current = super::parse_id(&into)?,
-                (None, None) => break true,
+                (None, None) => {
+                    live = true;
+                    break;
+                }
             }
-        };
+        }
         if live {
             found.push((current, project));
         }
@@ -1067,16 +1072,14 @@ fn give_items_the_project(
     };
     let items = ids(
         conn,
-        "SELECT i.id FROM item i
-         WHERE i.project_id IS NULL AND i.removed_at IS NULL AND i.merged_into_id IS NULL
-           AND (?2 IS NULL OR i.id = ?2)
-           AND EXISTS (
-               SELECT 1 FROM evidence e
-               JOIN source_version v ON v.id = e.version_id
-               LEFT JOIN change c ON c.id = e.change_id
-               WHERE e.item_id = i.id AND v.source_id = ?1 AND e.role = 'opened'
-                 AND (e.change_id IS NULL OR c.state = 'applied'))
-         ORDER BY i.created_at, i.id",
+        &format!(
+            "SELECT i.id FROM item i
+             WHERE i.project_id IS NULL AND i.removed_at IS NULL AND i.merged_into_id IS NULL
+               AND (?2 IS NULL OR i.id = ?2)
+               AND {}
+             ORDER BY i.created_at, i.id",
+            super::source_changes::opened_in_source()
+        ),
         params![source_id.to_string(), only.map(|id| id.to_string())],
     )?;
     for item in items {
@@ -1501,6 +1504,39 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cycle_of_merged_projects_gives_no_single_project() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let mut project = |name: &str| {
+            let mut fields = Fields::new();
+            fields.insert("name".into(), name.into());
+            library
+                .apply_change(NewChange::create(Actor::User, TargetKind::Project, fields))
+                .unwrap()
+                .applied()
+                .unwrap()
+                .target_id
+        };
+        let (a, b) = (project("A"), project("B"));
+        let source = library.create_meeting("it", 0).unwrap().id;
+        library
+            .apply_change(NewChange::assign(Actor::User, source, a, None))
+            .unwrap();
+        assert_eq!(single_project(&library.conn, source).unwrap(), Some((a, a)));
+        // A damaged library, each project merged into the other: the walk ends.
+        for (from, into) in [(a, b), (b, a)] {
+            library
+                .conn
+                .execute(
+                    "UPDATE project SET merged_into_id = ?2 WHERE id = ?1",
+                    params![from.to_string(), into.to_string()],
+                )
+                .unwrap();
+        }
+        assert_eq!(single_project(&library.conn, source).unwrap(), None);
+    }
 
     #[test]
     fn canonical_json_sorts_keys() {

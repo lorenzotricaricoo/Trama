@@ -49,6 +49,20 @@ pub const ONBOARDING_DONE: &str = "done";
 const MODIFIERS: &[&str] = &["Control", "Alt", "Shift", "Super"];
 
 /// Why a value is refused, as stable codes the interface translates.
+/// Writes a small file so that it is either all there or not there at all: the content
+/// goes to `<name>.tmp` next to it, which then replaces the file in one step.
+pub(crate) fn write_atomically(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(".tmp");
+    let temp = PathBuf::from(temp);
+    {
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(content)?;
+        file.sync_all()?;
+    }
+    fs::rename(&temp, path)
+}
+
 pub mod config_error {
     /// Not one of the supported interface languages.
     pub const UNSUPPORTED_LANGUAGE: &str = "unsupported_language";
@@ -355,13 +369,7 @@ impl AppConfig {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let temp = path.with_extension("json.tmp");
-        {
-            let mut file = fs::File::create(&temp)?;
-            file.write_all(self.to_json().as_bytes())?;
-            file.sync_all()?;
-        }
-        fs::rename(&temp, path)
+        write_atomically(path, self.to_json().as_bytes())
     }
 
     /// Sets the interface language; `None` follows macOS.

@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use rusqlite::params;
 
 use super::{
-    HIGHLIGHT_END, HIGHLIGHT_START, HitTarget, Id, Item, Library, Person, Project, Result,
-    SearchHit, SourceKind, SourceResult, StorageError, parse_id,
+    HIGHLIGHT_END, HIGHLIGHT_START, HitTarget, Id, Item, Library, MAX_MERGE_DEPTH, Person, Project,
+    Result, SearchHit, SourceKind, SourceResult, StorageError, parse_id,
 };
 
 /// Words of context around a match in an excerpt.
@@ -21,10 +21,6 @@ const GROUPED_HITS: u32 = 400;
 
 /// Index entries read by [`Library::search_knowledge`] before grouping them by record.
 const KNOWLEDGE_HITS: u32 = 400;
-
-/// How far a chain of merges is followed (a cycle is not possible, but a corrupt library
-/// must not hang a search).
-const MAX_MERGE_DEPTH: usize = 32;
 
 /// Which text of a record matched a search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

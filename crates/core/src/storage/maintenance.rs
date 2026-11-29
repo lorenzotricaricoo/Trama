@@ -9,7 +9,7 @@ use rusqlite::{OptionalExtension, params};
 
 use super::knowledge::{Doubt, Project, TargetKind};
 use super::knowledge::{DoubtKind, Evidence, Item, ItemFilter, ItemKind, ItemState, Person};
-use super::{Id, Library, Result, Timestamp, id_column};
+use super::{Id, Library, MAX_MERGE_DEPTH, Result, Timestamp, id_column};
 
 /// A person as the maintenance pass compares them.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,7 +88,7 @@ impl Library {
     /// The project a project was merged into, following the chain; itself when it was not
     /// merged.
     pub fn project_root(&self, mut id: Id) -> Result<Id> {
-        for _ in 0..64 {
+        for _ in 0..MAX_MERGE_DEPTH {
             match self.project(id)?.merged_into_id {
                 Some(into) => id = into,
                 None => break,
@@ -100,7 +100,7 @@ impl Library {
     /// The person a person was merged into, following the chain; themselves when they
     /// were not merged.
     pub fn person_root(&self, mut id: Id) -> Result<Id> {
-        for _ in 0..64 {
+        for _ in 0..MAX_MERGE_DEPTH {
             match self.person(id)?.merged_into_id {
                 Some(into) => id = into,
                 None => break,
