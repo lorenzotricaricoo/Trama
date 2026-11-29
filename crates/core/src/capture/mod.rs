@@ -20,6 +20,7 @@
 
 mod backend;
 mod convert;
+mod rate;
 mod recorder;
 mod timing;
 pub mod wav;
@@ -70,6 +71,13 @@ pub mod error_code {
     pub const STREAM_FAILED: &str = "stream_failed";
     /// The stream stopped delivering audio and was reopened.
     pub const STREAM_STALLED: &str = "stream_stalled";
+    /// The device changed its sample rate under the stream (Bluetooth headphones
+    /// switching to the headset profile when their microphone opens); the stream was
+    /// reopened at the new rate.
+    pub const FORMAT_CHANGED: &str = "format_changed";
+    /// The stream delivered audio at another rate than it declared, as its time stamps
+    /// show; the writer followed the real rate from there on.
+    pub const STREAM_RATE_MISMATCH: &str = "stream_rate_mismatch";
     /// The audio buffer overflowed: the disk could not keep up and audio was lost.
     pub const FRAMES_DROPPED: &str = "frames_dropped";
     /// The track's files could not be written (disk full, permissions).

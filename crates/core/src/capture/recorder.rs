@@ -283,6 +283,7 @@ impl Recording {
             faults_tx,
             faults_rx,
             generation: 0,
+            left_format: None,
         };
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let handle = std::thread::Builder::new()
@@ -432,7 +433,11 @@ pub fn repair_meeting_audio(
 const WATCH_FAILURES_BEFORE_WARNING: u32 = 3;
 
 struct ActiveTrack {
-    _stream: Box<dyn ActiveStream>,
+    stream: Box<dyn ActiveStream>,
+    /// The format the stream was opened with.
+    format: StreamFormat,
+    /// Whether to reopen the stream when its current format changes.
+    watch_format: bool,
     device: DeviceInfo,
     stats: Arc<SinkStats>,
     seen_callbacks: u64,
@@ -441,7 +446,7 @@ struct ActiveTrack {
 }
 
 /// Keeps one stream open for the whole recording: reopens it when the default device
-/// changes, when it fails, and when it stalls.
+/// changes, when the device changes format, when it fails, and when it stalls.
 struct Supervisor {
     source: Source,
     backend: Arc<dyn CaptureBackend>,
@@ -453,6 +458,9 @@ struct Supervisor {
     faults_tx: Sender<Fault>,
     faults_rx: Receiver<Fault>,
     generation: u64,
+    /// The format of a stream closed because its device changed format, until a new
+    /// stream opens.
+    left_format: Option<StreamFormat>,
 }
 
 impl Supervisor {
@@ -464,6 +472,10 @@ impl Supervisor {
             .backend
             .open(self.source, self.pinned.as_deref(), sink, faults)?;
         let format = stream.format();
+        // Reopened for a new format and still in the old one: the backend can't follow
+        // the device, so don't reopen it in a loop. The writer follows the real rate of
+        // the buffers instead.
+        let watch_format = self.left_format.take() != Some(format);
         let device = stream.device();
         let backend = stream.backend();
         let _ = self.writer_tx.send(WriterMsg::Segment {
@@ -479,7 +491,9 @@ impl Supervisor {
             backend,
         });
         Ok(ActiveTrack {
-            _stream: stream,
+            stream,
+            format,
+            watch_format,
             device,
             stats,
             seen_callbacks: 0,
@@ -554,8 +568,28 @@ impl Supervisor {
                 retry_now = true;
             }
 
-            if self.pinned.is_none() && last_poll.elapsed() >= self.tuning.device_poll {
+            let poll = last_poll.elapsed() >= self.tuning.device_poll;
+            if poll {
                 last_poll = Instant::now();
+                // Same device, new format: the stream must be reopened to follow it.
+                let changed = active.as_ref().and_then(|track| {
+                    let now = track
+                        .stream
+                        .current_format()
+                        .filter(|_| track.watch_format)?;
+                    (now != track.format).then_some((track.format, now))
+                });
+                if let Some((was, now)) = changed {
+                    self.left_format = Some(was);
+                    let detail = format!(
+                        "{} Hz, {} ch -> {} Hz, {} ch",
+                        was.sample_rate, was.channels, now.sample_rate, now.channels
+                    );
+                    self.interrupt(&mut active, error_code::FORMAT_CHANGED, detail);
+                    retry_now = true;
+                }
+            }
+            if self.pinned.is_none() && poll {
                 match self.backend.default_device(self.source) {
                     Ok(default) => {
                         watch_failures = 0;
