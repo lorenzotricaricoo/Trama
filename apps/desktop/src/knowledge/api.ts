@@ -42,6 +42,9 @@ export interface Citation {
 
 export type ItemKind = 'decision' | 'action' | 'requirement' | 'openQuestion';
 
+export const ITEM_STATES = ['open', 'done', 'dropped', 'active', 'replaced', 'answered'] as const;
+export type ItemState = (typeof ITEM_STATES)[number];
+
 /** A decision, an action, a requirement or an open question. */
 export interface Item {
   id: string;
@@ -49,7 +52,7 @@ export interface Item {
   text: string;
   /** Actions: open, done, dropped; decisions: active, replaced; requirements: active,
    * dropped; open questions: open, answered. */
-  state: 'open' | 'done' | 'dropped' | 'active' | 'replaced' | 'answered';
+  state: ItemState;
   projectId: string | null;
   ownerId: string | null;
   /** Calendar dates, YYYY-MM-DD. */
@@ -86,6 +89,9 @@ export interface OverviewSentence {
   text: string;
   citations: Citation[];
 }
+
+/** What an overview is about (`overview-empty-<subject>`). */
+export const OVERVIEW_SUBJECTS = ['project', 'person'] as const;
 
 /** A part of an overview: a project's goal and state; a person's role, work and actions. */
 export interface OverviewSection {
@@ -228,24 +234,27 @@ export const addPersonAlias = (id: string, alias: string) =>
 export const mergePeople = (id: string, into: string) =>
   invoke<string>('merge_people', { id, into });
 
+export const HISTORY_FIELD_KEYS = [
+  'text',
+  'state',
+  'owner',
+  'project',
+  'dueOn',
+  'decidedOn',
+  'name',
+  'role',
+  'description',
+  'icon',
+  'color',
+  'aliases',
+  'mergedInto',
+  'replacedBy',
+  'closedBy',
+] as const;
+
 /** One field a change changed, as the history shows it (ids read as names). */
 export interface HistoryField {
-  key:
-    | 'text'
-    | 'state'
-    | 'owner'
-    | 'project'
-    | 'dueOn'
-    | 'decidedOn'
-    | 'name'
-    | 'role'
-    | 'description'
-    | 'icon'
-    | 'color'
-    | 'aliases'
-    | 'mergedInto'
-    | 'replacedBy'
-    | 'closedBy';
+  key: (typeof HISTORY_FIELD_KEYS)[number];
   before: string | null;
   after: string | null;
 }
@@ -277,7 +286,13 @@ export interface HistoryEntry {
 }
 
 /** Why the curator made a change when a source changed state (`history.rs`). */
-export type HistoryReason = 'sourceTrashed' | 'sourceRestored' | 'sourcePurged' | 'sourceEdited';
+export const HISTORY_REASONS = [
+  'sourceTrashed',
+  'sourceRestored',
+  'sourcePurged',
+  'sourceEdited',
+] as const;
+export type HistoryReason = (typeof HISTORY_REASONS)[number];
 
 export const getProjectHistory = (id: string) =>
   invoke<HistoryEntry[]>('get_project_history', { id });
@@ -316,8 +331,17 @@ export interface LinkedProject extends Project {
  * waiting for the user to choose its model, paused by the monthly budget, read in an
  * earlier version, read, or failed.
  */
-export type CuratorState =
-  'none' | 'queued' | 'running' | 'waitingModel' | 'paused' | 'stale' | 'done' | 'failed';
+export const CURATOR_STATES = [
+  'none',
+  'queued',
+  'running',
+  'waitingModel',
+  'paused',
+  'stale',
+  'done',
+  'failed',
+] as const;
+export type CuratorState = (typeof CURATOR_STATES)[number];
 
 /** What the curator made of a source (see `src-tauri/src/source_knowledge.rs`). */
 export interface SourceKnowledge {

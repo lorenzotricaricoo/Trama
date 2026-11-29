@@ -28,7 +28,7 @@ export const chooseNotesToImport = (title: string, filter: string) =>
   invoke<string[]>('choose_notes_to_import', { title, filter });
 
 /** Reasons in the order the message lists them: what the user can act on first. */
-const REASONS: readonly SkipReason[] = [
+export const REASONS: readonly SkipReason[] = [
   'not_text',
   'too_large',
   'not_markdown',

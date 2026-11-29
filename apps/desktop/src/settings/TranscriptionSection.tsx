@@ -4,7 +4,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Label, ProgressBar } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { DownloadSimpleIcon, TrashIcon, WaveformIcon } from '../ui/icons';
-import { api, errorCode, MODEL_EVENT, type LibrarySettings, type ModelStatus } from './api';
+import {
+  api,
+  errorCode,
+  MODEL_EVENT,
+  MODEL_FACTS,
+  type LibrarySettings,
+  type ModelStatus,
+} from './api';
 import { languageName } from './GeneralSection';
 import type { UpdateLibrary } from './SettingsScreen';
 import { ConfirmDialog, ErrorText, Group, SelectField } from './ui';
@@ -235,7 +242,7 @@ export function ModelFacts() {
   const { t } = useI18n();
   return (
     <div className="set-facts">
-      {(['languages', 'local', 'offline'] as const).map((fact) => (
+      {MODEL_FACTS.map((fact) => (
         <div key={fact} className="set-fact">
           <b>{t(`settings-model-fact-${fact}`)}</b>
           <span>{t(`settings-model-fact-${fact}-desc`)}</span>

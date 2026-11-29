@@ -74,6 +74,8 @@ jobs:
 
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The ScreenCaptureKit fallback is off by default, so the lines above never build it.
+      - run: cargo clippy -p trama-core --all-targets --locked --features screencapturekit -- -D warnings
       - run: cargo test --workspace --locked
 
   # Quality gate of the curator's prompts (ADR 0009): dataset checks, unit tests and

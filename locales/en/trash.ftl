@@ -12,7 +12,6 @@ trash-refused-recording = A meeting can’t go to the trash while it’s recordi
 trash-refused-transcribing = A meeting can’t go to the trash while it’s being transcribed. Wait for it to finish, or cancel the transcription.
 trash-blocked-recording = Stop the recording first
 trash-blocked-transcribing = Wait for the transcription
-trash-shortcut-hint = ⌫ on a row moves it to the trash
 
 # The "…" menu of a meeting or a note, and the context menu of a row in Sources.
 source-menu = More actions

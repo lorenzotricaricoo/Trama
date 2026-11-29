@@ -154,8 +154,17 @@ export interface ChosenFolder {
   error: string | null;
 }
 
+export const MODEL_STATES = ['missing', 'downloading', 'verifying', 'ready', 'corrupt'] as const;
+export type ModelState = (typeof MODEL_STATES)[number];
+
+/** What the transcription card says about the model (`settings-model-fact-<fact>`). */
+export const MODEL_FACTS = ['languages', 'local', 'offline'] as const;
+
+/** What deleting a meeting leaves behind (`settings-leaves-<item>`). */
+export const LEAVES_ITEMS = ['audio', 'sources', 'index'] as const;
+
 export interface ModelStatus {
-  state: 'missing' | 'downloading' | 'verifying' | 'ready' | 'corrupt';
+  state: ModelState;
   downloadedBytes: number;
   totalBytes: number;
   errorCode: string | null;
