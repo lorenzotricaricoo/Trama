@@ -1,6 +1,7 @@
 //! The curator's backlog (#87): the sources a library upgraded from 0.1.0 already had are
 //! curated in the background, oldest first, after the phase 2 welcome, while new sources
-//! go first. Synthetic meetings and notes only, against a fake provider on localhost.
+//! go first. Once it is over, the sources read before it was over are read again, once
+//! (#117). Synthetic meetings and notes only, against a fake provider on localhost.
 
 mod common;
 
@@ -205,6 +206,9 @@ impl Setup {
     }
 }
 
+/// A line some meetings add, which the fake model reads as an unsure decision.
+const DEMO: &str = "forse spostiamo la demo a giugno";
+
 /// The report numbered `n`, as the meetings name it.
 fn report(n: usize) -> String {
     format!("R{n:02}")
@@ -212,6 +216,11 @@ fn report(n: usize) -> String {
 
 /// Meeting `n` of a series: Paola opens report `n`, and says report `n - 1` is done.
 fn series_meeting(library: &mut Library, n: usize, at: Timestamp) -> Id {
+    series_meeting_saying(library, n, at, &[])
+}
+
+/// [`series_meeting`], with more lines at the end.
+fn series_meeting_saying(library: &mut Library, n: usize, at: Timestamp, more: &[&str]) -> Id {
     let mut lines = vec![format!(
         "Sono Paola Neri, per Orsa preparo io il rapporto {} entro venerdì.",
         report(n)
@@ -222,6 +231,7 @@ fn series_meeting(library: &mut Library, n: usize, at: Timestamp) -> Id {
             report(n - 1)
         ));
     }
+    lines.extend(more.iter().map(|line| (*line).to_owned()));
     let id = library.create_meeting("it", at).unwrap().id;
     let segments: Vec<NewSegment> = lines
         .iter()
@@ -342,10 +352,20 @@ fn series(request: &Recorded) -> Reply {
                     format!("il rapporto {} è pronto", report(n - 1)),
                 ));
             }
+            // An unsure decision, which becomes a doubt.
+            let decisions = if user(request).contains(DEMO) {
+                vec![
+                    json!({"text": "Spostare la demo a giugno", "date": null, "reason": null,
+                            "supersedes": null, "evidence": DEMO, "confidence": 0.5,
+                            "project": null}),
+                ]
+            } else {
+                Vec::new()
+            };
             chat(&json!({
                 "people": [{"name": "Paola Neri", "role": null, "evidence": "Sono Paola Neri",
                             "confidence": 0.95}],
-                "decisions": [],
+                "decisions": decisions,
                 "actions": actions,
                 "requirements": [],
                 "open_questions": []
@@ -635,10 +655,14 @@ fn a_meeting_recorded_meanwhile_goes_before_the_older_sources() {
         .set_task_model(ModelTask::Extraction, setup.provider, MODEL)
         .unwrap();
     runner.notify();
-    let done = events.curations_done(4);
+    let done = events.curations_done(5);
     runner.stop();
-    // The one already waiting, then today's, then the rest of the backlog.
-    assert_eq!(done, vec![meetings[0], today, meetings[1], meetings[2]]);
+    // The one already waiting, then today's, then the rest of the backlog, then today's
+    // again, now that the backlog is over (#117).
+    assert_eq!(
+        done,
+        vec![meetings[0], today, meetings[1], meetings[2], today]
+    );
 
     let library = setup.lib();
     assert!(library.curator_backlog().unwrap().is_finished());
@@ -656,8 +680,8 @@ fn a_meeting_recorded_meanwhile_goes_before_the_older_sources() {
         checked, 2,
         "meetings 2 and 3 linked to the reports before them"
     );
-    // Today's meeting could not close report 3, not read yet: it stays open (the user
-    // can close it by hand), and so does report 4.
+    // Read first, today's meeting could not close report 3, not read yet. Read again
+    // once the backlog is over, it does; report 4 stays open.
     let open: Vec<String> = library
         .items(&ItemFilter {
             kind: Some(ItemKind::Action),
@@ -668,12 +692,7 @@ fn a_meeting_recorded_meanwhile_goes_before_the_older_sources() {
         .into_iter()
         .map(|a| a.item.text)
         .collect();
-    for n in [3, 4] {
-        assert!(
-            open.contains(&format!("Preparare il rapporto {}", report(n))),
-            "{open:?}"
-        );
-    }
+    assert_eq!(open, vec![format!("Preparare il rapporto {}", report(4))]);
 }
 
 #[test]
@@ -749,4 +768,246 @@ fn the_backlog_pauses_at_the_budget_limit_and_resumes_after_a_restart_next_month
     let library = setup.lib();
     assert!(library.curator_backlog().unwrap().is_finished());
     assert_eq!(extraction_order(&server), vec![1, 2, 3]);
+}
+
+/// The action report `n` is prepared by, with its quotes: (role, version).
+fn report_action(library: &Library, n: usize) -> (ItemWithEvidence, Vec<(EvidenceRole, Id)>) {
+    let mut found: Vec<ItemWithEvidence> = library
+        .items(&ItemFilter {
+            kind: Some(ItemKind::Action),
+            ..ItemFilter::default()
+        })
+        .unwrap()
+        .into_iter()
+        .filter(|a| {
+            a.item
+                .text
+                .starts_with(&format!("Preparare il rapporto {}", report(n)))
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "one action for report {n}: {found:#?}");
+    let action = found.remove(0);
+    let quotes = action
+        .evidence
+        .iter()
+        .map(|e| (e.role, e.version_id))
+        .collect();
+    (action, quotes)
+}
+
+fn version(library: &Library, source: Id) -> Id {
+    library.current_version(source).unwrap().unwrap().id
+}
+
+/// Waits until the curate job of `source` is running.
+#[track_caller]
+fn wait_until_running(events: &Events, source: Id) {
+    events.wait_for(|e| {
+        e.job.kind == JobKind::Curate
+            && e.job.state == JobState::Running
+            && e.job.target_id == Some(source)
+    });
+}
+
+/// The "done when" of #117.
+#[test]
+fn an_action_closed_in_a_meeting_recorded_during_the_backlog_is_closed_once_it_is_over() {
+    // Meetings 2 and 3 take a while to read, so the test can act while they run.
+    let server = MockServer::start_with(|request: &Recorded| {
+        let reply = series(request);
+        if step(request) == "assignment" && matches!(meeting_number(request), Some(2 | 3)) {
+            reply.delayed(Duration::from_millis(800))
+        } else {
+            reply
+        }
+    });
+    let (setup, meetings) = Setup::phase_1(&server, |library| record_series(library, 3));
+    let (runner, events) = setup.start();
+    setup.finish_welcome(&runner);
+    assert_eq!(events.curations_done(1), vec![meetings[0]]);
+
+    // While the backlog reads meeting 2, a meeting is recorded: Paola opens report 4 and
+    // says report 3 is ready. Report 3 is opened by meeting 3, still waiting. The meeting
+    // also says something the curator is unsure of.
+    wait_until_running(&events, meetings[1]);
+    let today = {
+        let demo = format!("Paola: {DEMO}.");
+        let mut library = setup.lib();
+        series_meeting_saying(&mut library, 4, ManualClock::START + DAY, &[&demo])
+    };
+    runner.enqueue(JobKind::Curate, today).unwrap();
+    // It goes before the rest of the backlog.
+    assert_eq!(events.curations_done(2), vec![meetings[1], today]);
+    let doubt = {
+        let library = setup.lib();
+        // Report 3 is not known yet.
+        let actions = library.items(&ItemFilter::default()).unwrap();
+        let report_3 = format!("Preparare il rapporto {}", report(3));
+        assert!(actions.iter().all(|a| a.item.text != report_3));
+        let doubts = library.open_doubts().unwrap();
+        assert_eq!(doubts.len(), 1, "{doubts:#?}");
+        doubts[0].id
+    };
+
+    // While meeting 3 is read, the user renames report 4's action.
+    wait_until_running(&events, meetings[2]);
+    let renamed = format!("Preparare il rapporto {} per il cliente", report(4));
+    {
+        let mut library = setup.lib();
+        let (action, _) = report_action(&library, 4);
+        library
+            .apply_change(NewChange::update(
+                Actor::User,
+                TargetKind::Item,
+                action.item.id,
+                json!({"text": renamed}).as_object().unwrap().clone(),
+            ))
+            .unwrap();
+    }
+
+    // The backlog is over: today's meeting is read again, and closes report 3.
+    assert_eq!(events.curations_done(2), vec![meetings[2], today]);
+    runner.stop();
+    {
+        let library = setup.lib();
+        assert!(library.curator_backlog().unwrap().is_finished());
+        let (action, quotes) = report_action(&library, 3);
+        assert_eq!(action.item.state, ItemState::Done);
+        assert_eq!(
+            quotes,
+            vec![
+                (EvidenceRole::Opened, version(&library, meetings[2])),
+                (EvidenceRole::Closed, version(&library, today))
+            ]
+        );
+        // Nothing is doubled: report 4 is the same action, with the user's text.
+        let (action, quotes) = report_action(&library, 4);
+        assert_eq!(action.item.text, renamed);
+        assert_eq!(action.item.state, ItemState::Open);
+        assert_eq!(
+            quotes,
+            vec![(EvidenceRole::Opened, version(&library, today))]
+        );
+        let paola = library
+            .people()
+            .unwrap()
+            .into_iter()
+            .filter(|p| p.name == "Paola Neri")
+            .count();
+        assert_eq!(paola, 1);
+        // The doubt the first reading asked is still there, as it was.
+        let doubts: Vec<Id> = library
+            .open_doubts()
+            .unwrap()
+            .into_iter()
+            .map(|d| d.id)
+            .collect();
+        assert_eq!(doubts, vec![doubt]);
+        // The second reading is a run of its own, on the same version.
+        let runs = library.curations(version(&library, today)).unwrap();
+        assert_eq!(runs.len(), 2);
+        assert!(runs.iter().all(|r| r.state == CurationState::Done));
+    }
+
+    // Once: a restart reads nothing again.
+    let (runner, _events) = setup.start();
+    runner.request_sweep();
+    std::thread::sleep(Duration::from_millis(300));
+    runner.stop();
+    assert!(setup.lib().active_jobs().unwrap().is_empty());
+    assert_eq!(extraction_order(&server), vec![1, 2, 4, 3, 4]);
+}
+
+/// Finishes a curation of `source` by hand, as the job would.
+fn curate_by_hand(library: &mut Library, source: Id) -> Job {
+    let job = library.enqueue_job(JobKind::Curate, source).unwrap();
+    let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+    assert_eq!(claimed.id, job.id);
+    let version = library.current_version(source).unwrap().unwrap().id;
+    let run = library
+        .start_curation(version, Some(job.id), MODEL, "test")
+        .unwrap();
+    library
+        .finish_curation(run.id, CurationState::Done)
+        .unwrap();
+    library.finish_job(job.id).unwrap()
+}
+
+#[test]
+fn the_pass_after_the_backlog_goes_one_at_a_time_waits_with_its_job_and_runs_once() {
+    let server = MockServer::start();
+    let (setup, meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
+    let mut library = setup.lib();
+    // Meetings recorded after the upgrade: two read before the backlog started, one never.
+    let new: Vec<Id> = (2..=4)
+        .map(|n| series_meeting(&mut library, n, ManualClock::START + n as i64 * DAY))
+        .collect();
+    curate_by_hand(&mut library, new[1]);
+    curate_by_hand(&mut library, new[0]);
+    assert_eq!(
+        library.next_backlog_reread().unwrap(),
+        None,
+        "no backlog yet"
+    );
+    assert!(!library.needs_backlog_reread(new[0]).unwrap());
+
+    library.set_curator_backlog_ready().unwrap();
+    assert_eq!(library.next_backlog_source().unwrap(), Some(meetings[0]));
+    assert_eq!(
+        library.next_backlog_reread().unwrap(),
+        None,
+        "not while the backlog runs"
+    );
+    assert_eq!(
+        library
+            .setting(setting_key::CURATOR_BACKLOG_REREAD)
+            .unwrap(),
+        None
+    );
+    curate_by_hand(&mut library, meetings[0]);
+    assert!(library.curator_backlog().unwrap().is_finished());
+
+    // The backlog is over: the meetings read before, the oldest first, one at a time.
+    // The one never read is not part of it, nor is the backlog's.
+    assert_eq!(library.next_backlog_reread().unwrap(), Some(new[0]));
+    assert!(library.needs_backlog_reread(new[0]).unwrap());
+    assert!(library.needs_backlog_reread(new[1]).unwrap());
+    assert!(!library.needs_backlog_reread(new[2]).unwrap());
+    assert!(!library.needs_backlog_reread(meetings[0]).unwrap());
+    let job = library.enqueue_job(JobKind::Curate, new[0]).unwrap();
+    assert_eq!(
+        library.next_backlog_reread().unwrap(),
+        None,
+        "one at a time"
+    );
+
+    // Waiting for a model (or for the budget), its job holds the pass.
+    library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+    library
+        .pause_job(job.id, Timestamp::MAX, JOB_ERROR_NO_MODEL, "")
+        .unwrap();
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+    // Given up on, it does not.
+    library.cancel_job(job.id).unwrap();
+    assert_eq!(library.next_backlog_reread().unwrap(), Some(new[1]));
+
+    // Read again, a meeting leaves the pass, which then ends.
+    let mark = library
+        .setting(setting_key::CURATOR_BACKLOG_REREAD)
+        .unwrap()
+        .expect("the pass is recorded");
+    curate_by_hand(&mut library, new[1]);
+    assert!(!library.needs_backlog_reread(new[1]).unwrap());
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+    assert_eq!(
+        library
+            .setting(setting_key::CURATOR_BACKLOG_REREAD)
+            .unwrap(),
+        Some(mark),
+        "recorded once"
+    );
+    // What is read from now on is read the usual way.
+    curate_by_hand(&mut library, new[2]);
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+    assert!(!library.needs_backlog_reread(new[2]).unwrap());
 }

@@ -210,8 +210,9 @@ Keychain and the database keeps only a reference.
 | `budget.monthly_micros` | Monthly budget for language models, in millionths of the currency unit; absent for no budget | absent |
 | `budget.warn_percent` | Share of the budget (1–100) from which the interface warns | `80` |
 | `budget.enforce` | `true` to refuse model calls once the month's spend reaches the budget | `false` |
-| `curator.backlog_ready` | `true` once the user has answered or skipped the phase 2 welcome (#91). From then on the sources the library had before the curator may be queued for it (#87); they still wait while `extraction` has no model. Not part of `LibrarySettings` | absent |
+| `curator.backlog_ready` | `true` once the user has answered or skipped the phase 2 welcome (#91), or has chosen a model for `extraction` in Settings (#117). From then on the sources the library had before the curator may be queued for it (#87); they still wait while `extraction` has no model. Not part of `LibrarySettings` | absent |
 | `curator.since` | When a build with the curator first opened the library (UTC milliseconds), written once when the library is opened. The live sources created before are the curator's backlog ([phase 2](#jobs-tasks-and-settings-of-phase-2)): every source of a library upgraded from 0.1.0, none of a new one. Not part of `LibrarySettings` | set on open |
+| `curator.backlog_reread` | Written once, when the backlog is over and the curator starts reading again the sources it read before the backlog was over (#117): an id taken at that moment (UUIDv7, so it sorts after the curations and jobs created before it). Not part of `LibrarySettings` | absent |
 
 Preferences of the app on one Mac (interface language, theme, microphone, global
 shortcut, library location) are not library settings: they live in the
@@ -735,7 +736,9 @@ source and a `reason`, so the history says which source caused it, and can be un
   - an item whose quote is gone is updated to the new wording when the new version says
     something close (same kind, at least half the words in common), with a quote
     `updated` from the new version; otherwise its creation is undone by the curator;
-  - what earlier runs did to items of other sources is undone when its quote is gone.
+  - what earlier runs did to items of other sources is undone when its quote is gone;
+  - an open or skipped doubt of an earlier run that the new run asks again stays as it
+    is; the others become `obsolete`.
 - **The user wins.** An item the user created (also by answering a doubt), edited,
   closed by hand, brought back, or wrote a curator note about is never removed because of
   a source; it only loses the quote. The change API leaves alone every field the user
@@ -759,8 +762,10 @@ source and a `reason`, so the history says which source caused it, and can be un
 - **Phase 1 sources** are queued for curation, oldest first (`occurred_at`), once
   `curator.backlog_ready` is set: a library upgraded from 0.1.0 (sources, no name for the
   user, no `extraction` model) shows a "What's new" sheet once, which asks for the name
-  and the curator's models, and sets the flag when it is answered or skipped. How the
-  **backlog** works (#87):
+  and the curator's models, and sets the flag when it is answered or skipped. Choosing a
+  model for `extraction` in Settings sets it too, if it is not set yet (#117), so a
+  library whose sheet was never shown still gets its backlog read; a new library has no
+  backlog, so there it changes nothing. How the **backlog** works (#87):
   - It is the live sources created before `curator.since`. Nothing else is stored: a
     backlog source waits while it never had a `curate` job, is read once one is `done`,
     and is given up on when its jobs failed or were cancelled with none done. So the
@@ -779,9 +784,21 @@ source and a `reason`, so the history says which source caused it, and can be un
     they join it again.
   - A source is linked only to items first said in sources that took place at or before
     it: an older source read after a newer one never closes an action or replaces a
-    decision that did not exist yet. The reverse is not repaired: a source read before
-    an older one could not see that one's items, so an action it says is done stays open
-    until the user closes it.
+    decision that did not exist yet.
+  - A source read before an older one could not see that one's items. So once the
+    backlog is over, the curator **reads again** the sources not from the backlog whose
+    last finished curation was created before then (#117):
+    - once, recorded in `curator.backlog_reread` when the pass starts. A source leaves
+      the pass when a curation of it finishes after that, or when its job for the pass
+      failed or was cancelled;
+    - oldest first, one at a time, when no other job is due. A job of the pass that
+      waits (the monthly budget reached, no `extraction` model) holds the rest, as in
+      the backlog;
+    - the run reads the version already read and is compared with the earlier runs, as
+      for a [source processed again](#sources-that-change): items found again are left
+      as they are, the user's changes stay, and a doubt it asks again stays the same
+      doubt. What it adds is what the older sources make possible, like closing an
+      action they opened.
   - Progress (read, given up on, total, and why it waits) is read with the
     `curator_backlog_progress` command and shown by the processing indicator.
 

@@ -10,11 +10,16 @@
 //! - an **imported note** right away (the import queues it; its version is sealed).
 //!
 //! - a source recorded **before the curator** (a library upgraded from 0.1.0), once the
-//!   user answered or skipped the phase 2 welcome: one at a time, oldest first, when
-//!   nothing else is due ([`JobHandler::when_idle`], [`Library::next_backlog_source`]).
+//!   user answered or skipped the phase 2 welcome or chose a model for `extraction`: one
+//!   at a time, oldest first, when nothing else is due ([`JobHandler::when_idle`],
+//!   [`Library::next_backlog_source`]);
+//! - once that backlog is over, a source the curator read **before the backlog was
+//!   over**, again, once ([`Library::next_backlog_reread`]): it may now close actions
+//!   and update items of the older sources read after it.
 //!
-//! A version already curated is not curated again; a new version (a meeting transcribed
-//! again) is, and compared with the previous run ([`super::apply`]). Each run is a
+//! A version already curated is not curated again, except by that pass; a new version
+//! (a meeting transcribed again) is. Both are compared with the previous runs
+//! ([`super::apply`]): what is found again is left as it is. Each run is a
 //! `curation` row, `done` or `failed`. Model calls have the client's retries and record
 //! their usage; a call refused by the monthly budget pauses the job until the next month
 //! or until the budget changes (the runner does it for every job). Without a model for
@@ -142,6 +147,7 @@ impl Curate {
             .curations(version_id)?
             .iter()
             .any(|c| c.state == CurationState::Done)
+            && !library.needs_backlog_reread(source_id)?
         {
             return Ok(None);
         }
@@ -455,8 +461,12 @@ impl JobHandler for Curate {
     }
 
     /// The next source of the backlog, the sources recorded before the curator (#87):
-    /// one at a time, oldest first, when nothing else is due.
-    fn when_idle(&self, library: &Library) -> Result<Option<Id>> {
-        library.next_backlog_source()
+    /// one at a time, oldest first, when nothing else is due. Once it is over, the next
+    /// source read before it was over, to read again (#117).
+    fn when_idle(&self, library: &mut Library) -> Result<Option<Id>> {
+        match library.next_backlog_source()? {
+            Some(next) => Ok(Some(next)),
+            None => library.next_backlog_reread(),
+        }
     }
 }

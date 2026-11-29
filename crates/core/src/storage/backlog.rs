@@ -16,12 +16,19 @@
 //!   one is queued only once the previous job is over (done, failed or cancelled).
 //! - A job paused by the monthly budget or waiting for the curator's model holds the
 //!   backlog with it: nothing else from the backlog is queued until it runs.
+//!
+//! A source recorded while the backlog runs goes first, so it is read before older
+//! sources still waiting: it cannot close their actions or update their items. Once the
+//! backlog is over, the curator **reads those sources again** (#117), once, oldest first
+//! and one at a time, in the same idle time ([`Library::next_backlog_reread`]). The pass
+//! is recorded when it starts ([`setting_key::CURATOR_BACKLOG_REREAD`]); everything else
+//! is derived from the curations and jobs, so it survives a restart too.
 
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
     Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_NO_MODEL, Job, JobState, Library, Result, Timestamp,
-    id_column, setting_key,
+    id_column, new_id, setting_key,
 };
 
 /// Why the backlog waits.
@@ -78,6 +85,17 @@ pub(super) fn ensure_curator_since(conn: &Connection, now: Timestamp) -> Result<
 /// SQL condition on `s` (a `source` row): a live source of the backlog. `?1` is
 /// [`Library::curator_since`].
 const BACKLOG_SOURCE: &str = "s.deleted_at IS NULL AND s.created_at < ?1";
+
+/// SQL condition on `s` (a `source` row): a live source that the pass after the backlog
+/// reads again. It is not from the backlog, and its last finished curation was created
+/// before the pass started, so it may have missed the items of backlog sources read
+/// after it. `?1` is [`Library::curator_since`] and `?2` the id recorded when the pass
+/// started (ids sort by creation).
+const REREAD_SOURCE: &str = "s.deleted_at IS NULL AND s.created_at >= ?1
+    AND EXISTS (SELECT 1 FROM curation c JOIN source_version v ON v.id = c.version_id
+                WHERE v.source_id = s.id AND c.state = 'done' AND c.id < ?2)
+    AND NOT EXISTS (SELECT 1 FROM curation c JOIN source_version v ON v.id = c.version_id
+                    WHERE v.source_id = s.id AND c.state = 'done' AND c.id > ?2)";
 
 impl Library {
     /// When a build with the curator first opened this library
@@ -159,6 +177,80 @@ impl Library {
                 |row| id_column(row, 0),
             )
             .optional()?)
+    }
+
+    /// The next source to read again once the backlog is over (#117): a source curated
+    /// before the backlog was over, which could not see the items of the older sources
+    /// still waiting. The oldest (`occurred_at`) first, one at a time, each once.
+    ///
+    /// The first call after the backlog is over records that the pass started
+    /// ([`setting_key::CURATOR_BACKLOG_REREAD`]). `None` while the backlog runs (or never
+    /// had a source), while a source of the pass has a job queued or running (also one
+    /// paused by the budget or waiting for a model), and once every source was read
+    /// again or given up on (its job failed or was cancelled).
+    pub fn next_backlog_reread(&mut self) -> Result<Option<Id>> {
+        let backlog = self.curator_backlog()?;
+        if backlog.total == 0 || !backlog.is_finished() {
+            return Ok(None);
+        }
+        let mark = match self.backlog_reread_mark()? {
+            Some(mark) => mark,
+            None => {
+                let mark = new_id();
+                self.set_setting(setting_key::CURATOR_BACKLOG_REREAD, &mark.to_string())?;
+                mark
+            }
+        };
+        let since = self.curator_since()?;
+        let mark = mark.to_string();
+        let params = params![since, mark];
+        let busy: bool = self.conn.query_row(
+            &format!(
+                "SELECT EXISTS (SELECT 1 FROM job j JOIN source s ON s.id = j.target_id
+                     WHERE j.kind = 'curate' AND j.state IN ('queued', 'running')
+                       AND {REREAD_SOURCE})"
+            ),
+            params,
+            |row| row.get(0),
+        )?;
+        if busy {
+            return Ok(None);
+        }
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT s.id FROM source s
+                     WHERE {REREAD_SOURCE}
+                       AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = 'curate'
+                                       AND j.target_id = s.id AND j.id > ?2)
+                     ORDER BY s.occurred_at, s.created_at, s.id LIMIT 1"
+                ),
+                params,
+                |row| id_column(row, 0),
+            )
+            .optional()?)
+    }
+
+    /// Whether the pass after the backlog reads this source again, even though the
+    /// curator already read its current version (#117).
+    pub fn needs_backlog_reread(&self, source_id: Id) -> Result<bool> {
+        let Some(mark) = self.backlog_reread_mark()? else {
+            return Ok(false);
+        };
+        let since = self.curator_since()?;
+        Ok(self.conn.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM source s WHERE s.id = ?3 AND {REREAD_SOURCE})"),
+            params![since, mark.to_string(), source_id.to_string()],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// The id recorded when the pass after the backlog started, if it did.
+    fn backlog_reread_mark(&self) -> Result<Option<Id>> {
+        Ok(self
+            .setting(setting_key::CURATOR_BACKLOG_REREAD)?
+            .and_then(|value| Id::parse_str(value.trim()).ok()))
     }
 
     /// The queued or running `curate` job on a live backlog source, the oldest source

@@ -33,6 +33,11 @@ pub mod setting_key {
     /// once when the library is opened: the sources created before are the curator's
     /// backlog ([`super::Library::curator_backlog`]).
     pub const CURATOR_SINCE: &str = "curator.since";
+    /// Set once, when the backlog is over and the curator starts reading again the
+    /// sources it read before the backlog was over (#117): an id taken at that moment.
+    /// Ids are ordered by creation, so the curations and jobs created before the pass
+    /// started sort before it ([`super::Library::next_backlog_reread`]).
+    pub const CURATOR_BACKLOG_REREAD: &str = "curator.backlog_reread";
 }
 
 text_enum! {

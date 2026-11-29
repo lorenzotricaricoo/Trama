@@ -172,6 +172,14 @@ change is shown in the page's history, by the curator with its source or "by you
 - They start once the "What's new" sheet of an upgraded library is answered or skipped,
   and are fed one at a time when no other job is due, so new sources go first
   ([data model](../architecture/data-model.md#jobs-tasks-and-settings-of-phase-2)).
+  Choosing a model for `extraction` in Settings starts them too, if they never started
+  ([#117](https://github.com/lorenzotricaricoo/Trama/issues/117)).
+- A source recorded while they run is read before older sources still waiting, so it
+  cannot close their actions or update their items. Once they are all read, the curator
+  reads such sources again, once, oldest first and one at a time, with the same budget
+  and model pauses. Reading the same version again keeps what is found again, the
+  user's changes and the open doubts, and adds what the older sources make possible
+  ([#117](https://github.com/lorenzotricaricoo/Trama/issues/117)).
 
 ### Evaluation
 
