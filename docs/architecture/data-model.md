@@ -452,6 +452,7 @@ erDiagram
     SOURCE_VERSION ||--o{ CURATION : "is processed by"
     CURATION ||--o{ CHANGE : "proposes"
     CURATION ||--o{ DOUBT : "asks"
+    CURATION ||--o{ CURATION_REPLY : "keeps for a retry"
     ITEM ||--|{ EVIDENCE : "is backed by"
     PERSON ||--o{ EVIDENCE : "is mentioned in"
     EVIDENCE }o--|| SOURCE_VERSION : "quotes"
@@ -593,6 +594,43 @@ One run of the curator on a source version.
 | `model`, `prompt_version` | The extraction model, and the version of the curator's prompts and schemas (for example `curator-v4`) |
 | `state` | `running`, `done` or `failed`. A run writes its changes and doubts and becomes `done` in one transaction (#174): a run that fails, panics or stops writes nothing and is `failed`. The usage of its model calls is recorded as they are made, and stays |
 | `started_at`, `finished_at` | Bookkeeping |
+
+**Curation reply** (migration 11, #174): a reply the curator was paid for in a run that
+did not finish, so that a retry of the same version does not pay for it again.
+
+| Field | Meaning |
+|-------|---------|
+| `curation_id` | The run that paid for it |
+| `key` | A hash of the provider (its id and address), the model, the prompt version, the messages and the schema of the request. A changed source (a new version), provider, model, prompt version, list of projects or of known items makes another key, so it is asked again |
+| `reply` | The JSON reply, as it passed its checks. Checked again before it is used |
+| `cut_at` | Instead of a reply: the reply was still cut at this output limit after the client's raises, so a retry asks for the halves of the request at once; unless the request may now reach a larger limit (the model's limit was raised), then it is asked again |
+| `created_at` | Bookkeeping |
+
+A retry uses the replies kept by the runs of the same version that did not end `done`.
+They are derived from the source, which is personal data, so they are kept no longer
+than they can serve:
+
+- they are deleted with their run, so with the source when it is purged;
+- they are deleted when a run of any version of the source ends `done`, in that run's
+  transaction, and when a `curate` job of the source fails for good (also after a crash
+  on its last attempt): those of the runs of earlier jobs too, since a retry would reuse
+  them;
+- opening the library deletes those older than seven days whose run has no queued or
+  running job: a job cancelled and never retried, a run of no job, or keys no request
+  makes any more after a new prompt version;
+- they stay while the source is in the trash, and they are in the backups of the library
+  like every table;
+- they are never logged.
+
+Reading or keeping a reply that fails is logged, without the reply, and the request is
+simply asked: it never stops a run. Deleting them is part of the step that deletes them,
+so a failed delete fails that step: a run that ends done is rolled back (and retried, as
+any storage error while applying), a job failed for good stays `running` until the
+library is next opened, and the repairs on opening fail with the open, as any of their
+writes would. The weekly cleanup on opening only logs a failure.
+
+Only the curate job keeps replies. The [maintenance pass](#maintenance-pass) has no run of
+its own, so its replies are not kept.
 
 ### Change
 

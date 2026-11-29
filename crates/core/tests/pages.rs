@@ -653,6 +653,34 @@ fn a_malformed_reply_is_asked_again_once_and_the_job_is_not_retried() {
 }
 
 #[test]
+fn a_reply_still_cut_fails_for_good_naming_the_step() {
+    let server = MockServer::start_with(|_| {
+        Reply::json(
+            200,
+            json!({
+                "model": "m",
+                "choices": [{"message": {"content": "{\"sections\": ["}, "finish_reason": "length"}],
+                "usage": {"prompt_tokens": 300, "completion_tokens": 60}
+            })
+            .to_string(),
+        )
+    });
+    let setup = Setup::new(&server, true);
+    mentioned_only(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (_runner, events) = setup.start();
+    let job = events.page_written();
+    assert_eq!(job.state, JobState::Failed, "{job:#?}");
+    assert_eq!(job.attempts, 1);
+    assert_eq!(job.error_code.as_deref(), Some("truncated"));
+    let detail = job.error_detail.unwrap_or_default();
+    assert!(
+        detail.contains("the page reply is still cut after raising the output limit"),
+        "{detail}"
+    );
+}
+
+#[test]
 fn a_person_page_says_their_role_work_and_open_actions() {
     let server = MockServer::start_with(|request| chat(&good_reply(request)));
     let setup = Setup::new(&server, true);

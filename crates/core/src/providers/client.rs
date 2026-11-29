@@ -189,6 +189,32 @@ impl OutputLimit {
             base: self.base,
         }
     }
+
+    /// The largest output limit a request of `messages` may reach from this one, its
+    /// raises included, as the client raises it: within the model's limit
+    /// ([`UNKNOWN_OUTPUT_CEILING`] when unknown) and the room the messages leave in the
+    /// context window. The client may add the schema to the prompt, which leaves less
+    /// room: this never says less than the client would reach.
+    pub fn highest(self, messages: &[Message], limits: ModelLimits) -> u32 {
+        let room = limits.context_tokens.map_or(u32::MAX, |context| {
+            context.saturating_sub(estimate_prompt_tokens(messages))
+        });
+        let mut sent = limits
+            .max_output_tokens
+            .map_or(self.tokens, |limit| self.tokens.min(limit))
+            .min(room);
+        for _ in 0..self.raises {
+            let ceiling = limits
+                .max_output_tokens
+                .unwrap_or_else(|| UNKNOWN_OUTPUT_CEILING.max(sent));
+            let larger = sent.saturating_mul(2).min(ceiling).min(room);
+            if larger <= sent {
+                break;
+            }
+            sent = larger;
+        }
+        sent
+    }
 }
 
 /// One call, across its attempts: the request with its output limit as raised so far, and

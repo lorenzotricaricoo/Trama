@@ -793,3 +793,68 @@ fn a_pass_is_due_once_a_day_after_new_curations_and_only_when_idle() {
     setup.clock.advance(1);
     assert!(maintain::pass_due(&setup.lib()).unwrap());
 }
+
+/// The fake model of [`judge`], whose reply is cut at any limit while it has more than
+/// one candidate to judge.
+fn judge_one_at_a_time(request: &Recorded) -> Reply {
+    if candidates(request).len() > 1 {
+        return Reply::json(
+            200,
+            json!({
+                "model": "m",
+                "choices": [{"message": {"content": "{\"verdicts\": ["}, "finish_reason": "length"}],
+                "usage": {"prompt_tokens": 300, "completion_tokens": 60}
+            })
+            .to_string(),
+        );
+    }
+    judge(request)
+}
+
+#[test]
+fn a_maintenance_reply_still_cut_is_asked_again_in_halves() {
+    let server = MockServer::start_with(judge_one_at_a_time);
+    let setup = Setup::new(&server, true);
+    {
+        let mut library = setup.lib();
+        two_espositos(&mut library);
+        let orsa_app = project(&mut library, "Orsa app", &[]);
+        meeting(
+            &mut library,
+            ManualClock::START,
+            "App di Orsa.",
+            Some(orsa_app),
+        );
+    }
+
+    assert_eq!(setup.pass().state, JobState::Done);
+
+    // Cut at every raise, then the two halves at the limit it was cut at.
+    let requests = server.requests();
+    let limits: Vec<u64> = requests
+        .iter()
+        .map(|r| r.json()["max_tokens"].as_u64().unwrap())
+        .collect();
+    let first = u64::from(maintain::MAINTENANCE_OUTPUT_TOKENS);
+    assert_eq!(limits, [first, first * 2, first * 4, first * 4, first * 4]);
+    assert_eq!(candidates(&requests[0]).len(), 2);
+    let checks: Vec<String> = requests[3..]
+        .iter()
+        .map(|r| {
+            let sent = candidates(r);
+            assert_eq!(sent.len(), 1);
+            sent[0]["check"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    assert_eq!(checks, ["same_person", "same_project"]);
+
+    // Both become doubts.
+    let kinds: Vec<DoubtKind> = setup
+        .lib()
+        .open_doubts()
+        .unwrap()
+        .iter()
+        .map(|d| d.kind)
+        .collect();
+    assert_eq!(kinds, [DoubtKind::SamePerson, DoubtKind::SameProject]);
+}

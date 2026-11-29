@@ -207,6 +207,7 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
                      updated_at = ?3, finished_at = ?3 WHERE id = ?1",
                 params![job.id.to_string(), JOB_ERROR_INTERRUPTED, now],
             )?;
+            super::replies::forget_for_job(&tx, job.id)?;
             recovery.failed_jobs.push(job.id);
         } else {
             tx.execute(
@@ -242,6 +243,10 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
         [now],
     )?;
     tx.commit()?;
+    // Housekeeping, after the repairs: it never stops the library from opening.
+    if let Err(err) = super::replies::forget_unused(conn, now) {
+        eprintln!("trama: cannot forget the curator replies no job will use: {err}");
+    }
     Ok(recovery)
 }
 
@@ -455,11 +460,15 @@ impl Library {
                 ],
             )?;
         } else {
-            self.conn.execute(
+            let tx = self.conn.savepoint()?;
+            tx.execute(
                 "UPDATE job SET state = 'failed', error_code = ?2, error_detail = ?3,
                      updated_at = ?4, finished_at = ?4 WHERE id = ?1",
                 params![id.to_string(), error_code, error_detail, now],
             )?;
+            // Failed for good: the replies kept for a retry of its source go (#174).
+            super::replies::forget_for_job(&tx, id)?;
+            tx.commit()?;
         }
         load_job(&self.conn, id)
     }

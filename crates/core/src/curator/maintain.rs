@@ -22,7 +22,8 @@
 //!    [`MAX_CONFLICT_CANDIDATES`] per pass, the most likely first.
 //! 2. **A model check** of the candidates that are not certain, with the model of the
 //!    `extraction` task, in one call for up to [`CANDIDATES_PER_REQUEST`] of them, as
-//!    many as fit the model's context window with the reply. A
+//!    many as fit the model's context window with the reply; a reply still cut at the
+//!    output limit after the client's raises is asked again in halves (#174). A
 //!    candidate the model rejects is remembered (`maintenance_check`) and checked again
 //!    only when what the model read changes. Exact duplicates (the same name, the alias
 //!    of a project) and stale actions need no model.
@@ -51,8 +52,8 @@ use super::fold_name;
 use super::prompt::{self, MAINTENANCE_PROMPT_VERSION, MaintenanceReply};
 use crate::jobs::{JobContext, JobError, JobHandler};
 use crate::providers::{
-    self, ClientConfig, SecretStore, TaskModelClient, budget, estimate_tokens, reply_tokens,
-    usable_room,
+    self, ClientConfig, ErrorKind, JsonSchema, OutputLimit, SecretStore, TaskModelClient, budget,
+    estimate_tokens, reply_tokens, usable_room,
 };
 use crate::storage::{
     Actor, ChangeOutcome, DAY_MS, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, Evidence,
@@ -165,6 +166,9 @@ pub struct MaintenanceReport {
     pub refused: usize,
     /// Earlier doubts of the pass that no longer apply.
     pub obsolete: usize,
+    /// Requests split in two because their reply was still cut at the output limit after
+    /// the client's raises.
+    pub halvings: u32,
 }
 
 impl MaintenanceReport {
@@ -740,13 +744,14 @@ struct Verdict {
 
 /// Asks the model about `views`: at most [`CANDIDATES_PER_REQUEST`] at a time, and no
 /// more than fit the model's context window with the reply (a candidate larger than that
-/// goes alone).
+/// goes alone). Also returns how many requests were halved because their reply was still
+/// cut after the client's raises.
 fn check_with_model(
     model: &TaskModelClient,
     language: &str,
     views: &[CandidateView],
     should_stop: &dyn Fn() -> bool,
-) -> std::result::Result<HashMap<String, Verdict>, JobError> {
+) -> std::result::Result<(HashMap<String, Verdict>, u32), JobError> {
     let limits = model.limits();
     let context = budget::context_tokens(limits)?;
     let output = reply_tokens(limits, MAINTENANCE_OUTPUT_TOKENS)?;
@@ -762,33 +767,82 @@ fn check_with_model(
             &views[index],
         )))
     });
+    let mut request = Request {
+        model,
+        system,
+        schema,
+        should_stop,
+        halvings: 0,
+    };
     let mut verdicts = HashMap::new();
     for chunk in chunks {
-        if should_stop() {
+        let chunk: Vec<&CandidateView> = chunk.iter().map(|&index| &views[index]).collect();
+        request.verdicts(&chunk, OutputLimit::new(output), 0, &mut verdicts)?;
+    }
+    Ok((verdicts, request.halvings))
+}
+
+/// What every maintenance request of a pass shares.
+struct Request<'a> {
+    model: &'a TaskModelClient,
+    system: String,
+    schema: JsonSchema,
+    should_stop: &'a dyn Fn() -> bool,
+    /// Requests halved so far.
+    halvings: u32,
+}
+
+impl Request<'_> {
+    /// Adds the verdicts on `chunk` to `verdicts`; asked again in halves, up to
+    /// [`super::MAX_HALVINGS`] times, while the reply is still cut at the output limit
+    /// after the client's raises (#174).
+    fn verdicts(
+        &mut self,
+        chunk: &[&CandidateView],
+        output: OutputLimit,
+        depth: u32,
+        verdicts: &mut HashMap<String, Verdict>,
+    ) -> std::result::Result<(), JobError> {
+        if (self.should_stop)() {
             return Err(JobError::stopped());
         }
-        let chunk: Vec<&CandidateView> = chunk.iter().map(|&index| &views[index]).collect();
         let ids: Vec<String> = chunk.iter().map(|v| v.id.clone()).collect();
-        let reply: MaintenanceReply = model.ask_typed(
-            prompt::messages(system.clone(), prompt::maintenance_user(&chunk)),
-            &schema,
+        let reply = self.model.ask_typed_within::<MaintenanceReply>(
+            prompt::messages(self.system.clone(), prompt::maintenance_user(chunk)),
+            &self.schema,
             output,
             &|value| prompt::check_maintenance(value, &ids),
-        )?;
-        for row in reply.verdicts {
-            let id = row.id.trim().to_owned();
-            if ids.contains(&id) {
-                verdicts.insert(
-                    id,
-                    Verdict {
-                        matches: row.matches,
-                        confidence: super::clamp(row.confidence),
-                    },
-                );
+        );
+        match reply {
+            Ok(reply) => {
+                for row in reply.verdicts {
+                    let id = row.id.trim().to_owned();
+                    if ids.contains(&id) {
+                        verdicts.insert(
+                            id,
+                            Verdict {
+                                matches: row.matches,
+                                confidence: super::clamp(row.confidence),
+                            },
+                        );
+                    }
+                }
+                Ok(())
             }
+            Err(err)
+                if err.kind == ErrorKind::Truncated
+                    && depth < super::MAX_HALVINGS
+                    && chunk.len() > 1 =>
+            {
+                self.halvings += 1;
+                let output = output.for_halves(&err);
+                let (first, second) = chunk.split_at(chunk.len() / 2);
+                self.verdicts(first, output, depth + 1, verdicts)?;
+                self.verdicts(second, output, depth + 1, verdicts)
+            }
+            Err(err) => Err(super::still_cut("maintenance", err).into()),
         }
     }
-    Ok(verdicts)
 }
 
 fn as_new(evidence: &Evidence) -> NewEvidence {
@@ -1230,7 +1284,10 @@ impl Maintain {
         let verdicts = match (&model, views.is_empty()) {
             (Some(model), false) => {
                 report.checked = views.len();
-                check_with_model(model, &language, &views, &|| ctx.should_stop())?
+                let (verdicts, halvings) =
+                    check_with_model(model, &language, &views, &|| ctx.should_stop())?;
+                report.halvings = halvings;
+                verdicts
             }
             _ => HashMap::new(),
         };
@@ -1273,7 +1330,7 @@ impl Maintain {
         let report = writer.report;
         drop(library);
         eprintln!(
-            "trama: maintenance: {} doubts ({} people, {} projects, {} decisions, {} actions), {} checked by the model, {} dismissed, {} waiting for a model, {} left to the user, {} doubts obsolete",
+            "trama: maintenance: {} doubts ({} people, {} projects, {} decisions, {} actions), {} checked by the model, {} dismissed, {} waiting for a model, {} left to the user, {} doubts obsolete, {} requests halved",
             report.doubts(),
             report.same_person,
             report.same_project,
@@ -1284,6 +1341,7 @@ impl Maintain {
             report.waiting,
             report.refused,
             report.obsolete,
+            report.halvings,
         );
         ctx.progress(1.0);
         Ok(())

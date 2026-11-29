@@ -36,13 +36,15 @@ use std::sync::Arc;
 
 use super::apply::{self, Input, Report};
 use super::linking::{self, KnownItem};
-use super::{KnownProject, PROMPT_VERSION, SourceError, SourceText, curate_counting};
+use super::{
+    Asker, KnownProject, PROMPT_VERSION, ReplyStore, SourceError, SourceText, curate_with,
+};
 use crate::jobs::{self, JobContext, JobError, JobHandler};
 use crate::providers::{self, ClientConfig, ProviderError, SecretStore, TaskModelClient};
 use crate::storage::{
     CurationState, Id, ItemFilter, ItemKind, ItemState, JOB_ERROR_NO_MODEL, JOB_WAITS_FOR_USER,
-    Job, JobKind, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind, StorageError,
-    TargetKind, Timestamp, date_of,
+    Job, JobKind, KeptReply, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind,
+    StorageError, TargetKind, Timestamp, date_of,
 };
 
 /// Share of the progress bar taken by assignment, extraction and filter; linking and
@@ -271,13 +273,24 @@ impl Curate {
         halvings: &Cell<u32>,
     ) -> Result<Option<Report>, JobError> {
         let source_id = job.target()?;
-        let curation = curate_counting(
-            &prepared.model,
+        // The replies paid for by an earlier run of this version that did not finish are
+        // used again, and the new ones kept, until a run ends done (#174).
+        let replies = KeptReplies {
+            ctx,
+            version_id: prepared.version_id,
+            curation_id: prepared.curation_id,
+        };
+        let asker = Asker {
+            model: &prepared.model,
+            replies: &replies,
+            halvings,
+        };
+        let curation = curate_with(
+            &asker,
             &prepared.text,
             &prepared.projects,
             &|f| ctx.progress(f * PIPELINE_SHARE),
             &|| ctx.should_stop(),
-            halvings,
         )?;
 
         let (known, notes) = {
@@ -307,14 +320,9 @@ impl Curate {
         if ctx.should_stop() {
             return Err(JobError::stopped());
         }
-        let linked = linking::link(
-            &prepared.model,
-            &prepared.text,
-            &curation,
-            &known,
-            &notes,
-            &|| ctx.should_stop(),
-        )?;
+        let linked = linking::link(&asker, &prepared.text, &curation, &known, &notes, &|| {
+            ctx.should_stop()
+        })?;
         ctx.progress(0.95);
 
         let mut library = ctx.library();
@@ -351,7 +359,8 @@ impl Curate {
         })?;
         report.known_left_out = linked.known_left_out;
         report.raises = prepared.model.client.raises();
-        report.halvings = curation.halvings;
+        // The curation's and linking's.
+        report.halvings = halvings.get();
         Ok(Some(report))
     }
 }
@@ -489,10 +498,48 @@ fn known_items(
     Ok((known.into_iter().map(|(_, item)| item).collect(), notes))
 }
 
+/// The replies kept in the library for the runs of one version (#174). A failure to read
+/// or keep one is logged, without the reply, and the request is asked: reading and
+/// keeping replies saves money, it never stops a run. (Deleting them is part of the
+/// step that deletes them: a failure there fails that step.)
+struct KeptReplies<'a> {
+    ctx: &'a JobContext,
+    version_id: Id,
+    curation_id: Id,
+}
+
+impl ReplyStore for KeptReplies<'_> {
+    fn get(&self, key: &str) -> Option<KeptReply> {
+        match self.ctx.library().kept_curation_reply(self.version_id, key) {
+            Ok(reply) => reply,
+            Err(err) => {
+                eprintln!(
+                    "trama: cannot read the replies kept for curation {}: {err}",
+                    self.curation_id
+                );
+                None
+            }
+        }
+    }
+
+    fn put(&self, key: &str, reply: &KeptReply) {
+        if let Err(err) = self
+            .ctx
+            .library()
+            .keep_curation_reply(self.curation_id, key, reply)
+        {
+            eprintln!(
+                "trama: cannot keep a reply of curation {}: {err}",
+                self.curation_id
+            );
+        }
+    }
+}
+
 /// A storage error while applying a run, as the job's error. One that will happen again
 /// on the same run fails the job for good: a broken invariant (`Invalid`), a damaged value
-/// (`Corrupt`) or a broken constraint, since every retry would pay all the model calls
-/// again before failing the same way. The others (a busy database, a disk error, a record
+/// (`Corrupt`) or a broken constraint, since every retry would reuse the same replies and
+/// fail the same way. The others (a busy database, a disk error, a record
 /// gone meanwhile) are retried, as any storage error.
 fn apply_error(err: StorageError) -> JobError {
     let lasting = match &err {
@@ -527,8 +574,9 @@ impl JobHandler for Curate {
         JobKind::Curate
     }
 
-    /// A bad reply the client already asked again for fails the job for good: running
-    /// it again would pay for the whole pipeline once more.
+    /// A bad reply the client already asked again for fails the job for good: the retry
+    /// would reuse the replies kept before it and ask the same request again, most
+    /// likely with the same result.
     fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
         self.attempt(job, ctx)
             .map_err(providers::bad_content_is_final)

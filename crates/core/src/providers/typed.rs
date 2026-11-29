@@ -35,6 +35,17 @@ impl TaskModelClient {
         output: OutputLimit,
         check: &dyn Fn(&Value) -> Result<(), ProviderError>,
     ) -> Result<T, ProviderError> {
+        from_reply(self.ask_value_within(messages, schema, output, check)?)
+    }
+
+    /// [`Self::ask_typed_within`], the reply as the checked JSON value.
+    pub fn ask_value_within(
+        &self,
+        messages: Vec<Message>,
+        schema: &JsonSchema,
+        output: OutputLimit,
+        check: &dyn Fn(&Value) -> Result<(), ProviderError>,
+    ) -> Result<Value, ProviderError> {
         // The output limit is set by `output` alone, in the client.
         let reply = self.client.chat_structured_within(
             &self.request(messages, None),
@@ -43,7 +54,7 @@ impl TaskModelClient {
             output,
             check,
         )?;
-        from_reply(reply.value)
+        Ok(reply.value)
     }
 }
 
