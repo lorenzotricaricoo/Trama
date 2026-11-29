@@ -523,12 +523,15 @@ impl Run<'_> {
         budget: Budget,
     ) -> Result<(AssignmentReply, Vec<Line>), JobError> {
         let user = prompt::source_user(header, &source::join(lines));
-        let reply = self.ask(
-            Step::Assignment,
-            user,
-            OutputLimit::new(budget.assignment),
-            &prompt::check_assignment,
-        )?;
+        // Nothing to halve: a reply still cut fails for good, saying so.
+        let reply = self
+            .ask(
+                Step::Assignment,
+                user,
+                OutputLimit::new(budget.assignment),
+                &prompt::check_assignment,
+            )
+            .map_err(|err| still_cut(Step::Assignment.as_str(), err))?;
         Ok((reply, lines.to_vec()))
     }
 
@@ -547,14 +550,14 @@ impl Run<'_> {
             Ok(reply) => Ok(vec![(reply, lines.to_vec())]),
             Err(err) if err.kind == ErrorKind::Truncated && depth < MAX_HALVINGS => {
                 let Some((first, second)) = split::halves(lines) else {
-                    return Err(err.into());
+                    return Err(still_cut(Step::Extraction.as_str(), err).into());
                 };
                 let output = self.halving(output, &err);
                 let mut replies = self.extract(header, &first, output, depth + 1)?;
                 replies.extend(self.extract(header, &second, output, depth + 1)?);
                 Ok(replies)
             }
-            Err(err) => Err(err.into()),
+            Err(err) => Err(still_cut(Step::Extraction.as_str(), err).into()),
         }
     }
 
@@ -689,7 +692,7 @@ impl Run<'_> {
                 )?);
                 Ok(verdicts)
             }
-            Err(err) => Err(err.into()),
+            Err(err) => Err(still_cut(Step::Filter.as_str(), err).into()),
         }
     }
 

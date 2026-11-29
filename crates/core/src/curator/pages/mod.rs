@@ -408,9 +408,12 @@ pub fn write_sections(
         Message::system(system),
         Message::user(user_message(&labelled)),
     ];
-    let reply = model.chat_structured_checked(messages, &schema, Some(output), &|value| {
-        check(value, &input, &labels)
-    })?;
+    // Nothing to halve: a reply still cut fails for good, saying so.
+    let reply = model
+        .chat_structured_checked(messages, &schema, Some(output), &|value| {
+            check(value, &input, &labels)
+        })
+        .map_err(|err| super::still_cut("page", err))?;
     Ok(validate(&reply.value, &input, &labels)?)
 }
 

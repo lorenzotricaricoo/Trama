@@ -982,6 +982,35 @@ fn degenerate_replies_are_retried_then_fail_visibly() {
 }
 
 #[test]
+fn an_assignment_reply_still_cut_fails_for_good_naming_the_step() {
+    let server = MockServer::start_with(|request: &Recorded| match step(request).as_str() {
+        "assignment" => chat_finished(&json!({"assignments": []}), "length"),
+        other => panic!("unexpected request {other}"),
+    });
+    let (_dir, _library, client) = configured(&server, 100_000);
+    let source = SourceText::from_text(SourceType::Note, "2026-10-01", "it", "Anna porta i dati.");
+
+    let err = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap_err();
+    assert_eq!(err.code, "truncated");
+    assert!(!err.retryable);
+    assert!(
+        err.detail
+            .contains("the assignment reply is still cut after raising the output limit"),
+        "{}",
+        err.detail
+    );
+    // The limit it was last cut at.
+    let last = server.requests().last().unwrap().json()["max_tokens"]
+        .as_u64()
+        .unwrap();
+    assert!(
+        err.detail.contains(&format!("{last} tokens")),
+        "{}",
+        err.detail
+    );
+}
+
+#[test]
 fn a_filter_that_skips_a_candidate_is_asked_again() {
     let calls = Arc::new(AtomicU32::new(0));
     let filter_calls = Arc::clone(&calls);
