@@ -47,9 +47,10 @@ impl Events {
         (Arc::new(sink), Self(rx))
     }
 
-    /// Waits until a maintenance pass finishes, and returns it.
+    /// Waits until the maintenance pass `id` finishes, and returns it. Other passes are
+    /// skipped: the runner's first sweep may queue and finish one of its own first.
     #[track_caller]
-    fn pass_settles(&self) -> Job {
+    fn pass_settles(&self, id: Id) -> Job {
         let deadline = Instant::now() + PATIENCE;
         let mut seen = Vec::new();
         loop {
@@ -57,7 +58,7 @@ impl Events {
             let Ok(event) = self.0.recv_timeout(left) else {
                 panic!("the pass did not finish; seen: {seen:#?}");
             };
-            let done = event.job.kind == JobKind::Maintain
+            let done = event.job.id == id
                 && event.progress.is_none()
                 && matches!(event.job.state, JobState::Done | JobState::Failed);
             if done {
@@ -128,8 +129,11 @@ impl Setup {
             vec![Arc::new(Maintain::new(self.secrets.clone(), config()))],
             sink,
         );
-        runner.enqueue_pass(JobKind::Maintain).unwrap();
-        let job = events.pass_settles();
+        // The same pass as the sweep's while that one is queued or running; a new one
+        // when it has already finished. Waiting for any pass could stop the runner in
+        // the middle of this one and leave it queued, so the library would look busy.
+        let queued = runner.enqueue_pass(JobKind::Maintain).unwrap();
+        let job = events.pass_settles(queued.id);
         runner.stop();
         job
     }
