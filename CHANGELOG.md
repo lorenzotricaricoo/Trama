@@ -5,6 +5,78 @@ All notable changes to Trama are listed here. Versions follow
 [Conventional Commits](https://www.conventionalcommits.org/) merged since the previous
 release ([releasing](docs/development/releasing.md)).
 
+## [0.2.0] - 2026-11-29
+
+Phase 2 complete: the curator. After each meeting or note, Trama finds the projects, the
+people, the decisions, the actions, the requirements and the open questions, and keeps
+them on pages that cite where each thing was said. What it is not sure of becomes a
+question for you, and every change it makes can be undone. It is not notarized: see
+[Install](README.md#install) for the first launch. Installing it over 0.1.0 keeps the
+library, and the meetings and notes recorded before are processed in the background.
+
+### Added
+
+- **The curator** runs after the summary of every meeting and note: it assigns the
+  source to its projects, links the people, and extracts decisions, actions (with owner
+  and due date), requirements and open questions, each with a quote from the source.
+  It uses the model chosen for the task in Settings › Providers and models
+  ([#78](https://github.com/lorenzotricaricoo/Trama/issues/78),
+  [#79](https://github.com/lorenzotricaricoo/Trama/issues/79),
+  [#128](https://github.com/lorenzotricaricoo/Trama/issues/128)).
+- **Projects and people**: a project page with an overview, its items, people, sources
+  and timeline; a person page with role, projects, actions and where they are
+  mentioned. The overview is written by the provider and every statement cites its
+  source; a citation opens the meeting at that minute
+  ([#81](https://github.com/lorenzotricaricoo/Trama/issues/81),
+  [#82](https://github.com/lorenzotricaricoo/Trama/issues/82),
+  [#86](https://github.com/lorenzotricaricoo/Trama/issues/86)).
+- **Doubts**: what the curator is not sure of (a new project, the same person under two
+  names, an item, closing an action) waits in a queue, one question at a time, with the
+  evidence and its proposal. A new project can be accepted with another name, icon or
+  colour ([#83](https://github.com/lorenzotricaricoo/Trama/issues/83)).
+- **History and undo** on every project and person page, for the curator's changes and
+  yours. You can close an action by hand and write a **note to the curator**, which it
+  takes into account from then on; a later run never overrides what you did
+  ([#84](https://github.com/lorenzotricaricoo/Trama/issues/84)).
+- **Review thresholds** from calibration runs: with Claude Haiku, Sonnet and Opus the
+  curator applies on its own what it is confident about and asks for the rest. Settings
+  marks the models that were calibrated and recommends one for each task
+  ([#94](https://github.com/lorenzotricaricoo/Trama/issues/94)).
+- **Maintenance**: the curator looks for duplicate people and items and for stale
+  actions, and proposes merging or closing them
+  ([#88](https://github.com/lorenzotricaricoo/Trama/issues/88)).
+- **Home, meeting and note pages** show the curator's work: pending doubts, active
+  projects, recent changes and people; what was extracted from each source, with its
+  projects and people ([#85](https://github.com/lorenzotricaricoo/Trama/issues/85),
+  [#116](https://github.com/lorenzotricaricoo/Trama/issues/116)).
+- **Search** finds projects, people and items too, and Sources shows the projects of
+  each source, with a filter for those without one
+  ([#93](https://github.com/lorenzotricaricoo/Trama/issues/93)).
+- **Earlier sources**: the meetings and notes recorded before the curator are processed
+  in the background, oldest first, and Settings shows the progress and can start it
+  ([#87](https://github.com/lorenzotricaricoo/Trama/issues/87),
+  [#117](https://github.com/lorenzotricaricoo/Trama/issues/117)).
+- **Personal profile**: your name and role, so the curator knows who "I" is, and a
+  welcome to phase 2 that sets up the curator
+  ([#91](https://github.com/lorenzotricaricoo/Trama/issues/91)).
+- **Trash**: meetings and notes are moved to the trash from their page, from Sources or
+  with ⌫, can be restored, and are deleted for good after 30 days or on request. What
+  only they backed leaves the pages and comes back on restore
+  ([#92](https://github.com/lorenzotricaricoo/Trama/issues/92),
+  [#115](https://github.com/lorenzotricaricoo/Trama/issues/115)).
+
+### Fixed
+
+- The system audio no longer plays sped up when Bluetooth headphones change their rate
+  during a recording, for example when their microphone opens
+  ([#129](https://github.com/lorenzotricaricoo/Trama/issues/129)).
+- Long meetings no longer fail curation because the reply was cut off
+  ([#140](https://github.com/lorenzotricaricoo/Trama/issues/140)).
+- Bugs found by the review of 0.1.0
+  ([#122](https://github.com/lorenzotricaricoo/Trama/issues/122),
+  [#123](https://github.com/lorenzotricaricoo/Trama/issues/123)), and the spacing of
+  the collapsed sidebar ([#134](https://github.com/lorenzotricaricoo/Trama/issues/134)).
+
 ## [0.1.0] - 2026-11-28
 
 Phase 1 complete: record, transcribe and summarize meetings, write notes and find
@@ -66,5 +138,6 @@ the menu bar and audio retention are not there yet.
   providers (keys kept in the macOS Keychain) and data.
 - **App shell** with sidebar and command bar, in Italian and English.
 
+[0.2.0]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.1.0
 [0.1.0-alpha.1]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.1.0-alpha.1
