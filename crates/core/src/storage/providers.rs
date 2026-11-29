@@ -794,15 +794,14 @@ mod tests {
             assert_eq!(task.as_str().parse::<ModelTask>().unwrap(), *task);
         }
     }
-}
 
-#[cfg(test)]
-#[test]
-fn negative_price_is_absent() {
-    let db = rusqlite::Connection::open_in_memory().unwrap();
-    assert_eq!(
-        db.query_row("SELECT -1", [], |row| price_column(row, 0))
-            .unwrap(),
-        None
-    );
+    #[test]
+    fn negative_price_is_absent() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        assert_eq!(
+            db.query_row("SELECT -1", [], |row| price_column(row, 0))
+                .unwrap(),
+            None
+        );
+    }
 }

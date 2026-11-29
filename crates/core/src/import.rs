@@ -309,27 +309,30 @@ fn import_with(
 }
 
 #[cfg(test)]
-#[test]
-fn deeply_nested_folder_is_reported() {
-    let root = tempfile::tempdir().unwrap();
-    let folder = (0..=MAX_DEPTH).fold(root.path().to_owned(), |dir, _| dir.join("child"));
-    fs::create_dir_all(&folder).unwrap();
-    let (_, skipped) = collect_files(&[root.path().to_owned()]);
-    assert!(skipped.iter().any(|item| item.path == folder));
-}
+mod tests {
+    use super::*;
 
-#[cfg(test)]
-#[test]
-fn a_folder_removed_during_traversal_is_reported() {
-    let root = tempfile::tempdir().unwrap();
-    let vanished = root.path().join("vanished");
-    let mut skipped = Vec::new();
-    walk(&vanished, 1, &mut Vec::new(), &mut skipped);
-    assert_eq!(
-        skipped,
-        [Skipped {
-            path: vanished,
-            reason: SkipReason::Unreadable
-        }]
-    );
+    #[test]
+    fn deeply_nested_folder_is_reported() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = (0..=MAX_DEPTH).fold(root.path().to_owned(), |dir, _| dir.join("child"));
+        fs::create_dir_all(&folder).unwrap();
+        let (_, skipped) = collect_files(&[root.path().to_owned()]);
+        assert!(skipped.iter().any(|item| item.path == folder));
+    }
+
+    #[test]
+    fn a_folder_removed_during_traversal_is_reported() {
+        let root = tempfile::tempdir().unwrap();
+        let vanished = root.path().join("vanished");
+        let mut skipped = Vec::new();
+        walk(&vanished, 1, &mut Vec::new(), &mut skipped);
+        assert_eq!(
+            skipped,
+            [Skipped {
+                path: vanished,
+                reason: SkipReason::Unreadable
+            }]
+        );
+    }
 }

@@ -272,13 +272,12 @@ mod tests {
         let expected: Vec<u64> = (1..=50).map(|i| i * 10).chain([0]).collect();
         assert_eq!(*seen.borrow(), expected);
     }
-}
 
-#[cfg(test)]
-#[test]
-fn download_uses_platform_trust() {
-    assert!(matches!(
-        agent().config().tls_config().root_certs(),
-        ureq::tls::RootCerts::PlatformVerifier
-    ));
+    #[test]
+    fn download_uses_platform_trust() {
+        assert!(matches!(
+            agent().config().tls_config().root_certs(),
+            ureq::tls::RootCerts::PlatformVerifier
+        ));
+    }
 }
