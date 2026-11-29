@@ -226,6 +226,26 @@ impl From<ProviderError> for JobError {
     }
 }
 
+/// The same job error, not retried by the job when it is a bad reply (empty, not JSON,
+/// off the schema, degenerate) to a structured call: the client already asked again,
+/// up to [`super::RetryPolicy::content_attempts`], and running the job again would pay
+/// for the same calls once more with the same prompt. For jobs whose every model call is
+/// structured, like `curate` and `write_page`.
+pub fn bad_content_is_final(mut err: JobError) -> JobError {
+    use error_code::*;
+    if [
+        EMPTY_REPLY,
+        INVALID_JSON,
+        SCHEMA_MISMATCH,
+        DEGENERATE_OUTPUT,
+    ]
+    .contains(&err.code.as_str())
+    {
+        err.retryable = false;
+    }
+    err
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,5 +268,17 @@ mod tests {
         let job: JobError = ProviderError::new(ErrorKind::AuthFailed, "401").into();
         assert_eq!(job.code, "auth_failed");
         assert!(!job.retryable);
+    }
+
+    #[test]
+    fn bad_replies_are_final_for_the_job_other_errors_keep_their_retryability() {
+        let degenerate = ProviderError::new(ErrorKind::Degenerate { fields: vec![] }, "");
+        let job = bad_content_is_final(degenerate.into());
+        assert_eq!(job.code, "degenerate_output");
+        assert!(!job.retryable);
+        let job = bad_content_is_final(ProviderError::new(ErrorKind::InvalidJson, "").into());
+        assert!(!job.retryable);
+        let job = bad_content_is_final(ProviderError::new(ErrorKind::Timeout, "slow").into());
+        assert!(job.retryable);
     }
 }

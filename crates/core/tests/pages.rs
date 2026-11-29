@@ -540,6 +540,118 @@ fn a_reply_without_a_valid_citation_is_asked_again() {
     assert!(!version.body.contains("inventato"), "{}", version.body);
 }
 
+/// A person the sources only mention: no item of theirs, a quote in a meeting. Their
+/// `role` and `work` are written from the same mentions; there is no `actions`.
+fn mentioned_only(library: &mut Library) -> Id {
+    let (version, segments) = meeting(library, &["Marco del legale rivede il contratto"]);
+    create_with(
+        library,
+        TargetKind::Person,
+        json!({"name": "Marco Bianchi"}),
+        vec![NewEvidence {
+            role: EvidenceRole::Mentioned,
+            ..quote(
+                &version,
+                segments[0],
+                "Marco del legale rivede il contratto",
+            )
+        }],
+    )
+}
+
+/// Like [`good_reply`], but the sections in `uncited` get only a sentence without a
+/// citation, as a model does when it has nothing to cite there.
+fn reply_without(request: &Recorded, uncited: &[&str]) -> Value {
+    let mut reply = good_reply(request);
+    for section in reply["sections"].as_array_mut().unwrap() {
+        if uncited.contains(&section["key"].as_str().unwrap()) {
+            section["sentences"] = json!([
+                {"text": "Lavora a diversi progetti importanti per l'azienda.", "citations": []}
+            ]);
+        }
+    }
+    reply
+}
+
+#[test]
+fn a_section_without_a_cited_sentence_is_left_out_not_the_whole_page() {
+    let server = MockServer::start_with(|request| chat(&reply_without(request, &["work"])));
+    let setup = Setup::new(&server, true);
+    let marco = mentioned_only(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (_runner, events) = setup.start();
+    let job = events.page_written();
+    assert_eq!(job.state, JobState::Done, "{job:#?}");
+    // A well-formed reply is not asked again because a section has nothing to cite.
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(keys(&server.requests()[0]), vec!["role", "work"]);
+
+    let library = setup.lib();
+    let page = library
+        .page_for(PageSubject::Person, marco)
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.stale_since, None);
+    let version = library.latest_page_version(page.id).unwrap().unwrap();
+    assert_eq!(version.prompt_version, PAGE_PROMPT_VERSION);
+    let body = parse_body(&version.body);
+    assert_eq!(
+        body.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
+        vec!["role"],
+        "{}",
+        version.body
+    );
+    assert!(!version.body.contains("progetti"), "{}", version.body);
+    assert_eq!(version.sections.keys().collect::<Vec<_>>(), vec!["role"]);
+}
+
+#[test]
+fn a_reply_with_no_cited_sentence_writes_nothing_and_is_not_tried_again() {
+    let server = MockServer::start_with(|request| chat(&reply_without(request, &["role", "work"])));
+    let setup = Setup::new(&server, true);
+    let marco = mentioned_only(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (runner, events) = setup.start();
+    let job = events.page_written();
+    assert_eq!(job.state, JobState::Failed, "{job:#?}");
+    assert_eq!(job.attempts, 1);
+    assert_eq!(job.error_code.as_deref(), Some("degenerate_output"));
+    assert_eq!(server.requests().len(), 1);
+
+    let page = setup
+        .lib()
+        .page_for(PageSubject::Person, marco)
+        .unwrap()
+        .unwrap();
+    assert!(setup.lib().page_versions(page.id).unwrap().is_empty());
+    // Still stale, but not queued again until a change touches it.
+    assert!(page.stale_since.is_some());
+    setup.clock.advance(PAGE_WRITE_MAX_DELAY_MS * 4);
+    assert!(setup.lib().pages_to_write().unwrap().is_empty());
+    runner.request_sweep();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[test]
+fn a_malformed_reply_is_asked_again_once_and_the_job_is_not_retried() {
+    let server = MockServer::start_with(|_| chat(&json!("not the object asked for")));
+    let setup = Setup::new(&server, true);
+    let marco = mentioned_only(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (_runner, events) = setup.start();
+    let job = events.page_written();
+    assert_eq!(job.state, JobState::Failed, "{job:#?}");
+    assert_eq!(job.attempts, 1);
+    assert_eq!(server.requests().len(), 2);
+    let library = setup.lib();
+    let page = library
+        .page_for(PageSubject::Person, marco)
+        .unwrap()
+        .unwrap();
+    assert!(library.page_versions(page.id).unwrap().is_empty());
+}
+
 #[test]
 fn a_person_page_says_their_role_work_and_open_actions() {
     let server = MockServer::start_with(|request| chat(&good_reply(request)));

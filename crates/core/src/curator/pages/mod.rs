@@ -12,8 +12,12 @@
 //!    one call to the model of the `page_writing` task ([`write_sections`]);
 //! 3. the reply is **validated**: a citation must be one of the facts or quotes the
 //!    section was given, a sentence left without a valid citation is dropped, and so is
-//!    text that is not a sentence. A reply that leaves a section without any cited
-//!    sentence is asked again, like any degenerate reply;
+//!    text that is not a sentence. A section left without any cited sentence is dropped
+//!    from the page, not the page: a person the sources only mention has a role, and
+//!    maybe nothing to cite about their work. Only a reply that keeps no sentence at all
+//!    because it cites ids it was not given is asked again, once
+//!    ([`PAGE_CONTENT_ATTEMPTS`]); a reply that keeps nothing otherwise writes no version
+//!    and fails the job for good;
 //! 4. the sections are put together into the body ([`compose`]): one statement per line,
 //!    each ending with the markers of its citations (`[item:<id>]`, `[evidence:<id>]`).
 //!
@@ -43,7 +47,9 @@ use crate::summary::prompt::language_name;
 /// a new version:
 ///
 /// - `pages-v1`: goal and state of a project; role, work and open actions of a person.
-pub const PAGE_PROMPT_VERSION: &str = "pages-v1";
+/// - `pages-v2`: a section with nothing to cite is left out, instead of every section
+///   listed being written.
+pub const PAGE_PROMPT_VERSION: &str = "pages-v2";
 
 pub(crate) const PAGE_PROMPT: &str = include_str!("../prompts/page_writing.txt");
 pub(crate) const PAGE_SCHEMA: &str = include_str!("../schemas/page_writing.schema.json");
@@ -51,6 +57,11 @@ pub(crate) const PAGE_SCHEMA: &str = include_str!("../schemas/page_writing.schem
 /// Longest reply asked for, in tokens; less when the model's output limit, or a quarter
 /// of its context window, is smaller.
 pub const PAGE_OUTPUT_TOKENS: u32 = 4096;
+
+/// Requests per page for a reply that is not the JSON asked for, or cites only ids it
+/// was not given: the first and one more. The job is not retried for them
+/// ([`crate::providers::bad_content_is_final`]): it would pay for the same calls again.
+pub const PAGE_CONTENT_ATTEMPTS: u32 = 2;
 
 /// Most sentences kept in one section.
 pub const MAX_SENTENCES: usize = 8;
@@ -336,25 +347,34 @@ fn validate(value: &Value, input: &PageInput, labels: &Labels) -> Result<Written
     Ok(written)
 }
 
-/// A reply is degenerate when a section asked for has no sentence left once checked.
+/// A reply is degenerate when it keeps no sentence at all because the ids it cites were
+/// not given: the model did not follow the labels, and asking again may help. A reply
+/// that cites nothing, or leaves some sections without a cited sentence, is what the
+/// model had to say: those sections are dropped, and asking again would only pay twice.
 fn check(value: &Value, input: &PageInput, labels: &Labels) -> Result<(), ProviderError> {
     let written = validate(value, input, labels)?;
-    let empty: Vec<String> = written
+    let kept = written
         .sections
-        .iter()
-        .filter(|(_, sentences)| sentences.is_empty())
-        .map(|(key, _)| format!("$.sections[{key}]"))
-        .collect();
-    if empty.is_empty() {
-        Ok(())
-    } else {
-        Err(ProviderError::new(
-            ErrorKind::Degenerate {
-                fields: empty.clone(),
-            },
-            format!("sections without a cited sentence: {}", empty.join(", ")),
-        ))
+        .values()
+        .any(|sentences| !sentences.is_empty());
+    if kept || written.invalid_citations == 0 {
+        return Ok(());
     }
+    let fields: Vec<String> = written
+        .sections
+        .keys()
+        .map(|key| format!("$.sections[{key}]"))
+        .collect();
+    Err(ProviderError::new(
+        ErrorKind::Degenerate {
+            fields: fields.clone(),
+        },
+        format!(
+            "no cited sentence, {} citations to ids not given: {}",
+            written.invalid_citations,
+            fields.join(", ")
+        ),
+    ))
 }
 
 /// Drops the oldest facts of the largest sections until the request fits the model.
@@ -379,7 +399,8 @@ fn fit(input: &PageInput, room: u32) -> PageInput {
 }
 
 /// Writes the sections of `input` with one structured call. Every section must have
-/// facts; the reply is validated as the module documentation says.
+/// facts; the reply is validated as the module documentation says, and a section left
+/// without a cited sentence has no sentences in the result.
 pub fn write_sections(
     model: &TaskModelClient,
     input: &PageInput,
@@ -703,11 +724,32 @@ mod tests {
     }
 
     #[test]
-    fn a_section_left_without_a_cited_sentence_is_degenerate() {
+    fn a_section_left_without_a_cited_sentence_is_dropped_not_asked_again() {
         let input = input();
         let labels = labels(&input);
         let reply = serde_json::json!({"sections": [
             {"key": "goal", "sentences": [{"text": "Il portale clienti di Atlas.", "citations": ["f1"]}]},
+            {"key": "state", "sentences": [{"text": "Nessuna citazione valida qui.", "citations": ["q2"]}]}
+        ]});
+        assert!(check(&reply, &input, &labels).is_ok());
+        let written = validate(&reply, &input, &labels).unwrap();
+        assert_eq!(written.sections["goal"].len(), 1);
+        assert!(written.sections["state"].is_empty());
+
+        // Nothing cited at all is what the model had to say: not asked again either.
+        let silent = serde_json::json!({"sections": [
+            {"key": "goal", "sentences": []},
+            {"key": "state", "sentences": [{"text": "Una frase senza fonti qui.", "citations": []}]}
+        ]});
+        assert!(check(&silent, &input, &labels).is_ok());
+    }
+
+    #[test]
+    fn a_reply_citing_only_ids_it_was_not_given_is_degenerate() {
+        let input = input();
+        let labels = labels(&input);
+        let reply = serde_json::json!({"sections": [
+            {"key": "goal", "sentences": [{"text": "Il portale clienti di Atlas.", "citations": ["f77"]}]},
             {"key": "state", "sentences": [{"text": "Nessuna citazione valida qui.", "citations": ["q2"]}]}
         ]});
         let err = check(&reply, &input, &labels).unwrap_err();

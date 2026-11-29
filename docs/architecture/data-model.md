@@ -704,7 +704,7 @@ tried again on its own: the page waits until a change touches it again.
 
 **Page version**: `id`, `page_id`, `number`, `body` (Markdown, one section per heading),
 `language` (the app's language when it was written), `model`, `prompt_version`
-(`pages-v1`), `sections` (JSON: the fingerprint of each section's input), `created_at`. A
+(`pages-v2`), `sections` (JSON: the fingerprint of each section's input), `created_at`. A
 new version rewrites only the sections whose fingerprint changed and copies the others; a
 different language rewrites them all. A version never changes once written.
 
@@ -714,7 +714,10 @@ citations: `[item:<id>]` or `[evidence:<id>]`.
 
 **Page citation**: `id`, `page_version_id`, `item_id` or `evidence_id`. The body marks each
 statement with the ids of its citations. A statement without a citation, or citing
-something the writer was not given for its section, is not stored.
+something the writer was not given for its section, is not stored, and a section left
+without a statement is left out of the version (a person who is only mentioned may have a
+`role` and no `work`). When no section is left, no version is written and the
+`write_page` job fails for good (`degenerate_output`), like any failed write.
 
 ### Sources that change
 

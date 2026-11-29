@@ -967,6 +967,45 @@ fn an_imported_note_is_curated_right_away() {
 }
 
 #[test]
+fn a_degenerate_reply_fails_the_curation_without_running_it_again() {
+    let server = MockServer::start_with(|request: &Recorded| match step(request).as_str() {
+        "assignment" => assignment(&[], Value::Null),
+        // A confidence of 0 is degenerate, on every attempt.
+        "extraction" => extraction(
+            json!([{"name": "Paola Neri", "role": null, "evidence": "Paola Neri", "confidence": 0.0}]),
+            json!([]),
+            json!([]),
+        ),
+        other => panic!("unexpected request {other}"),
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let note = setup
+        .lib()
+        .import_note("Appunti", "Chiamata con Paola Neri.", ManualClock::START)
+        .unwrap()
+        .unwrap()
+        .id;
+    let (runner, events) = setup.start();
+    trama_core::curator::job::enqueue(&runner, note).unwrap();
+    let job = events.curation_settles();
+    runner.stop();
+    // The client asked again already: the job fails at once, with the code, instead of
+    // paying for the whole pipeline again on each of its attempts.
+    assert_eq!(job.state, JobState::Failed, "{job:#?}");
+    assert_eq!(job.attempts, 1);
+    assert_eq!(job.error_code.as_deref(), Some("degenerate_output"));
+    let extractions = server
+        .requests()
+        .iter()
+        .filter(|r| step(r) == "extraction")
+        .count();
+    assert_eq!(
+        extractions,
+        RetryPolicy::default().content_attempts as usize
+    );
+}
+
+#[test]
 fn a_new_run_never_redoes_what_the_user_undid_nor_rewrites_what_they_edited() {
     let server = MockServer::start_with(two_meetings);
     let setup = Setup::new(&server, UNCALIBRATED);

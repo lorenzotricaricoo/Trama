@@ -258,9 +258,10 @@ The page writer (#86) turns what the curator knows about a project or a person i
 overview: a project's goal and state, a person's role, what they work on and their open
 actions. Every statement must cite the facts or quotes it comes from, and the app drops
 a statement whose citations are missing or not among the facts of its section before it
-stores the page. The prompt and schema are `prompts/page_writing.txt` and
-`schemas/page_writing.schema.json`, versioned as `pages-v1` and identical to the app's
-copies in `crates/core/src/curator/` (a test checks it).
+stores the page, and a section left without a statement. The prompt and schema are
+`prompts/page_writing.txt` and `schemas/page_writing.schema.json`, versioned as
+`pages-v2` and identical to the app's copies in `crates/core/src/curator/` (a test
+checks it).
 
 Each case in `data/pages/` (`P01`…) holds the input of one page, in the format the app
 sends, with its ground truth: the facts the page must cite (`must_cite`), words a
