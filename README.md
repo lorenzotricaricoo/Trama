@@ -147,6 +147,7 @@ From `apps/desktop`, after `npm ci`:
 | Command | What it does |
 |---------|--------------|
 | `npm run tauri dev` | Runs the app with hot reload |
+| `npm run dev` | Runs only the interface in a browser, at `http://localhost:1420`, without the core: screens open with no data. Useful for layout checks; Claude Code starts it from `.claude/launch.json` |
 | `npm run bundle` | Builds `Trama.app` and the `.dmg`, signed, in `target/release/bundle` ([signing setup](docs/development/macos-signing.md)) |
 | `npm test` | Frontend tests (Vitest) |
 | `npm run lint` | ESLint, including the check for text not taken from `locales/` |

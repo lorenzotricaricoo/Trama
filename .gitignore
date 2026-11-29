@@ -28,8 +28,9 @@ $RECYCLE.BIN/
 *.pem
 *.key
 
-# --- Claude Code (impostazioni personali) ---
-.claude/settings.local.json
+# --- Claude Code (condiviso solo il server di sviluppo, il resto è personale) ---
+.claude/*
+!.claude/launch.json
 
 # --- Log e file temporanei ---
 *.log
