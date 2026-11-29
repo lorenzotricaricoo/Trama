@@ -289,6 +289,9 @@ source-kind-meeting = Meeting
 # Title of a meeting until the summary gives one.
 meeting-untitled = Meeting of { $date }
 meeting-missing = Meeting not found
+meeting-load-failed-title = Cannot open this meeting
+meeting-load-failed-body = Something went wrong while reading it.
+meeting-reload-failed = Cannot read the meeting again.
 meeting-minutes = { $count ->
     [one] 1 minute
    *[other] { $count } minutes

@@ -16,3 +16,15 @@ const MEETING_ERRORS: Record<string, string> = {
 export function meetingErrorMessage(code: string | null): string {
   return (code && MEETING_ERRORS[code]) ?? 'meeting-error-generic';
 }
+
+/**
+ * Whether reading a meeting failed because it does not exist (a wrong id, or it is in the
+ * trash): the core's `NotFound` error reads "<kind> <id> not found". Anything else is a
+ * failure worth trying again.
+ */
+export function isMissingError(error: unknown): boolean {
+  return (
+    typeof error === 'string' &&
+    (/ not found$/.test(error) || error.startsWith('invalid meeting id'))
+  );
+}

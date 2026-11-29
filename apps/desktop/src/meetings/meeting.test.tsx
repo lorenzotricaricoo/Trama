@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -15,6 +15,8 @@ const core = vi.hoisted(() => ({
   summary: null as Summary | null,
   notes: [] as RecordingNote[],
   knowledge: null as SourceKnowledge | null,
+  /** What `get_meeting` rejects with, when it fails. */
+  meetingError: null as string | null,
 }));
 
 const MEETING_ID = 'meeting-1';
@@ -26,7 +28,9 @@ vi.mock('@tauri-apps/api/core', () => ({
     core.calls.push({ cmd, args });
     switch (cmd) {
       case 'get_meeting':
-        return Promise.resolve(core.meeting);
+        return core.meetingError === null
+          ? Promise.resolve(core.meeting)
+          : Promise.reject(core.meetingError);
       case 'source_summary':
         return Promise.resolve(core.summary);
       case 'recording_notes':
@@ -116,6 +120,7 @@ beforeEach(() => {
   core.summary = SUMMARY;
   core.notes = [];
   core.knowledge = null;
+  core.meetingError = null;
   HTMLMediaElement.prototype.play = vi.fn(() => Promise.resolve());
   HTMLMediaElement.prototype.pause = vi.fn();
 });
@@ -363,6 +368,95 @@ function showLinked() {
   );
   return { user, ...props };
 }
+
+describe('Meeting page: when it cannot be read', () => {
+  const transcribing = (state: Job['state']): Job => ({
+    id: 'job-1',
+    kind: 'transcribe',
+    targetId: MEETING_ID,
+    state,
+    attempts: 1,
+    maxAttempts: 3,
+    errorCode: null,
+    progress: null,
+  });
+
+  function showWithJobs(jobs: Job[]) {
+    const user = userEvent.setup();
+    const onNotice = vi.fn();
+    const view = (next: Job[]) => (
+      <I18nProvider locale="en">
+        <MeetingScreen meetingId={MEETING_ID} jobs={next} onNotice={onNotice} />
+      </I18nProvider>
+    );
+    const { rerender } = render(view(jobs));
+    return { user, onNotice, rerender: (next: Job[]) => rerender(view(next)) };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('says the meeting is missing only when the core does not find it', async () => {
+    core.meetingError = `source ${MEETING_ID} not found`;
+    show();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Meeting not found' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('offers to try again when reading fails, and shows the meeting once it works', async () => {
+    core.meetingError = 'database is locked';
+    const { user } = show();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('Cannot open this meeting')).toBeInTheDocument();
+    expect(screen.queryByText('Meeting not found')).not.toBeInTheDocument();
+
+    core.meetingError = null;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Roadmap sync' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the page when a reload after a job change fails, with a notice to try again', async () => {
+    const { onNotice, rerender } = showWithJobs([transcribing('running')]);
+    await screen.findByRole('heading', { level: 1, name: 'Roadmap sync' });
+
+    core.meetingError = 'database is locked';
+    rerender([transcribing('done')]);
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenLastCalledWith('Cannot read the meeting again.', {
+        label: 'Try again',
+        run: expect.any(Function) as () => void,
+      }),
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Roadmap sync' })).toBeInTheDocument();
+    expect(screen.queryByText('Meeting not found')).not.toBeInTheDocument();
+
+    core.meetingError = null;
+    core.meeting = meeting({ title: 'Roadmap sync, final' });
+    const [, action] = onNotice.mock.lastCall as [string, { run: () => void }];
+    act(() => action.run());
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Roadmap sync, final' }),
+    ).toBeInTheDocument();
+  });
+
+  it('goes back to the meeting when a reload finds it again after it was missing', async () => {
+    core.meetingError = `source ${MEETING_ID} not found`;
+    const { rerender } = showWithJobs([transcribing('queued')]);
+    await screen.findByRole('heading', { level: 1, name: 'Meeting not found' });
+
+    core.meetingError = null;
+    rerender([transcribing('running')]);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Roadmap sync' }),
+    ).toBeInTheDocument();
+  });
+});
 
 describe('Meeting page: the curator (phase 2)', () => {
   it('lists what the curator extracted, and a minute jumps to the transcript', async () => {
