@@ -266,7 +266,10 @@ fn entry(
     })
 }
 
-fn entries(library: &Library, changes: &[Change]) -> Result<Vec<HistoryEntryPayload>, String> {
+pub(crate) fn entries(
+    library: &Library,
+    changes: &[Change],
+) -> Result<Vec<HistoryEntryPayload>, String> {
     let mut citations = Citations::new(library);
     changes
         .iter()

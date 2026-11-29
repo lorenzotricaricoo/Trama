@@ -297,3 +297,64 @@ export const editCuratorNote = (id: string, text: string) =>
 
 /** Removes a note; resolves to the change to undo. */
 export const removeCuratorNote = (id: string) => invoke<string>('remove_curator_note', { id });
+
+/** A project a source belongs to, and who linked it. */
+export interface LinkedProject extends Project {
+  by: 'curator' | 'user';
+}
+
+/**
+ * Where the curator stands on a source: not read yet, waiting in the queue, reading it,
+ * waiting for the user to choose its model, paused by the monthly budget, read in an
+ * earlier version, read, or failed.
+ */
+export type CuratorState =
+  'none' | 'queued' | 'running' | 'waitingModel' | 'paused' | 'stale' | 'done' | 'failed';
+
+/** What the curator made of a source (see `src-tauri/src/source_knowledge.rs`). */
+export interface SourceKnowledge {
+  curator: CuratorState;
+  /** By name. */
+  projects: LinkedProject[];
+  /** The people it mentions and the owners of its actions; not the user. */
+  people: Person[];
+  /** Items first said in it, oldest first, with their quotes from this source only. */
+  items: Item[];
+}
+
+export const getSourceKnowledge = (id: string) =>
+  invoke<SourceKnowledge>('get_source_knowledge', { id });
+
+/** Links a source to a project; resolves to the change to undo, or null if it was linked. */
+export const assignSourceProject = (sourceId: string, projectId: string) =>
+  invoke<string | null>('assign_source_project', { sourceId, projectId });
+
+/** Takes a source out of a project; resolves to the change to undo, or null. */
+export const unassignSourceProject = (sourceId: string, projectId: string) =>
+  invoke<string | null>('unassign_source_project', { sourceId, projectId });
+
+/** A project of the Home tile, with when it last moved and its news of the week. */
+export interface HomeProject extends Project {
+  lastActivity: number | null;
+  /** The curator's changes to its page in the last seven days. */
+  news: number;
+}
+
+/** A person of the Home tile, with where they were last mentioned. */
+export interface HomePerson extends Person {
+  mention: Citation;
+  source: SourceRow;
+}
+
+/** What the phase 2 tiles of Home show (see `src-tauri/src/home.rs`). */
+export interface HomeOverview {
+  meetingsThisWeek: number;
+  openActions: number;
+  /** The curator's latest changes in place, newest first. */
+  changes: HistoryEntry[];
+  projects: HomeProject[];
+  people: HomePerson[];
+}
+
+/** The Home tiles; `weekStart` is the start of this week, in the user's zone. */
+export const getHome = (weekStart: number) => invoke<HomeOverview>('get_home', { weekStart });

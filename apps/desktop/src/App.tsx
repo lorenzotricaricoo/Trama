@@ -302,9 +302,8 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
             title={title}
             canGoBack={nav.canGoBack}
             onBack={nav.back}
-            // Home shows the work in progress itself.
-            jobs={nav.screen === 'home' ? [] : jobs}
-            backlog={nav.screen === 'home' ? null : backlog}
+            jobs={jobs}
+            backlog={backlog}
             recordingClock={recording.status ? formatClock(elapsed) : undefined}
             onShowRecording={showPanel}
           />
@@ -333,6 +332,7 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
                   onSetup={onSetup}
                   projects={projects}
                   onDoubtsChanged={doubts.refresh}
+                  doubtCount={doubts.count}
                 />
               </motion.div>
             </AnimatePresence>

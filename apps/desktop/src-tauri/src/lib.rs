@@ -9,6 +9,7 @@ mod backlog;
 mod dock_icon;
 mod doubts;
 mod history;
+mod home;
 mod jobs;
 mod knowledge;
 mod meetings;
@@ -24,6 +25,7 @@ mod recording;
 mod search;
 mod settings;
 mod shortcut;
+mod source_knowledge;
 mod summary;
 mod tray;
 
@@ -389,6 +391,10 @@ pub fn run() {
             knowledge::update_person_details,
             knowledge::add_person_name,
             knowledge::merge_people,
+            source_knowledge::get_source_knowledge,
+            source_knowledge::assign_source_project,
+            source_knowledge::unassign_source_project,
+            home::get_home,
             history::get_project_history,
             history::get_person_history,
             history::redo_change,

@@ -7,7 +7,8 @@
 use rusqlite::params;
 
 use super::knowledge::{
-    CHANGE_COLUMNS, Change, EVIDENCE_COLUMNS, Evidence, change_row, evidence_row,
+    Actor, CHANGE_COLUMNS, Change, ChangeState, EVIDENCE_COLUMNS, Evidence, change_row,
+    evidence_row,
 };
 use super::{Id, Library, Result};
 
@@ -83,6 +84,21 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The latest original changes made by `actor` whose effect is in place, newest first:
+    /// what Home lists under the curator's changes, each with *Undo*.
+    pub fn recent_changes(&self, actor: Actor, limit: u32) -> Result<Vec<Change>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {CHANGE_COLUMNS} FROM change
+             WHERE undoes_id IS NULL AND actor = ?1 AND state = ?2
+             ORDER BY rowid DESC LIMIT ?3"
+        ))?;
+        let rows = stmt.query_map(
+            params![actor.as_str(), ChangeState::Applied.as_str(), limit],
+            change_row,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The quotes a change added, in order: where the curator read what it changed.
     pub fn change_evidence(&self, change_id: Id) -> Result<Vec<Evidence>> {
         let mut stmt = self.conn.prepare_cached(&format!(
@@ -91,5 +107,41 @@ impl Library {
         ))?;
         let rows = stmt.query_map([change_id.to_string()], evidence_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::storage::{Fields, NewChange, TargetKind};
+
+    fn project(library: &mut Library, actor: Actor, name: &str) -> Change {
+        let mut fields = Fields::new();
+        fields.insert("name".into(), json!(name));
+        library
+            .apply_change(NewChange::create(actor, TargetKind::Project, fields))
+            .unwrap()
+            .applied()
+            .unwrap()
+    }
+
+    #[test]
+    fn recent_changes_are_the_actors_applied_ones_newest_first() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let atlas = project(&mut library, Actor::Curator, "Atlas");
+        let hosting = project(&mut library, Actor::Curator, "Hosting");
+        project(&mut library, Actor::User, "Mine");
+        let onboarding = project(&mut library, Actor::Curator, "Onboarding");
+        library.undo_change(hosting.id).unwrap();
+
+        let recent = library.recent_changes(Actor::Curator, 10).unwrap();
+        let ids: Vec<Id> = recent.iter().map(|change| change.id).collect();
+        // The undone change and its undo are left out, and so is the user's.
+        assert_eq!(ids, vec![onboarding.id, atlas.id]);
+        assert_eq!(library.recent_changes(Actor::Curator, 1).unwrap().len(), 1);
+        assert_eq!(library.recent_changes(Actor::User, 10).unwrap().len(), 1);
     }
 }

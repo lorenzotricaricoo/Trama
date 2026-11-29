@@ -442,3 +442,33 @@ doubts-edit-back = Back
 doubts-edit-hint = They can change later too, from the sidebar
 doubts-edit-create = Create “{ $name }”
 doubts-edit-unnamed = untitled
+
+## The curator's work on a source (meeting and note pages)
+
+item-kind = { $kind ->
+    [decision] Decision
+    [action] Action
+    [requirement] Requirement
+   *[openQuestion] Open question
+}
+source-curator-aside = The curator's work
+source-extracted = Extracted by the curator
+source-curator-none = The curator hasn't read this yet.
+source-curator-queued = The curator will read this soon.
+source-curator-running = The curator is reading this…
+source-curator-waiting-model = Waiting for a model: choose the curator's model in Settings › Providers and models.
+source-curator-paused = Paused until the monthly budget allows it.
+source-curator-stale = The curator read an earlier version: it reads this one once the changes settle.
+source-curator-failed = The curator couldn't read this.
+source-curator-empty = Nothing to extract here.
+source-open-passage = Open the passage “{ $quote }”
+source-links = Linked to
+source-links-projects = Projects
+source-links-people = People
+source-links-no-projects = No projects yet.
+source-links-no-people = Nobody mentioned.
+source-project-add = Add to a project
+source-project-unlink = Remove from { $name }
+source-project-linked = Added to { $name }.
+source-project-unlinked = Removed from { $name }.
+source-project-failed = Cannot change the projects right now.

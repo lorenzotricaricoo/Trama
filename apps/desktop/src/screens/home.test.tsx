@@ -1,0 +1,255 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DoubtCard } from '../doubts/api';
+import { I18nProvider } from '../i18n/I18nProvider';
+import type { HomeOverview, Project } from '../knowledge/api';
+import type { SourceRow } from '../notes/api';
+import { HomeScreen, weekStart } from './HomeScreen';
+
+/** A core in memory, behind the commands Home reads (`home.rs`, `doubts.rs`, `notes.rs`). */
+const core = vi.hoisted(() => ({
+  calls: [] as { cmd: string; args: Record<string, unknown> }[],
+  rows: [] as SourceRow[],
+  overview: null as HomeOverview | null,
+  doubts: [] as DoubtCard[],
+}));
+
+vi.mock('@tauri-apps/api/core', () => ({
+  isTauri: () => true,
+  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
+    core.calls.push({ cmd, args });
+    switch (cmd) {
+      case 'list_sources':
+        return Promise.resolve({
+          sources: core.rows.filter((row) => row.kind === args.kind),
+          next: null,
+        });
+      case 'get_home':
+        return Promise.resolve(core.overview);
+      case 'list_doubts':
+        return Promise.resolve(core.doubts);
+      case 'answer_doubt':
+      case 'unanswer_doubt':
+      case 'undo_change':
+      case 'redo_change':
+        return Promise.resolve(null);
+      default:
+        return Promise.reject(new Error(`unexpected command ${cmd}`));
+    }
+  }),
+}));
+
+const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+
+const NOW = Date.now();
+
+const ATLAS: Project = {
+  id: 'p1',
+  name: 'Atlas',
+  description: '',
+  icon: 'globe-hemisphere-west',
+  color: 'pc2',
+  aliases: [],
+  archived: false,
+  createdAt: 0,
+  updatedAt: 0,
+};
+
+const KICKOFF: SourceRow = {
+  id: 'm1',
+  kind: 'meeting',
+  title: 'Atlas kickoff',
+  occurredAt: NOW - 60_000,
+  updatedAt: NOW - 60_000,
+  preview: null,
+  status: 'ready',
+  durationMs: 42 * 60_000,
+  projectIds: ['p1'],
+};
+
+function overview(overrides: Partial<HomeOverview> = {}): HomeOverview {
+  return {
+    meetingsThisWeek: 4,
+    openActions: 7,
+    changes: [
+      {
+        id: 'c1',
+        at: NOW - 5 * 60_000,
+        actor: 'curator',
+        operation: 'create',
+        targetKind: 'item',
+        targetId: 'i1',
+        state: 'applied',
+        subject: 'OAuth for the SSO',
+        itemKind: 'decision',
+        about: null,
+        fields: [],
+        citation: null,
+        source: KICKOFF,
+        fromDoubt: false,
+      },
+    ],
+    projects: [{ ...ATLAS, lastActivity: NOW - 60_000, news: 2 }],
+    people: [
+      {
+        id: 'u1',
+        name: 'Giulia Rossi',
+        role: 'Client IT',
+        isMe: false,
+        aliases: [],
+        mention: {
+          sourceId: 'm1',
+          role: 'mentioned',
+          atMs: 18 * 60_000 + 2_000,
+          quote: 'I will send the keys by Friday',
+          charStart: null,
+          charEnd: null,
+        },
+        source: KICKOFF,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+const DOUBT: DoubtCard = {
+  id: 'd1',
+  kind: 'assignment',
+  state: 'open',
+  createdAt: NOW,
+  confidence: 0.6,
+  source: KICKOFF,
+  quotes: [],
+  sources: [KICKOFF],
+  proposal: 'yes',
+  options: [
+    { key: 'yes', person: null, project: null },
+    { key: 'no', person: null, project: null },
+  ],
+  subject: {
+    text: null,
+    other: null,
+    itemKind: null,
+    updates: false,
+    project: { name: 'Hosting', description: '', icon: null, color: null },
+    projects: [],
+    stale: false,
+    quietSince: null,
+  },
+};
+
+function showHome(doubtCount = 1) {
+  const user = userEvent.setup();
+  const props = {
+    onOpenMeeting: vi.fn(),
+    onOpenNote: vi.fn(),
+    onSources: vi.fn(),
+    onNewNote: vi.fn(),
+    onNotice: vi.fn(),
+    onOpenProject: vi.fn(),
+    onOpenPerson: vi.fn(),
+    onOpenCitation: vi.fn(),
+    onDoubts: vi.fn(),
+    onKnowledgeChanged: vi.fn(),
+  };
+  render(
+    <I18nProvider locale="en">
+      <HomeScreen jobs={[]} projects={[ATLAS]} doubtCount={doubtCount} {...props} />
+    </I18nProvider>,
+  );
+  return { user, ...props };
+}
+
+beforeEach(() => {
+  core.calls = [];
+  core.rows = [KICKOFF];
+  core.overview = overview();
+  core.doubts = [DOUBT];
+});
+
+describe('Home (phase 2)', () => {
+  it('counts the week and shows the meetings with their project', async () => {
+    showHome(3);
+    expect(await screen.findByText('meetings this week')).toBeInTheDocument();
+    expect(screen.getByText('4')).toBeInTheDocument();
+    expect(screen.getByText('open actions')).toBeInTheDocument();
+    expect(screen.getByText('doubts to resolve')).toBeInTheDocument();
+    const meetings = await screen.findByRole('grid', { name: /Latest meetings/ });
+    expect(within(meetings).getByRole('row', { name: 'Atlas kickoff' })).toHaveTextContent('Atlas');
+    expect(commands('get_home')[0]?.args).toEqual({ weekStart: weekStart('en') });
+  });
+
+  it('answers the first doubt in place, with Undo', async () => {
+    const { user, onNotice, onKnowledgeChanged } = showHome();
+    expect(await screen.findByText(/Does this source belong to .Hosting.\?/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Yes, it.s Hosting.*my proposal/ }));
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    expect(commands('answer_doubt')[0]?.args).toEqual({ id: 'd1', option: 'yes', project: null });
+    await waitFor(() => expect(onNotice).toHaveBeenCalled());
+    expect(onKnowledgeChanged).toHaveBeenCalled();
+    const [, action] = onNotice.mock.calls[0] as [string, { run: () => void }];
+    action.run();
+    await waitFor(() => expect(commands('unanswer_doubt')).toHaveLength(1));
+  });
+
+  it('sends "yes, but" and the evidence to the queue', async () => {
+    core.doubts = [
+      {
+        ...DOUBT,
+        kind: 'newProject',
+        subject: { ...DOUBT.subject, project: { ...DOUBT.subject.project!, name: 'Renewals' } },
+      },
+      { ...DOUBT, id: 'd2' },
+    ];
+    const { user, onDoubts } = showHome(2);
+    await user.click(await screen.findByRole('button', { name: /Yes, but change the name/ }));
+    expect(onDoubts).toHaveBeenCalledTimes(1);
+    expect(commands('answer_doubt')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: /the other doubt/ }));
+    expect(onDoubts).toHaveBeenCalledTimes(2);
+  });
+
+  it('says when the curator has no questions', async () => {
+    core.doubts = [];
+    showHome(0);
+    expect(await screen.findByText('All in order')).toBeInTheDocument();
+    expect(screen.getByText('The curator has no other questions.')).toBeInTheDocument();
+  });
+
+  it('undoes a change of the curator, then offers Redo', async () => {
+    const { user, onNotice } = showHome();
+    const changes = await screen.findByRole('region', { name: /Curator.s changes/ });
+    expect(within(changes).getByText('New decision')).toBeInTheDocument();
+    await user.click(
+      within(changes).getByRole('button', { name: /Undo: New decision · OAuth for the SSO/ }),
+    );
+    await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'c1' }));
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith('Change undone', expect.anything()));
+  });
+
+  it('opens a project, a person and where they were last mentioned', async () => {
+    const { user, onOpenProject, onOpenPerson, onOpenCitation } = showHome();
+    const projects = await screen.findByRole('grid', { name: /Active projects/ });
+    const atlas = within(projects).getByRole('row', { name: 'Atlas' });
+    expect(atlas).toHaveTextContent('2 new');
+    await user.dblClick(atlas);
+    expect(onOpenProject).toHaveBeenCalledWith('p1');
+
+    const people = screen.getByRole('region', { name: /Recent people/ });
+    await user.click(within(people).getByRole('button', { name: /Giulia Rossi/ }));
+    expect(onOpenPerson).toHaveBeenCalledWith('u1');
+    await user.click(within(people).getByRole('button', { name: /Atlas kickoff.*18:02/ }));
+    expect(onOpenCitation).toHaveBeenCalledWith(
+      expect.objectContaining({ atMs: 18 * 60_000 + 2_000 }),
+      KICKOFF,
+    );
+  });
+});
+
+describe('weekStart', () => {
+  it('is midnight of the first day of the week', () => {
+    const wednesday = new Date(2026, 10, 25, 15, 30);
+    expect(weekStart('it', wednesday)).toBe(new Date(2026, 10, 23).getTime());
+  });
+});

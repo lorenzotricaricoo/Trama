@@ -454,3 +454,33 @@ doubts-edit-back = Indietro
 doubts-edit-hint = Si cambiano anche dopo, dalla barra laterale
 doubts-edit-create = Crea «{ $name }»
 doubts-edit-unnamed = senza nome
+
+## Il lavoro del curatore su una fonte (pagine del meeting e della nota)
+
+item-kind = { $kind ->
+    [decision] Decisione
+    [action] Azione
+    [requirement] Requisito
+   *[openQuestion] Domanda aperta
+}
+source-curator-aside = Il lavoro del curatore
+source-extracted = Ricavato dal curatore
+source-curator-none = Il curatore non l’ha ancora letto.
+source-curator-queued = Il curatore lo leggerà a breve.
+source-curator-running = Il curatore lo sta leggendo…
+source-curator-waiting-model = In attesa di un modello: scegli quello del curatore in Impostazioni › Provider e modelli.
+source-curator-paused = In pausa finché il budget mensile non lo consente.
+source-curator-stale = Il curatore ha letto una versione precedente: legge questa quando le modifiche si fermano.
+source-curator-failed = Il curatore non è riuscito a leggerlo.
+source-curator-empty = Niente da ricavare qui.
+source-open-passage = Apri il passaggio «{ $quote }»
+source-links = Collegato a
+source-links-projects = Progetti
+source-links-people = Persone
+source-links-no-projects = Ancora nessun progetto.
+source-links-no-people = Nessuno citato.
+source-project-add = Aggiungi a un progetto
+source-project-unlink = Togli da { $name }
+source-project-linked = Aggiunto a { $name }.
+source-project-unlinked = Tolto da { $name }.
+source-project-failed = Non riesco a cambiare i progetti adesso.
