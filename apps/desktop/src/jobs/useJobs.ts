@@ -2,10 +2,20 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useEffect, useState } from 'react';
 
+export const JOB_KINDS = [
+  'transcribe',
+  'summarize',
+  'delete_audio',
+  'curate',
+  'maintain',
+  'write_page',
+] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+
 /** A background job, as sent by the core (see `src-tauri/src/jobs.rs`). */
 export interface Job {
   id: string;
-  kind: 'transcribe' | 'summarize' | 'delete_audio' | 'curate' | 'maintain' | 'write_page';
+  kind: JobKind;
   /** The source (or page, for `write_page`) the job works on; `null` for the curator's maintenance pass. */
   targetId: string | null;
   state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';

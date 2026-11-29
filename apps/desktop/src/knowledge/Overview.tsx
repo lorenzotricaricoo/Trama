@@ -16,6 +16,7 @@ import { SparkleIcon, XIcon } from '../ui/icons';
 import {
   getPageVersion,
   listPageVersions,
+  type OVERVIEW_SUBJECTS,
   type Overview as OverviewData,
   type OverviewSection,
   type OverviewStatus,
@@ -31,7 +32,7 @@ interface OverviewProps {
   overview: OverviewData | null;
   status: OverviewStatus;
   /** What the page is about: the empty state says what the overview will be written from. */
-  subject: 'project' | 'person';
+  subject: (typeof OVERVIEW_SUBJECTS)[number];
   /** The name of the project or person, for the version history. */
   name: string;
   /** The page's sources, oldest first: a citation shows its source's position. */

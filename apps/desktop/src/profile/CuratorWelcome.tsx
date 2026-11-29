@@ -26,7 +26,7 @@ import { ProfileFields } from './ProfileFields';
 import './profile.css';
 
 /** The curator's tasks the welcome asks a model for. */
-const CURATOR_TASKS = ['extraction', 'page_writing'] as const;
+export const CURATOR_TASKS = ['extraction', 'page_writing'] as const;
 type CuratorTask = (typeof CURATOR_TASKS)[number];
 
 /** Separates provider and model in the key of a choice. */

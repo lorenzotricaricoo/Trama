@@ -15,7 +15,6 @@ trash-refused-recording = Un meeting non può andare nel cestino mentre registra
 trash-refused-transcribing = Un meeting non può andare nel cestino mentre viene trascritto. Aspetta che finisca, o annulla la trascrizione.
 trash-blocked-recording = Ferma prima la registrazione
 trash-blocked-transcribing = Aspetta la trascrizione
-trash-shortcut-hint = ⌫ su una riga la sposta nel cestino
 
 # Il menu "…" di un meeting o di una nota, e il menu contestuale di una riga in Fonti.
 source-menu = Altre azioni

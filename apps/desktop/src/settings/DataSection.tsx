@@ -5,6 +5,7 @@ import { HardDrivesIcon, InfoIcon } from '../ui/icons';
 import {
   api,
   errorCode,
+  LEAVES_ITEMS,
   RETENTIONS,
   type AppSettings,
   type ChosenFolder,
@@ -159,7 +160,7 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
 
       <Group title={t('settings-group-leaves')} description={t('settings-leaves-desc')}>
         <dl className="set-table">
-          {(['audio', 'sources', 'index'] as const).map((item) => (
+          {LEAVES_ITEMS.map((item) => (
             <div key={item} className="set-table-row">
               <dt>{t(`settings-leaves-${item}`)}</dt>
               <dd>{t(`settings-leaves-${item}-desc`)}</dd>
