@@ -33,7 +33,7 @@ use crate::i18n::Catalog;
 use crate::jobs::{JobContext, JobError, JobHandler, Runner};
 use crate::providers::{
     self, ClientConfig, ErrorKind, JsonSchema, Message, ProviderError, SecretStore,
-    TaskModelClient, budget, estimate_tokens, is_too_long, output_budget, usable_room,
+    TaskModelClient, budget, estimate_tokens, is_too_long, reply_tokens, usable_room,
 };
 use crate::storage::{
     Id, Job, JobKind, KeyPoint, Library, MeetingStatus, ModelLimits, ModelTask, NewSummary,
@@ -271,7 +271,7 @@ struct Budget {
 impl Budget {
     fn new(limits: ModelLimits, language: &str) -> Result<Self, ProviderError> {
         let context = budget::context_tokens(limits)?;
-        let output = output_budget(limits, SUMMARY_OUTPUT_TOKENS)?;
+        let output = reply_tokens(limits, SUMMARY_OUTPUT_TOKENS)?;
         let system = prompt::all_systems(language)
             .iter()
             .map(|s| estimate_tokens(s))

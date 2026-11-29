@@ -40,7 +40,7 @@ pub fn context_tokens(limits: ModelLimits) -> Result<u32, ProviderError> {
 /// The longest reply to ask for, in tokens: `wanted`, or less when the model's output
 /// limit, or a quarter of its context window, is smaller; never 0. `limits_unknown` when
 /// the context window is not known.
-pub fn output_budget(limits: ModelLimits, wanted: u32) -> Result<u32, ProviderError> {
+pub fn reply_tokens(limits: ModelLimits, wanted: u32) -> Result<u32, ProviderError> {
     let context = context_tokens(limits)?;
     Ok(wanted
         .min(limits.max_output_tokens.unwrap_or(u32::MAX))
@@ -68,19 +68,16 @@ mod tests {
     #[test]
     fn the_reply_fits_the_output_limit_and_a_quarter_of_the_context() {
         assert_eq!(
-            output_budget(limits(Some(200_000), None), 2048).unwrap(),
+            reply_tokens(limits(Some(200_000), None), 2048).unwrap(),
             2048
         );
         assert_eq!(
-            output_budget(limits(Some(200_000), Some(500)), 2048).unwrap(),
+            reply_tokens(limits(Some(200_000), Some(500)), 2048).unwrap(),
             500
         );
-        assert_eq!(
-            output_budget(limits(Some(4_000), None), 2048).unwrap(),
-            1000
-        );
-        assert_eq!(output_budget(limits(Some(3), None), 2048).unwrap(), 1);
-        let err = output_budget(limits(None, Some(500)), 2048).unwrap_err();
+        assert_eq!(reply_tokens(limits(Some(4_000), None), 2048).unwrap(), 1000);
+        assert_eq!(reply_tokens(limits(Some(3), None), 2048).unwrap(), 1);
+        let err = reply_tokens(limits(None, Some(500)), 2048).unwrap_err();
         assert_eq!(err.kind, ErrorKind::LimitsUnknown);
     }
 

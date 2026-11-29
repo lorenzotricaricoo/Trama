@@ -65,7 +65,7 @@ pub use source::{SourceError, SourceText, SourceType, UserName};
 use crate::jobs::JobError;
 use crate::providers::{
     ErrorKind, JsonSchema, Message, ProviderError, Sizer, TaskModelClient, budget, estimate_tokens,
-    is_too_long, output_budget, usable_room,
+    is_too_long, reply_tokens, usable_room,
 };
 use crate::storage::{ItemKind, ItemState, ModelLimits};
 use prompt::{
@@ -318,9 +318,9 @@ impl Budget {
     ) -> Result<Self, ProviderError> {
         let context = budget::context_tokens(limits)?;
         let (assignment, extraction, filter) = (
-            output_budget(limits, ASSIGNMENT_OUTPUT_TOKENS)?,
-            output_budget(limits, EXTRACTION_OUTPUT_TOKENS)?,
-            output_budget(limits, FILTER_OUTPUT_TOKENS)?,
+            reply_tokens(limits, ASSIGNMENT_OUTPUT_TOKENS)?,
+            reply_tokens(limits, EXTRACTION_OUTPUT_TOKENS)?,
+            reply_tokens(limits, FILTER_OUTPUT_TOKENS)?,
         );
         let language = &source.language;
         let overhead = [Step::Assignment, Step::Extraction, Step::Filter]

@@ -51,7 +51,7 @@ use super::fold_name;
 use super::prompt::{self, MAINTENANCE_PROMPT_VERSION, MaintenanceReply};
 use crate::jobs::{JobContext, JobError, JobHandler};
 use crate::providers::{
-    self, ClientConfig, SecretStore, TaskModelClient, budget, estimate_tokens, output_budget,
+    self, ClientConfig, SecretStore, TaskModelClient, budget, estimate_tokens, reply_tokens,
     usable_room,
 };
 use crate::storage::{
@@ -749,7 +749,7 @@ fn check_with_model(
 ) -> std::result::Result<HashMap<String, Verdict>, JobError> {
     let limits = model.limits();
     let context = budget::context_tokens(limits)?;
-    let output = output_budget(limits, MAINTENANCE_OUTPUT_TOKENS)?;
+    let output = reply_tokens(limits, MAINTENANCE_OUTPUT_TOKENS)?;
     let system = prompt::maintenance_system(language);
     let schema = prompt::maintenance_schema(language);
     let overhead = estimate_tokens(&system)

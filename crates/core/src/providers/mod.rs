@@ -26,7 +26,7 @@ pub mod structured;
 mod text;
 mod typed;
 
-pub use budget::{output_budget, usable_room};
+pub use budget::{reply_tokens, usable_room};
 pub use catalog::parse_catalog;
 pub(crate) use client::http_agent_builder;
 pub use client::{

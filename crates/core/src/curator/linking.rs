@@ -20,7 +20,7 @@ use std::collections::HashSet;
 use super::prompt::{self, LinkRow, LinkView, LinkingReply, Step};
 use super::{Curation, Owner, ProposedItem, SourceText, clamp};
 use crate::jobs::JobError;
-use crate::providers::{TaskModelClient, budget, estimate_tokens, output_budget, usable_room};
+use crate::providers::{TaskModelClient, budget, estimate_tokens, reply_tokens, usable_room};
 use crate::storage::{Id, ItemKind, ItemState};
 
 /// Longest linking reply asked for, in tokens.
@@ -170,7 +170,7 @@ pub fn link(
     let language = &source.language;
     let limits = model.limits();
     let context = budget::context_tokens(limits)?;
-    let output = output_budget(limits, LINKING_OUTPUT_TOKENS)?;
+    let output = reply_tokens(limits, LINKING_OUTPUT_TOKENS)?;
     let header = prompt::source_header(source, None);
     let notes_tokens: u32 = notes.iter().map(|n| estimate_tokens(n) + 2).sum();
     let overhead = estimate_tokens(&prompt::system(Step::Linking, language, &[]))

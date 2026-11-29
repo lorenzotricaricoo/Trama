@@ -41,7 +41,7 @@ use crate::jobs::JobError;
 use crate::providers::structured::is_placeholder;
 use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError, TaskModelClient};
 use crate::providers::{
-    budget, estimate_prompt_tokens, estimate_tokens, from_reply, output_budget, usable_room,
+    budget, estimate_prompt_tokens, estimate_tokens, from_reply, reply_tokens, usable_room,
 };
 use crate::storage::PageCitation;
 
@@ -393,7 +393,7 @@ pub fn write_sections(
 ) -> Result<Written, JobError> {
     let limits = model.limits();
     let context = budget::context_tokens(limits)?;
-    let output = output_budget(limits, PAGE_OUTPUT_TOKENS)?;
+    let output = reply_tokens(limits, PAGE_OUTPUT_TOKENS)?;
     let system = system_prompt(language);
     let schema = schema(language);
     let overhead = estimate_prompt_tokens(&[Message::system(system.clone())])
