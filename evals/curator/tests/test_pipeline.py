@@ -247,6 +247,46 @@ class DatasetTests(unittest.TestCase):
         self.assertNotIn("S01-d1", known)  # replaced in S07
         self.assertNotIn("S01-a1", known)  # closed in S07
 
+    def test_deadlines(self):
+        """Deadlines in the truth: some dates, the update of one (S19-a4 moves S08-a3), and
+        the linking input shows them; bad ones are refused."""
+        srcs = dataset.load_sources(DATA)
+        dated = [a for s in srcs for a in s["truth"]["entities"]["actions"] if dataset.due_on(a)]
+        self.assertGreaterEqual(len(dated), 20)
+        s19 = cases_for(srcs)["S19"]
+        known = next(k for k in s19["known"] if k["id"] == "S08-a3")
+        new = next(n for n in s19["new"] if n["id"] == "S19-a4")
+        self.assertEqual((known["due_on"], new["due_on"]), ("2026-09-24", "2026-10-30"))
+        self.assertIn(("S19-a4", "S08-a3", "updates"), s19["links"])
+        kit = PromptKit(ROOT, dataset.load_projects(DATA))
+        user = kit.messages("linking", srcs[0], "json_schema", s19)[1]["content"]
+        self.assertIn('"due_on": "2026-09-24"', user)
+        self.assertTrue(dataset.is_date("2028-02-29"))
+        for bad in ("2026-02-30", "2026-9-1", "venerdì", None):
+            self.assertFalse(dataset.is_date(bad), bad)
+
+    def test_bad_deadlines_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            data = Path(d)
+            (data / "truth").mkdir()
+            (data / "sources").mkdir()
+            (data / "projects.json").write_text('{"projects": []}', encoding="utf-8")
+            (data / "sources" / "S01.md").write_text("Lo mando entro venerdì.", encoding="utf-8")
+            truth = {"id": "S01", "type": "note", "date": "2026-09-07", "file": "sources/S01.md",
+                     "projects": [], "entities": {
+                         "actions": [
+                             {"id": "S01-a1", "text": "Mandarlo", "keywords": ["mandare"], "owner": "Io",
+                              "status": "open", "due_on": "2026-02-30", "evidence": "Lo mando entro venerdì."},
+                             {"id": "S01-a2", "text": "Mandarlo", "keywords": ["mandare"], "owner": "Io",
+                              "status": "open", "due_on": "2026-09-01", "evidence": "Lo mando entro venerdì."}],
+                         "requirements": [{"text": "Mandarlo", "keywords": ["mandare"], "due_on": None,
+                                           "evidence": "Lo mando entro venerdì."}]}}
+            (data / "truth" / "S01.json").write_text(json.dumps(truth), encoding="utf-8")
+            problems = dataset.validate(data)
+        self.assertTrue(any("bad due_on" in p for p in problems), problems)
+        self.assertTrue(any("before the source date" in p for p in problems), problems)
+        self.assertTrue(any("only for actions" in p for p in problems), problems)
+
     def test_long_meetings(self):
         import re
         minutes = [int(m.group(1)) for s in dataset.load_sources(DATA)

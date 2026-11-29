@@ -411,6 +411,7 @@ fn known_items(
                         kind: item.kind,
                         text: item.text,
                         owner,
+                        due_on: item.due_on,
                         project_id: item.project_id,
                         date,
                     },

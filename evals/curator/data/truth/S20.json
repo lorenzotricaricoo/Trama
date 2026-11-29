@@ -14,7 +14,7 @@
     ],
     "actions": [
       {"id": "S20-a1", "links": [{"to": "S06-a2", "relation": "closes"}], "text": "Proporre a Sara tre nomi di buddy per i neoassunti di ottobre", "keywords": ["buddy", "nomi"], "owner": "Io", "status": "closed", "evidence": "I tre nomi di buddy li avevo mandati a Sara il 25 settembre"},
-      {"id": "S20-a2", "text": "Proporre a Sara due buddy per i neoassunti di novembre entro il 6 novembre", "keywords": ["buddy", "novembre"], "owner": "Io", "status": "open", "evidence": "devo proporre a Sara due buddy anche per loro, entro il 6 novembre"},
+      {"id": "S20-a2", "text": "Proporre a Sara due buddy per i neoassunti di novembre entro il 6 novembre", "keywords": ["buddy", "novembre"], "owner": "Io", "status": "open", "due_on": "2026-11-06", "evidence": "devo proporre a Sara due buddy anche per loro, entro il 6 novembre"},
       {"id": "S20-a3", "text": "Ordinare i kit di benvenuto per novembre", "keywords": ["kit"], "owner": "Sara Mancini", "status": "open", "evidence": "Sara ordina i kit di benvenuto per novembre"},
       {"id": "S20-a4", "text": "Preparare il calendario della prima settimana dei neoassunti", "keywords": ["calendario"], "owner": "Io", "status": "open", "evidence": "Io preparo il calendario della prima settimana"}
     ],

@@ -15,7 +15,7 @@
     ],
     "actions": [
       {"id": "S06-a1", "text": "Preparare una checklist degli accessi da fare prima dell'arrivo dei neoassunti", "keywords": ["checklist", "accessi"], "owner": "Tommaso Rinaldi", "status": "open", "evidence": "mi ha detto che prepara lui una checklist degli accessi da fare prima dell'arrivo"},
-      {"id": "S06-a2", "text": "Proporre a Sara tre nomi di buddy per i neoassunti di ottobre entro venerdì", "keywords": ["buddy", "nomi"], "owner": "Io", "status": "open", "evidence": "Sì, entro venerdì ti do tre nomi."}
+      {"id": "S06-a2", "text": "Proporre a Sara tre nomi di buddy per i neoassunti di ottobre entro venerdì", "keywords": ["buddy", "nomi"], "owner": "Io", "status": "open", "due_on": "2026-09-18", "evidence": "Sì, entro venerdì ti do tre nomi."}
     ],
     "requirements": [
       {"text": "Gli accessi (email, VPN, repository) devono essere pronti la mattina del primo giorno", "keywords": ["accessi", "primo giorno"], "vague": false, "evidence": "Email, VPN, repository, tutto pronto la mattina del primo giorno."}

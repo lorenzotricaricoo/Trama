@@ -175,6 +175,15 @@ fn eval_cases() -> (Cases, Vec<Value>) {
     (Cases { projects, sources }, truths)
 }
 
+/// The deadline of a truth action: a date, null, or a list of accepted values (the first
+/// is the expected one); null when the truth has none.
+fn truth_due_on(action: &Value) -> Value {
+    match &action["due_on"] {
+        Value::Array(accepted) => accepted.first().cloned().unwrap_or(Value::Null),
+        other => other.clone(),
+    }
+}
+
 /// Truth items of a type that are not optional, in the extraction schema.
 fn truth_items(truth: &Value, kind: &str) -> Vec<Value> {
     truth["entities"][kind]
@@ -187,7 +196,8 @@ fn truth_items(truth: &Value, kind: &str) -> Vec<Value> {
                 "people" => json!({"name": e["name"], "role": e["role"]}),
                 "decisions" => json!({"text": e["text"], "date": e["date"], "reason": e["reason"],
                                       "supersedes": e["supersedes"]}),
-                "actions" => json!({"text": e["text"], "owner": e["owner"], "status": e["status"]}),
+                "actions" => json!({"text": e["text"], "owner": e["owner"], "status": e["status"],
+                                    "due_on": truth_due_on(e)}),
                 _ => json!({"text": e["text"]}),
             };
             item["evidence"] = e["evidence"].clone();
@@ -248,11 +258,13 @@ fn truth_responder(
                     })
                     .expect("every source has an item");
                 actions.push(
-                    json!({"text": "Azione inventata", "owner": null, "status": "open",
+                    json!({"text": "Azione inventata", "owner": null, "status": "open", "due_on": null,
                                     "evidence": INVENTED, "confidence": 0.7, "project": null}),
                 );
-                actions.push(json!({"text": WISH, "owner": null, "status": "open",
-                                    "evidence": anchor, "confidence": 0.6, "project": null}));
+                actions.push(
+                    json!({"text": WISH, "owner": null, "status": "open", "due_on": null,
+                                    "evidence": anchor, "confidence": 0.6, "project": null}),
+                );
                 let mut reply = json!({
                     "people": truth_items(truth, "people"),
                     "decisions": truth_items(truth, "decisions"),
@@ -362,6 +374,14 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
             "{id}"
         );
         assert!(actions.iter().all(|a| a["evidence"] != INVENTED));
+        // Every deadline of the truth comes out as it went in.
+        for expected in truth_items(truth, "actions") {
+            let got = actions
+                .iter()
+                .find(|a| a["text"] == expected["text"])
+                .unwrap_or_else(|| panic!("{id}: {expected}"));
+            assert_eq!(got["due_on"], expected["due_on"], "{id}: {expected}");
+        }
 
         // The filter judged every candidate and dropped the wish.
         let filter = &line("filter")["parsed"];
@@ -442,9 +462,9 @@ fn a_meeting_from_the_library_is_curated_with_anchored_evidence() {
             "decisions": [{"text": "Il lancio di Orsa è il 12 maggio", "date": null, "reason": "il collaudo finisce ad aprile",
                            "supersedes": null, "evidence": "lanciamo il 12 maggio", "confidence": 0.9, "project": null}],
             "actions": [
-                {"text": "Preparare il piano di comunicazione entro venerdì", "owner": "Paola Neri", "status": "open",
+                {"text": "Preparare il piano di comunicazione entro venerdì", "owner": "Paola Neri", "status": "open", "due_on": null,
                  "evidence": "preparo io il piano di comunicazione entro venerdì", "confidence": 0.85, "project": null},
-                {"text": "Ricordare il budget per la fiera", "owner": "Io", "status": "open",
+                {"text": "Ricordare il budget per la fiera", "owner": "Io", "status": "open", "due_on": null,
                  "evidence": "ricordarsi del budget per la fiera", "confidence": 0.6, "project": null}
             ],
             "requirements": [],
@@ -481,7 +501,7 @@ fn a_meeting_from_the_library_is_curated_with_anchored_evidence() {
     )
     .unwrap();
     assert_eq!(curation.model, MODEL);
-    assert_eq!(curation.prompt_version, "curator-v3");
+    assert_eq!(curation.prompt_version, "curator-v4");
     assert_eq!(curation.parts, 1);
     assert_eq!(progress.lock().unwrap().last(), Some(&1.0));
 
@@ -599,7 +619,7 @@ fn per_line_responder(request: &Recorded) -> Reply {
                 .filter_map(|line| line.split_once("] Altri: ").map(|(_, text)| text))
                 .map(|text| {
                     let quote = text.split(" e lo chiude").next().unwrap();
-                    json!({"text": quote, "owner": "Marco", "status": "open", "evidence": quote, "confidence": 0.8, "project": null})
+                    json!({"text": quote, "owner": "Marco", "status": "open", "due_on": null, "evidence": quote, "confidence": 0.8, "project": null})
                 })
                 .collect();
             chat(
@@ -730,8 +750,8 @@ fn a_filter_that_skips_a_candidate_is_asked_again() {
         "extraction" => chat(&json!({
             "people": [], "decisions": [], "requirements": [], "open_questions": [],
             "actions": [
-                {"text": "Portare i dati", "owner": "Anna", "status": "open", "evidence": "Anna porta i dati", "confidence": 0.8, "project": null},
-                {"text": "Rivedere i conti", "owner": "Io", "status": "closed", "evidence": "ho rivisto i conti", "confidence": 0.8, "project": null}
+                {"text": "Portare i dati", "owner": "Anna", "status": "open", "due_on": null, "evidence": "Anna porta i dati", "confidence": 0.8, "project": null},
+                {"text": "Rivedere i conti", "owner": "Io", "status": "closed", "due_on": null, "evidence": "ho rivisto i conti", "confidence": 0.8, "project": null}
             ]
         })),
         _ => {
