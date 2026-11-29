@@ -398,6 +398,32 @@ fn last_actor(conn: &Connection, kind: TargetKind, id: Id, key: &str) -> Result<
     actor.map(|actor| actor.parse()).transpose()
 }
 
+/// Whether the user edited `key` of a record last (data model, "What the curator may not
+/// do"): the last change to write it, or the creation, is the user's own, made by hand or
+/// by undoing or redoing. On an item, accepting a doubt applies the curator's proposal, so
+/// it is not an edit by the user (decision of 2026-11-29, #178); on the other records (a
+/// project created or an assignment made by answering) it still is.
+fn edited_by_user(conn: &Connection, kind: TargetKind, id: Id, key: &str) -> Result<bool> {
+    let last: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT actor, doubt_id FROM change
+             WHERE target_kind = ?1 AND target_id = ?2
+               AND (before IS NULL
+                    OR EXISTS (SELECT 1 FROM json_each(change.after) WHERE json_each.key = ?3))
+             ORDER BY rowid DESC LIMIT 1",
+            params![kind.as_str(), id.to_string(), key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(match last {
+        Some((actor, doubt_id)) => {
+            actor.parse::<Actor>()? == Actor::User
+                && (doubt_id.is_none() || kind != TargetKind::Item)
+        }
+        None => false,
+    })
+}
+
 /// Whether the user refused a change with this fingerprint: they undid it, or removed
 /// the record it created. An undo by the curator (a source moved to the trash or
 /// edited) is not a refusal, and neither is a record purged with its source.
@@ -875,7 +901,7 @@ fn write(
         if actor == Actor::Curator && guard == Guard::UsersFields {
             let keys: Vec<String> = after.keys().cloned().collect();
             for key in keys {
-                if last_actor(conn, target_kind, target_id, &key)? == Some(Actor::User) {
+                if edited_by_user(conn, target_kind, target_id, &key)? {
                     after.remove(&key);
                     dropped = true;
                     if operation == Operation::Assign && key == REMOVED_AT {
