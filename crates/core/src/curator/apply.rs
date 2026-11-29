@@ -8,16 +8,17 @@
 //! - a **new project** is always a doubt, never created on its own;
 //! - a **new person** is created on its own, but one whose name looks like a known
 //!   person's (the same first name, a surname alone) also raises a `same_person` doubt.
-//!   A source read again finds the person it gave that name to, and a name several
-//!   people go by finds the one a `same_person` doubt is still asking about, instead of
-//!   making a new person each time;
+//!   A source read again finds the person it gave that name to instead of making a new
+//!   one each time (never someone the run names otherwise, nor someone with a longer
+//!   name); a first read is unchanged;
 //! - every item depends on the **assignment** that brought it (`depends_on_id`), so
 //!   undoing the assignment undoes its items;
 //! - the change API leaves alone a change the user undid and a field the user changed
 //!   last, and the curator never asks about such a change either
 //!   ([`Library::preview_change`]), nor asks again a question the user answered. A change
 //!   the user answered "no" to about a source is not made on its own by a later run on
-//!   that source either, however sure it is. An item question is asked once per source:
+//!   that source either, however sure it is and in whatever words, as long as the source
+//!   still says what they refused. An item question is asked once per source:
 //!   another source asks it too once the first one's doubt is answered (an action can
 //!   come back every week);
 //! - a source processed again (a note edited after the curator read it, a meeting
@@ -205,9 +206,9 @@ struct Applier<'a, 'l> {
     /// Questions already asked or answered, by kind: they are not asked again. An item
     /// question counts while it is open, or once answered about this source.
     asked: HashMap<DoubtKind, HashSet<String>>,
-    /// Questions about this source the user answered with something other than the
-    /// proposal ("no"): the change is not made on its own either.
-    refused: HashSet<(DoubtKind, String)>,
+    /// Changes the user answered "no" to about this source, whose quote it still says:
+    /// they are not made on its own either.
+    refused: Vec<Refusal>,
     /// Open or skipped doubts of earlier runs on the source, by kind and question.
     earlier: HashMap<(DoubtKind, String), Id>,
     /// Those this run asks again: they stay as they are.
@@ -239,10 +240,11 @@ struct People {
     /// People with a quote from this source before this run, and those they were merged
     /// into.
     mentioned_before: HashSet<Id>,
-    /// People created for a name like known people's, whose `same_person` doubt is open.
-    in_doubt: HashSet<Id>,
-    /// Of those, the ones asked about by an earlier run on the source: the doubt.
+    /// People an earlier run on the source created for a name like known people's and
+    /// still asks about in a `same_person` doubt: the doubt.
     in_earlier_doubt: HashMap<Id, Id>,
+    /// Known people this run names by a name that is theirs alone, by folded name.
+    claimed: HashMap<Id, HashSet<String>>,
     /// Names resolved during this run.
     resolved: HashMap<String, Option<Id>>,
 }
@@ -284,16 +286,51 @@ impl People {
         alike
     }
 
-    /// Of the known people a name `folded` may be (`candidates`, who go by it when
-    /// `exact`), the one it already stands for: the only one an earlier run on the source
-    /// mentioned (the one called so, if several), or, for a name several people go by,
-    /// the one a `same_person` doubt is still asking about. Without it, every read of a
-    /// source would make that name a new person again.
+    /// People `folded` is a shorter form of: all its words are among one of their names'
+    /// (`marco` for `marco rossi`, not the other way round).
+    fn shorter_form_of(&self, folded: &str) -> Vec<Id> {
+        let words: HashSet<&str> = folded.split(' ').collect();
+        self.words
+            .iter()
+            .filter(|(_, names)| {
+                names.iter().any(|name| {
+                    let theirs: HashSet<&str> = name.iter().map(String::as_str).collect();
+                    words.is_subset(&theirs)
+                })
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Whether this run names the person by another name than `folded`: as someone else,
+    /// then, not as them.
+    fn named_otherwise(&self, id: Id, folded: &str) -> bool {
+        self.claimed
+            .get(&id)
+            .is_some_and(|names| names.iter().any(|name| name != folded))
+            || self
+                .resolved
+                .iter()
+                .any(|(name, resolved)| *resolved == Some(id) && name != folded)
+    }
+
+    /// On a second read of a source, of the known people a name `folded` may be
+    /// (`candidates`, who go by it when `exact`), the one it already stood for: the only
+    /// one an earlier run on the source mentioned (the one called so, if several), or,
+    /// for a name several people go by, the one an earlier run on the source created and
+    /// still asks about. Without it, every read of a source would make that name a new
+    /// person again. Nobody this run names otherwise is chosen, and on a first read
+    /// nobody is: when unsure, the name is a new person and a doubt, as on a first read.
     fn known_for(&self, folded: &str, candidates: &[Id], exact: bool) -> Option<Id> {
         let only = |ids: Vec<Id>| match ids.as_slice() {
             [id] => Some(*id),
             _ => None,
         };
+        let candidates: Vec<Id> = candidates
+            .iter()
+            .copied()
+            .filter(|id| !self.named_otherwise(*id, folded))
+            .collect();
         let mentioned: Vec<Id> = candidates
             .iter()
             .copied()
@@ -311,7 +348,7 @@ impl People {
                         candidates
                             .iter()
                             .copied()
-                            .filter(|id| self.in_doubt.contains(id))
+                            .filter(|id| self.in_earlier_doubt.contains_key(id))
                             .collect(),
                     )
                 })
@@ -396,15 +433,104 @@ fn person_in_doubt(doubt: &Doubt) -> Option<Id> {
         .flatten()
 }
 
+/// A change the user answered "no" to in a doubt about the source.
+struct Refusal {
+    kind: DoubtKind,
+    /// What the doubt asked ([`subject`]).
+    subject: String,
+    operation: Operation,
+    /// The record changed; for a new item, none.
+    target_id: Option<Id>,
+    /// For a new item: its kind and text.
+    item_kind: Option<String>,
+    text: String,
+    /// The folded quotes the doubt showed.
+    quotes: Vec<String>,
+}
+
+impl Refusal {
+    /// The refusal a doubt records, if it is a yes-or-no question answered with something
+    /// other than the proposal. A `same_person` or `new_project` answer is a choice, not
+    /// a refusal.
+    fn of(doubt: &Doubt, subject: &str) -> Option<Self> {
+        if !matches!(
+            doubt.kind,
+            DoubtKind::Item
+                | DoubtKind::Assignment
+                | DoubtKind::CloseAction
+                | DoubtKind::ReplaceDecision
+        ) || doubt.answer.as_ref()?.option == doubt.question.proposal
+        {
+            return None;
+        }
+        let first = doubt
+            .question
+            .options
+            .iter()
+            .find(|option| option.key == doubt.question.proposal)?
+            .changes
+            .first()?;
+        let creates = first.operation == Operation::Create;
+        let field = |key: &str| first.after.get(key).and_then(Value::as_str);
+        Some(Self {
+            kind: doubt.kind,
+            subject: subject.to_owned(),
+            operation: first.operation,
+            target_id: if creates { None } else { first.target_id },
+            item_kind: if creates {
+                field("kind").map(str::to_owned)
+            } else {
+                None
+            },
+            text: field("text").unwrap_or_default().to_owned(),
+            quotes: doubt
+                .evidence
+                .iter()
+                .map(|e| fold_name(&e.quote))
+                .filter(|q| !q.is_empty())
+                .collect(),
+        })
+    }
+
+    /// Whether it refuses `change` (whose question is `subject`, said with `quote`): the
+    /// same question, or the same quote said again in other words, for a new item (as
+    /// long as the text is close) or for the same record.
+    fn refuses(
+        &self,
+        kind: DoubtKind,
+        change: &NewChange,
+        subject: Option<&str>,
+        quote: &str,
+    ) -> bool {
+        if self.kind != kind || self.operation != change.operation {
+            return false;
+        }
+        if subject == Some(self.subject.as_str()) {
+            return true;
+        }
+        if !self.quotes.iter().any(|q| holds(q, quote)) {
+            return false;
+        }
+        let field = |key: &str| change.after.get(key).and_then(Value::as_str);
+        match &self.item_kind {
+            Some(item_kind) => {
+                field("kind") == Some(item_kind.as_str())
+                    && shared_words(&self.text, field("text").unwrap_or_default()) >= REWORDED
+            }
+            None => self.target_id.is_some() && self.target_id == change.target_id,
+        }
+    }
+}
+
 impl<'a, 'l> Applier<'a, 'l> {
     fn new(library: &'l mut Library, input: &'a Input<'a>) -> Result<Self> {
         let mut asked: HashMap<DoubtKind, HashSet<String>> = HashMap::new();
         // The doubts of earlier runs on the source: asked again, they stay; the others
         // no longer apply ([`Self::settle_earlier_doubts`]).
         let mut earlier = HashMap::new();
-        // People created for a name like known people's, still asked about: a later read
-        // that says the name finds them ([`People::known_for`]).
-        let mut in_doubt = HashSet::new();
+        // People an earlier run on the source created for a name like known people's,
+        // still asked about: a later read of the source that says the name finds them
+        // ([`People::known_for`]).
         let mut in_earlier_doubt = HashMap::new();
         for doubt in library.pending_source_doubts(input.source_id)? {
             if doubt.curation_id != Some(input.curation_id)
@@ -412,16 +538,12 @@ impl<'a, 'l> Applier<'a, 'l> {
             {
                 let kept = *earlier.entry((doubt.kind, subject)).or_insert(doubt.id);
                 if let Some(person) = person_in_doubt(&doubt) {
-                    in_doubt.insert(person);
                     in_earlier_doubt.entry(person).or_insert(kept);
                 }
             }
         }
         let earlier_ids: HashSet<Id> = earlier.values().copied().collect();
         for doubt in library.open_doubts()? {
-            if let Some(person) = person_in_doubt(&doubt) {
-                in_doubt.insert(person);
-            }
             // Every source that proposes a new project keeps its own doubt, so that
             // accepting the project assigns all of them; the queue lists one.
             if doubt.curation_id != Some(input.curation_id)
@@ -448,17 +570,23 @@ impl<'a, 'l> Applier<'a, 'l> {
                 }
             }
         }
-        let mut refused = HashSet::new();
+        let mut refused = Vec::new();
         for doubt in library.answered_source_doubts(input.source_id)? {
             let Some(subject) = subject(&doubt.question) else {
                 continue;
             };
-            if doubt
-                .answer
-                .as_ref()
-                .is_some_and(|answer| answer.option != doubt.question.proposal)
-            {
-                refused.insert((doubt.kind, subject.clone()));
+            if let Some(refusal) = Refusal::of(&doubt, &subject) {
+                // The user edited the source since: what it says now is not what they
+                // refused, and may be asked again.
+                if !refusal.quotes.is_empty()
+                    && !doubt
+                        .evidence
+                        .iter()
+                        .any(|e| evidence::find(input.text, &e.quote).is_some())
+                {
+                    continue;
+                }
+                refused.push(refusal);
             }
             asked.entry(doubt.kind).or_default().insert(subject);
         }
@@ -513,7 +641,6 @@ impl<'a, 'l> Applier<'a, 'l> {
         let mut people = People {
             mentioned,
             mentioned_before,
-            in_doubt,
             in_earlier_doubt,
             ..People::default()
         };
@@ -525,6 +652,28 @@ impl<'a, 'l> Applier<'a, 'l> {
             names.extend(person.aliases.iter().cloned());
             people.add(person.id, &names);
             people.roles.insert(person.id, person.role.clone());
+        }
+        // The names this run gives that are one known person's alone.
+        let named = input
+            .curation
+            .people
+            .iter()
+            .map(|person| person.name.as_str())
+            .chain(
+                input
+                    .curation
+                    .candidates
+                    .iter()
+                    .filter_map(|item| match &item.owner {
+                        Some(Owner::Named(name)) => Some(name.as_str()),
+                        _ => None,
+                    }),
+            );
+        for name in named {
+            let folded = fold_name(name);
+            if let Some([id]) = people.by_name.get(&folded).map(Vec::as_slice) {
+                people.claimed.entry(*id).or_default().insert(folded);
+            }
         }
 
         Ok(Self {
@@ -584,15 +733,20 @@ impl<'a, 'l> Applier<'a, 'l> {
     }
 
     /// Whether the user answered "no" to this change in a doubt about this source, so it
-    /// is neither applied on its own nor asked again (counted as refused).
-    fn refused(&mut self, kind: DoubtKind, change: &NewChange) -> bool {
+    /// is neither applied on its own nor asked again (counted as refused). `quote` is
+    /// what the source says now for it; none for an assignment.
+    fn refused(&mut self, kind: DoubtKind, change: &NewChange, quote: Option<&str>) -> bool {
         let question = DoubtQuestion {
             proposal: "yes".into(),
             confidence: None,
             options: Self::yes_no(vec![proposed(change, None)]),
         };
-        let refused =
-            subject(&question).is_some_and(|subject| self.refused.contains(&(kind, subject)));
+        let subject = subject(&question);
+        let quote = quote.map(fold_name).unwrap_or_default();
+        let refused = self
+            .refused
+            .iter()
+            .any(|refusal| refusal.refuses(kind, change, subject.as_deref(), &quote));
         if refused {
             self.report.refused += 1;
         }
@@ -690,7 +844,7 @@ impl<'a, 'l> Applier<'a, 'l> {
                 NewChange::assign(Actor::Curator, input.source_id, project, Some(confidence)),
                 confidence,
             );
-            if self.refused(DoubtKind::Assignment, &change) {
+            if self.refused(DoubtKind::Assignment, &change, None) {
                 continue;
             }
             if self.on_its_own(ReviewKind::Assignment, confidence) {
@@ -740,8 +894,8 @@ impl<'a, 'l> Applier<'a, 'l> {
         let known = match exact.as_slice() {
             [id] => Some(*id),
             [] => {
-                let alike = self.people.alike(&folded);
-                self.people.known_for(&folded, &alike, false)
+                let longer = self.people.shorter_form_of(&folded);
+                self.people.known_for(&folded, &longer, false)
             }
             several => self.people.known_for(&folded, several, true),
         };
@@ -1063,7 +1217,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             pending_project: pending,
             without_project: previous.project.is_none(),
         };
-        if self.refused(DoubtKind::Item, &change) {
+        if self.refused(DoubtKind::Item, &change, Some(&item.evidence.quote)) {
             return Ok(Some(placed));
         }
         if self.on_its_own(ReviewKind::Item(item.kind), item.confidence) {
@@ -1165,7 +1319,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         }
         let change = self.item_change(item, project, depends_on)?;
         let id = change.target_id.expect("an id is given");
-        if self.refused(DoubtKind::Item, &change) {
+        if self.refused(DoubtKind::Item, &change, Some(&item.evidence.quote)) {
             return Ok(None);
         }
         if self.on_its_own(ReviewKind::Item(item.kind), item.confidence) {
@@ -1220,7 +1374,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         );
         let dependency = self.known_dependency(plan, known);
         change.depends_on_id = dependency.unwrap_or(None);
-        if self.refused(DoubtKind::CloseAction, &change) {
+        if self.refused(DoubtKind::CloseAction, &change, Some(&item.evidence.quote)) {
             return Ok(());
         }
         if dependency.is_ok() && self.on_its_own(ReviewKind::CloseAction, confidence) {
@@ -1255,7 +1409,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         );
         let dependency = self.known_dependency(plan, known);
         change.depends_on_id = dependency.unwrap_or(None);
-        if self.refused(DoubtKind::Item, &change) {
+        if self.refused(DoubtKind::Item, &change, Some(&item.evidence.quote)) {
             return Ok(());
         }
         if dependency.is_ok() && self.on_its_own(ReviewKind::UpdateAction, confidence) {
@@ -1349,7 +1503,11 @@ impl<'a, 'l> Applier<'a, 'l> {
         if created.is_some() {
             change.depends_on_id = created;
         }
-        if self.refused(DoubtKind::ReplaceDecision, &change) {
+        if self.refused(
+            DoubtKind::ReplaceDecision,
+            &change,
+            Some(&item.evidence.quote),
+        ) {
             return Ok(());
         }
         if self.known_dependency(plan, known).is_ok()
