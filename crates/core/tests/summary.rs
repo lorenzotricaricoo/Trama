@@ -392,7 +392,7 @@ fn malformed_replies_are_asked_again_then_reported() {
 
     let err = summarize.summarize_now(&mut library, id).unwrap_err();
     assert_eq!(err.code, "degenerate_output");
-    assert!(err.retryable);
+    assert!(!err.retryable);
     assert_eq!(server.requests().len(), 3);
     assert_eq!(library.latest_summary(id).unwrap(), None);
     assert_eq!(library.source(id).unwrap().title, "");

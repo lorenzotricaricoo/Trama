@@ -502,16 +502,17 @@ fn ask<T: DeserializeOwned>(
     schema: &JsonSchema,
     max_output_tokens: u32,
 ) -> Result<T, JobError> {
-    let reply = model.chat_structured(
-        vec![Message::system(system), Message::user(user)],
-        schema,
-        Some(max_output_tokens),
-    )?;
+    let reply = model
+        .chat_structured(
+            vec![Message::system(system), Message::user(user)],
+            schema,
+            Some(max_output_tokens),
+        )
+        .map_err(|err| providers::bad_content_is_final(err.into()))?;
     serde_json::from_value(reply.value).map_err(|err| {
-        JobError::from(ProviderError::new(
-            ErrorKind::SchemaMismatch,
-            err.to_string(),
-        ))
+        providers::bad_content_is_final(
+            ProviderError::new(ErrorKind::SchemaMismatch, err.to_string()).into(),
+        )
     })
 }
 
