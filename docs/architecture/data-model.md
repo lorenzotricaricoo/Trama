@@ -479,7 +479,13 @@ erDiagram
   ([sources that change](#sources-that-change)).
 - **Items belong to sources, and through them to projects.** An item has the project of
   the source it was found in. When a source has more than one project, the extraction
-  says which one, and when it can't tell, the item has no project.
+  says which one, and when it can't tell, the item has no project. An item can also come
+  before the project: accepted from a doubt while the new project was still a doubt, or
+  found before the source was linked. When the source ends up with exactly one project
+  (it is assigned, its new project is accepted, or two of its projects are merged), its
+  items without a project go there, each with a change that depends on that assignment
+  (or merge), so undoing it takes them out again. An item the user took out of a project
+  by hand stays out.
 - **Everything the curator says points to a version** ([source version](#source-version)),
   so a source transcribed again is processed again and the two runs can be compared.
 

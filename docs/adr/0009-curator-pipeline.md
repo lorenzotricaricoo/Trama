@@ -141,6 +141,10 @@ change is shown in the page's history, by the curator with its source or "by you
 - **Undo** reverts a change and the changes that depend on it, such as the actions
   extracted from a source assigned to the wrong project. It is itself a change, so it
   can be redone.
+- Items follow the project of their source. An item accepted before its source had a
+  project (the new project was still a doubt) moves there once the source has exactly
+  one, with a change that depends on the assignment, whoever made it and in whatever
+  order the doubts were answered.
 - Changes are kept forever. They are small, and they are the history of every page.
 
 ### Pages

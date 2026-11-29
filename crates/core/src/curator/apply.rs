@@ -1223,7 +1223,9 @@ impl<'a, 'l> Applier<'a, 'l> {
     }
 
     /// A new project is always a doubt: "yes" creates it, assigns the source to it and,
-    /// when the source has no other project, moves its items there.
+    /// when the source has no other project, moves its items there. The items still in
+    /// doubts follow when they are accepted, before or after the project: the change API
+    /// gives an item the project of a source that has exactly one.
     fn ask_new_project(&mut self, plan: &Plan, placed: &[Placed]) -> Result<()> {
         let Some(new) = &self.input.curation.assignment.new_project else {
             return Ok(());
