@@ -212,17 +212,30 @@ describe('People', () => {
   });
 
   it('shows a mention without its Markdown marks', async () => {
-    const first = GIULIA_PAGE.mentions[0];
-    if (!first) throw new Error('fixture');
+    const NOTE: SourceRow = { ...KICKOFF, id: 'memo', kind: 'note', title: 'Memo' };
+    const stored = '* **Giulia** moves the [servers](https://x.test)';
+    const speech = 'Giulia said 2 * 3 * 4, snake_case_name, # 5, [sic], a > b\n- one\n1. two';
+    const note = { sourceId: 'memo', role: 'mentioned' as const, atMs: null, quote: stored };
+    const said = { sourceId: 'review', role: 'mentioned' as const, atMs: 60_000, quote: speech };
     core.pages = {
       ...core.pages,
       giulia: {
         ...GIULIA_PAGE,
-        mentions: [{ ...first, quote: '* **Giulia** moves the [servers](https://x.test)' }],
+        mentions: [
+          { ...note, charStart: 0, charEnd: stored.length },
+          { ...said, charStart: null, charEnd: null },
+        ],
+        sources: [NOTE, REVIEW],
       },
     };
-    renderPeople('giulia');
-    expect(await screen.findByText('Giulia moves the servers')).toBeInTheDocument();
+    const { user, onOpenCitation } = renderPeople('giulia');
+    const plain = await screen.findByText('Giulia moves the servers');
+    // A meeting's quote is speech: nothing in it is Markdown, so nothing is dropped.
+    const spoken = screen.getByText((_, el) => el?.tagName === 'Q' && el.textContent === speech);
+    expect(spoken).toBeInTheDocument();
+    // Opening the passage still uses the stored quote, not the displayed one.
+    await user.click(within(plain.closest('li') as HTMLElement).getByRole('button'));
+    expect(onOpenCitation).toHaveBeenCalledWith(expect.objectContaining({ quote: stored }), NOTE);
   });
 
   it('shows the overview of a person below their projects, cited', async () => {

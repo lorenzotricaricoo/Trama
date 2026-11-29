@@ -70,6 +70,14 @@ export function plainQuote(quote: string): string {
     .trim();
 }
 
+/**
+ * A quote as it is shown: a note's quote loses its Markdown marks; a meeting's quote is
+ * speech and is shown as it is (`2 * 3`, `# 5`, `a > b` are not Markdown there).
+ */
+export function quoteText(source: Pick<SourceRow, 'kind'> | null | undefined, quote: string) {
+  return source?.kind === 'note' ? plainQuote(quote) : quote;
+}
+
 /** The number a citation shows: its source's position in the page's list, from 1. */
 export function citationNumber(sources: readonly SourceRow[], citation: Citation): number {
   return sources.findIndex((source) => source.id === citation.sourceId) + 1;

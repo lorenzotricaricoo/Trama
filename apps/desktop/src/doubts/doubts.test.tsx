@@ -590,10 +590,36 @@ describe('Doubts of the maintenance pass', () => {
         quotes: [quote('brief', '- **Anna Rossi**: finish the [analysis](https://x.test/a)', null)],
       }),
     ];
+    const { user, onOpenCitation } = renderScreen();
+    const card = (await heading('Is “Prepare the press kit” still open?')).closest('article');
+    const top = within(card as HTMLElement);
+    expect(top.getByText('Anna Rossi: finish the analysis')).toBeInTheDocument();
+    // Opening the passage still uses the stored quote, not the displayed one.
+    await user.click(top.getByRole('button', { name: /passage/i }));
+    expect(onOpenCitation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        quote: '- **Anna Rossi**: finish the [analysis](https://x.test/a)',
+      }),
+      BRIEF,
+    );
+  });
+
+  it('shows a quote from a meeting as it was said', async () => {
+    const speech = 'we said 2 * 3 * 4, snake_case_name, # 5, [sic], a > b\n- one\n1. two';
+    core.doubts = [
+      doubt({
+        ...STALE_ACTION,
+        source: SYNC,
+        sources: [SYNC],
+        quotes: [quote('sync', speech, 5_000)],
+      }),
+    ];
     renderScreen();
     const card = (await heading('Is “Prepare the press kit” still open?')).closest('article');
     expect(
-      within(card as HTMLElement).getByText('Anna Rossi: finish the analysis'),
+      within(card as HTMLElement).getByText(
+        (_, el) => el?.tagName === 'Q' && el.textContent === speech,
+      ),
     ).toBeInTheDocument();
   });
 
