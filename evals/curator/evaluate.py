@@ -186,7 +186,8 @@ def cmd_cases(args):
     doc = {
         "projects": projects,
         "sources": [{"id": s["id"], "type": s["type"], "date": s["date"],
-                     "file": str(Path("data") / s["truth"]["file"]), "text": s["text"]} for s in sources],
+                     "file": str(Path("data") / s["truth"]["file"]), "text": s["text"],
+                     "language": s["truth"].get("language", "it")} for s in sources],
         "linking": {sid: {"known": c["known"], "new": c["new"]} for sid, c in cases.items() if c["new"]},
     }
     text = json.dumps(doc, ensure_ascii=False, indent=1)

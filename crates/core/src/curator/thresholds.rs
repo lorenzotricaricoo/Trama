@@ -242,10 +242,26 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../evals/curator/thresholds.json");
         let file: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        // The thresholds were measured with this prompt: a new one is a new measurement
+        // (ADR 0009, "Calibration record"), so the table cannot go on saying it is
+        // calibrated for a prompt it was not measured with.
+        assert_eq!(
+            file["prompt"].as_str(),
+            Some(crate::curator::PROMPT_VERSION),
+            "the thresholds were calibrated with another prompt: measure again, then update \
+             `prompt` in evals/curator/thresholds.json"
+        );
         assert_eq!(file["default"].as_f64(), Some(UNCALIBRATED_THRESHOLD));
         let calibrated = file["calibrated"].as_object().unwrap();
         assert_eq!(calibrated.len(), CALIBRATIONS.len());
         for calibration in CALIBRATIONS {
+            // The file holds one number per model, so a threshold of a single kind has
+            // no counterpart there: add it to the file and to `scoring.py` first.
+            assert!(
+                calibration.kinds.is_empty(),
+                "{}: per-kind thresholds are not in thresholds.json",
+                calibration.model_id
+            );
             assert_eq!(
                 calibrated[calibration.model_id].as_f64(),
                 Some(calibration.threshold),

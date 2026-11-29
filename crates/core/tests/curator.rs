@@ -374,6 +374,7 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
         // (#140); the others in one.
         let parts = match id {
             "S21" => 3,
+            "S23" => 2,
             "S22" => 4,
             _ => 1,
         };
