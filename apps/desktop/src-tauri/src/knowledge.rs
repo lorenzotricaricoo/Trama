@@ -1365,7 +1365,7 @@ mod tests {
         assert!(page.mentions.is_empty());
         assert_eq!(page.meetings, 1);
         assert_eq!(person_rows(&library).unwrap()[0].open_actions, 1);
-        assert!(person_page(&library, Id::new_v4()).is_err());
+        assert!(person_page(&library, Id::now_v7()).is_err());
     }
 
     #[test]
