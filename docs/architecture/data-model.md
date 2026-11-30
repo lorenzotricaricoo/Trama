@@ -733,7 +733,11 @@ changed on the item as it is now (the text compared without case, punctuation or
 spacing): a later update that changes none of them, such as a deadline said in the
 action's own words after a "no" to a new text, is applied as usual; one that changes any
 of them, such as another deadline after a "no" to a deadline, is asked (#171). An update
-never rewrites a text that differs from the item's only in case, punctuation or spacing.
+never rewrites a text that differs from the item's only in case, punctuation or spacing;
+one that then changes nothing only adds the source's quote, when the item has none from
+it and the curator would apply the update on its own, and is never asked. Such a text
+is also left out when telling whether an update is the same question as one asked
+before (which always set the text).
 Closings and replacements are declined whole.
 The curator still applies on its own what it is sure of about other items, and the same
 source's refusals still drop a change outright.

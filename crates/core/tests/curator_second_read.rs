@@ -3127,14 +3127,46 @@ fn an_update_quoted_across_a_refused_one_is_asked_not_dropped() {
     setup.lib().save_note(note, LUCA_TAKES_PLAN_DUE).unwrap();
 
     setup.read_note(note);
+    let asked = {
+        let library = setup.lib();
+        assert_eq!(library.item(plan).unwrap().item.due_on, None);
+        let asked = one_doubt_about(&library, plan, Operation::Update);
+        assert_eq!(
+            proposal(&asked).after.get("due_on"),
+            Some(&json!("2026-12-12")),
+            "{asked:#?}"
+        );
+        asked.id
+    };
+
+    // Queued again as it is: the same doubt stays, nothing more is asked.
+    setup.read_note(note);
+    {
+        let library = setup.lib();
+        assert_eq!(one_doubt_about(&library, plan, Operation::Update).id, asked);
+        assert_eq!(library.open_doubts().unwrap().len(), 1);
+    }
+
+    // "No" to the deadline too: the note edited elsewhere and read again, the deadline
+    // is refused, not asked.
+    decline(&setup, plan, Operation::Update);
+    setup
+        .lib()
+        .save_note(note, &format!("{LUCA_TAKES_PLAN_DUE}\n\nGrazie a tutti."))
+        .unwrap();
+    setup.read_note(note);
     setup.runner.stop();
     let library = setup.lib();
     assert_eq!(library.item(plan).unwrap().item.due_on, None);
-    let asked = one_doubt_about(&library, plan, Operation::Update);
-    assert_eq!(
-        proposal(&asked).after.get("due_on"),
-        Some(&json!("2026-12-12")),
-        "{asked:#?}"
+    assert!(
+        library.open_doubts().unwrap().is_empty(),
+        "{:#?}",
+        library.open_doubts().unwrap()
+    );
+    assert!(
+        setup.last_report().refused >= 1,
+        "{:#?}",
+        setup.last_report()
     );
 }
 
@@ -3211,8 +3243,9 @@ const PLAN_TEXT_AGAIN: &str = "preparare il piano di comunicazione di Orsa.";
 
 /// The fake model for news about Paola's plan, by the line a meeting says: its opening
 /// (unsure, a doubt the user accepts), a wider plan (an update of its text, unsure), a
-/// deadline in the plan's own words (unsure for the 5th, sure otherwise) or the radio
-/// (an update of its text, sure).
+/// deadline in the plan's own words (unsure for the 5th, sure otherwise), the plan said
+/// again in its own words with no owner or deadline (sure) or the radio (an update of its
+/// text, sure).
 fn plan_deadlines(request: &Recorded) -> Reply {
     {
         let text = user(request);
@@ -3247,6 +3280,16 @@ fn plan_deadlines(request: &Recorded) -> Reply {
             );
             due["due_on"] = json!(format!("2026-12-{day:0>2}"));
             (due, Some(if day == "5" { UNSURE } else { SURE }))
+        } else if text.contains("se ne riparla") {
+            let mut again = action(
+                PLAN_TEXT_AGAIN,
+                "Paola Neri",
+                "open",
+                PLAN_SAID_AGAIN_QUOTE,
+                SURE,
+            );
+            again["owner"] = Value::Null;
+            (again, Some(SURE))
         } else {
             let radio = action(
                 PLAN_FOR_RADIO.text,
@@ -3356,4 +3399,99 @@ fn a_declined_deadline_makes_a_later_deadline_asked() {
         proposal(&asked).after.get("due_on"),
         Some(&json!("2026-12-19"))
     );
+}
+
+const PLAN_SAID_AGAIN_QUOTE: &str = "il piano di comunicazione di Orsa se ne riparla";
+
+/// #171, second review C/D: another meeting, sure, says Paola's plan again in its own
+/// words with other case and punctuation, no owner and no deadline. Nothing on the plan
+/// changes and nothing is asked, but the plan gets that meeting's quote, as any item said
+/// again does.
+#[test]
+fn an_update_that_changes_nothing_only_adds_the_quote() {
+    let server = MockServer::start_with(plan_deadlines);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let plan = accept_the_plan(&setup, ids[0]);
+    let quotes = setup.lib().item(plan).unwrap().evidence.len();
+
+    setup.read(
+        ids[1],
+        &["Paola Neri: il piano di comunicazione di Orsa se ne riparla."],
+    );
+    setup.runner.stop();
+    let library = setup.lib();
+    let now = library.item(plan).unwrap();
+    assert_eq!(now.item.text, PLAN_TEXT);
+    assert_eq!(now.item.due_on, None);
+    assert_eq!(now.evidence.len(), quotes + 1, "{:#?}", now.evidence);
+    assert!(
+        library.open_doubts().unwrap().is_empty(),
+        "{:#?}",
+        library.open_doubts().unwrap()
+    );
+}
+
+/// #171, second review C: an update asked before this release always carried the text,
+/// here the plan's own. A meeting unsure of the same deadline in the plan's own words
+/// proposes it without the text: the same question, not asked a second time while the
+/// first is open.
+#[test]
+fn an_update_asked_with_the_items_own_text_is_the_same_question_without_it() {
+    let server = MockServer::start_with(plan_deadlines);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let plan = accept_the_plan(&setup, ids[0]);
+    {
+        let mut library = setup.lib();
+        let paola = library.item(plan).unwrap().item.owner_id.unwrap();
+        let update = NewChange::update(
+            Actor::Curator,
+            TargetKind::Item,
+            plan,
+            fields(json!({
+                "text": PLAN_TEXT,
+                "owner_id": paola.to_string(),
+                "due_on": "2026-12-05",
+            })),
+        );
+        library
+            .add_doubt(NewDoubt {
+                kind: DoubtKind::Item,
+                curation_id: None,
+                question: DoubtQuestion {
+                    proposal: "yes".into(),
+                    confidence: Some(0.5),
+                    options: vec![
+                        DoubtOption {
+                            key: "yes".into(),
+                            changes: vec![as_proposed(update)],
+                        },
+                        DoubtOption {
+                            key: "no".into(),
+                            changes: vec![],
+                        },
+                    ],
+                },
+                evidence: vec![],
+            })
+            .unwrap();
+    }
+
+    setup.read(
+        ids[1],
+        &["Paola Neri: il piano di comunicazione di Orsa va consegnato entro il 5 dicembre."],
+    );
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(library.item(plan).unwrap().item.due_on, None);
+    one_doubt_about(&library, plan, Operation::Update);
 }

@@ -14,7 +14,8 @@
 //!   name, unless the user said so); a first read is unchanged. A person a run on the
 //!   source created and the user removed (or undid) is not created again by a later read
 //!   of it for the same name, whatever role or alias the model gives them this time, nor
-//!   for a shorter form of the name that nobody else goes by, quoted where they were;
+//!   for a shorter form of the name that nobody else goes by (as a person or an action's
+//!   owner), said where they were, or anywhere when their quotes are gone from the text;
 //! - every item depends on the **assignment** that brought it (`depends_on_id`), so
 //!   undoing the assignment undoes its items;
 //! - the change API leaves alone a change the user undid and a field the user changed
@@ -24,7 +25,9 @@
 //!   that source either, however sure it is: the same change is left out, and one that
 //!   may be it (other words, another owner, a meeting transcribed with other words) is
 //!   asked; a new item with the refused text and another owner too. Once the user says
-//!   "no" again to such a change in other words, that later answer is the one to go by.
+//!   "no" again to such a change in other words (for a new item, with the same owner),
+//!   that later answer is the one to go by, but only while its own quote is still in the
+//!   text read now.
 //!   After the user's own edit of a note that takes out what they refused, the same or a
 //!   close change is asked once more, never made on its own. An item question is asked once per source:
 //!   another source asks it too once the first one's doubt is answered (an action can
@@ -531,9 +534,29 @@ pub(super) fn proposed(change: &NewChange, depends_on: Option<usize>) -> Propose
     }
 }
 
+/// `after` of an update of the item `target` without a text that is the item's own once
+/// folded, which changes nothing: updates asked before #171 always set the text, so the
+/// same question asked then and now compares equal. `known` gives the items' texts.
+fn without_own_text<'f>(
+    after: &'f Fields,
+    target: Option<Id>,
+    known: &[KnownItem],
+) -> std::borrow::Cow<'f, Fields> {
+    let own = target.and_then(|id| known.iter().find(|k| k.id == id));
+    match (own, after.get("text").and_then(Value::as_str)) {
+        (Some(own), Some(text)) if fold_name(text) == fold_name(&own.text) => {
+            let mut after = after.clone();
+            after.remove("text");
+            std::borrow::Cow::Owned(after)
+        }
+        _ => std::borrow::Cow::Borrowed(after),
+    }
+}
+
 /// What a doubt asks, to tell whether the same question was asked before: the first
-/// change of the proposed option, without the ids that differ from one run to the next.
-fn subject(question: &DoubtQuestion) -> Option<String> {
+/// change of the proposed option, without the ids that differ from one run to the next
+/// (and, for an update of an item, without a text that is its own, [`without_own_text`]).
+fn subject(question: &DoubtQuestion, known: &[KnownItem]) -> Option<String> {
     let option = question
         .options
         .iter()
@@ -553,13 +576,20 @@ fn subject(question: &DoubtQuestion) -> Option<String> {
         }
         (Operation::Create, kind) => format!("create {} {}", kind.as_str(), text("name")),
         (Operation::Assign, _) => format!("assign {} {}", text("source_id"), text("project_id")),
-        (operation, kind) => format!(
-            "{} {} {} {}",
-            operation.as_str(),
-            kind.as_str(),
-            first.target_id.map(|id| id.to_string()).unwrap_or_default(),
-            Value::Object(first.after.clone())
-        ),
+        (operation, kind) => {
+            let after = if (operation, kind) == (Operation::Update, TargetKind::Item) {
+                without_own_text(&first.after, first.target_id, known)
+            } else {
+                std::borrow::Cow::Borrowed(&first.after)
+            };
+            format!(
+                "{} {} {} {}",
+                operation.as_str(),
+                kind.as_str(),
+                first.target_id.map(|id| id.to_string()).unwrap_or_default(),
+                Value::Object(after.into_owned())
+            )
+        }
     })
 }
 
@@ -928,11 +958,21 @@ fn item_change(question: &DoubtQuestion) -> Option<(Operation, Id, &Fields)> {
 /// replaced is one too, whichever decision replaces it: the newer decision is made
 /// anyway, only its link waits. An update of an action is the same only if it sets the
 /// same fields to the same values, its text once folded (case, punctuation and spaces
-/// aside): a new owner, deadline or wording is news, and is asked.
-fn same_item_change(kind: DoubtKind, operation: Operation, a: &Fields, b: &Fields) -> bool {
+/// aside): a new owner, deadline or wording is news, and is asked. A text that is the
+/// item's own is left out of both ([`without_own_text`]).
+fn same_item_change(
+    kind: DoubtKind,
+    operation: Operation,
+    item: Id,
+    a: &Fields,
+    b: &Fields,
+    known: &[KnownItem],
+) -> bool {
     if operation == Operation::Close || kind == DoubtKind::ReplaceDecision {
         return true;
     }
+    let a = without_own_text(a, Some(item), known);
+    let b = without_own_text(b, Some(item), known);
     a.len() == b.len()
         && a.iter().all(|(key, value)| {
             b.get(key).is_some_and(|other| match (value, other) {
@@ -956,7 +996,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         let mut in_earlier_doubt = HashMap::new();
         for doubt in library.pending_source_doubts(input.source_id)? {
             if doubt.curation_id != Some(input.curation_id)
-                && let Some(subject) = subject(&doubt.question)
+                && let Some(subject) = subject(&doubt.question, input.known)
             {
                 let kept = *earlier.entry((doubt.kind, subject)).or_insert(doubt.id);
                 if let Some(person) = person_in_doubt(&doubt) {
@@ -973,7 +1013,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             if doubt.curation_id != Some(input.curation_id)
                 && !earlier_ids.contains(&doubt.id)
                 && doubt.kind != DoubtKind::NewProject
-                && let Some(subject) = subject(&doubt.question)
+                && let Some(subject) = subject(&doubt.question, input.known)
             {
                 if let Some((operation, item, after)) = item_change(&doubt.question) {
                     open_item_changes
@@ -1001,7 +1041,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             for doubt in library.answered_doubts(kind)? {
                 declined.extend(Declined::of(library, &doubt)?);
                 if kind != DoubtKind::Item
-                    && let Some(subject) = subject(&doubt.question)
+                    && let Some(subject) = subject(&doubt.question, input.known)
                 {
                     asked.entry(kind).or_default().insert(subject);
                 }
@@ -1009,7 +1049,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         }
         let mut refused = Vec::new();
         for doubt in library.answered_source_doubts(input.source_id)? {
-            let Some(subject) = subject(&doubt.question) else {
+            let Some(subject) = subject(&doubt.question, input.known) else {
                 continue;
             };
             refused.extend(Refusal::of(&doubt, &subject, input.text));
@@ -1225,7 +1265,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             confidence: None,
             options: Self::yes_no(vec![proposed(change, None)]),
         };
-        let subject = subject(&question);
+        let subject = subject(&question, self.input.known);
         let verdict = self
             .refused
             .iter()
@@ -1268,7 +1308,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             confidence: Some(confidence),
             options,
         };
-        if let Some(subject) = subject(&question) {
+        if let Some(subject) = subject(&question, self.input.known) {
             // An earlier run on the source asked the same: its doubt stays as it is, and
             // is open for what follows.
             if let Some(&earlier) = self.earlier.get(&(kind, subject.clone())) {
@@ -1291,8 +1331,9 @@ impl<'a, 'l> Applier<'a, 'l> {
                 .open_item_changes
                 .get(&(kind, operation, item))
                 .is_some_and(|open| {
-                    open.iter()
-                        .any(|other| same_item_change(kind, operation, after, other))
+                    open.iter().any(|other| {
+                        same_item_change(kind, operation, item, after, other, self.input.known)
+                    })
                 });
             if declined && open {
                 self.report.already_open += 1;
@@ -1962,14 +2003,17 @@ impl<'a, 'l> Applier<'a, 'l> {
         if let Some(due_on) = &item.due_on {
             after.insert("due_on".into(), due_on.as_str().into());
         }
-        if after.is_empty() {
-            return Ok(());
-        }
         let quotes = if self.has_evidence_from_source(known.id)? {
             Vec::new()
         } else {
             vec![self.evidence(&item.evidence, EvidenceRole::Updated)]
         };
+        // Nothing to change: only the source's quote, if the item has none from it yet,
+        // added when the curator would apply the update on its own, never asked.
+        let only_quote = after.is_empty();
+        if only_quote && quotes.is_empty() {
+            return Ok(());
+        }
         let mut change = self.by_this_run(
             NewChange::update(Actor::Curator, TargetKind::Item, known.id, after)
                 .with_evidence(quotes),
@@ -1986,6 +2030,9 @@ impl<'a, 'l> Applier<'a, 'l> {
             && self.on_its_own(ReviewKind::UpdateAction, confidence)
         {
             self.apply(change)?;
+            return Ok(());
+        }
+        if only_quote {
             return Ok(());
         }
         self.ask_about_known(plan, item, change, DoubtKind::Item, confidence)
