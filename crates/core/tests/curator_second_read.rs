@@ -3028,14 +3028,19 @@ fn a_short_name_beside_a_surname_is_someone_else_when_said_last() {
 const PLAN_DUE: &str =
     "Paola Neri: il piano di comunicazione di Orsa va consegnato entro il 12 dicembre.";
 
-/// S2 of the review of #191: "no" to an update of Paola's plan that changed its text means
-/// "this is a separate item". A later meeting sure of a deadline for the plan, in the
-/// plan's own words, changes no field the user declined: it is applied. One that changes
-/// the text again is asked, as before.
-#[test]
-fn a_declined_update_asks_only_about_the_fields_it_changed() {
-    let server = MockServer::start_with(|request: &Recorded| {
+/// The plan's own words, as a model may write them again: the same text once folded.
+const PLAN_TEXT_AGAIN: &str = "preparare il piano di comunicazione di Orsa.";
+
+/// The fake model for news about Paola's plan, by the line a meeting says: its opening
+/// (unsure, a doubt the user accepts), a wider plan (an update of its text, unsure), a
+/// deadline in the plan's own words (unsure for the 5th, sure otherwise) or the radio
+/// (an update of its text, sure).
+fn plan_deadlines(request: &Recorded) -> Reply {
+    {
         let text = user(request);
+        let deadline = ["5", "12", "19"]
+            .into_iter()
+            .find(|day| text.contains(&format!("entro il {day} dicembre")));
         let (action, relation_confidence) = if text.contains("preparo io il piano") {
             let opens = action(
                 PLAN_TEXT,
@@ -3054,16 +3059,16 @@ fn a_declined_update_asks_only_about_the_fields_it_changed() {
                 SURE,
             );
             (wider, Some(UNSURE))
-        } else if text.contains("entro il 12 dicembre") {
+        } else if let Some(day) = deadline {
             let mut due = action(
-                PLAN_TEXT,
+                PLAN_TEXT_AGAIN,
                 "Paola Neri",
                 "open",
-                "il piano di comunicazione di Orsa va consegnato entro il 12 dicembre",
+                &format!("il piano di comunicazione di Orsa va consegnato entro il {day} dicembre"),
                 SURE,
             );
-            due["due_on"] = json!("2026-12-12");
-            (due, Some(SURE))
+            due["due_on"] = json!(format!("2026-12-{day:0>2}"));
+            (due, Some(if day == "5" { UNSURE } else { SURE }))
         } else {
             let radio = action(
                 PLAN_FOR_RADIO.text,
@@ -3094,7 +3099,17 @@ fn a_declined_update_asks_only_about_the_fields_it_changed() {
             },
             other => panic!("unexpected request {other}"),
         }
-    });
+    }
+}
+
+/// S2 of the review of #191: "no" to an update of Paola's plan that changed its text means
+/// "this is a separate item". A later meeting sure of a deadline for the plan, in the
+/// plan's own words, changes no field the user declined: it is applied, and the text the
+/// model wrote with other case and punctuation does not replace the plan's. One that
+/// changes the text again is asked, as before.
+#[test]
+fn a_declined_update_asks_only_about_the_fields_it_changed() {
+    let server = MockServer::start_with(plan_deadlines);
     let setup = Setup::new(&server);
     let ids = {
         let mut library = setup.lib();
@@ -3131,4 +3146,36 @@ fn a_declined_update_asks_only_about_the_fields_it_changed() {
     let library = setup.lib();
     assert_eq!(library.item(plan).unwrap().item.text, PLAN_TEXT);
     one_doubt_about(&library, plan, Operation::Update);
+}
+
+/// S2, the other way: "no" to a deadline for Paola's plan. A later meeting sure of another
+/// deadline changes the field the user declined: asked, not applied.
+#[test]
+fn a_declined_deadline_makes_a_later_deadline_asked() {
+    let server = MockServer::start_with(plan_deadlines);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 3)
+    };
+    let plan = accept_the_plan(&setup, ids[0]);
+    setup.read(
+        ids[1],
+        &["Paola Neri: il piano di comunicazione di Orsa va consegnato entro il 5 dicembre."],
+    );
+    decline(&setup, plan, Operation::Update);
+
+    setup.read(
+        ids[2],
+        &["Paola Neri: il piano di comunicazione di Orsa va consegnato entro il 19 dicembre."],
+    );
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(library.item(plan).unwrap().item.due_on, None);
+    let asked = one_doubt_about(&library, plan, Operation::Update);
+    assert_eq!(
+        proposal(&asked).after.get("due_on"),
+        Some(&json!("2026-12-19"))
+    );
 }

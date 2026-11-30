@@ -793,10 +793,11 @@ impl Refusal {
 /// user said no to, or news from a later source: it is asked, never applied on its own
 /// (#178). This holds for items the curator made on its own too.
 ///
-/// A "no" to an update of an action says that what it would have changed is not so (the
-/// new text is a separate item): a later update that changes none of those fields (a
-/// deadline, in the action's own words) is free again; one that changes any of them is
-/// asked (#171). Closings and replacements are declined whole.
+/// A "no" to an update of an item (an action's text, owner or deadline, a decision's new
+/// wording) says that what it would have changed is not so (the new text is a separate
+/// item): a later update that changes none of those fields (a deadline, in the action's
+/// own words) is free again; one that changes any of them is asked (#171). Closings and
+/// replacements are declined whole.
 struct Declined {
     kind: DoubtKind,
     operation: Operation,
@@ -865,7 +866,7 @@ impl Declined {
 
     /// Whether a doubt of `kind` proposing `operation` on `item`, setting `after`, may be
     /// what the user declined: the same change to the item, and for an update of an
-    /// action one that changes a field the declined proposal would have changed.
+    /// item one that changes a field the declined proposal would have changed.
     fn covers(
         &self,
         kind: DoubtKind,
@@ -1916,17 +1917,25 @@ impl<'a, 'l> Applier<'a, 'l> {
     }
 
     /// Updates a known open action that a new one changes (text, owner, deadline). A
-    /// deadline the new one does not say is left as it is.
+    /// deadline the new one does not say is left as it is, and so is a text that differs
+    /// only in case, punctuation or spacing: the model's spelling does not replace the
+    /// user's.
     fn update(&mut self, plan: &Plan, item: &ProposedItem, link: &Link) -> Result<()> {
         let input = self.input;
         let known = &input.known[link.known];
         let confidence = link.confidence.min(item.confidence);
-        let mut after = fields([("text", Value::from(item.text.as_str()))]);
+        let mut after = Fields::new();
+        if fold_name(&item.text) != fold_name(&known.text) {
+            after.insert("text".into(), item.text.as_str().into());
+        }
         if let Some(owner) = self.owner(item)? {
             after.insert("owner_id".into(), owner.to_string().into());
         }
         if let Some(due_on) = &item.due_on {
             after.insert("due_on".into(), due_on.as_str().into());
+        }
+        if after.is_empty() {
+            return Ok(());
         }
         let quotes = if self.has_evidence_from_source(known.id)? {
             Vec::new()
