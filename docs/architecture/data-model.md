@@ -829,7 +829,7 @@ tried again on its own: the page waits until a change touches it again.
 
 **Page version**: `id`, `page_id`, `number`, `body` (Markdown, one section per heading),
 `language` (the app's language when it was written), `model`, `prompt_version`
-(`pages-v2`), `sections` (JSON: the fingerprint of each section's input), `created_at`. A
+(`pages-v3`), `sections` (JSON: the fingerprint of each section's input), `created_at`. A
 new version rewrites only the sections whose fingerprint changed and copies the others; a
 different language rewrites them all. A version never changes once written. A page
 whose facts are all gone (every item removed) gets an empty version, with no body,
@@ -840,6 +840,15 @@ from the trash copy their old sections, again without the model.
 The body has a `## <section>` heading per section (`goal` and `state` for a project;
 `role`, `work` and `actions` for a person), then one statement per line, ending with its
 citations: `[item:<id>]` or `[evidence:<id>]`.
+
+The writer is given every item with whether it is [confident](#confident-items) (#213): a
+fact that is not carries `"uncertain": true`, and the page may say it only as something
+that was mentioned, with its citation, never as a decision, a commitment or the state of
+things. A confident fact's input is the same as before, so its fingerprint did not change
+with `pages-v3` and no page was rewritten for it: a section is rewritten with the new rule
+when its facts change. When a section has more facts than the writer is given, the latest
+confident ones go first and the less certain ones fill the room left; a request too large
+drops the oldest less certain fact first.
 
 **Page citation**: `id`, `page_version_id`, `item_id` or `evidence_id`. The body marks each
 statement with the ids of its citations. A statement without a citation, or citing
@@ -927,6 +936,23 @@ source and a `reason`, so the history says which source caused it, and can be un
     the threshold. Otherwise nothing that exists
     changes: the old item is kept as it is, and the new wording is recorded as a new item
     next to it.
+- <a id="confident-items"></a>**Confident items** (#213). One rule, in the core
+  (`curator::confidence`), read by the pages, the lists, Home and search: an item is
+  confident when the user wrote it or changed what it says, or when the curator created
+  it at or above the threshold of the model that ran the curation (`curation.model`; an
+  unknown model gets the uncalibrated threshold).
+  - The user's: a creation by the user (accepting a doubt that proposed the item counts,
+    since the user chose it), or an edit of its text, kind, owner, due date or state
+    (closing an action by hand is an edit) that is in force. An undone edit no longer
+    counts.
+  - Not the user's: moving the item to a project, merging, removing it or writing a
+    curator note about it. They do not say the item is right.
+  - A curator item whose creation has no confidence counts as confident: there is no
+    number to doubt it by. Items made before 0.2.3 were applied only at or above the
+    threshold, or accepted by the user, so they read as confident.
+  The item read models carry the rule as a boolean (`confident`). The counts (open
+  actions, decisions, the timeline, Home) read only confident items; the others stay in
+  the lists, folded under the confident ones.
 - **Phase 1 sources** are queued for curation, oldest first (`occurred_at`), once
   `curator.backlog_ready` is set: a library upgraded from 0.1.0 (sources, no name for the
   user, no `extraction` model) shows a "What's new" sheet once, which asks for the name

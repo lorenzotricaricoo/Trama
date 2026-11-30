@@ -19,6 +19,13 @@ release ([releasing](docs/development/releasing.md)).
   other or actions nobody mentions. **This version upgrades the library**: the open and
   skipped questions about items, closings and replacements are closed; the ones you
   answered keep their effect and stay in the history.
+- Pages and lists read that confidence
+  ([#213](https://github.com/lorenzotricaricoo/Trama/issues/213)). An item is confident
+  when you wrote or edited it, or when the curator was sure of it. In a project, a person
+  and on Home the less certain items are folded under the confident ones ("12 more, less
+  certain"), and the counts and the timeline read only the confident ones. Search marks
+  them "less certain". The overview says them only as something mentioned, and the copied
+  brief lists them apart.
 
 ### Start again
 
