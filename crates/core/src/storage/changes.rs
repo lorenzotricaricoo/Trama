@@ -448,6 +448,28 @@ fn refused_by_user(conn: &Connection, fingerprint: &str, source: Option<Id>) -> 
     Ok(false)
 }
 
+/// Whether the user undid a change made for `source` on the item `item`.
+fn undone_by_user_from(conn: &Connection, item: Id, source: Option<Id>) -> Result<bool> {
+    let Some(source) = source else {
+        return Ok(false);
+    };
+    let earlier: Vec<Change> = {
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {CHANGE_COLUMNS} FROM change
+             WHERE target_kind = 'item' AND target_id = ?1 AND source_id = ?2
+               AND undoes_id IS NULL"
+        ))?;
+        stmt.query_map(params![item.to_string(), source.to_string()], change_row)?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for change in earlier {
+        if change.state == ChangeState::Undone && refused(conn, &change)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Whether the user refused this change: they undid it, or removed the record it created.
 fn refused(conn: &Connection, change: &Change) -> Result<bool> {
     if change.state == ChangeState::Undone {
@@ -928,10 +950,14 @@ fn write(
                 }
             }
         }
-        // An update of an item the guard left with no field writes nothing, not even its
-        // quote: the user put those fields back, perhaps by undoing this source's update,
-        // whose quote would come back (#171).
-        if after.is_empty() && (evidence.is_empty() || (dropped && target_kind == TargetKind::Item))
+        // An update of an item the guard left with no field still attaches its quote (the
+        // source is news of the item), unless the user undid a change of this source on
+        // the item: that took its quote away on purpose, and it would come back (#171).
+        if after.is_empty()
+            && (evidence.is_empty()
+                || (dropped
+                    && target_kind == TargetKind::Item
+                    && undone_by_user_from(conn, target_id, source_id)?))
         {
             return Ok(ChangeOutcome::Skipped(if dropped {
                 SkipReason::ChangedByUser

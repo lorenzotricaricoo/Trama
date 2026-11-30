@@ -737,8 +737,11 @@ of them, such as another deadline after a "no" to a deadline, is asked (#171). A
 never rewrites a text that differs from the item's only in case, punctuation or spacing;
 one that then changes nothing writes nothing, not even the source's quote, and asks
 nothing (a quote-only change would not match an update the user undid, and would bring
-its quote back). An update the field guard leaves with no field writes nothing either,
-not even its quote. Such a text
+its quote back). An update the field guard leaves with no field still attaches its quote,
+as news of the item from that source (it shows the source under the item and counts for
+the maintenance pass's stale actions), unless the user undid a change of that same
+source on the item: that took its quote away on purpose, and it is not brought back.
+Such a text
 is also left out when telling whether an update is the same question as one asked
 before (which always set the text).
 Closings and replacements are declined whole.

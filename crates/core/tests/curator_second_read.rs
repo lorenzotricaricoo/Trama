@@ -3609,6 +3609,85 @@ fn an_update_the_field_guard_empties_writes_nothing() {
     assert!(library.open_doubts().unwrap().is_empty());
 }
 
+/// Sets the plan's deadline by hand, as the user does; returns its quotes and changes.
+fn deadline_by_hand(setup: &Setup, plan: Id) -> (usize, usize) {
+    let mut library = setup.lib();
+    library
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Item,
+            plan,
+            fields(json!({"due_on": "2026-12-20"})),
+        ))
+        .unwrap();
+    (
+        library.item(plan).unwrap().evidence.len(),
+        library.history(TargetKind::Item, plan).unwrap().len(),
+    )
+}
+
+/// After a meeting sure of a deadline the user set otherwise by hand: the deadline is
+/// the user's, the meeting's quote is attached to the plan (one change, no field), and
+/// nothing is asked.
+#[track_caller]
+fn only_the_quote_attached(setup: &Setup, plan: Id, (quotes, history): (usize, usize)) {
+    let library = setup.lib();
+    let now = library.item(plan).unwrap();
+    assert_eq!(now.item.due_on.as_deref(), Some("2026-12-20"));
+    assert_eq!(now.evidence.len(), quotes + 1, "{:#?}", now.evidence);
+    let changes = library.history(TargetKind::Item, plan).unwrap();
+    assert_eq!(changes.len(), history + 1, "{changes:#?}");
+    assert!(changes.last().unwrap().after.is_empty(), "{changes:#?}");
+    assert!(
+        library.open_doubts().unwrap().is_empty(),
+        "{:#?}",
+        library.open_doubts().unwrap()
+    );
+}
+
+/// #171, fourth review (2): the user set the plan's deadline by hand; another meeting,
+/// sure, gives another deadline. The field guard keeps the user's, and the meeting's
+/// quote is still attached: it shows the meeting under the plan, and counts as news of
+/// it for the maintenance pass.
+#[test]
+fn an_update_from_another_source_the_guard_empties_still_adds_its_quote() {
+    let server = MockServer::start_with(plan_deadlines);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let plan = accept_the_plan(&setup, ids[0]);
+    let before = deadline_by_hand(&setup, plan);
+
+    setup.read(ids[1], &[PLAN_DUE]);
+    setup.runner.stop();
+    only_the_quote_attached(&setup, plan, before);
+}
+
+/// #171, fourth review (3): the meeting, read once, said nothing of the plan; the user
+/// set the plan's deadline by hand. Transcribed again, the meeting gives another deadline:
+/// the user undid nothing of this meeting on the plan, so its quote is attached, as for
+/// any source.
+#[test]
+fn an_update_from_the_same_source_the_guard_empties_adds_its_quote_without_an_undo() {
+    let server = MockServer::start_with(plan_deadlines);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let plan = accept_the_plan(&setup, ids[0]);
+    setup.read(ids[1], &[PLAN_SAID_AGAIN]);
+    let before = deadline_by_hand(&setup, plan);
+
+    setup.read(ids[1], &[PLAN_DUE]);
+    setup.runner.stop();
+    only_the_quote_attached(&setup, plan, before);
+}
+
 /// #171, second review C: an update asked before this release always carried the text,
 /// here the plan's own. A meeting unsure of the same deadline in the plan's own words
 /// proposes it without the text: the same question, not asked a second time while the
