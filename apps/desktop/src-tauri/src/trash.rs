@@ -8,8 +8,6 @@
 //! command maps that to [`SOURCE_RECORDING`] or [`SOURCE_TRANSCRIBING`]; stopping the
 //! recording, or cancelling the transcription, makes it possible.
 
-use std::time::Duration;
-
 use serde::Serialize;
 use tauri::{AppHandle, Runtime, State};
 use trama_core::jobs::{SharedLibrary, lock};
@@ -26,9 +24,6 @@ use crate::notes::{SourcePayload, source_payload};
 pub const SOURCE_RECORDING: &str = "source_recording";
 /// Code of a meeting that can't go to the trash while it is transcribed.
 pub const SOURCE_TRANSCRIBING: &str = "source_transcribing";
-
-/// How often the purge runs while the app is open.
-const PURGE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// A source in the trash, as the Trash filter of Sources lists it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -190,33 +185,23 @@ pub fn list_trash(core: State<'_, Core>) -> Result<Vec<TrashedSourcePayload>, St
     trash_list(&lock(&core.library))
 }
 
-/// Purges the trash now and then once a day, on a thread of its own, for as long as the
-/// app runs.
-pub fn start_purge<R: Runtime>(app: &AppHandle<R>, library: SharedLibrary) {
-    let app = app.clone();
-    let spawned = std::thread::Builder::new()
-        .name("trama-trash".into())
-        .spawn(move || run_purge(&app, &library));
-    if let Err(err) = spawned {
-        eprintln!("trama: cannot start the purge of the trash: {err}");
-    }
-}
-
-fn run_purge<R: Runtime>(app: &AppHandle<R>, library: &SharedLibrary) {
-    loop {
-        let purged = purge_expired(&mut lock(library));
-        // Also retries the audio a previous pass could not delete.
-        delete_pending_audio(library);
-        match purged {
-            Ok(0) => {}
-            Ok(count) => {
-                eprintln!("trama: removed {count} sources from the trash for good (30 days)");
-                sources_changed(app);
-            }
-            Err(err) => eprintln!("trama: cannot purge the trash: {err}"),
+/// Called by the runner at first idle and daily in library time.
+pub fn run_purge<R: Runtime>(app: &AppHandle<R>, library: &SharedLibrary) -> bool {
+    let purged = purge_expired(&mut lock(library));
+    // Also retries the audio a previous pass could not delete.
+    delete_pending_audio(library);
+    match purged {
+        Ok(0) => {}
+        Ok(count) => {
+            eprintln!("trama: removed {count} sources from the trash for good (30 days)");
+            sources_changed(app);
         }
-        std::thread::sleep(PURGE_EVERY);
+        Err(err) => {
+            eprintln!("trama: cannot purge the trash: {err}");
+            return false;
+        }
     }
+    true
 }
 
 #[cfg(test)]

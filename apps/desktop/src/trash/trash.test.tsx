@@ -27,9 +27,19 @@ const core = vi.hoisted(() => ({
   refuse: null as string | null,
   /** list_trash rejects while true. */
   listFails: false,
+  notifyTrash: () => {},
   holdRestore: false,
   /** restore_source waits for these, by id (the request stays in flight). */
   held: new Map<string, () => void>(),
+}));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: async (name: string, handler: (event: unknown) => void) => {
+    let revision = 0;
+    if (name === 'knowledge')
+      core.notifyTrash = () => handler({ payload: { revision: ++revision, kinds: ['trash'] } });
+    return () => {};
+  },
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -62,6 +72,7 @@ vi.mock('@tauri-apps/api/core', () => ({
           if (!row) return Promise.reject('storage');
           core.trash = core.trash.filter((candidate) => candidate.id !== id);
           core.rows = [...core.rows, row];
+          core.notifyTrash();
           return Promise.resolve();
         };
         if (core.holdRestore) {
@@ -73,10 +84,12 @@ vi.mock('@tauri-apps/api/core', () => ({
         if (!row) return Promise.reject('storage');
         core.trash = core.trash.filter((candidate) => candidate.id !== id);
         core.rows = [...core.rows, row];
+        core.notifyTrash();
         return Promise.resolve();
       }
       case 'delete_source_for_good':
         core.trash = core.trash.filter((candidate) => candidate.id !== id);
+        core.notifyTrash();
         return Promise.resolve();
       case 'list_trash':
         if (core.listFails) return Promise.reject('storage');

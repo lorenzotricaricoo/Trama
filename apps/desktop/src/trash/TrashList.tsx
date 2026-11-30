@@ -1,8 +1,10 @@
 import { isTauri } from '@tauri-apps/api/core';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button, GridList, GridListItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { errorCode } from '../recording/errors';
+import { useCoreQuery } from '../knowledge/useCoreQuery';
+import { useKnowledgeRevision } from '../knowledge/useKnowledgeRevision';
 import { useBusyRows } from '../knowledge/useBusyRows';
 import { useSourceFormat } from '../screens/sources';
 import { ConfirmDialog } from '../settings/ui';
@@ -34,7 +36,6 @@ export function daysLeft(expiresAt: number, now = Date.now()): number {
  * that says it can't be undone. `onChanged` runs after either, so the counts read again.
  */
 export function TrashList({
-  revision = 0,
   onNotice,
   onChanged,
 }: {
@@ -45,43 +46,21 @@ export function TrashList({
 }) {
   const { t } = useI18n();
   const format = useSourceFormat();
-  const [rows, setRows] = useState<TrashedSource[] | null>(() => (isTauri() ? null : []));
-  const [reads, setReads] = useState(0);
+  const revision = useKnowledgeRevision(['trash']);
+  const query = useCoreQuery(() => (isTauri() ? listTrash() : Promise.resolve([])), [revision]);
+  const rows = query.data;
   // The source the confirmation is about; kept while the dialog closes.
   const [deleting, setDeleting] = useState<TrashedSource | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const failed = query.status === 'failed';
   const { busy, run } = useBusyRows();
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    listTrash()
-      .then((list) => {
-        if (!active) return;
-        setRows(list);
-        setFailed(false);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot list the trash', error);
-        if (active) setFailed(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [revision, reads]);
-
-  const changed = () => {
-    setReads((current) => current + 1);
-    onChanged();
-  };
 
   const restore = (row: TrashedSource) => {
     const args = { name: format.name(row), kind: row.kind };
     run(row.id, () =>
       restoreSource(row.id)
         .then(() => {
-          changed();
+          onChanged();
           onNotice(t('trash-restored', args));
         })
         .catch((error: unknown) => {
@@ -97,7 +76,7 @@ export function TrashList({
     run(row.id, () =>
       deleteSourceForGood(row.id)
         .then(() => {
-          changed();
+          onChanged();
           onNotice(t('trash-deleted', args));
         })
         .catch((error: unknown) => {
@@ -126,12 +105,12 @@ export function TrashList({
             <WarningIcon />
           </span>
           <span className="empty-title">{t('sources-trash-failed')}</span>
-          <Button className="btn" onPress={() => setReads((current) => current + 1)}>
+          <Button className="btn" onPress={query.retry}>
             {t('sources-trash-retry')}
           </Button>
         </div>
       )}
-      {rows !== null && !failed && (
+      {rows !== undefined && !failed && (
         <GridList
           className="src-list"
           aria-label={t('sources-trash-label')}

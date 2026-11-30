@@ -163,6 +163,11 @@ pub struct JobEvent {
 /// Receives job events. Must not block: it is called from the worker thread.
 pub trait EventSink: Send + Sync {
     fn send(&self, event: JobEvent);
+    /// Daily maintenance with no due foreground job. Called outside the library lock,
+    /// at first idle and after a day of wall time (including time the machine slept).
+    fn idle_day(&self, _library: &SharedLibrary) -> bool {
+        true
+    }
 }
 
 impl<F: Fn(JobEvent) + Send + Sync> EventSink for F {
@@ -403,6 +408,7 @@ fn work(shared: &Shared) {
     let kinds = shared.kinds();
     // The first sweep happens right away.
     let mut next_sweep: Option<Timestamp> = None;
+    let mut next_idle_day: Option<Timestamp> = None;
     while !shared.stop.load(Ordering::SeqCst) {
         let now = lock(&shared.library).now();
         if shared.sweep.swap(false, Ordering::SeqCst) || next_sweep.is_none_or(|at| now >= at) {
@@ -412,8 +418,19 @@ fn work(shared: &Shared) {
         let claimed = lock(&shared.library).claim_job(&kinds);
         match claimed {
             Ok(Some(job)) => run(shared, job),
-            Ok(None) if fill_idle_queue(shared) => {}
             Ok(None) => {
+                if next_idle_day.is_none_or(|at| now >= at) {
+                    let success = shared.events.idle_day(&shared.library);
+                    let next = if success {
+                        DAY_MS
+                    } else {
+                        IDLE_WAIT.as_millis() as i64
+                    };
+                    next_idle_day = Some(now.saturating_add(next));
+                }
+                if fill_idle_queue(shared) {
+                    continue;
+                }
                 let wait = {
                     let library = lock(&shared.library);
                     let now = library.now();

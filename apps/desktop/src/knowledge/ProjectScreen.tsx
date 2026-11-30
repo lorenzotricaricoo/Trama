@@ -1,6 +1,7 @@
-import { isTauri } from '@tauri-apps/api/core';
+import { useCoreQuery } from './useCoreQuery';
+import { useKnowledgeRevision } from './useKnowledgeRevision';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle';
@@ -24,7 +25,6 @@ import {
   type Item,
   type Project,
   type ProjectColor,
-  type ProjectPage,
 } from './api';
 import { ActionRow, useActionHandlers } from './ActionRow';
 import { projectBrief } from './brief';
@@ -45,7 +45,7 @@ import './knowledge.css';
 interface ProjectScreenProps {
   projectId: string;
   /** Changes when the knowledge changes (an edit, an undo): the page reads again. */
-  revision: number;
+  revision?: number;
   /** The other projects, to merge into. */
   projects: readonly Project[];
   onNotice: ShowNotice;
@@ -60,8 +60,6 @@ interface ProjectScreenProps {
   focusItemId?: string;
 }
 
-type Loaded = { state: 'loading' } | { state: 'ready'; page: ProjectPage } | { state: 'failed' };
-
 const list: Variants = { show: { transition: { staggerChildren: 0.05, delayChildren: 0.03 } } };
 
 /**
@@ -71,7 +69,6 @@ const list: Variants = { show: { transition: { staggerChildren: 0.05, delayChild
  */
 export default function ProjectScreen({
   projectId,
-  revision,
   projects,
   onNotice,
   onChanged,
@@ -84,15 +81,15 @@ export default function ProjectScreen({
   const { t } = useI18n();
   const format = useSourceFormat();
   const day = useDay();
-  const [loaded, setLoaded] = useState<Loaded>(() =>
-    isTauri() ? { state: 'loading' } : { state: 'failed' },
-  );
+  const revision = useKnowledgeRevision();
+  const query = useCoreQuery(() => getProjectPage(projectId), [projectId, revision]);
+  const page = query.data?.project.id === projectId ? query.data : undefined;
   const [merging, setMerging] = useState(false);
   const [history, setHistory] = useState(false);
   const title = useRef<EditableTitleHandle>(null);
   const notesRef = useRef<CuratorNotesHandle>(null);
   const announce = useChangeNotice(onNotice, onChanged);
-  useItemFocus(focusItemId, loaded.state === 'ready');
+  useItemFocus(focusItemId, page !== undefined);
   const { undo, redo } = useUndoRedo(onNotice, onChanged);
   const noteOn = useCallback((item: Item) => {
     notesRef.current?.write({ kind: 'item', id: item.id, text: item.text, itemKind: item.kind });
@@ -101,28 +98,11 @@ export default function ProjectScreen({
     onNotice,
     onChanged,
     onNote: noteOn,
-    sources: loaded.state === 'ready' ? loaded.page.sources : [],
+    sources: page?.sources ?? [],
     onOpenCitation,
   });
 
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    getProjectPage(projectId)
-      .then((page) => {
-        if (active) setLoaded({ state: 'ready', page });
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot open the project', error);
-        if (active) setLoaded({ state: 'failed' });
-      });
-    return () => {
-      active = false;
-    };
-  }, [projectId, revision]);
-
-  if (loaded.state === 'loading') return <div className="screen" />;
-  if (loaded.state === 'failed') {
+  if (query.status === 'failed') {
     return (
       <div className="screen">
         <section className="empty" role="alert">
@@ -131,12 +111,15 @@ export default function ProjectScreen({
           </span>
           <h1 className="empty-title">{t('project-load-failed-title')}</h1>
           <p className="empty-body">{t('project-load-failed-body')}</p>
+          <Button className="btn" onPress={query.retry}>
+            {t('sources-trash-retry')}
+          </Button>
         </section>
       </div>
     );
   }
 
-  const { page } = loaded;
+  if (!page) return <div className="screen" />;
   const { project, sources } = page;
   const color = projectColorClass(project.color);
   const people = new Map(page.people.map((person) => [person.id, person]));

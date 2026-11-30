@@ -37,6 +37,22 @@ Library/
 - **Paths** to audio files are stored relative to the library, so the folder can be
   moved or restored elsewhere.
 
+## Knowledge change events
+
+The desktop shell emits one `knowledge` event when SQLite reports a write to a tracked
+read model. Its payload is `{ revision, kinds }`: `revision` is monotonic for the lifetime
+of the open library connection, and `kinds` lists the
+affected collections (`sources`, `items`, `people`, `projects`, `pages`, `doubts`, or
+`trash`). The core observes database writes, so the same event covers user commands,
+background jobs, maintenance and trash purges. Failed library transactions discard their
+pending invalidation before SQLite's rollback callback runs; readers always reload the
+committed database state.
+
+Screens subscribe through the shared `useKnowledgeRevision(kinds?)` hook and load data
+through `useCoreQuery(fn, deps)`. A screen must not define its own knowledge event
+listener or reload rule. The query hook keeps its last result while a reload is pending,
+surfaces read failures, and provides a retry action.
+
 ## Principles of the model
 
 - **Sources are immutable.** What the user recorded or wrote is kept as it was. A change

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use trama_core::jobs::{JobEvent, Runner, SharedLibrary, lock};
-use trama_core::storage::{Id, Job};
+use trama_core::storage::{Id, Job, KnowledgeKind, Library};
 
 /// Name of the event sent to the frontend for every job change.
 pub const JOB_EVENT: &str = "job";
@@ -58,16 +58,45 @@ impl JobPayload {
     }
 }
 
-/// Forwards job events to every window.
-pub fn event_sink<R: Runtime>(app: AppHandle<R>) -> Arc<dyn trama_core::jobs::EventSink> {
-    Arc::new(move |event: JobEvent| {
+#[derive(Clone, Serialize)]
+struct KnowledgeEvent {
+    revision: u64,
+    kinds: Vec<KnowledgeKind>,
+}
+
+/// The only producer of the window event, for commands and workers alike.
+pub fn observe_knowledge<R: Runtime>(
+    library: &mut Library,
+    app: AppHandle<R>,
+) -> trama_core::storage::Result<()> {
+    library.observe_knowledge(move |revision, kinds| {
+        if let Err(err) = app.emit("knowledge", KnowledgeEvent { revision, kinds }) {
+            eprintln!("trama: cannot send a knowledge event: {err}");
+        }
+    })
+}
+
+struct DesktopEvents<R: Runtime>(AppHandle<R>);
+
+impl<R: Runtime> trama_core::jobs::EventSink for DesktopEvents<R> {
+    fn send(&self, event: JobEvent) {
+        let app = &self.0;
         if let Err(err) = app.emit(JOB_EVENT, JobPayload::new(&event.job, event.progress)) {
             eprintln!("trama: cannot send a job event to the frontend: {err}");
         }
-        crate::recording::on_job(&app, &event.job);
-        crate::activity::on_job(&app, &event.job, event.progress);
-        crate::doubts::on_job(&app, &event.job);
-    })
+        crate::recording::on_job(app, &event.job);
+        crate::activity::on_job(app, &event.job, event.progress);
+        crate::doubts::on_job(app, &event.job);
+    }
+
+    fn idle_day(&self, library: &SharedLibrary) -> bool {
+        crate::trash::run_purge(&self.0, library)
+    }
+}
+
+/// Forwards job events to every window.
+pub fn event_sink<R: Runtime>(app: AppHandle<R>) -> Arc<dyn trama_core::jobs::EventSink> {
+    Arc::new(DesktopEvents(app))
 }
 
 fn parse_id(id: &str) -> Result<Id, String> {

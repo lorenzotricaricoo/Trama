@@ -259,7 +259,8 @@ fn start_core<R: Runtime>(
     app: &AppHandle<R>,
     library_dir: &Path,
 ) -> Result<jobs::Core, Box<dyn std::error::Error>> {
-    let library = Library::open(library_dir)?;
+    let mut library = Library::open(library_dir)?;
+    jobs::observe_knowledge(&mut library, app.clone())?;
     // The meeting page plays the tracks through the asset protocol, from this library only.
     app.asset_protocol_scope()
         .allow_directory(library.root().join(trama_core::storage::AUDIO_DIR), true)?;
@@ -499,8 +500,6 @@ pub fn run() {
                     Ok(jobs) => activity::seed(app.handle(), &jobs),
                     Err(err) => eprintln!("trama: cannot read the queued jobs: {err}"),
                 }
-                // What has been in the trash for 30 days goes now, then once a day.
-                trash::start_purge(app.handle(), Arc::clone(&core.library));
                 app.manage(core);
             }
             app.manage(models::start(app.handle())?);

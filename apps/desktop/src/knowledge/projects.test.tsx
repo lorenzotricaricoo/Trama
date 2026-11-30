@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -17,8 +17,19 @@ import { ProjectsScreen } from './ProjectsScreen';
 const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   page: null as unknown,
+  knowledge: undefined as
+    undefined | ((event: { payload: { revision: number; kinds: string[] } }) => void),
   versions: [] as unknown[],
   version: {} as Record<string, unknown>,
+}));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: async (name: string, handler: typeof core.knowledge) => {
+    if (name === 'knowledge') core.knowledge = handler;
+    return () => {
+      if (core.knowledge === handler) core.knowledge = undefined;
+    };
+  },
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -260,6 +271,14 @@ describe('Projects list', () => {
 });
 
 describe('Project page', () => {
+  it('updates the open project when a curator commit arrives without navigation', async () => {
+    renderProject();
+    await screen.findByText('Atlas kickoff');
+    core.page = page({ sources: [{ ...KICKOFF, title: 'After curation' }] });
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items', 'projects'] } }));
+    expect(await screen.findByText('After curation')).toBeInTheDocument();
+  });
+
   it('shows the items in force with their citations', async () => {
     renderProject();
     expect(await screen.findByRole('heading', { level: 1, name: /Atlas/ })).toBeInTheDocument();
