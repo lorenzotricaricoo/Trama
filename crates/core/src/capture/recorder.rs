@@ -263,9 +263,33 @@ impl Recording {
             max_data_bytes: options.max_track_bytes,
         };
         let spawn_err = |e: std::io::Error| CaptureError::new(error_code::INTERNAL, e);
+        let writer_stop = self.stop.clone();
+        let writer_observer = observer.clone();
         let writer = std::thread::Builder::new()
             .name(format!("capture-writer-{}", source.as_str()))
-            .spawn(move || writer::run(cfg, writer_rx))
+            .spawn(move || {
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    writer::run(cfg, writer_rx)
+                })) {
+                    Ok(outcome) => outcome,
+                    Err(_) => {
+                        // A writer owns one track's timeline and files. If it panics, stop
+                        // every supervisor so the other track cannot keep recording alone.
+                        writer_stop.store(true, Ordering::Release);
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            writer_observer.event(CaptureEvent::TrackProblem {
+                                source,
+                                code: error_code::WRITE_FAILED,
+                                detail: "capture writer panicked".to_owned(),
+                            });
+                        }));
+                        WriterOutcome {
+                            problems: vec![error_code::WRITE_FAILED],
+                            ..WriterOutcome::default()
+                        }
+                    }
+                }
+            })
             .map_err(spawn_err)?;
 
         let (faults_tx, faults_rx) = mpsc::channel();
@@ -391,8 +415,17 @@ impl Recording {
         }
         if panicked {
             return Err(CaptureError::new(
-                error_code::INTERNAL,
+                error_code::WRITE_FAILED,
                 "a capture thread panicked",
+            ));
+        }
+        if summaries
+            .iter()
+            .any(|track| track.problems.contains(&error_code::WRITE_FAILED))
+        {
+            return Err(CaptureError::new(
+                error_code::WRITE_FAILED,
+                "capture writer failed",
             ));
         }
         Ok(RecordingSummary {

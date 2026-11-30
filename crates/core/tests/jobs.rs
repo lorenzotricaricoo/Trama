@@ -310,6 +310,28 @@ fn a_crash_leaves_nothing_stuck() {
     assert!(Library::open(dir.path()).unwrap().recovery().is_empty());
 }
 
+#[test]
+fn recovery_queues_the_transcription_missing_after_stop_only_once() {
+    let (dir, _, mut library) = library();
+    let id = meeting(&mut library);
+    library
+        .set_meeting_status(id, MeetingStatus::Processing, Some(5_000))
+        .unwrap();
+    drop(library);
+    let library = Library::open(dir.path()).unwrap();
+    let jobs = library.active_jobs().unwrap();
+    assert_eq!(jobs.len(), 1, "a stopped recording must reach the runner");
+    assert_eq!(
+        (jobs[0].kind, jobs[0].target_id),
+        (JobKind::Transcribe, Some(id))
+    );
+    drop(library);
+    assert_eq!(
+        Library::open(dir.path()).unwrap().active_jobs().unwrap(),
+        jobs
+    );
+}
+
 // --- The runner ---
 
 #[test]

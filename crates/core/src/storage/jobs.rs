@@ -123,6 +123,8 @@ impl Job {
 pub struct Recovery {
     /// Jobs that were running, put back in the queue in their original place.
     pub requeued_jobs: Vec<Id>,
+    /// Jobs created for recordings stopped by an older version, before it queued transcription.
+    pub missing_transcriptions: Vec<Id>,
     /// Jobs that were running on their last attempt, marked failed.
     pub failed_jobs: Vec<Id>,
     /// Meetings that were recording, marked failed with
@@ -134,6 +136,7 @@ impl Recovery {
     pub fn is_empty(&self) -> bool {
         self.requeued_jobs.is_empty()
             && self.failed_jobs.is_empty()
+            && self.missing_transcriptions.is_empty()
             && self.interrupted_recordings.is_empty()
     }
 }
@@ -162,6 +165,29 @@ fn job_row(row: &Row<'_>) -> rusqlite::Result<Job> {
         updated_at: row.get(10)?,
         finished_at: row.get(11)?,
     })
+}
+
+fn insert_job(conn: &Connection, kind: JobKind, target_id: Id, now: Timestamp) -> Result<Id> {
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO job (id, kind, target_id, state, max_attempts, run_after, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?5, ?5)",
+        params![id.to_string(), kind.as_str(), target_id.to_string(), JOB_MAX_ATTEMPTS, now],
+    )?;
+    Ok(id)
+}
+
+fn check_audio(conn: &Connection, kind: JobKind, target_id: Id) -> Result<()> {
+    if kind == JobKind::Transcribe
+        && conn.query_row(
+            "SELECT audio_deleted_at IS NOT NULL FROM meeting WHERE source_id = ?1",
+            [target_id.to_string()],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return Err(StorageError::MeetingAudioDeleted);
+    }
+    Ok(())
 }
 
 fn load_job(conn: &Connection, id: Id) -> Result<Job> {
@@ -216,6 +242,23 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
             )?;
             recovery.requeued_jobs.push(job.id);
         }
+    }
+    // Older shells wrote processing first and queued the job separately. Only repair
+    // the gap between those writes: a cancelled or exhausted job stays terminal.
+    let orphaned: Vec<Id> = {
+        let mut stmt = tx.prepare(
+            "SELECT m.source_id FROM meeting m JOIN source s ON s.id = m.source_id
+             WHERE m.status = 'processing' AND s.deleted_at IS NULL AND m.audio_deleted_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = 'transcribe' AND j.target_id = m.source_id)
+             ORDER BY m.source_id",
+        )?;
+        stmt.query_map([], |row| id_column(row, 0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for id in orphaned {
+        recovery
+            .missing_transcriptions
+            .push(insert_job(&tx, JobKind::Transcribe, id, now)?);
     }
     let recordings: Vec<String> = {
         let mut stmt = tx.prepare(
@@ -285,6 +328,7 @@ impl Library {
             {
                 return Err(StorageError::Invalid("this job only applies to meetings"));
             }
+            check_audio(&tx, kind, target_id)?;
         }
         let existing = tx
             .query_row(
@@ -299,12 +343,7 @@ impl Library {
         let job = match existing {
             Some(job) => job,
             None => {
-                let id = new_id();
-                tx.execute(
-                    "INSERT INTO job (id, kind, target_id, state, max_attempts, run_after, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?5, ?5)",
-                    params![id.to_string(), kind.as_str(), target_id.to_string(), JOB_MAX_ATTEMPTS, now],
-                )?;
+                let id = insert_job(&tx, kind, target_id, now)?;
                 load_job(&tx, id)?
             }
         };
@@ -557,6 +596,9 @@ impl Library {
             return Err(StorageError::Invalid(
                 "only failed or cancelled jobs can be retried",
             ));
+        }
+        if let Some(target_id) = job.target_id {
+            check_audio(&self.conn, job.kind, target_id)?;
         }
         let duplicate = self.conn.execute(
             "UPDATE job SET state = 'queued', attempts = 0, run_after = ?2, updated_at = ?2,

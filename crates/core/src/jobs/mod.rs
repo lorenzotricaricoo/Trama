@@ -330,6 +330,22 @@ impl Runner {
         Ok(job)
     }
 
+    /// Stops a recording and schedules its transcription in the same transaction. Only
+    /// announce and wake the worker once both writes have committed.
+    pub fn finish_recording(&self, id: Id, duration_ms: i64) -> Result<Job> {
+        let job = lock(&self.shared.library).transaction(|library| {
+            library.set_meeting_status(
+                id,
+                crate::storage::MeetingStatus::Processing,
+                Some(duration_ms),
+            )?;
+            library.enqueue_job(JobKind::Transcribe, id)
+        })?;
+        self.shared.emit(job.clone(), None);
+        self.shared.notify();
+        Ok(job)
+    }
+
     /// Queues a pass with no target (or returns the one already queued) and wakes the
     /// worker.
     pub fn enqueue_pass(&self, kind: JobKind) -> Result<Job> {

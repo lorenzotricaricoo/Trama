@@ -187,7 +187,12 @@ impl Transcribe {
         } else {
             err.code
         };
-        match ctx.library().set_meeting_failed(id, code) {
+        let mut library = ctx.library();
+        if code == error_code::AUDIO_MISSING && library.meeting(id)?.status == MeetingStatus::Ready
+        {
+            return Ok(());
+        }
+        match library.set_meeting_failed(id, code) {
             // In the trash: nothing to write; restoring it settles the status.
             Ok(_) | Err(StorageError::NotFound { .. }) => Ok(()),
             Err(err) => Err(err.into()),

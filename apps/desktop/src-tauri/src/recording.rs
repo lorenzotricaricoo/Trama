@@ -28,7 +28,7 @@ use trama_core::capture::{
     CaptureBackend, CaptureError, CaptureEvent, CaptureObserver, Level, Recording, RecordingOptions,
 };
 use trama_core::jobs::lock;
-use trama_core::storage::{Id, Job, JobKind, JobState, MeetingStatus, RecordingNote, Timestamp};
+use trama_core::storage::{Id, Job, JobKind, JobState, RecordingNote, Timestamp};
 
 use crate::jobs::Core;
 
@@ -464,11 +464,8 @@ fn finish(core: &Core, meeting_id: Id, stopped: Result<u64, CaptureError>) -> Re
     match stopped {
         Ok(duration_ms) => {
             let duration = i64::try_from(duration_ms).unwrap_or(i64::MAX);
-            lock(&core.library)
-                .set_meeting_status(meeting_id, MeetingStatus::Processing, Some(duration))
-                .map_err(storage_error)?;
             core.runner
-                .enqueue(JobKind::Transcribe, meeting_id)
+                .finish_recording(meeting_id, duration)
                 .map_err(storage_error)?;
             Ok(())
         }

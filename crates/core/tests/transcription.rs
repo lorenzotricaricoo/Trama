@@ -818,11 +818,37 @@ fn a_retryable_failure_keeps_the_meeting_processing() {
 }
 
 #[test]
+fn retranscription_refuses_deleted_audio_and_keeps_the_transcript() {
+    let (_dir, library, runner, _) = start(FakeLoader::default());
+    let id = recorded_meeting(&mut lock(&library), "it");
+    let mut db = lock(&library);
+    db.complete_transcription(id, "test", &[]).unwrap();
+    let version = db.current_version(id).unwrap().unwrap();
+    db.mark_audio_deleted(id).unwrap();
+    drop(db);
+    let err = runner.enqueue(JobKind::Transcribe, id).unwrap_err();
+    assert!(matches!(
+        err,
+        trama_core::storage::StorageError::MeetingAudioDeleted
+    ));
+    assert_eq!(err.to_string(), error_code::AUDIO_MISSING);
+    let db = lock(&library);
+    assert_eq!(db.meeting(id).unwrap().status, MeetingStatus::Ready);
+    assert_eq!(db.current_version(id).unwrap().unwrap().id, version.id);
+    assert!(db.active_jobs().unwrap().is_empty());
+}
+
+#[test]
 fn deleted_audio_and_unknown_languages_fail_the_meeting() {
     let (_dir, library, runner, events) = start(FakeLoader::default());
     let deleted = recorded_meeting(&mut lock(&library), "it");
-    lock(&library).mark_audio_deleted(deleted).unwrap();
-    runner.enqueue(JobKind::Transcribe, deleted).unwrap();
+    // A legacy job queued before the audio disappeared still fails with a typed code.
+    {
+        let mut db = lock(&library);
+        db.enqueue_job(JobKind::Transcribe, deleted).unwrap();
+        db.mark_audio_deleted(deleted).unwrap();
+    }
+    runner.notify();
     let last = events.wait_for(finished).pop().unwrap();
     assert_eq!(
         last.job.error_code.as_deref(),

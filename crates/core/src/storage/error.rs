@@ -24,6 +24,10 @@ pub enum StorageError {
     #[error("invalid operation: {0}")]
     Invalid(&'static str),
 
+    /// Retention removed the meeting's audio. Its existing transcript remains readable.
+    #[error("audio_missing")]
+    MeetingAudioDeleted,
+
     /// The meeting's audio is in use, so it can't go to the trash now.
     #[error("the meeting is busy: {0}")]
     SourceBusy(SourceBusy),
