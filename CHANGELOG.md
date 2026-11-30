@@ -5,6 +5,28 @@ All notable changes to Trama are listed here. Versions follow
 [Conventional Commits](https://www.conventionalcommits.org/) merged since the previous
 release ([releasing](docs/development/releasing.md)).
 
+## [Unreleased]
+
+### Changed
+
+- The curator asks only about people and projects
+  ([ADR 0010](docs/adr/0010-curator-asks-only-about-people-and-projects.md),
+  [#212](https://github.com/lorenzotricaricoo/Trama/issues/212)). Decisions, actions,
+  requirements and open questions are recorded without asking, with their confidence and
+  quote. Closing an action, updating one or replacing a decision happens only when the
+  curator is sure; otherwise the new item is recorded next to the old one, which stays
+  as it is. The maintenance pass no longer asks about decisions that may contradict each
+  other or actions nobody mentions. **This version upgrades the library**: the open and
+  skipped questions about items, closings and replacements are closed; the ones you
+  answered keep their effect and stay in the history.
+
+### Start again
+
+A library used with 0.2.0, 0.2.1 or 0.2.2 holds what the curator asked about then, and
+what you left unanswered is closed by the upgrade, not recorded. Start the library again
+so the curator reads every source the new way
+([#153](https://github.com/lorenzotricaricoo/Trama/issues/153)).
+
 ## [0.2.2] - 2026-11-30
 
 A patch release for the curator, with fixes from the review of 0.2.0 and no new features.
