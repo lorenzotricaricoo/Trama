@@ -40,6 +40,7 @@
 //! evaluation in `evals/curator/` ([`eval`]).
 
 pub mod apply;
+pub mod confidence;
 pub mod eval;
 mod evidence;
 pub mod job;
