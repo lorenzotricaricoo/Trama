@@ -69,11 +69,12 @@ pub const MAINTAIN_AFTER_CURATIONS: usize = 20;
 /// Days an open action can go without news before the pass asks whether it is done.
 pub const STALE_ACTION_DAYS: i64 = 30;
 
-/// Pairs of people looked at per pass.
+/// Pairs of people looked at per pass. A pair the model dismissed, with what it would
+/// read now, takes no place: the next one does (B8).
 pub const MAX_PEOPLE_CANDIDATES: usize = 8;
-/// Pairs of projects looked at per pass.
+/// Pairs of projects looked at per pass, likewise.
 pub const MAX_PROJECT_CANDIDATES: usize = 4;
-/// Pairs of decisions looked at per pass.
+/// Pairs of decisions looked at per pass, likewise.
 pub const MAX_CONFLICT_CANDIDATES: usize = 6;
 /// Stale actions asked about per pass.
 pub const MAX_STALE_ACTIONS: usize = 10;
@@ -292,8 +293,8 @@ fn shares<T: PartialEq>(a: &[T], b: &[T]) -> bool {
     a.iter().any(|x| b.contains(x))
 }
 
-/// Pairs of people who may be the same person, the most likely first. `blocked` holds
-/// the subjects not to propose.
+/// Pairs of people who may be the same person, the most likely first, all of them (the
+/// pass keeps [`MAX_PEOPLE_CANDIDATES`]). `blocked` holds the subjects not to propose.
 pub fn person_candidates(people: &[PersonProfile], blocked: &HashSet<String>) -> Vec<Candidate> {
     let mut out = Vec::new();
     for (i, a) in people.iter().enumerate() {
@@ -342,10 +343,11 @@ pub fn person_candidates(people: &[PersonProfile], blocked: &HashSet<String>) ->
             }
         }
     }
-    best_first(out, MAX_PEOPLE_CANDIDATES)
+    best_first(out)
 }
 
-/// Pairs of projects that may be the same project, the most likely first.
+/// Pairs of projects that may be the same project, the most likely first, all of them
+/// (the pass keeps [`MAX_PROJECT_CANDIDATES`]).
 pub fn project_candidates(
     projects: &[ProjectProfile],
     blocked: &HashSet<String>,
@@ -384,7 +386,7 @@ pub fn project_candidates(
             }
         }
     }
-    best_first(out, MAX_PROJECT_CANDIDATES)
+    best_first(out)
 }
 
 /// The words of a decision that say what it is about: four letters or more.
@@ -406,7 +408,8 @@ fn decided(profile: &ItemProfile) -> (String, Timestamp, Timestamp) {
 }
 
 /// Pairs of decisions in force in the same project that may conflict, the most similar
-/// first. Decisions first said in the same source are left to the run on that source.
+/// first, all of them (the pass keeps [`MAX_CONFLICT_CANDIDATES`]). Decisions first said
+/// in the same source are left to the run on that source.
 pub fn conflict_candidates(decisions: &[ItemProfile], blocked: &HashSet<String>) -> Vec<Candidate> {
     let mut out = Vec::new();
     for (i, a) in decisions.iter().enumerate() {
@@ -444,17 +447,25 @@ pub fn conflict_candidates(decisions: &[ItemProfile], blocked: &HashSet<String>)
             }
         }
     }
-    best_first(out, MAX_CONFLICT_CANDIDATES)
+    best_first(out)
 }
 
-fn best_first(mut candidates: Vec<Candidate>, max: usize) -> Vec<Candidate> {
+fn best_first(mut candidates: Vec<Candidate>) -> Vec<Candidate> {
     candidates.sort_by(|a, b| {
         b.score
             .total_cmp(&a.score)
             .then_with(|| a.subject().cmp(&b.subject()))
     });
-    candidates.truncate(max);
     candidates
+}
+
+/// The most candidates of a check a pass looks at.
+fn max_candidates(check: Check) -> usize {
+    match check {
+        Check::SamePerson => MAX_PEOPLE_CANDIDATES,
+        Check::SameProject => MAX_PROJECT_CANDIDATES,
+        Check::ConflictingDecisions => MAX_CONFLICT_CANDIDATES,
+    }
 }
 
 // What the pass reads.
@@ -616,22 +627,8 @@ impl Plan {
         stale.truncate(MAX_STALE_ACTIONS);
 
         let mut project_names = HashMap::new();
-        let mut titles = HashMap::new();
         for project in library.projects()? {
             project_names.insert(project.id, project.name);
-        }
-        for candidate in &candidates {
-            if candidate.check != Check::SameProject {
-                continue;
-            }
-            for id in [candidate.drop, candidate.keep] {
-                if let Some(profile) = projects.iter().find(|p| p.project.id == id) {
-                    for &source in profile.sources.iter().take(TITLES_PER_PROJECT) {
-                        let title = library.source(source)?.title;
-                        titles.insert(source, title);
-                    }
-                }
-            }
         }
         Ok(Self {
             people: people.into_iter().map(|p| (p.person.id, p)).collect(),
@@ -640,9 +637,28 @@ impl Plan {
             candidates,
             stale: stale.into_iter().map(|(_, action)| action).collect(),
             project_names,
-            titles,
+            titles: HashMap::new(),
             utc_offset_minutes,
         })
+    }
+
+    /// Reads the titles the model sees for the projects of a candidate.
+    fn read_titles(&mut self, library: &Library, candidate: &Candidate) -> Result<()> {
+        if candidate.check != Check::SameProject {
+            return Ok(());
+        }
+        for id in [candidate.drop, candidate.keep] {
+            let Some(profile) = self.projects.get(&id) else {
+                continue;
+            };
+            for &source in profile.sources.iter().take(TITLES_PER_PROJECT) {
+                if let std::collections::hash_map::Entry::Vacant(entry) = self.titles.entry(source)
+                {
+                    entry.insert(library.source(source)?.title);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn quotes(evidence: &[Evidence]) -> Vec<String> {
@@ -709,6 +725,42 @@ impl Plan {
                 })
             }
         }
+    }
+
+    /// Keeps the most likely candidates of each check, up to its maximum, leaving out
+    /// those `model` dismissed (`checks`, see [`Library::maintenance_checks`]) and would
+    /// read the same about now: a candidate dismissed before does not take the place of
+    /// one never checked (B8). Reads the source titles of the candidates it looks at.
+    fn keep_room(
+        &mut self,
+        library: &Library,
+        model: Option<&str>,
+        checks: &HashMap<String, String>,
+    ) -> Result<()> {
+        let mut kept: HashMap<Check, usize> = HashMap::new();
+        for candidate in std::mem::take(&mut self.candidates) {
+            let count = kept.entry(candidate.check).or_default();
+            if *count >= max_candidates(candidate.check) {
+                continue;
+            }
+            self.read_titles(library, &candidate)?;
+            if let Some(model) = model
+                && !candidate.certain()
+            {
+                let view = CandidateView {
+                    id: String::new(),
+                    check: candidate.check.as_str(),
+                    a: self.record(candidate.check, candidate.drop),
+                    b: self.record(candidate.check, candidate.keep),
+                };
+                if checks.get(&candidate.subject()) == Some(&basis(model, &view)) {
+                    continue;
+                }
+            }
+            *kept.entry(candidate.check).or_default() += 1;
+            self.candidates.push(candidate);
+        }
+        Ok(())
     }
 }
 
@@ -1225,7 +1277,7 @@ impl Maintain {
     }
 
     fn attempt(&self, ctx: &JobContext) -> std::result::Result<(), JobError> {
-        let (plan, language, mut report) = {
+        let (mut plan, language, mut report) = {
             let mut library = ctx.library();
             let mut writer = Writer {
                 library: &mut library,
@@ -1257,7 +1309,13 @@ impl Maintain {
                 None
             }
         };
-        let checks = ctx.library().maintenance_checks()?;
+        let checks = {
+            let library = ctx.library();
+            let checks = library.maintenance_checks()?;
+            let model_id = model.as_ref().map(|m| m.model.model_id.as_str());
+            plan.keep_room(&library, model_id, &checks)?;
+            checks
+        };
         let mut views = Vec::new();
         let mut bases = HashMap::new();
         for (index, candidate) in plan.candidates.iter().enumerate() {

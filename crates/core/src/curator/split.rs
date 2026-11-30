@@ -4,7 +4,8 @@
 //! between lines. Each part repeats the meeting's header and the last lines of the part
 //! before it (the overlap), so an item said across the cut is seen whole at least once;
 //! the copies are merged afterwards. A line longer than a part on its own is cut between
-//! words. Sizes use the pessimistic [`Sizer`] of the summary.
+//! words. Sizes use the pessimistic [`Sizer`] of the summary. A part whose reply is cut
+//! at the output limit is halved between lines, or inside its only line ([`halves`]).
 
 use super::source::{Line, Origin, SourceText};
 use crate::providers::Sizer;
@@ -67,22 +68,128 @@ pub(crate) fn parts(source: &SourceText, max_tokens: usize, sizer: Sizer) -> Vec
 }
 
 /// The two halves of a part's body, each with the header: used when a reply on the
-/// whole part was cut at the output limit. `None` when the body has a single line.
+/// whole part was cut at the output limit. A body of a single line (a note of one long
+/// paragraph) is cut inside the line ([`halve_line`]). `None` when the body has a single
+/// line too short to cut.
 pub(crate) fn halves(lines: &[Line]) -> Option<(Vec<Line>, Vec<Line>)> {
     let header = lines
         .iter()
         .take_while(|l| l.origin == Origin::Header)
         .count();
     let body = &lines[header..];
-    if body.len() < 2 {
+    let (head, tail) = match body {
+        [] => return None,
+        [line] => {
+            let (head, tail) = halve_line(line)?;
+            (vec![head], vec![tail])
+        }
+        _ => {
+            let middle = body.len() / 2;
+            (body[..middle].to_vec(), body[middle..].to_vec())
+        }
+    };
+    let mut first = lines[..header].to_vec();
+    first.extend(head);
+    let mut second = lines[..header].to_vec();
+    second.extend(tail);
+    Some((first, second))
+}
+
+/// A line cut in two near its middle (X-10): after the end of a sentence in its middle
+/// half, or else between words, or else between two characters, never between a
+/// character and the marks that go with it. A meeting's line is cut after its
+/// `[HH:MM:SS] Speaker: ` prefix, which the second piece repeats, so the model still
+/// knows when and who. Both pieces keep their origin, and offsets that map the quotes
+/// found in them to the source as before: the second piece starts its offsets so that
+/// its text after the prefix keeps its own. `None` for a line of fewer than two
+/// characters after its prefix.
+fn halve_line(line: &Line) -> Option<(Line, Line)> {
+    let whole: Vec<char> = line.text.chars().collect();
+    let prefix = match line.origin {
+        Origin::Segment(_) | Origin::RecordingNote(_) => speaker_prefix(&whole),
+        _ => 0,
+    };
+    let chars = &whole[prefix..];
+    let len = chars.len();
+    if len < 2 {
         return None;
     }
-    let middle = body.len() / 2;
-    let mut first = lines[..header].to_vec();
-    first.extend_from_slice(&body[..middle]);
-    let mut second = lines[..header].to_vec();
-    second.extend_from_slice(&body[middle..]);
-    Some((first, second))
+    let middle = len / 2;
+    // Where the second piece may start: its first character, in the middle half.
+    let nearest = |fits: &dyn Fn(usize) -> bool| {
+        (len / 4..=len - len / 4)
+            .filter(|&at| at > 0 && at < len && fits(at))
+            .min_by_key(|&at| at.abs_diff(middle))
+    };
+    let word = |at: usize| chars[at - 1].is_whitespace() && !chars[at].is_whitespace();
+    let sentence = |at: usize| {
+        word(at)
+            && chars[..at - 1]
+                .iter()
+                .rev()
+                .find(|c| !c.is_whitespace())
+                .is_some_and(|c| matches!(c, '.' | '!' | '?' | '…' | ';'))
+    };
+    let at = nearest(&sentence)
+        .or_else(|| nearest(&word))
+        .or_else(|| nearest(&|at| !joined(chars[at - 1], chars[at])))
+        .unwrap_or(middle);
+    let head = Line {
+        text: whole[..prefix + at].iter().collect(),
+        origin: line.origin,
+        start: line.start,
+        repeated: line.repeated,
+    };
+    // The prefix, then the rest: a character of the rest at `prefix + j` of the piece is
+    // at `prefix + at + j` of the line. A quote that starts in the repeated prefix is
+    // placed at the start of the rest.
+    let tail = Line {
+        text: whole[..prefix].iter().chain(&chars[at..]).collect(),
+        origin: match line.origin {
+            Origin::Body(start) => Origin::Body(start + at),
+            other => other,
+        },
+        start: line.start + at,
+        repeated: prefix,
+    };
+    Some((head, tail))
+}
+
+/// Characters of the `[HH:MM:SS] Speaker: ` prefix at the start of a meeting's line; 0
+/// when it has none.
+fn speaker_prefix(chars: &[char]) -> usize {
+    let timed = chars.len() > 11
+        && chars[0] == '['
+        && chars[9] == ']'
+        && chars[10] == ' '
+        && chars[1..9].iter().enumerate().all(|(i, c)| {
+            if i == 2 || i == 5 {
+                *c == ':'
+            } else {
+                c.is_ascii_digit()
+            }
+        });
+    if !timed {
+        return 0;
+    }
+    chars[11..]
+        .windows(2)
+        .position(|pair| pair == [':', ' '])
+        .map_or(0, |at| 11 + at + 2)
+}
+
+/// Whether `next` belongs with `previous` in one character as the reader sees it: a
+/// combining mark (the general blocks, enough for the Latin, Greek and Cyrillic scripts),
+/// a joiner, a variation selector or a skin tone after a character, or anything after a
+/// zero-width joiner. Only the last resort of [`halve_line`] needs it, for a line with no
+/// space in its middle half.
+fn joined(previous: char, next: char) -> bool {
+    previous == '\u{200D}'
+        || matches!(next,
+            '\u{0300}'..='\u{036F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}'
+            | '\u{200C}' | '\u{200D}' | '\u{FE00}'..='\u{FE0F}' | '\u{1F3FB}'..='\u{1F3FF}'
+            | '\u{E0020}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}')
 }
 
 /// A line cut between words into pieces of at most `room` tokens (inside a word only if
@@ -114,6 +221,7 @@ fn cut(line: &Line, room: usize, sizer: Sizer) -> Vec<Line> {
             text: chars[from..to].iter().collect(),
             origin,
             start: line.start + from,
+            repeated: if from == 0 { line.repeated } else { 0 },
         });
         from = to;
     }
@@ -199,6 +307,86 @@ mod tests {
         assert_eq!(first.len(), header + 2);
         assert_eq!(second.len(), header + 3);
         assert_eq!(&second[..header], source.header());
-        assert!(halves(&meeting(1).lines).is_none());
+        let tiny = SourceText::from_text(SourceType::Note, "2026-11-04", "it", "a");
+        assert!(halves(&tiny.lines).is_none());
+    }
+
+    /// One segment is cut inside its text; the second piece repeats when and who, and
+    /// its quotes map to the source as in the whole line.
+    #[test]
+    fn a_halved_segment_repeats_its_time_and_speaker() {
+        let one = meeting(1);
+        let header = one.header().len();
+        let (first, second) = halves(&one.lines).unwrap();
+        assert_eq!((first.len(), second.len()), (header + 1, header + 1));
+        let (head, tail) = (&first[header].text, &second[header].text);
+        let prefix = "[00:00:00] Altri: ";
+        assert!(head.starts_with(prefix), "{head}");
+        assert!(tail.starts_with(prefix), "{tail}");
+        assert_eq!(
+            format!("{head}{}", &tail[prefix.len()..]),
+            one.lines[header].text
+        );
+        assert_eq!(second[header].origin, one.lines[header].origin);
+        let quote = "sul progetto";
+        let whole = crate::curator::evidence::find_in(&one.lines, quote).unwrap();
+        let halved = crate::curator::evidence::find_in(&second, quote).unwrap();
+        assert_eq!(halved, whole);
+        // A quote that starts in the repeated prefix is placed where the rest starts.
+        let rest = &tail[prefix.len()..];
+        let word = rest.split_whitespace().next().unwrap();
+        let from_prefix =
+            crate::curator::evidence::find_in(&second, &format!("Altri: {word}")).unwrap();
+        let only_word = crate::curator::evidence::find_in(&second, word).unwrap();
+        assert_eq!(from_prefix.span, only_word.span);
+        assert_eq!(
+            only_word.span.start,
+            one.lines[header].start + head.chars().count()
+        );
+        // A segment whose text is a single character is not cut.
+        let short = SourceText::from_text(
+            SourceType::Meeting,
+            "2026-11-04",
+            "it",
+            "Meeting\n\n[00:00:01] Io: a",
+        );
+        assert!(halves(&short.lines).is_none());
+    }
+
+    /// The two pieces of a note of one line, checked against the body.
+    fn halved_note(body: &str) -> (String, String) {
+        let source = SourceText::from_text(SourceType::Note, "2026-11-04", "it", body);
+        let (first, second) = halves(&source.lines).unwrap();
+        let (first, second) = (first.last().unwrap(), second.last().unwrap());
+        for piece in [first, second] {
+            let Origin::Body(start) = piece.origin else {
+                panic!()
+            };
+            let expected: String = body
+                .chars()
+                .skip(start)
+                .take(piece.text.chars().count())
+                .collect();
+            assert_eq!(expected, piece.text);
+        }
+        (first.text.clone(), second.text.clone())
+    }
+
+    #[test]
+    fn one_line_is_halved_by_sentence_then_by_word_then_by_character() {
+        // The end of a sentence nearest the middle.
+        let (first, second) =
+            halved_note("Prima frase lunga del testo. Seconda frase. Terza frase del testo qui.");
+        assert_eq!(first, "Prima frase lunga del testo. ");
+        assert_eq!(second, "Seconda frase. Terza frase del testo qui.");
+        // No sentence ends in the middle half: between words.
+        let (first, second) = halved_note("uno due tre quattro cinque sei sette otto");
+        assert_eq!(first, "uno due tre quattro ");
+        assert_eq!(second, "cinque sei sette otto");
+        // No space at all: between characters, not inside one with its accent.
+        let body = "e\u{301}".repeat(6);
+        let (first, second) = halved_note(&body);
+        assert_eq!(first, "e\u{301}".repeat(3));
+        assert_eq!(second, "e\u{301}".repeat(3));
     }
 }

@@ -675,10 +675,55 @@ How undo works:
 What the curator may not do (the user's decisions win, [ADR 0009](../adr/0009-curator-pipeline.md#what-it-may-do-on-its-own)):
 
 - apply again a change whose fingerprint the user undid (an undo by the curator does
-  not count), or whose record (an item, an assignment…) the user removed;
-- change a field the user changed last. Undoing is a change by the user, and a record
-  the user created counts as changed by the user in every field. The other fields of the
-  same change are still applied.
+  not count), or whose record (an item, an assignment…) the user removed. A mention of a
+  person (a quote, and a role they had none) is the same change in every source, so
+  undoing it refuses it from that source only: another source still quotes them;
+- change a field the user changed last. The other fields of the same change are still
+  applied.
+
+What counts as the user's edit of a field: the last change that wrote it, or the
+creation of the record, is a change by the user made
+
+- by hand: creating, editing, closing, removing or merging. A record the user created
+  counts as changed by the user in every field;
+- by undoing or redoing a change, the curator's or their own.
+
+Answering a doubt is also a change by the user (it has `doubt_id`), and it stays a
+refusal or an answer the curator respects: what the user answered "no" to, took back or
+undid is not applied again ([ADR 0009](../adr/0009-curator-pipeline.md#what-it-may-do-on-its-own)).
+But **on an item it is not an edit**: accepting a doubt takes the curator's proposal, so
+an item that exists, was closed or was marked replaced because the user accepted a doubt
+is still the curator's to update (text, owner, deadline) and close from later sources,
+like one it made on its own (decision of 2026-11-29, #178). A field the user then edits
+by hand is theirs again. A project created or an assignment made by answering a doubt
+stays the user's, as before, and so does an item the user accepted when its source no
+longer says it: the curator does not take it back.
+
+A "no" to changing an item writes nothing on the item, so the field guard does not see
+it. The curator remembers it from the doubt instead. Every answered doubt (`item`,
+`close_action` or `replace_decision`, from any source or from the maintenance pass)
+whose proposal closes or updates a known item, and whose answer is another option ("no",
+"still open", "dropped" for "done"…), makes the curator ask, never apply on its own, the
+same kind of change to that item: a doubt of the same kind, with the same operation
+(close or update) on the same item. While such a doubt is open, the curator does not
+ask the same again, and counts what it leaves out (`already open` in the run's log
+line). The same is: closing the item, whatever the state; marking the decision
+replaced, whichever decision replaces it (the newer decision is made anyway, only its
+link waits); updating the action with the same fields set to the same values, the text
+compared without case, punctuation or spacing. An update with a new text, owner or
+deadline is asked, so what the source says is not lost. A doubt that is skipped, or
+whose source is in the trash, is not open, and once the doubt is answered the next
+source to say the change asks again. An update is any update: a "no" to its new text also
+makes a new owner or deadline asked. The curator still applies on its own what it is
+sure of about other items, and the same source's refusals still drop a change outright.
+This holds for every item, also one the curator made on its own, where the "no" was
+already not seen before 2026-11-30.
+
+Purging a source from the trash deletes its doubts, and the changes made by answering
+them lose their `doubt_id`. An item the user accepted from a purged source then counts
+as made by hand: its fields are the user's, and the curator no longer changes them (the
+conservative side). A "no" to a doubt of a purged source no longer makes the curator
+ask.
 
 **Items changed by mistake in 0.2.0 and 0.2.1.** When the known items of a source's
 projects did not all fit in the linking request, a link could go to the wrong known item
@@ -757,7 +802,11 @@ tried again on its own: the page waits until a change touches it again.
 `language` (the app's language when it was written), `model`, `prompt_version`
 (`pages-v2`), `sections` (JSON: the fingerprint of each section's input), `created_at`. A
 new version rewrites only the sections whose fingerprint changed and copies the others; a
-different language rewrites them all. A version never changes once written.
+different language rewrites them all. A version never changes once written. A page
+whose facts are all gone (every item removed) gets an empty version, with no body,
+sections or citations, written without the model; the versions before it stay (#178).
+The next version is planned against the latest one that is not empty, so facts back
+from the trash copy their old sections, again without the model.
 
 The body has a `## <section>` heading per section (`goal` and `state` for a project;
 `role`, `work` and `actions` for a person), then one statement per line, ending with its
@@ -901,7 +950,8 @@ never changes anything on its own: everything it finds becomes a doubt with an e
     whether the action is still open, with the options `open` (it stays open, and the
     count starts again), `done` (the proposal) and `dropped`; the confidence is 0.5.
 - **Limits per pass**: 8 pairs of people, 4 of projects, 6 of decisions and 10 actions,
-  the strongest first. A pair of people or projects that is nearly certain (the same
+  the strongest first. A pair the model already found different, with what it would read
+  now, takes no place: the next one does (#178). A pair of people or projects that is nearly certain (the same
   name, or a close name backed by shared projects or people and the same role) is asked
   without the model.
 - **Without an extraction model** only those certain pairs and the actions nobody

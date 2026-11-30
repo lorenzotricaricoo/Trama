@@ -67,6 +67,10 @@ pub(crate) struct Line {
     pub origin: Origin,
     /// Characters of the whole text before this line.
     pub start: usize,
+    /// Characters at its start repeated from the line it was cut from (the
+    /// `[HH:MM:SS] Speaker: ` prefix of the second piece of a halved segment): a quote
+    /// that starts in them is placed just after them.
+    pub repeated: usize,
 }
 
 /// The user's names, as the curator's requests say them.
@@ -153,6 +157,7 @@ impl SourceText {
                 text: line.to_owned(),
                 origin,
                 start,
+                repeated: 0,
             });
             start += line.chars().count() + 1;
         }
@@ -222,6 +227,7 @@ impl SourceText {
                 text: line.to_owned(),
                 origin: Origin::Body(start),
                 start,
+                repeated: 0,
             });
             start += line.chars().count() + 1;
         }
@@ -303,6 +309,7 @@ impl SourceText {
                 text,
                 origin,
                 start,
+                repeated: 0,
             });
             start += len + 1;
         }

@@ -103,7 +103,11 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   overflowed 8,192 tokens in one request (#140). A part holds half the extraction's
   output limit in source tokens, about 4,000 by default, so a meeting of an hour is
   about five parts. A filter or linking request takes no more candidates than its reply
-  can answer within its own limit.
+  can answer within its own limit. A part halved after a cut reply (below) splits
+  between its lines; a part of one line, such as a note of one long paragraph, splits
+  inside it: at the end of a sentence near the middle, else between words, else between
+  characters (#178). A meeting's segment is cut after its `[HH:MM:SS] Speaker:` prefix,
+  which the second piece repeats.
 - **Truncated replies.** A reply is truncated when the provider says it stopped at the
   output limit, or when it spent every output token it was allowed: some providers
   close a cut structured reply and report a normal stop, so it would read as valid JSON
@@ -164,7 +168,11 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
     the recommended model changes.
 - The **user's answers win.** Answering a doubt, undoing a change or editing an item is
   recorded as a change by the user. The curator never applies the same change again over
-  the user's decision.
+  the user's decision. Accepting a doubt about an item is not an edit of it, though: the
+  curator may still update and close that item from later sources, until the user edits
+  it by hand ([data model](../architecture/data-model.md#change), #178). A "no" to
+  closing or updating an item, from any source or from the maintenance pass, makes that
+  kind of change to the item asked, never applied on its own.
 - The **maintenance pass** (the `maintain` job, [data model](../architecture/data-model.md#maintenance-pass))
   applies nothing on its own. It only asks: two people or two projects that may be the
   same, two decisions in force that may contradict each other, and an action open for a

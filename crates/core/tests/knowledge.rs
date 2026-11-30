@@ -1317,6 +1317,165 @@ fn the_curator_leaves_alone_the_fields_the_user_changed_last() {
     );
 }
 
+/// "Is this an action?" about a quote of `version`: yes creates the action.
+fn item_doubt(library: &mut Library, version: &Version, values: Value) -> (Doubt, Id) {
+    let item = Id::now_v7();
+    let doubt = library
+        .add_doubt(NewDoubt {
+            kind: DoubtKind::Item,
+            curation_id: None,
+            question: DoubtQuestion {
+                proposal: "yes".into(),
+                confidence: Some(0.6),
+                options: vec![
+                    DoubtOption {
+                        key: "yes".into(),
+                        changes: vec![ProposedChange {
+                            operation: Operation::Create,
+                            target_kind: TargetKind::Item,
+                            target_id: Some(item),
+                            after: fields(values),
+                            evidence: vec![quote(version, EvidenceRole::Opened, "Send the quote")],
+                            depends_on: None,
+                            depends_on_id: None,
+                        }],
+                    },
+                    DoubtOption {
+                        key: "no".into(),
+                        changes: vec![],
+                    },
+                ],
+            },
+            evidence: vec![quote(version, EvidenceRole::Opened, "Send the quote")],
+        })
+        .unwrap();
+    (doubt, item)
+}
+
+/// The created item of an answered doubt.
+fn accepted(library: &mut Library, doubt: &Doubt) -> Id {
+    let changes = library
+        .answer_doubt(doubt.id, DoubtAnswer::choose("yes"))
+        .unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].actor, Actor::User);
+    assert_eq!(changes[0].doubt_id, Some(doubt.id));
+    changes[0].target_id
+}
+
+#[test]
+fn an_item_accepted_through_a_doubt_is_the_curators_to_update_and_close() {
+    let (_dir, clock, mut library) = library();
+    let (_, version) = note(&mut library, "Send the quote to Bruno by Friday.");
+    let action = json!({"kind": "action", "text": "Send the quote", "due_on": "2026-12-04"});
+
+    // Accepting is not an edit: the curator rewords it, moves its deadline and closes it.
+    let (doubt, _) = item_doubt(&mut library, &version, action.clone());
+    let item = accepted(&mut library, &doubt);
+    clock.advance(MINUTE);
+    let update = applied(
+        library
+            .apply_change(NewChange::update(
+                Actor::Curator,
+                TargetKind::Item,
+                item,
+                fields(json!({"text": "Send the signed quote", "due_on": "2026-12-11"})),
+            ))
+            .unwrap(),
+    );
+    assert_eq!(
+        update.after,
+        fields(json!({"text": "Send the signed quote", "due_on": "2026-12-11"}))
+    );
+    applied(
+        library
+            .apply_change(NewChange::close(Actor::Curator, item, ItemState::Done))
+            .unwrap(),
+    );
+    assert_eq!(library.item(item).unwrap().item.state, ItemState::Done);
+
+    // Edited by hand after it was accepted: that field is the user's again.
+    let (doubt, _) = item_doubt(&mut library, &version, action.clone());
+    let item = accepted(&mut library, &doubt);
+    clock.advance(MINUTE);
+    library
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Item,
+            item,
+            fields(json!({"due_on": "2026-12-18"})),
+        ))
+        .unwrap();
+    let partial = applied(
+        library
+            .apply_change(NewChange::update(
+                Actor::Curator,
+                TargetKind::Item,
+                item,
+                fields(json!({"text": "Send the signed quote", "due_on": "2026-12-11"})),
+            ))
+            .unwrap(),
+    );
+    assert_eq!(
+        partial.after,
+        fields(json!({"text": "Send the signed quote"}))
+    );
+    assert_eq!(
+        library.item(item).unwrap().item.due_on.as_deref(),
+        Some("2026-12-18")
+    );
+
+    // A change of the curator the user undid stays undone, accepted item or not.
+    let (doubt, _) = item_doubt(&mut library, &version, action.clone());
+    let item = accepted(&mut library, &doubt);
+    let closed = applied(
+        library
+            .apply_change(NewChange::close(Actor::Curator, item, ItemState::Done))
+            .unwrap(),
+    );
+    library.undo_change(closed.id).unwrap();
+    assert!(matches!(
+        library
+            .apply_change(NewChange::close(Actor::Curator, item, ItemState::Done))
+            .unwrap(),
+        ChangeOutcome::Skipped(_)
+    ));
+    assert_eq!(library.item(item).unwrap().item.state, ItemState::Open);
+
+    // An answer taken back removes the item: the curator does not create it again.
+    let (doubt, _) = item_doubt(&mut library, &version, action.clone());
+    accepted(&mut library, &doubt);
+    library.unanswer_doubt(doubt.id).unwrap();
+    assert_eq!(
+        library
+            .apply_change(NewChange::create(
+                Actor::Curator,
+                TargetKind::Item,
+                fields(action),
+            ))
+            .unwrap(),
+        ChangeOutcome::Skipped(SkipReason::RefusedByUser)
+    );
+
+    // An item the user created by hand stays theirs in every field.
+    let (mine, _) = create_item(
+        &mut library,
+        Actor::User,
+        json!({"kind": "action", "text": "Call the bank"}),
+    );
+    assert_eq!(
+        library
+            .apply_change(NewChange::update(
+                Actor::Curator,
+                TargetKind::Item,
+                mine.id,
+                fields(json!({"due_on": "2026-12-02"})),
+            ))
+            .unwrap(),
+        ChangeOutcome::Skipped(SkipReason::ChangedByUser)
+    );
+}
+
 fn new_project_doubt(
     library: &mut Library,
     source: Id,

@@ -766,6 +766,78 @@ fn a_part_whose_extraction_is_still_cut_with_a_larger_limit_is_halved() {
 }
 
 #[test]
+fn a_note_of_one_long_paragraph_is_halved_by_sentence() {
+    const SENTENCES: usize = 24;
+    const TASK: &str = "Marco prepara il compito numero ";
+    let quote = |n: usize| format!("{TASK}{n} per Orsa");
+    let body = format!(
+        "Nota di lavoro, perché sì: {}",
+        (1..=SENTENCES)
+            .map(|n| format!("{}, è urgente.", quote(n)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    // An extraction of more than eight sentences is cut at the output limit, however
+    // large; the others find one action per sentence they read.
+    let server = MockServer::start_with(move |request: &Recorded| match step(request).as_str() {
+        "assignment" => chat(&no_assignment()),
+        "filter" => chat(&keep_all(request)),
+        "extraction" => {
+            let user = message(request, 1);
+            if user.matches(TASK).count() > 8 {
+                return chat_finished(&json!({"people": []}), "length");
+            }
+            let actions: Vec<Value> = user
+                .split(TASK)
+                .skip(1)
+                .map(|rest| {
+                    let n: usize = rest.split(' ').next().unwrap().parse().unwrap();
+                    let quote = quote(n);
+                    json!({"text": quote, "owner": "Marco", "status": "open", "due_on": null,
+                           "evidence": quote, "confidence": 0.8, "project": null})
+                })
+                .collect();
+            chat(&json!({"people": [], "decisions": [], "actions": actions,
+                         "requirements": [], "open_questions": []}))
+        }
+        other => panic!("{other}"),
+    });
+    let (_dir, mut library, client) = configured(&server, 100_000);
+    let note = library.create_note("Compiti", &body).unwrap();
+    let source = SourceText::from_library(&library, note.id, 0).unwrap();
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    assert_eq!(curation.parts, 1);
+    // 24 sentences on one line, halved into 12 + 12, then into 6 + 6 + 6 + 6.
+    assert_eq!(curation.halvings, 3);
+    assert_eq!(curation.items().count(), SENTENCES);
+    // The quotes still point at the characters of the note.
+    for item in curation.items() {
+        let Anchor::Text {
+            char_start,
+            char_end,
+        } = item.evidence.anchor
+        else {
+            panic!("{item:?}");
+        };
+        let quoted: String = body
+            .chars()
+            .skip(char_start as usize)
+            .take((char_end - char_start) as usize)
+            .collect();
+        assert_eq!(quoted, item.evidence.quote);
+    }
+    // Each half ends at the end of a sentence.
+    for request in server.requests().iter().filter(|r| step(r) == "extraction") {
+        let user = message(request, 1);
+        assert_eq!(
+            user.matches(TASK).count(),
+            user.matches("è urgente.").count()
+        );
+    }
+}
+
+#[test]
 fn many_candidates_are_judged_in_several_filter_requests() {
     let server = MockServer::start_with(per_line_responder);
     let (_dir, _library, client) = configured(&server, 100_000);
