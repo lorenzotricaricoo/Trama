@@ -493,3 +493,11 @@ source-project-unlink = Togli da { $name }
 source-project-linked = Aggiunto a { $name }.
 source-project-unlinked = Tolto da { $name }.
 source-project-failed = Non riesco a cambiare i progetti adesso.
+
+read-retry = Riprova
+read-home-failed = Impossibile caricare la Home.
+read-sources-failed = Impossibile caricare le fonti.
+read-search-failed = Impossibile cercare nelle fonti.
+read-curator-failed = Impossibile caricare il lavoro del curatore per questa fonte.
+read-people-failed = Impossibile caricare le persone.
+project-style-changed = Aspetto del progetto aggiornato.

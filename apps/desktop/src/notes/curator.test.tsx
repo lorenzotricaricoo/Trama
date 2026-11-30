@@ -9,6 +9,7 @@ import NoteScreen from './NoteScreen';
 
 /** A core in memory, behind the commands of `notes.rs` and `source_knowledge.rs`. */
 const core = vi.hoisted(() => ({
+  fail: null as string | null,
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   body: '',
   knowledge: null as SourceKnowledge | null,
@@ -30,6 +31,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
   invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
     core.calls.push({ cmd, args });
+    if (core.fail === cmd) return Promise.reject(new Error('read failed'));
     switch (cmd) {
       case 'get_note':
         return Promise.resolve({
@@ -144,6 +146,7 @@ beforeAll(async () => {
 }, 30_000);
 
 beforeEach(() => {
+  core.fail = null;
   core.calls.length = 0;
   core.body = BODY;
   core.knowledge = null;
@@ -152,6 +155,17 @@ beforeEach(() => {
 });
 
 describe('Note page: the curator (phase 2)', () => {
+  it('shows a failed read and retries it', async () => {
+    core.knowledge = knowledge();
+    core.fail = 'get_source_knowledge';
+    const { user } = show();
+    const error = await within(await aside()).findByRole('alert');
+    core.fail = null;
+    await user.click(within(error).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Decision')).toBeInTheDocument();
+    expect(within(await aside()).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('lists what the curator extracted, and a passage is selected in the editor', async () => {
     core.knowledge = knowledge();
     const { user } = show();
@@ -213,6 +227,7 @@ describe('Note page: the curator (phase 2)', () => {
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nMore.' } }));
     await waitFor(() => expect(commands('save_note')).toHaveLength(1));
     expect(await within(column).findByText(/earlier version of the note/)).toBeInTheDocument();
+    expect(commands('get_source_knowledge')).toHaveLength(1);
     // The items found in the earlier version still show.
     expect(within(column).getByText(/Sign-in only through the company SSO/)).toBeInTheDocument();
   });

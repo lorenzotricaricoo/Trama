@@ -11,6 +11,7 @@ import { SourcesScreen } from './SourcesScreen';
 
 /** A core in memory, behind the same commands as `notes.rs`. */
 const core = vi.hoisted(() => ({
+  fail: null as string | null,
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   rows: [] as SourceRow[],
   results: [] as SearchResult[],
@@ -20,6 +21,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
   invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
     core.calls.push({ cmd, args });
+    if (core.fail === cmd) return Promise.reject(new Error('read failed'));
     switch (cmd) {
       case 'list_sources': {
         const kind = args.kind as string | null;
@@ -35,6 +37,10 @@ vi.mock('@tauri-apps/api/core', () => ({
           next: null,
         });
       }
+      case 'get_home':
+        return Promise.resolve(null);
+      case 'list_doubts':
+        return Promise.resolve([]);
       case 'source_counts': {
         const project = args.project as string | null;
         const rows = core.rows.filter(
@@ -77,6 +83,7 @@ const NOTE = row({ id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
 const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
 
 beforeEach(() => {
+  core.fail = null;
   core.calls.length = 0;
   core.rows = [SYNC, BUSY, NOTE];
   core.results = [];
@@ -119,6 +126,16 @@ function showSources(jobs: Job[] = [], projects: Project[] | null = null) {
 }
 
 describe('Sources', () => {
+  it('shows a failed read and retries it', async () => {
+    core.fail = 'list_sources';
+    const { user } = showSources();
+    const error = await screen.findByRole('alert');
+    core.fail = null;
+    await user.click(within(error).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Roadmap sync')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('lists meetings and notes with their status and length, and filters them', async () => {
     const { user, onOpenNote } = showSources();
     const list = await screen.findByRole('grid', { name: 'Sources' });

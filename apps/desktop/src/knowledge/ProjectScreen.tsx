@@ -1,5 +1,6 @@
-import { useCoreQuery } from './useCoreQuery';
 import { useKnowledgeRevision } from './useKnowledgeRevision';
+import { useKnowledgePage } from './useKnowledgePage';
+import { PageActions } from './PageActions';
 import { motion, type Variants } from 'motion/react';
 import { useCallback, useRef, useState } from 'react';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
@@ -9,15 +10,8 @@ import type { SourceRow } from '../notes/api';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
-import {
-  ArrowsMergeIcon,
-  ChatTeardropTextIcon,
-  ClockCounterClockwiseIcon,
-  CopyIcon,
-  DotsThreeIcon,
-  FoldersIcon,
-  PencilSimpleIcon,
-} from '../ui/icons';
+import { ReadFailure } from '../ui/ReadFailure';
+import { ArrowsMergeIcon, CopyIcon, DotsThreeIcon, PencilSimpleIcon } from '../ui/icons';
 import {
   getProjectPage,
   mergeProjects,
@@ -82,7 +76,7 @@ export default function ProjectScreen({
   const format = useSourceFormat();
   const day = useDay();
   const revision = useKnowledgeRevision();
-  const query = useCoreQuery(() => getProjectPage(projectId), [projectId, revision]);
+  const query = useKnowledgePage(projectId, revision, getProjectPage);
   const page = query.data?.project.id === projectId ? query.data : undefined;
   const [merging, setMerging] = useState(false);
   const [history, setHistory] = useState(false);
@@ -105,16 +99,7 @@ export default function ProjectScreen({
   if (query.status === 'failed') {
     return (
       <div className="screen">
-        <section className="empty" role="alert">
-          <span className="empty-ic" aria-hidden>
-            <FoldersIcon />
-          </span>
-          <h1 className="empty-title">{t('project-load-failed-title')}</h1>
-          <p className="empty-body">{t('project-load-failed-body')}</p>
-          <Button className="btn" onPress={query.retry}>
-            {t('sources-trash-retry')}
-          </Button>
-        </section>
+        <ReadFailure retry={query.retry} message={t('project-load-failed-title')} />
       </div>
     );
   }
@@ -137,7 +122,7 @@ export default function ProjectScreen({
   };
   const restyle = (changes: { icon?: string; color?: ProjectColor }) => {
     updateProject(project.id, changes)
-      .then(() => onChanged())
+      .then((change) => announce(t('project-style-changed'), change))
       .catch((error: unknown) => {
         console.error('Cannot change the project icon', error);
         onNotice(t('project-edit-failed'));
@@ -217,16 +202,11 @@ export default function ProjectScreen({
             />
           </div>
         </div>
-        <div className="pj-acts">
-          <Button className="btn" onPress={() => notesRef.current?.write()}>
-            <ChatTeardropTextIcon aria-hidden />
-            {t('note-write')}
-          </Button>
-          <Button className="btn" onPress={() => setHistory(true)}>
-            <ClockCounterClockwiseIcon aria-hidden />
-            {t('project-history')}
-            <span className="pj-count">{page.history}</span>
-          </Button>
+        <PageActions
+          write={() => notesRef.current?.write()}
+          history={() => setHistory(true)}
+          count={page.history}
+        >
           <Button className="btn pj-primary" onPress={copyBrief}>
             <CopyIcon aria-hidden />
             {t('project-copy-brief')}
@@ -257,7 +237,7 @@ export default function ProjectScreen({
               </Menu>
             </Popover>
           </MenuTrigger>
-        </div>
+        </PageActions>
       </motion.header>
 
       <div className="pj-body">

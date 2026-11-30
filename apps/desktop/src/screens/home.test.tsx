@@ -9,6 +9,7 @@ import { HomeScreen, weekStart } from './HomeScreen';
 
 /** A core in memory, behind the commands Home reads (`home.rs`, `doubts.rs`, `notes.rs`). */
 const core = vi.hoisted(() => ({
+  fail: null as string | null,
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   rows: [] as SourceRow[],
   overview: null as HomeOverview | null,
@@ -21,6 +22,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
   invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
     core.calls.push({ cmd, args });
+    if (core.fail === cmd) return Promise.reject(new Error('read failed'));
     switch (cmd) {
       case 'list_sources':
         return Promise.resolve({
@@ -169,6 +171,7 @@ function showHome(doubtCount = 1) {
 }
 
 beforeEach(() => {
+  core.fail = null;
   core.calls = [];
   core.held = null;
   core.rows = [KICKOFF];
@@ -177,6 +180,16 @@ beforeEach(() => {
 });
 
 describe('Home (phase 2)', () => {
+  it('shows a failed read and retries it', async () => {
+    core.fail = 'get_home';
+    const { user } = showHome();
+    const error = await screen.findByRole('alert');
+    core.fail = null;
+    await user.click(within(error).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('meetings this week')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('counts the week and shows the meetings with their project', async () => {
     showHome(3);
     expect(await screen.findByText('meetings this week')).toBeInTheDocument();

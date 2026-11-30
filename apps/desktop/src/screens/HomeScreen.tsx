@@ -1,18 +1,15 @@
+import { ReadFailure } from '../ui/ReadFailure';
+import { useCoreQuery } from '../knowledge/useCoreQuery';
+import { useKnowledgeRevision } from '../knowledge/useKnowledgeRevision';
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Button, GridList, GridListItem } from 'react-aria-components';
 import { answerDoubt, listDoubts, unanswerDoubt, type DoubtCard } from '../doubts/api';
 import { choices, question, type Choice } from '../doubts/choices';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
-import {
-  getHome,
-  type HistoryEntry,
-  type HomeOverview,
-  type HomePerson,
-  type Project,
-} from '../knowledge/api';
+import { getHome, type HistoryEntry, type HomePerson, type Project } from '../knowledge/api';
 import type { OpenCitation } from '../knowledge/Citations';
 import { citationHint, initials, personName } from '../knowledge/format';
 import { historyTag } from '../knowledge/HistoryDrawer';
@@ -114,10 +111,6 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const { t, locale } = useI18n();
   const format = useSourceFormat();
-  const [meetings, setMeetings] = useState<SourceRow[] | null>(() => (isTauri() ? null : []));
-  const [notes, setNotes] = useState<SourceRow[] | null>(() => (isTauri() ? null : []));
-  const [overview, setOverview] = useState<HomeOverview | null>(null);
-  const [doubts, setDoubts] = useState<DoubtCard[] | null>(null);
   const [own, setOwn] = useState(0);
   const [answering, setAnswering] = useState<string | null>(null);
   const today = useMemo(
@@ -142,60 +135,21 @@ export function HomeScreen({
   }, [reload, onKnowledgeChanged]);
   const { undo } = useUndoRedo(onNotice, changed);
 
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    Promise.all([
+  const knowledgeRevision = useKnowledgeRevision();
+  const query = useCoreQuery(async () => {
+    if (!isTauri()) return { meetings: [], notes: [], overview: null, doubts: [] };
+    const [latest, recent, overview, doubts] = await Promise.all([
       listSources({ kind: 'meeting', limit: TILE_ROWS }),
       listSources({ kind: 'note', limit: TILE_ROWS }),
-    ])
-      .then(([latest, recent]) => {
-        if (!active) return;
-        setMeetings(latest.sources);
-        setNotes(recent.sources);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read the overview', error);
-        if (active) {
-          setMeetings([]);
-          setNotes([]);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [jobsKey, revision, own]);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    getHome(weekStart(locale))
-      .then((found) => {
-        if (active) setOverview(found);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read the curator tiles', error);
-      });
-    return () => {
-      active = false;
-    };
-  }, [locale, jobsKey, revision, own, projectsRevision, doubtCount]);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    listDoubts()
-      .then((found) => {
-        if (active) setDoubts(found);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read the doubts', error);
-        if (active) setDoubts([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [doubtCount, own]);
+      getHome(weekStart(locale)),
+      listDoubts(),
+    ]);
+    return { meetings: latest.sources, notes: recent.sources, overview, doubts };
+  }, [locale, jobsKey, revision, own, projectsRevision, doubtCount, knowledgeRevision]);
+  const meetings = query.data?.meetings ?? null;
+  const notes = query.data?.notes ?? null;
+  const overview = query.data?.overview ?? null;
+  const doubts = query.data?.doubts ?? null;
 
   const empty =
     meetings?.length === 0 &&
@@ -271,7 +225,9 @@ export function HomeScreen({
 
       {onSetup && <SetupTile onOpen={onSetup} />}
 
-      {empty ? (
+      {query.status === 'failed' ? (
+        <ReadFailure retry={query.retry} message={t('read-home-failed')} />
+      ) : empty ? (
         <motion.section className="empty" variants={rise} aria-label={t('home-empty-title')}>
           <span className="empty-ic" aria-hidden>
             <HouseIcon />
