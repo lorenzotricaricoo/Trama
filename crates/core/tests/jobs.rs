@@ -54,6 +54,47 @@ fn state_is(id: Id, state: JobState) -> impl Fn(&JobEvent) -> bool {
     move |event| event.job.id == id && event.job.state == state && event.progress.is_none()
 }
 
+struct IdleEvents(std::sync::mpsc::Sender<(Timestamp, bool)>);
+
+impl EventSink for IdleEvents {
+    fn send(&self, _event: JobEvent) {}
+
+    fn idle_day(&self, library: &SharedLibrary) -> bool {
+        let result = match library.try_lock() {
+            Ok(library) => (library.now(), true),
+            Err(_) => (0, false),
+        };
+        let _ = self.0.send(result);
+        true
+    }
+}
+
+#[test]
+fn idle_day_runs_outside_the_lock_after_wall_time_advances() {
+    let (_dir, clock, library) = common::library();
+    let library = Arc::new(Mutex::new(library));
+    let (tx, rx) = channel();
+    let runner = Runner::start(Arc::clone(&library), vec![], Arc::new(IdleEvents(tx)));
+
+    let (first, first_unlocked) = rx.recv_timeout(PATIENCE).unwrap();
+    assert_eq!(first, ManualClock::START);
+    assert!(
+        first_unlocked,
+        "the idle callback must run outside the library lock"
+    );
+
+    clock.advance(DAY + 1);
+    runner.request_sweep();
+    let (second, second_unlocked) = rx.recv_timeout(PATIENCE).unwrap();
+    assert_eq!(second, ManualClock::START + DAY + 1);
+    assert!(
+        second_unlocked,
+        "the daily callback must run outside the library lock"
+    );
+
+    runner.stop();
+}
+
 /// Simulates a transcription: ten steps, reporting progress, stopping when asked. Steps
 /// after `pause_at` wait until `gate` opens, so a test can stop the core mid-way.
 struct Steps {
