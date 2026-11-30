@@ -181,14 +181,28 @@ mod tests {
     fn schema_11_upgrades_with_an_unset_trash_interrupt_marker() {
         let mut conn = memory();
         migrate(&mut conn, &MIGRATIONS[..11]).unwrap();
+        conn.execute(
+            "INSERT INTO source (id, kind, occurred_at, created_at, updated_at)
+             VALUES ('legacy', 'note', 1, 1, 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO job (id, kind, target_id, state, max_attempts, run_after, created_at, updated_at)
+             VALUES ('legacy-job', 'curate', 'legacy', 'done', 5, 1, 1, 1)",
+            [],
+        )
+        .unwrap();
         migrate(&mut conn, MIGRATIONS).unwrap();
         assert_eq!(schema_version(&conn).unwrap(), SCHEMA_VERSION);
-        let marker: String = conn.query_row(
-            "SELECT dflt_value FROM pragma_table_info('job') WHERE name = 'interrupted_by_trash'",
-            [],
-            |row| row.get(0),
-        ).unwrap();
-        assert_eq!(marker, "0");
+        let marker: bool = conn
+            .query_row(
+                "SELECT interrupted_by_trash FROM job WHERE id = 'legacy-job'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!marker);
     }
 
     /// Phase 1 data in every table of schema version 5.

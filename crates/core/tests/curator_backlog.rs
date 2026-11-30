@@ -6,7 +6,7 @@
 mod common;
 
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use common::http::{MockServer, Recorded, Reply};
@@ -48,6 +48,26 @@ impl Events {
             let _ = tx.lock().unwrap().send(event);
         };
         (Arc::new(sink), Self(rx))
+    }
+
+    fn gated_sink() -> (Arc<dyn EventSink>, Self, Arc<(Mutex<bool>, Condvar)>) {
+        let (tx, rx) = channel();
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let block = Arc::clone(&gate);
+        let sink = move |event: JobEvent| {
+            let is_claimed_curate = event.job.kind == JobKind::Curate
+                && event.progress == Some(0.0)
+                && event.job.state == JobState::Running;
+            let _ = tx.send(event);
+            if is_claimed_curate {
+                let (released, wake) = &*block;
+                let mut released = released.lock().unwrap();
+                while !*released {
+                    released = wake.wait(released).unwrap();
+                }
+            }
+        };
+        (Arc::new(sink), Self(rx), gate)
     }
 
     #[track_caller]
@@ -193,6 +213,19 @@ impl Setup {
         ];
         let runner = Runner::start(Arc::clone(&self.library), handlers, sink);
         (runner, events)
+    }
+
+    fn start_gated(&self) -> (Runner, Events, Arc<(Mutex<bool>, Condvar)>) {
+        let (sink, events, gate) = Events::gated_sink();
+        let handlers: Vec<Arc<dyn JobHandler>> = vec![
+            Arc::new(Summarize::new(self.secrets.clone(), config())),
+            Arc::new(Curate::new(self.secrets.clone(), config()).with_utc_offset(|_| 60)),
+        ];
+        (
+            Runner::start(Arc::clone(&self.library), handlers, sink),
+            events,
+            gate,
+        )
     }
 
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
@@ -1155,11 +1188,80 @@ fn trash_after_claim_before_read_queues_one_retry_without_a_curation() {
     let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
     assert_eq!(claimed.target_id, Some(source));
     library.trash(source).unwrap();
+    library.restore(source).unwrap();
+    assert!(curations_queued(&library, source).is_empty());
     library.finish_job(claimed.id).unwrap();
     let version = library.current_version(source).unwrap().unwrap().id;
     assert!(library.curations(version).unwrap().is_empty());
+    assert_eq!(library.next_cut_short_source().unwrap(), Some(source));
+    drop(library);
+
+    // The marker survives a reopen. Idle recovery can still find this restored source.
+    let Setup {
+        _dir: directory,
+        clock,
+        library: shared,
+        ..
+    } = setup;
+    drop(shared);
+    let reopened = Library::open_with_clock(directory.path(), Box::new(clock)).unwrap();
+    assert_eq!(reopened.next_cut_short_source().unwrap(), Some(source));
+    assert_eq!(curations_queued(&reopened, source).len(), 0);
+}
+
+#[test]
+fn curate_claimed_then_trashed_before_prepare_writes_nothing_and_is_retried() {
+    let server = MockServer::start();
+    let (setup, _meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
+    let source = setup
+        .lib()
+        .create_note("Pre-read", "A note to curate.")
+        .unwrap()
+        .id;
+    let (runner, events, gate) = setup.start_gated();
+    runner.enqueue(JobKind::Curate, source).unwrap();
+    events.wait_for(|event| {
+        event.job.kind == JobKind::Curate
+            && event.job.state == JobState::Running
+            && event.progress == Some(0.0)
+    });
+    setup.lib().trash(source).unwrap();
+    let (released, wake) = &*gate;
+    *released.lock().unwrap() = true;
+    wake.notify_all();
+    let finished = events.wait_for(|event| {
+        event.job.kind == JobKind::Curate
+            && event.job.state == JobState::Done
+            && event.progress.is_none()
+    });
+    runner.stop();
+    assert!(server.requests().is_empty(), "the provider was not read");
+
+    let mut library = setup.lib();
+    assert!(
+        library
+            .curations(library.current_version(source).unwrap().unwrap().id)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(finished.job.state, JobState::Done);
     library.restore(source).unwrap();
     assert_eq!(curations_queued(&library, source).len(), 1);
+}
+
+#[test]
+fn a_completed_noop_curate_job_is_not_requeued_after_trash() {
+    let server = MockServer::start();
+    let (setup, _meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
+    let mut library = setup.lib();
+    let source = library.create_note("Still writing", "Draft.").unwrap().id;
+    library.enqueue_job(JobKind::Curate, source).unwrap();
+    let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+    library.finish_job(claimed.id).unwrap();
+    library.trash(source).unwrap();
+    library.restore(source).unwrap();
+    assert_eq!(library.next_cut_short_source().unwrap(), None);
+    assert!(curations_queued(&library, source).is_empty());
 }
 
 /// X-01 of #154, in the pass after the backlog: a source read again only in part is read

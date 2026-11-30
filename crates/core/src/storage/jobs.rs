@@ -251,22 +251,6 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
 }
 
 impl Library {
-    /// Whether trash interrupted this running curation. This private marker is used to
-    /// avoid recording an artificial failed curation and to recognize its retry.
-    pub(crate) fn curation_interrupted_by_trash(&self, job_id: Id) -> Result<bool> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT interrupted_by_trash AND NOT EXISTS (
-                 SELECT 1 FROM curation WHERE job_id = job.id
-             ) FROM job WHERE id = ?1 AND kind = 'curate'",
-                [job_id.to_string()],
-                |row| row.get::<_, bool>(0),
-            )
-            .optional()?
-            .unwrap_or(false))
-    }
-
     /// What opening the library repaired from a run that did not stop cleanly.
     pub fn recovery(&self) -> &Recovery {
         &self.recovery
