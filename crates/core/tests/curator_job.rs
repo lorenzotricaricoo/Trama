@@ -335,6 +335,12 @@ const FARO: &str = "Per il portale Faro decidiamo di usare Postgres.";
 /// The fake model for two meetings on Orsa: the first opens an action and takes a
 /// decision; the second closes the action and replaces the decision.
 fn two_meetings(request: &Recorded) -> Reply {
+    two_meetings_linked_at(request, 0.93, 0.91)
+}
+
+/// [`two_meetings`], with the confidence of the links of the second meeting: closing the
+/// action and replacing the decision.
+fn two_meetings_linked_at(request: &Recorded, closes: f64, replaces: f64) -> Reply {
     let user = user(request);
     let first = user.contains("preparo io il piano");
     match step(request).as_str() {
@@ -412,11 +418,211 @@ fn two_meetings(request: &Recorded) -> Reply {
             let sent = id_of(&new, "inviato");
             let moved = id_of(&new, "19 maggio");
             links(&[
-                (&sent, &plan, "closes", 0.93),
-                (&moved, &date, "replaces", 0.91),
+                (&sent, &plan, "closes", closes),
+                (&moved, &date, "replaces", replaces),
             ])
         }
         other => panic!("unexpected request {other}"),
+    }
+}
+
+/// The two meetings of [`two_meetings`] curated in order, with links of `confidence`;
+/// returns the library's Orsa and the setup.
+fn closing_at(confidence: f64) -> (Setup, Id) {
+    let server = MockServer::start_with(move |request: &Recorded| {
+        two_meetings_linked_at(request, confidence, confidence)
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, first, second) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        user_project(&mut library, "Faro", "Portale web self-service.");
+        let first = meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO]);
+        let second = meeting(
+            &mut library,
+            ManualClock::START + 7 * common::DAY,
+            &[PLAN_DONE, NEW_DATE],
+        );
+        (orsa, first, second)
+    };
+    let (runner, events) = setup.start();
+    for id in [first, second] {
+        runner.enqueue(JobKind::Summarize, id).unwrap();
+        assert_eq!(events.curation_settles().state, JobState::Done);
+    }
+    runner.stop();
+    (setup, orsa)
+}
+
+/// Orsa's items of `kind`, as (text, state).
+fn orsa_items(library: &Library, orsa: Id, kind: ItemKind) -> Vec<(String, ItemState)> {
+    let mut items: Vec<(String, ItemState)> = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(kind),
+            ..ItemFilter::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|i| (i.item.text, i.item.state))
+        .collect();
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    items
+}
+
+/// ADR 0010: a closing and a replacement below the threshold are not made and not asked
+/// about. The action stays open and the decision in force; what the meeting said is
+/// recorded next to them.
+#[test]
+fn a_closing_below_the_threshold_leaves_the_action_open_and_records_the_new_item() {
+    let (setup, orsa) = closing_at(0.6);
+    let library = setup.lib();
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert_eq!(
+        orsa_items(&library, orsa, ItemKind::Action),
+        [
+            (
+                "Il piano di comunicazione di Orsa è stato inviato".to_owned(),
+                ItemState::Done
+            ),
+            (
+                "Preparare il piano di comunicazione di Orsa".to_owned(),
+                ItemState::Open
+            ),
+        ]
+    );
+    assert_eq!(
+        orsa_items(&library, orsa, ItemKind::Decision),
+        [
+            (
+                "Il lancio di Orsa slitta al 19 maggio".to_owned(),
+                ItemState::Active
+            ),
+            (
+                "Il lancio di Orsa è il 12 maggio".to_owned(),
+                ItemState::Active
+            ),
+        ]
+    );
+}
+
+/// The same closing and replacement at the threshold are made on their own.
+#[test]
+fn a_closing_at_the_threshold_closes_the_action() {
+    let (setup, orsa) = closing_at(0.9);
+    let library = setup.lib();
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert_eq!(
+        orsa_items(&library, orsa, ItemKind::Action),
+        [(
+            "Preparare il piano di comunicazione di Orsa".to_owned(),
+            ItemState::Done
+        )]
+    );
+    assert_eq!(
+        orsa_items(&library, orsa, ItemKind::Decision),
+        [
+            (
+                "Il lancio di Orsa slitta al 19 maggio".to_owned(),
+                ItemState::Active
+            ),
+            (
+                "Il lancio di Orsa è il 12 maggio".to_owned(),
+                ItemState::Replaced
+            ),
+        ]
+    );
+}
+
+/// ADR 0010, "Done when": a meeting whose items are all at 0.4, far below the threshold
+/// of a calibrated model, records every one of them with its confidence and its quote,
+/// and asks nothing.
+#[test]
+fn items_of_any_confidence_are_recorded_without_asking() {
+    const LINES: [&str; 4] = [
+        "Per Orsa forse decidiamo di stampare i volantini in bianco e nero.",
+        "Marco dovrebbe chiamare la tipografia.",
+        "Il cliente vuole i volantini in formato A5.",
+        "Non sappiamo ancora quante copie servono.",
+    ];
+    let server = MockServer::start_with(|request: &Recorded| {
+        let low = |text: &str, evidence: &str| json!({"text": text, "evidence": evidence, "confidence": 0.4, "project": null});
+        match step(request).as_str() {
+            "meeting_summary" => summary(),
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+            "extraction" => chat(&json!({
+                "people": [person("Marco", "Marco")],
+                "decisions": [decision(
+                    "I volantini di Orsa sono in bianco e nero",
+                    "stampare i volantini in bianco e nero",
+                    0.4,
+                    Value::Null
+                )],
+                "actions": [action(
+                    "Chiamare la tipografia",
+                    "Marco",
+                    "open",
+                    "Marco dovrebbe chiamare la tipografia",
+                    0.4,
+                    Value::Null
+                )],
+                "requirements": [low(
+                    "I volantini sono in formato A5",
+                    "vuole i volantini in formato A5"
+                )],
+                "open_questions": [low(
+                    "Quante copie dei volantini servono?",
+                    "quante copie servono"
+                )]
+            })),
+            "filter" => keep_all(request),
+            other => panic!("unexpected request {other}"),
+        }
+    });
+    let setup = Setup::new(&server, CALIBRATED);
+    let (orsa, id) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        (orsa, meeting(&mut library, ManualClock::START, &LINES))
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, id).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let library = setup.lib();
+    let doubts = library.open_doubts().unwrap();
+    assert!(doubts.is_empty(), "{doubts:#?}");
+    let items = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    let mut kinds: Vec<ItemKind> = items.iter().map(|i| i.item.kind).collect();
+    kinds.sort_by_key(|k| k.as_str());
+    assert_eq!(
+        kinds,
+        [
+            ItemKind::Action,
+            ItemKind::Decision,
+            ItemKind::OpenQuestion,
+            ItemKind::Requirement
+        ],
+        "{items:#?}"
+    );
+    for item in &items {
+        let created = library.history(TargetKind::Item, item.item.id).unwrap();
+        assert_eq!(created.len(), 1);
+        assert_eq!(created[0].actor, Actor::Curator);
+        assert_eq!(created[0].confidence, Some(0.4), "{:?}", item.item.text);
+        assert_eq!(item.evidence.len(), 1);
+        assert_eq!(item.evidence[0].role, EvidenceRole::Opened);
+        assert!(
+            LINES.iter().any(|l| l.contains(&item.evidence[0].quote)),
+            "{:?}",
+            item.evidence[0].quote
+        );
     }
 }
 
@@ -653,8 +859,10 @@ fn unsure(request: &Recorded) -> Reply {
     }
 }
 
+/// ADR 0010: the curator asks about the new project and the person who may be a known
+/// one; the item it is unsure of is recorded, with its confidence and its quote.
 #[test]
-fn new_projects_people_alike_and_unsure_items_become_doubts() {
+fn new_projects_and_people_alike_become_doubts_and_unsure_items_are_recorded() {
     let server = MockServer::start_with(unsure);
     let setup = Setup::new(&server, UNCALIBRATED);
     let (orsa, marco_rossi, id) = {
@@ -690,11 +898,7 @@ fn new_projects_people_alike_and_unsure_items_become_doubts() {
     let kinds: Vec<DoubtKind> = doubts.iter().map(|d| d.kind).collect();
     assert_eq!(
         kinds,
-        vec![
-            DoubtKind::SamePerson,
-            DoubtKind::Item,
-            DoubtKind::NewProject
-        ],
+        vec![DoubtKind::SamePerson, DoubtKind::NewProject],
         "{doubts:#?}"
     );
     // A new project is never created on its own, however sure the model is.
@@ -724,20 +928,28 @@ fn new_projects_people_alike_and_unsure_items_become_doubts() {
         .unwrap();
     let assign = library.assignment_change(id, orsa).unwrap();
     assert_eq!(created[0].depends_on_id, assign);
-    // The unsure decision waits in a doubt.
-    assert!(
-        library
-            .items(&ItemFilter {
-                kind: Some(ItemKind::Decision),
-                ..ItemFilter::default()
-            })
-            .unwrap()
-            .is_empty()
-    );
+    // The unsure decision is recorded in the meeting's project, with its confidence and
+    // its quote, and depends on the assignment too.
+    let decisions = library
+        .items(&ItemFilter {
+            kind: Some(ItemKind::Decision),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    assert_eq!(decisions.len(), 1, "{decisions:#?}");
+    assert_eq!(decisions[0].item.project_id, Some(orsa));
+    assert_eq!(decisions[0].evidence[0].role, EvidenceRole::Opened);
+    assert_eq!(decisions[0].evidence[0].quote, "padiglione B");
+    let created = library
+        .history(TargetKind::Item, decisions[0].item.id)
+        .unwrap();
+    assert_eq!(created[0].actor, Actor::Curator);
+    assert_eq!(created[0].confidence, Some(0.6));
+    assert_eq!(created[0].depends_on_id, assign);
 
     // Saying yes to the new project creates it, assigns the meeting and (since it has
     // another project already) leaves the items where they are.
-    let new_project = doubts[2].id;
+    let new_project = doubts[1].id;
     library
         .answer_doubt(new_project, DoubtAnswer::choose("yes"))
         .unwrap();
@@ -754,19 +966,8 @@ fn new_projects_people_alike_and_unsure_items_become_doubts() {
             .iter()
             .any(|a| a.project_id == fiera.id)
     );
-    // Saying yes to the decision creates it in the meeting's project.
-    library
-        .answer_doubt(doubts[1].id, DoubtAnswer::choose("yes"))
-        .unwrap();
-    let decisions = library
-        .items(&ItemFilter {
-            project_id: Some(orsa),
-            kind: Some(ItemKind::Decision),
-            ..ItemFilter::default()
-        })
-        .unwrap();
-    assert_eq!(decisions.len(), 1);
-    assert_eq!(decisions[0].evidence[0].role, EvidenceRole::Opened);
+    let decision = library.item(decisions[0].item.id).unwrap().item;
+    assert_eq!(decision.project_id, Some(orsa));
 }
 
 #[test]
@@ -791,14 +992,16 @@ fn a_calibrated_model_applies_more_on_its_own() {
     runner.stop();
 
     let library = setup.lib();
-    // 0.6 is still below 0.8: the decision is a doubt; the project too, as always.
+    // The new project is a doubt, as always; the decision, at 0.6, below 0.8, is recorded
+    // without asking (ADR 0010).
     let kinds: Vec<DoubtKind> = library
         .open_doubts()
         .unwrap()
         .iter()
         .map(|d| d.kind)
         .collect();
-    assert_eq!(kinds, vec![DoubtKind::Item, DoubtKind::NewProject]);
+    assert_eq!(kinds, vec![DoubtKind::NewProject]);
+    assert_eq!(library.items(&ItemFilter::default()).unwrap().len(), 2);
     assert_eq!(
         library
             .curations(library.current_version(id).unwrap().unwrap().id)
@@ -873,7 +1076,8 @@ fn a_budget_reached_pauses_the_curation_until_it_changes() {
     runner.notify();
     assert_eq!(events.curation_settles().state, JobState::Done);
     runner.stop();
-    assert_eq!(setup.lib().open_doubts().unwrap().len(), 2);
+    // The new project.
+    assert_eq!(setup.lib().open_doubts().unwrap().len(), 1);
 }
 
 #[test]
@@ -1929,9 +2133,11 @@ fn orione(request: &Recorded) -> Reply {
     }
 }
 
-/// Curates the meeting about Portale Orione, then answers yes to every doubt: the new
-/// project first or last.
-fn answer_orione(project_first: bool) {
+/// The meeting about Portale Orione: its items, sure or not, are recorded without a
+/// project (ADR 0010); the new project is the only doubt, and saying yes moves them all
+/// into it.
+#[test]
+fn the_items_of_a_new_project_join_it_when_the_project_is_accepted() {
     let server = MockServer::start_with(orione);
     let setup = Setup::new(&server, UNCALIBRATED);
     let id = meeting(&mut setup.lib(), ManualClock::START, &ORIONE);
@@ -1942,24 +2148,15 @@ fn answer_orione(project_first: bool) {
 
     let mut library = setup.lib();
     let doubts = library.open_doubts().unwrap();
-    let (projects, items): (Vec<Doubt>, Vec<Doubt>) = doubts
-        .into_iter()
-        .partition(|d| d.kind == DoubtKind::NewProject);
-    assert_eq!(projects.len(), 1);
-    assert_eq!(items.len(), 2, "{items:#?}");
-    assert!(items.iter().all(|d| d.kind == DoubtKind::Item));
+    assert_eq!(doubts.len(), 1, "{doubts:#?}");
+    assert_eq!(doubts[0].kind, DoubtKind::NewProject);
+    let all = library.items(&ItemFilter::default()).unwrap();
+    assert_eq!(all.len(), 3, "{all:#?}");
+    assert!(all.iter().all(|i| i.item.project_id.is_none()), "{all:#?}");
 
-    let mut order: Vec<Id> = items.iter().map(|d| d.id).collect();
-    if project_first {
-        order.insert(0, projects[0].id);
-    } else {
-        order.push(projects[0].id);
-    }
-    for doubt in order {
-        library
-            .answer_doubt(doubt, DoubtAnswer::choose("yes"))
-            .unwrap();
-    }
+    library
+        .answer_doubt(doubts[0].id, DoubtAnswer::choose("yes"))
+        .unwrap();
 
     let orione = library.projects().unwrap()[0].id;
     let all = library.items(&ItemFilter::default()).unwrap();
@@ -1983,16 +2180,6 @@ fn answer_orione(project_first: bool) {
         let item = library.item(item.item.id).unwrap().item;
         assert_eq!(item.project_id, None, "{:?}", item.text);
     }
-}
-
-#[test]
-fn the_items_of_a_new_project_join_it_when_the_project_is_accepted_first() {
-    answer_orione(true);
-}
-
-#[test]
-fn the_items_of_a_new_project_join_it_when_the_project_is_accepted_last() {
-    answer_orione(false);
 }
 
 const DUE_PROTOTYPE: &str = "Preparo io il prototipo di Orsa entro venerdì 22 gennaio.";
