@@ -1507,8 +1507,9 @@ impl Library {
     /// they created and the user refused: removed, or whose creation they undid (as the
     /// curator wrote them, whatever the person was renamed to since). The fingerprint of
     /// a creation holds every field, so a later read that gives such a person another
-    /// role or alias would not be refused by it: the curator refuses the name.
-    pub fn people_refused_by_user(&self, source_id: Id) -> Result<Vec<String>> {
+    /// role or alias would not be refused by it: the curator refuses the name. Each name
+    /// comes with the quotes the creation added, to tell where the person was said.
+    pub fn people_refused_by_user(&self, source_id: Id) -> Result<Vec<(String, Vec<String>)>> {
         let creations: Vec<Change> = {
             let mut stmt = self.conn.prepare_cached(&format!(
                 "SELECT {CHANGE_COLUMNS} FROM change
@@ -1527,7 +1528,13 @@ impl Library {
             if refused(&self.conn, &change)?
                 && let Some(name) = change.after.get("name").and_then(Value::as_str)
             {
-                names.push(name.to_owned());
+                let mut stmt = self.conn.prepare_cached(
+                    "SELECT quote FROM evidence WHERE change_id = ?1 ORDER BY rowid",
+                )?;
+                let quotes = stmt
+                    .query_map([change.id.to_string()], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                names.push((name.to_owned(), quotes));
             }
         }
         Ok(names)

@@ -678,6 +678,14 @@ What the curator may not do (the user's decisions win, [ADR 0009](../adr/0009-cu
   not count), or whose record (an item, an assignment…) the user removed. A mention of a
   person (a quote, and a role they had none) is the same change in every source, so
   undoing it refuses it from that source only: another source still quotes them;
+- create again, from a later read of the same source, a person a run on it created and
+  the user removed or whose creation they undid: not for the name the curator gave
+  them, whatever role or alias the model gives this time, nor for a shorter form of it
+  ("Giulia" or "Ferri" for "Giulia Ferri") that no known person goes by, when its quote
+  holds or overlaps one of the removed person's quotes (#171). Said elsewhere in the
+  source, a shorter form may be someone else, and is a new name like any other (a new
+  person, with a `same_person` doubt when it looks like a known one). Another source
+  that names the person creates them again;
 - change a field the user changed last. The other fields of the same change are still
   applied.
 

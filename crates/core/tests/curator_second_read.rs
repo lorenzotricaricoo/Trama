@@ -2498,6 +2498,109 @@ fn a_person_the_user_removed_stays_removed_when_the_model_shortens_the_name() {
     assert_eq!(named(&people, "Giulia").len(), 1, "{people:#?}");
 }
 
+const GIULIA_INVOICES: &str = "Giulia dell'amministrazione manda le fatture.";
+
+/// Removes the person called `name`, as the user does.
+fn remove_person(setup: &Setup, name: &str) {
+    let mut library = setup.lib();
+    let people = others(&library);
+    let found = named(&people, name);
+    assert_eq!(found.len(), 1, "{people:#?}");
+    library
+        .apply_change(NewChange::remove(
+            Actor::User,
+            TargetKind::Person,
+            found[0].id,
+        ))
+        .unwrap();
+}
+
+/// #171 (2), review S3: "Giulia Ferri" removed. A later read of the meeting that says a
+/// "Giulia" somewhere else, about someone else, does not refuse her: only a shorter name
+/// quoted where the removed person was is refused. Elsewhere it is a new name as any.
+#[test]
+fn a_short_name_said_elsewhere_is_not_the_removed_person() {
+    let server = MockServer::start_with(people_by_read(vec![
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Grafica",
+            "Giulia Ferri della grafica"
+        )]),
+        json!([person_with_role(
+            "Giulia",
+            "Amministrazione",
+            "Giulia dell'amministrazione"
+        )]),
+    ]));
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    setup.read(id, &[GIULIA]);
+    remove_person(&setup, "Giulia Ferri");
+
+    setup.read(id, &[GIULIA, GIULIA_INVOICES]);
+    setup.runner.stop();
+    let people = others(&setup.lib());
+    assert_eq!(
+        named(&people, "Giulia").len(),
+        1,
+        "a Giulia said elsewhere was refused: {people:#?}"
+    );
+}
+
+/// #171 (2), review N1: "Giulia Ferri" removed. A later read says "Giulia" where she was
+/// quoted, and a new "Giulia Neri" elsewhere. "Giulia" stays refused whatever the order
+/// of the two names; it is not taken for Giulia Neri, made in the same run.
+fn a_short_name_beside_a_new_namesake(namesake_first: bool) {
+    let mut second = vec![
+        person_with_role("Giulia", "Grafica", "Giulia Ferri della grafica"),
+        person("Giulia Neri", "Giulia Neri del marketing"),
+    ];
+    if namesake_first {
+        second.reverse();
+    }
+    let server = MockServer::start_with(people_by_read(vec![
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Grafica",
+            "Giulia Ferri della grafica"
+        )]),
+        Value::from(second),
+    ]));
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    setup.read(id, &[GIULIA]);
+    remove_person(&setup, "Giulia Ferri");
+
+    setup.read(id, &[GIULIA, "Giulia Neri del marketing porta le foto."]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let people = others(&library);
+    assert!(named(&people, "Giulia").is_empty(), "{people:#?}");
+    let neri = named(&people, "Giulia Neri");
+    assert_eq!(neri.len(), 1, "{people:#?}");
+    assert_eq!(
+        quotes_of(&library, neri[0].id),
+        ["Giulia Neri del marketing"]
+    );
+    assert!(
+        same_person(&library).is_empty(),
+        "{:#?}",
+        same_person(&library)
+    );
+    // Refused, not taken for Giulia Neri.
+    assert_eq!(setup.last_report().refused, 1, "{:#?}", setup.last_report());
+}
+
+#[test]
+fn a_short_name_of_a_removed_person_stays_refused_before_a_new_namesake() {
+    a_short_name_beside_a_new_namesake(false);
+}
+
+#[test]
+fn a_short_name_of_a_removed_person_stays_refused_after_a_new_namesake() {
+    a_short_name_beside_a_new_namesake(true);
+}
+
 const RADIO: &str = "Paola: per il piano di Orsa vanno sentite anche le radio locali.";
 const PLAN_RADIO: &str = "Preparare il piano di comunicazione di Orsa anche per le radio";
 const PLAN_RADIO_REWORDED: &str = "Preparare il piano di comunicazione di Orsa con le radio";

@@ -14,7 +14,7 @@
 //!   name, unless the user said so); a first read is unchanged. A person a run on the
 //!   source created and the user removed (or undid) is not created again by a later read
 //!   of it for the same name, whatever role or alias the model gives them this time, nor
-//!   for a shorter form of the name that nobody else goes by;
+//!   for a shorter form of the name that nobody else goes by, quoted where they were;
 //! - every item depends on the **assignment** that brought it (`depends_on_id`), so
 //!   undoing the assignment undoes its items;
 //! - the change API leaves alone a change the user undid and a field the user changed
@@ -292,6 +292,12 @@ struct People {
     /// removed, or whose creation they undid: not created again, whatever role or alias
     /// this run gives them.
     refused: HashSet<String>,
+    /// Folded names this run gives that are a shorter form of one of those (`giulia` or
+    /// `ferri` for `giulia ferri`) that no known person goes by, in full or as a shorter
+    /// form of theirs, quoted where the removed person was quoted (one quote holds the
+    /// other, or they overlap): not created either (#171). Said elsewhere, the name may be
+    /// someone else, and goes as any new name.
+    refused_short: HashSet<String>,
 }
 
 impl People {
@@ -347,21 +353,40 @@ impl People {
             .collect()
     }
 
-    /// Whether `folded` names a person the user removed from this source ([`Self::refused`]):
-    /// the name an earlier read gave them, or a shorter form of it (`giulia` or `ferri`
-    /// for `giulia ferri`) that no known person goes by, in full or as a shorter form of
-    /// theirs (#171).
-    fn is_refused(&self, folded: &str) -> bool {
-        if self.refused.contains(folded) {
-            return true;
+    /// Records the shorter forms of the names of removed people ([`Self::refused_short`])
+    /// among the people this run names, each with where it says them, before any of them
+    /// is resolved or made, so the answer does not depend on their order. `removed` holds
+    /// each refused name with the quotes its creation added.
+    fn refuse_short_forms<'n>(
+        &mut self,
+        removed: &[(String, Vec<String>)],
+        named: impl IntoIterator<Item = (&'n str, &'n Evidence)>,
+        text: &SourceText,
+    ) {
+        for (name, said) in named {
+            let folded = fold_name(name);
+            if folded.is_empty()
+                || self.refused.contains(&folded)
+                || self.by_name.contains_key(&folded)
+                || !self.shorter_form_of(&folded).is_empty()
+            {
+                continue;
+            }
+            let words: HashSet<&str> = folded.split(' ').collect();
+            let quote = fold_name(&said.quote);
+            let same_place = removed.iter().any(|(name, quotes)| {
+                words.is_subset(&fold_name(name).split(' ').collect())
+                    && quotes.iter().any(|q| {
+                        holds(&fold_name(q), &quote)
+                            || evidence::find(text, q).is_some_and(|at| {
+                                at.span.start < said.span.end && said.span.start < at.span.end
+                            })
+                    })
+            });
+            if same_place {
+                self.refused_short.insert(folded);
+            }
         }
-        let words: HashSet<&str> = folded.split(' ').collect();
-        !self.by_name.contains_key(folded)
-            && self.shorter_form_of(folded).is_empty()
-            && self
-                .refused
-                .iter()
-                .any(|name| words.is_subset(&name.split(' ').collect()))
     }
 
     /// Who the user said a name of this source is: the one person that the person an
@@ -1052,10 +1077,10 @@ impl<'a, 'l> Applier<'a, 'l> {
                     .insert(last);
             }
         }
-        let refused_people = library
-            .people_refused_by_user(input.source_id)?
+        let removed_people = library.people_refused_by_user(input.source_id)?;
+        let refused_people = removed_people
             .iter()
-            .map(|name| fold_name(name))
+            .map(|(name, _)| fold_name(name))
             .collect();
         let mut people = People {
             mentioned,
@@ -1091,6 +1116,15 @@ impl<'a, 'l> Applier<'a, 'l> {
                     }),
             );
         people.claim(named);
+        people.refuse_short_forms(
+            &removed_people,
+            input
+                .curation
+                .people
+                .iter()
+                .map(|person| (person.name.as_str(), &person.evidence)),
+            input.text,
+        );
 
         Ok(Self {
             library,
@@ -1354,6 +1388,13 @@ impl<'a, 'l> Applier<'a, 'l> {
         if let Some(resolved) = self.people.resolved.get(&folded) {
             return Ok(*resolved);
         }
+        if self.people.refused_short.contains(&folded) {
+            // A shorter form of the name of a person the user removed from this source,
+            // said where they were: not again, whoever this run makes before it.
+            self.report.refused += 1;
+            self.people.resolved.insert(folded, None);
+            return Ok(None);
+        }
         let exact = self
             .people
             .by_name
@@ -1379,10 +1420,9 @@ impl<'a, 'l> Applier<'a, 'l> {
             self.people.resolved.insert(folded, Some(id));
             return Ok(Some(id));
         }
-        if self.people.is_refused(&folded) {
+        if self.people.refused.contains(&folded) {
             // The user removed the person an earlier read of the source made for this
-            // name, or undid them: not again, though the role or alias may differ, or the
-            // name be shortened.
+            // name, or undid them: not again, though the role or alias may differ.
             self.report.refused += 1;
             self.people.resolved.insert(folded, None);
             return Ok(None);
