@@ -102,6 +102,9 @@ pub struct Report {
     pub refused: usize,
     /// Doubts of an earlier run on the source marked obsolete.
     pub obsolete: usize,
+    /// Doubts not asked because an open one already proposes the same change to an item
+    /// the user declined a change to.
+    pub already_open: usize,
     /// Known items the linking step left out for lack of room in the context
     /// ([`super::linking::Linked::known_left_out`]); the job sets it, not [`apply`].
     pub known_left_out: usize,
@@ -231,9 +234,10 @@ struct Applier<'a, 'l> {
     /// same kind of change to that item is asked, not applied on its own.
     declined: Vec<Declined>,
     /// The closings and updates of known items that open doubts propose first (other
-    /// sources', the maintenance pass's, this run's), by kind: one of those the user
-    /// declined is asked once at a time, whatever its words.
-    open_item_changes: HashSet<(DoubtKind, Operation, Id)>,
+    /// sources', the maintenance pass's, this source's), by kind, with the values they
+    /// set: one the user declined is not asked again while the same is open
+    /// ([`same_item_change`]).
+    open_item_changes: HashMap<(DoubtKind, Operation, Id), Vec<Fields>>,
     /// Answered questions that may be the refused change but may not (another owner, a
     /// note the user edited since): asked once more by this run.
     asked_once_more: HashSet<(DoubtKind, String)>,
@@ -661,7 +665,7 @@ impl Declined {
         if doubt.answer.as_ref()?.option == doubt.question.proposal {
             return None;
         }
-        let (operation, item) = item_change(&doubt.question)?;
+        let (operation, item, _) = item_change(&doubt.question)?;
         Some(Self {
             kind: doubt.kind,
             operation,
@@ -682,8 +686,9 @@ impl Declined {
     }
 }
 
-/// The closing or update of a known item a question proposes first, if it does.
-fn item_change(question: &DoubtQuestion) -> Option<(Operation, Id)> {
+/// The closing or update of a known item a question proposes first, if it does, with
+/// the values it sets.
+fn item_change(question: &DoubtQuestion) -> Option<(Operation, Id, &Fields)> {
     let first = question
         .options
         .iter()
@@ -692,7 +697,28 @@ fn item_change(question: &DoubtQuestion) -> Option<(Operation, Id)> {
         .first()?;
     let changes_item = first.target_kind == TargetKind::Item
         && matches!(first.operation, Operation::Close | Operation::Update);
-    changes_item.then_some((first.operation, first.target_id?))
+    changes_item.then_some((first.operation, first.target_id?, &first.after))
+}
+
+/// Whether two doubts of `kind` propose the same `operation` on one item, setting `a` and
+/// `b` (#178). Closing it is one question, whatever the state. Marking a decision
+/// replaced is one too, whichever decision replaces it: the newer decision is made
+/// anyway, only its link waits. An update of an action is the same only if it sets the
+/// same fields to the same values, its text once folded (case, punctuation and spaces
+/// aside): a new owner, deadline or wording is news, and is asked.
+fn same_item_change(kind: DoubtKind, operation: Operation, a: &Fields, b: &Fields) -> bool {
+    if operation == Operation::Close || kind == DoubtKind::ReplaceDecision {
+        return true;
+    }
+    a.len() == b.len()
+        && a.iter().all(|(key, value)| {
+            b.get(key).is_some_and(|other| match (value, other) {
+                (Value::String(x), Value::String(y)) if key == "text" => {
+                    fold_name(x) == fold_name(y)
+                }
+                _ => value == other,
+            })
+        })
 }
 
 impl<'a, 'l> Applier<'a, 'l> {
@@ -717,7 +743,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         }
         let earlier_ids: HashSet<Id> = earlier.values().copied().collect();
         let mut open: HashMap<DoubtKind, HashSet<String>> = HashMap::new();
-        let mut open_item_changes = HashSet::new();
+        let mut open_item_changes: HashMap<_, Vec<Fields>> = HashMap::new();
         for doubt in library.open_doubts()? {
             // Every source that proposes a new project keeps its own doubt, so that
             // accepting the project assigns all of them; the queue lists one.
@@ -726,8 +752,11 @@ impl<'a, 'l> Applier<'a, 'l> {
                 && doubt.kind != DoubtKind::NewProject
                 && let Some(subject) = subject(&doubt.question)
             {
-                if let Some((operation, item)) = item_change(&doubt.question) {
-                    open_item_changes.insert((doubt.kind, operation, item));
+                if let Some((operation, item, after)) = item_change(&doubt.question) {
+                    open_item_changes
+                        .entry((doubt.kind, operation, item))
+                        .or_default()
+                        .push(after.clone());
                 }
                 asked.entry(doubt.kind).or_default().insert(subject.clone());
                 open.entry(doubt.kind).or_default().insert(subject);
@@ -995,26 +1024,37 @@ impl<'a, 'l> Applier<'a, 'l> {
             options,
         };
         if let Some(subject) = subject(&question) {
-            // An earlier run on the source asked the same: its doubt stays as it is.
+            // An earlier run on the source asked the same: its doubt stays as it is, and
+            // is open for what follows.
             if let Some(&earlier) = self.earlier.get(&(kind, subject.clone())) {
                 self.asked_again.insert(earlier);
+                self.note_open_item_change(kind, &question);
                 return Ok(());
             }
             if !self.asked.entry(kind).or_default().insert(subject) {
                 return Ok(());
             }
         }
-        // A change to an item the user declined, which an open doubt already proposes
-        // (in other words, maybe): one doubt at a time about it (#178).
-        if let Some((operation, item)) = item_change(&question) {
+        // A change to an item the user declined, which an open doubt already proposes:
+        // one doubt at a time about it (#178), counted.
+        if let Some((operation, item, after)) = item_change(&question) {
             let declined = self
                 .declined
                 .iter()
                 .any(|d| d.matches(kind, operation, Some(item)));
-            if declined && !self.open_item_changes.insert((kind, operation, item)) {
+            let open = self
+                .open_item_changes
+                .get(&(kind, operation, item))
+                .is_some_and(|open| {
+                    open.iter()
+                        .any(|other| same_item_change(kind, operation, after, other))
+                });
+            if declined && open {
+                self.report.already_open += 1;
                 return Ok(());
             }
         }
+        self.note_open_item_change(kind, &question);
         self.library.add_doubt(NewDoubt {
             kind,
             curation_id: Some(self.input.curation_id),
@@ -1023,6 +1063,16 @@ impl<'a, 'l> Applier<'a, 'l> {
         })?;
         self.report.doubts += 1;
         Ok(())
+    }
+
+    /// Records that a doubt asking `question` is open, if it changes a known item.
+    fn note_open_item_change(&mut self, kind: DoubtKind, question: &DoubtQuestion) {
+        if let Some((operation, item, after)) = item_change(question) {
+            self.open_item_changes
+                .entry((kind, operation, item))
+                .or_default()
+                .push(after.clone());
+        }
     }
 
     fn yes_no(yes: Vec<ProposedChange>) -> Vec<DoubtOption> {

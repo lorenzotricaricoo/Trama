@@ -15,7 +15,7 @@ use common::http::{MockServer, Recorded, Reply};
 use common::{DAY, MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use trama_core::curator::Curate;
+use trama_core::curator::{Curate, Report};
 use trama_core::jobs::{EventSink, JobEvent, JobHandler, Runner, SharedLibrary, lock};
 use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
 use trama_core::storage::*;
@@ -87,6 +87,8 @@ struct Setup {
     library: SharedLibrary,
     runner: Runner,
     events: Events,
+    /// The report of each curation that ended done, in order.
+    reports: Arc<Mutex<Vec<Report>>>,
 }
 
 impl Setup {
@@ -120,9 +122,16 @@ impl Setup {
             library.set_task_model(task, provider.id, MODEL).unwrap();
         }
         let library = Arc::new(Mutex::new(library));
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let curate = Curate::new(secrets.clone(), config())
+            .with_utc_offset(|_| 60)
+            .with_reports({
+                let reports = Arc::clone(&reports);
+                move |report: &Report| reports.lock().unwrap().push(report.clone())
+            });
         let handlers: Vec<Arc<dyn JobHandler>> = vec![
-            Arc::new(Summarize::new(secrets.clone(), config())),
-            Arc::new(Curate::new(secrets, config()).with_utc_offset(|_| 60)),
+            Arc::new(Summarize::new(secrets, config())),
+            Arc::new(curate),
         ];
         let (sink, events) = Events::sink();
         let runner = Runner::start(Arc::clone(&library), handlers, sink);
@@ -132,7 +141,13 @@ impl Setup {
             library,
             runner,
             events,
+            reports,
         }
+    }
+
+    /// The report of the last curation that ended done.
+    fn last_report(&self) -> Report {
+        self.reports.lock().unwrap().last().cloned().unwrap()
     }
 
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
@@ -1827,6 +1842,13 @@ const PLAN_DELIVERED: News = News {
     status: "closed",
     said: "il piano di comunicazione di Orsa è stato consegnato",
 };
+/// [`PLAN_FOR_LOCAL_PRINT`] again, in other words: the same text once folded.
+const PLAN_LOCAL_PRINT_AGAIN: News = News {
+    line: "Paola ripete: il piano di comunicazione di Orsa vale anche per la stampa locale.",
+    text: "Preparare il piano di comunicazione di Orsa, anche per la stampa locale.",
+    status: "open",
+    said: "vale anche per la stampa locale",
+};
 const PLAN_FOR_RADIO: News = News {
     line: "Paola: il piano di comunicazione di Orsa include anche la radio.",
     text: "Preparare il piano di comunicazione di Orsa anche per la radio",
@@ -2001,19 +2023,25 @@ fn an_accepted_action_the_user_said_is_not_done_is_asked_about_not_closed() {
     one_doubt_about(&library, plan, Operation::Close);
 }
 
-/// The same for an update the user said no to: asked again, not applied.
+/// The same for an update the user said no to: asked again, not applied. While that
+/// doubt is open, an update that says something new is asked too, and its source's own
+/// item is in that doubt; one that says the same in other words is not asked again.
 #[test]
 fn an_accepted_action_whose_update_the_user_refused_is_asked_about_not_updated() {
     let server = MockServer::start_with(plan_news(
         "updates",
         &PLAN_FOR_PRINT,
-        &[&PLAN_FOR_LOCAL_PRINT, &PLAN_FOR_RADIO],
+        &[
+            &PLAN_FOR_LOCAL_PRINT,
+            &PLAN_FOR_RADIO,
+            &PLAN_LOCAL_PRINT_AGAIN,
+        ],
     ));
     let setup = Setup::new(&server);
     let ids = {
         let mut library = setup.lib();
         project(&mut library, "Orsa");
-        meetings(&mut library, 4)
+        meetings(&mut library, 5)
     };
     let plan = accept_the_plan(&setup, ids[0]);
     setup.read(ids[1], &[PLAN_FOR_PRINT.line]);
@@ -2031,12 +2059,45 @@ fn an_accepted_action_whose_update_the_user_refused_is_asked_about_not_updated()
         assert_eq!(asked.kind, DoubtKind::Item);
     }
 
-    // Another meeting updates it in other words while that doubt is open: still one.
+    // Another meeting says something new about it while that doubt is open: asked too,
+    // with its own item as the other answer, so nothing it says is lost.
     setup.read(ids[3], &[PLAN_FOR_RADIO.line]);
+    assert_eq!(setup.last_report().already_open, 0);
+    let texts = |library: &Library| {
+        let mut texts: Vec<(String, String)> = doubts_about(library, plan, Operation::Update)
+            .iter()
+            .map(|d| {
+                let option = |key: &str| {
+                    let option = d.question.options.iter().find(|o| o.key == key).unwrap();
+                    let change = &option.changes[0];
+                    assert_eq!(key == "no", change.operation == Operation::Create);
+                    change.after["text"].as_str().unwrap().to_owned()
+                };
+                (option("yes"), option("no"))
+            })
+            .collect();
+        texts.sort();
+        texts
+    };
+    let both = vec![
+        (
+            PLAN_FOR_RADIO.text.to_owned(),
+            PLAN_FOR_RADIO.text.to_owned(),
+        ),
+        (
+            PLAN_FOR_LOCAL_PRINT.text.to_owned(),
+            PLAN_FOR_LOCAL_PRINT.text.to_owned(),
+        ),
+    ];
+    assert_eq!(texts(&setup.lib()), both);
+
+    // One more says the first update again, in other words: not asked again, counted.
+    setup.read(ids[4], &[PLAN_LOCAL_PRINT_AGAIN.line]);
+    assert_eq!(setup.last_report().already_open, 1);
     setup.runner.stop();
     let library = setup.lib();
     assert_eq!(library.item(plan).unwrap().item.text, PLAN_TEXT);
-    one_doubt_about(&library, plan, Operation::Update);
+    assert_eq!(texts(&library), both);
 }
 
 /// "Is it still open?" from the maintenance pass, answered "still open": a meeting sure
@@ -2135,45 +2196,7 @@ fn a_decision_the_maintenance_pass_was_told_stands_is_asked_about_not_replaced()
         let mut library = setup.lib();
         (project(&mut library, "Orsa"), meetings(&mut library, 3))
     };
-    setup.read(ids[0], &[DATE]);
-    let old = {
-        let mut library = setup.lib();
-        let doubts = library.open_doubts().unwrap();
-        assert_eq!(doubts.len(), 1, "{doubts:#?}");
-        assert_eq!(doubts[0].kind, DoubtKind::Item);
-        library
-            .answer_doubt(doubts[0].id, DoubtAnswer::choose("yes"))
-            .unwrap();
-        let old = library
-            .items(&ItemFilter {
-                kind: Some(ItemKind::Decision),
-                ..ItemFilter::default()
-            })
-            .unwrap()
-            .pop()
-            .unwrap()
-            .item
-            .id;
-        let newer = create(
-            &mut library,
-            TargetKind::Item,
-            json!({"kind": "decision", "text": "Il lancio di Orsa è a giugno",
-                   "project_id": orsa.to_string()}),
-        );
-        let replace = NewChange::update(
-            Actor::User,
-            TargetKind::Item,
-            old,
-            fields(json!({"state": "replaced", "replaced_by_id": newer.to_string()})),
-        );
-        answered_maintenance_doubt(
-            &mut library,
-            DoubtKind::ReplaceDecision,
-            vec![("yes", Some(replace)), ("no", None)],
-            "no",
-        );
-        old
-    };
+    let old = decision_said_to_stand(&setup, orsa, ids[0]);
 
     setup.read(ids[1], &[NEW_DATE]);
     {
@@ -2188,12 +2211,146 @@ fn a_decision_the_maintenance_pass_was_told_stands_is_asked_about_not_replaced()
     }
 
     // Another meeting replaces it with yet another decision while that doubt is open:
-    // still one doubt, though it would name another decision.
+    // still one doubt, though it would name another decision. The newer decision is
+    // made anyway; only its link waits, counted.
     setup.read(ids[2], &[LATER_DATE]);
+    assert_eq!(setup.last_report().already_open, 1);
     setup.runner.stop();
     let library = setup.lib();
     assert_eq!(library.item(old).unwrap().item.state, ItemState::Active);
     one_doubt_about(&library, old, Operation::Update);
+    let decisions: Vec<String> = library
+        .items(&ItemFilter {
+            kind: Some(ItemKind::Decision),
+            ..ItemFilter::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|i| i.item.text)
+        .collect();
+    assert!(
+        decisions.contains(&"Il lancio di Orsa va al 26 maggio".to_owned()),
+        "{decisions:?}"
+    );
 }
 
 const LATER_DATE: &str = "Il lancio di Orsa va al 26 maggio, dopo il collaudo.";
+
+/// The launch date the user accepted from `meeting` ([`DATE`], unsure), then told the
+/// maintenance pass it stands against a newer decision.
+fn decision_said_to_stand(setup: &Setup, orsa: Id, meeting: Id) -> Id {
+    setup.read(meeting, &[DATE]);
+    let mut library = setup.lib();
+    let doubts = library.open_doubts().unwrap();
+    assert_eq!(doubts.len(), 1, "{doubts:#?}");
+    assert_eq!(doubts[0].kind, DoubtKind::Item);
+    library
+        .answer_doubt(doubts[0].id, DoubtAnswer::choose("yes"))
+        .unwrap();
+    let old = library
+        .items(&ItemFilter {
+            kind: Some(ItemKind::Decision),
+            ..ItemFilter::default()
+        })
+        .unwrap()
+        .pop()
+        .unwrap()
+        .item
+        .id;
+    let newer = create(
+        &mut library,
+        TargetKind::Item,
+        json!({"kind": "decision", "text": "Il lancio di Orsa è a giugno",
+               "project_id": orsa.to_string()}),
+    );
+    let replace = NewChange::update(
+        Actor::User,
+        TargetKind::Item,
+        old,
+        fields(json!({"state": "replaced", "replaced_by_id": newer.to_string()})),
+    );
+    answered_maintenance_doubt(
+        &mut library,
+        DoubtKind::ReplaceDecision,
+        vec![("yes", Some(replace)), ("no", None)],
+        "no",
+    );
+    old
+}
+
+/// A meeting with two decisions the model links to one the user said stands: one doubt,
+/// and reading it again leaves the review queue as it was (its doubt asked again is
+/// open for the rest of the run).
+#[test]
+fn two_replacements_of_a_decision_said_to_stand_ask_once_however_often_read() {
+    const MOVED: &str = "Il lancio di Orsa slitta al 19 maggio";
+    const TESTED: &str = "Il collaudo di Orsa decide la data del lancio";
+    let server = MockServer::start_with(|request: &Recorded| {
+        let first = user(request).contains("è fissato al 12 maggio");
+        match step(request).as_str() {
+            "meeting_summary" => summary(),
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+            "extraction" if first => extraction_with_decisions(
+                json!([]),
+                json!([decision(
+                    "Il lancio di Orsa è il 12 maggio",
+                    "fissato al 12 maggio",
+                    UNSURE
+                )]),
+                json!([]),
+            ),
+            "extraction" => extraction_with_decisions(
+                json!([]),
+                json!([
+                    decision(MOVED, "slitta al 19 maggio", SURE),
+                    decision(TESTED, "per il collaudo", SURE)
+                ]),
+                json!([]),
+            ),
+            "filter" => keep_all(request),
+            "linking" if first => links(&[]),
+            "linking" => {
+                let known = linking_list(request, "KNOWN ITEMS");
+                let new = linking_list(request, "NEW ITEMS");
+                let old = id_exact(&known, "Il lancio di Orsa è il 12 maggio");
+                let moved = id_exact(&new, MOVED);
+                let tested = id_exact(&new, TESTED);
+                links(&[
+                    (&moved, &old, "replaces", SURE),
+                    (&tested, &old, "replaces", SURE),
+                ])
+            }
+            other => panic!("unexpected request {other}"),
+        }
+    });
+    let setup = Setup::new(&server);
+    let (orsa, ids) = {
+        let mut library = setup.lib();
+        (project(&mut library, "Orsa"), meetings(&mut library, 2))
+    };
+    let old = decision_said_to_stand(&setup, orsa, ids[0]);
+
+    setup.read(ids[1], &[NEW_DATE]);
+    // Linking keeps one link per known item, so the second never reaches a doubt.
+    assert_eq!(setup.last_report().already_open, 0);
+    let queue = |library: &Library| -> Vec<Id> {
+        library
+            .open_doubts()
+            .unwrap()
+            .iter()
+            .map(|d| d.id)
+            .collect()
+    };
+    let before = {
+        let library = setup.lib();
+        one_doubt_about(&library, old, Operation::Update);
+        queue(&library)
+    };
+
+    setup.read(ids[1], &[NEW_DATE]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(library.item(old).unwrap().item.state, ItemState::Active);
+    one_doubt_about(&library, old, Operation::Update);
+    assert_eq!(queue(&library), before);
+}

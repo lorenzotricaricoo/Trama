@@ -58,7 +58,12 @@ pub struct Curate {
     /// The offset of the user's time zone at a time, in minutes, for the dates the model
     /// reads.
     utc_offset_minutes: fn(Timestamp) -> i32,
+    /// Called with the report of each run that ends done, for tests.
+    reports: Option<ReportSink>,
 }
+
+/// Receives the report of a run, for tests.
+type ReportSink = Arc<dyn Fn(&Report) + Send + Sync>;
 
 impl std::fmt::Debug for Curate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -112,12 +117,20 @@ impl Curate {
             secrets,
             config,
             utc_offset_minutes: local_utc_offset_minutes,
+            reports: None,
         }
     }
 
     /// The same handler with another time zone, for tests.
     pub fn with_utc_offset(mut self, utc_offset_minutes: fn(Timestamp) -> i32) -> Self {
         self.utc_offset_minutes = utc_offset_minutes;
+        self
+    }
+
+    /// The same handler, handing the report of each run that ends done to `sink`, for
+    /// tests.
+    pub fn with_reports(mut self, sink: impl Fn(&Report) + Send + Sync + 'static) -> Self {
+        self.reports = Some(Arc::new(sink));
         self
     }
 
@@ -245,7 +258,7 @@ impl Curate {
             return Ok(());
         };
         eprintln!(
-            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} known items left out of linking for lack of room, {} replies asked again with a larger output limit, {} requests halved",
+            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} already open about a change the user declined, {} known items left out of linking for lack of room, {} replies asked again with a larger output limit, {} requests halved",
             job.target()?,
             report.applied,
             report.doubts,
@@ -255,10 +268,14 @@ impl Curate {
             report.retracted,
             report.refused,
             report.obsolete,
+            report.already_open,
             report.known_left_out,
             report.raises,
             report.halvings,
         );
+        if let Some(sink) = &self.reports {
+            sink(&report);
+        }
         ctx.progress(1.0);
         Ok(())
     }
