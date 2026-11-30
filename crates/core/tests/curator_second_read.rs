@@ -2654,6 +2654,209 @@ fn a_refusal_said_again_at_the_same_place_is_recognised() {
     item_doubt(&doubts, BOOKING);
 }
 
+const STAND_ORSA: &str = "Prenotare lo stand alla fiera di Orsa";
+
+/// #171 (1), review B1: the stand refused twice, the second time in other words. A fourth
+/// transcription says neither refused quote; the stand in words close to the first ones
+/// may be it: asked, not made on its own. The later answer retires the first only while
+/// its own quote still says where the refused change is.
+#[test]
+fn a_refusal_whose_later_answer_is_gone_too_still_asks() {
+    let round = Arc::new(AtomicU32::new(0));
+    let server = MockServer::start_with({
+        let round = Arc::clone(&round);
+        move |request: &Recorded| {
+            let (text, said, confidence) = match round.load(Ordering::SeqCst) {
+                0 => (STAND, "prenoto io lo stand", UNSURE),
+                1 => (STAND_REWORDED, "prenoto lo stand", SURE),
+                _ => (STAND_ORSA, "lo stand alla fiera lo prenoto io", SURE),
+            };
+            match step(request).as_str() {
+                "meeting_summary" => summary(),
+                "assignment" => assignment(&[]),
+                "extraction" => extraction(
+                    json!([]),
+                    json!([action(text, "Io", "open", said, confidence)]),
+                ),
+                "filter" => keep_all(request),
+                "linking" => links(&[]),
+                other => panic!("unexpected request {other}"),
+            }
+        }
+    });
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    setup.read(id, &[FAIR]);
+    answer_no(&setup, STAND);
+    round.store(1, Ordering::SeqCst);
+    setup.read(id, &[FAIR_RETRANSCRIBED]);
+    answer_no(&setup, STAND_REWORDED);
+
+    round.store(2, Ordering::SeqCst);
+    setup.read(id, &["Per Orsa, lo stand alla fiera lo prenoto io."]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert!(
+        actions_with_text(&library, STAND_ORSA).is_empty(),
+        "the stand, refused twice, was made on its own"
+    );
+    let doubts = library.open_doubts().unwrap();
+    assert_eq!(doubts.len(), 1, "{doubts:#?}");
+    item_doubt(&doubts, STAND_ORSA);
+}
+
+/// #171 (1), review S1: "no" to Anna's report; transcribed again, the report to the client
+/// for Luca is asked (it may be it) and refused too. That later "no" is about another
+/// owner, so it does not retire the first: Anna's report in other words is asked.
+#[test]
+fn a_refusal_is_not_retired_by_a_later_one_for_another_owner() {
+    let round = Arc::new(AtomicU32::new(0));
+    let server = MockServer::start_with({
+        let round = Arc::clone(&round);
+        move |request: &Recorded| {
+            let (text, owner, said, confidence) = match round.load(Ordering::SeqCst) {
+                0 => ("Mandare il report", "Anna", "Anna manda il report", UNSURE),
+                1 => (
+                    "Mandare il report al cliente",
+                    "Luca",
+                    "Luca manda il report al cliente",
+                    SURE,
+                ),
+                _ => (
+                    "Inviare il report",
+                    "Anna",
+                    "Anna, il report lo manda venerdì",
+                    SURE,
+                ),
+            };
+            match step(request).as_str() {
+                "meeting_summary" => summary(),
+                "assignment" => assignment(&[]),
+                "extraction" => extraction(
+                    json!([]),
+                    json!([action(text, owner, "open", said, confidence)]),
+                ),
+                "filter" => keep_all(request),
+                "linking" => links(&[]),
+                other => panic!("unexpected request {other}"),
+            }
+        }
+    });
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    let lines = [
+        "Anna, il report lo manda venerdì.",
+        "Luca manda il report al cliente.",
+    ];
+    setup.read(id, &["Anna manda il report venerdì."]);
+    answer_no(&setup, "Mandare il report");
+    round.store(1, Ordering::SeqCst);
+    setup.read(id, &lines);
+    answer_no(&setup, "Mandare il report al cliente");
+
+    round.store(2, Ordering::SeqCst);
+    setup.read(id, &lines);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert!(
+        actions_with_text(&library, "Inviare il report").is_empty(),
+        "Anna's report, refused, was made on its own"
+    );
+    let doubts = library.open_doubts().unwrap();
+    assert_eq!(doubts.len(), 1, "{doubts:#?}");
+    item_doubt(&doubts, "Inviare il report");
+}
+
+const PLAN_WITH_LUCA: &str = "Preparare il piano di comunicazione di Orsa con Luca";
+const LUCA_TAKES_PLAN: &str = "Luca Bianchi prende il piano di comunicazione di Orsa.";
+const LUCA_TAKES_PLAN_DUE: &str =
+    "Luca Bianchi prende il piano di comunicazione di Orsa, da consegnare il 12 dicembre.";
+
+/// #171 (5), review S2: in a note, "no" to an update of Paola's plan quoted "Luca Bianchi
+/// prende il piano" (a new owner). The user adds a deadline to that sentence; the re-read
+/// proposes only the deadline, quoted in a stretch that overlaps the refused one without
+/// holding it. It may be news, not the refused change: asked, neither dropped nor applied.
+#[test]
+fn an_update_quoted_across_a_refused_one_is_asked_not_dropped() {
+    let server = MockServer::start_with(|request: &Recorded| {
+        if let Some(reply) = plan_opened(request) {
+            return reply;
+        }
+        let due = user(request).contains("12 dicembre");
+        let (action, confidence) = if due {
+            let mut due = action(
+                PLAN_TEXT,
+                "Luca Bianchi",
+                "open",
+                "il piano di comunicazione di Orsa, da consegnare il 12 dicembre",
+                SURE,
+            );
+            due["owner"] = Value::Null;
+            due["due_on"] = json!("2026-12-12");
+            (due, SURE)
+        } else {
+            let luca = action(
+                PLAN_WITH_LUCA,
+                "Luca Bianchi",
+                "open",
+                "Luca Bianchi prende il piano",
+                SURE,
+            );
+            (luca, UNSURE)
+        };
+        let new_text = action["text"].as_str().unwrap().to_owned();
+        match step(request).as_str() {
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+            "extraction" => extraction(
+                json!([person("Luca Bianchi", "Luca Bianchi")]),
+                json!([action]),
+            ),
+            "filter" => keep_all(request),
+            "linking" => {
+                let known = linking_list(request, "KNOWN ITEMS");
+                let new = linking_list(request, "NEW ITEMS");
+                let plan = id_exact(&known, PLAN_TEXT);
+                let found = id_exact(&new, &new_text);
+                links(&[(&found, &plan, "updates", confidence)])
+            }
+            other => panic!("unexpected request {other}"),
+        }
+    });
+    let setup = Setup::new(&server);
+    let meeting = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        create(
+            &mut library,
+            TargetKind::Person,
+            json!({"name": "Luca Bianchi"}),
+        );
+        meetings(&mut library, 1)[0]
+    };
+    setup.read(meeting, &[PLAN]);
+    let plan = actions_with_text(&setup.lib(), PLAN_TEXT).pop().unwrap().id;
+    let note = setup
+        .lib()
+        .import_note("Piano", LUCA_TAKES_PLAN, ManualClock::START)
+        .unwrap()
+        .unwrap()
+        .id;
+    setup.read_note(note);
+    decline(&setup, plan, Operation::Update);
+    setup.lib().save_note(note, LUCA_TAKES_PLAN_DUE).unwrap();
+
+    setup.read_note(note);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(library.item(plan).unwrap().item.due_on, None);
+    let asked = one_doubt_about(&library, plan, Operation::Update);
+    assert_eq!(
+        proposal(&asked).after.get("due_on"),
+        Some(&json!("2026-12-12")),
+        "{asked:#?}"
+    );
+}
+
 const OPENS_ROSSI: &str = "Marco Rossi apre la riunione.";
 const ROSSI_AGREES: &str = "Rossi conferma il budget.";
 

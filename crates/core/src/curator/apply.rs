@@ -654,26 +654,30 @@ impl Refusal {
 
     /// Whether `later`, a refusal of a later doubt about the source, refuses a change
     /// close to this one: of the same kind and operation, to the same record (for a new
-    /// item, of the same kind), with a close text when they have one. The user answered
-    /// it after this one asked, so its quote, not this one's, says where the refused change
-    /// is said.
+    /// item, of the same kind and with the same owner), with a close text when they have
+    /// one. The user answered it after this one asked, so its quote, not this one's, says
+    /// where the refused change is said: only while the text read now still has it.
     fn answered_again_by(&self, later: &Refusal) -> bool {
-        self.kind == later.kind
+        later.said
+            && !later.spans.is_empty()
+            && self.kind == later.kind
             && self.operation == later.operation
             && self.target_id == later.target_id
             && self.item_kind == later.item_kind
+            && (self.item_kind.is_none() || self.owner == later.owner)
             && ((self.text.is_empty() && later.text.is_empty())
                 || shared_words(&self.text, &later.text) >= REWORDED)
     }
 
     /// What it says of `change` (whose question is `subject`, said at `said_now`). The
     /// same question is refused (for a new item, with the same owner; with another, it is
-    /// asked). The same quote said again in other words (or a quote that falls at the same
-    /// place) is refused too for the same record, and for a new item with a close text and
-    /// the same owner; with another owner, or for a new item in words that share little
-    /// with the refused one, it is asked. When the source no longer has the refused quote word for word
-    /// (a meeting transcribed again), a change to the same record or a new item with a
-    /// close text may still be the refused one: it is asked, until the user refuses a
+    /// asked). The same quote said again in other words is refused too for the same
+    /// record, and for a new item with a close text and the same owner; with another
+    /// owner, it is asked. A quote that only overlaps the refused one, or a new item in
+    /// words that share little with the refused one quoted at its place, may be it or news
+    /// said there: it is asked. When the source no longer has the refused quote word for
+    /// word (a meeting transcribed again), a change to the same record or a new item with
+    /// a close text may still be the refused one: it is asked, until the user refuses a
     /// close change again (`retired`). After the user's own edit of a note, what would be
     /// refused is asked instead.
     fn verdict(
@@ -688,16 +692,27 @@ impl Refusal {
         }
         let field = |key: &str| change.after.get(key).and_then(Value::as_str);
         let same_owner = self.item_kind.is_none() || field("owner_id") == self.owner.as_deref();
-        // The same quote: one holds the other, or they fall at the same place in the text
-        // read now, overlapping (#171).
-        let same_quote = said_now.is_some_and(|now| {
+        // Where the refused quote and this one fall in the text read now (#171). The same
+        // quote: one holds the other, or, for a new item, they overlap by at least half of
+        // the shorter one. Any overlap at all may be the same: asked.
+        let holds_quote = said_now.is_some_and(|now| {
             let quote = fold_name(&now.quote);
             self.quotes.iter().any(|q| holds(q, &quote))
-                || self
-                    .spans
-                    .iter()
-                    .any(|span| span.start < now.span.end && now.span.start < span.end)
         });
+        let overlaps = |share: f64| {
+            said_now.is_some_and(|now| {
+                self.spans.iter().any(|span| {
+                    let shared = span
+                        .end
+                        .min(now.span.end)
+                        .saturating_sub(span.start.max(now.span.start));
+                    let shorter = span.len().min(now.span.len());
+                    shared > 0 && shared as f64 >= share * shorter as f64
+                })
+            })
+        };
+        let same_quote = holds_quote || (self.item_kind.is_some() && overlaps(0.5));
+        let near_quote = holds_quote || overlaps(0.0);
         // Its quote is gone, so a close change may be the refused one: asked, unless the
         // user has answered a close one since.
         let unsaid = !self.said && !self.retired;
@@ -716,14 +731,14 @@ impl Refusal {
                     {
                         // Other words from where the refused change is said: maybe it,
                         // maybe another item said there too.
-                        if same_quote {
+                        if near_quote {
                             Verdict::Ask
                         } else {
                             Verdict::Free
                         }
                     } else if same_quote && same_owner {
                         Verdict::Refused
-                    } else if same_quote || unsaid {
+                    } else if near_quote || unsaid {
                         Verdict::Ask
                     } else {
                         Verdict::Free
@@ -733,7 +748,7 @@ impl Refusal {
                     Verdict::Free
                 }
                 None if same_quote => Verdict::Refused,
-                None if unsaid => Verdict::Ask,
+                None if near_quote || unsaid => Verdict::Ask,
                 None => Verdict::Free,
             }
         };
