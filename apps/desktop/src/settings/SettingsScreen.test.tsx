@@ -11,9 +11,12 @@ import type {
   ModelStatus,
   Provider,
   ProviderModel,
+  StartedOver,
+  StartOverState,
 } from './api';
 import { formatShortcut, shortcutFromEvent } from './RecordingSection';
 import { SettingsScreen } from './SettingsScreen';
+import { StartedOverContext } from './useStartedOver';
 
 // A made-up key: tests never talk to a real provider.
 const FAKE_KEY = 'sk-test-not-a-real-key';
@@ -58,6 +61,17 @@ const budget: Budget = {
   warnPercent: 80,
   enforce: false,
   state: 'no_budget',
+};
+
+const startOverState: StartOverState = {
+  sources: 42,
+  sourcesInTrash: 3,
+  projects: 5,
+  people: 12,
+  items: 180,
+  doubts: 7,
+  busy: null,
+  library: '/Users/test/Library/Application Support/Trama/Library',
 };
 
 const modelStatus: ModelStatus = {
@@ -119,6 +133,8 @@ function mockShell(overrides: Record<string, (args: Record<string, unknown>) => 
         return 'change-1';
       case 'open_at_login':
         return false;
+      case 'start_over_state':
+        return startOverState;
       case 'plugin:event|listen':
         return 1;
       default:
@@ -128,11 +144,13 @@ function mockShell(overrides: Record<string, (args: Record<string, unknown>) => 
   return calls;
 }
 
-function renderSettings() {
+function renderSettings(onStartedOver: (done: StartedOver) => void = () => {}) {
   const user = userEvent.setup();
   render(
     <I18nProvider locale="en">
-      <SettingsScreen />
+      <StartedOverContext.Provider value={onStartedOver}>
+        <SettingsScreen />
+      </StartedOverContext.Provider>
     </I18nProvider>,
   );
   return user;
@@ -432,6 +450,132 @@ describe('SettingsScreen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Trama couldn't read or save the settings in the library.",
     );
+  });
+});
+
+describe('Starting over', () => {
+  async function openLibrary(user: ReturnType<typeof userEvent.setup>) {
+    await sections();
+    await user.click(screen.getByRole('tab', { name: 'Data and privacy' }));
+    return screen.findByRole('region', { name: 'Library' });
+  }
+
+  it('offers both actions in the Library group, each asking first', async () => {
+    const calls = mockShell({ clear_curator_knowledge: () => 42 });
+    const done: StartedOver[] = [];
+    const user = renderSettings((value) => done.push(value));
+    const library = await openLibrary(user);
+    const clear = within(library).getByRole('button', { name: 'Clear what the curator knows…' });
+    await waitFor(() => expect(clear).toBeEnabled());
+    expect(within(library).getByRole('button', { name: 'Delete the library…' })).toBeEnabled();
+
+    await user.click(clear);
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Clear what the curator knows?',
+    });
+    expect(
+      within(dialog).getByText(/^5 projects, 12 people and 7 doubts, with every decision/),
+    ).toBeVisible();
+    expect(within(dialog).getByText(/^42 sources with their audio and summaries/)).toBeVisible();
+    // Each source is a call to the provider: the confirmation says how many.
+    expect(
+      within(dialog).getByText(/reads the 42 sources again, one at a time.*call to the provider/),
+    ).toBeVisible();
+    // The destructive choice is not the one Return would press.
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Clear and read again' })).not.toHaveFocus();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(calls.some((call) => call.cmd === 'clear_curator_knowledge')).toBe(false);
+
+    await user.click(clear);
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Clear and read again',
+      }),
+    );
+    await waitFor(() => expect(done).toEqual([{ kind: 'cleared', sources: 42 }]));
+    expect(calls.filter((call) => call.cmd === 'clear_curator_knowledge')).toHaveLength(1);
+  });
+
+  it('moves the library to the Trash once confirmed, saying what goes and what stays', async () => {
+    const calls = mockShell({ delete_library: () => '/Users/test/.Trash/Library' });
+    const done: StartedOver[] = [];
+    const user = renderSettings((value) => done.push(value));
+    const library = await openLibrary(user);
+    const remove = within(library).getByRole('button', { name: 'Delete the library…' });
+    await waitFor(() => expect(remove).toBeEnabled());
+
+    await user.click(remove);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete the library?' });
+    expect(within(dialog).getByText(startOverState.library)).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        '42 sources with their audio (and 3 in the trash), 5 projects, 12 people, 7 doubts: everything in the library.',
+      ),
+    ).toBeVisible();
+    expect(within(dialog).getByText(/^Your profile, the settings, the providers/)).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Move to Trash' }));
+    await waitFor(() => expect(done).toEqual([{ kind: 'deleted' }]));
+    expect(calls.filter((call) => call.cmd === 'delete_library')).toHaveLength(1);
+    expect(calls.some((call) => call.cmd === 'clear_curator_knowledge')).toBe(false);
+  });
+
+  it.each([
+    ['library_recording', 'Not while a meeting is being recorded: stop the recording first.'],
+    [
+      'library_transcribing',
+      'Not while a meeting is being transcribed: wait for it to finish, or cancel it.',
+    ],
+  ] as const)('is disabled with the reason while %s', async (busy, reason) => {
+    const calls = mockShell({ start_over_state: () => ({ ...startOverState, busy }) });
+    const user = renderSettings();
+    const library = await openLibrary(user);
+    expect(await within(library).findByText(reason)).toBeVisible();
+    expect(
+      within(library).getByRole('button', { name: 'Clear what the curator knows…' }),
+    ).toBeDisabled();
+    expect(within(library).getByRole('button', { name: 'Delete the library…' })).toBeDisabled();
+    expect(calls.some((call) => call.cmd === 'delete_library')).toBe(false);
+  });
+
+  it('does not ask when a recording started meanwhile, and says what went wrong', async () => {
+    let busy: StartOverState['busy'] = null;
+    mockShell({
+      start_over_state: () => ({ ...startOverState, busy }),
+      delete_library: () => Promise.reject('trash_failed'),
+    });
+    const user = renderSettings();
+    const library = await openLibrary(user);
+    const remove = within(library).getByRole('button', { name: 'Delete the library…' });
+    await waitFor(() => expect(remove).toBeEnabled());
+
+    await user.click(remove);
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Move to Trash',
+      }),
+    );
+    expect(
+      await within(library).findByText(
+        "The library couldn't be moved to the Trash. Nothing was deleted.",
+      ),
+    ).toBeVisible();
+
+    // A recording started since the section was read: no confirmation, the reason instead.
+    busy = 'library_recording';
+    await user.click(
+      within(library).getByRole('button', { name: 'Clear what the curator knows…' }),
+    );
+    expect(
+      await within(library).findByText(
+        'Not while a meeting is being recorded: stop the recording first.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 });
 
@@ -750,6 +894,11 @@ const SETTINGS_CODES = [
   'capture_device_open_failed',
   'library_not_writable',
   'audio_deletion_unconfirmed',
+  'library_recording',
+  'library_transcribing',
+  'library_other_files',
+  'trash_failed',
+  'library_not_recreated',
 ];
 const WARNINGS = ['library_maybe_synced', 'library_exists'];
 const NOTICES = ['settings_reset', 'settings_unreadable', 'library_unavailable', 'library_failed'];
