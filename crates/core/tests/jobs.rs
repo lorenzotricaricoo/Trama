@@ -475,6 +475,40 @@ fn cancelling_stops_a_running_job() {
 }
 
 #[test]
+fn interrupting_stops_a_running_job_and_stores_nothing() {
+    let (_dir, _, mut library) = library();
+    let first = meeting(&mut library);
+    let second = meeting(&mut library);
+    let library = Arc::new(Mutex::new(library));
+    let (sink, events) = Events::sink();
+    let runs = Arc::new(AtomicU32::new(0));
+    let runner = Runner::start(
+        Arc::clone(&library),
+        vec![Arc::new(Steps {
+            gate: Arc::new(AtomicBool::new(false)),
+            pause_at: 2,
+            runs: Arc::clone(&runs),
+        })],
+        sink,
+    );
+    let job = runner.enqueue(JobKind::Transcribe, first).unwrap();
+    events.wait_for(|e| e.job.id == job.id && e.progress == Some(0.2));
+    let next = runner.enqueue(JobKind::Transcribe, second).unwrap();
+    // Another job's id does nothing: the first one keeps running.
+    runner.interrupt(next.id);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+
+    // For a job whose row is gone (the library started over): its handler stops, the
+    // next job runs, and nothing is stored or announced for the interrupted one.
+    runner.interrupt(job.id);
+    let seen = events.wait_for(|e| e.job.id == next.id && e.progress == Some(0.2));
+    assert!(seen.iter().all(|e| e.job.id != job.id), "{seen:#?}");
+    assert_eq!(lock(&library).job(job.id).unwrap().state, JobState::Running);
+    drop(runner);
+}
+
+#[test]
 fn delete_audio_removes_files_and_keeps_the_transcript() {
     let (dir, _, mut library) = library();
     let target = meeting(&mut library);

@@ -363,6 +363,21 @@ impl Runner {
         Ok(job)
     }
 
+    /// Tells the job `id` to stop if it is the one running, without storing anything for
+    /// it: for a job whose row is gone because the library started over (#153). Its
+    /// outcome is not stored either, as for a cancelled job.
+    pub fn interrupt(&self, id: Id) {
+        if let Some((running, flag)) = &*self
+            .shared
+            .current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            && *running == id
+        {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
     /// Wakes the worker, for example after time moved on in a test.
     pub fn notify(&self) {
         self.shared.notify();

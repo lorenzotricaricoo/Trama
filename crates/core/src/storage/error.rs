@@ -28,6 +28,20 @@ pub enum StorageError {
     #[error("the meeting is busy: {0}")]
     SourceBusy(SourceBusy),
 
+    /// A meeting records or is transcribed, so the library can't start over now.
+    #[error("the library is busy: a meeting {0}")]
+    LibraryBusy(SourceBusy),
+
+    /// The library folder holds a file or folder that is not the library's (the first
+    /// one found): moving the folder to the Trash would take it too.
+    #[error("the library folder also holds {0:?}")]
+    OtherFiles(String),
+
+    /// The library went to the Trash, but no new one could be created in its place: the
+    /// library is closed until the app opens one again.
+    #[error("the library was moved to the Trash ({}), but no new one could be created: {reason}", trashed.display())]
+    NotRecreated { trashed: PathBuf, reason: String },
+
     /// A stored value does not match the schema (a bug or a damaged database).
     #[error("corrupt value in the library: {0}")]
     Corrupt(String),
@@ -39,7 +53,8 @@ pub enum StorageError {
     Io(#[from] std::io::Error),
 }
 
-/// Why a meeting can't go to the trash ([`crate::storage::Library::trash`]).
+/// Why a meeting can't go to the trash ([`crate::storage::Library::trash`]), and why the
+/// library can't start over ([`StorageError::LibraryBusy`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SourceBusy {
     /// It is being recorded: its audio is still being written.

@@ -27,6 +27,7 @@ mod search;
 mod settings;
 mod source_changes;
 mod sources;
+mod start_over;
 mod trash;
 mod usage;
 
@@ -51,6 +52,7 @@ pub use replies::KeptReply;
 pub use retention::*;
 pub use search::{HITS_PER_SOURCE, KnowledgeMatch, KnowledgeResults, MatchedField};
 pub use settings::*;
+pub use start_over::{LibraryContents, MoveToTrash, move_to_system_trash};
 pub use trash::*;
 pub use usage::*;
 
@@ -110,7 +112,7 @@ pub struct Library {
     clock: Box<dyn Clock>,
     recovery: Recovery,
     // Held for the lifetime of the library; the OS releases it when the file is closed.
-    _lock: File,
+    lock: File,
 }
 
 impl std::fmt::Debug for Library {
@@ -129,7 +131,12 @@ impl Library {
 
     /// Like [`Library::open`], with the given clock.
     pub fn open_with_clock(root: impl AsRef<Path>, clock: Box<dyn Clock>) -> Result<Self> {
-        let root = root.as_ref().to_path_buf();
+        Self::open_inner(root.as_ref().to_path_buf(), clock, true)
+    }
+
+    /// Opens the library in `root`; `recover` repairs what a run that did not stop
+    /// cleanly left (jobs left running, recordings cut short), which only a start may do.
+    fn open_inner(root: PathBuf, clock: Box<dyn Clock>, recover: bool) -> Result<Self> {
         std::fs::create_dir_all(root.join(AUDIO_DIR))?;
 
         let lock = File::options()
@@ -152,7 +159,11 @@ impl Library {
         conn.pragma_update(None, "foreign_keys", false)?;
         migrations::migrate(&mut conn, migrations::MIGRATIONS)?;
         conn.pragma_update(None, "foreign_keys", true)?;
-        let recovery = jobs::recover(&mut conn, clock.now())?;
+        let recovery = if recover {
+            jobs::recover(&mut conn, clock.now())?
+        } else {
+            Recovery::default()
+        };
         knowledge::ensure_me(&conn, clock.now())?;
         backlog::ensure_curator_since(&conn, clock.now())?;
 
@@ -161,7 +172,7 @@ impl Library {
             conn,
             clock,
             recovery,
-            _lock: lock,
+            lock,
         })
     }
 

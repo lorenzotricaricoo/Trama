@@ -1,0 +1,918 @@
+//! Starting over (#153): what *Clear what the curator knows* and *Delete the library*
+//! remove and keep, their refusal while a meeting records or is transcribed, and what a
+//! failure in the middle leaves.
+//!
+//! Every library lives in a temporary folder, and *Delete the library* moves it to a
+//! temporary "Trash" of the test's own: nothing here touches the user's Trash.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use common::{DAY, ManualClock};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use trama_core::storage::*;
+
+/// Every table of the schema, with what clearing the curator's knowledge does to it.
+/// A table added by a migration fails [`every_table_is_cleared_or_kept`] until it is
+/// listed here and, if the curator makes it, cleared by `clear_curator_knowledge`.
+const CLEARED: &[&str] = &[
+    "assignment",
+    "change",
+    "curation",
+    "curation_reply",
+    "curator_note",
+    "doubt",
+    "evidence",
+    "item",
+    "maintenance_check",
+    "page",
+    "page_citation",
+    "page_version",
+    "project",
+    "project_alias",
+];
+/// Cleared but for the user's own rows: the person marked as "me" and their other
+/// names, and the jobs that are not the curator's.
+const PARTLY_CLEARED: &[&str] = &["person", "person_alias", "job"];
+const KEPT: &[&str] = &[
+    "meeting",
+    "model_usage",
+    "provider",
+    "provider_model",
+    "recording_note",
+    "setting",
+    "source",
+    "source_version",
+    "summary",
+    "task_model",
+    "track",
+    "transcript_segment",
+];
+
+fn fields(value: Value) -> Fields {
+    match value {
+        Value::Object(map) => map,
+        _ => panic!("fields are an object"),
+    }
+}
+
+fn applied(outcome: ChangeOutcome) -> Change {
+    match outcome {
+        ChangeOutcome::Applied(change) => *change,
+        ChangeOutcome::Skipped(reason) => panic!("change skipped: {reason:?}"),
+    }
+}
+
+/// The library's folder inside an app data folder that also holds the app's own files,
+/// as on a Mac: `settings.json` and the downloaded models must survive.
+struct Setup {
+    temp: TempDir,
+    clock: ManualClock,
+    library: Library,
+}
+
+impl Setup {
+    fn new() -> Self {
+        let temp = TempDir::new().unwrap();
+        let app_data = temp.path().join("AppData");
+        std::fs::create_dir_all(app_data.join("Models/parakeet")).unwrap();
+        std::fs::write(app_data.join("settings.json"), b"{\"onboarding\":\"done\"}").unwrap();
+        std::fs::write(app_data.join("Models/parakeet/model.onnx"), b"weights").unwrap();
+        std::fs::create_dir_all(temp.path().join("Trash")).unwrap();
+        let clock = ManualClock::new();
+        let library =
+            Library::open_with_clock(app_data.join("Library"), Box::new(clock.clone())).unwrap();
+        Self {
+            temp,
+            clock,
+            library,
+        }
+    }
+
+    fn root(&self) -> PathBuf {
+        self.temp.path().join("AppData/Library")
+    }
+
+    fn trash_dir(&self) -> PathBuf {
+        self.temp.path().join("Trash")
+    }
+
+    /// A "Trash" in the test's temporary folder: a rename, like the Finder's.
+    fn trash(&self) -> impl Fn(&Path) -> std::io::Result<PathBuf> + use<> {
+        let into = self.trash_dir();
+        move |path: &Path| {
+            assert!(
+                path.starts_with(std::env::temp_dir().canonicalize().unwrap())
+                    || path.starts_with(std::env::temp_dir()),
+                "only a temporary folder may be trashed here: {}",
+                path.display()
+            );
+            let to = into.join("Library");
+            std::fs::rename(path, &to)?;
+            Ok(to)
+        }
+    }
+
+    /// The app's own files next to the library are untouched.
+    fn assert_app_files_intact(&self) {
+        let app_data = self.temp.path().join("AppData");
+        assert_eq!(
+            std::fs::read(app_data.join("settings.json")).unwrap(),
+            b"{\"onboarding\":\"done\"}"
+        );
+        assert_eq!(
+            std::fs::read(app_data.join("Models/parakeet/model.onnx")).unwrap(),
+            b"weights"
+        );
+    }
+}
+
+/// Rows per table, read with a connection of the test's own.
+fn row_counts(root: &Path) -> BTreeMap<String, i64> {
+    let conn = Connection::open(root.join(DATABASE_FILE)).unwrap();
+    let tables: Vec<String> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table'
+                   AND name NOT LIKE 'sqlite_%'
+                   AND sql NOT LIKE 'CREATE VIRTUAL TABLE%'
+                   AND name NOT IN (SELECT name || suffix FROM
+                       (SELECT name FROM sqlite_master WHERE sql LIKE 'CREATE VIRTUAL TABLE%'),
+                       (SELECT '_data' AS suffix UNION SELECT '_idx' UNION SELECT '_content'
+                        UNION SELECT '_docsize' UNION SELECT '_config'))
+                 ORDER BY name",
+            )
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    tables
+        .into_iter()
+        .map(|table| {
+            let count = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            (table, count)
+        })
+        .collect()
+}
+
+fn count(root: &Path, sql: &str) -> i64 {
+    Connection::open(root.join(DATABASE_FILE))
+        .unwrap()
+        .query_row(sql, [], |row| row.get(0))
+        .unwrap()
+}
+
+/// What the fixture made, to look it up afterwards.
+struct Filled {
+    meeting: Source,
+    note: Source,
+    trashed: Source,
+    audio: PathBuf,
+    provider: Id,
+}
+
+/// A library with something in every table: sources (one in the trash) with audio, a
+/// transcript, recording notes and a summary; and everything the curator makes about
+/// them, the user's profile, settings, a provider, task models and usage.
+fn fill(library: &mut Library, clock: &ManualClock) -> Filled {
+    // Settings, a provider with a model for every task, and what it cost.
+    let mut settings = library.library_settings().unwrap();
+    settings.meeting_language = "it".into();
+    settings.audio_retention = AudioRetention::Always;
+    settings.usage.currency = "EUR".into();
+    settings.usage.monthly_budget_micros = Some(5_000_000);
+    settings.usage.enforce_budget = true;
+    library.set_library_settings(&settings).unwrap();
+    let provider = library
+        .add_provider(&NewProvider {
+            name: "Mock".into(),
+            base_url: "http://127.0.0.1:9/v1".into(),
+            needs_key: true,
+        })
+        .unwrap()
+        .id;
+    library
+        .replace_catalog(
+            provider,
+            &[CatalogEntry {
+                model_id: "mock-model".into(),
+                limits: Default::default(),
+            }],
+        )
+        .unwrap();
+    library
+        .set_model_prices(
+            provider,
+            "mock-model",
+            ModelPrices {
+                input_micros: Some(1_000_000),
+                output_micros: Some(2_000_000),
+            },
+        )
+        .unwrap();
+    for task in ModelTask::ALL {
+        library
+            .set_task_model(*task, provider, "mock-model")
+            .unwrap();
+    }
+    library
+        .record_usage(&UsageRecord {
+            provider_id: provider,
+            model_id: "mock-model".into(),
+            task: Some(ModelTask::Extraction),
+            input_tokens: 1_000,
+            output_tokens: 500,
+        })
+        .unwrap();
+
+    // The user's profile.
+    let me = library.me().unwrap();
+    library
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Person,
+            me.id,
+            fields(json!({"name": "Giulia Conti", "role": "Product lead", "aliases": ["Giuli"]})),
+        ))
+        .unwrap();
+
+    // A meeting with audio on disk, a transcript, a recording note and a summary.
+    let meeting = library.create_meeting("it", clock.now()).unwrap();
+    let dir = Library::meeting_audio_dir(meeting.id);
+    let audio = dir.join("me.wav");
+    library
+        .add_track(
+            meeting.id,
+            &NewTrack {
+                role: Role::Me,
+                audio_path: audio.clone(),
+                timing_path: None,
+                device: None,
+            },
+        )
+        .unwrap();
+    std::fs::create_dir_all(library.root().join(&dir)).unwrap();
+    std::fs::write(library.root().join(&audio), b"RIFF").unwrap();
+    library
+        .add_recording_note(meeting.id, 1_000, "Ask about the launch")
+        .unwrap();
+    library
+        .set_meeting_status(meeting.id, MeetingStatus::Processing, Some(60_000))
+        .unwrap();
+    let meeting_version = library
+        .complete_transcription(
+            meeting.id,
+            "parakeet",
+            &[NewSegment {
+                role: Role::Me,
+                start_ms: 0,
+                end_ms: 5_000,
+                text: "Marco will send the launch plan by Friday".into(),
+            }],
+        )
+        .unwrap();
+    library
+        .add_summary(
+            meeting_version.id,
+            &NewSummary {
+                title: "Launch sync".into(),
+                body: "The launch plan.".into(),
+                key_points: Vec::new(),
+                language: "it".into(),
+                model: "mock-model".into(),
+                prompt_version: "1".into(),
+            },
+        )
+        .unwrap();
+    // A summary waiting to run again: not the curator's, so it stays.
+    library.enqueue_job(JobKind::Summarize, meeting.id).unwrap();
+
+    clock.advance(DAY);
+    let note = library
+        .create_note("Atlas", "Atlas ships in March. Marco owns the plan.")
+        .unwrap();
+    let version = library.current_version(note.id).unwrap().unwrap();
+    let trashed = library.create_note("Old", "Something about Atlas").unwrap();
+
+    // What the curator made from the note.
+    let job = library.enqueue_job(JobKind::Curate, note.id).unwrap();
+    let curation = library
+        .start_curation(version.id, Some(job.id), "mock-model", "1")
+        .unwrap();
+    library
+        .keep_curation_reply(curation.id, "key", &KeptReply::Reply("{}".into()))
+        .unwrap();
+    let project = applied(
+        library
+            .apply_change(NewChange::create(
+                Actor::User,
+                TargetKind::Project,
+                fields(
+                    json!({"name": "Atlas", "color": "pc2", "icon": "rocket", "aliases": ["ATL"]}),
+                ),
+            ))
+            .unwrap(),
+    )
+    .target_id;
+    let quote = |text: &str| {
+        let body = version.body.clone().unwrap();
+        let start = body.find(text).unwrap() as u32;
+        NewEvidence {
+            role: EvidenceRole::Mentioned,
+            version_id: version.id,
+            segment_id: None,
+            recording_note_id: None,
+            char_start: Some(start),
+            char_end: Some(start + text.chars().count() as u32),
+            quote: text.to_owned(),
+        }
+    };
+    let marco = applied(
+        library
+            .apply_change(
+                NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Person,
+                    fields(json!({"name": "Marco", "aliases": ["Marco R."]})),
+                )
+                .from_curation(curation.id, 0.9)
+                .with_evidence(vec![quote("Marco owns the plan")]),
+            )
+            .unwrap(),
+    )
+    .target_id;
+    let item = applied(
+        library
+            .apply_change(
+                NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Item,
+                    fields(json!({
+                        "kind": "action", "text": "Send the launch plan", "state": "open",
+                        "project_id": project.to_string(), "owner_id": marco.to_string(),
+                    })),
+                )
+                .from_curation(curation.id, 0.9)
+                .with_evidence(vec![NewEvidence {
+                    role: EvidenceRole::Opened,
+                    ..quote("Atlas ships in March")
+                }]),
+            )
+            .unwrap(),
+    )
+    .target_id;
+    library
+        .apply_change(NewChange::assign(
+            Actor::Curator,
+            note.id,
+            project,
+            Some(0.9),
+        ))
+        .unwrap();
+    library
+        .add_curator_note(TargetKind::Project, project, "Atlas is the new app")
+        .unwrap();
+    library
+        .add_doubt(NewDoubt {
+            kind: DoubtKind::NewProject,
+            curation_id: Some(curation.id),
+            question: DoubtQuestion {
+                proposal: "yes".into(),
+                confidence: Some(0.5),
+                options: vec![
+                    DoubtOption {
+                        key: "yes".into(),
+                        changes: Vec::new(),
+                    },
+                    DoubtOption {
+                        key: "no".into(),
+                        changes: Vec::new(),
+                    },
+                ],
+            },
+            evidence: vec![quote("Atlas ships in March")],
+        })
+        .unwrap();
+    library
+        .finish_curation(curation.id, CurationState::Done)
+        .unwrap();
+    // A second run that did not finish keeps its paid replies.
+    let unfinished = library
+        .start_curation(version.id, None, "mock-model", "1")
+        .unwrap();
+    library
+        .keep_curation_reply(unfinished.id, "key", &KeptReply::Reply("{}".into()))
+        .unwrap();
+    library
+        .record_maintenance_check("same_person a b", "basis", "mock-model", 0.9)
+        .unwrap();
+    let page = library
+        .mark_page_stale(PageSubject::Project, project)
+        .unwrap();
+    library
+        .add_page_version(
+            page.id,
+            &NewPageVersion {
+                body: format!("Atlas ships in March {}", PageCitation::Item(item).marker()),
+                language: "en".into(),
+                model: "mock-model".into(),
+                prompt_version: "1".into(),
+                sections: Default::default(),
+                citations: vec![PageCitation::Item(item)],
+            },
+        )
+        .unwrap();
+    library.enqueue_job(JobKind::WritePage, page.id).unwrap();
+    library.enqueue_pass(JobKind::Maintain).unwrap();
+    // A note to the curator about the user: notes to the curator go, the profile stays.
+    library
+        .add_curator_note(TargetKind::Person, me.id, "I lead the product team")
+        .unwrap();
+
+    library.trash(trashed.id).unwrap();
+    library.set_curator_backlog_ready().unwrap();
+    Filled {
+        meeting,
+        note,
+        trashed,
+        audio,
+        provider,
+    }
+}
+
+/// The parts of the library that both ways of starting over keep or carry.
+fn assert_settings_kept(library: &Library, provider: Id) {
+    let settings = library.library_settings().unwrap();
+    assert_eq!(settings.meeting_language, "it");
+    assert_eq!(settings.audio_retention, AudioRetention::Always);
+    assert_eq!(settings.usage.currency, "EUR");
+    assert_eq!(settings.usage.monthly_budget_micros, Some(5_000_000));
+    assert!(settings.usage.enforce_budget);
+    let providers = library.providers().unwrap();
+    assert_eq!(providers.len(), 1);
+    assert_eq!(
+        providers[0].id, provider,
+        "the Keychain key is found by this id"
+    );
+    assert_eq!(
+        providers[0].key_ref.as_deref(),
+        Some(format!("{PROVIDER_KEY_SERVICE_PREFIX}{provider}").as_str()),
+        "the same Keychain key"
+    );
+    let model = library.provider_model(provider, "mock-model").unwrap();
+    assert_eq!(model.prices.input_micros, Some(1_000_000));
+    assert_eq!(library.task_models().unwrap().len(), ModelTask::ALL.len());
+    // The month's spend: the budget counts what was already paid.
+    let budget = library.budget_status().unwrap();
+    assert_eq!(budget.totals.requests, 1);
+    assert_eq!(budget.totals.cost_micros, 2_000);
+    let me = library.me().unwrap();
+    assert_eq!(me.name, "Giulia Conti");
+    assert_eq!(me.role, "Product lead");
+    assert_eq!(me.aliases, ["Giuli"]);
+}
+
+#[test]
+fn every_table_is_cleared_or_kept() {
+    let setup = Setup::new();
+    let counts = row_counts(&setup.root());
+    let listed: Vec<&str> = CLEARED
+        .iter()
+        .chain(PARTLY_CLEARED)
+        .chain(KEPT)
+        .copied()
+        .collect();
+    for table in counts.keys() {
+        assert!(
+            listed.contains(&table.as_str()),
+            "the table {table} is new: say whether clearing what the curator knows removes it"
+        );
+    }
+    for table in &listed {
+        assert!(counts.contains_key(*table), "{table} is not in the schema");
+    }
+}
+
+#[test]
+fn clearing_what_the_curator_knows_keeps_the_sources_and_reads_them_again() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let before = row_counts(&root);
+    for (table, rows) in &before {
+        assert!(*rows > 0, "the fixture leaves {table} empty");
+    }
+    let contents = setup.library.library_contents().unwrap();
+    assert_eq!(
+        contents,
+        LibraryContents {
+            sources: 2,
+            sources_in_trash: 1,
+            projects: 1,
+            people: 1,
+            items: 1,
+            doubts: 1,
+        }
+    );
+
+    let to_read = setup.library.clear_curator_knowledge().unwrap();
+    assert_eq!(to_read, 2);
+
+    let after = row_counts(&root);
+    for table in CLEARED {
+        assert_eq!(after[*table], 0, "{table} still has rows");
+    }
+    for table in KEPT {
+        assert_eq!(after[*table], before[*table], "{table} changed");
+    }
+    // The user and their other names stay; nobody else.
+    assert_eq!(after["person"], 1);
+    assert_eq!(
+        count(&root, "SELECT COUNT(*) FROM person WHERE is_me = 1"),
+        1
+    );
+    assert_eq!(after["person_alias"], 1);
+    // The curator's jobs go; the summary waiting to run stays.
+    let jobs: Vec<(JobKind, Option<Id>)> = setup
+        .library
+        .active_jobs()
+        .unwrap()
+        .into_iter()
+        .map(|job| (job.kind, job.target_id))
+        .collect();
+    assert_eq!(jobs, [(JobKind::Summarize, Some(filled.meeting.id))]);
+    assert_eq!(
+        count(
+            &root,
+            "SELECT COUNT(*) FROM job WHERE kind IN ('curate', 'write_page', 'maintain')"
+        ),
+        0
+    );
+
+    // Sources, their audio and their summaries are all there, the trash too.
+    assert!(root.join(&filled.audio).is_file());
+    assert!(
+        setup
+            .library
+            .latest_summary(filled.meeting.id)
+            .unwrap()
+            .is_some()
+    );
+    let trash: Vec<Id> = setup
+        .library
+        .list_trash()
+        .unwrap()
+        .iter()
+        .map(|source| source.id)
+        .collect();
+    assert_eq!(trash, [filled.trashed.id]);
+    assert_settings_kept(&setup.library, filled.provider);
+    assert!(setup.library.projects().unwrap().is_empty());
+    assert_eq!(setup.library.people().unwrap().len(), 1);
+    assert!(setup.library.open_doubts().unwrap().is_empty());
+    assert!(
+        setup
+            .library
+            .recent_changes(Actor::User, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        setup.library.library_contents().unwrap(),
+        LibraryContents {
+            sources: 2,
+            sources_in_trash: 1,
+            ..LibraryContents::default()
+        }
+    );
+
+    // Every live source is read again as the backlog, oldest first, with its progress;
+    // the one in the trash waits there.
+    let backlog = setup.library.curator_backlog().unwrap();
+    assert!(backlog.started);
+    assert_eq!(
+        (backlog.total, backlog.done, backlog.remaining()),
+        (2, 0, 2)
+    );
+    assert!(!setup.library.needs_curator_welcome().unwrap());
+    assert_eq!(
+        setup.library.next_backlog_source().unwrap(),
+        Some(filled.meeting.id)
+    );
+    let first = setup
+        .library
+        .enqueue_job(JobKind::Curate, filled.meeting.id)
+        .unwrap();
+    assert_eq!(setup.library.next_backlog_source().unwrap(), None);
+    let claimed = setup
+        .library
+        .claim_job(&[JobKind::Curate])
+        .unwrap()
+        .unwrap();
+    assert_eq!(claimed.id, first.id);
+    setup.library.finish_job(first.id).unwrap();
+    assert_eq!(setup.library.curator_backlog().unwrap().done, 1);
+    assert_eq!(
+        setup.library.next_backlog_source().unwrap(),
+        Some(filled.note.id)
+    );
+    setup.assert_app_files_intact();
+}
+
+#[test]
+fn the_reading_again_waits_for_the_budget_like_the_backlog() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    setup.library.clear_curator_knowledge().unwrap();
+    let job = setup
+        .library
+        .enqueue_job(JobKind::Curate, filled.meeting.id)
+        .unwrap();
+    setup.library.claim_job(&[JobKind::Curate]).unwrap();
+    let until = setup.clock.now() + 30 * DAY;
+    setup
+        .library
+        .pause_job(job.id, until, JOB_ERROR_BUDGET_EXCEEDED, "budget")
+        .unwrap();
+    let backlog = setup.library.curator_backlog().unwrap();
+    assert_eq!(backlog.paused, Some(BacklogPause::Budget { until }));
+    assert_eq!(setup.library.next_backlog_source().unwrap(), None);
+}
+
+#[test]
+fn a_source_added_after_clearing_is_read_once_not_twice() {
+    let mut setup = Setup::new();
+    fill(&mut setup.library, &setup.clock);
+    setup.library.clear_curator_knowledge().unwrap();
+    setup.clock.advance(1);
+    let new = setup.library.create_note("New", "Recorded after").unwrap();
+    // Not part of the backlog: its own job reads it, as for any new source.
+    let backlog = setup.library.curator_backlog().unwrap();
+    assert_eq!(backlog.total, 2);
+    assert!(!setup.library.needs_backlog_reread(new.id).unwrap());
+}
+
+#[test]
+fn clearing_is_refused_while_a_meeting_records_or_is_transcribed() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let recording = setup
+        .library
+        .create_meeting("it", setup.clock.now())
+        .unwrap();
+    let before = row_counts(&root);
+    assert!(matches!(
+        setup.library.start_over_busy().unwrap(),
+        Some(SourceBusy::Recording)
+    ));
+    assert!(matches!(
+        setup.library.clear_curator_knowledge(),
+        Err(StorageError::LibraryBusy(SourceBusy::Recording))
+    ));
+    assert_eq!(row_counts(&root), before);
+
+    // Stopped: its transcription is queued.
+    setup
+        .library
+        .set_meeting_status(recording.id, MeetingStatus::Processing, Some(1_000))
+        .unwrap();
+    setup
+        .library
+        .enqueue_job(JobKind::Transcribe, recording.id)
+        .unwrap();
+    let before = row_counts(&root);
+    assert!(matches!(
+        setup.library.clear_curator_knowledge(),
+        Err(StorageError::LibraryBusy(SourceBusy::Transcribing))
+    ));
+    assert_eq!(row_counts(&root), before);
+    assert_eq!(setup.library.projects().unwrap().len(), 1);
+    assert!(setup.library.source(filled.note.id).is_ok());
+}
+
+#[test]
+fn a_clear_that_fails_in_the_middle_changes_nothing() {
+    let mut setup = Setup::new();
+    fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let before = row_counts(&root);
+    let since = setup.library.curator_since().unwrap();
+    // People go after items, doubts and the history: make them fail.
+    Connection::open(root.join(DATABASE_FILE))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER test_refuse BEFORE DELETE ON person
+             BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+        )
+        .unwrap();
+
+    assert!(setup.library.clear_curator_knowledge().is_err());
+    assert_eq!(row_counts(&root), before);
+    assert_eq!(setup.library.curator_since().unwrap(), since);
+    assert_eq!(setup.library.projects().unwrap().len(), 1);
+}
+
+#[test]
+fn deleting_the_library_moves_it_to_the_trash_and_starts_an_empty_one() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let trash = setup.trash();
+
+    let trashed = setup.library.delete_library(&trash).unwrap();
+    assert_eq!(trashed, setup.trash_dir().join("Library"));
+    assert_eq!(setup.library.root(), root);
+
+    // The new library: nothing in it but what goes across.
+    let counts = row_counts(&root);
+    for table in CLEARED
+        .iter()
+        .chain(&["source", "source_version", "meeting", "track"])
+        .chain(&["transcript_segment", "recording_note", "summary", "job"])
+    {
+        assert_eq!(counts[*table], 0, "{table} has rows in the new library");
+    }
+    assert_eq!(counts["person"], 1);
+    assert!(setup.library.list_trash().unwrap().is_empty());
+    assert!(!root.join(&filled.audio).exists());
+    assert_eq!(
+        std::fs::read_dir(root.join(AUDIO_DIR)).unwrap().count(),
+        0,
+        "the new library has no audio"
+    );
+    assert_settings_kept(&setup.library, filled.provider);
+    assert_eq!(
+        setup.library.library_contents().unwrap(),
+        LibraryContents::default()
+    );
+    // Nothing for the curator to catch up on, and no welcome: the first launch is over.
+    let backlog = setup.library.curator_backlog().unwrap();
+    assert_eq!((backlog.total, backlog.remaining()), (0, 0));
+    assert!(!setup.library.needs_curator_welcome().unwrap());
+    setup.assert_app_files_intact();
+
+    // The new library works, and is still there when opened again.
+    let note = setup.library.create_note("First", "A new start").unwrap();
+    drop(setup.library);
+    let reopened = Library::open(&root).unwrap();
+    assert_eq!(reopened.source(note.id).unwrap().title, "First");
+    assert_settings_kept(&reopened, filled.provider);
+    drop(reopened);
+
+    // The old library is whole in the Trash: it opens with everything it had.
+    let old = Library::open(&trashed).unwrap();
+    assert!(old.source(filled.meeting.id).is_ok());
+    assert!(old.source(filled.note.id).is_ok());
+    assert_eq!(old.list_trash().unwrap().len(), 1);
+    assert_eq!(old.projects().unwrap().len(), 1);
+    assert_eq!(old.open_doubts().unwrap().len(), 1);
+    assert!(trashed.join(&filled.audio).is_file());
+}
+
+#[test]
+fn deleting_is_refused_while_a_meeting_records_or_is_transcribed() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let moved = std::cell::Cell::new(false);
+    let trash = |path: &Path| {
+        moved.set(true);
+        Ok(path.to_path_buf())
+    };
+    let recording = setup
+        .library
+        .create_meeting("it", setup.clock.now())
+        .unwrap();
+    assert!(matches!(
+        setup.library.delete_library(&trash),
+        Err(StorageError::LibraryBusy(SourceBusy::Recording))
+    ));
+    setup
+        .library
+        .set_meeting_status(recording.id, MeetingStatus::Processing, Some(1_000))
+        .unwrap();
+    setup
+        .library
+        .enqueue_job(JobKind::Transcribe, recording.id)
+        .unwrap();
+    assert!(matches!(
+        setup.library.delete_library(&trash),
+        Err(StorageError::LibraryBusy(SourceBusy::Transcribing))
+    ));
+    assert!(!moved.get());
+    assert!(setup.library.source(filled.meeting.id).is_ok());
+    assert!(root.join(&filled.audio).is_file());
+}
+
+#[test]
+fn a_folder_with_other_files_is_not_deleted() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    std::fs::write(root.join("thesis.pdf"), b"%PDF").unwrap();
+    let trash = setup.trash();
+    assert!(matches!(
+        setup.library.delete_library(&trash),
+        Err(StorageError::OtherFiles(name)) if name == "thesis.pdf"
+    ));
+    assert!(root.join("thesis.pdf").is_file());
+    assert!(setup.library.source(filled.note.id).is_ok());
+    assert_eq!(std::fs::read_dir(setup.trash_dir()).unwrap().count(), 0);
+}
+
+#[test]
+fn when_the_move_fails_the_library_stays_open_as_it_was() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let before = row_counts(&root);
+    let trash = |_: &Path| -> std::io::Result<PathBuf> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "the Trash refused",
+        ))
+    };
+
+    assert!(matches!(
+        setup.library.delete_library(&trash),
+        Err(StorageError::Io(_))
+    ));
+    assert_eq!(row_counts(&root), before);
+    assert_eq!(setup.library.projects().unwrap().len(), 1);
+    // Still open and usable, and still this process's: nobody else can open it.
+    setup.library.create_note("After", "Still here").unwrap();
+    assert!(matches!(Library::open(&root), Err(StorageError::Locked(_))));
+    assert!(root.join(&filled.audio).is_file());
+    assert_eq!(std::fs::read_dir(setup.trash_dir()).unwrap().count(), 0);
+}
+
+#[test]
+fn when_no_new_library_can_be_made_the_old_one_is_whole_in_the_trash() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let into = setup.trash_dir().join("Library");
+    // Something takes the folder's place as soon as it moves.
+    let trash = |path: &Path| {
+        std::fs::rename(path, &into)?;
+        std::fs::write(path, b"in the way")?;
+        Ok(into.clone())
+    };
+
+    let err = setup.library.delete_library(&trash).unwrap_err();
+    assert!(
+        matches!(&err, StorageError::NotRecreated { trashed, .. } if *trashed == into),
+        "{err:?}"
+    );
+    // What took its place is left alone.
+    assert_eq!(std::fs::read(&root).unwrap(), b"in the way");
+    // The library is closed: it refuses to work rather than write somewhere else.
+    assert!(setup.library.create_note("Lost", "Nowhere").is_err());
+    drop(setup.library);
+    let old = Library::open(&into).unwrap();
+    assert!(old.source(filled.meeting.id).is_ok());
+    assert_eq!(old.projects().unwrap().len(), 1);
+    assert!(into.join(&filled.audio).is_file());
+}
+
+#[test]
+fn when_the_new_library_cannot_be_written_the_old_one_is_whole_in_the_trash() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let app_data = setup.root().parent().unwrap().to_path_buf();
+    let into = setup.trash_dir().join("Library");
+    // The folder that holds the library can't be written once it moved: neither a new
+    // library nor putting the old one back is possible.
+    let trash = |path: &Path| {
+        std::fs::rename(path, &into)?;
+        let mut readonly = std::fs::metadata(&app_data)?.permissions();
+        readonly.set_readonly(true);
+        std::fs::set_permissions(&app_data, readonly)?;
+        Ok(into.clone())
+    };
+    let err = setup.library.delete_library(&trash);
+    let mut writable = std::fs::metadata(&app_data).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    writable.set_readonly(false);
+    std::fs::set_permissions(&app_data, writable).unwrap();
+
+    assert!(
+        matches!(&err, Err(StorageError::NotRecreated { trashed, .. }) if *trashed == into),
+        "{err:?}"
+    );
+    setup.assert_app_files_intact();
+    let old = Library::open(&into).unwrap();
+    assert!(old.source(filled.note.id).is_ok());
+    assert_eq!(old.projects().unwrap().len(), 1);
+}
