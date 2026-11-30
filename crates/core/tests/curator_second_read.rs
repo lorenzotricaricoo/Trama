@@ -2653,3 +2653,68 @@ fn a_refusal_said_again_at_the_same_place_is_recognised() {
     assert_eq!(doubts.len(), 1, "{doubts:#?}");
     item_doubt(&doubts, BOOKING);
 }
+
+const OPENS_ROSSI: &str = "Marco Rossi apre la riunione.";
+const ROSSI_AGREES: &str = "Rossi conferma il budget.";
+
+/// #171 (6): the meeting named Marco Rossi (alias "Marco", like Marco Bianchi). Read
+/// again, it says "Rossi", his alone, and "Marco", which either may be. "Rossi" is Rossi,
+/// so "Marco" is someone the run names otherwise: a new person with a question, as on a
+/// first read, whatever the order of the names in the extraction.
+fn a_short_name_beside_a_surname(surname_first: bool) {
+    let mut second = vec![
+        person("Marco", "Marco dice"),
+        person("Rossi", "Rossi conferma"),
+    ];
+    if surname_first {
+        second.reverse();
+    }
+    let second_read = Arc::new(AtomicBool::new(false));
+    let server = MockServer::start_with(people_reads(
+        &second_read,
+        json!([person("Marco Rossi", "Marco Rossi apre")]),
+        Value::from(second),
+    ));
+    let setup = Setup::new(&server);
+    let (rossi, id) = {
+        let mut library = setup.lib();
+        let rossi = create(
+            &mut library,
+            TargetKind::Person,
+            json!({"name": "Marco Rossi", "aliases": ["Marco"]}),
+        );
+        create(
+            &mut library,
+            TargetKind::Person,
+            json!({"name": "Marco Bianchi", "aliases": ["Marco"]}),
+        );
+        (rossi, meetings(&mut library, 1)[0])
+    };
+    setup.read(id, &[OPENS_ROSSI]);
+    second_read.store(true, Ordering::SeqCst);
+    setup.read(id, &[OPENS_ROSSI, MARCO, ROSSI_AGREES]);
+    setup.runner.stop();
+
+    let library = setup.lib();
+    let people = others(&library);
+    assert!(
+        named(&people, "Rossi").is_empty(),
+        "\"Rossi\" not taken for Marco Rossi: {people:#?}"
+    );
+    let marco = named(&people, "Marco");
+    assert_eq!(marco.len(), 1, "{people:#?}");
+    let doubts = same_person(&library);
+    assert_eq!(doubts.len(), 1, "{doubts:#?}");
+    assert_eq!(proposal(&doubts[0]).target_id, Some(marco[0].id));
+    assert_eq!(quotes_of(&library, rossi), ["Marco Rossi apre"]);
+}
+
+#[test]
+fn a_short_name_beside_a_surname_is_someone_else_when_said_first() {
+    a_short_name_beside_a_surname(false);
+}
+
+#[test]
+fn a_short_name_beside_a_surname_is_someone_else_when_said_last() {
+    a_short_name_beside_a_surname(true);
+}

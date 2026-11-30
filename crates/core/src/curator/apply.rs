@@ -283,6 +283,9 @@ struct People {
     in_earlier_doubt: HashMap<Id, Id>,
     /// Known people this run names by a name that is theirs alone, by folded name.
     claimed: HashMap<Id, HashSet<String>>,
+    /// Known people this run names by a shorter form of their name that is no one's name
+    /// and theirs alone to shorten, and that it takes for them ([`People::claim`]).
+    claimed_short: HashMap<Id, HashSet<String>>,
     /// Names resolved during this run.
     resolved: HashMap<String, Option<Id>>,
     /// Folded names of the people earlier runs on the source created and the user
@@ -373,15 +376,46 @@ impl People {
     }
 
     /// Whether this run names the person by another name than `folded`: as someone else,
-    /// then, not as them.
+    /// then, not as them. Only the names that are theirs alone count ([`Self::claimed`],
+    /// [`Self::claimed_short`]), never the names resolved so far in the run, so the
+    /// answer does not depend on the order of the names (#171).
     fn named_otherwise(&self, id: Id, folded: &str) -> bool {
-        self.claimed
-            .get(&id)
-            .is_some_and(|names| names.iter().any(|name| name != folded))
-            || self
-                .resolved
-                .iter()
-                .any(|(name, resolved)| *resolved == Some(id) && name != folded)
+        let other = |claims: &HashMap<Id, HashSet<String>>| {
+            claims
+                .get(&id)
+                .is_some_and(|names| names.iter().any(|name| name != folded))
+        };
+        other(&self.claimed)
+            || (other(&self.claimed_short)
+                && !self
+                    .claimed_short
+                    .get(&id)
+                    .is_some_and(|names| names.contains(folded)))
+    }
+
+    /// Records the names this run gives that are one known person's alone: a name or
+    /// alias only they have ([`Self::claimed`]), then a name nobody has that is a shorter
+    /// form of theirs only and that a second read of the source takes for them
+    /// ([`Self::claimed_short`]: "rossi" for "marco rossi", once the source named him).
+    fn claim<'n>(&mut self, names: impl IntoIterator<Item = &'n str>) {
+        let names: HashSet<String> = names.into_iter().map(fold_name).collect();
+        for folded in &names {
+            if let Some([id]) = self.by_name.get(folded).map(Vec::as_slice) {
+                self.claimed.entry(*id).or_default().insert(folded.clone());
+            }
+        }
+        let mut short: HashMap<Id, HashSet<String>> = HashMap::new();
+        for folded in &names {
+            if folded.is_empty() || self.by_name.contains_key(folded) {
+                continue;
+            }
+            if let [id] = self.shorter_form_of(folded).as_slice()
+                && self.known_for(folded, &[*id], false) == Some(*id)
+            {
+                short.entry(*id).or_default().insert(folded.clone());
+            }
+        }
+        self.claimed_short = short;
     }
 
     /// On a second read of a source, of the known people a name `folded` may be
@@ -975,12 +1009,7 @@ impl<'a, 'l> Applier<'a, 'l> {
                         _ => None,
                     }),
             );
-        for name in named {
-            let folded = fold_name(name);
-            if let Some([id]) = people.by_name.get(&folded).map(Vec::as_slice) {
-                people.claimed.entry(*id).or_default().insert(folded);
-            }
-        }
+        people.claim(named);
 
         Ok(Self {
             library,
