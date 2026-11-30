@@ -301,8 +301,9 @@ struct People {
     /// person: not created either (#171). It may be them when its quote overlaps where a
     /// quote of their creation is in the text read now; a quote of the creation no longer
     /// found counts when one quote holds the other; when none is found, or the creation
-    /// had none, the name cannot be placed and it may be them. Said elsewhere, the name may
-    /// be someone else, and goes as any new name.
+    /// had none, or the name's quote is in the text more than once, the name cannot be
+    /// placed and it may be them. Said elsewhere, the name may be someone else, and goes
+    /// as any new name.
     refused_short: HashSet<String>,
 }
 
@@ -389,9 +390,12 @@ impl People {
                     .map(|q| (q, evidence::find(text, q)))
                     .collect();
                 // None of the quotes of the creation is in the text read now (transcribed
-                // again, edited away), or it had none: the name cannot be placed against
-                // the removed person, and may be them.
-                if found.iter().all(|(_, at)| at.is_none()) {
+                // again, edited away), or it had none; or the name's own quote is found
+                // more than once (a bare "Giulia"), so where it is said is not known: the
+                // name cannot be placed against the removed person, and may be them.
+                if found.iter().all(|(_, at)| at.is_none())
+                    || evidence::found_more_than_once(text, &said.quote)
+                {
                     return true;
                 }
                 found.iter().any(|(q, at)| match at {
@@ -671,7 +675,7 @@ impl Refusal {
     /// The refusal a doubt records, if it is a yes-or-no question answered with something
     /// other than the proposal. A `same_person` or `new_project` answer is a choice, not
     /// a refusal.
-    fn of(doubt: &Doubt, subject: &str, text: &SourceText) -> Option<Self> {
+    fn of(doubt: &Doubt, subject: &str, text: &SourceText, known: &[KnownItem]) -> Option<Self> {
         if !matches!(
             doubt.kind,
             DoubtKind::Item
@@ -690,7 +694,14 @@ impl Refusal {
             .changes
             .first()?;
         let creates = first.operation == Operation::Create;
-        let field = |key: &str| first.after.get(key).and_then(Value::as_str);
+        // For an update of an item, without a text that is its own, as in [`subject`].
+        let after = if (first.operation, first.target_kind) == (Operation::Update, TargetKind::Item)
+        {
+            without_own_text(&first.after, first.target_id, known)
+        } else {
+            std::borrow::Cow::Borrowed(&first.after)
+        };
+        let field = |key: &str| after.get(key).and_then(Value::as_str);
         let spans: Vec<Range<usize>> = doubt
             .evidence
             .iter()
@@ -1052,7 +1063,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             let Some(subject) = subject(&doubt.question, input.known) else {
                 continue;
             };
-            refused.extend(Refusal::of(&doubt, &subject, input.text));
+            refused.extend(Refusal::of(&doubt, &subject, input.text, input.known));
             asked.entry(doubt.kind).or_default().insert(subject);
         }
         // Oldest first: a refusal the user gave again, in other words, in a later doubt is
@@ -2003,17 +2014,17 @@ impl<'a, 'l> Applier<'a, 'l> {
         if let Some(due_on) = &item.due_on {
             after.insert("due_on".into(), due_on.as_str().into());
         }
+        // Nothing to change: nothing written, not even the quote. A quote-only change
+        // would not match an update of this source the user undid (its fingerprint is
+        // another), and would bring that quote back.
+        if after.is_empty() {
+            return Ok(());
+        }
         let quotes = if self.has_evidence_from_source(known.id)? {
             Vec::new()
         } else {
             vec![self.evidence(&item.evidence, EvidenceRole::Updated)]
         };
-        // Nothing to change: only the source's quote, if the item has none from it yet,
-        // added when the curator would apply the update on its own, never asked.
-        let only_quote = after.is_empty();
-        if only_quote && quotes.is_empty() {
-            return Ok(());
-        }
         let mut change = self.by_this_run(
             NewChange::update(Actor::Curator, TargetKind::Item, known.id, after)
                 .with_evidence(quotes),
@@ -2030,9 +2041,6 @@ impl<'a, 'l> Applier<'a, 'l> {
             && self.on_its_own(ReviewKind::UpdateAction, confidence)
         {
             self.apply(change)?;
-            return Ok(());
-        }
-        if only_quote {
             return Ok(());
         }
         self.ask_about_known(plan, item, change, DoubtKind::Item, confidence)

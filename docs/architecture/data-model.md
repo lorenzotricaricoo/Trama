@@ -687,9 +687,10 @@ What the curator may not do (the user's decisions win, [ADR 0009](../adr/0009-cu
   quotes the removed person's creation added: by position, overlapping, for a quote of
   the creation found in the text read now; by words, one holding the other, for one no
   longer found. When none of the creation's quotes is in the text read now (the source
-  transcribed again, the text edited away), or the creation had none, the name cannot be
-  placed and is refused: people have no doubt kind, and bringing back a removed person
-  is the worse error. Said elsewhere in the source, a shorter form may be someone else,
+  transcribed again, the text edited away), or the creation had none, or the name's own
+  quote is in the text more than once (a bare "Giulia"), the name cannot be placed and is
+  refused: people have no doubt kind, and bringing back a removed person is the worse
+  error. Said elsewhere in the source, a shorter form may be someone else,
   and is a new name like any other (a new person, with a `same_person` doubt when it
   looks like a known one). Another source that names the person creates them again;
 - change a field the user changed last. The other fields of the same change are still
@@ -734,8 +735,10 @@ spacing): a later update that changes none of them, such as a deadline said in t
 action's own words after a "no" to a new text, is applied as usual; one that changes any
 of them, such as another deadline after a "no" to a deadline, is asked (#171). An update
 never rewrites a text that differs from the item's only in case, punctuation or spacing;
-one that then changes nothing only adds the source's quote, when the item has none from
-it and the curator would apply the update on its own, and is never asked. Such a text
+one that then changes nothing writes nothing, not even the source's quote, and asks
+nothing (a quote-only change would not match an update the user undid, and would bring
+its quote back). An update the field guard leaves with no field writes nothing either,
+not even its quote. Such a text
 is also left out when telling whether an update is the same question as one asked
 before (which always set the text).
 Closings and replacements are declined whole.

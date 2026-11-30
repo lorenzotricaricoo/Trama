@@ -141,6 +141,26 @@ fn occurrences(haystack: &[u8], needle: &[u8]) -> Vec<usize> {
 /// followed with two pointers, so the time is linear in the text and the occurrences.
 /// The match that starts first wins.
 pub(crate) fn locate(text: &str, quote: &str) -> Option<Range<usize>> {
+    let (folded, chains) = chains(text, quote)?;
+    let &(start, end) = chains.first()?;
+    Some(folded.origin[start]..folded.origin[end - 1] + 1)
+}
+
+/// Whether `quote` is found more than once in the source (the header the curator wrote
+/// aside): where it is said is then not known ([`find`] places it at the first match).
+pub(crate) fn found_more_than_once(source: &SourceText, quote: &str) -> bool {
+    let text: Vec<&str> = source
+        .lines
+        .iter()
+        .filter(|line| !matches!(line.origin, Origin::Header))
+        .map(|line| line.text.as_str())
+        .collect();
+    chains(&text.join("\n"), quote).is_some_and(|(_, chains)| chains.len() > 1)
+}
+
+/// The folded `text` and the matches of `quote` in it, in bytes of the folded text, the
+/// first starting first.
+fn chains(text: &str, quote: &str) -> Option<(Folded, Vec<(usize, usize)>)> {
     let pieces = pieces(quote)?;
     let first = pieces.first()?;
     let folded = fold(text);
@@ -173,8 +193,7 @@ pub(crate) fn locate(text: &str, quote: &str) -> Option<Range<usize>> {
         }
         chains = next;
     }
-    let &(start, end) = chains.first()?;
-    Some(folded.origin[start]..folded.origin[end - 1] + 1)
+    Some((folded, chains))
 }
 
 /// Finds `quote` in the whole source; see [`find_in`].

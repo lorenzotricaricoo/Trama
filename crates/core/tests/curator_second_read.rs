@@ -2642,18 +2642,18 @@ fn a_short_name_of_a_removed_person_stays_refused_when_transcribed_again() {
     );
 }
 
-/// #171 (2), second review B: "Giulia Ferri" removed, her quote still in the text. A bare
-/// "Giulia" said in another sentence is placed by where it is, not by its words: it is
-/// not where she was, so it is a new name as any.
+/// #171 (2), second review B: "Giulia Ferri" removed, her quote still in the text. A
+/// "Giulia" quoted in another sentence (one the text has once) is placed by where it is,
+/// not by its words: it is not where she was, so it is a new name as any.
 #[test]
-fn a_bare_short_name_said_in_another_sentence_is_not_the_removed_person() {
+fn a_short_name_quoted_in_another_sentence_is_not_the_removed_person() {
     let server = MockServer::start_with(people_by_read(vec![
         json!([person_with_role(
             "Giulia Ferri",
             "Grafica",
             "Giulia Ferri della grafica"
         )]),
-        json!([person("Giulia", "Giulia")]),
+        json!([person("Giulia", "Giulia porta il caffè")]),
     ]));
     let setup = Setup::new(&server);
     let id = meetings(&mut setup.lib(), 1)[0];
@@ -2668,6 +2668,47 @@ fn a_bare_short_name_said_in_another_sentence_is_not_the_removed_person() {
         1,
         "a Giulia said elsewhere was refused: {people:#?}"
     );
+}
+
+/// #171 (2), third review S2: "Giulia Ferri" removed, her quote still in the text. The
+/// model quotes a later "Giulia" with the bare name, which the text has more than once
+/// (in her quote too): where it is said is not known, so it may be her and is refused,
+/// whichever sentence comes first.
+fn a_bare_short_name(greeting_first: bool) {
+    let server = MockServer::start_with(people_by_read(vec![
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Grafica",
+            "Giulia Ferri della grafica"
+        )]),
+        json!([person("Giulia", "Giulia")]),
+    ]));
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    setup.read(id, &[GIULIA]);
+    remove_person(&setup, "Giulia Ferri");
+
+    let mut lines = vec!["Giulia: ciao a tutti.", GIULIA];
+    if !greeting_first {
+        lines.reverse();
+    }
+    setup.read(id, &lines);
+    setup.runner.stop();
+    let people = others(&setup.lib());
+    assert!(
+        people.is_empty(),
+        "the removed person came back: {people:#?}"
+    );
+}
+
+#[test]
+fn a_bare_short_name_of_a_removed_person_is_refused_said_first() {
+    a_bare_short_name(true);
+}
+
+#[test]
+fn a_bare_short_name_of_a_removed_person_is_refused_said_last() {
+    a_bare_short_name(false);
 }
 
 /// #171 (2), second review B: "Giulia Ferri" was made only as an action's owner, with no
@@ -3242,7 +3283,8 @@ const PLAN_DUE: &str =
 const PLAN_TEXT_AGAIN: &str = "preparare il piano di comunicazione di Orsa.";
 
 /// The fake model for news about Paola's plan, by the line a meeting says: its opening
-/// (unsure, a doubt the user accepts), a wider plan (an update of its text, unsure), a
+/// (unsure, a doubt the user accepts), a wider plan (an update of its text, unsure), Luca
+/// following it in its own words (a new owner, sure; before any deadline in the text), a
 /// deadline in the plan's own words (unsure for the 5th, sure otherwise), the plan said
 /// again in its own words with no owner or deadline (sure) or the radio (an update of its
 /// text, sure).
@@ -3270,6 +3312,15 @@ fn plan_deadlines(request: &Recorded) -> Reply {
                 SURE,
             );
             (wider, Some(UNSURE))
+        } else if text.contains("lo segue Luca") {
+            let luca = action(
+                PLAN_TEXT_AGAIN,
+                "Luca Bianchi",
+                "open",
+                "il piano di comunicazione di Orsa lo segue Luca Bianchi",
+                SURE,
+            );
+            (luca, Some(SURE))
         } else if let Some(day) = deadline {
             let mut due = action(
                 PLAN_TEXT_AGAIN,
@@ -3403,12 +3454,12 @@ fn a_declined_deadline_makes_a_later_deadline_asked() {
 
 const PLAN_SAID_AGAIN_QUOTE: &str = "il piano di comunicazione di Orsa se ne riparla";
 
-/// #171, second review C/D: another meeting, sure, says Paola's plan again in its own
-/// words with other case and punctuation, no owner and no deadline. Nothing on the plan
-/// changes and nothing is asked, but the plan gets that meeting's quote, as any item said
-/// again does.
+/// #171, review D (third review S1): another meeting, sure, says Paola's plan again in
+/// its own words with other case and punctuation, no owner and no deadline. The update
+/// changes nothing: nothing is written on the plan, not even the quote, and nothing is
+/// asked, however often the meeting is read.
 #[test]
-fn an_update_that_changes_nothing_only_adds_the_quote() {
+fn an_update_that_changes_nothing_writes_nothing() {
     let server = MockServer::start_with(plan_deadlines);
     let setup = Setup::new(&server);
     let ids = {
@@ -3417,23 +3468,145 @@ fn an_update_that_changes_nothing_only_adds_the_quote() {
         meetings(&mut library, 2)
     };
     let plan = accept_the_plan(&setup, ids[0]);
-    let quotes = setup.lib().item(plan).unwrap().evidence.len();
+    let (quotes, history) = {
+        let library = setup.lib();
+        (
+            library.item(plan).unwrap().evidence.len(),
+            library.history(TargetKind::Item, plan).unwrap().len(),
+        )
+    };
 
-    setup.read(
-        ids[1],
-        &["Paola Neri: il piano di comunicazione di Orsa se ne riparla."],
-    );
+    for _ in 0..2 {
+        setup.read(
+            ids[1],
+            &["Paola Neri: il piano di comunicazione di Orsa se ne riparla."],
+        );
+        let library = setup.lib();
+        let now = library.item(plan).unwrap();
+        assert_eq!(now.item.text, PLAN_TEXT);
+        assert_eq!(now.item.due_on, None);
+        assert_eq!(now.evidence.len(), quotes, "{:#?}", now.evidence);
+        assert_eq!(
+            library.history(TargetKind::Item, plan).unwrap().len(),
+            history
+        );
+        assert!(
+            library.open_doubts().unwrap().is_empty(),
+            "{:#?}",
+            library.open_doubts().unwrap()
+        );
+    }
+    setup.runner.stop();
+}
+
+const LUCA_TAKES_RADIO: &str =
+    "Luca Bianchi: il piano di comunicazione di Orsa lo prendo io, anche per le radio.";
+const LUCA_FOLLOWS_PLAN: &str = "Luca Bianchi: il piano di comunicazione di Orsa lo seguo io.";
+
+/// The fake model for Paola's plan handed to Luca: its opening (unsure, a doubt the user
+/// accepts), Luca taking it for the radio too (a new text and owner, sure), or Luca
+/// following it in the plan's own words (a new owner only, sure).
+fn plan_to_luca(request: &Recorded) -> Reply {
+    let text = user(request);
+    let (people, action, link) = if text.contains("preparo io il piano") {
+        let opens = action(
+            PLAN_TEXT,
+            "Paola Neri",
+            "open",
+            "preparo io il piano di comunicazione di Orsa entro venerdì",
+            UNSURE,
+        );
+        (json!([person("Paola Neri", "Paola Neri")]), opens, false)
+    } else if text.contains("anche per le radio") {
+        let radio = action(
+            PLAN_RADIO,
+            "Luca Bianchi",
+            "open",
+            "il piano di comunicazione di Orsa lo prendo io, anche per le radio",
+            SURE,
+        );
+        (json!([person("Luca Bianchi", "Luca Bianchi")]), radio, true)
+    } else {
+        let follows = action(
+            PLAN_TEXT_AGAIN,
+            "Luca Bianchi",
+            "open",
+            "il piano di comunicazione di Orsa lo seguo io",
+            SURE,
+        );
+        (
+            json!([person("Luca Bianchi", "Luca Bianchi")]),
+            follows,
+            true,
+        )
+    };
+    let new_text = action["text"].as_str().unwrap().to_owned();
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+        "extraction" => extraction(people, json!([action])),
+        "filter" => keep_all(request),
+        "linking" if link => {
+            let known = linking_list(request, "KNOWN ITEMS");
+            let new = linking_list(request, "NEW ITEMS");
+            let plan = id_exact(&known, PLAN_TEXT);
+            let found = id_exact(&new, &new_text);
+            links(&[(&found, &plan, "updates", SURE)])
+        }
+        "linking" => links(&[]),
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+/// #171, third review S1: a meeting, sure, gave Paola's plan a new text and Luca as
+/// owner; the user undid that update. Transcribed again, the meeting gives Luca as owner
+/// in the plan's own words: the field guard keeps the owner the user put back, and the
+/// update, left with no field, writes nothing, not even the meeting's quote.
+#[test]
+fn an_update_the_field_guard_empties_writes_nothing() {
+    let server = MockServer::start_with(plan_to_luca);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let plan = accept_the_plan(&setup, ids[0]);
+    let paola = setup.lib().item(plan).unwrap().item.owner_id;
+    setup.read(ids[1], &[LUCA_TAKES_RADIO]);
+    let (quotes, history) = {
+        let mut library = setup.lib();
+        assert_eq!(library.item(plan).unwrap().item.text, PLAN_RADIO);
+        let update = library
+            .history(TargetKind::Item, plan)
+            .unwrap()
+            .into_iter()
+            .rev()
+            .find(|c| c.source_id == Some(ids[1]) && c.state == ChangeState::Applied)
+            .unwrap();
+        library.undo_change(update.id).unwrap();
+        let now = library.item(plan).unwrap();
+        assert_eq!(now.item.text, PLAN_TEXT);
+        assert_eq!(now.item.owner_id, paola);
+        (
+            now.evidence.len(),
+            library.history(TargetKind::Item, plan).unwrap().len(),
+        )
+    };
+
+    setup.read(ids[1], &[LUCA_FOLLOWS_PLAN]);
     setup.runner.stop();
     let library = setup.lib();
     let now = library.item(plan).unwrap();
-    assert_eq!(now.item.text, PLAN_TEXT);
-    assert_eq!(now.item.due_on, None);
-    assert_eq!(now.evidence.len(), quotes + 1, "{:#?}", now.evidence);
-    assert!(
-        library.open_doubts().unwrap().is_empty(),
+    assert_eq!(now.item.owner_id, paola);
+    assert_eq!(now.evidence.len(), quotes, "{:#?}", now.evidence);
+    assert_eq!(
+        library.history(TargetKind::Item, plan).unwrap().len(),
+        history,
         "{:#?}",
-        library.open_doubts().unwrap()
+        library.history(TargetKind::Item, plan).unwrap()
     );
+    assert!(library.open_doubts().unwrap().is_empty());
 }
 
 /// #171, second review C: an update asked before this release always carried the text,
@@ -3494,4 +3667,195 @@ fn an_update_asked_with_the_items_own_text_is_the_same_question_without_it() {
     let library = setup.lib();
     assert_eq!(library.item(plan).unwrap().item.due_on, None);
     one_doubt_about(&library, plan, Operation::Update);
+}
+
+const PLAN_SAID_AGAIN: &str = "Paola Neri: il piano di comunicazione di Orsa se ne riparla.";
+const PLAN_DUE_5: &str =
+    "Paola Neri: il piano di comunicazione di Orsa va consegnato entro il 5 dicembre.";
+
+/// A doubt about `source`, asked by its latest run, proposing to update `item` with
+/// `after` (as a doubt before this release, with the text) and quoting `quote`; answered
+/// `answer` if any. Returns its id.
+fn source_update_doubt(
+    setup: &Setup,
+    source: Id,
+    item: Id,
+    after: Value,
+    quote: &str,
+    answer: Option<&str>,
+) -> Id {
+    let mut library = setup.lib();
+    let version = library.versions(source).unwrap().pop().unwrap().id;
+    let curation = library.curations(version).unwrap().pop().unwrap().id;
+    let update = NewChange::update(Actor::Curator, TargetKind::Item, item, fields(after));
+    let doubt = library
+        .add_doubt(NewDoubt {
+            kind: DoubtKind::Item,
+            curation_id: Some(curation),
+            question: DoubtQuestion {
+                proposal: "yes".into(),
+                confidence: Some(0.5),
+                options: vec![
+                    DoubtOption {
+                        key: "yes".into(),
+                        changes: vec![as_proposed(update)],
+                    },
+                    DoubtOption {
+                        key: "no".into(),
+                        changes: vec![],
+                    },
+                ],
+            },
+            evidence: vec![NewEvidence {
+                role: EvidenceRole::Updated,
+                version_id: version,
+                segment_id: None,
+                recording_note_id: None,
+                char_start: None,
+                char_end: None,
+                quote: quote.into(),
+            }],
+        })
+        .unwrap();
+    if let Some(answer) = answer {
+        library
+            .answer_doubt(doubt.id, DoubtAnswer::choose(answer))
+            .unwrap();
+    }
+    doubt.id
+}
+
+/// The plan accepted from the first meeting, the second read once (it says the plan
+/// again and writes nothing, so it has a run); Paola's id.
+fn plan_and_a_run(setup: &Setup, ids: &[Id]) -> (Id, Id) {
+    let plan = accept_the_plan(setup, ids[0]);
+    setup.read(ids[1], &[PLAN_SAID_AGAIN]);
+    let paola = setup.lib().item(plan).unwrap().item.owner_id.unwrap();
+    (plan, paola)
+}
+
+/// #171, third review N4 (a): a "no" given before this release about the meeting, to a
+/// deadline for the plan in its own text, with Paola as owner. Transcribed again, the
+/// quote gone, the meeting proposes the same deadline without the text: the same
+/// question, refused, neither asked nor applied.
+#[test]
+fn a_refusal_asked_with_the_items_own_text_still_refuses() {
+    let server = MockServer::start_with(plan_deadlines);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let (plan, paola) = plan_and_a_run(&setup, &ids);
+    source_update_doubt(
+        &setup,
+        ids[1],
+        plan,
+        json!({"text": PLAN_TEXT, "owner_id": paola.to_string(), "due_on": "2026-12-05"}),
+        PLAN_SAID_AGAIN_QUOTE,
+        Some("no"),
+    );
+
+    setup.read(ids[1], &[PLAN_DUE_5]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(library.item(plan).unwrap().item.due_on, None);
+    assert!(
+        library.open_doubts().unwrap().is_empty(),
+        "{:#?}",
+        library.open_doubts().unwrap()
+    );
+    assert!(
+        setup.last_report().refused >= 1,
+        "{:#?}",
+        setup.last_report()
+    );
+}
+
+/// #171, third review N4 (b): an earlier run of the meeting asked, before this release,
+/// about a deadline for the plan in its own text. Transcribed again, the meeting proposes
+/// it without the text: the same question, so that doubt stays and no other is asked.
+#[test]
+fn a_doubt_of_an_earlier_run_asked_with_the_items_own_text_stays() {
+    let server = MockServer::start_with(plan_deadlines);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let (plan, paola) = plan_and_a_run(&setup, &ids);
+    let earlier = source_update_doubt(
+        &setup,
+        ids[1],
+        plan,
+        json!({"text": PLAN_TEXT, "owner_id": paola.to_string(), "due_on": "2026-12-05"}),
+        PLAN_SAID_AGAIN_QUOTE,
+        None,
+    );
+
+    setup.read(ids[1], &[PLAN_DUE_5]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(library.item(plan).unwrap().item.due_on, None);
+    assert_eq!(
+        one_doubt_about(&library, plan, Operation::Update).id,
+        earlier
+    );
+    assert_eq!(library.open_doubts().unwrap().len(), 1);
+}
+
+/// #171, third review N2: two "no" about the meeting to deadlines for the plan, the first
+/// given before this release (with the plan's own text), its quote now gone; the second
+/// without the text, its quote still there. The second retires the first, as for two
+/// answers in the same form, so Luca taking the plan, said elsewhere and sure, changes no
+/// field either declined and is applied, not asked because the first quote is gone.
+#[test]
+fn a_refusal_asked_with_the_items_own_text_is_retired_by_a_later_one() {
+    let server = MockServer::start_with(plan_deadlines);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let (plan, paola) = plan_and_a_run(&setup, &ids);
+    source_update_doubt(
+        &setup,
+        ids[1],
+        plan,
+        json!({"text": PLAN_TEXT, "owner_id": paola.to_string(), "due_on": "2026-12-05"}),
+        PLAN_SAID_AGAIN_QUOTE,
+        Some("no"),
+    );
+    source_update_doubt(
+        &setup,
+        ids[1],
+        plan,
+        json!({"owner_id": paola.to_string(), "due_on": "2026-12-12"}),
+        "il piano di comunicazione di Orsa va consegnato entro il 12 dicembre",
+        Some("no"),
+    );
+
+    setup.read(
+        ids[1],
+        &[
+            PLAN_DUE,
+            "Paola Neri: il piano di comunicazione di Orsa lo segue Luca Bianchi.",
+        ],
+    );
+    setup.runner.stop();
+    let library = setup.lib();
+    let now = library.item(plan).unwrap().item;
+    assert_eq!(now.due_on, None);
+    let people = others(&library);
+    let luca = named(&people, "Luca Bianchi");
+    assert_eq!(luca.len(), 1, "{people:#?}");
+    assert_eq!(now.owner_id, Some(luca[0].id));
+    assert!(
+        library.open_doubts().unwrap().is_empty(),
+        "{:#?}",
+        library.open_doubts().unwrap()
+    );
 }

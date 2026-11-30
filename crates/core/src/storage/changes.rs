@@ -928,7 +928,11 @@ fn write(
                 }
             }
         }
-        if after.is_empty() && evidence.is_empty() {
+        // An update of an item the guard left with no field writes nothing, not even its
+        // quote: the user put those fields back, perhaps by undoing this source's update,
+        // whose quote would come back (#171).
+        if after.is_empty() && (evidence.is_empty() || (dropped && target_kind == TargetKind::Item))
+        {
             return Ok(ChangeOutcome::Skipped(if dropped {
                 SkipReason::ChangedByUser
             } else {
