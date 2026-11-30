@@ -292,11 +292,14 @@ struct People {
     /// removed, or whose creation they undid: not created again, whatever role or alias
     /// this run gives them.
     refused: HashSet<String>,
-    /// Folded names this run gives that are a shorter form of one of those (`giulia` or
-    /// `ferri` for `giulia ferri`) that no known person goes by, in full or as a shorter
-    /// form of theirs, quoted where the removed person was quoted (one quote holds the
-    /// other, or they overlap): not created either (#171). Said elsewhere, the name may be
-    /// someone else, and goes as any new name.
+    /// Folded names this run gives (as a person, or as an action's owner) that are a
+    /// shorter form of one of those (`giulia` or `ferri` for `giulia ferri`) that no known
+    /// person goes by, in full or as a shorter form of theirs, and that may be the removed
+    /// person: not created either (#171). It may be them when its quote overlaps where a
+    /// quote of their creation is in the text read now; a quote of the creation no longer
+    /// found counts when one quote holds the other; when none is found, or the creation
+    /// had none, the name cannot be placed and it may be them. Said elsewhere, the name may
+    /// be someone else, and goes as any new name.
     refused_short: HashSet<String>,
 }
 
@@ -375,13 +378,26 @@ impl People {
             let words: HashSet<&str> = folded.split(' ').collect();
             let quote = fold_name(&said.quote);
             let same_place = removed.iter().any(|(name, quotes)| {
-                words.is_subset(&fold_name(name).split(' ').collect())
-                    && quotes.iter().any(|q| {
-                        holds(&fold_name(q), &quote)
-                            || evidence::find(text, q).is_some_and(|at| {
-                                at.span.start < said.span.end && said.span.start < at.span.end
-                            })
-                    })
+                if !words.is_subset(&fold_name(name).split(' ').collect()) {
+                    return false;
+                }
+                let found: Vec<_> = quotes
+                    .iter()
+                    .map(|q| (q, evidence::find(text, q)))
+                    .collect();
+                // None of the quotes of the creation is in the text read now (transcribed
+                // again, edited away), or it had none: the name cannot be placed against
+                // the removed person, and may be them.
+                if found.iter().all(|(_, at)| at.is_none()) {
+                    return true;
+                }
+                found.iter().any(|(q, at)| match at {
+                    Some(at) => at.span.start < said.span.end && said.span.start < at.span.end,
+                    None => {
+                        let q = fold_name(q);
+                        holds(&q, &quote) || holds(&quote, &q)
+                    }
+                })
             });
             if same_place {
                 self.refused_short.insert(folded);
@@ -1117,13 +1133,25 @@ impl<'a, 'l> Applier<'a, 'l> {
                     }),
             );
         people.claim(named);
+        // Each name with where it is said: a person by their quote, an owner by the quote
+        // of their action.
         people.refuse_short_forms(
             &removed_people,
             input
                 .curation
                 .people
                 .iter()
-                .map(|person| (person.name.as_str(), &person.evidence)),
+                .map(|person| (person.name.as_str(), &person.evidence))
+                .chain(
+                    input
+                        .curation
+                        .candidates
+                        .iter()
+                        .filter_map(|item| match &item.owner {
+                            Some(Owner::Named(name)) => Some((name.as_str(), &item.evidence)),
+                            _ => None,
+                        }),
+                ),
             input.text,
         );
 

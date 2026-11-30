@@ -681,11 +681,17 @@ What the curator may not do (the user's decisions win, [ADR 0009](../adr/0009-cu
 - create again, from a later read of the same source, a person a run on it created and
   the user removed or whose creation they undid: not for the name the curator gave
   them, whatever role or alias the model gives this time, nor for a shorter form of it
-  ("Giulia" or "Ferri" for "Giulia Ferri") that no known person goes by, when its quote
-  holds or overlaps one of the removed person's quotes (#171). Said elsewhere in the
-  source, a shorter form may be someone else, and is a new name like any other (a new
-  person, with a `same_person` doubt when it looks like a known one). Another source
-  that names the person creates them again;
+  ("Giulia" or "Ferri" for "Giulia Ferri") that no known person goes by, given as a
+  person or as an action's owner, where the removed person was said (#171). Where is
+  told by the quote of the name (for an owner, the quote of the action) against the
+  quotes the removed person's creation added: by position, overlapping, for a quote of
+  the creation found in the text read now; by words, one holding the other, for one no
+  longer found. When none of the creation's quotes is in the text read now (the source
+  transcribed again, the text edited away), or the creation had none, the name cannot be
+  placed and is refused: people have no doubt kind, and bringing back a removed person
+  is the worse error. Said elsewhere in the source, a shorter form may be someone else,
+  and is a new name like any other (a new person, with a `same_person` doubt when it
+  looks like a known one). Another source that names the person creates them again;
 - change a field the user changed last. The other fields of the same change are still
   applied.
 

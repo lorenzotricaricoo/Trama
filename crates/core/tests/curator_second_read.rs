@@ -2547,6 +2547,184 @@ fn a_short_name_said_elsewhere_is_not_the_removed_person() {
     );
 }
 
+/// The fake model for people and actions, a different reply on each read (the last one
+/// from then on).
+fn people_and_actions_by_read(
+    replies: Vec<(Value, Value)>,
+) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    let read = AtomicU32::new(0);
+    move |request: &Recorded| match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[]),
+        "extraction" => {
+            let at = read.fetch_add(1, Ordering::SeqCst) as usize;
+            let (people, actions) = replies[at.min(replies.len() - 1)].clone();
+            extraction(people, actions)
+        }
+        "filter" => keep_all(request),
+        "linking" => links(&[]),
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+const CATALOGUE: &str = "Preparare le bozze del catalogo";
+
+/// #171 (2), second review A: "Giulia Ferri" removed. A later read gives "Giulia" only as
+/// the owner of a new action, quoted where she was: she is not made again to own it.
+#[test]
+fn a_removed_person_does_not_come_back_as_a_short_owner_name() {
+    let server = MockServer::start_with(people_and_actions_by_read(vec![
+        (
+            json!([person_with_role(
+                "Giulia Ferri",
+                "Grafica",
+                "Giulia Ferri della grafica"
+            )]),
+            json!([]),
+        ),
+        (
+            json!([]),
+            json!([action(
+                CATALOGUE,
+                "Giulia",
+                "open",
+                "Giulia Ferri della grafica prepara le bozze del catalogo",
+                SURE
+            )]),
+        ),
+    ]));
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    setup.read(id, &[GIULIA]);
+    remove_person(&setup, "Giulia Ferri");
+
+    setup.read(id, &[GIULIA]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let people = others(&library);
+    assert!(
+        people.is_empty(),
+        "the removed person came back: {people:#?}"
+    );
+    let catalogue = actions_with_text(&library, CATALOGUE);
+    assert_eq!(catalogue.len(), 1, "{catalogue:#?}");
+    assert_eq!(catalogue[0].owner_id, None);
+}
+
+/// #171 (2), second review B: "Giulia Ferri" removed; the meeting transcribed again says
+/// "Giulia della grafica", and the quote her creation added is no longer in the text. The
+/// "Giulia" the model gives there may be her: refused, as nobody else goes by it.
+#[test]
+fn a_short_name_of_a_removed_person_stays_refused_when_transcribed_again() {
+    let server = MockServer::start_with(people_by_read(vec![
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Grafica",
+            "Giulia Ferri della grafica"
+        )]),
+        json!([person_with_role(
+            "Giulia",
+            "Grafica",
+            "Giulia della grafica"
+        )]),
+    ]));
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    setup.read(id, &[GIULIA]);
+    remove_person(&setup, "Giulia Ferri");
+
+    setup.read(id, &["Giulia della grafica prepara le bozze del catalogo."]);
+    setup.runner.stop();
+    let people = others(&setup.lib());
+    assert!(
+        people.is_empty(),
+        "the removed person came back: {people:#?}"
+    );
+}
+
+/// #171 (2), second review B: "Giulia Ferri" removed, her quote still in the text. A bare
+/// "Giulia" said in another sentence is placed by where it is, not by its words: it is
+/// not where she was, so it is a new name as any.
+#[test]
+fn a_bare_short_name_said_in_another_sentence_is_not_the_removed_person() {
+    let server = MockServer::start_with(people_by_read(vec![
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Grafica",
+            "Giulia Ferri della grafica"
+        )]),
+        json!([person("Giulia", "Giulia")]),
+    ]));
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    setup.read(id, &[GIULIA]);
+    remove_person(&setup, "Giulia Ferri");
+
+    setup.read(id, &["Giulia porta il caffè.", GIULIA]);
+    setup.runner.stop();
+    let people = others(&setup.lib());
+    assert_eq!(
+        named(&people, "Giulia").len(),
+        1,
+        "a Giulia said elsewhere was refused: {people:#?}"
+    );
+}
+
+/// #171 (2), second review B: "Giulia Ferri" was made only as an action's owner, with no
+/// quote of her own, and removed. A later read's "Giulia" cannot be placed against her:
+/// refused, as nobody else goes by it.
+#[test]
+fn a_short_name_of_a_removed_person_made_without_a_quote_is_refused() {
+    let server = MockServer::start_with(people_and_actions_by_read(vec![
+        (
+            json!([]),
+            json!([action(
+                CATALOGUE,
+                "Giulia Ferri",
+                "open",
+                "Giulia Ferri della grafica prepara le bozze del catalogo",
+                SURE
+            )]),
+        ),
+        (
+            json!([person_with_role(
+                "Giulia",
+                "Grafica",
+                "Giulia Ferri della grafica"
+            )]),
+            json!([action(
+                CATALOGUE,
+                "Giulia Ferri",
+                "open",
+                "Giulia Ferri della grafica prepara le bozze del catalogo",
+                SURE
+            )]),
+        ),
+    ]));
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    setup.read(id, &[GIULIA]);
+    {
+        let library = setup.lib();
+        let people = others(&library);
+        let giulia = named(&people, "Giulia Ferri");
+        assert_eq!(giulia.len(), 1, "{people:#?}");
+        assert!(
+            quotes_of(&library, giulia[0].id).is_empty(),
+            "made with a quote"
+        );
+    }
+    remove_person(&setup, "Giulia Ferri");
+
+    setup.read(id, &[GIULIA]);
+    setup.runner.stop();
+    let people = others(&setup.lib());
+    assert!(
+        people.is_empty(),
+        "the removed person came back: {people:#?}"
+    );
+}
+
 /// #171 (2), review N1: "Giulia Ferri" removed. A later read says "Giulia" where she was
 /// quoted, and a new "Giulia Neri" elsewhere. "Giulia" stays refused whatever the order
 /// of the two names; it is not taken for Giulia Neri, made in the same run.
