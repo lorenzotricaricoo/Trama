@@ -48,8 +48,12 @@
 //!   - an item found again is left as it is;
 //!   - an item not found again whose quote the new version still has is kept;
 //!   - an item whose quote is gone is updated to the new wording when the new version
-//!     says something close (same kind, mostly the same words), and taken back
-//!     otherwise ([`Library::retract_change`]);
+//!     says something close (same kind, mostly the same words), the new wording is at
+//!     or above the threshold and nobody else holds the item; it is kept as it is when
+//!     the new version says something close otherwise, and taken back when it says
+//!     nothing close ([`Library::retract_change`]);
+//!   - an item another source closed, updated or replaced
+//!     ([`Library::item_is_held_by_other_source`]) is never reworded nor taken back;
 //!   - what earlier runs did to items of other sources (closing an action, replacing a
 //!     decision, updating an action) is taken back when its quote is gone; a new item
 //!     with the quote of such a closing or update is that change found again, not a
@@ -106,8 +110,9 @@ pub struct Report {
     pub doubts: usize,
     /// Items an earlier run on the source already found.
     pub unchanged: usize,
-    /// Items an earlier run found and this one did not, whose quote is still there or
-    /// that a new item says in other words without rewording them.
+    /// Items an earlier run found and this one did not, whose quote is still there, that
+    /// a new item says in other words without rewording them, or that another source
+    /// closed, updated or replaced.
     pub kept: usize,
     /// Items an earlier run found, updated to the new version's wording.
     pub reworded: usize,
@@ -1729,10 +1734,31 @@ impl<'a, 'l> Applier<'a, 'l> {
                 unsaid.push(previous.clone());
             }
         }
+        // Who else holds an item no longer said: the user, who acted on it, or another
+        // source, which closed, updated or replaced it. Such an item is never reworded nor
+        // taken back because this source stopped saying it.
+        let mut users = HashSet::new();
+        let mut others = HashSet::new();
+        for previous in &unsaid {
+            if self.library.item_is_users(previous.id)? {
+                users.insert(previous.id);
+            } else if self
+                .library
+                .item_is_held_by_other_source(previous.id, input.source_id)?
+            {
+                others.insert(previous.id);
+            }
+        }
+        // The new items not found again, which may say an old one in other words.
+        let fresh: Vec<&ProposedItem> = own
+            .iter()
+            .filter(|(index, _)| !again.contains_key(index))
+            .map(|&(_, item)| item)
+            .collect();
         // A new item close to one no longer said is that item, reworded: only one that is
         // the curator's alone, and at or above the threshold (ADR 0010). Otherwise nothing
-        // that exists changes: the old item is kept as it is (another source may have
-        // closed, updated or quoted it), and the new one is recorded next to it.
+        // that exists changes: the old item is kept as it is, and the new one is recorded
+        // next to it.
         let mut reworded: HashMap<usize, Previous> = HashMap::new();
         for &(index, item) in &own {
             if again.contains_key(&index) {
@@ -1748,11 +1774,27 @@ impl<'a, 'l> Applier<'a, 'l> {
             let Some((at, _)) = best else { continue };
             let previous = unsaid.remove(at);
             if self.on_its_own(ReviewKind::Item(item.kind), item.confidence)
-                && !self.library.item_is_users(previous.id)?
+                && !users.contains(&previous.id)
+                && !others.contains(&previous.id)
             {
                 reworded.insert(index, previous);
             } else {
                 self.report.kept += 1;
+            }
+        }
+        // Every other item no longer said is taken back, unless someone else holds it or a
+        // new item says it in other words (one new item may say several).
+        let mut gone = Vec::new();
+        for previous in unsaid {
+            let close = fresh.iter().any(|item| {
+                item.kind == previous.kind && shared_words(&previous.text, &item.text) >= REWORDED
+            });
+            if users.contains(&previous.id) {
+                self.report.refused += 1;
+            } else if close || others.contains(&previous.id) {
+                self.report.kept += 1;
+            } else {
+                gone.push(previous);
             }
         }
 
@@ -1779,7 +1821,7 @@ impl<'a, 'l> Applier<'a, 'l> {
                 }
             }
         }
-        for previous in unsaid {
+        for previous in gone {
             self.retract_item(&previous)?;
         }
         Ok(placed)
@@ -1873,13 +1915,9 @@ impl<'a, 'l> Applier<'a, 'l> {
         }
     }
 
-    /// Takes back an item of an earlier run that the new version no longer says, unless
-    /// the user acted on it.
+    /// Takes back an item of an earlier run that the new version no longer says; the
+    /// caller checked that nobody else holds it.
     fn retract_item(&mut self, previous: &Previous) -> Result<()> {
-        if self.library.item_is_users(previous.id)? {
-            self.report.refused += 1;
-            return Ok(());
-        }
         let Some(creation) = self.library.creation(TargetKind::Item, previous.id)? else {
             return Ok(());
         };
@@ -1895,7 +1933,8 @@ impl<'a, 'l> Applier<'a, 'l> {
     }
 
     /// Takes back what earlier runs on the source did to items of other sources when
-    /// the new version no longer has its quote.
+    /// the new version no longer has its quote. A replacement stays while the decision
+    /// that replaces is there: kept because someone else holds it, or reworded.
     fn retract_changes_to_other_items(&mut self) -> Result<()> {
         let input = self.input;
         let earlier = self
@@ -1903,6 +1942,17 @@ impl<'a, 'l> Applier<'a, 'l> {
             .changes_to_other_items(input.source_id, Some(input.curation_id))?;
         for (change, quotes) in earlier {
             if quotes.is_empty() || quotes.iter().any(|q| self.still_said(&q.quote)) {
+                continue;
+            }
+            let replaced_by = change
+                .after
+                .get("replaced_by_id")
+                .and_then(Value::as_str)
+                .and_then(|id| Id::parse_str(id).ok());
+            if let Some(by) = replaced_by
+                && self.library.item(by)?.item.removed_at.is_none()
+            {
+                self.report.kept += 1;
                 continue;
             }
             if !self

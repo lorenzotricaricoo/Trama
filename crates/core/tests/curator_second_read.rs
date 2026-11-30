@@ -1047,58 +1047,90 @@ fn a_reword_below_the_threshold_keeps_the_curators_item_and_records_the_new_one(
     assert!(library.open_doubts().unwrap().is_empty());
 }
 
-/// Review of #214: meeting A opens the plan, meeting B closes it, both sure; A is
-/// transcribed again and says the plan in other words, unsure. The closed plan stays as
-/// it is, closed by B and quoted by it, and A's new wording is recorded next to it.
-#[test]
-fn a_reword_below_the_threshold_keeps_what_another_meeting_did_to_the_item() {
-    let server = MockServer::start_with(|request: &Recorded| {
-        if let Some(reply) = plan_opened(request) {
-            return reply;
+const PLAN_SENT_TEXT: &str = "Il piano di comunicazione di Orsa è stato inviato";
+
+/// Meeting B: Paola says the plan was sent, and the curator, sure, closes it.
+fn plan_sent(request: &Recorded) -> Reply {
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+        "extraction" => extraction(
+            json!([person("Paola", "Paola")]),
+            json!([action(
+                PLAN_SENT_TEXT,
+                "Paola",
+                "closed",
+                "il piano di comunicazione di Orsa è pronto",
+                SURE
+            )]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => {
+            let known = linking_list(request, "KNOWN ITEMS");
+            let new = linking_list(request, "NEW ITEMS");
+            let plan = id_exact(&known, PLAN_TEXT);
+            let sent = id_exact(&new, PLAN_SENT_TEXT);
+            links(&[(&sent, &plan, "closes", SURE)])
         }
-        if user(request).contains("lo prepara Mario") {
-            return plan_reworded(false, 0.35)(request);
-        }
-        let sent = "Il piano di comunicazione di Orsa è stato inviato";
-        match step(request).as_str() {
-            "meeting_summary" => summary(),
-            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
-            "extraction" => extraction(
-                json!([person("Paola", "Paola")]),
-                json!([action(
-                    sent,
-                    "Paola",
-                    "closed",
-                    "il piano di comunicazione di Orsa è pronto",
-                    SURE
-                )]),
-            ),
-            "filter" => keep_all(request),
-            "linking" => {
-                let known = linking_list(request, "KNOWN ITEMS");
-                let new = linking_list(request, "NEW ITEMS");
-                let plan = id_exact(&known, PLAN_TEXT);
-                let sent = id_exact(&new, sent);
-                links(&[(&sent, &plan, "closes", SURE)])
-            }
-            other => panic!("unexpected request {other}"),
-        }
-    });
-    let setup = Setup::new(&server);
-    let ids = {
-        let mut library = setup.lib();
-        project(&mut library, "Orsa");
-        meetings(&mut library, 2)
-    };
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+const PLAN_FOR_MARIO_AGAIN: &str =
+    "Mario Bianchi: del piano di comunicazione si occupa Mario, per Orsa.";
+const PLAN_CARED_FOR: &str = "Curare il piano di comunicazione per Orsa";
+
+/// Meeting A transcribed a third time: the plan in other words again, unsure. It shares
+/// more words with [`PLAN_REWORDED`] than with [`PLAN_TEXT`].
+fn plan_cared_for(request: &Recorded) -> Option<Reply> {
+    if !user(request).contains("si occupa Mario") {
+        return None;
+    }
+    Some(match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+        "extraction" => extraction(
+            json!([person("Mario Bianchi", "Mario Bianchi")]),
+            json!([action(
+                PLAN_CARED_FOR,
+                "Mario Bianchi",
+                "open",
+                "del piano di comunicazione si occupa Mario",
+                0.35
+            )]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => links(&[]),
+        other => panic!("unexpected request {other}"),
+    })
+}
+
+/// Meeting A opens the plan, meeting B closes it, the reword of A unsure, and A's third
+/// transcription.
+fn opened_closed_reworded(request: &Recorded) -> Reply {
+    if let Some(reply) = plan_opened(request).or_else(|| plan_cared_for(request)) {
+        return reply;
+    }
+    if user(request).contains("lo prepara Mario") {
+        return plan_reworded(false, 0.35)(request);
+    }
+    plan_sent(request)
+}
+
+/// Reads meeting A (the plan) then meeting B (closing it). Returns the plan and the
+/// version of B that closed it.
+fn plan_closed_by_b(setup: &Setup, ids: &[Id]) -> (Id, Id) {
     setup.read(ids[0], &[PLAN]);
     setup.read(ids[1], &[PLAN_DONE]);
-    let plan = actions_with_text(&setup.lib(), PLAN_TEXT).pop().unwrap().id;
-    let closed_by_b = setup.lib().current_version(ids[1]).unwrap().unwrap().id;
-    assert_eq!(setup.lib().item(plan).unwrap().item.state, ItemState::Done);
-
-    setup.read(ids[0], &[PLAN_FOR_MARIO]);
-    setup.runner.stop();
     let library = setup.lib();
+    let plan = actions_with_text(&library, PLAN_TEXT).pop().unwrap().id;
+    assert_eq!(library.item(plan).unwrap().item.state, ItemState::Done);
+    (plan, library.current_version(ids[1]).unwrap().unwrap().id)
+}
+
+/// The plan is still there as B left it: closed, visible, with B's quote.
+#[track_caller]
+fn assert_closed_by_b(library: &Library, plan: Id, closed_by_b: Id) {
     let after = library.item(plan).unwrap();
     assert_eq!(
         (
@@ -1116,9 +1148,263 @@ fn a_reword_below_the_threshold_keeps_what_another_meeting_did_to_the_item() {
             .any(|e| e.role == EvidenceRole::Closed && e.version_id == closed_by_b),
         "B's quote is no longer on the plan: {after:#?}"
     );
+}
+
+/// Review of #214: meeting A opens the plan, meeting B closes it, both sure; A is
+/// transcribed again and says the plan in other words, unsure. The closed plan stays as
+/// it is, closed by B and quoted by it, and A's new wording is recorded next to it.
+#[test]
+fn a_reword_below_the_threshold_keeps_what_another_meeting_did_to_the_item() {
+    let server = MockServer::start_with(opened_closed_reworded);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let (plan, closed_by_b) = plan_closed_by_b(&setup, &ids);
+
+    setup.read(ids[0], &[PLAN_FOR_MARIO]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_closed_by_b(&library, plan, closed_by_b);
     let reworded = actions_with_text(&library, PLAN_REWORDED);
     assert_eq!(reworded.len(), 1, "{reworded:#?}");
     assert_eq!(reworded[0].state, ItemState::Open);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+/// Third review of #214: the same, then A transcribed a third time, in other words
+/// again. The new wording is closer to A's second one than to the plan, so both lose
+/// their quotes and pair with one new item; the plan B closed is still kept.
+#[test]
+fn an_item_another_meeting_closed_is_kept_however_often_it_is_reworded() {
+    let server = MockServer::start_with(opened_closed_reworded);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let (plan, closed_by_b) = plan_closed_by_b(&setup, &ids);
+    setup.read(ids[0], &[PLAN_FOR_MARIO]);
+    assert_eq!(actions_with_text(&setup.lib(), PLAN_REWORDED).len(), 1);
+
+    setup.read(ids[0], &[PLAN_FOR_MARIO_AGAIN]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_closed_by_b(&library, plan, closed_by_b);
+    assert_eq!(actions_with_text(&library, PLAN_CARED_FOR).len(), 1);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+/// Third review of #214, the curator's own plan: meeting A transcribed twice more, in
+/// other words each time, unsure. The third wording is closer to the second than to the
+/// plan; both old wordings are close to it, so both are kept, not only the closest.
+#[test]
+fn every_old_item_close_to_a_new_wording_is_kept() {
+    let server = MockServer::start_with(opened_closed_reworded);
+    let setup = Setup::new(&server);
+    let id = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 1)[0]
+    };
+    setup.read(id, &[PLAN]);
+    let plan = actions_with_text(&setup.lib(), PLAN_TEXT).pop().unwrap().id;
+    setup.read(id, &[PLAN_FOR_MARIO]);
+    let second = actions_with_text(&setup.lib(), PLAN_REWORDED)
+        .pop()
+        .unwrap()
+        .id;
+
+    setup.read(id, &[PLAN_FOR_MARIO_AGAIN]);
+    setup.runner.stop();
+    let library = setup.lib();
+    for old in [plan, second] {
+        let old = library.item(old).unwrap().item;
+        assert_eq!(old.removed_at, None, "{old:#?}");
+    }
+    assert_eq!(actions_with_text(&library, PLAN_CARED_FOR).len(), 1);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+const FLYERS_FOR_ORSA: &str = "Paola: stampo io i volantini di Orsa per la fiera.";
+const FLYERS_TEXT: &str = "Stampare i volantini di Orsa per la fiera";
+
+/// Third review of #214: meeting A says the plan and the flyers, meeting B closes the
+/// plan; A transcribed again says neither. The plan B closed is kept as B left it; the
+/// flyers, which only A ever said, are taken back.
+#[test]
+fn an_item_no_longer_said_is_kept_when_another_meeting_closed_it() {
+    let server = MockServer::start_with(|request: &Recorded| {
+        let user = user(request);
+        if user.contains("Ciao a tutti") {
+            return match step(request).as_str() {
+                "meeting_summary" => summary(),
+                "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+                "extraction" => extraction(json!([]), json!([])),
+                "filter" => keep_all(request),
+                "linking" => links(&[]),
+                other => panic!("unexpected request {other}"),
+            };
+        }
+        if user.contains("stampo io i volantini") && step(request) == "extraction" {
+            return extraction(
+                json!([person("Paola Neri", "Sono Paola Neri")]),
+                json!([
+                    action(
+                        PLAN_TEXT,
+                        "Paola Neri",
+                        "open",
+                        "preparo io il piano di comunicazione di Orsa entro venerdì",
+                        SURE
+                    ),
+                    action(
+                        FLYERS_TEXT,
+                        "Paola Neri",
+                        "open",
+                        "stampo io i volantini di Orsa per la fiera",
+                        SURE
+                    )
+                ]),
+            );
+        }
+        plan_opened(request).unwrap_or_else(|| plan_sent(request))
+    });
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    setup.read(ids[0], &[PLAN, FLYERS_FOR_ORSA]);
+    setup.read(ids[1], &[PLAN_DONE]);
+    let (plan, flyers, closed_by_b) = {
+        let library = setup.lib();
+        let plan = actions_with_text(&library, PLAN_TEXT).pop().unwrap().id;
+        let flyers = actions_with_text(&library, FLYERS_TEXT).pop().unwrap().id;
+        assert_eq!(library.item(plan).unwrap().item.state, ItemState::Done);
+        let version = library.current_version(ids[1]).unwrap().unwrap().id;
+        (plan, flyers, version)
+    };
+
+    setup.read(ids[0], &["Ciao a tutti."]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_closed_by_b(&library, plan, closed_by_b);
+    let flyers = library.item(flyers).unwrap().item;
+    assert!(
+        flyers.removed_at.is_some(),
+        "the item only A said was kept: {flyers:#?}"
+    );
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+const LAUNCH_MOVED_AGAIN: &str = "Il lancio di Orsa passa al 26 maggio.";
+
+/// Third review of #214, for a decision: meeting C sets the launch, meeting A moves it
+/// (replacing C's decision), meeting E moves it again (replacing A's), all sure. A
+/// transcribed again no longer says it. A's decision is kept, as E left it, and C's does
+/// not come back in force.
+#[test]
+fn a_decision_another_meeting_replaced_is_kept_and_the_older_one_stays_replaced() {
+    let server = MockServer::start_with(|request: &Recorded| {
+        let user = user(request);
+        let said = [
+            (
+                "è fissato al 12 maggio",
+                "Il lancio di Orsa è il 12 maggio",
+                "fissato al 12 maggio",
+                None,
+            ),
+            (
+                "slitta al 19 maggio",
+                "Il lancio di Orsa slitta al 19 maggio",
+                "slitta al 19 maggio",
+                Some("12 maggio"),
+            ),
+            (
+                "passa al 26 maggio",
+                "Il lancio di Orsa passa al 26 maggio",
+                "passa al 26 maggio",
+                Some("19 maggio"),
+            ),
+        ]
+        .into_iter()
+        // The latest first: a linking request lists the earlier decisions as known.
+        .rev()
+        .find(|(line, ..)| user.contains(line));
+        match step(request).as_str() {
+            "meeting_summary" => summary(),
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+            "extraction" => match said {
+                Some((_, text, quote, _)) => extraction_with_decisions(
+                    json!([]),
+                    json!([decision(text, quote, SURE)]),
+                    json!([]),
+                ),
+                None => extraction(json!([]), json!([])),
+            },
+            "filter" => keep_all(request),
+            "linking" => match said {
+                Some((_, text, _, Some(old))) => {
+                    let known = linking_list(request, "KNOWN ITEMS");
+                    let new = linking_list(request, "NEW ITEMS");
+                    let old = id_of(&known, old);
+                    let moved = id_exact(&new, text);
+                    links(&[(&moved, &old, "replaces", SURE)])
+                }
+                _ => links(&[]),
+            },
+            other => panic!("unexpected request {other}"),
+        }
+    });
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 3)
+    };
+    setup.read(ids[0], &[DATE]);
+    setup.read(ids[1], &[NEW_DATE]);
+    setup.read(ids[2], &[LAUNCH_MOVED_AGAIN]);
+    let decision = |library: &Library, text: &str| -> Item {
+        library
+            .items(&ItemFilter::default())
+            .unwrap()
+            .into_iter()
+            .find(|i| i.item.text == text)
+            .unwrap_or_else(|| panic!("{text} not found"))
+            .item
+    };
+    let (first, moved) = {
+        let library = setup.lib();
+        let first = decision(&library, "Il lancio di Orsa è il 12 maggio");
+        let moved = decision(&library, "Il lancio di Orsa slitta al 19 maggio");
+        let later = decision(&library, "Il lancio di Orsa passa al 26 maggio");
+        assert_eq!(
+            (first.state, moved.state, later.state),
+            (ItemState::Replaced, ItemState::Replaced, ItemState::Active)
+        );
+        (first.id, moved.id)
+    };
+
+    setup.read(ids[1], &["Ciao a tutti."]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let moved = library.item(moved).unwrap().item;
+    assert_eq!(
+        (moved.state, moved.removed_at),
+        (ItemState::Replaced, None),
+        "{moved:#?}"
+    );
+    let first = library.item(first).unwrap().item;
+    assert_eq!(
+        first.state,
+        ItemState::Replaced,
+        "the older decision came back in force: {first:#?}"
+    );
     assert!(library.open_doubts().unwrap().is_empty());
 }
 

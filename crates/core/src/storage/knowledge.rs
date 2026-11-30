@@ -1717,6 +1717,13 @@ impl Library {
         source_changes::user_owned_item(&self.conn, item_id)
     }
 
+    /// Whether a source other than `source_id` acted on an item: closed, updated or
+    /// replaced it, adding its quote, and that change is in place. A source that stops
+    /// saying such an item does not take it back: the other source still backs it.
+    pub fn item_is_held_by_other_source(&self, item_id: Id, source_id: Id) -> Result<bool> {
+        source_changes::item_held_by_other_source(&self.conn, item_id, source_id)
+    }
+
     /// The curator's changes from earlier runs on a source to items first said in another
     /// source (closing an action, replacing a decision, updating an action) whose effect
     /// is in place, oldest first, with the quotes they added; `except` is the current run.

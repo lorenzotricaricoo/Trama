@@ -871,20 +871,27 @@ source and a `reason`, so the history says which source caused it, and can be un
   ones:
   - an item found again is left as it is;
   - an item not found again whose quote the new version still has is kept;
+  - an item whose quote is gone is **held** when the user acted on it, or when another
+    source closed, updated or replaced it (one of that source's changes to it is in
+    place). A held item is never reworded nor taken back because this source stopped
+    saying it: the other source, or the user, still backs it;
   - an item whose quote is gone is updated to the new wording when the new version says
     something close (same kind, at least half the words in common), with a quote
-    `updated` from the new version, if the item is the curator's alone and the new
-    wording is at or above the threshold (see *Review thresholds* below); otherwise the
-    item is kept as it is (whatever other sources did to it stays), and the new wording
-    is a new item next to it;
-  - an item whose quote is gone, with nothing close in the new version, is taken back:
-    its creation is undone by the curator, unless the user acted on it;
-  - what earlier runs did to items of other sources is undone when its quote is gone;
+    `updated` from the new version, if the item is not held and the new wording is at or
+    above the threshold (see *Review thresholds* below). Only the closest such item is
+    reworded; every other one close to a new wording is kept as it is, and the new
+    wording is a new item next to them;
+  - an item whose quote is gone, not held, with nothing close in the new version, is
+    taken back: its creation is undone by the curator;
+  - what earlier runs did to items of other sources is undone when its quote is gone,
+    except a replacement whose new decision is still there (held, reworded or kept as
+    close): the older decision stays replaced;
   - an open or skipped doubt of an earlier run that the new run asks again stays as it
     is; the others become `obsolete`.
 - **The user wins.** An item the user created (also by answering a doubt), edited,
   closed by hand, brought back, or wrote a curator note about is never removed because of
-  a source; it only loses the quote. The change API leaves alone every field the user
+  a source; it only loses the quote. The same holds for an item another source closed,
+  updated or replaced, when the source that first said it no longer does. The change API leaves alone every field the user
   changed last.
 - **Pages.** Every change marks for rewriting (`stale_since`) the pages of the projects
   and people it touches, and so do the trash, restore and purge for the people a source
@@ -916,7 +923,8 @@ source and a `reason`, so the history says which source caused it, and can be un
     person's raises a `same_person` doubt;
   - **rewording** an item of an earlier run whose quote the new version no longer has:
     only an item that is the curator's alone (the user did not create, accept, edit or
-    otherwise act on it), at or above the threshold. Otherwise nothing that exists
+    otherwise act on it, and no other source closed, updated or replaced it), at or above
+    the threshold. Otherwise nothing that exists
     changes: the old item is kept as it is, and the new wording is recorded as a new item
     next to it.
 - **Phase 1 sources** are queued for curation, oldest first (`occurred_at`), once
