@@ -281,6 +281,7 @@ export default function ProjectScreen({
         <Overview
           overview={page.overview}
           status={page.overviewStatus}
+          versions={page.overviewVersions}
           subject="project"
           name={project.name}
           sources={sources}

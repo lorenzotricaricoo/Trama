@@ -54,6 +54,8 @@ overview-writing = Il curatore sta scrivendo la panoramica dalle ultime fonti.
 overview-empty-project = Nessuna panoramica per ora: il curatore la scrive quando le fonti del progetto contengono decisioni, requisiti o azioni.
 overview-empty-person = Nessuna panoramica per ora: il curatore la scrive quando le fonti citano questa persona o le assegnano azioni.
 # La cronologia delle versioni di una panoramica.
+# Una pagina con tutte le fonti perse conserva le versioni precedenti.
+overview-nothing-left = Per ora non resta nulla da dire: ciò da cui era nata la panoramica non c'è più. Il curatore ne scrive una nuova quando arrivano altre fonti.
 overview-versions-title = Versioni della panoramica di { $name }
 overview-versions-heading = Versioni della panoramica
 overview-versions-list = Versioni
@@ -65,6 +67,7 @@ overview-version-statements = { $count ->
 }
 overview-version-written = scritta da { $model } · { $date }
 overview-version-gone = Tutte le fonti citate da questa versione sono nel cestino.
+overview-version-empty = Quando è stata scritta questa versione non restava nulla da dire.
 overview-versions-failed = Non riesco a leggere le versioni. Riprova.
 overview-versions-close = Chiudi
 project-decisions = Decisioni

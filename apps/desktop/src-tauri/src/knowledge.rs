@@ -18,7 +18,7 @@ use trama_core::storage::{
 
 use crate::jobs::Core;
 use crate::notes::{SourcePayload, source_payload};
-use crate::pages::{OverviewPayload, keep_sources};
+use crate::pages::{OverviewPayload, OverviewVersionsPayload, keep_sources, overview_status};
 
 /// Longest project or person name kept, in characters.
 const MAX_NAME_CHARS: usize = 80;
@@ -154,6 +154,8 @@ pub struct PersonPagePayload {
     pub overview: Option<OverviewPayload>,
     /// Why there is no overview: see `pages::overview_status`.
     pub overview_status: &'static str,
+    /// With no overview to show, the versions the page had: absent when it never had one.
+    pub overview_versions: Option<OverviewVersionsPayload>,
 }
 
 /// Everything the project page shows.
@@ -175,6 +177,8 @@ pub struct ProjectPagePayload {
     pub overview: Option<OverviewPayload>,
     /// Why there is no overview: see `pages::overview_status`.
     pub overview_status: &'static str,
+    /// With no overview to show, the versions the page had: absent when it never had one.
+    pub overview_versions: Option<OverviewVersionsPayload>,
 }
 
 pub(crate) fn project_payload(project: &Project) -> ProjectPayload {
@@ -481,6 +485,11 @@ pub fn project_page(library: &Library, id: Id) -> Result<ProjectPagePayload, Str
     let (mut overview, mut overview_status) =
         crate::pages::overview(library, &mut citations, PageSubject::Project, project.id)?;
     keep_sources(&mut overview, &mut overview_status, &live);
+    let overview_versions = if overview_status == overview_status::EMPTY {
+        crate::pages::overview_versions(library, PageSubject::Project, project.id)?
+    } else {
+        None
+    };
 
     // The people of the project: owners of its actions, then anyone its sources mention.
     let mut people: Vec<Person> = Vec::new();
@@ -527,6 +536,7 @@ pub fn project_page(library: &Library, id: Id) -> Result<ProjectPagePayload, Str
         history: history as u32,
         overview,
         overview_status,
+        overview_versions,
     })
 }
 
@@ -743,6 +753,11 @@ pub fn person_page(library: &Library, id: Id) -> Result<PersonPagePayload, Strin
         crate::pages::overview(library, &mut citations, PageSubject::Person, person.id)?;
     let live: HashSet<&str> = order.keys().copied().collect();
     keep_sources(&mut overview, &mut overview_status, &live);
+    let overview_versions = if overview_status == overview_status::EMPTY {
+        crate::pages::overview_versions(library, PageSubject::Person, person.id)?
+    } else {
+        None
+    };
     for action in &mut actions {
         action
             .citations
@@ -812,6 +827,7 @@ pub fn person_page(library: &Library, id: Id) -> Result<PersonPagePayload, Strin
         history: history as u32,
         overview,
         overview_status,
+        overview_versions,
     })
 }
 

@@ -449,6 +449,68 @@ describe('Project page', () => {
     expect(screen.getByText('Customer portal with company SSO.')).toBeInTheDocument();
   });
 
+  it('keeps saying "no overview yet" for a page that never had a version', async () => {
+    core.page = page({ overviewStatus: 'empty', overviewVersions: null });
+    renderProject();
+    expect(await screen.findByText(/No overview yet: the curator writes one/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /version/ })).not.toBeInTheDocument();
+  });
+
+  it('reaches the earlier versions of a page with nothing left to say', async () => {
+    const first = overview({
+      versionId: 'v1',
+      number: 1,
+      writtenAt: NOV(20),
+      sections: [{ key: 'goal', sentences: [{ text: 'Atlas starts.', citations: [AT_KICKOFF] }] }],
+    });
+    const emptied = overview({ versionId: 'v2', number: 2, sections: [] });
+    core.page = page({
+      overviewStatus: 'empty',
+      overviewVersions: { pageId: 'page-atlas', versionId: 'v2', versions: 2 },
+    });
+    core.versions = [
+      { id: 'v2', number: 2, writtenAt: NOV(27), model: 'strong', language: 'en', sentences: 0 },
+      { id: 'v1', number: 1, writtenAt: NOV(20), model: 'strong', language: 'en', sentences: 1 },
+    ];
+    core.version = {
+      v2: { overview: emptied, sources: [] },
+      v1: { overview: first, sources: [KICKOFF] },
+    };
+    const { user } = renderProject();
+    expect(await screen.findByText(/Nothing left to say for now/)).toBeInTheDocument();
+    expect(screen.queryByText(/No overview yet/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '2 versions' }));
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Versions of the overview of Atlas',
+    });
+    // The empty version opens as an empty state, not as sources in the trash.
+    expect(
+      await within(dialog).findByText('Nothing was left to say when this version was written.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/is in the trash/)).not.toBeInTheDocument();
+    // An older version still reads.
+    await user.keyboard('{ArrowDown}');
+    expect(await within(dialog).findByText('Atlas starts.')).toBeInTheDocument();
+  });
+
+  it('labels a version whose sources are all in the trash differently', async () => {
+    const gone = overview({ versionId: 'v2', number: 2, sections: [] });
+    core.page = page({
+      overviewStatus: 'empty',
+      overviewVersions: { pageId: 'page-atlas', versionId: 'v2', versions: 1 },
+    });
+    core.versions = [
+      { id: 'v2', number: 2, writtenAt: NOV(27), model: 'strong', language: 'en', sentences: 3 },
+    ];
+    core.version = { v2: { overview: gone, sources: [] } };
+    const { user } = renderProject();
+    await user.click(await screen.findByRole('button', { name: '1 version' }));
+    expect(
+      await screen.findByText('Every source this version cited is in the trash.'),
+    ).toBeInTheDocument();
+  });
+
   it('says when the curator is writing the overview, in Italian too', async () => {
     core.page = page({ overviewStatus: 'writing' });
     render(

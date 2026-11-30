@@ -20,6 +20,7 @@ import {
   type Overview as OverviewData,
   type OverviewSection,
   type OverviewStatus,
+  type OverviewVersions,
   type PageVersion,
   type PageVersionRow,
 } from './api';
@@ -31,6 +32,8 @@ import { rise } from './Tile';
 interface OverviewProps {
   overview: OverviewData | null;
   status: OverviewStatus;
+  /** The versions of a page with nothing left to say, so the earlier ones can be opened. */
+  versions?: OverviewVersions | null;
   /** What the page is about: the empty state says what the overview will be written from. */
   subject: (typeof OVERVIEW_SUBJECTS)[number];
   /** The name of the project or person, for the version history. */
@@ -50,6 +53,7 @@ interface OverviewProps {
 export function Overview({
   overview,
   status,
+  versions,
   subject,
   name,
   sources,
@@ -61,12 +65,15 @@ export function Overview({
   const [history, setHistory] = useState(false);
 
   if (!overview || overview.sentences.length === 0) {
+    const earlier = status === 'empty' && versions ? versions : null;
     const reason =
       status === 'no_model'
         ? t('overview-no-model')
         : status === 'writing'
           ? t('overview-writing')
-          : t(`overview-empty-${subject}`);
+          : earlier
+            ? t('overview-nothing-left')
+            : t(`overview-empty-${subject}`);
     return (
       <motion.section className="pj-wiki" variants={rise} aria-label={t('project-overview')}>
         {fallback && <p className="pj-wiki-text">{fallback}</p>}
@@ -74,6 +81,25 @@ export function Overview({
           <SparkleIcon aria-hidden />
           <span>{reason}</span>
         </p>
+        {earlier && (
+          <p className="pj-wiki-meta ov-why-versions">
+            <Button className="ov-link" onPress={() => setHistory(true)}>
+              {t('overview-versions', { count: earlier.versions })}
+            </Button>
+          </p>
+        )}
+        {history && earlier && (
+          <PageVersionsDialog
+            pageId={earlier.pageId}
+            currentId={earlier.versionId}
+            name={name}
+            onClose={() => setHistory(false)}
+            onOpenCitation={(citation, source) => {
+              setHistory(false);
+              onOpenCitation(citation, source);
+            }}
+          />
+        )}
       </motion.section>
     );
   }
@@ -224,6 +250,7 @@ export function PageVersionsDialog({
     };
   }, [selected]);
 
+  const selectedRow = rows.state === 'ready' ? rows.rows.find((row) => row.id === selected) : null;
   const shown = version && version !== 'failed' && version.overview.versionId === selected;
   return (
     <ModalOverlay
@@ -312,7 +339,11 @@ export function PageVersionsDialog({
                       </span>
                     </p>
                     {version.overview.sentences.length === 0 ? (
-                      <p className="pj-none">{t('overview-version-gone')}</p>
+                      <p className="pj-none">
+                        {selectedRow?.sentences === 0
+                          ? t('overview-version-empty')
+                          : t('overview-version-gone')}
+                      </p>
                     ) : (
                       <Statements
                         sections={version.overview.sections}
