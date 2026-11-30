@@ -13,7 +13,8 @@
 //!   one each time (never someone the run names otherwise, nor someone with a longer
 //!   name, unless the user said so); a first read is unchanged. A person a run on the
 //!   source created and the user removed (or undid) is not created again by a later read
-//!   of it for the same name, whatever role or alias the model gives them this time;
+//!   of it for the same name, whatever role or alias the model gives them this time, nor
+//!   for a shorter form of the name that nobody else goes by;
 //! - every item depends on the **assignment** that brought it (`depends_on_id`), so
 //!   undoing the assignment undoes its items;
 //! - the change API leaves alone a change the user undid and a field the user changed
@@ -340,6 +341,23 @@ impl People {
             })
             .map(|(id, _)| *id)
             .collect()
+    }
+
+    /// Whether `folded` names a person the user removed from this source ([`Self::refused`]):
+    /// the name an earlier read gave them, or a shorter form of it (`giulia` or `ferri`
+    /// for `giulia ferri`) that no known person goes by, in full or as a shorter form of
+    /// theirs (#171).
+    fn is_refused(&self, folded: &str) -> bool {
+        if self.refused.contains(folded) {
+            return true;
+        }
+        let words: HashSet<&str> = folded.split(' ').collect();
+        !self.by_name.contains_key(folded)
+            && self.shorter_form_of(folded).is_empty()
+            && self
+                .refused
+                .iter()
+                .any(|name| words.is_subset(&name.split(' ').collect()))
     }
 
     /// Who the user said a name of this source is: the one person that the person an
@@ -1228,9 +1246,10 @@ impl<'a, 'l> Applier<'a, 'l> {
             self.people.resolved.insert(folded, Some(id));
             return Ok(Some(id));
         }
-        if self.people.refused.contains(&folded) {
+        if self.people.is_refused(&folded) {
             // The user removed the person an earlier read of the source made for this
-            // name, or undid them: not again, though the role or alias may differ.
+            // name, or undid them: not again, though the role or alias may differ, or the
+            // name be shortened.
             self.report.refused += 1;
             self.people.resolved.insert(folded, None);
             return Ok(None);

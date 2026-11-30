@@ -2436,3 +2436,64 @@ fn a_refusal_answered_again_in_other_words_no_longer_asks() {
     assert!(actions_with_text(&library, STAND_REWORDED).is_empty());
     assert_eq!(actions_with_text(&library, STAND_BOLOGNA).len(), 1);
 }
+
+/// #171 (2): a person the curator created and the user removed is not created again when
+/// a later read of the meeting shortens the name ("Giulia", "Ferri" for "Giulia Ferri")
+/// and nobody else goes by it. Another meeting that says "Giulia" still makes her: the
+/// refusal is the source's.
+#[test]
+fn a_person_the_user_removed_stays_removed_when_the_model_shortens_the_name() {
+    let server = MockServer::start_with(people_by_read(vec![
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Grafica",
+            "Giulia Ferri della grafica"
+        )]),
+        json!([person_with_role(
+            "Giulia",
+            "Grafica",
+            "Giulia Ferri della grafica"
+        )]),
+        json!([person("Ferri", "Giulia Ferri della grafica")]),
+        json!([person_with_role(
+            "Giulia",
+            "Grafica",
+            "Giulia della grafica"
+        )]),
+    ]));
+    let setup = Setup::new(&server);
+    let ids = meetings(&mut setup.lib(), 2);
+
+    setup.read(ids[0], &[GIULIA]);
+    {
+        let mut library = setup.lib();
+        let people = others(&library);
+        let giulia = named(&people, "Giulia Ferri");
+        assert_eq!(giulia.len(), 1, "{people:#?}");
+        library
+            .apply_change(NewChange::remove(
+                Actor::User,
+                TargetKind::Person,
+                giulia[0].id,
+            ))
+            .unwrap();
+    }
+
+    // Read again, the name shortened to the first name, then to the surname.
+    for short in ["Giulia", "Ferri"] {
+        setup.read(ids[0], &[GIULIA]);
+        let library = setup.lib();
+        let people = others(&library);
+        assert!(
+            people.is_empty(),
+            "the removed person came back as {short}: {people:#?}"
+        );
+        assert!(same_person(&library).is_empty());
+    }
+
+    // Another meeting is another source: its "Giulia" is made, as before.
+    setup.read(ids[1], &["Giulia della grafica prepara le bozze."]);
+    setup.runner.stop();
+    let people = others(&setup.lib());
+    assert_eq!(named(&people, "Giulia").len(), 1, "{people:#?}");
+}
