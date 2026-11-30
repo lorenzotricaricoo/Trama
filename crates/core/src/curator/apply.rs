@@ -106,7 +106,8 @@ pub struct Report {
     pub doubts: usize,
     /// Items an earlier run on the source already found.
     pub unchanged: usize,
-    /// Items an earlier run found and this one did not, whose quote is still there.
+    /// Items an earlier run found and this one did not, whose quote is still there or
+    /// that a new item says in other words without rewording them.
     pub kept: usize,
     /// Items an earlier run found, updated to the new version's wording.
     pub reworded: usize,
@@ -1730,30 +1731,28 @@ impl<'a, 'l> Applier<'a, 'l> {
         }
         // A new item close to one no longer said is that item, reworded: only one that is
         // the curator's alone, and at or above the threshold (ADR 0010). Otherwise nothing
-        // that exists changes: the new item is recorded, and the old one is kept if the
-        // user acted on it, taken back if not (its quote is gone).
-        let mut users = HashSet::new();
-        for previous in &unsaid {
-            if self.library.item_is_users(previous.id)? {
-                users.insert(previous.id);
-            }
-        }
+        // that exists changes: the old item is kept as it is (another source may have
+        // closed, updated or quoted it), and the new one is recorded next to it.
         let mut reworded: HashMap<usize, Previous> = HashMap::new();
         for &(index, item) in &own {
-            if again.contains_key(&index)
-                || !self.on_its_own(ReviewKind::Item(item.kind), item.confidence)
-            {
+            if again.contains_key(&index) {
                 continue;
             }
             let best = unsaid
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| p.kind == item.kind && !users.contains(&p.id))
+                .filter(|(_, p)| p.kind == item.kind)
                 .map(|(at, p)| (at, shared_words(&p.text, &item.text)))
                 .filter(|(_, share)| *share >= REWORDED)
                 .max_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((at, _)) = best {
-                reworded.insert(index, unsaid.remove(at));
+            let Some((at, _)) = best else { continue };
+            let previous = unsaid.remove(at);
+            if self.on_its_own(ReviewKind::Item(item.kind), item.confidence)
+                && !self.library.item_is_users(previous.id)?
+            {
+                reworded.insert(index, previous);
+            } else {
+                self.report.kept += 1;
             }
         }
 

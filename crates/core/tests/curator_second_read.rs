@@ -921,8 +921,8 @@ const PLAN_REWORDED: &str = "Preparare il piano di comunicazione per Orsa";
 
 /// The meeting that opens Paola's plan, `unsure` of it or not, read again transcribed as
 /// [`PLAN_FOR_MARIO`]: the plan's quote is gone, and the model says it in other words, for
-/// Mario, at 0.35.
-fn plan_reworded(unsure: bool) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+/// Mario, at the confidence `again`.
+fn plan_reworded(unsure: bool, again: f64) -> impl Fn(&Recorded) -> Reply + Send + 'static {
     move |request: &Recorded| {
         let (people, action) = if user(request).contains("preparo io il piano") {
             let confidence = if unsure { UNSURE } else { SURE };
@@ -944,7 +944,7 @@ fn plan_reworded(unsure: bool) -> impl Fn(&Recorded) -> Reply + Send + 'static {
                     "Mario Bianchi",
                     "open",
                     "il piano di comunicazione lo prepara Mario",
-                    0.35,
+                    again,
                 ),
             )
         };
@@ -964,7 +964,7 @@ fn plan_reworded(unsure: bool) -> impl Fn(&Recorded) -> Reply + Send + 'static {
 /// (text and owner) and records what it says now next to it.
 #[test]
 fn a_reword_below_the_threshold_leaves_an_item_the_user_accepted_as_it_is() {
-    let server = MockServer::start_with(plan_reworded(true));
+    let server = MockServer::start_with(plan_reworded(true, 0.35));
     let setup = Setup::new(&server);
     let id = {
         let mut library = setup.lib();
@@ -987,11 +987,42 @@ fn a_reword_below_the_threshold_leaves_an_item_the_user_accepted_as_it_is() {
     assert!(library.open_doubts().unwrap().is_empty());
 }
 
-/// The same for the curator's own item: below the threshold it is not reworded. Its
-/// quote is gone, so it is taken back, and what the meeting says now is recorded.
+/// Review of #214: an item the user accepted is never reworded, even sure. Read again in
+/// other words at or above the threshold, the meeting leaves Paola's plan as it is and
+/// records what it says now next to it.
 #[test]
-fn a_reword_below_the_threshold_takes_the_curators_item_back_and_records_the_new_one() {
-    let server = MockServer::start_with(plan_reworded(false));
+fn a_sure_reword_leaves_an_item_the_user_accepted_as_it_is() {
+    let server = MockServer::start_with(plan_reworded(true, SURE));
+    let setup = Setup::new(&server);
+    let id = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 1)[0]
+    };
+    let plan = accept_the_plan(&setup, id);
+    let before = setup.lib().item(plan).unwrap().item;
+
+    setup.read(id, &[PLAN_FOR_MARIO]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let after = library.item(plan).unwrap().item;
+    assert_eq!(
+        (after.text.as_str(), after.owner_id, after.removed_at),
+        (PLAN_TEXT, before.owner_id, None),
+        "the item the user accepted was reworded"
+    );
+    let reworded = actions_with_text(&library, PLAN_REWORDED);
+    assert_eq!(reworded.len(), 1, "{reworded:#?}");
+    assert_ne!(reworded[0].id, plan);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+/// The same for the curator's own item: below the threshold it is not reworded, and not
+/// taken back either (a close wording is still there). It stays as it is, and what the
+/// meeting says now is recorded next to it.
+#[test]
+fn a_reword_below_the_threshold_keeps_the_curators_item_and_records_the_new_one() {
+    let server = MockServer::start_with(plan_reworded(false, 0.35));
     let setup = Setup::new(&server);
     let id = {
         let mut library = setup.lib();
@@ -1005,11 +1036,89 @@ fn a_reword_below_the_threshold_takes_the_curators_item_back_and_records_the_new
     setup.runner.stop();
     let library = setup.lib();
     let after = library.item(plan).unwrap().item;
-    assert_eq!(after.text, PLAN_TEXT, "reworded below the threshold");
-    assert!(after.removed_at.is_some(), "{after:#?}");
+    assert_eq!(
+        (after.text.as_str(), after.removed_at),
+        (PLAN_TEXT, None),
+        "{after:#?}"
+    );
     let reworded = actions_with_text(&library, PLAN_REWORDED);
     assert_eq!(reworded.len(), 1);
     assert_ne!(reworded[0].id, plan);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+/// Review of #214: meeting A opens the plan, meeting B closes it, both sure; A is
+/// transcribed again and says the plan in other words, unsure. The closed plan stays as
+/// it is, closed by B and quoted by it, and A's new wording is recorded next to it.
+#[test]
+fn a_reword_below_the_threshold_keeps_what_another_meeting_did_to_the_item() {
+    let server = MockServer::start_with(|request: &Recorded| {
+        if let Some(reply) = plan_opened(request) {
+            return reply;
+        }
+        if user(request).contains("lo prepara Mario") {
+            return plan_reworded(false, 0.35)(request);
+        }
+        let sent = "Il piano di comunicazione di Orsa è stato inviato";
+        match step(request).as_str() {
+            "meeting_summary" => summary(),
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+            "extraction" => extraction(
+                json!([person("Paola", "Paola")]),
+                json!([action(
+                    sent,
+                    "Paola",
+                    "closed",
+                    "il piano di comunicazione di Orsa è pronto",
+                    SURE
+                )]),
+            ),
+            "filter" => keep_all(request),
+            "linking" => {
+                let known = linking_list(request, "KNOWN ITEMS");
+                let new = linking_list(request, "NEW ITEMS");
+                let plan = id_exact(&known, PLAN_TEXT);
+                let sent = id_exact(&new, sent);
+                links(&[(&sent, &plan, "closes", SURE)])
+            }
+            other => panic!("unexpected request {other}"),
+        }
+    });
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    setup.read(ids[0], &[PLAN]);
+    setup.read(ids[1], &[PLAN_DONE]);
+    let plan = actions_with_text(&setup.lib(), PLAN_TEXT).pop().unwrap().id;
+    let closed_by_b = setup.lib().current_version(ids[1]).unwrap().unwrap().id;
+    assert_eq!(setup.lib().item(plan).unwrap().item.state, ItemState::Done);
+
+    setup.read(ids[0], &[PLAN_FOR_MARIO]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let after = library.item(plan).unwrap();
+    assert_eq!(
+        (
+            after.item.text.as_str(),
+            after.item.state,
+            after.item.removed_at
+        ),
+        (PLAN_TEXT, ItemState::Done, None),
+        "{after:#?}"
+    );
+    assert!(
+        after
+            .evidence
+            .iter()
+            .any(|e| e.role == EvidenceRole::Closed && e.version_id == closed_by_b),
+        "B's quote is no longer on the plan: {after:#?}"
+    );
+    let reworded = actions_with_text(&library, PLAN_REWORDED);
+    assert_eq!(reworded.len(), 1, "{reworded:#?}");
+    assert_eq!(reworded[0].state, ItemState::Open);
     assert!(library.open_doubts().unwrap().is_empty());
 }
 

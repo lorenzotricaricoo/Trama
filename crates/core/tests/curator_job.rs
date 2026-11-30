@@ -460,12 +460,23 @@ fn second_meeting_says(
     (setup, orsa, second, server)
 }
 
-/// Curates `source` again, as the pass after the backlog does.
-fn read_again(setup: &Setup, source: Id) {
+/// Transcribes the meeting `source` again with `lines` and waits for its new run.
+fn read_again(setup: &Setup, source: Id, lines: &[&str]) {
+    transcribe(&mut setup.lib(), source, lines);
     let (runner, events) = setup.start();
-    runner.enqueue(JobKind::Curate, source).unwrap();
+    runner.enqueue(JobKind::Summarize, source).unwrap();
     assert_eq!(events.curation_settles().state, JobState::Done);
     runner.stop();
+}
+
+/// The finished runs of the curator on any version of `source`.
+fn runs_on(library: &Library, source: Id) -> usize {
+    library
+        .versions(source)
+        .unwrap()
+        .iter()
+        .map(|v| library.curations(v.id).unwrap().len())
+        .sum()
 }
 
 const PLAN_WIDER: &str = "Paola: il piano di comunicazione di Orsa va esteso anche alla stampa.";
@@ -557,8 +568,11 @@ fn a_closing_below_the_threshold_read_twice_records_the_new_item_once() {
     });
     let before = orsa_items(&setup.lib(), orsa, ItemKind::Action);
     assert_eq!(before.len(), 2, "{before:#?}");
-    read_again(&setup, second);
+    assert_eq!(runs_on(&setup.lib(), second), 1);
+    // Transcribed again, the same words: a new version, read by a run of its own.
+    read_again(&setup, second, &[PLAN_DONE, NEW_DATE]);
     let library = setup.lib();
+    assert_eq!(runs_on(&library, second), 2);
     assert!(library.open_doubts().unwrap().is_empty());
     assert_eq!(orsa_items(&library, orsa, ItemKind::Action), before);
     assert_eq!(orsa_items(&library, orsa, ItemKind::Decision).len(), 2);
