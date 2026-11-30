@@ -232,8 +232,13 @@ pub(crate) fn find_in(lines: &[Line], quote: &str) -> Option<Evidence> {
             }
         }
     };
-    let global = lines[first].start + offset_in(first, span.start)
-        ..lines[last].start + offset_in(last, span.end - 1) + 1;
+    // In the source's characters; a piece's repeated prefix ([`Line::repeated`]) is not
+    // where it is in the source, so an end in it is placed just after it.
+    let at = |index: usize, offset: usize| {
+        lines[index].start + offset_in(index, offset).max(lines[index].repeated)
+    };
+    let start = at(first, span.start);
+    let global = start..(at(last, span.end - 1) + 1).max(start + 1);
     Some(Evidence {
         quote: quote.trim().to_owned(),
         anchor,

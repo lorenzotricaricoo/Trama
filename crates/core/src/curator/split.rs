@@ -138,9 +138,11 @@ fn halve_line(line: &Line) -> Option<(Line, Line)> {
         text: whole[..prefix + at].iter().collect(),
         origin: line.origin,
         start: line.start,
+        repeated: line.repeated,
     };
     // The prefix, then the rest: a character of the rest at `prefix + j` of the piece is
-    // at `prefix + at + j` of the line.
+    // at `prefix + at + j` of the line. A quote that starts in the repeated prefix is
+    // placed at the start of the rest.
     let tail = Line {
         text: whole[..prefix].iter().chain(&chars[at..]).collect(),
         origin: match line.origin {
@@ -148,6 +150,7 @@ fn halve_line(line: &Line) -> Option<(Line, Line)> {
             other => other,
         },
         start: line.start + at,
+        repeated: prefix,
     };
     Some((head, tail))
 }
@@ -218,6 +221,7 @@ fn cut(line: &Line, room: usize, sizer: Sizer) -> Vec<Line> {
             text: chars[from..to].iter().collect(),
             origin,
             start: line.start + from,
+            repeated: if from == 0 { line.repeated } else { 0 },
         });
         from = to;
     }
@@ -328,6 +332,17 @@ mod tests {
         let whole = crate::curator::evidence::find_in(&one.lines, quote).unwrap();
         let halved = crate::curator::evidence::find_in(&second, quote).unwrap();
         assert_eq!(halved, whole);
+        // A quote that starts in the repeated prefix is placed where the rest starts.
+        let rest = &tail[prefix.len()..];
+        let word = rest.split_whitespace().next().unwrap();
+        let from_prefix =
+            crate::curator::evidence::find_in(&second, &format!("Altri: {word}")).unwrap();
+        let only_word = crate::curator::evidence::find_in(&second, word).unwrap();
+        assert_eq!(from_prefix.span, only_word.span);
+        assert_eq!(
+            only_word.span.start,
+            one.lines[header].start + head.chars().count()
+        );
         // A segment whose text is a single character is not cut.
         let short = SourceText::from_text(
             SourceType::Meeting,
