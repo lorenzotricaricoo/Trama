@@ -101,6 +101,7 @@ struct Active {
     backend: Arc<dyn CaptureBackend>,
     meeting_id: Id,
     started_at: Timestamp,
+    deleted_notes: Vec<RecordingNote>,
 }
 
 impl Active {
@@ -444,6 +445,7 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
         backend,
         meeting_id,
         started_at,
+        deleted_notes: Vec::new(),
     })
 }
 
@@ -647,22 +649,64 @@ pub fn add_recording_note(
 #[tauri::command]
 pub fn update_recording_note(
     core: State<'_, Core>,
+    recorder: State<'_, Recorder>,
     id: String,
     text: String,
 ) -> Result<RecordingNotePayload, String> {
     let text = clean_note(&text)?;
+    let id = parse_id(&id)?;
+    let phase = recorder.phase();
+    let Phase::Recording(active) = &*phase else {
+        return Err(error_code::NOT_RECORDING.to_owned());
+    };
     let note = lock(&core.library)
-        .update_recording_note(parse_id(&id)?, &text)
+        .update_recording_note_for_meeting(id, active.meeting_id, &text)
         .map_err(storage_error)?;
     Ok((&note).into())
 }
 
 /// Deletes a note.
 #[tauri::command]
-pub fn delete_recording_note(core: State<'_, Core>, id: String) -> Result<(), String> {
+pub fn delete_recording_note(
+    core: State<'_, Core>,
+    recorder: State<'_, Recorder>,
+    id: String,
+) -> Result<(), String> {
+    let id = parse_id(&id)?;
+    let mut phase = recorder.phase();
+    let Phase::Recording(active) = &mut *phase else {
+        return Err(error_code::NOT_RECORDING.to_owned());
+    };
+    let deleted = lock(&core.library)
+        .take_recording_note_for_meeting(id, active.meeting_id)
+        .map_err(storage_error)?;
+    active.deleted_notes.push(deleted);
+    Ok(())
+}
+
+/// Undoes the last deletion in this recording. The snapshot expires when it stops.
+#[tauri::command]
+pub fn undo_delete_recording_note(
+    core: State<'_, Core>,
+    recorder: State<'_, Recorder>,
+    id: String,
+) -> Result<RecordingNotePayload, String> {
+    let id = parse_id(&id)?;
+    let mut phase = recorder.phase();
+    let Phase::Recording(active) = &mut *phase else {
+        return Err(error_code::NOT_RECORDING.to_owned());
+    };
+    let deleted = active
+        .deleted_notes
+        .last()
+        .filter(|note| note.id == id)
+        .ok_or_else(|| error_code::STORAGE_FAILED.to_owned())?;
     lock(&core.library)
-        .delete_recording_note(parse_id(&id)?)
-        .map_err(storage_error)
+        .restore_recording_note(deleted)
+        .map_err(storage_error)?;
+    let payload = deleted.into();
+    active.deleted_notes.pop();
+    Ok(payload)
 }
 
 /// The notes of a meeting, in order of time.

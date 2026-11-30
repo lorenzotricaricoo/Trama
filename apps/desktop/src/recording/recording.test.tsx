@@ -18,6 +18,8 @@ const core = vi.hoisted(() => ({
   startError: null as string | null,
   meeting: null as Meeting | null,
   notes: [] as RecordingNote[],
+  deleted: null as RecordingNote | null,
+  failChange: false,
 }));
 
 const MEETING_ID = 'meeting-1';
@@ -64,6 +66,26 @@ vi.mock('@tauri-apps/api/core', () => ({
         };
         core.notes.push(note);
         return Promise.resolve(note);
+      }
+      case 'update_recording_note': {
+        const note = core.notes.find((value) => value.id === args.id);
+        if (!note || core.failChange) return Promise.reject(new Error('write failed'));
+        note.text = String(args.text);
+        return Promise.resolve({ ...note });
+      }
+      case 'delete_recording_note': {
+        const index = core.notes.findIndex((note) => note.id === args.id);
+        if (index < 0 || core.failChange) return Promise.reject(new Error('delete failed'));
+        core.deleted = core.notes.splice(index, 1)[0] ?? null;
+        return Promise.resolve(null);
+      }
+      case 'undo_delete_recording_note': {
+        if (!core.deleted || core.deleted.id !== args.id || core.failChange)
+          return Promise.reject(new Error('restore failed'));
+        const restored = core.deleted;
+        core.notes.push(restored);
+        core.deleted = null;
+        return Promise.resolve(restored);
       }
       case 'set_recording_panel_compact':
       case 'show_recording_panel':
@@ -126,6 +148,8 @@ beforeEach(() => {
   core.startError = null;
   core.meeting = null;
   core.notes = [];
+  core.deleted = null;
+  core.failChange = false;
   localStorage.clear();
 });
 
@@ -218,6 +242,69 @@ describe('Recording panel', () => {
     emit('recording-level', { source: 'system', peakDb: -6, rmsDb: -30 });
     const meters = document.querySelectorAll<HTMLElement>('.rec-level');
     expect(meters[1]?.style.getPropertyValue('--fill')).toBe('0.5');
+  });
+
+  it('edits, deletes and undoes by keyboard, then reads the result on the meeting', async () => {
+    core.notes = [
+      { id: 'n1', meetingId: MEETING_ID, atMs: 1000, text: 'Draft' },
+      { id: 'n2', meetingId: MEETING_ID, atMs: 4000, text: 'Duplicate' },
+    ];
+    core.meeting = meeting();
+    const user = userEvent.setup();
+    const view = render(
+      <I18nProvider locale="en">
+        <RecordingPanel />
+      </I18nProvider>,
+    );
+    const edit = await screen.findByRole('button', { name: 'Edit the note: Draft' });
+    edit.focus();
+    await user.keyboard('{Enter}');
+    const input = screen.getByRole('textbox', { name: 'Edit recording note' });
+    await user.clear(input);
+    await user.type(input, 'Approved{Enter}');
+    expect(commands('update_recording_note').at(-1)?.args).toEqual({ id: 'n1', text: 'Approved' });
+    const remove = await screen.findByRole('button', { name: 'Remove the note: Approved' });
+    remove.focus();
+    await user.keyboard('{Enter}');
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(() => expect(undo).toHaveFocus());
+    await user.keyboard('{Enter}');
+    expect(commands('undo_delete_recording_note').at(-1)?.args).toEqual({ id: 'n1' });
+    expect(await screen.findByText('Approved')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove the note: Duplicate' }));
+    expect(commands('delete_recording_note').at(-1)?.args).toEqual({ id: 'n2' });
+
+    view.unmount();
+    renderWith(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Stop recording' }));
+    expect(await screen.findByText('Approved')).toBeInTheDocument();
+    expect(screen.queryByText('Duplicate')).not.toBeInTheDocument();
+    expect(screen.getByText('Approved').closest('li')).toHaveTextContent('00:01NoteApproved');
+  });
+
+  it('preserves the pending edit and undo when a write fails', async () => {
+    core.notes = [{ id: 'n1', meetingId: MEETING_ID, atMs: 1000, text: 'First' }];
+    const user = renderWith(<RecordingPanel />);
+    await user.click(await screen.findByRole('button', { name: 'Edit the note: First' }));
+    const input = screen.getByRole('textbox', { name: 'Edit recording note' });
+    core.failChange = true;
+    await user.type(input, ' draft{Enter}');
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(input).toHaveValue('First draft');
+    input.focus();
+    await user.keyboard('{Escape}');
+    const remove = screen.getByRole('button', { name: 'Remove the note: First' });
+    await user.click(remove);
+    expect(screen.getByText('First')).toBeInTheDocument();
+    core.failChange = false;
+    await user.click(remove);
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    core.failChange = true;
+    await user.click(undo);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    core.failChange = false;
+    await user.click(undo);
+    expect(await screen.findByText('First')).toBeInTheDocument();
   });
 
   it('warns about a silent track until it sounds', async () => {

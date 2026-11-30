@@ -2149,8 +2149,43 @@ button {
 
 .rec-note {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  grid-template-columns: 44px minmax(0, 1fr) 26px 26px;
   gap: 8px;
+}
+
+.rec-edit-input {
+  min-width: 0;
+  padding: 4px;
+  color: inherit;
+  font: inherit;
+  background: var(--panel);
+  border: 1px solid var(--acc);
+  border-radius: 4px;
+  user-select: text;
+}
+
+.rec-note-action {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--fmute);
+  background: transparent;
+}
+
+.rec-note-action[data-hovered],
+.rec-note-action[data-focus-visible] {
+  background: var(--fhover);
+  color: var(--fink);
+}
+
+.rec-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
 }
 
 .rec-note-at {

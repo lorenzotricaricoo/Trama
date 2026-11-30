@@ -7,10 +7,13 @@ import { useAppearance } from '../appearance';
 import { useI18n } from '../i18n/I18nProvider';
 import { duration, ease } from '../motion';
 import { SHORTCUTS, useShortcuts } from '../shell/shortcuts';
-import { ArrowsOutSimpleIcon } from '../ui/icons';
+import { ArrowsOutSimpleIcon, CheckIcon, PencilSimpleIcon, TrashIcon, XIcon } from '../ui/icons';
 import { useThemeClasses } from '../useThemeClasses';
 import {
   addRecordingNote,
+  deleteRecordingNote,
+  undoDeleteRecordingNote,
+  updateRecordingNote,
   RECORDING_LEVEL_EVENT,
   RECORDING_NOTICE_EVENT,
   recordingNotes,
@@ -65,9 +68,17 @@ export function RecordingPanel() {
   const [notes, setNotes] = useState<RecordingNote[]>([]);
   const [warnings, setWarnings] = useState<Warnings>({});
   const [noteFailed, setNoteFailed] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [deleted, setDeleted] = useState<string | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [changeFailed, setChangeFailed] = useState(false);
   const meters = useRef<Partial<Record<TrackSource, HTMLDivElement | null>>>({});
   const list = useRef<HTMLOListElement>(null);
   const meetingId = status?.meetingId;
+
+  useEffect(() => {
+    if (deleted) requestAnimationFrame(() => document.getElementById(`rec-undo-${deleted}`)?.focus());
+  }, [deleted]);
 
   // The panel shows above a transparent window: no page background.
   useEffect(() => {
@@ -175,6 +186,56 @@ export function RecordingPanel() {
       event.preventDefault();
       addNote();
     }
+  };
+
+  const focusEdit = (id: string) =>
+    requestAnimationFrame(() => document.getElementById(`edit-${id}`)?.focus());
+
+  const closeEditor = (id: string) => {
+    setEditing(null);
+    focusEdit(id);
+  };
+
+  const changeNote = async (change: () => Promise<void>) => {
+    if (changing || stopping) return;
+    setChanging(true);
+    setChangeFailed(false);
+    try {
+      await change();
+    } catch {
+      setChangeFailed(true);
+    } finally {
+      setChanging(false);
+    }
+  };
+
+  const save = () => {
+    if (!editing?.text.trim()) return;
+    void changeNote(async () => {
+      const saved = await updateRecordingNote(editing.id, editing.text.trim());
+      setNotes((current) => current.map((note) => (note.id === saved.id ? saved : note)));
+      closeEditor(saved.id);
+    });
+  };
+
+  const remove = (id: string) => {
+    void changeNote(async () => {
+      await deleteRecordingNote(id);
+      setNotes((current) => current.filter((note) => note.id !== id));
+      setDeleted(id);
+    });
+  };
+
+  const undo = () => {
+    if (!deleted) return;
+    void changeNote(async () => {
+      const restored = await undoDeleteRecordingNote(deleted);
+      setNotes((current) =>
+        [...current, restored].sort((a, b) => a.atMs - b.atMs || a.id.localeCompare(b.id)),
+      );
+      setDeleted(null);
+      focusEdit(restored.id);
+    });
   };
 
   const clock = formatClock(elapsed);
@@ -286,10 +347,76 @@ export function RecordingPanel() {
               transition={fade}
             >
               <span className="rec-note-at">{formatClock(note.atMs)}</span>
-              <span className="rec-note-text">{note.text}</span>
+              {editing?.id === note.id ? (
+                <>
+                  <input
+                    autoFocus
+                    className="rec-edit-input"
+                    aria-label={t('record-note-editing')}
+                    value={editing.text}
+                    onChange={(event) => setEditing({ id: note.id, text: event.target.value })}
+                    disabled={changing || stopping}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing) return;
+                      if (event.key === 'Enter') save();
+                      if (event.key === 'Escape') closeEditor(note.id);
+                    }}
+                  />
+                  <Button
+                    className="rec-note-action"
+                    aria-label={t('note-save-edit')}
+                    isDisabled={!editing.text.trim() || changing || stopping}
+                    onPress={save}
+                  >
+                    <CheckIcon aria-hidden />
+                  </Button>
+                  <Button
+                    className="rec-note-action"
+                    aria-label={t('note-cancel')}
+                    isDisabled={changing || stopping}
+                    onPress={() => closeEditor(note.id)}
+                  >
+                    <XIcon aria-hidden />
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <span className="rec-note-text">{note.text}</span>
+                  <Button
+                    id={`edit-${note.id}`}
+                    className="rec-note-action"
+                    aria-label={t('note-edit-label', { text: note.text })}
+                    isDisabled={changing || stopping || editing !== null}
+                    onPress={() => setEditing({ id: note.id, text: note.text })}
+                  >
+                    <PencilSimpleIcon aria-hidden />
+                  </Button>
+                  <Button
+                    className="rec-note-action"
+                    aria-label={t('note-remove-label', { text: note.text })}
+                    isDisabled={changing || stopping || editing !== null}
+                    onPress={() => remove(note.id)}
+                  >
+                    <TrashIcon aria-hidden />
+                  </Button>
+                </>
+              )}
             </motion.li>
           ))}
         </ol>
+        {changeFailed && (
+          <p className="rec-warn" role="alert">
+            {t('record-change-failed')}
+          </p>
+        )}
+        {deleted && (
+          <div className="rec-undo">
+            <span role="status">{t('record-note-deleted')}</span>
+            <Button id={`rec-undo-${deleted}`} key={deleted} autoFocus className="btn" isDisabled={changing || stopping} onPress={undo}>
+              {t('trash-undo')}
+            </Button>
+          </div>
+        )}
         <div className="rec-acts">
           <Button className="btn" onPress={() => resize(true)}>
             {t('record-reduce')}

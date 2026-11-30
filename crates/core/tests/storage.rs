@@ -442,12 +442,29 @@ fn recording_notes_stay_editable() {
         HitTarget::RecordingNote { note_id: early.id }
     );
 
-    library.delete_recording_note(early.id).unwrap();
+    assert_eq!(edited.at_ms, early.at_ms);
+    let other = library.create_meeting("it", clock.now()).unwrap();
+    assert!(
+        library
+            .update_recording_note_for_meeting(early.id, other.id, "intrusa")
+            .is_err()
+    );
+    assert!(
+        library
+            .take_recording_note_for_meeting(early.id, other.id)
+            .is_err()
+    );
+    let deleted = library.take_recording_note(early.id).unwrap();
+    assert_eq!(deleted, edited);
     assert!(library.search("calendario", 10).unwrap().is_empty());
     assert!(matches!(
         library.delete_recording_note(early.id),
         Err(StorageError::NotFound { .. })
     ));
+    library.restore_recording_note(&deleted).unwrap();
+    assert_eq!(library.recording_notes(meeting.id).unwrap(), [edited, late]);
+    assert_eq!(library.search("calendario", 10).unwrap().len(), 1);
+    assert!(library.restore_recording_note(&deleted).is_err());
 }
 
 #[test]

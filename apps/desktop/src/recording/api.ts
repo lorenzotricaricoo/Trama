@@ -68,3 +68,11 @@ export const addRecordingNote = (text: string) =>
 /** The notes of a meeting, in order of time. */
 export const recordingNotes = (meetingId: string) =>
   invoke<RecordingNote[]>('recording_notes', { meetingId });
+
+export const updateRecordingNote = (id: string, text: string) =>
+  invoke<RecordingNote>('update_recording_note', { id, text });
+
+export const deleteRecordingNote = (id: string) => invoke<void>('delete_recording_note', { id });
+
+export const undoDeleteRecordingNote = (id: string) =>
+  invoke<RecordingNote>('undo_delete_recording_note', { id });

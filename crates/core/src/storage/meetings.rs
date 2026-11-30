@@ -284,14 +284,70 @@ impl Library {
         self.recording_note(id)
     }
 
-    /// Deletes a note typed while recording.
-    pub fn delete_recording_note(&mut self, id: Id) -> Result<()> {
-        let changed = self
-            .conn
-            .execute("DELETE FROM recording_note WHERE id = ?1", [id.to_string()])?;
+    /// Changes a note only when it belongs to the active meeting.
+    pub fn update_recording_note_for_meeting(
+        &mut self,
+        id: Id,
+        meeting_id: Id,
+        text: &str,
+    ) -> Result<RecordingNote> {
+        let now = self.now();
+        let changed = self.conn.execute(
+            "UPDATE recording_note SET text = ?3, updated_at = ?4 WHERE id = ?1 AND meeting_id = ?2",
+            params![id.to_string(), meeting_id.to_string(), text, now],
+        )?;
         if changed == 0 {
             return Err(StorageError::not_found("recording note", id));
         }
+        self.recording_note(id)
+    }
+
+    /// Deletes a note typed while recording.
+    pub fn delete_recording_note(&mut self, id: Id) -> Result<()> {
+        self.take_recording_note(id).map(drop)
+    }
+
+    /// Removes a note and returns the exact row for the recording panel's Undo.
+    pub fn take_recording_note(&mut self, id: Id) -> Result<RecordingNote> {
+        self.conn
+            .query_row(
+                &format!(
+                    "DELETE FROM recording_note WHERE id = ?1 RETURNING {RECORDING_NOTE_COLUMNS}"
+                ),
+                [id.to_string()],
+                recording_note_row,
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::not_found("recording note", id))
+    }
+
+    /// Removes a note only when it belongs to the active meeting.
+    pub fn take_recording_note_for_meeting(
+        &mut self,
+        id: Id,
+        meeting_id: Id,
+    ) -> Result<RecordingNote> {
+        self.conn.query_row(
+            &format!("DELETE FROM recording_note WHERE id = ?1 AND meeting_id = ?2 RETURNING {RECORDING_NOTE_COLUMNS}"),
+            params![id.to_string(), meeting_id.to_string()], recording_note_row,
+        ).optional()?.ok_or_else(|| StorageError::not_found("recording note", id))
+    }
+
+    /// Restores a deleted recording note at its original position and with its original id.
+    pub fn restore_recording_note(&mut self, note: &RecordingNote) -> Result<()> {
+        live_source(&self.conn, note.meeting_id, SourceKind::Meeting)?;
+        self.conn.execute(
+            "INSERT INTO recording_note (id, meeting_id, at_ms, text, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                note.id.to_string(),
+                note.meeting_id.to_string(),
+                note.at_ms,
+                note.text,
+                note.created_at,
+                note.updated_at
+            ],
+        )?;
         Ok(())
     }
 
