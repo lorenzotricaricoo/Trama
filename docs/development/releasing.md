@@ -145,6 +145,15 @@ does not have yet is skipped.
       notice's *Undo* restores it; Sources › Trash restores and deletes for good.
 - [ ] Settings › Providers and models: the recommended model of each task is marked, and
       an uncalibrated one says so.
+- [ ] **F13 · Start over**, on a copy of a library (`TRAMA_LIBRARY` pointing to a temp
+      folder, never the real one): during a recording both actions in Settings › Data and
+      privacy › Library are disabled with the reason. *Clear what the curator knows…*
+      asks first with the counts and *Cancel* focused, then Home says the sources are
+      read again; projects, people and doubts are empty, the profile and the sources are
+      still there, and the top bar shows *Reading earlier sources*. *Delete the library…*
+      moves the folder to the Trash (it can be put back from the Finder), Home starts
+      empty without the first launch, and the profile, the providers with their keys, the
+      model per task and the transcription model are still there.
 
 **Appearance**
 

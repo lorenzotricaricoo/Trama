@@ -99,6 +99,7 @@ Always available:
 | F10 | **Import a document** | 3 | Drag the file onto the window or the Dock icon → processing → the document appears in Sources |
 | F11 | **Connect Claude** | 3 | Settings → "Connect to Claude" → MCP configuration to copy, or installed automatically |
 | F12 | **Move a source to the trash** | 2 | Meeting or note page ("…" menu), Sources (context menu or ⌫) or ⌘K on the page → the source leaves the lists and a notice offers *Undo* (= restore) → Sources › Trash → *Restore*, or *Delete for good* after a confirmation |
+| F13 | **Start over** | 2 | Settings › Data and privacy › Library → *Clear what the curator knows…* or *Delete the library…* → confirmation with what goes and what stays → Home, with a notice; after *Clear*, the top bar shows the sources being read again |
 
 ## First launch
 
@@ -155,6 +156,36 @@ not deleted yet.
   it now, with its audio, after a confirmation that says it can't be undone.
 - **After 30 days** a source in the trash is deleted for good, with its audio. The app
   checks at start and once a day while it runs.
+
+## Starting over
+
+Two actions in Settings › Data and privacy › Library (flow F13) start over without
+reinstalling. They are not offered from ⌘K.
+
+| Action | Goes | Stays |
+|--------|------|-------|
+| **Clear what the curator knows…** | Projects, people (not the user), items, doubts, history, notes to the curator, pages | The sources with their audio and summaries, those in the trash too; the user's profile; every setting |
+| **Delete the library…** | The whole library folder, moved to the macOS Trash; an empty library takes its place | The user's profile (name, role, other names), the library's settings (meeting language, audio retention, currency, budget), the providers with their Keychain keys and models, the model per task, the month's spend, the app settings and the transcription model |
+
+- **Asking first.** Each opens a confirmation with the counts of what goes (sources,
+  projects, people, doubts) and what stays. *Cancel* has the focus, so Return does not
+  delete. The confirmation of *Clear* says how many sources the curator will read again,
+  since each is a call to the provider.
+- **Not while busy.** While a meeting is recorded or transcribed (or waits to be) both
+  buttons are disabled with the reason, and the core refuses them too.
+- **Reading again.** After *Clear*, every source goes back to the curator, oldest first,
+  as the earlier sources do when the curator is first set up: the top bar shows *Reading
+  earlier sources: X of Y* on every screen, it waits for the next month when the budget is
+  reached, and it waits for a model when the extraction has none. A source added meanwhile
+  is read once.
+- **The Trash.** *Delete* moves the folder to the macOS Trash, where it can be put back
+  from the Finder until the Trash is emptied. A library folder that holds other files is
+  not moved: the user is asked to move them out first. If the move fails nothing changes;
+  if no new library can be made after it, the old one is put back when nothing took its
+  place, otherwise the app says that it is in the Trash.
+- **Afterwards** the window starts again on Home with a notice saying what was done. The
+  curator and the maintenance pass are stopped first, a job of the old library that was
+  running is cancelled, and the first launch is not shown again.
 
 ## Wireframes
 
