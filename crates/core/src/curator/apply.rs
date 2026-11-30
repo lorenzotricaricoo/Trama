@@ -51,6 +51,7 @@
 //!   ([`Library::answer_doubt`]).
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use serde_json::Value;
 
@@ -547,6 +548,9 @@ struct Refusal {
     owner: Option<String>,
     /// The folded quotes the doubt showed.
     quotes: Vec<String>,
+    /// Where those quotes fall in the text read now ([`Evidence::span`]), for those it
+    /// still says.
+    spans: Vec<Range<usize>>,
     /// Whether the version read now still says one of those quotes (or there are none).
     said: bool,
     /// Whether the user edited the note since and took those quotes out: what it says
@@ -582,11 +586,13 @@ impl Refusal {
             .first()?;
         let creates = first.operation == Operation::Create;
         let field = |key: &str| first.after.get(key).and_then(Value::as_str);
-        let said = doubt.evidence.is_empty()
-            || doubt
-                .evidence
-                .iter()
-                .any(|e| evidence::find(text, &e.quote).is_some());
+        let spans: Vec<Range<usize>> = doubt
+            .evidence
+            .iter()
+            .filter_map(|e| evidence::find(text, &e.quote))
+            .map(|found| found.span)
+            .collect();
+        let said = doubt.evidence.is_empty() || !spans.is_empty();
         Some(Self {
             kind: doubt.kind,
             subject: subject.to_owned(),
@@ -605,6 +611,7 @@ impl Refusal {
                 .map(|e| fold_name(&e.quote))
                 .filter(|q| !q.is_empty())
                 .collect(),
+            spans,
             said,
             edited: !said && text.source_type == SourceType::Note,
             retired: false,
@@ -625,11 +632,12 @@ impl Refusal {
                 || shared_words(&self.text, &later.text) >= REWORDED)
     }
 
-    /// What it says of `change` (whose question is `subject`, said with `quote`). The
+    /// What it says of `change` (whose question is `subject`, said at `said_now`). The
     /// same question is refused (for a new item, with the same owner; with another, it is
-    /// asked). The same quote said again in other words is refused too for the same
-    /// record, and for a new item with a close text and the same owner; with another
-    /// owner, it is asked. When the source no longer has the refused quote word for word
+    /// asked). The same quote said again in other words (or a quote that falls at the same
+    /// place) is refused too for the same record, and for a new item with a close text and
+    /// the same owner; with another owner, or for a new item in words that share little
+    /// with the refused one, it is asked. When the source no longer has the refused quote word for word
     /// (a meeting transcribed again), a change to the same record or a new item with a
     /// close text may still be the refused one: it is asked, until the user refuses a
     /// close change again (`retired`). After the user's own edit of a note, what would be
@@ -639,14 +647,23 @@ impl Refusal {
         kind: DoubtKind,
         change: &NewChange,
         subject: Option<&str>,
-        quote: &str,
+        said_now: Option<&Evidence>,
     ) -> Verdict {
         if self.kind != kind || self.operation != change.operation {
             return Verdict::Free;
         }
         let field = |key: &str| change.after.get(key).and_then(Value::as_str);
         let same_owner = self.item_kind.is_none() || field("owner_id") == self.owner.as_deref();
-        let same_quote = self.quotes.iter().any(|q| holds(q, quote));
+        // The same quote: one holds the other, or they fall at the same place in the text
+        // read now, overlapping (#171).
+        let same_quote = said_now.is_some_and(|now| {
+            let quote = fold_name(&now.quote);
+            self.quotes.iter().any(|q| holds(q, &quote))
+                || self
+                    .spans
+                    .iter()
+                    .any(|span| span.start < now.span.end && now.span.start < span.end)
+        });
         // Its quote is gone, so a close change may be the refused one: asked, unless the
         // user has answered a close one since.
         let unsaid = !self.said && !self.retired;
@@ -659,10 +676,17 @@ impl Refusal {
         } else {
             match &self.item_kind {
                 Some(item_kind) => {
-                    if field("kind") != Some(item_kind.as_str())
-                        || shared_words(&self.text, field("text").unwrap_or_default()) < REWORDED
-                    {
+                    if field("kind") != Some(item_kind.as_str()) {
                         Verdict::Free
+                    } else if shared_words(&self.text, field("text").unwrap_or_default()) < REWORDED
+                    {
+                        // Other words from where the refused change is said: maybe it,
+                        // maybe another item said there too.
+                        if same_quote {
+                            Verdict::Ask
+                        } else {
+                            Verdict::Free
+                        }
                     } else if same_quote && same_owner {
                         Verdict::Refused
                     } else if same_quote || unsaid {
@@ -1020,20 +1044,19 @@ impl<'a, 'l> Applier<'a, 'l> {
 
     /// What the user's "no" answers about this source say of this change ([`Verdict`]):
     /// a refused change is neither applied on its own nor asked again (counted as
-    /// refused); one that may be refused is asked, never applied on its own. `quote` is
-    /// what the source says now for it; none for an assignment.
-    fn verdict(&mut self, kind: DoubtKind, change: &NewChange, quote: Option<&str>) -> Verdict {
+    /// refused); one that may be refused is asked, never applied on its own. `said` is
+    /// where the source says it now; none for an assignment.
+    fn verdict(&mut self, kind: DoubtKind, change: &NewChange, said: Option<&Evidence>) -> Verdict {
         let question = DoubtQuestion {
             proposal: "yes".into(),
             confidence: None,
             options: Self::yes_no(vec![proposed(change, None)]),
         };
         let subject = subject(&question);
-        let quote = quote.map(fold_name).unwrap_or_default();
         let verdict = self
             .refused
             .iter()
-            .map(|refusal| refusal.verdict(kind, change, subject.as_deref(), &quote))
+            .map(|refusal| refusal.verdict(kind, change, subject.as_deref(), said))
             .chain(self.declined.iter().map(|d| d.verdict(kind, change)))
             .max()
             .unwrap_or(Verdict::Free);
@@ -1565,7 +1588,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             pending_project: pending,
             without_project: previous.project.is_none(),
         };
-        let verdict = self.verdict(DoubtKind::Item, &change, Some(&item.evidence.quote));
+        let verdict = self.verdict(DoubtKind::Item, &change, Some(&item.evidence));
         if verdict == Verdict::Refused {
             return Ok(Some(placed));
         }
@@ -1671,7 +1694,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         let id = change
             .target_id
             .ok_or(StorageError::Invalid("a new item is created with its id"))?;
-        let verdict = self.verdict(DoubtKind::Item, &change, Some(&item.evidence.quote));
+        let verdict = self.verdict(DoubtKind::Item, &change, Some(&item.evidence));
         if verdict == Verdict::Refused {
             return Ok(None);
         }
@@ -1728,7 +1751,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         );
         let dependency = self.known_dependency(plan, known);
         change.depends_on_id = dependency.unwrap_or(None);
-        let verdict = self.verdict(DoubtKind::CloseAction, &change, Some(&item.evidence.quote));
+        let verdict = self.verdict(DoubtKind::CloseAction, &change, Some(&item.evidence));
         if verdict == Verdict::Refused {
             return Ok(());
         }
@@ -1767,7 +1790,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         );
         let dependency = self.known_dependency(plan, known);
         change.depends_on_id = dependency.unwrap_or(None);
-        let verdict = self.verdict(DoubtKind::Item, &change, Some(&item.evidence.quote));
+        let verdict = self.verdict(DoubtKind::Item, &change, Some(&item.evidence));
         if verdict == Verdict::Refused {
             return Ok(());
         }
@@ -1865,11 +1888,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         if created.is_some() {
             change.depends_on_id = created;
         }
-        let verdict = self.verdict(
-            DoubtKind::ReplaceDecision,
-            &change,
-            Some(&item.evidence.quote),
-        );
+        let verdict = self.verdict(DoubtKind::ReplaceDecision, &change, Some(&item.evidence));
         if verdict == Verdict::Refused {
             return Ok(());
         }

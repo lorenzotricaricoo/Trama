@@ -2593,3 +2593,63 @@ fn an_update_refused_in_a_doubt_without_a_quote_is_asked_when_reworded() {
     );
     one_doubt_about(&library, plan, Operation::Update);
 }
+
+const BOOKING: &str = "Occuparsi della prenotazione per Orsa";
+
+/// #171 (5): "no" to the stand, quoted "prenoto io lo stand alla fiera". A later read of
+/// the same text, sure of it, quotes "lo stand alla fiera e stampo": the two quotes
+/// overlap without one holding the other, and fall at the same place, so the stand in
+/// other words stays refused. Another read finds there an action in words that share
+/// little with the stand's: it may be the stand, so it is asked, not made on its own.
+#[test]
+fn a_refusal_said_again_at_the_same_place_is_recognised() {
+    let round = Arc::new(AtomicU32::new(0));
+    let server = MockServer::start_with({
+        let round = Arc::clone(&round);
+        move |request: &Recorded| {
+            let (text, said, confidence) = match round.load(Ordering::SeqCst) {
+                0 => (STAND, "prenoto io lo stand alla fiera", UNSURE),
+                1 => (STAND_REWORDED, "lo stand alla fiera e stampo", SURE),
+                _ => (BOOKING, "Per Orsa prenoto io", SURE),
+            };
+            match step(request).as_str() {
+                "meeting_summary" => summary(),
+                "assignment" => assignment(&[]),
+                "extraction" => extraction(
+                    json!([]),
+                    json!([action(text, "Io", "open", said, confidence)]),
+                ),
+                "filter" => keep_all(request),
+                "linking" => links(&[]),
+                other => panic!("unexpected request {other}"),
+            }
+        }
+    });
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    setup.read(id, &[FAIR]);
+    answer_no(&setup, STAND);
+
+    round.store(1, Ordering::SeqCst);
+    setup.read(id, &[FAIR]);
+    {
+        let library = setup.lib();
+        assert!(
+            actions_with_text(&library, STAND_REWORDED).is_empty(),
+            "the refused stand, quoted in an overlapping stretch, was made"
+        );
+        assert!(library.open_doubts().unwrap().is_empty());
+    }
+
+    round.store(2, Ordering::SeqCst);
+    setup.read(id, &[FAIR]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert!(
+        actions_with_text(&library, BOOKING).is_empty(),
+        "an action said where the refused stand is was made on its own"
+    );
+    let doubts = library.open_doubts().unwrap();
+    assert_eq!(doubts.len(), 1, "{doubts:#?}");
+    item_doubt(&doubts, BOOKING);
+}
