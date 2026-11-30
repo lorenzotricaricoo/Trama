@@ -9,19 +9,23 @@ use serde::Serialize;
 use tauri::State;
 use trama_core::jobs::lock;
 use trama_core::storage::{
-    Actor, ChangeState, Id, ItemFilter, ItemKind, ItemState, Library, SourceKind, Timestamp,
+    Actor, Change, ChangeState, Id, ItemFilter, ItemKind, ItemState, Library, SourceKind,
+    TargetKind, Timestamp,
 };
 
 use crate::history::{HistoryEntryPayload, entries};
 use crate::jobs::Core;
 use crate::knowledge::{
-    CitationPayload, Citations, PersonPayload, ProjectPayload, person_payload, project_payload,
-    storage_error,
+    CitationPayload, Citations, PersonPayload, ProjectPayload, is_confident, person_payload,
+    project_payload, storage_error,
 };
 use crate::notes::{SourcePayload, source_payload};
 
-/// Curator's changes Home lists.
-const HOME_CHANGES: u32 = 6;
+/// Curator's changes Home lists, besides those about less certain items.
+const HOME_CHANGES: usize = 6;
+/// Curator's latest changes read to find them: a long meeting records many less certain
+/// items at once.
+const HOME_CHANGES_READ: u32 = 100;
 /// Active projects Home lists.
 const HOME_PROJECTS: usize = 5;
 /// People Home lists.
@@ -39,7 +43,8 @@ pub struct HomeProjectPayload {
     pub project: ProjectPayload,
     /// The latest of its sources and of the changes to its page; `None` before either.
     pub last_activity: Option<Timestamp>,
-    /// The curator's changes to its page in the last seven days that are in place.
+    /// The curator's changes to its page in the last seven days that are in place, but
+    /// those about less certain items.
     pub news: u32,
 }
 
@@ -54,15 +59,20 @@ pub struct HomePersonPayload {
     pub source: SourcePayload,
 }
 
-/// What the phase 2 tiles of Home show.
+/// What the phase 2 tiles of Home show. Counts are of confident items (ADR 0010).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HomePayload {
     /// Meetings that took place since the start of the week (local, sent by the window).
     pub meetings_this_week: u32,
     pub open_actions: u32,
-    /// The curator's latest changes in place, newest first.
+    /// The curator's latest changes in place, newest first, but those about an item that
+    /// is not confident.
     pub changes: Vec<HistoryEntryPayload>,
+    /// The curator's changes about items that are not confident, made since the oldest
+    /// of `changes` (all of those read, when it has fewer than the tile lists), newest
+    /// first: the tile folds them under the others.
+    pub uncertain_changes: Vec<HistoryEntryPayload>,
     /// Projects not archived, the most recently active first.
     pub projects: Vec<HomeProjectPayload>,
     /// People other than the user, the most recently mentioned first.
@@ -92,9 +102,34 @@ impl Sources<'_> {
     }
 }
 
+/// Whether a change is about an item that is not confident, reading each item once.
+struct Uncertain<'a> {
+    library: &'a Library,
+    items: HashMap<Id, bool>,
+}
+
+impl Uncertain<'_> {
+    fn about(&mut self, change: &Change) -> Result<bool, String> {
+        if change.target_kind != TargetKind::Item {
+            return Ok(false);
+        }
+        if let Some(known) = self.items.get(&change.target_id) {
+            return Ok(*known);
+        }
+        // An item that is gone is not folded: its change still reads as it did.
+        let uncertain = match self.library.item(change.target_id) {
+            Ok(entry) => !is_confident(self.library, &entry.item)?,
+            Err(_) => false,
+        };
+        self.items.insert(change.target_id, uncertain);
+        Ok(uncertain)
+    }
+}
+
 fn projects(
     library: &Library,
     sources: &mut Sources<'_>,
+    uncertain: &mut Uncertain<'_>,
     now: Timestamp,
 ) -> Result<Vec<HomeProjectPayload>, String> {
     let mut rows = Vec::new();
@@ -112,14 +147,16 @@ fn projects(
         };
         let history = library.project_history(project.id).map_err(storage_error)?;
         let latest_change = history.first().map(|change| change.at);
-        let news = history
-            .iter()
-            .filter(|change| {
-                change.actor == Actor::Curator
-                    && change.state == ChangeState::Applied
-                    && change.at >= now - NEWS_WINDOW_MS
-            })
-            .count() as u32;
+        let mut news = 0;
+        for change in &history {
+            if change.actor == Actor::Curator
+                && change.state == ChangeState::Applied
+                && change.at >= now - NEWS_WINDOW_MS
+                && !uncertain.about(change)?
+            {
+                news += 1;
+            }
+        }
         rows.push(HomeProjectPayload {
             project: project_payload(&project),
             last_activity: latest_source.max(latest_change),
@@ -203,17 +240,39 @@ pub fn home(
         .iter()
         .take_while(|source| source.occurred_at >= week_start)
         .count() as u32;
-    let open_actions = library
+    let mut open_actions = 0;
+    for entry in library
         .items(&ItemFilter {
             kind: Some(ItemKind::Action),
             state: Some(ItemState::Open),
             ..ItemFilter::default()
         })
         .map_err(storage_error)?
-        .len() as u32;
-    let recent = library
-        .recent_changes(Actor::Curator, HOME_CHANGES)
-        .map_err(storage_error)?;
+    {
+        if is_confident(library, &entry.item)? {
+            open_actions += 1;
+        }
+    }
+    let mut uncertain = Uncertain {
+        library,
+        items: HashMap::new(),
+    };
+    // Newest first: the confident changes up to the tile's length, and the changes about
+    // less certain items made in the same stretch of time.
+    let mut sure = Vec::new();
+    let mut unsure = Vec::new();
+    for change in library
+        .recent_changes(Actor::Curator, HOME_CHANGES_READ)
+        .map_err(storage_error)?
+    {
+        if uncertain.about(&change)? {
+            unsure.push(change);
+        } else if sure.len() < HOME_CHANGES {
+            sure.push(change);
+        } else {
+            break;
+        }
+    }
     let mut sources = Sources {
         library,
         rows: HashMap::new(),
@@ -221,8 +280,9 @@ pub fn home(
     Ok(HomePayload {
         meetings_this_week,
         open_actions,
-        changes: entries(library, &recent)?,
-        projects: projects(library, &mut sources, now)?,
+        changes: entries(library, &sure)?,
+        uncertain_changes: entries(library, &unsure)?,
+        projects: projects(library, &mut sources, &mut uncertain, now)?,
         people: people(library, &mut sources)?,
     })
 }
@@ -353,6 +413,55 @@ mod tests {
         let later = home(&library, now + 1, now + NEWS_WINDOW_MS + 1).unwrap();
         assert_eq!(later.meetings_this_week, 0);
         assert_eq!(later.projects[0].news, 0);
+    }
+
+    /// ADR 0010: Home counts and lists the confident items, and folds the curator's
+    /// changes about the others under its latest changes.
+    #[test]
+    fn home_counts_the_confident_items_and_folds_the_changes_about_the_others() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let kickoff = meeting(&mut library, &["Hello"]);
+        let version = library.current_version(kickoff).unwrap().unwrap();
+        let run = library
+            .start_curation(version.id, None, "claude-haiku-5-5", "test")
+            .unwrap()
+            .id;
+        let atlas = create(
+            &mut library,
+            Actor::User,
+            TargetKind::Project,
+            json!({"name": "Atlas"}),
+        );
+        let mut action = |text: &str, confidence: f64| {
+            library
+                .apply_change(
+                    NewChange::create(
+                        Actor::Curator,
+                        TargetKind::Item,
+                        fields(json!({"kind": "action", "text": text,
+                                      "project_id": atlas.to_string()})),
+                    )
+                    .from_curation(run, confidence),
+                )
+                .unwrap();
+        };
+        action("Send the keys", 0.95);
+        action("Maybe call the vendor", 0.5);
+        action("Perhaps book a room", 0.4);
+        let now = library.now();
+
+        let page = home(&library, 0, now).unwrap();
+        assert_eq!(page.open_actions, 1);
+        let subjects = |list: &[HistoryEntryPayload]| -> Vec<String> {
+            list.iter().map(|entry| entry.subject.clone()).collect()
+        };
+        assert_eq!(subjects(&page.changes), ["Send the keys"]);
+        assert_eq!(
+            subjects(&page.uncertain_changes),
+            ["Perhaps book a room", "Maybe call the vendor"]
+        );
+        assert_eq!(page.projects[0].news, 1);
     }
 
     #[test]
