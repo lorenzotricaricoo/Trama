@@ -70,6 +70,12 @@ in more detail.
   ([#150](https://github.com/lorenzotricaricoo/Trama/issues/150)), and the progress bar
   with many doubts stays inside the window, with the counter always visible
   ([#151](https://github.com/lorenzotricaricoo/Trama/issues/151)).
+- A project or person page with nothing left to say now says so and still shows the
+  "N versions" control, so the earlier versions can be opened. In the versions dialog an
+  empty version has its own label, distinct from "every source this version cited is in
+  the trash"
+  ([#178](https://github.com/lorenzotricaricoo/Trama/issues/178),
+  [#192](https://github.com/lorenzotricaricoo/Trama/pull/192)).
 
 ### For developers
 
