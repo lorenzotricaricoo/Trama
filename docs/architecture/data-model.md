@@ -873,7 +873,10 @@ source and a `reason`, so the history says which source caused it, and can be un
   - an item not found again whose quote the new version still has is kept;
   - an item whose quote is gone is updated to the new wording when the new version says
     something close (same kind, at least half the words in common), with a quote
-    `updated` from the new version; otherwise its creation is undone by the curator;
+    `updated` from the new version, if the item is the curator's alone and the new
+    wording is at or above the threshold (see *Review thresholds* below); otherwise its
+    creation is undone by the curator (unless the user acted on it), and the new wording
+    is a new item;
   - what earlier runs did to items of other sources is undone when its quote is gone;
   - an open or skipped doubt of an earlier run that the new run asks again stays as it
     is; the others become `obsolete`.
@@ -906,8 +909,14 @@ source and a `reason`, so the history says which source caused it, and can be un
     at or above the threshold. Below it the link is not made, nothing that exists
     changes, and the new item is recorded next to the old one;
   - **assignments** to a known project: applied at or above the threshold, a doubt below
-    it. A new project, a new person, and people or projects that may be the same are
-    always doubts, as before.
+    it. A new project is always a doubt, and so are people or projects that may be the
+    same, as before. A new person is created on its own; only a name like a known
+    person's raises a `same_person` doubt;
+  - **rewording** an item of an earlier run whose quote the new version no longer has:
+    only an item that is the curator's alone (the user did not create, accept, edit or
+    otherwise act on it), at or above the threshold. Otherwise nothing that exists
+    changes: the new wording is recorded as a new item, and the old item is kept if the
+    user acted on it, or taken back like any item the source no longer says.
 - **Phase 1 sources** are queued for curation, oldest first (`occurred_at`), once
   `curator.backlog_ready` is set: a library upgraded from 0.1.0 (sources, no name for the
   user, no `extraction` model) shows a "What's new" sheet once, which asks for the name

@@ -53,11 +53,11 @@ class MetricsTests(unittest.TestCase):
     def test_confidence_table(self):
         pairs = [(0.95, True), (0.9, True), (0.55, False), (0.85, False), (None, False)]
         rows = {r["threshold"]: r for r in scoring.confidence_table(pairs)}
-        self.assertAlmostEqual(rows[0.6]["errors_caught"], 0.5)
-        self.assertAlmostEqual(rows[0.6]["correct_to_review"], 0.0)
-        self.assertAlmostEqual(rows[0.6]["review_load"], 0.25)
-        self.assertAlmostEqual(rows[0.9]["errors_caught"], 1.0)
-        self.assertAlmostEqual(rows[0.9]["correct_to_review"], 0.0)
+        self.assertAlmostEqual(rows[0.6]["errors_below"], 0.5)
+        self.assertAlmostEqual(rows[0.6]["right_below"], 0.0)
+        self.assertAlmostEqual(rows[0.6]["share_below"], 0.25)
+        self.assertAlmostEqual(rows[0.9]["errors_below"], 1.0)
+        self.assertAlmostEqual(rows[0.9]["right_below"], 0.0)
 
     def test_percentile(self):
         self.assertIsNone(scoring.percentile([], 0.5))
@@ -133,9 +133,9 @@ class FilterAndLinkingScoreTests(unittest.TestCase):
     def test_threshold_row(self):
         pairs = [(0.95, True), (0.85, True), (0.85, False), (0.5, False)]
         r = scoring.threshold_row(pairs, 0.8)
-        self.assertAlmostEqual(r["auto_share"], 0.75)
-        self.assertAlmostEqual(r["auto_precision"], 2 / 3)
-        self.assertAlmostEqual(r["errors_caught"], 0.5)
+        self.assertAlmostEqual(r["share_at_or_above"], 0.75)
+        self.assertAlmostEqual(r["precision_at_or_above"], 2 / 3)
+        self.assertAlmostEqual(r["errors_below"], 0.5)
         self.assertEqual(scoring.model_threshold("claude-haiku-5-5", {"default": 0.9,
                                                                        "calibrated": {"claude-haiku-5-5": 0.8}}),
                          (0.8, True))
@@ -389,7 +389,7 @@ class MockRunTests(unittest.TestCase):
             # right those at or above the threshold are, not how many would go to review.
             self.assertNotIn("review", md.lower())
             th = scores["mock-good"]["threshold"]
-            cells = [f"{scoring._pct(r['auto_share'])} / {scoring._pct(r['auto_precision'])}"
+            cells = [f"{scoring._pct(r['share_at_or_above'])} / {scoring._pct(r['precision_at_or_above'])}"
                      for r in (th["assignment"], th["entities"], th["linking"])]
             self.assertIn(f"| mock-good | {th['value']} (default, not calibrated) | "
                           + " | ".join(cells) + " |", md)
