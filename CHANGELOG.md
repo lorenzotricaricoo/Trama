@@ -86,8 +86,9 @@ in more detail.
   ([#177](https://github.com/lorenzotricaricoo/Trama/issues/177)): the maintainer's, and
   the thresholds stay as they were until it is done.
 - Three decisions left open in [#171](https://github.com/lorenzotricaricoo/Trama/issues/171):
-  asking before making again a person you removed when another source names them, and the
-  two limits of the backlog pass.
+  asking before making again a person you removed when another source names them, the
+  two limits of the backlog pass, and when the curator stops asking after you said no
+  more than once to the same change (today each new source asks once more, one at a time).
 
 ## [0.2.1] - 2026-11-29
 
