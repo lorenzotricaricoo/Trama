@@ -221,12 +221,19 @@ struct Applier<'a, 'l> {
     /// Questions already asked or answered, by kind: they are not asked again. An item
     /// question counts while it is open, or once answered about this source.
     asked: HashMap<DoubtKind, HashSet<String>>,
+    /// The questions of `asked` still open (other sources', the maintenance pass's):
+    /// never asked once more while they are.
+    open: HashMap<DoubtKind, HashSet<String>>,
     /// Changes the user answered "no" to about this source, whose quote it still says:
     /// they are not made on its own either.
     refused: Vec<Refusal>,
     /// Changes to known items the user did not take in a doubt, about any source: the
     /// same kind of change to that item is asked, not applied on its own.
     declined: Vec<Declined>,
+    /// The closings and updates of known items that open doubts propose first (other
+    /// sources', the maintenance pass's, this run's), by kind: one of those the user
+    /// declined is asked once at a time, whatever its words.
+    open_item_changes: HashSet<(DoubtKind, Operation, Id)>,
     /// Answered questions that may be the refused change but may not (another owner, a
     /// note the user edited since): asked once more by this run.
     asked_once_more: HashSet<(DoubtKind, String)>,
@@ -654,32 +661,38 @@ impl Declined {
         if doubt.answer.as_ref()?.option == doubt.question.proposal {
             return None;
         }
-        let first = doubt
-            .question
-            .options
-            .iter()
-            .find(|option| option.key == doubt.question.proposal)?
-            .changes
-            .first()?;
-        let changes_item = first.target_kind == TargetKind::Item
-            && matches!(first.operation, Operation::Close | Operation::Update);
-        changes_item.then_some(Self {
+        let (operation, item) = item_change(&doubt.question)?;
+        Some(Self {
             kind: doubt.kind,
-            operation: first.operation,
-            item: first.target_id?,
+            operation,
+            item,
         })
     }
 
+    fn matches(&self, kind: DoubtKind, operation: Operation, item: Option<Id>) -> bool {
+        self.kind == kind && self.operation == operation && item == Some(self.item)
+    }
+
     fn verdict(&self, kind: DoubtKind, change: &NewChange) -> Verdict {
-        if self.kind == kind
-            && self.operation == change.operation
-            && change.target_id == Some(self.item)
-        {
+        if self.matches(kind, change.operation, change.target_id) {
             Verdict::Ask
         } else {
             Verdict::Free
         }
     }
+}
+
+/// The closing or update of a known item a question proposes first, if it does.
+fn item_change(question: &DoubtQuestion) -> Option<(Operation, Id)> {
+    let first = question
+        .options
+        .iter()
+        .find(|option| option.key == question.proposal)?
+        .changes
+        .first()?;
+    let changes_item = first.target_kind == TargetKind::Item
+        && matches!(first.operation, Operation::Close | Operation::Update);
+    changes_item.then_some((first.operation, first.target_id?))
 }
 
 impl<'a, 'l> Applier<'a, 'l> {
@@ -703,6 +716,8 @@ impl<'a, 'l> Applier<'a, 'l> {
             }
         }
         let earlier_ids: HashSet<Id> = earlier.values().copied().collect();
+        let mut open: HashMap<DoubtKind, HashSet<String>> = HashMap::new();
+        let mut open_item_changes = HashSet::new();
         for doubt in library.open_doubts()? {
             // Every source that proposes a new project keeps its own doubt, so that
             // accepting the project assigns all of them; the queue lists one.
@@ -711,11 +726,17 @@ impl<'a, 'l> Applier<'a, 'l> {
                 && doubt.kind != DoubtKind::NewProject
                 && let Some(subject) = subject(&doubt.question)
             {
-                asked.entry(doubt.kind).or_default().insert(subject);
+                if let Some((operation, item)) = item_change(&doubt.question) {
+                    open_item_changes.insert((doubt.kind, operation, item));
+                }
+                asked.entry(doubt.kind).or_default().insert(subject.clone());
+                open.entry(doubt.kind).or_default().insert(subject);
             }
         }
         // An item answered about another source is asked again: the same action can come
-        // back every week. About this source, it is answered (below).
+        // back every week. About this source, it is answered (below). Each kind is read
+        // once, for that and for what the user declined.
+        let mut declined = Vec::new();
         for kind in [
             DoubtKind::NewProject,
             DoubtKind::Assignment,
@@ -723,9 +744,13 @@ impl<'a, 'l> Applier<'a, 'l> {
             DoubtKind::CloseAction,
             DoubtKind::ReplaceDecision,
             DoubtKind::SameProject,
+            DoubtKind::Item,
         ] {
             for doubt in library.answered_doubts(kind)? {
-                if let Some(subject) = subject(&doubt.question) {
+                declined.extend(Declined::of(&doubt));
+                if kind != DoubtKind::Item
+                    && let Some(subject) = subject(&doubt.question)
+                {
                     asked.entry(kind).or_default().insert(subject);
                 }
             }
@@ -737,16 +762,6 @@ impl<'a, 'l> Applier<'a, 'l> {
             };
             refused.extend(Refusal::of(&doubt, &subject, input.text));
             asked.entry(doubt.kind).or_default().insert(subject);
-        }
-        let mut declined = Vec::new();
-        for kind in [
-            DoubtKind::Item,
-            DoubtKind::CloseAction,
-            DoubtKind::ReplaceDecision,
-        ] {
-            for doubt in library.answered_doubts(kind)? {
-                declined.extend(Declined::of(&doubt));
-            }
         }
 
         let mut previous = HashMap::new();
@@ -870,8 +885,10 @@ impl<'a, 'l> Applier<'a, 'l> {
             input,
             report: Report::default(),
             asked,
+            open,
             refused,
             declined,
+            open_item_changes,
             asked_once_more: HashSet::new(),
             earlier,
             asked_again: HashSet::new(),
@@ -946,8 +963,13 @@ impl<'a, 'l> Applier<'a, 'l> {
             self.report.refused += 1;
         }
         // The same question as an answered one, which this may not be: asked once more.
+        // Not while the same question is still open: that doubt asks it.
         if verdict == Verdict::Ask
             && let Some(subject) = subject
+            && !self
+                .open
+                .get(&kind)
+                .is_some_and(|open| open.contains(&subject))
             && self.asked_once_more.insert((kind, subject.clone()))
             && let Some(asked) = self.asked.get_mut(&kind)
         {
@@ -979,6 +1001,17 @@ impl<'a, 'l> Applier<'a, 'l> {
                 return Ok(());
             }
             if !self.asked.entry(kind).or_default().insert(subject) {
+                return Ok(());
+            }
+        }
+        // A change to an item the user declined, which an open doubt already proposes
+        // (in other words, maybe): one doubt at a time about it (#178).
+        if let Some((operation, item)) = item_change(&question) {
+            let declined = self
+                .declined
+                .iter()
+                .any(|d| d.matches(kind, operation, Some(item)));
+            if declined && !self.open_item_changes.insert((kind, operation, item)) {
                 return Ok(());
             }
         }

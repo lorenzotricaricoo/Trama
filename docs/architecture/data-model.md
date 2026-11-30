@@ -705,7 +705,9 @@ it. The curator remembers it from the doubt instead. Every answered doubt (`item
 whose proposal closes or updates a known item, and whose answer is another option ("no",
 "still open", "dropped" for "done"…), makes the curator ask, never apply on its own, the
 same kind of change to that item: a doubt of the same kind, with the same operation
-(close or update) on the same item. An update is any update: a "no" to its new text also
+(close or update) on the same item. One such doubt is open at a time: while it is,
+another source that says the same change, in any words, asks nothing more. Once it is
+answered, the next source to say it asks again. An update is any update: a "no" to its new text also
 makes a new owner or deadline asked. The curator still applies on its own what it is
 sure of about other items, and the same source's refusals still drop a change outright.
 This holds for every item, also one the curator made on its own, where the "no" was

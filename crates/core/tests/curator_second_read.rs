@@ -1821,14 +1821,26 @@ const PLAN_FOR_LOCAL_PRINT: News = News {
     status: "open",
     said: "copre anche la stampa locale",
 };
+const PLAN_DELIVERED: News = News {
+    line: "Paola: il piano di comunicazione di Orsa è stato consegnato.",
+    text: "Il piano di comunicazione di Orsa è stato consegnato",
+    status: "closed",
+    said: "il piano di comunicazione di Orsa è stato consegnato",
+};
+const PLAN_FOR_RADIO: News = News {
+    line: "Paola: il piano di comunicazione di Orsa include anche la radio.",
+    text: "Preparare il piano di comunicazione di Orsa anche per la radio",
+    status: "open",
+    said: "include anche la radio",
+};
 
 /// The fake model for Paola's plan. The meeting that opens it is unsure of it (a doubt
-/// the user accepts); a meeting that says `sure` links it to the plan with `relation`,
-/// sure; any other says `asked`, linked the same way, unsure.
+/// the user accepts); a meeting that says one of `sure` links it to the plan with
+/// `relation`, sure; any other says `asked`, linked the same way, unsure.
 fn plan_news(
     relation: &'static str,
     asked: &'static News,
-    sure: &'static News,
+    sure: &'static [&'static News],
 ) -> impl Fn(&Recorded) -> Reply + Send + 'static {
     move |request: &Recorded| {
         let text = user(request);
@@ -1851,10 +1863,9 @@ fn plan_news(
                 other => panic!("unexpected request {other}"),
             };
         }
-        let (news, confidence) = if text.contains(sure.said) {
-            (sure, SURE)
-        } else {
-            (asked, UNSURE)
+        let (news, confidence) = match sure.iter().find(|news| text.contains(news.said)) {
+            Some(news) => (*news, SURE),
+            None => (asked, UNSURE),
         };
         match step(request).as_str() {
             "meeting_summary" => summary(),
@@ -1886,6 +1897,14 @@ fn accept_the_plan(setup: &Setup, meeting: Id) -> Id {
         .answer_doubt(doubt, DoubtAnswer::choose("yes"))
         .unwrap();
     actions_with_text(&library, PLAN_TEXT).pop().unwrap().id
+}
+
+/// Exactly one open doubt proposes changing `item` with `operation`; returns it.
+#[track_caller]
+fn one_doubt_about(library: &Library, item: Id, operation: Operation) -> Doubt {
+    let mut asked = doubts_about(library, item, operation);
+    assert_eq!(asked.len(), 1, "{:#?}", library.open_doubts().unwrap());
+    asked.pop().unwrap()
 }
 
 /// Answers "no" to the one open doubt that proposes changing `item` with `operation`.
@@ -1947,68 +1966,93 @@ fn answered_maintenance_doubt(
 /// Another meeting sure that it is done asks again, and does not close it.
 #[test]
 fn an_accepted_action_the_user_said_is_not_done_is_asked_about_not_closed() {
-    let server = MockServer::start_with(plan_news("closes", &PLAN_SENT, &PLAN_SHIPPED));
+    let server = MockServer::start_with(plan_news(
+        "closes",
+        &PLAN_SENT,
+        &[&PLAN_SHIPPED, &PLAN_DELIVERED],
+    ));
     let setup = Setup::new(&server);
     let ids = {
         let mut library = setup.lib();
         project(&mut library, "Orsa");
-        meetings(&mut library, 3)
+        meetings(&mut library, 4)
     };
     let plan = accept_the_plan(&setup, ids[0]);
     setup.read(ids[1], &[PLAN_SENT.line]);
     decline(&setup, plan, Operation::Close);
 
     setup.read(ids[2], &[PLAN_SHIPPED.line]);
+    {
+        let library = setup.lib();
+        assert_eq!(
+            library.item(plan).unwrap().item.state,
+            ItemState::Open,
+            "closed on its own after the user said it was not done"
+        );
+        let asked = one_doubt_about(&library, plan, Operation::Close);
+        assert_eq!(asked.kind, DoubtKind::CloseAction);
+    }
+
+    // Another meeting says it too while that doubt is open: still one doubt.
+    setup.read(ids[3], &[PLAN_DELIVERED.line]);
     setup.runner.stop();
     let library = setup.lib();
-    assert_eq!(
-        library.item(plan).unwrap().item.state,
-        ItemState::Open,
-        "closed on its own after the user said it was not done"
-    );
-    let asked = doubts_about(&library, plan, Operation::Close);
-    assert_eq!(asked.len(), 1, "{:#?}", library.open_doubts().unwrap());
-    assert_eq!(asked[0].kind, DoubtKind::CloseAction);
+    assert_eq!(library.item(plan).unwrap().item.state, ItemState::Open);
+    one_doubt_about(&library, plan, Operation::Close);
 }
 
 /// The same for an update the user said no to: asked again, not applied.
 #[test]
 fn an_accepted_action_whose_update_the_user_refused_is_asked_about_not_updated() {
-    let server =
-        MockServer::start_with(plan_news("updates", &PLAN_FOR_PRINT, &PLAN_FOR_LOCAL_PRINT));
+    let server = MockServer::start_with(plan_news(
+        "updates",
+        &PLAN_FOR_PRINT,
+        &[&PLAN_FOR_LOCAL_PRINT, &PLAN_FOR_RADIO],
+    ));
     let setup = Setup::new(&server);
     let ids = {
         let mut library = setup.lib();
         project(&mut library, "Orsa");
-        meetings(&mut library, 3)
+        meetings(&mut library, 4)
     };
     let plan = accept_the_plan(&setup, ids[0]);
     setup.read(ids[1], &[PLAN_FOR_PRINT.line]);
     decline(&setup, plan, Operation::Update);
 
     setup.read(ids[2], &[PLAN_FOR_LOCAL_PRINT.line]);
+    {
+        let library = setup.lib();
+        assert_eq!(
+            library.item(plan).unwrap().item.text,
+            PLAN_TEXT,
+            "updated on its own after the user said no"
+        );
+        let asked = one_doubt_about(&library, plan, Operation::Update);
+        assert_eq!(asked.kind, DoubtKind::Item);
+    }
+
+    // Another meeting updates it in other words while that doubt is open: still one.
+    setup.read(ids[3], &[PLAN_FOR_RADIO.line]);
     setup.runner.stop();
     let library = setup.lib();
-    assert_eq!(
-        library.item(plan).unwrap().item.text,
-        PLAN_TEXT,
-        "updated on its own after the user said no"
-    );
-    let asked = doubts_about(&library, plan, Operation::Update);
-    assert_eq!(asked.len(), 1, "{:#?}", library.open_doubts().unwrap());
-    assert_eq!(asked[0].kind, DoubtKind::Item);
+    assert_eq!(library.item(plan).unwrap().item.text, PLAN_TEXT);
+    one_doubt_about(&library, plan, Operation::Update);
 }
 
 /// "Is it still open?" from the maintenance pass, answered "still open": a meeting sure
 /// that the action is done asks, and does not close it.
 #[test]
 fn an_action_the_maintenance_pass_was_told_is_open_is_asked_about_not_closed() {
-    let server = MockServer::start_with(plan_news("closes", &PLAN_SENT, &PLAN_SHIPPED));
+    let server = MockServer::start_with(plan_news(
+        "closes",
+        &PLAN_SENT,
+        &[&PLAN_SHIPPED, &PLAN_DELIVERED],
+    ));
     let setup = Setup::new(&server);
     let ids = {
         let mut library = setup.lib();
         project(&mut library, "Orsa");
-        meetings(&mut library, 2)
+        meetings(&mut library, 3)
     };
     let plan = accept_the_plan(&setup, ids[0]);
     {
@@ -2026,15 +2070,22 @@ fn an_action_the_maintenance_pass_was_told_is_open_is_asked_about_not_closed() {
     }
 
     setup.read(ids[1], &[PLAN_SHIPPED.line]);
+    {
+        let library = setup.lib();
+        assert_eq!(
+            library.item(plan).unwrap().item.state,
+            ItemState::Open,
+            "closed on its own after the user said it was still open"
+        );
+        one_doubt_about(&library, plan, Operation::Close);
+    }
+
+    // Another meeting says it too while that doubt is open: still one doubt.
+    setup.read(ids[2], &[PLAN_DELIVERED.line]);
     setup.runner.stop();
     let library = setup.lib();
-    assert_eq!(
-        library.item(plan).unwrap().item.state,
-        ItemState::Open,
-        "closed on its own after the user said it was still open"
-    );
-    let asked = doubts_about(&library, plan, Operation::Close);
-    assert_eq!(asked.len(), 1, "{:#?}", library.open_doubts().unwrap());
+    assert_eq!(library.item(plan).unwrap().item.state, ItemState::Open);
+    one_doubt_about(&library, plan, Operation::Close);
 }
 
 /// "Does the newer decision replace this one?" from the maintenance pass, answered no,
@@ -2050,6 +2101,8 @@ fn a_decision_the_maintenance_pass_was_told_stands_is_asked_about_not_replaced()
                 "fissato al 12 maggio",
                 UNSURE,
             )
+        } else if user(request).contains("26 maggio") {
+            ("Il lancio di Orsa va al 26 maggio", "va al 26 maggio", SURE)
         } else {
             (
                 "Il lancio di Orsa slitta al 19 maggio",
@@ -2080,7 +2133,7 @@ fn a_decision_the_maintenance_pass_was_told_stands_is_asked_about_not_replaced()
     let setup = Setup::new(&server);
     let (orsa, ids) = {
         let mut library = setup.lib();
-        (project(&mut library, "Orsa"), meetings(&mut library, 2))
+        (project(&mut library, "Orsa"), meetings(&mut library, 3))
     };
     setup.read(ids[0], &[DATE]);
     let old = {
@@ -2123,14 +2176,24 @@ fn a_decision_the_maintenance_pass_was_told_stands_is_asked_about_not_replaced()
     };
 
     setup.read(ids[1], &[NEW_DATE]);
+    {
+        let library = setup.lib();
+        assert_eq!(
+            library.item(old).unwrap().item.state,
+            ItemState::Active,
+            "replaced on its own after the user said it stands"
+        );
+        let asked = one_doubt_about(&library, old, Operation::Update);
+        assert_eq!(asked.kind, DoubtKind::ReplaceDecision);
+    }
+
+    // Another meeting replaces it with yet another decision while that doubt is open:
+    // still one doubt, though it would name another decision.
+    setup.read(ids[2], &[LATER_DATE]);
     setup.runner.stop();
     let library = setup.lib();
-    assert_eq!(
-        library.item(old).unwrap().item.state,
-        ItemState::Active,
-        "replaced on its own after the user said it stands"
-    );
-    let asked = doubts_about(&library, old, Operation::Update);
-    assert_eq!(asked.len(), 1, "{:#?}", library.open_doubts().unwrap());
-    assert_eq!(asked[0].kind, DoubtKind::ReplaceDecision);
+    assert_eq!(library.item(old).unwrap().item.state, ItemState::Active);
+    one_doubt_about(&library, old, Operation::Update);
 }
+
+const LATER_DATE: &str = "Il lancio di Orsa va al 26 maggio, dopo il collaudo.";
