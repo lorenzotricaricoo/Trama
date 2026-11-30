@@ -31,7 +31,8 @@ const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /**
  * The project as Markdown for an assistant such as Claude: the overview, the items in force
- * with their citations, the people and the numbered sources the citations point to.
+ * with their citations, the people and the numbered sources the citations point to. The
+ * less certain items come apart, under a title that says so.
  */
 export function projectBrief(page: ProjectPage, format: BriefFormat): string {
   const { t, sourceName, day } = format;
@@ -54,20 +55,25 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
     lines.push(t('brief-aliases', { aliases: project.aliases.join(', ') }), '');
   }
 
+  // What the curator is less sure of is said apart, as mentioned (ADR 0010).
+  const sure = page.items.filter((item) => item.confident);
+  const unsure = page.items.filter(
+    (item) => !item.confident && inForce([item], item.kind).length > 0,
+  );
   const section = (title: string, items: Item[], line: (item: Item) => string) => {
     if (items.length === 0) return;
     lines.push(`## ${title}`, '');
     for (const item of items) lines.push(line(item) + cites(sources, item.citations));
     lines.push('');
   };
-  section(t('project-decisions'), inForce(page.items, 'decision'), (item) => {
+  section(t('project-decisions'), inForce(sure, 'decision'), (item) => {
     const when = item.decidedOn ?? item.createdAt;
     return `- ${oneLine(item.text)} (${day(when)})`;
   });
-  section(t('project-requirements'), inForce(page.items, 'requirement'), (item) => {
+  section(t('project-requirements'), inForce(sure, 'requirement'), (item) => {
     return `- ${oneLine(item.text)}`;
   });
-  section(t('project-actions'), inForce(page.items, 'action'), (item) => {
+  section(t('project-actions'), inForce(sure, 'action'), (item) => {
     const owner = item.ownerId ? people.get(item.ownerId) : undefined;
     const details = [
       owner ? personName(t, owner) : '',
@@ -77,9 +83,11 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
     const box = item.state === 'open' ? '[ ]' : '[x]';
     return `- ${box} ${oneLine(item.text)}${details.length ? ` — ${details.join(' · ')}` : ''}`;
   });
-  section(t('project-questions'), inForce(page.items, 'openQuestion'), (item) => {
+  section(t('project-questions'), inForce(sure, 'openQuestion'), (item) => {
     return `- ${oneLine(item.text)}`;
   });
+
+  section(t('brief-less-certain'), unsure, (item) => `- ${oneLine(item.text)}`);
 
   if (page.people.length > 0) {
     lines.push(`## ${t('project-people')}`, '');

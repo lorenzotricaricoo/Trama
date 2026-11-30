@@ -97,6 +97,7 @@ function overview(overrides: Partial<HomeOverview> = {}): HomeOverview {
         fromDoubt: false,
       },
     ],
+    uncertainChanges: [],
     projects: [{ ...ATLAS, lastActivity: NOW - 60_000, news: 2 }],
     people: [
       {
@@ -236,6 +237,30 @@ describe('Home (phase 2)', () => {
     );
     await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'c1' }));
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith('Change undone', expect.anything()));
+  });
+
+  it('folds the changes about less certain items under the others (ADR 0010)', async () => {
+    const [decision] = overview().changes;
+    const unsure = (id: string, subject: string) => ({
+      ...decision!,
+      id,
+      subject,
+      itemKind: 'action' as const,
+    });
+    core.overview = overview({
+      uncertainChanges: [unsure('c2', 'Maybe call the vendor'), unsure('c3', 'Maybe book a room')],
+    });
+    const { user } = showHome();
+    const changes = await screen.findByRole('region', { name: /Curator.s changes/ });
+    expect(within(changes).getByText('OAuth for the SSO')).toBeInTheDocument();
+    expect(within(changes).queryByText('Maybe call the vendor')).not.toBeInTheDocument();
+    await user.click(within(changes).getByRole('button', { name: '2 more, less certain' }));
+    const row = within(changes).getByText('Maybe call the vendor').closest('li')!;
+    expect(row).toHaveAttribute('data-unsure');
+    // Still a change of the curator's, with its Undo.
+    expect(
+      within(row).getByRole('button', { name: /Undo: New action · Maybe call the vendor/ }),
+    ).toBeInTheDocument();
   });
 
   it('keeps each change busy until its own undo ends', async () => {

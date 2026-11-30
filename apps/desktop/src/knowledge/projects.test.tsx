@@ -79,6 +79,7 @@ function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): It
     closedBy: null,
     createdAt: NOV(12),
     citations: [],
+    confident: true,
     ...overrides,
   };
 }
@@ -614,6 +615,110 @@ describe('Brief', () => {
         '2. Notes on roles — nota, 2026-11-20',
         '',
       ].join('\n'),
+    );
+  });
+});
+
+/** `count` actions the curator recorded below its threshold. */
+const unsureActions = (count: number, from = 1) =>
+  Array.from({ length: count }, (_, n) =>
+    item({ id: `u${n + from}`, kind: 'action', text: `Maybe task ${n + from}`, confident: false }),
+  );
+
+describe('Less certain items (ADR 0010)', () => {
+  it('shows 3 confident actions and folds the 12 others under one counted row', async () => {
+    core.page = page({
+      items: [
+        item({ id: 'a1', kind: 'action', text: 'Send the test keys' }),
+        item({ id: 'a2', kind: 'action', text: 'Book the review' }),
+        item({ id: 'a3', kind: 'action', text: 'Ship the pilot', state: 'done' }),
+        ...unsureActions(12),
+      ],
+    });
+    const { user } = renderProject();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    // The count is of the confident actions only.
+    expect(within(tile).getByText('2 open · 1 closed')).toBeInTheDocument();
+    expect(within(tile).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(tile).queryByText('Maybe task 1')).not.toBeInTheDocument();
+    const fold = within(tile).getByRole('button', { name: '12 more, less certain' });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(fold);
+    const open = within(tile).getByRole('button', { name: 'Less certain · 12' });
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    // Open, they are rows like the others, with the same controls, in a quieter colour.
+    const row = within(tile).getByText('Maybe task 7').closest('li')!;
+    expect(row).toHaveAttribute('data-unsure');
+    expect(within(row).getByRole('checkbox')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'More on this action' })).toBeInTheDocument();
+    expect(within(tile).getAllByText(/^Maybe task/)).toHaveLength(12);
+
+    await user.click(open);
+    expect(within(tile).queryByText('Maybe task 7')).not.toBeInTheDocument();
+  });
+
+  it('shows only the folded row for a list with no confident item', async () => {
+    core.page = page({
+      items: [
+        item({ id: 'a1', kind: 'action', text: 'Send the test keys' }),
+        ...Array.from({ length: 6 }, (_, n) =>
+          item({ id: `r${n}`, kind: 'requirement', text: `Maybe need ${n}`, confident: false }),
+        ),
+        item({ id: 'q1', kind: 'openQuestion', text: 'Is it monthly?', confident: false }),
+      ],
+    });
+    renderProject();
+    const tile = (await screen.findByRole('heading', { name: /Requirements/ })).closest('section')!;
+    expect(within(tile).getByText('0')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: '6 less certain' })).toBeInTheDocument();
+    expect(within(tile).queryByText('No requirements recorded.')).not.toBeInTheDocument();
+    // Open questions show their tile for the less certain ones too.
+    const questions = screen.getByRole('heading', { name: /Open questions/ }).closest('section')!;
+    expect(within(questions).getByRole('button', { name: '1 less certain' })).toBeInTheDocument();
+  });
+
+  it('keeps the less certain decisions out of the timeline', async () => {
+    core.page = page({
+      items: [
+        item({ id: 'd1', kind: 'decision', text: 'OAuth for the SSO', decidedOn: '2026-11-27' }),
+        item({ id: 'd2', kind: 'decision', text: 'Maybe drop SAML', confident: false }),
+      ],
+    });
+    renderProject();
+    const timeline = (await screen.findByRole('heading', { name: 'Timeline' })).closest('section')!;
+    expect(within(timeline).getByText(/decided: OAuth for the SSO/)).toBeInTheDocument();
+    expect(within(timeline).queryByText(/Maybe drop SAML/)).not.toBeInTheDocument();
+  });
+
+  it('opens the folded list of a less certain item the command bar found', async () => {
+    core.page = page({
+      items: [item({ id: 'a1', kind: 'action', text: 'Send the keys' }), ...unsureActions(3)],
+    });
+    renderProject({ focusItemId: 'u2' });
+    expect(await screen.findByText('Maybe task 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Less certain · 3' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('puts the less certain items of the brief apart, said as such', () => {
+    const t = createTranslate(createBundle('en'));
+    const text = projectBrief(
+      page({
+        items: [
+          item({ id: 'a1', kind: 'action', text: 'Send the test keys' }),
+          item({ id: 'u1', kind: 'action', text: 'Maybe call the vendor', confident: false }),
+        ],
+        people: [],
+        sources: [],
+      }),
+      { t, sourceName: (source) => source.title, day: (at) => String(at) },
+    );
+    expect(text).toContain('## Actions\n\n- [ ] Send the test keys\n');
+    expect(text).toContain(
+      '## Less certain (mentioned, not confirmed)\n\n- Maybe call the vendor\n',
     );
   });
 });

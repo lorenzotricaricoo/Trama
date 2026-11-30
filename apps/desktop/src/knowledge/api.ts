@@ -61,6 +61,9 @@ export interface Item {
   closedBy: 'curator' | 'user' | null;
   createdAt: number;
   citations: Citation[];
+  /** Whether the item is confident (ADR 0010): the curator recorded it at or above its
+   * threshold, or the user wrote or edited it. Lists fold the others as less certain. */
+  confident: boolean;
 }
 
 /** A person, as lists show them. */
@@ -394,8 +397,12 @@ export interface HomePerson extends Person {
 export interface HomeOverview {
   meetingsThisWeek: number;
   openActions: number;
-  /** The curator's latest changes in place, newest first. */
+  /** The curator's latest changes in place, newest first, but those about less certain
+   * items. */
   changes: HistoryEntry[];
+  /** The curator's changes about less certain items in the same stretch of time, newest
+   * first: folded under the others. */
+  uncertainChanges: HistoryEntry[];
   projects: HomeProject[];
   people: HomePerson[];
 }

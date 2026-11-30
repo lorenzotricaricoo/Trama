@@ -126,6 +126,7 @@ const GIULIA_PAGE: PersonPage = {
       closedBy: null,
       createdAt: NOV(12),
       citations: [],
+      confident: true,
     },
   ],
   mentions: [
@@ -209,6 +210,36 @@ describe('People', () => {
     expect(screen.getByText('Giulia moves the servers')).toBeInTheDocument();
     expect(screen.getByText('Giulia has the keys')).toBeInTheDocument();
     expect(screen.getByText('Send the test keys')).toBeInTheDocument();
+  });
+
+  it('folds their less certain actions under the confident ones (ADR 0010)', async () => {
+    const unsure = (id: string, text: string) => ({
+      ...GIULIA_PAGE.actions[0]!,
+      id,
+      text,
+      confident: false,
+    });
+    core.pages = {
+      ...core.pages,
+      giulia: {
+        ...GIULIA_PAGE,
+        actions: [
+          ...GIULIA_PAGE.actions,
+          unsure('u1', 'Maybe call Paolo'),
+          unsure('u2', 'Maybe book'),
+        ],
+      },
+    };
+    const { user } = renderPeople();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    expect(within(tile).getByText('1 open')).toBeInTheDocument();
+    expect(within(tile).queryByText('Maybe call Paolo')).not.toBeInTheDocument();
+    await user.click(within(tile).getByRole('button', { name: '2 more, less certain' }));
+    expect(within(tile).getByText('Maybe call Paolo').closest('li')).toHaveAttribute('data-unsure');
+    expect(within(tile).getByRole('button', { name: 'Less certain · 2' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
   });
 
   it('shows a mention without its Markdown marks', async () => {

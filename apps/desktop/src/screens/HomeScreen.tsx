@@ -16,6 +16,7 @@ import {
 import type { OpenCitation } from '../knowledge/Citations';
 import { citationHint, initials, personName } from '../knowledge/format';
 import { historyTag } from '../knowledge/HistoryDrawer';
+import { LessCertainRow } from '../knowledge/LessCertain';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import { useBusyRows } from '../knowledge/useBusyRows';
 import { useUndoRedo } from '../knowledge/useChangeNotice';
@@ -200,7 +201,10 @@ export function HomeScreen({
   const empty =
     meetings?.length === 0 &&
     notes?.length === 0 &&
-    (overview === null || (overview.changes.length === 0 && overview.projects.length === 0));
+    (overview === null ||
+      (overview.changes.length === 0 &&
+        overview.uncertainChanges.length === 0 &&
+        overview.projects.length === 0));
 
   const status = (row: SourceRow) => {
     if (row.status === 'recording')
@@ -345,7 +349,11 @@ export function HomeScreen({
             }
           />
 
-          <ChangesTile changes={overview?.changes ?? null} onUndo={undo} />
+          <ChangesTile
+            changes={overview?.changes ?? null}
+            uncertain={overview?.uncertainChanges ?? []}
+            onUndo={undo}
+          />
 
           <div className="home-stack">
             <motion.section
@@ -555,17 +563,46 @@ function DoubtTile({
   );
 }
 
-/** The curator's latest changes, each with *Undo* (the history's, #84). */
+/**
+ * The curator's latest changes, each with *Undo* (the history's, #84). Those about less
+ * certain items are folded under them (ADR 0010), with *Undo* too.
+ */
 function ChangesTile({
   changes,
+  uncertain,
   onUndo,
 }: {
   changes: readonly HistoryEntry[] | null;
+  uncertain: readonly HistoryEntry[];
   onUndo: (changeId: string) => Promise<void>;
 }) {
   const { t } = useI18n();
   const format = useSourceFormat();
   const { busy, run } = useBusyRows();
+  const [open, setOpen] = useState(false);
+  const row = (entry: HistoryEntry, unsure: boolean) => {
+    const tag = historyTag(t, entry);
+    const what = entry.subject ? `${tag} · ${entry.subject}` : tag;
+    return (
+      <li key={entry.id} className="home-crow" data-unsure={unsure || undefined}>
+        <span className="home-tag">{tag}</span>
+        <span className="home-name">{entry.subject || tag}</span>
+        <span className="home-cend">
+          <time className="home-time home-cw" dateTime={new Date(entry.at).toISOString()}>
+            {format.when(entry.at)}
+          </time>
+          <Button
+            className="home-undo"
+            isDisabled={busy.has(entry.id)}
+            aria-label={t('history-undo-label', { what })}
+            onPress={() => run(entry.id, () => onUndo(entry.id))}
+          >
+            {t('history-undo')}
+          </Button>
+        </span>
+      </li>
+    );
+  };
   return (
     <motion.section className="mt-tile home-tile" variants={rise} aria-labelledby="home-changes">
       <h2 className="mt-th" id="home-changes">
@@ -573,36 +610,21 @@ function ChangesTile({
         <span className="pj-meta">{t('home-changes-meta')}</span>
       </h2>
       {changes !== null &&
-        (changes.length === 0 ? (
+        (changes.length === 0 && uncertain.length === 0 ? (
           <div className="home-empty">
             <p className="home-empty-title">{t('home-changes-empty-title')}</p>
             <p>{t('home-changes-empty-body')}</p>
           </div>
         ) : (
           <ul className="home-changes">
-            {changes.map((entry) => {
-              const tag = historyTag(t, entry);
-              const what = entry.subject ? `${tag} · ${entry.subject}` : tag;
-              return (
-                <li key={entry.id} className="home-crow">
-                  <span className="home-tag">{tag}</span>
-                  <span className="home-name">{entry.subject || tag}</span>
-                  <span className="home-cend">
-                    <time className="home-time home-cw" dateTime={new Date(entry.at).toISOString()}>
-                      {format.when(entry.at)}
-                    </time>
-                    <Button
-                      className="home-undo"
-                      isDisabled={busy.has(entry.id)}
-                      aria-label={t('history-undo-label', { what })}
-                      onPress={() => run(entry.id, () => onUndo(entry.id))}
-                    >
-                      {t('history-undo')}
-                    </Button>
-                  </span>
-                </li>
-              );
-            })}
+            {changes.map((entry) => row(entry, false))}
+            <LessCertainRow
+              count={uncertain.length}
+              alone={changes.length === 0}
+              open={open}
+              onToggle={() => setOpen((value) => !value)}
+            />
+            {open && uncertain.map((entry) => row(entry, true))}
           </ul>
         ))}
     </motion.section>

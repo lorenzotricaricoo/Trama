@@ -74,6 +74,7 @@ function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): It
     closedBy: null,
     createdAt: at(9),
     citations: [],
+    confident: true,
     ...overrides,
   };
 }
