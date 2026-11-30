@@ -383,8 +383,16 @@ class MockRunTests(unittest.TestCase):
             self.assertGreater(scores["mock-good"]["agg"]["core_f1"][0], scores["mock-bad"]["agg"]["core_f1"][0])
             md = scoring.markdown_summary(scores)
             for heading in ("| mock-good |", "### Filter pass", "### Linking across sources",
-                            "### Review threshold (ADR 0009)"):
+                            "### Threshold (ADR 0010)", "### Threshold calibration"):
                 self.assertIn(heading, md)
+            # ADR 0010: items are recorded whatever their confidence, so the summary says how
+            # right those at or above the threshold are, not how many would go to review.
+            self.assertNotIn("review", md.lower())
+            th = scores["mock-good"]["threshold"]
+            cells = [f"{scoring._pct(r['auto_share'])} / {scoring._pct(r['auto_precision'])}"
+                     for r in (th["assignment"], th["entities"], th["linking"])]
+            self.assertIn(f"| mock-good | {th['value']} (default, not calibrated) | "
+                          + " | ".join(cells) + " |", md)
             # resume: nothing left to do
             res2 = runner.run(MockClient(sources, [p["id"] for p in projects]), sources, projects, kit,
                               pricing, ["mock-good", "mock-bad"], 2, out, linking_cases=cases, is_mock=True,
