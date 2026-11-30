@@ -293,9 +293,14 @@ impl Reader<'_> {
         goal.extend(of(ItemKind::Decision, ItemState::Active));
         goal.sort_by_key(|e| (e.item.created_at, e.item.id));
 
-        let mut done = of(ItemKind::Action, ItemState::Done);
-        done.sort_by_key(|e| (e.item.updated_at, e.item.id));
-        let done = latest(done, RECENTLY_DONE);
+        // The latest closed actions, the confident ones first (#213), like every section.
+        let mut done = Vec::new();
+        for entry in of(ItemKind::Action, ItemState::Done) {
+            let confident = confidence::item_is_confident(self.library, &entry.item)?;
+            done.push((confident, entry));
+        }
+        done.sort_by_key(|(confident, e)| (*confident, e.item.updated_at, e.item.id));
+        let done = latest(done, RECENTLY_DONE).into_iter().map(|(_, e)| e);
         let mut state: Vec<&ItemWithEvidence> = of(ItemKind::Decision, ItemState::Active);
         state.extend(of(ItemKind::Action, ItemState::Open));
         state.extend(done);

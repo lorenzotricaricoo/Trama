@@ -859,6 +859,141 @@ fn a_full_section_keeps_its_confident_facts_before_the_less_certain_ones() {
     assert_eq!(state.facts.iter().filter(|f| !f.uncertain).count(), 1);
 }
 
+/// The work recently done is the latest closed actions, the confident ones first, like
+/// every other part of a section (#213 review): five less certain actions closed later
+/// do not push out a confident one.
+#[test]
+fn the_work_recently_done_keeps_its_confident_actions_first() {
+    let (_dir, clock, mut library) = library();
+    let (project, _, _) = two_decisions(&mut library, 0.95, 0.4);
+    let (version, segments) = meeting(&mut library, &["Lavori chiusi"]);
+    let run = library
+        .start_curation(version.id, None, "claude-haiku-5-5", "curator-test")
+        .unwrap()
+        .id;
+    let closed_action = |library: &mut Library, text: &str, confidence: f64| {
+        let id = library
+            .apply_change(
+                NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Item,
+                    fields(json!({"kind": "action", "text": text,
+                                  "project_id": project.to_string()})),
+                )
+                .with_evidence(vec![quote(&version, segments[0], "Lavori chiusi")])
+                .from_curation(run, confidence),
+            )
+            .unwrap()
+            .applied()
+            .unwrap()
+            .target_id;
+        clock.advance(1000);
+        library
+            .apply_change(NewChange::close(Actor::Curator, id, ItemState::Done))
+            .unwrap();
+        id
+    };
+    let sure = closed_action(&mut library, "Mandare il contratto", 0.95);
+    for n in 0..5 {
+        closed_action(&mut library, &format!("Lavoro {n}"), 0.4);
+    }
+    let page = library
+        .page_for(PageSubject::Project, project)
+        .unwrap()
+        .unwrap();
+    let built = pages::input::build(&library, &page, |_| 0)
+        .unwrap()
+        .unwrap();
+    let state = &built.input.sections[1];
+    assert!(
+        state.facts.iter().any(|f| f.id == sure.to_string()),
+        "the confident closed action is kept"
+    );
+    let done = state
+        .facts
+        .iter()
+        .filter(|f| f.state.as_deref() == Some("done"))
+        .count();
+    assert_eq!(done, 5, "still five closed actions");
+}
+
+/// An item that becomes confident, or less certain again, gets its page planned again
+/// (#213 review): the page goes stale and the section's fingerprint changes, with the
+/// fact's `uncertain` following the item.
+#[test]
+fn a_page_is_planned_again_when_an_item_becomes_confident_or_not() {
+    let (_dir, _clock, mut library) = library();
+    let (project, _, _) = two_decisions(&mut library, 0.95, 0.95);
+    let (version, segments) = meeting(&mut library, &["Rivedere i testi"]);
+    let run = library
+        .start_curation(version.id, None, "claude-haiku-5-5", "curator-test")
+        .unwrap()
+        .id;
+    let action = library
+        .apply_change(
+            NewChange::create(
+                Actor::Curator,
+                TargetKind::Item,
+                fields(json!({"kind": "action", "text": "Rivedere i testi",
+                              "project_id": project.to_string()})),
+            )
+            .with_evidence(vec![quote(&version, segments[0], "Rivedere i testi")])
+            .from_curation(run, 0.4),
+        )
+        .unwrap()
+        .applied()
+        .unwrap()
+        .target_id;
+    let page = library
+        .page_for(PageSubject::Project, project)
+        .unwrap()
+        .unwrap();
+    // The state section's fingerprint and whether the action reads as uncertain, once the
+    // page was marked stale by the step before.
+    let read = |library: &mut Library| -> (String, bool) {
+        assert!(
+            library.take_page_stale(page.id).unwrap().is_some(),
+            "the page is stale"
+        );
+        let built = pages::input::build(library, &page, |_| 0).unwrap().unwrap();
+        let state = &built.input.sections[1];
+        let fact = state
+            .facts
+            .iter()
+            .find(|f| f.id == action.to_string())
+            .unwrap();
+        (state.fingerprint(&built.input.page), fact.uncertain)
+    };
+    let (before, uncertain) = read(&mut library);
+    assert!(uncertain);
+
+    let edit = library
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Item,
+            action,
+            fields(json!({"text": "Rivedere i testi della home"})),
+        ))
+        .unwrap()
+        .applied()
+        .unwrap();
+    let (edited, uncertain) = read(&mut library);
+    assert!(!uncertain, "the user's edit makes it confident");
+    assert_ne!(edited, before);
+
+    library.undo_change(edit.id).unwrap();
+    let (undone, uncertain) = read(&mut library);
+    assert!(uncertain, "the edit was undone");
+    assert_ne!(undone, edited);
+
+    library
+        .apply_change(NewChange::close(Actor::User, action, ItemState::Done))
+        .unwrap();
+    let (closed, uncertain) = read(&mut library);
+    assert!(!uncertain, "closing it by hand makes it confident");
+    assert_ne!(closed, undone);
+}
+
 #[test]
 fn without_a_page_writer_the_page_stays_absent_and_nothing_fails() {
     let server = MockServer::start();

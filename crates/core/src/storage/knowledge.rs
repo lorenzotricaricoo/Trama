@@ -262,9 +262,14 @@ pub struct ItemOrigin {
     /// The user wrote the item (also by answering a doubt) or changed one of its fields,
     /// and that change is in place: an undone edit no longer counts. Moving the item to a
     /// project, merging it and removing it are not edits of what it says.
+    ///
+    /// Narrower than `source_changes::user_owned_item`, the rule that keeps a source from
+    /// taking an item away: there any act of the user counts (an undo, a note, even
+    /// undone), since the item must be protected; here only what says the item is right.
     pub by_user: bool,
-    /// The confidence the curator recorded the item with, and the model of that run
-    /// (empty when the run is not known); `None` when no confidence was recorded.
+    /// The confidence the curator recorded the item with, and the model of that run as
+    /// kept on the change (empty when it is not known); `None` when no confidence was
+    /// recorded.
     pub curator: Option<(f64, String)>,
 }
 
@@ -1749,8 +1754,8 @@ impl Library {
         let recorded: Option<(Option<f64>, Option<String>)> = self
             .conn
             .query_row(
-                "SELECT c.confidence, r.model FROM change c
-                 LEFT JOIN curation r ON r.id = c.curation_id
+                // The model is kept on the change: purging the source removes the run.
+                "SELECT c.confidence, c.model FROM change c
                  WHERE c.target_kind = 'item' AND c.target_id = ?1 AND c.actor = 'curator'
                    AND c.operation = 'create' AND c.undoes_id IS NULL
                  ORDER BY c.rowid LIMIT 1",

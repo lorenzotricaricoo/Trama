@@ -163,6 +163,89 @@ fn moving_an_item_or_writing_a_note_about_it_says_nothing_of_whether_it_is_right
     assert!(!confident(&library, unsure));
 }
 
+/// An imported note, its version and a run of `model` on it.
+fn note(library: &mut Library, body: &str, model: &str) -> (Id, Version, Id) {
+    let at = library.now();
+    let id = library.import_note("Nota", body, at).unwrap().unwrap().id;
+    let version = library.current_version(id).unwrap().unwrap();
+    let run = library
+        .start_curation(version.id, None, model, "test")
+        .unwrap()
+        .id;
+    (id, version, run)
+}
+
+fn quote(version: &Version, text: &str) -> NewEvidence {
+    let start = version.body.as_deref().unwrap().find(text).unwrap() as u32;
+    NewEvidence {
+        role: EvidenceRole::Opened,
+        version_id: version.id,
+        segment_id: None,
+        recording_note_id: None,
+        char_start: Some(start),
+        char_end: Some(start + text.chars().count() as u32),
+        quote: text.to_owned(),
+    }
+}
+
+/// An action note A's run (Haiku) found at `confidence`, that note B's run updated, and
+/// note A deleted for good: the item stays, backed by B.
+fn purged_first_source(confidence: f64) -> (tempfile::TempDir, Library, Id) {
+    let (dir, _clock, mut library) = library();
+    let (a, a_version, a_run) = note(
+        &mut library,
+        "Giulia manda le chiavi venerdì.",
+        "claude-haiku-5-5",
+    );
+    let (_b, b_version, b_run) = note(
+        &mut library,
+        "Le chiavi le manda Giulia lunedì.",
+        "claude-haiku-5-5",
+    );
+    let item = library
+        .apply_change(
+            NewChange::create(
+                Actor::Curator,
+                TargetKind::Item,
+                fields(json!({"kind": "action", "text": "Mandare le chiavi"})),
+            )
+            .with_evidence(vec![quote(&a_version, "Giulia manda le chiavi")])
+            .from_curation(a_run, confidence),
+        )
+        .unwrap()
+        .applied()
+        .unwrap()
+        .target_id;
+    library
+        .apply_change(
+            NewChange::update(
+                Actor::Curator,
+                TargetKind::Item,
+                item,
+                fields(json!({"text": "Mandare le chiavi lunedì"})),
+            )
+            .with_evidence(vec![quote(&b_version, "Le chiavi le manda Giulia")])
+            .from_curation(b_run, 0.95),
+        )
+        .unwrap();
+    library.trash(a).unwrap();
+    library.delete_for_good(a).unwrap();
+    assert!(library.item(item).is_ok(), "B still backs the item");
+    (dir, library, item)
+}
+
+/// Purging a source removes its runs (#213 review): the model the item was judged by is
+/// kept on the change, so a purge does not change whether a surviving item is confident.
+#[test]
+fn purging_the_source_that_found_an_item_does_not_change_whether_it_is_confident() {
+    // 0.85 is above Haiku's 0.8 but below the uncalibrated 0.9.
+    let (_dir, library, item) = purged_first_source(0.85);
+    assert!(confident(&library, item), "still Haiku's 0.85");
+
+    let (_dir, library, item) = purged_first_source(0.3);
+    assert!(!confident(&library, item), "0.3 stays less certain");
+}
+
 /// An item doubt of a library used with 0.2.2, answered "yes": the item is applied as a
 /// change of the user's, with the doubt's low confidence on it.
 #[test]

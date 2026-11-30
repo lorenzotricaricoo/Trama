@@ -22,6 +22,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0010_page_sections.sql"),
     include_str!("migrations/0011_curation_replies.sql"),
     include_str!("migrations/0012_retired_doubts.sql"),
+    include_str!("migrations/0013_change_model.sql"),
 ];
 
 /// Schema version written by this build.
@@ -770,6 +771,51 @@ mod tests {
             assert_eq!(state, expected, "{kind} {before}");
             assert_eq!(answer.is_some(), before == "answered", "{kind} {before}");
         }
+    }
+
+    /// #213: each change keeps the model of its run, so purging the source (which removes
+    /// the run) does not change how confident its items read.
+    #[test]
+    fn changes_keep_the_model_of_their_run() {
+        let mut conn = memory();
+        migrate(&mut conn, &MIGRATIONS[..12]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO source (id, kind, title, title_origin, occurred_at, created_at, updated_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a1', 'note', 'N', 'user', 1, 1, 1);
+             INSERT INTO source_version (id, source_id, number, origin, body, created_at, edited_at, sealed_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a2', '01900000-0000-7000-8000-0000000000a1',
+                     1, 'editor', 'Atlas', 1, 1, 1);
+             INSERT INTO curation (id, version_id, model, prompt_version, state, started_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a3', '01900000-0000-7000-8000-0000000000a2',
+                     'claude-haiku-5-5', 'curator-v5', 'done', 1);
+             INSERT INTO change (id, at, actor, operation, target_kind, target_id, after,
+                                 curation_id, confidence, state)
+             VALUES ('01900000-0000-7000-8000-0000000000b1', 1, 'curator', 'create', 'item',
+                     '01900000-0000-7000-8000-0000000000c1', '{}',
+                     '01900000-0000-7000-8000-0000000000a3', 0.85, 'applied');
+             INSERT INTO change (id, at, actor, operation, target_kind, target_id, after, state)
+             VALUES ('01900000-0000-7000-8000-0000000000b2', 1, 'user', 'create', 'project',
+                     '01900000-0000-7000-8000-0000000000c2', '{}', 'applied');",
+        )
+        .unwrap();
+        migrate(&mut conn, MIGRATIONS).unwrap();
+        // The run goes with its source; the model stays on the change.
+        conn.execute(
+            "DELETE FROM source WHERE id = '01900000-0000-7000-8000-0000000000a1'",
+            [],
+        )
+        .unwrap();
+        let models: Vec<(Option<String>, Option<String>)> = conn
+            .prepare("SELECT curation_id, model FROM change ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            models,
+            vec![(None, Some("claude-haiku-5-5".to_owned())), (None, None)]
+        );
     }
 
     #[test]

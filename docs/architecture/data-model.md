@@ -646,6 +646,7 @@ One entry in the history.
 | `before`, `after` | The values of the fields that changed, as JSON objects keyed by column (projects and people also have `aliases`); `before` is empty for a creation |
 | `curation_id` | The run that proposed it; empty for a change by the user |
 | `confidence` | The curator's confidence |
+| `model` | The model of the run that proposed it, copied from the run when the change is written (#213). It stays when purging the source removes the run (`curation_id` becomes empty), so whether an item is [confident](#confident-items) does not change with a purge. Empty for a change by the user, and for a change whose run was purged before 0.2.3 |
 | `doubt_id` | The doubt whose answer applied it |
 | `depends_on_id` | The change it depends on: undoing a change also undoes the changes that depend on it (the items brought to a project by a wrong assignment) |
 | `undoes_id` | For an undo: the change it reverts. Undoing an undo is a redo |
@@ -939,8 +940,10 @@ source and a `reason`, so the history says which source caused it, and can be un
 - <a id="confident-items"></a>**Confident items** (#213). One rule, in the core
   (`curator::confidence`), read by the pages, the lists, Home and search: an item is
   confident when the user wrote it or changed what it says, or when the curator created
-  it at or above the threshold of the model that ran the curation (`curation.model`; an
-  unknown model gets the uncalibrated threshold).
+  it at or above the threshold of the model that ran the curation (`change.model`, copied
+  from the run, so a purge that removes the run changes nothing; an unknown or lost model
+  gets the uncalibrated threshold, the conservative one, so an item never becomes
+  confident because its run is gone).
   - The user's: a creation by the user (accepting a doubt that proposed the item counts,
     since the user chose it), or an edit of its text, kind, owner, due date or state
     (closing an action by hand is an edit) that is in force. An undone edit no longer

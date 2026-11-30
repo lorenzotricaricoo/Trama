@@ -12,6 +12,9 @@
 //!   certain again.
 //! - Moving an item to a project, merging it or removing it, and a note to the curator
 //!   about it, say nothing of whether it is right: they leave it as it was.
+//! - The model is the one kept on the creating change (`change.model`), so purging the
+//!   source, which removes the run, does not change the answer. A model that is unknown
+//!   (or was lost to a purge before 0.2.3) gets the uncalibrated threshold.
 //! - An item the curator recorded without a confidence counts as confident: there is no
 //!   number to doubt it by. The curator records every item with one; only items made by
 //!   hand through the change API, in tests, have none.
