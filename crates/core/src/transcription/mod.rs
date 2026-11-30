@@ -283,9 +283,10 @@ fn track_clock(track: &TrackAudio, sample_rate: u32) -> Box<dyn TrackClock> {
     };
     match crate::capture::Timeline::load(path) {
         Ok(clock) => Box::new(clock),
-        Err(err) => {
-            eprintln!(
-                "trama: placing the {} track at its nominal rate: {err}",
+        Err(_err) => {
+            crate::diagnostic!(
+                "WARN",
+                "placing the {} track at its nominal rate",
                 track.role.as_str()
             );
             nominal

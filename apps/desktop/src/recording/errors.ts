@@ -23,7 +23,8 @@ export function recordingErrorMessage(code: string): string {
   return START_ERRORS[code] ?? 'record-error-generic';
 }
 
-/** Warnings shown in the panel while recording, by capture code. */
+/** Warnings shown in the panel. format_changed and stream_rate_mismatch go
+ * to the daily diagnostic log with their meeting ID (Settings › Data). */
 const NOTICES: Record<string, string> = {
   microphone_silent: 'record-notice-microphone-silent',
   system_audio_silent: 'record-notice-system-audio-silent',

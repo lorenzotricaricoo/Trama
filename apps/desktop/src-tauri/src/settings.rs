@@ -77,8 +77,8 @@ impl Settings {
         if self.save_blocked {
             return Err(config_error::CONFIG_WRITE.to_owned());
         }
-        next.save(&self.path).map_err(|err| {
-            eprintln!("trama: cannot save {}: {err}", self.path.display());
+        next.save(&self.path).map_err(|_| {
+            trama_core::diagnostic!("WARN", "cannot save application settings");
             config_error::CONFIG_WRITE.to_owned()
         })?;
         *config = next.clone();
@@ -131,6 +131,7 @@ pub struct AppSettingsPayload {
     /// Why the stored shortcut is not listening (`shortcut_taken`), if it is not.
     pub global_shortcut_error: Option<&'static str>,
     pub library: LibraryLocation,
+    pub log_directory: Option<String>,
 }
 
 pub fn path_text(path: &Path) -> String {
@@ -162,6 +163,7 @@ fn payload(settings: &Settings, shortcut_error: Option<&'static str>) -> AppSett
         default_global_shortcut: trama_core::config::DEFAULT_GLOBAL_SHORTCUT,
         global_shortcut_error: shortcut_error,
         library: location(settings),
+        log_directory: trama_core::diagnostics::directory().map(path_text),
     }
 }
 
@@ -173,15 +175,15 @@ pub async fn blocking<T: Send + 'static>(
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(move || work(&app))
         .await
-        .map_err(|err| {
-            eprintln!("trama: a settings command did not finish: {err}");
+        .map_err(|_| {
+            trama_core::diagnostic!("WARN", "a settings command did not finish");
             INTERNAL_ERROR.to_owned()
         })?
 }
 
 /// A storage error as a code; the detail goes to the log.
-pub fn storage_code(err: StorageError) -> String {
-    eprintln!("trama: settings storage error: {err}");
+pub fn storage_code(_: StorageError) -> String {
+    trama_core::diagnostic!("WARN", "settings storage error");
     match err {
         StorageError::Invalid(_) => INVALID_SETTING.to_owned(),
         _ => STORAGE_ERROR.to_owned(),
@@ -206,8 +208,8 @@ pub fn set_interface_language<R: Runtime>(
     language: Option<String>,
 ) -> Result<String, String> {
     settings.update(|config| config.set_interface_language(language.as_deref()))?;
-    crate::apply_locale(&app).map_err(|err| {
-        eprintln!("trama: cannot translate the menus again: {err}");
+    crate::apply_locale(&app).map_err(|_| {
+        trama_core::diagnostic!("WARN", "cannot translate the menus again");
         INTERNAL_ERROR.to_owned()
     })
 }
@@ -330,7 +332,7 @@ fn list_input_devices() -> Result<InputDevices, String> {
 
     let backend = MacBackend::new();
     let to_code = |err: trama_core::capture::CaptureError| {
-        eprintln!("trama: cannot list the microphones: {err}");
+        trama_core::diagnostic!("WARN", "cannot list the microphones");
         err.code.to_owned()
     };
     let devices = backend.input_devices().map_err(to_code)?;
@@ -447,20 +449,32 @@ pub fn startup_notices(settings: State<'_, Settings>) -> Vec<StartupNotice> {
 /// Shows the open library in the Finder.
 #[tauri::command]
 pub fn reveal_library(settings: State<'_, Settings>) -> Result<(), String> {
+    show_folder(&settings.open_library)
+}
+
+#[tauri::command]
+pub fn reveal_logs() -> Result<(), String> {
+    let path = trama_core::diagnostics::directory().ok_or_else(|| INTERNAL_ERROR.to_owned())?;
+    std::fs::create_dir_all(path).map_err(|_| INTERNAL_ERROR.to_owned())?;
+    show_folder(path)
+}
+
+fn show_folder(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("/usr/bin/open")
-            .arg(&settings.open_library)
+            .arg("--")
+            .arg(path)
             .spawn()
             .map(drop)
-            .map_err(|err| {
-                eprintln!("trama: cannot show the library in the Finder: {err}");
+            .map_err(|_| {
+                trama_core::diagnostic!("WARN", "cannot show folder in Finder");
                 INTERNAL_ERROR.to_owned()
             })
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = settings;
+        let _ = path;
         Err(INTERNAL_ERROR.to_owned())
     }
 }
@@ -580,8 +594,9 @@ fn store_library_settings(
         .map_err(storage_code)?;
     if changed {
         let released = library.release_audio_holds().map_err(storage_code)?;
-        eprintln!(
-            "trama: audio retention changed from {} to {}{}",
+        trama_core::diagnostic!(
+            "INFO",
+            "audio retention changed from {} to {}{}",
             current.as_str(),
             stored.audio_retention.as_str(),
             if released > 0 {
@@ -675,7 +690,10 @@ pub async fn apply_retention_to_held_audio(app: AppHandle) -> Result<HeldAudioPa
         let held = {
             let mut library = lock(&core.library);
             let released = library.release_audio_holds().map_err(storage_code)?;
-            eprintln!("trama: audio retention now applies to {released} meetings recorded before");
+            trama_core::diagnostic!(
+                "INFO",
+                "audio retention now applies to {released} meetings recorded before"
+            );
             held_payload(&library)?
         };
         core.runner.request_sweep();

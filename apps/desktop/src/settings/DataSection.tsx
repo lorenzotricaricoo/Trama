@@ -36,6 +36,7 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
   const { t } = useI18n();
   const [retentionError, setRetentionError] = useState<string | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [logError, setLogError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<ChosenFolder | null>(null);
   const [pending, setPending] = useState<PendingDeletion | null>(null);
   const [held, setHeld] = useState<HeldAudio | null>(null);
@@ -156,6 +157,28 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
           </div>
         )}
         <ErrorText code={retentionError} />
+      </Group>
+
+      <Group title={t('settings-group-logs')} description={t('settings-logs-desc')}>
+        {app.logDirectory && (
+          <div className="set-pathbox">
+            <HardDrivesIcon aria-hidden />
+            <span className="set-mono set-pathbox-path" title={app.logDirectory}>
+              {app.logDirectory}
+            </span>
+            <Button
+              className="set-btn"
+              data-variant="quiet"
+              onPress={() => {
+                setLogError(null);
+                void api.revealLogs().catch((err: unknown) => setLogError(errorCode(err)));
+              }}
+            >
+              {t('settings-library-reveal')}
+            </Button>
+          </div>
+        )}
+        <ErrorText code={app.logDirectory ? logError : 'internal'} />
       </Group>
 
       <Group title={t('settings-group-leaves')} description={t('settings-leaves-desc')}>

@@ -20,3 +20,8 @@ Please include:
 
 You will receive an answer as soon as possible. Once the problem is confirmed and
 fixed, it will be disclosed through a GitHub security advisory.
+
+Daily diagnostic logs stay on the device for seven UTC dates. Entries contain the
+time, severity, Rust module, operation and technical identifiers or counts. Source
+text, quotes, credentials, provider response bodies, file paths and device names
+are excluded. Settings → Data opens the log folder in Finder.

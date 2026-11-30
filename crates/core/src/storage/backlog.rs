@@ -267,8 +267,18 @@ impl Library {
         if !backlog.is_finished() {
             return Ok(None);
         }
-        Ok(match self.backlog_reread_mark()? {
-            Some(mark) => Some(mark),
+        Ok(match self.setting(setting_key::CURATOR_BACKLOG_REREAD)? {
+            Some(value) => match Id::parse_str(value.trim()) {
+                Ok(mark) => Some(mark),
+                Err(_) => {
+                    // IDs sort by creation. No curation precedes nil, so this marks
+                    // the pass complete without paying to read the whole library again.
+                    crate::diagnostic!("WARN", "unreadable backlog reread marker; pass complete");
+                    let done = Id::nil();
+                    self.set_setting(setting_key::CURATOR_BACKLOG_REREAD, &done.to_string())?;
+                    Some(done)
+                }
+            },
             None if backlog.total == 0 => None,
             None => {
                 let mark = new_id();

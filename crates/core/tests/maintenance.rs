@@ -918,3 +918,67 @@ fn a_maintenance_reply_still_cut_is_asked_again_in_halves() {
         .collect();
     assert_eq!(kinds, [DoubtKind::SamePerson, DoubtKind::SameProject]);
 }
+
+#[test]
+fn a_missing_key_is_reported_by_the_maintenance_job() {
+    let server = MockServer::start();
+    let setup = Setup::new(&server, true);
+    let job = setup.pass_with(Maintain::new(Arc::new(MemorySecrets::new()), config()));
+    assert_eq!(job.error_code.as_deref(), Some("missing_key"));
+}
+
+#[test]
+fn diagnostics_do_not_contain_provider_or_source_data() {
+    const TEST: &str = "diagnostics_do_not_contain_provider_or_source_data";
+    const CHILD: &str = "TRAMA_TEST_DIAGNOSTICS_CHILD";
+    const SOURCE: &str = "private-source-body-for-diagnostics";
+    const QUOTE: &str = "private-evidence-quote-for-diagnostics";
+    const RESPONSE: &str = "private-provider-response-for-diagnostics";
+
+    if std::env::var_os(CHILD).is_some() {
+        let server = MockServer::start_with(|_: &Recorded| {
+            Reply::json(400, json!({"error": {"message": RESPONSE}}).to_string())
+        });
+        let setup = Setup::new(&server, true);
+        {
+            let mut library = setup.lib();
+            let project = project(&mut library, "Diagnostics", &[]);
+            let first = meeting(&mut library, ManualClock::START, SOURCE, Some(project));
+            let second = meeting(
+                &mut library,
+                ManualClock::START + DAY,
+                SOURCE,
+                Some(project),
+            );
+            person(&mut library, "Roberto Esposito", "", &first, QUOTE);
+            person(&mut library, "Bob Esposito", "", &second, QUOTE);
+        }
+        let job = setup.pass();
+        assert_eq!(job.state, JobState::Failed);
+        assert!(!server.requests().is_empty());
+        return;
+    }
+
+    // The logger resolves the override once per process.
+    let logs = tempfile::tempdir().unwrap();
+    let result = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", TEST])
+        .env("TRAMA_LOGS", logs.path())
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+    let contents = std::fs::read_dir(logs.path())
+        .unwrap()
+        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(contents.contains("(maintain) failed:"), "{contents}");
+    for private in [SOURCE, QUOTE, KEY, RESPONSE] {
+        assert!(!contents.contains(private), "fixture data reached the log");
+    }
+}

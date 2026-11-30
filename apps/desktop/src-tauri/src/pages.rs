@@ -98,8 +98,8 @@ pub struct PageVersionPayload {
     pub sources: Vec<SourcePayload>,
 }
 
-fn storage_error(err: impl std::fmt::Display) -> String {
-    eprintln!("trama: cannot read the pages: {err}");
+fn storage_error(_: impl std::fmt::Display) -> String {
+    trama_core::diagnostic!("WARN", "cannot read the pages");
     "storage".to_owned()
 }
 

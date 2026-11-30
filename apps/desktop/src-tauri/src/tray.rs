@@ -199,7 +199,7 @@ impl Tray {
             .unwrap_or_else(PoisonError::into_inner)
             .send(update);
         if sent.is_err() {
-            eprintln!("trama: the menu bar item stopped updating");
+            trama_core::diagnostic!("WARN", "the menu bar item stopped updating");
         }
     }
 }
@@ -254,8 +254,8 @@ fn work<R: Runtime>(app: &AppHandle<R>, icon: &TrayIcon<R>, updates: &Receiver<U
         } else {
             update_progress(app, icon, &l10n, &mut built)
         };
-        if let Err(err) = result {
-            eprintln!("trama: cannot update the menu bar item: {err}");
+        if result.is_err() {
+            trama_core::diagnostic!("WARN", "cannot update the menu bar item");
         }
     }
 }
@@ -296,7 +296,7 @@ fn read_model<R: Runtime>(app: &AppHandle<R>) -> Model {
                     .map(|source| (source.id, source.title))
                     .collect();
             }
-            Err(err) => eprintln!("trama: cannot list the latest meetings: {err}"),
+            Err(_) => trama_core::diagnostic!("WARN", "cannot list the latest meetings"),
         }
     }
     Model {
@@ -510,8 +510,11 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     };
     let to_main = |event: &str, payload: String| {
         background::show_main(app);
-        if let Err(err) = app.emit_to(background::MAIN_WINDOW, event, payload) {
-            eprintln!("trama: cannot send {event} to the main window: {err}");
+        if app
+            .emit_to(background::MAIN_WINDOW, event, payload)
+            .is_err()
+        {
+            trama_core::diagnostic!("WARN", "cannot send {event} to the main window");
         }
     };
     match command {

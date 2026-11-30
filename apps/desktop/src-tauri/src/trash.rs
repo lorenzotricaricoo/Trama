@@ -75,8 +75,8 @@ pub fn delete_pending_audio(library: &SharedLibrary) {
         let library = lock(library);
         match library.pending_audio_deletions() {
             Ok(pending) => (library.root().to_path_buf(), pending),
-            Err(err) => {
-                eprintln!("trama: cannot read the audio waiting to be deleted: {err}");
+            Err(_) => {
+                trama_core::diagnostic!("WARN", "cannot read the audio waiting to be deleted");
                 return;
             }
         }
@@ -85,14 +85,18 @@ pub fn delete_pending_audio(library: &SharedLibrary) {
         return;
     }
     let failed = Library::delete_audio_files(&root, &pending);
-    for path in &failed {
-        eprintln!(
-            "trama: cannot delete the audio of a purged meeting yet, will retry: {}",
-            path.display()
+    if !failed.is_empty() {
+        trama_core::diagnostic!(
+            "WARN",
+            "cannot delete {} purged audio entries; will retry",
+            failed.len()
         );
     }
-    if let Err(err) = lock(library).settle_audio_deletions(&pending, &failed) {
-        eprintln!("trama: cannot record the audio left to delete: {err}");
+    if lock(library)
+        .settle_audio_deletions(&pending, &failed)
+        .is_err()
+    {
+        trama_core::diagnostic!("WARN", "cannot record the audio left to delete");
     }
 }
 
@@ -197,8 +201,8 @@ pub fn start_purge<R: Runtime>(app: &AppHandle<R>, library: SharedLibrary) {
     let spawned = std::thread::Builder::new()
         .name("trama-trash".into())
         .spawn(move || run_purge(&app, &library));
-    if let Err(err) = spawned {
-        eprintln!("trama: cannot start the purge of the trash: {err}");
+    if spawned.is_err() {
+        trama_core::diagnostic!("WARN", "cannot start the purge of the trash");
     }
 }
 
@@ -210,10 +214,13 @@ fn run_purge<R: Runtime>(app: &AppHandle<R>, library: &SharedLibrary) {
         match purged {
             Ok(0) => {}
             Ok(count) => {
-                eprintln!("trama: removed {count} sources from the trash for good (30 days)");
+                trama_core::diagnostic!(
+                    "INFO",
+                    "removed {count} sources from the trash for good (30 days)"
+                );
                 sources_changed(app);
             }
-            Err(err) => eprintln!("trama: cannot purge the trash: {err}"),
+            Err(_) => trama_core::diagnostic!("WARN", "cannot purge the trash"),
         }
         std::thread::sleep(PURGE_EVERY);
     }

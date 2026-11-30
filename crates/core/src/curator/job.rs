@@ -228,19 +228,17 @@ impl Curate {
             self.run_pipeline(job, ctx, &prepared, &halvings)
         }));
         if !matches!(result, Ok(Ok(Some(_))))
-            && let Err(err) = ctx
+            && let Err(_err) = ctx
                 .library()
                 .finish_curation(prepared.curation_id, CurationState::Failed)
         {
-            eprintln!(
-                "trama: cannot finish curation {}: {err}",
-                prepared.curation_id
-            );
+            crate::diagnostic!("WARN", "cannot finish curation {}", prepared.curation_id);
         }
         let result = result.unwrap_or_else(|panic| resume_unwind(panic));
         if let Err(err) = &result {
-            eprintln!(
-                "trama: curation of source {} wrote nothing ({}); {} replies asked again with a larger output limit, {} requests halved",
+            crate::diagnostic!(
+                "WARN",
+                "curation of source {} wrote nothing ({}); {} replies asked again with a larger output limit, {} requests halved",
                 job.target()?,
                 err.code,
                 prepared.model.client.raises(),
@@ -251,14 +249,16 @@ impl Curate {
             // The source went to the trash while the model read it: nothing was written,
             // and the run does not count as done, so restoring the source queues it
             // again ([`Library::restore`]).
-            eprintln!(
-                "trama: source {} went to the trash while it was curated; nothing written",
+            crate::diagnostic!(
+                "INFO",
+                "source {} went to the trash while it was curated; nothing written",
                 job.target()?
             );
             return Ok(());
         };
-        eprintln!(
-            "trama: curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} already open about a change the user declined, {} known items left out of linking for lack of room, {} replies asked again with a larger output limit, {} requests halved",
+        crate::diagnostic!(
+            "INFO",
+            "curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} already open about a change the user declined, {} known items left out of linking for lack of room, {} replies asked again with a larger output limit, {} requests halved",
             job.target()?,
             report.applied,
             report.doubts,
@@ -529,9 +529,10 @@ impl ReplyStore for KeptReplies<'_> {
     fn get(&self, key: &str) -> Option<KeptReply> {
         match self.ctx.library().kept_curation_reply(self.version_id, key) {
             Ok(reply) => reply,
-            Err(err) => {
-                eprintln!(
-                    "trama: cannot read the replies kept for curation {}: {err}",
+            Err(_err) => {
+                crate::diagnostic!(
+                    "WARN",
+                    "cannot read the replies kept for curation {}",
                     self.curation_id
                 );
                 None
@@ -540,13 +541,14 @@ impl ReplyStore for KeptReplies<'_> {
     }
 
     fn put(&self, key: &str, reply: &KeptReply) {
-        if let Err(err) = self
+        if let Err(_err) = self
             .ctx
             .library()
             .keep_curation_reply(self.curation_id, key, reply)
         {
-            eprintln!(
-                "trama: cannot keep a reply of curation {}: {err}",
+            crate::diagnostic!(
+                "WARN",
+                "cannot keep a reply of curation {}",
                 self.curation_id
             );
         }

@@ -548,8 +548,8 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
                 .filter(|title| !title.is_empty());
             (waiting, new, title)
         };
-        if let Err(err) = app.emit(DOUBTS_EVENT, waiting) {
-            eprintln!("trama: cannot send the doubt count to the frontend: {err}");
+        if app.emit(DOUBTS_EVENT, waiting).is_err() {
+            trama_core::diagnostic!("WARN", "cannot send the doubt count to the frontend");
         }
         let enabled = app
             .try_state::<Settings>()
@@ -565,14 +565,15 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
             return;
         };
         let (heading, body) = notification_text(&l10n, new, title);
-        if let Err(err) = app
+        if (app
             .notification()
             .builder()
             .title(heading)
             .body(body)
-            .show()
+            .show())
+        .is_err()
         {
-            eprintln!("trama: cannot show the doubts notification: {err}");
+            trama_core::diagnostic!("WARN", "cannot show the doubts notification");
         }
     });
 }

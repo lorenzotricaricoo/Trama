@@ -61,8 +61,11 @@ impl JobPayload {
 /// Forwards job events to every window.
 pub fn event_sink<R: Runtime>(app: AppHandle<R>) -> Arc<dyn trama_core::jobs::EventSink> {
     Arc::new(move |event: JobEvent| {
-        if let Err(err) = app.emit(JOB_EVENT, JobPayload::new(&event.job, event.progress)) {
-            eprintln!("trama: cannot send a job event to the frontend: {err}");
+        if app
+            .emit(JOB_EVENT, JobPayload::new(&event.job, event.progress))
+            .is_err()
+        {
+            trama_core::diagnostic!("WARN", "cannot send a job event to the frontend");
         }
         crate::recording::on_job(&app, &event.job);
         crate::activity::on_job(&app, &event.job, event.progress);

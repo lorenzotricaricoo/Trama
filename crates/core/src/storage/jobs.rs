@@ -244,8 +244,8 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
     )?;
     tx.commit()?;
     // Housekeeping, after the repairs: it never stops the library from opening.
-    if let Err(err) = super::replies::forget_unused(conn, now) {
-        eprintln!("trama: cannot forget the curator replies no job will use: {err}");
+    if let Err(_err) = super::replies::forget_unused(conn, now) {
+        crate::diagnostic!("WARN", "cannot forget the curator replies no job will use");
     }
     Ok(recovery)
 }

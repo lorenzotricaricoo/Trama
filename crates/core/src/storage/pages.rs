@@ -20,8 +20,8 @@ use std::collections::BTreeMap;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
-    Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_MAX_ATTEMPTS, Library, ModelTask, Result, StorageError,
-    Timestamp, enum_column, id_column, new_id,
+    Id, JOB_MAX_ATTEMPTS, Library, ModelTask, Result, StorageError, Timestamp, enum_column,
+    id_column, new_id,
 };
 
 /// How long a stale page waits for more changes before it is written again.
@@ -235,11 +235,8 @@ pub(super) fn touch_page(
                 ],
             )?;
         }
-        // Waiting for more changes: wait a little longer. A job paused by the budget waits
-        // for the budget.
-        Some((id, state, error))
-            if state == "queued" && error.as_deref() != Some(JOB_ERROR_BUDGET_EXCEEDED) =>
-        {
+        // Waiting for more changes: wait a little longer. A paused or retrying job keeps its own deadline.
+        Some((id, state, None)) if state == "queued" => {
             conn.execute(
                 "UPDATE job SET run_after = ?2, updated_at = ?3 WHERE id = ?1",
                 params![id, run_after, now],

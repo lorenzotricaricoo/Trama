@@ -27,7 +27,7 @@
 //!    candidate the model rejects is remembered (`maintenance_check`) and checked again
 //!    only when what the model read changes. Exact duplicates (the same name, the alias
 //!    of a project) and stale actions need no model.
-//! 3. **Without an `extraction` model** (none chosen, no key) the pass does only what
+//! 3. **Without an `extraction` model** (none chosen) the pass does only what
 //!    needs no model and leaves the rest for a later pass: it does not fail.
 //!
 //! The user's decisions win: a merge or a replacement the user refused in a doubt
@@ -1301,13 +1301,8 @@ impl Maintain {
         );
         let model = match model {
             Ok(model) => Some(model.recording_usage(ctx.shared_library())),
-            Err(err) => {
-                eprintln!(
-                    "trama: maintenance without a model ({}): only what needs none",
-                    err.code()
-                );
-                None
-            }
+            Err(err) if err.kind == ErrorKind::NoModelForTask => None,
+            Err(err) => return Err(err.into()),
         };
         let checks = {
             let library = ctx.library();
@@ -1387,8 +1382,9 @@ impl Maintain {
         }
         let report = writer.report;
         drop(library);
-        eprintln!(
-            "trama: maintenance: {} doubts ({} people, {} projects, {} decisions, {} actions), {} checked by the model, {} dismissed, {} waiting for a model, {} left to the user, {} doubts obsolete, {} requests halved",
+        crate::diagnostic!(
+            "INFO",
+            "maintenance: {} doubts ({} people, {} projects, {} decisions, {} actions), {} checked by the model, {} dismissed, {} waiting for a model, {} left to the user, {} doubts obsolete, {} requests halved",
             report.doubts(),
             report.same_person,
             report.same_project,

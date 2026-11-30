@@ -29,6 +29,7 @@ const appSettings: AppSettings = {
   globalShortcut: 'Alt+Super+KeyR',
   defaultGlobalShortcut: 'Alt+Super+KeyR',
   globalShortcutError: null,
+  logDirectory: '/tmp/test-logs',
   library: {
     current: '/Users/test/Library/Application Support/Trama',
     next: '/Users/test/Library/Application Support/Trama',
@@ -174,6 +175,17 @@ describe('SettingsScreen', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Recording' }));
     expect(await screen.findByText('⌥⌘R')).toBeInTheDocument();
+  });
+
+  it('shows the diagnostics path and asks Finder to open that directory', async () => {
+    const calls = mockShell();
+    const user = renderSettings();
+    await user.click(await screen.findByRole('tab', { name: 'Data and privacy' }));
+
+    const path = await screen.findByText('/tmp/test-logs');
+    const row = path.closest<HTMLElement>('.set-pathbox')!;
+    await user.click(within(row).getByRole('button', { name: 'Show in Finder' }));
+    expect(calls).toContainEqual({ cmd: 'reveal_logs', args: {} });
   });
 
   it('saves the theme and the audio retention', async () => {

@@ -1290,3 +1290,22 @@ fn the_runner_reads_again_a_source_restored_by_0_2_0_after_a_cut_short_read() {
         .collect();
     assert_eq!(states, vec![CurationState::Failed, CurationState::Done]);
 }
+
+#[test]
+fn unreadable_reread_marker_does_not_start_another_pass() {
+    let server = MockServer::start();
+    let (setup, meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
+    let mut library = setup.lib();
+    let recent = series_meeting(&mut library, 2, ManualClock::START + 2 * DAY);
+    curate_by_hand(&mut library, recent);
+    library.set_curator_backlog_ready().unwrap();
+    curate_by_hand(&mut library, meetings[0]);
+    library
+        .set_setting(
+            setting_key::CURATOR_BACKLOG_REREAD,
+            "private-corrupt-marker",
+        )
+        .unwrap();
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+    assert!(!library.needs_backlog_reread(recent).unwrap());
+}

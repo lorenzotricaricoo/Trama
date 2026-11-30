@@ -28,6 +28,7 @@ export interface AppSettings {
   /** Why the stored shortcut is not listening (`shortcut_taken`), if it is not. */
   globalShortcutError: string | null;
   library: LibraryLocation;
+  logDirectory: string | null;
 }
 
 export const RETENTIONS = ['never', '7_days', '30_days', 'always'] as const;
@@ -205,6 +206,7 @@ export const api = {
   setLibraryLocation: (path: string | null) =>
     invoke<LibraryLocation>('set_library_location', { path }),
   revealLibrary: () => invoke<void>('reveal_library'),
+  revealLogs: () => invoke<void>('reveal_logs'),
   startupNotices: () => invoke<StartupNotice[]>('startup_notices'),
   librarySettings: () => invoke<LibrarySettings>('library_settings'),
   /** `confirmAudioDeletion`: the user confirmed that existing audio may be deleted. */

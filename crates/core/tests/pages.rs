@@ -1073,3 +1073,35 @@ fn the_page_cases_of_the_evaluation_run_through_the_writer() {
         }
     }
 }
+
+#[test]
+fn a_change_keeps_the_page_jobs_retry_deadline() {
+    let server = MockServer::start();
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    let mut library = setup.lib();
+    let page = library
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    setup.clock.advance(PAGE_WRITE_MAX_DELAY_MS + MINUTE);
+    let job = loop {
+        let next = library.claim_job(&[JobKind::WritePage]).unwrap().unwrap();
+        if next.target_id == Some(page.id) {
+            break next;
+        }
+        library.finish_job(next.id).unwrap();
+    };
+    let retry = library
+        .fail_job(job.id, "network", "private error", true)
+        .unwrap();
+    library
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Project,
+            atlas.project,
+            fields(json!({"description":"A changed description"})),
+        ))
+        .unwrap();
+    assert_eq!(library.job(job.id).unwrap().run_after, retry.run_after);
+}

@@ -235,7 +235,7 @@ impl AppConfig {
             notice: None,
             save_blocked: false,
         };
-        let problem = match fs::read_to_string(path) {
+        let _problem = match fs::read_to_string(path) {
             Ok(text) => match Self::try_parse(&text) {
                 Some(config) => return ok(config),
                 None => "not a JSON object".to_owned(),
@@ -246,22 +246,17 @@ impl AppConfig {
         let aside = corrupt_path(path);
         match fs::rename(path, &aside) {
             Ok(()) => {
-                eprintln!(
-                    "trama: cannot read {} ({problem}); kept as {} and using the defaults",
-                    path.display(),
-                    aside.display()
-                );
+                crate::diagnostic!("WARN", "unreadable settings set aside; using defaults");
                 LoadedConfig {
                     config: Self::default(),
                     notice: Some(config_notice::SETTINGS_RESET),
                     save_blocked: false,
                 }
             }
-            Err(err) => {
-                eprintln!(
-                    "trama: cannot read {} ({problem}) nor set it aside ({err}); \
-                     using the defaults without saving",
-                    path.display()
+            Err(_err) => {
+                crate::diagnostic!(
+                    "WARN",
+                    "unreadable settings could not be set aside; saving disabled"
                 );
                 LoadedConfig {
                     config: Self::default(),

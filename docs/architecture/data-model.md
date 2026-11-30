@@ -1000,3 +1000,14 @@ different, so it is not sent again while nothing changed.
 Because derived data points to versions, the curator can process a phase 1 source
 again (after a new transcription, or with a better model) and compare its results with
 the previous ones.
+
+### Diagnostic logs
+
+The core and shell share a daily text log outside the library. The installed
+app writes `~/Library/Logs/Trama/trama-YYYY-MM-DD.log`; the development bundle
+uses `~/Library/Logs/Trama Dev`. `TRAMA_LOGS` overrides the directory. Dates
+are UTC. At startup the sink removes its own files older than the seven retained
+dates. Each entry identifies the UTC time, level, Rust module and operation.
+Capture failures include the meeting ID and capture code. Call sites may include
+IDs, counts and stable codes, never source text, quotes, paths, keys or provider
+response bodies. Settings → Data reveals the folder.
