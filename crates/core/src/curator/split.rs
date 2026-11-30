@@ -97,11 +97,19 @@ pub(crate) fn halves(lines: &[Line]) -> Option<(Vec<Line>, Vec<Line>)> {
 
 /// A line cut in two near its middle (X-10): after the end of a sentence in its middle
 /// half, or else between words, or else between two characters, never between a
-/// character and the marks that go with it. Both pieces keep their origin and offsets,
-/// so quotes found in them map to the source as before. `None` for a line of fewer than
-/// two characters.
+/// character and the marks that go with it. A meeting's line is cut after its
+/// `[HH:MM:SS] Speaker: ` prefix, which the second piece repeats, so the model still
+/// knows when and who. Both pieces keep their origin, and offsets that map the quotes
+/// found in them to the source as before: the second piece starts its offsets so that
+/// its text after the prefix keeps its own. `None` for a line of fewer than two
+/// characters after its prefix.
 fn halve_line(line: &Line) -> Option<(Line, Line)> {
-    let chars: Vec<char> = line.text.chars().collect();
+    let whole: Vec<char> = line.text.chars().collect();
+    let prefix = match line.origin {
+        Origin::Segment(_) | Origin::RecordingNote(_) => speaker_prefix(&whole),
+        _ => 0,
+    };
+    let chars = &whole[prefix..];
     let len = chars.len();
     if len < 2 {
         return None;
@@ -126,15 +134,45 @@ fn halve_line(line: &Line) -> Option<(Line, Line)> {
         .or_else(|| nearest(&word))
         .or_else(|| nearest(&|at| !joined(chars[at - 1], chars[at])))
         .unwrap_or(middle);
-    let piece = |from: usize, to: usize| Line {
-        text: chars[from..to].iter().collect(),
+    let head = Line {
+        text: whole[..prefix + at].iter().collect(),
+        origin: line.origin,
+        start: line.start,
+    };
+    // The prefix, then the rest: a character of the rest at `prefix + j` of the piece is
+    // at `prefix + at + j` of the line.
+    let tail = Line {
+        text: whole[..prefix].iter().chain(&chars[at..]).collect(),
         origin: match line.origin {
-            Origin::Body(start) => Origin::Body(start + from),
+            Origin::Body(start) => Origin::Body(start + at),
             other => other,
         },
-        start: line.start + from,
+        start: line.start + at,
     };
-    Some((piece(0, at), piece(at, len)))
+    Some((head, tail))
+}
+
+/// Characters of the `[HH:MM:SS] Speaker: ` prefix at the start of a meeting's line; 0
+/// when it has none.
+fn speaker_prefix(chars: &[char]) -> usize {
+    let timed = chars.len() > 11
+        && chars[0] == '['
+        && chars[9] == ']'
+        && chars[10] == ' '
+        && chars[1..9].iter().enumerate().all(|(i, c)| {
+            if i == 2 || i == 5 {
+                *c == ':'
+            } else {
+                c.is_ascii_digit()
+            }
+        });
+    if !timed {
+        return 0;
+    }
+    chars[11..]
+        .windows(2)
+        .position(|pair| pair == [':', ' '])
+        .map_or(0, |at| 11 + at + 2)
 }
 
 /// Whether `next` belongs with `previous` in one character as the reader sees it: a
@@ -265,16 +303,39 @@ mod tests {
         assert_eq!(first.len(), header + 2);
         assert_eq!(second.len(), header + 3);
         assert_eq!(&second[..header], source.header());
-        // One segment: cut inside its line.
-        let one = meeting(1);
-        let (first, second) = halves(&one.lines).unwrap();
-        assert_eq!((first.len(), second.len()), (header + 1, header + 1));
-        assert_eq!(
-            format!("{}{}", first[header].text, second[header].text),
-            one.lines[header].text
-        );
         let tiny = SourceText::from_text(SourceType::Note, "2026-11-04", "it", "a");
         assert!(halves(&tiny.lines).is_none());
+    }
+
+    /// One segment is cut inside its text; the second piece repeats when and who, and
+    /// its quotes map to the source as in the whole line.
+    #[test]
+    fn a_halved_segment_repeats_its_time_and_speaker() {
+        let one = meeting(1);
+        let header = one.header().len();
+        let (first, second) = halves(&one.lines).unwrap();
+        assert_eq!((first.len(), second.len()), (header + 1, header + 1));
+        let (head, tail) = (&first[header].text, &second[header].text);
+        let prefix = "[00:00:00] Altri: ";
+        assert!(head.starts_with(prefix), "{head}");
+        assert!(tail.starts_with(prefix), "{tail}");
+        assert_eq!(
+            format!("{head}{}", &tail[prefix.len()..]),
+            one.lines[header].text
+        );
+        assert_eq!(second[header].origin, one.lines[header].origin);
+        let quote = "sul progetto";
+        let whole = crate::curator::evidence::find_in(&one.lines, quote).unwrap();
+        let halved = crate::curator::evidence::find_in(&second, quote).unwrap();
+        assert_eq!(halved, whole);
+        // A segment whose text is a single character is not cut.
+        let short = SourceText::from_text(
+            SourceType::Meeting,
+            "2026-11-04",
+            "it",
+            "Meeting\n\n[00:00:01] Io: a",
+        );
+        assert!(halves(&short.lines).is_none());
     }
 
     /// The two pieces of a note of one line, checked against the body.
