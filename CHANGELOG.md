@@ -5,6 +5,90 @@ All notable changes to Trama are listed here. Versions follow
 [Conventional Commits](https://www.conventionalcommits.org/) merged since the previous
 release ([releasing](docs/development/releasing.md)).
 
+## [0.2.2] - 2026-11-30
+
+A patch release for the curator, with fixes from the review of 0.2.0 and no new features.
+It fixes a bug that could change the wrong action or decision when a model has a small
+context: see _Check your items_ below if you used 0.2.0 or 0.2.1. **This version upgrades
+the library** (a new table for the curator's work in progress), and 0.2.1 cannot open a
+library after that: if you may want to go back, copy the library folder before you
+install it. Nothing else needs to be done: the first start migrates it.
+
+### Check your items
+
+With a model with a small context (8k to 32k tokens), the curator of 0.2.0 and 0.2.1
+could close or update the wrong action or decision, or lose a link, when a source's
+projects had more open actions and decisions than fit in one request: a few tens with a
+small context, hundreds with a large one. An action said to be done could stay open
+instead. This is fixed
+([#186](https://github.com/lorenzotricaricoo/Trama/issues/186),
+[#187](https://github.com/lorenzotricaricoo/Trama/pull/187)).
+Fixing it does not repair what was already changed:
+
+- In an item's history, look for a change made by a source that does not talk about that
+  item (open the quote of the change: it is about something else). _Undo_ it from the
+  history; the curator does not make it again.
+- An action that a meeting said was done and stayed open, or a decision that stayed in
+  force: close or update it by hand.
+
+[Items changed by mistake](docs/architecture/data-model.md) in the data model says it
+in more detail.
+
+### Fixed
+
+- A curator run is all or nothing: an error, a stop or a crash in the middle leaves none
+  of its changes, and a run left "running" by a crash is closed at the next start. A retry
+  no longer pays again for the steps already done, and a linking or maintenance reply that
+  is cut short is asked again in halves instead of failing
+  ([#174](https://github.com/lorenzotricaricoo/Trama/issues/174)).
+- The curator's dates (due dates, "today", the pages' timeline) use one time zone, the
+  one of your Mac when the source is curated. Before, some used UTC
+  ([#176](https://github.com/lorenzotricaricoo/Trama/issues/176)).
+- What the curator may do after you. An item you accepted by answering a doubt is no
+  longer yours for good: the curator can reword it, move its due date or close it, as it
+  does for its own items; what you edit by hand, undo or refuse stays yours. A "no" holds
+  across sources: another meeting sure of the same change does not make it, it asks once,
+  and there is one open doubt at a time for the same change. A page whose facts are all
+  gone no longer keeps its last version, and undoing one mention of a person no longer
+  blocks every later mention. The pairs you dismissed in the maintenance pass no longer
+  take the places of the others
+  ([#178](https://github.com/lorenzotricaricoo/Trama/issues/178)).
+- A second read of a source, which 0.2.1 left partly open: a question you already
+  answered twice is not asked a third time; a person you removed stays removed when a later
+  read shortens the name ("Giulia" for "Giulia Ferri"); a refusal you gave is recognised
+  when the quote is reworded, and the curator asks, never applies or drops, when it is not
+  sure; the person a short name goes to no longer depends on the order of the names
+  ([#171](https://github.com/lorenzotricaricoo/Trama/issues/171),
+  [#193](https://github.com/lorenzotricaricoo/Trama/pull/193)).
+- The provider client checks the monthly budget before every attempt of a request, asks
+  again a request that timed out at most once, reads a reply that has some prose before
+  its JSON, and uses the macOS trust store for model downloads and provider calls. A
+  request that timed out may still be billed by the provider without Trama recording it,
+  so an enforced budget can be exceeded by what such requests cost
+  ([#175](https://github.com/lorenzotricaricoo/Trama/issues/175)).
+- Doubts: the quote of a note is shown without its Markdown marks
+  ([#150](https://github.com/lorenzotricaricoo/Trama/issues/150)), and the progress bar
+  with many doubts stays inside the window, with the counter always visible
+  ([#151](https://github.com/lorenzotricaricoo/Trama/issues/151)).
+
+### For developers
+
+- `npm run dev:app` replaces `tauri dev`: a development run is "Trama Dev", with its own
+  identifier, data folder and login item, so it no longer opens the library and settings
+  of the installed app. Plain `tauri dev` refuses to start
+  ([#173](https://github.com/lorenzotricaricoo/Trama/issues/173)).
+- The curator's calibration is tied to its prompt and the eval set has a source in two
+  parts and one in English ([#177](https://github.com/lorenzotricaricoo/Trama/issues/177)).
+
+### Not in this release
+
+- The paid calibration run of the curator for sources extracted in parts and for English
+  ([#177](https://github.com/lorenzotricaricoo/Trama/issues/177)): the maintainer's, and
+  the thresholds stay as they were until it is done.
+- Three decisions left open in [#171](https://github.com/lorenzotricaricoo/Trama/issues/171):
+  asking before making again a person you removed when another source names them, and the
+  two limits of the backlog pass.
+
 ## [0.2.1] - 2026-11-29
 
 A patch release for the curator and the trash: fixes from the review of 0.2.0, with no
@@ -164,6 +248,7 @@ the menu bar and audio retention are not there yet.
   providers (keys kept in the macOS Keychain) and data.
 - **App shell** with sidebar and command bar, in Italian and English.
 
+[0.2.2]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.2
 [0.2.1]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.1
 [0.2.0]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.1.0
