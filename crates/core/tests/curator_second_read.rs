@@ -916,6 +916,103 @@ const STAND_B: &str = "Per la fiera mi occupo io di prenotare lo stand nel padig
 const STAND_B_TEXT: &str = "Prenotare lo stand alla fiera nel padiglione B";
 const STAND_B_REWORDED: &str = "Prenotare lo stand alla fiera, padiglione B";
 
+const PLAN_FOR_MARIO: &str = "Mario Bianchi: il piano di comunicazione lo prepara Mario, per Orsa.";
+const PLAN_REWORDED: &str = "Preparare il piano di comunicazione per Orsa";
+
+/// The meeting that opens Paola's plan, `unsure` of it or not, read again transcribed as
+/// [`PLAN_FOR_MARIO`]: the plan's quote is gone, and the model says it in other words, for
+/// Mario, at 0.35.
+fn plan_reworded(unsure: bool) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    move |request: &Recorded| {
+        let (people, action) = if user(request).contains("preparo io il piano") {
+            let confidence = if unsure { UNSURE } else { SURE };
+            (
+                json!([person("Paola Neri", "Sono Paola Neri")]),
+                action(
+                    PLAN_TEXT,
+                    "Paola Neri",
+                    "open",
+                    "preparo io il piano di comunicazione di Orsa entro venerdì",
+                    confidence,
+                ),
+            )
+        } else {
+            (
+                json!([person("Mario Bianchi", "Mario Bianchi")]),
+                action(
+                    PLAN_REWORDED,
+                    "Mario Bianchi",
+                    "open",
+                    "il piano di comunicazione lo prepara Mario",
+                    0.35,
+                ),
+            )
+        };
+        match step(request).as_str() {
+            "meeting_summary" => summary(),
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+            "extraction" => extraction(people, json!([action])),
+            "filter" => keep_all(request),
+            "linking" => links(&[]),
+            other => panic!("unexpected request {other}"),
+        }
+    }
+}
+
+/// ADR 0010, review of #214: a reword below the threshold never changes an item the user
+/// accepted. Read again in other words, unsure, the meeting leaves Paola's plan as it is
+/// (text and owner) and records what it says now next to it.
+#[test]
+fn a_reword_below_the_threshold_leaves_an_item_the_user_accepted_as_it_is() {
+    let server = MockServer::start_with(plan_reworded(true));
+    let setup = Setup::new(&server);
+    let id = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 1)[0]
+    };
+    let plan = accept_the_plan(&setup, id);
+    let before = setup.lib().item(plan).unwrap().item;
+
+    setup.read(id, &[PLAN_FOR_MARIO]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let after = library.item(plan).unwrap().item;
+    assert_eq!(
+        (after.text.as_str(), after.owner_id, after.removed_at),
+        (PLAN_TEXT, before.owner_id, None),
+        "the item the user accepted was changed"
+    );
+    assert_eq!(actions_with_text(&library, PLAN_REWORDED).len(), 1);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+/// The same for the curator's own item: below the threshold it is not reworded. Its
+/// quote is gone, so it is taken back, and what the meeting says now is recorded.
+#[test]
+fn a_reword_below_the_threshold_takes_the_curators_item_back_and_records_the_new_one() {
+    let server = MockServer::start_with(plan_reworded(false));
+    let setup = Setup::new(&server);
+    let id = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 1)[0]
+    };
+    setup.read(id, &[PLAN]);
+    let plan = actions_with_text(&setup.lib(), PLAN_TEXT).pop().unwrap().id;
+
+    setup.read(id, &[PLAN_FOR_MARIO]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let after = library.item(plan).unwrap().item;
+    assert_eq!(after.text, PLAN_TEXT, "reworded below the threshold");
+    assert!(after.removed_at.is_some(), "{after:#?}");
+    let reworded = actions_with_text(&library, PLAN_REWORDED);
+    assert_eq!(reworded.len(), 1);
+    assert_ne!(reworded[0].id, plan);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
 /// X-02 for a rewording: the meeting transcribed again says the action differently;
 /// "no" to rewording it, then a third read sure of it.
 #[test]
@@ -950,19 +1047,53 @@ fn a_rewording_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
         actions_with_text(&library, STAND).pop().unwrap().id
     };
 
-    round.store(1, Ordering::SeqCst);
-    setup.read(id, &[STAND_B]);
+    // Transcribed again: 0.2.2, unsure of the new wording, asked to reword the stand. The
+    // curator no longer rewords below the threshold, so the doubt is made by hand: an
+    // update of the stand quoting the new version, asked by the run that made it.
     {
-        let doubts = asked_in_0_2_2(&setup, id);
         let mut library = setup.lib();
-        assert_eq!(doubts.len(), 1, "{doubts:#?}");
-        let change = &doubts[0].question.options[0].changes[0];
-        assert_eq!(
-            (change.operation, change.target_id),
-            (Operation::Update, Some(stand))
-        );
+        transcribe(&mut library, id, &[STAND_B]);
+        let curation = latest_curation(&library, id);
+        let version = library.versions(id).unwrap().pop().unwrap().id;
+        let owner = library.item(stand).unwrap().item.owner_id.unwrap();
+        let reword = NewChange::update(
+            Actor::Curator,
+            TargetKind::Item,
+            stand,
+            fields(json!({"text": STAND_B_TEXT, "owner_id": owner.to_string()})),
+        )
+        .with_evidence(vec![NewEvidence {
+            role: EvidenceRole::Updated,
+            version_id: version,
+            segment_id: None,
+            recording_note_id: None,
+            char_start: None,
+            char_end: None,
+            quote: "mi occupo io di prenotare lo stand".into(),
+        }]);
+        let doubt = library
+            .add_doubt(NewDoubt {
+                kind: DoubtKind::Item,
+                curation_id: Some(curation),
+                question: DoubtQuestion {
+                    proposal: "yes".into(),
+                    confidence: Some(UNSURE),
+                    options: vec![
+                        DoubtOption {
+                            key: "yes".into(),
+                            changes: vec![as_proposed(reword)],
+                        },
+                        DoubtOption {
+                            key: "no".into(),
+                            changes: vec![],
+                        },
+                    ],
+                },
+                evidence: vec![],
+            })
+            .unwrap();
         library
-            .answer_doubt(doubts[0].id, DoubtAnswer::choose("no"))
+            .answer_doubt(doubt.id, DoubtAnswer::choose("no"))
             .unwrap();
     }
 
@@ -1982,10 +2113,16 @@ fn as_proposed(change: NewChange) -> ProposedChange {
 /// The review threshold of [`MODEL`].
 const THRESHOLD: f64 = 0.9;
 
-/// The latest run of the curator on `source`.
+/// The latest run of the curator on `source`, on whichever version.
 fn latest_curation(library: &Library, source: Id) -> Id {
-    let version = library.versions(source).unwrap().pop().unwrap().id;
-    library.curations(version).unwrap().pop().unwrap().id
+    library
+        .versions(source)
+        .unwrap()
+        .iter()
+        .rev()
+        .find_map(|v| library.curations(v.id).unwrap().pop())
+        .unwrap()
+        .id
 }
 
 /// The changes to items that the latest run on `source` made and that are in place,

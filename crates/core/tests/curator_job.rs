@@ -428,21 +428,27 @@ fn two_meetings_linked_at(request: &Recorded, closes: f64, replaces: f64) -> Rep
 
 /// The two meetings of [`two_meetings`] curated in order, with links of `confidence`;
 /// returns the library's Orsa and the setup.
-fn closing_at(confidence: f64) -> (Setup, Id) {
-    let server = MockServer::start_with(move |request: &Recorded| {
+fn closing_at(confidence: f64) -> (Setup, Id, MockServer) {
+    let (setup, orsa, _, server) = second_meeting_says(&[PLAN_DONE, NEW_DATE], move |request| {
         two_meetings_linked_at(request, confidence, confidence)
     });
+    (setup, orsa, server)
+}
+
+/// The first meeting of [`two_meetings`], then a second one with `lines`, curated in
+/// order with the fake model `reply`; returns the setup, Orsa and the second meeting.
+fn second_meeting_says(
+    lines: &[&str],
+    reply: impl Fn(&Recorded) -> Reply + Send + Sync + 'static,
+) -> (Setup, Id, Id, MockServer) {
+    let server = MockServer::start_with(reply);
     let setup = Setup::new(&server, UNCALIBRATED);
     let (orsa, first, second) = {
         let mut library = setup.lib();
         let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
         user_project(&mut library, "Faro", "Portale web self-service.");
         let first = meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO]);
-        let second = meeting(
-            &mut library,
-            ManualClock::START + 7 * common::DAY,
-            &[PLAN_DONE, NEW_DATE],
-        );
+        let second = meeting(&mut library, ManualClock::START + 7 * common::DAY, lines);
         (orsa, first, second)
     };
     let (runner, events) = setup.start();
@@ -451,7 +457,111 @@ fn closing_at(confidence: f64) -> (Setup, Id) {
         assert_eq!(events.curation_settles().state, JobState::Done);
     }
     runner.stop();
-    (setup, orsa)
+    (setup, orsa, second, server)
+}
+
+/// Curates `source` again, as the pass after the backlog does.
+fn read_again(setup: &Setup, source: Id) {
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Curate, source).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+}
+
+const PLAN_WIDER: &str = "Paola: il piano di comunicazione di Orsa va esteso anche alla stampa.";
+const PLAN_PRINT: &str = "Preparare il piano di comunicazione di Orsa anche per la stampa";
+
+/// The fake model for [`two_meetings`]' first meeting, then [`PLAN_WIDER`], which updates
+/// the plan with a link of `confidence`.
+fn plan_widened_at(request: &Recorded, confidence: f64) -> Reply {
+    if user(request).contains("preparo io il piano") {
+        return two_meetings(request);
+    }
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+        "extraction" => extraction(
+            json!([person("Paola", "Paola")]),
+            json!([]),
+            json!([action(
+                PLAN_PRINT,
+                "Paola",
+                "open",
+                "va esteso anche alla stampa",
+                0.95,
+                Value::Null,
+            )]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => {
+            let id_of = |heading: &str, text: &str| -> String {
+                linking_list(request, heading)
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|i| i["text"].as_str() == Some(text))
+                    .unwrap_or_else(|| panic!("{text} not under {heading}"))["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            let plan = id_of("KNOWN ITEMS", "Preparare il piano di comunicazione di Orsa");
+            let wider = id_of("NEW ITEMS", PLAN_PRINT);
+            links(&[(&wider, &plan, "updates", confidence)])
+        }
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+/// ADR 0010: an update of a known action below the threshold is not made and not asked
+/// about: the action keeps its text, and what the meeting said is recorded next to it.
+/// At the threshold the same update is made.
+#[test]
+fn an_update_below_the_threshold_changes_nothing_and_records_the_new_item() {
+    for (confidence, expected) in [
+        (
+            0.6,
+            vec![
+                (
+                    "Preparare il piano di comunicazione di Orsa",
+                    ItemState::Open,
+                ),
+                (PLAN_PRINT, ItemState::Open),
+            ],
+        ),
+        (0.9, vec![(PLAN_PRINT, ItemState::Open)]),
+    ] {
+        let (setup, orsa, _, _server) = second_meeting_says(&[PLAN_WIDER], move |request| {
+            plan_widened_at(request, confidence)
+        });
+        let library = setup.lib();
+        assert!(library.open_doubts().unwrap().is_empty());
+        let expected: Vec<(String, ItemState)> = expected
+            .into_iter()
+            .map(|(text, state)| (text.to_owned(), state))
+            .collect();
+        assert_eq!(
+            orsa_items(&library, orsa, ItemKind::Action),
+            expected,
+            "at {confidence}"
+        );
+    }
+}
+
+/// A closing below the threshold, read again: the new item it recorded is found again,
+/// not recorded twice, and the action stays open.
+#[test]
+fn a_closing_below_the_threshold_read_twice_records_the_new_item_once() {
+    let (setup, orsa, second, _server) = second_meeting_says(&[PLAN_DONE, NEW_DATE], |request| {
+        two_meetings_linked_at(request, 0.6, 0.6)
+    });
+    let before = orsa_items(&setup.lib(), orsa, ItemKind::Action);
+    assert_eq!(before.len(), 2, "{before:#?}");
+    read_again(&setup, second);
+    let library = setup.lib();
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert_eq!(orsa_items(&library, orsa, ItemKind::Action), before);
+    assert_eq!(orsa_items(&library, orsa, ItemKind::Decision).len(), 2);
 }
 
 /// Orsa's items of `kind`, as (text, state).
@@ -475,7 +585,7 @@ fn orsa_items(library: &Library, orsa: Id, kind: ItemKind) -> Vec<(String, ItemS
 /// recorded next to them.
 #[test]
 fn a_closing_below_the_threshold_leaves_the_action_open_and_records_the_new_item() {
-    let (setup, orsa) = closing_at(0.6);
+    let (setup, orsa, _server) = closing_at(0.6);
     let library = setup.lib();
     assert!(library.open_doubts().unwrap().is_empty());
     assert_eq!(
@@ -509,7 +619,7 @@ fn a_closing_below_the_threshold_leaves_the_action_open_and_records_the_new_item
 /// The same closing and replacement at the threshold are made on their own.
 #[test]
 fn a_closing_at_the_threshold_closes_the_action() {
-    let (setup, orsa) = closing_at(0.9);
+    let (setup, orsa, _server) = closing_at(0.9);
     let library = setup.lib();
     assert!(library.open_doubts().unwrap().is_empty());
     assert_eq!(

@@ -1728,16 +1728,27 @@ impl<'a, 'l> Applier<'a, 'l> {
                 unsaid.push(previous.clone());
             }
         }
-        // A new item close to one no longer said is that item, reworded.
+        // A new item close to one no longer said is that item, reworded: only one that is
+        // the curator's alone, and at or above the threshold (ADR 0010). Otherwise nothing
+        // that exists changes: the new item is recorded, and the old one is kept if the
+        // user acted on it, taken back if not (its quote is gone).
+        let mut users = HashSet::new();
+        for previous in &unsaid {
+            if self.library.item_is_users(previous.id)? {
+                users.insert(previous.id);
+            }
+        }
         let mut reworded: HashMap<usize, Previous> = HashMap::new();
         for &(index, item) in &own {
-            if again.contains_key(&index) {
+            if again.contains_key(&index)
+                || !self.on_its_own(ReviewKind::Item(item.kind), item.confidence)
+            {
                 continue;
             }
             let best = unsaid
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| p.kind == item.kind)
+                .filter(|(_, p)| p.kind == item.kind && !users.contains(&p.id))
                 .map(|(at, p)| (at, shared_words(&p.text, &item.text)))
                 .filter(|(_, share)| *share >= REWORDED)
                 .max_by(|a, b| a.1.total_cmp(&b.1));
@@ -1806,8 +1817,9 @@ impl<'a, 'l> Applier<'a, 'l> {
         evidence::find(self.input.text, quote).is_some()
     }
 
-    /// Updates an item of an earlier run to the new version's wording, with a quote from
-    /// it, whatever the confidence; not when the user may have refused that change.
+    /// Updates an item of an earlier run, the curator's alone, to the new version's
+    /// wording, with a quote from it; the caller checked the threshold. Not when the user
+    /// may have refused that change.
     fn reword(
         &mut self,
         plan: &Plan,
