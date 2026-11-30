@@ -692,7 +692,10 @@ What the curator may not do (the user's decisions win, [ADR 0009](../adr/0009-cu
   refused: people have no doubt kind, and bringing back a removed person is the worse
   error. Said elsewhere in the source, a shorter form may be someone else,
   and is a new name like any other (a new person, with a `same_person` doubt when it
-  looks like a known one). Another source that names the person creates them again;
+  looks like a known one). The removal applies only to the source that created the
+  person. Another source that gives the same name with a different role may create
+  the person directly. This follows the ordinary matching rules, without a separate
+  `new_person` doubt (#171);
 - change a field the user changed last. The other fields of the same change are still
   applied.
 
@@ -943,9 +946,10 @@ source and a `reason`, so the history says which source caused it, and can be un
     - oldest first, one at a time, when no other job is due. A job of the pass that
       waits (the monthly budget reached, no `extraction` model) holds the rest, as in
       the backlog;
-    - once started, it goes on when the backlog sources are trashed or deleted. A
-      backlog source restored after it started is read, but nothing is read again for
-      it (that would mean reading again every source recorded since the upgrade);
+    - the pass keeps its original start marker even when backlog sources are trashed,
+      deleted or restored. A backlog source restored after the start is read on its
+      own. Reopening the pass would read every source recorded since the upgrade
+      again, so the pass keeps its original scope (#171);
     - the run reads the version already read and is compared with the earlier runs, as
       for a [source processed again](#sources-that-change): items found again are left
       as they are, the user's changes stay, and a doubt it asks again stays the same
