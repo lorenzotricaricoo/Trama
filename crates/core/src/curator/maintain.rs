@@ -408,7 +408,8 @@ fn decided(profile: &ItemProfile) -> (String, Timestamp, Timestamp) {
 }
 
 /// Pairs of decisions in force in the same project that may conflict, the most similar
-/// first, all of them (the pass keeps [`MAX_CONFLICT_CANDIDATES`]). Decisions first said in the same source are left to the run on that source.
+/// first, all of them (the pass keeps [`MAX_CONFLICT_CANDIDATES`]). Decisions first said
+/// in the same source are left to the run on that source.
 pub fn conflict_candidates(decisions: &[ItemProfile], blocked: &HashSet<String>) -> Vec<Candidate> {
     let mut out = Vec::new();
     for (i, a) in decisions.iter().enumerate() {
@@ -626,22 +627,8 @@ impl Plan {
         stale.truncate(MAX_STALE_ACTIONS);
 
         let mut project_names = HashMap::new();
-        let mut titles = HashMap::new();
         for project in library.projects()? {
             project_names.insert(project.id, project.name);
-        }
-        for candidate in &candidates {
-            if candidate.check != Check::SameProject {
-                continue;
-            }
-            for id in [candidate.drop, candidate.keep] {
-                if let Some(profile) = projects.iter().find(|p| p.project.id == id) {
-                    for &source in profile.sources.iter().take(TITLES_PER_PROJECT) {
-                        let title = library.source(source)?.title;
-                        titles.insert(source, title);
-                    }
-                }
-            }
         }
         Ok(Self {
             people: people.into_iter().map(|p| (p.person.id, p)).collect(),
@@ -650,9 +637,28 @@ impl Plan {
             candidates,
             stale: stale.into_iter().map(|(_, action)| action).collect(),
             project_names,
-            titles,
+            titles: HashMap::new(),
             utc_offset_minutes,
         })
+    }
+
+    /// Reads the titles the model sees for the projects of a candidate.
+    fn read_titles(&mut self, library: &Library, candidate: &Candidate) -> Result<()> {
+        if candidate.check != Check::SameProject {
+            return Ok(());
+        }
+        for id in [candidate.drop, candidate.keep] {
+            let Some(profile) = self.projects.get(&id) else {
+                continue;
+            };
+            for &source in profile.sources.iter().take(TITLES_PER_PROJECT) {
+                if let std::collections::hash_map::Entry::Vacant(entry) = self.titles.entry(source)
+                {
+                    entry.insert(library.source(source)?.title);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn quotes(evidence: &[Evidence]) -> Vec<String> {
@@ -721,39 +727,41 @@ impl Plan {
         }
     }
 
-    /// Leaves out the candidates in `dismissed`, then keeps the most likely of each check,
-    /// up to its maximum: a candidate dismissed before does not take the place of one never
-    /// checked (B8).
-    fn keep_room(&mut self, dismissed: &HashSet<String>) {
+    /// Keeps the most likely candidates of each check, up to its maximum, leaving out
+    /// those `model` dismissed (`checks`, see [`Library::maintenance_checks`]) and would
+    /// read the same about now: a candidate dismissed before does not take the place of
+    /// one never checked (B8). Reads the source titles of the candidates it looks at.
+    fn keep_room(
+        &mut self,
+        library: &Library,
+        model: Option<&str>,
+        checks: &HashMap<String, String>,
+    ) -> Result<()> {
         let mut kept: HashMap<Check, usize> = HashMap::new();
-        self.candidates.retain(|candidate| {
-            if dismissed.contains(&candidate.subject()) {
-                return false;
-            }
+        for candidate in std::mem::take(&mut self.candidates) {
             let count = kept.entry(candidate.check).or_default();
-            *count += 1;
-            *count <= max_candidates(candidate.check)
-        });
+            if *count >= max_candidates(candidate.check) {
+                continue;
+            }
+            self.read_titles(library, &candidate)?;
+            if let Some(model) = model
+                && !candidate.certain()
+            {
+                let view = CandidateView {
+                    id: String::new(),
+                    check: candidate.check.as_str(),
+                    a: self.record(candidate.check, candidate.drop),
+                    b: self.record(candidate.check, candidate.keep),
+                };
+                if checks.get(&candidate.subject()) == Some(&basis(model, &view)) {
+                    continue;
+                }
+            }
+            *kept.entry(candidate.check).or_default() += 1;
+            self.candidates.push(candidate);
+        }
+        Ok(())
     }
-}
-
-/// The candidates the model dismissed (`checks`, see [`Library::maintenance_checks`]) and
-/// would read the same about now: not checked again until that changes.
-fn dismissed(plan: &Plan, model: &str, checks: &HashMap<String, String>) -> HashSet<String> {
-    plan.candidates
-        .iter()
-        .filter(|candidate| !candidate.certain())
-        .filter(|candidate| {
-            let view = CandidateView {
-                id: String::new(),
-                check: candidate.check.as_str(),
-                a: plan.record(candidate.check, candidate.drop),
-                b: plan.record(candidate.check, candidate.keep),
-            };
-            checks.get(&candidate.subject()) == Some(&basis(model, &view))
-        })
-        .map(Candidate::subject)
-        .collect()
 }
 
 /// A candidate as the model reads it: `a` is the record that goes (the older decision),
@@ -1301,12 +1309,13 @@ impl Maintain {
                 None
             }
         };
-        let checks = ctx.library().maintenance_checks()?;
-        let dismissed = match &model {
-            Some(model) => dismissed(&plan, &model.model.model_id, &checks),
-            None => HashSet::new(),
+        let checks = {
+            let library = ctx.library();
+            let checks = library.maintenance_checks()?;
+            let model_id = model.as_ref().map(|m| m.model.model_id.as_str());
+            plan.keep_room(&library, model_id, &checks)?;
+            checks
         };
-        plan.keep_room(&dismissed);
         let mut views = Vec::new();
         let mut bases = HashMap::new();
         for (index, candidate) in plan.candidates.iter().enumerate() {
