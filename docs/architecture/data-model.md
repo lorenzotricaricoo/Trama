@@ -896,6 +896,11 @@ source and a `reason`, so the history says which source caused it, and can be un
   `target_id` has no foreign key: deleting a source or a page removes its jobs with a
   trigger.
 - **Tasks**: `extraction` and `page_writing` ([AI providers](providers.md)).
+
+> [ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.md) changes what the
+> thresholds and the doubts are for: no doubts about items, and the confidence is used when
+> the knowledge is read. This page describes the code as it is until that change lands.
+
 - **Review thresholds** are part of the core, per model id and item kind, from the
   calibration runs ([ADR 0009](../adr/0009-curator-pipeline.md#what-it-may-do-on-its-own)).
   There is no setting for them in phase 2.
