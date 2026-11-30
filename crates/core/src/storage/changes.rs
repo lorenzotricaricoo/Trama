@@ -879,11 +879,12 @@ fn write(
     };
     // A mention of a person (a quote of a source, and a role they had none) is the same
     // change in every source: the user undoing it refuses it from that source only. The
-    // role they undid stays theirs, as a field they changed last (#178).
-    let refused_in = match (operation, target_kind) {
-        (Operation::Update, TargetKind::Person) => source_id,
-        _ => None,
-    };
+    // role they undid stays theirs, as a field they changed last (#178). Any other update
+    // of a person (a new name) is refused from every source, as before.
+    let mention = operation == Operation::Update
+        && target_kind == TargetKind::Person
+        && after.keys().all(|key| key == "role");
+    let refused_in = if mention { source_id } else { None };
     if actor == Actor::Curator
         && let Some(fingerprint) = &fingerprint
         && refused_by_user(conn, fingerprint, refused_in)?
