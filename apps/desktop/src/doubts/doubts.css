@@ -671,3 +671,45 @@
   margin-top: 10px;
   animation: ds-rise var(--d4) var(--e-out) 0.24s both;
 }
+
+/* Keep the question, choices and footer in view in a compact desktop window. */
+@media (max-height: 600px) {
+  .ds-wrap {
+    padding-block: 8px 12px;
+  }
+
+  .ds-root {
+    --ds-h: 310px;
+    gap: 8px;
+  }
+
+  .ds-face {
+    gap: 8px;
+    padding: 14px 18px;
+  }
+
+  .ds-q {
+    font-size: 19px;
+  }
+
+  .ds-quote {
+    padding-block: 6px;
+    font-size: 12.5px;
+  }
+
+  .ds-opt {
+    height: 32px;
+  }
+
+  .ds-opts {
+    gap: 4px;
+  }
+
+  .ds-acts {
+    gap: 6px;
+  }
+
+  .ds-acts > .ds-hint {
+    display: none;
+  }
+}
