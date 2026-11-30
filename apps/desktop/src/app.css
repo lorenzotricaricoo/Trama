@@ -2972,6 +2972,18 @@ button {
   color: var(--mute);
 }
 
+/* Under them, when only the latest are listed: a quiet line, not a row to act on. */
+.home-crow.home-listed {
+  display: block;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.home-crow.home-listed:hover {
+  border-top-color: var(--line);
+  background: none;
+}
+
 .home-tag {
   overflow: hidden;
   color: var(--mute);

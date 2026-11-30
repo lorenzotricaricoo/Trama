@@ -203,7 +203,7 @@ export function HomeScreen({
     notes?.length === 0 &&
     (overview === null ||
       (overview.changes.length === 0 &&
-        overview.uncertainChanges.length === 0 &&
+        overview.uncertainCount === 0 &&
         overview.projects.length === 0));
 
   const status = (row: SourceRow) => {
@@ -352,6 +352,7 @@ export function HomeScreen({
           <ChangesTile
             changes={overview?.changes ?? null}
             uncertain={overview?.uncertainChanges ?? []}
+            uncertainCount={overview?.uncertainCount ?? 0}
             onUndo={undo}
           />
 
@@ -570,10 +571,14 @@ function DoubtTile({
 function ChangesTile({
   changes,
   uncertain,
+  uncertainCount,
   onUndo,
 }: {
   changes: readonly HistoryEntry[] | null;
+  /** The latest changes about less certain items. */
   uncertain: readonly HistoryEntry[];
+  /** How many there are, those not listed included. */
+  uncertainCount: number;
   onUndo: (changeId: string) => Promise<void>;
 }) {
   const { t } = useI18n();
@@ -610,7 +615,7 @@ function ChangesTile({
         <span className="pj-meta">{t('home-changes-meta')}</span>
       </h2>
       {changes !== null &&
-        (changes.length === 0 && uncertain.length === 0 ? (
+        (changes.length === 0 && uncertainCount === 0 ? (
           <div className="home-empty">
             <p className="home-empty-title">{t('home-changes-empty-title')}</p>
             <p>{t('home-changes-empty-body')}</p>
@@ -619,12 +624,18 @@ function ChangesTile({
           <ul className="home-changes">
             {changes.map((entry) => row(entry, false))}
             <LessCertainRow
-              count={uncertain.length}
+              count={uncertainCount}
               alone={changes.length === 0}
               open={open}
               onToggle={() => setOpen((value) => !value)}
+              of="changes"
             />
             {open && uncertain.map((entry) => row(entry, true))}
+            {open && uncertain.length < uncertainCount && (
+              <li className="home-crow home-listed">
+                {t('home-less-certain-listed', { count: uncertain.length })}
+              </li>
+            )}
           </ul>
         ))}
     </motion.section>

@@ -51,6 +51,23 @@ export function useFolds<K extends string>(
 }
 
 /**
+ * The words of the row, by what it folds: items (masculine in Italian, "Altri 12, meno
+ * certi") or the curator's changes on Home (feminine, "Altre 12, meno certe").
+ */
+const WORDS = {
+  items: {
+    open: 'less-certain-open',
+    only: 'less-certain-only',
+    more: 'less-certain-more',
+  },
+  changes: {
+    open: 'home-less-certain-open',
+    only: 'home-less-certain-only',
+    more: 'home-less-certain-more',
+  },
+} as const;
+
+/**
  * The quiet row under the confident items of a list that folds the less certain ones:
  * "12 more, less certain", or "6 less certain" when the list has nothing else. Open, it
  * heads them. No badge, no percentage: the curator's numbers stay in the core.
@@ -61,6 +78,7 @@ export function LessCertainRow({
   open,
   onToggle,
   check = false,
+  of = 'items',
 }: {
   count: number;
   /** The list has no confident item. */
@@ -69,14 +87,17 @@ export function LessCertainRow({
   onToggle: () => void;
   /** The list has a check column (actions): the chevron sits in it. */
   check?: boolean;
+  /** What the row folds, for the words. */
+  of?: keyof typeof WORDS;
 }) {
   const { t } = useI18n();
   if (count === 0) return null;
+  const words = WORDS[of];
   const label = open
-    ? t('less-certain-open', { count })
+    ? t(words.open, { count })
     : alone
-      ? t('less-certain-only', { count })
-      : t('less-certain-more', { count });
+      ? t(words.only, { count })
+      : t(words.more, { count });
   return (
     <li className="pj-row pj-fold-row" data-check={check || undefined}>
       <Button className="pj-fold" aria-expanded={open} onPress={onToggle}>

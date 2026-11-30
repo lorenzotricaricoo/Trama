@@ -710,6 +710,22 @@ describe('Less certain items (ADR 0010)', () => {
         items: [
           item({ id: 'a1', kind: 'action', text: 'Send the test keys' }),
           item({ id: 'u1', kind: 'action', text: 'Maybe call the vendor', confident: false }),
+          item({
+            id: 'u2',
+            kind: 'action',
+            text: 'Booked the room',
+            state: 'done',
+            confident: false,
+          }),
+          item({
+            id: 'u3',
+            kind: 'decision',
+            text: 'Release in January',
+            decidedOn: '2026-11-20',
+            confident: false,
+          }),
+          item({ id: 'u4', kind: 'requirement', text: 'Export to CSV', confident: false }),
+          item({ id: 'u5', kind: 'openQuestion', text: 'SMS too?', confident: false }),
         ],
         people: [],
         sources: [],
@@ -717,8 +733,14 @@ describe('Less certain items (ADR 0010)', () => {
       { t, sourceName: (source) => source.title, day: (at) => String(at) },
     );
     expect(text).toContain('## Actions\n\n- [ ] Send the test keys\n');
+    // Each keeps its kind, and an action its state, so an assistant can tell them apart.
     expect(text).toContain(
-      '## Less certain (mentioned, not confirmed)\n\n- Maybe call the vendor\n',
+      '## Less certain (mentioned, not confirmed)\n\n' +
+        '- Decision: Release in January (2026-11-20)\n' +
+        '- Requirement: Export to CSV\n' +
+        '- [ ] Action: Maybe call the vendor\n' +
+        '- [x] Action: Booked the room\n' +
+        '- Open question: SMS too?\n',
     );
   });
 });

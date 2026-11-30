@@ -167,7 +167,7 @@ const MARCO_PAGE: PersonPage = {
   meetings: 0,
 };
 
-function renderPeople(personId?: string) {
+function renderPeople(personId?: string, focusItemId?: string) {
   const handlers = {
     onNotice: vi.fn(),
     onOpenPerson: vi.fn(),
@@ -177,7 +177,7 @@ function renderPeople(personId?: string) {
   const user = userEvent.setup();
   render(
     <I18nProvider locale="en">
-      <PeopleScreen personId={personId} {...handlers} />
+      <PeopleScreen personId={personId} focusItemId={focusItemId} {...handlers} />
     </I18nProvider>,
   );
   return { user, ...handlers };
@@ -237,6 +237,26 @@ describe('People', () => {
     await user.click(within(tile).getByRole('button', { name: '2 more, less certain' }));
     expect(within(tile).getByText('Maybe call Paolo').closest('li')).toHaveAttribute('data-unsure');
     expect(within(tile).getByRole('button', { name: 'Less certain · 2' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('opens the fold of a less certain action the search found (ADR 0010)', async () => {
+    core.pages = {
+      ...core.pages,
+      giulia: {
+        ...GIULIA_PAGE,
+        actions: [
+          ...GIULIA_PAGE.actions,
+          { ...GIULIA_PAGE.actions[0]!, id: 'u1', text: 'Maybe call Paolo', confident: false },
+        ],
+      },
+    };
+    renderPeople('giulia', 'u1');
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    expect(await within(tile).findByText('Maybe call Paolo')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: 'Less certain · 1' })).toHaveAttribute(
       'aria-expanded',
       'true',
     );

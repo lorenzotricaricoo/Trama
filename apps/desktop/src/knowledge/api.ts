@@ -403,6 +403,8 @@ export interface HomeOverview {
   /** The curator's changes about less certain items in the same stretch of time, newest
    * first: folded under the others. */
   uncertainChanges: HistoryEntry[];
+  /** How many there are: only the latest are listed. */
+  uncertainCount: number;
   projects: HomeProject[];
   people: HomePerson[];
 }

@@ -23,9 +23,12 @@ use crate::notes::{SourcePayload, source_payload};
 
 /// Curator's changes Home lists, besides those about less certain items.
 const HOME_CHANGES: usize = 6;
-/// Curator's latest changes read to find them: a long meeting records many less certain
-/// items at once.
+/// Curator's changes read at a time to find them: a long meeting records many less
+/// certain items at once, so the reading goes on until the tile is full or the history
+/// ends.
 const HOME_CHANGES_READ: u32 = 100;
+/// Changes about less certain items Home lists when they are open; they are all counted.
+const HOME_UNCERTAIN_LISTED: usize = 100;
 /// Active projects Home lists.
 const HOME_PROJECTS: usize = 5;
 /// People Home lists.
@@ -70,9 +73,11 @@ pub struct HomePayload {
     /// is not confident.
     pub changes: Vec<HistoryEntryPayload>,
     /// The curator's changes about items that are not confident, made since the oldest
-    /// of `changes` (all of those read, when it has fewer than the tile lists), newest
-    /// first: the tile folds them under the others.
+    /// of `changes` (since the start, when it has fewer than the tile lists), newest
+    /// first, at most [`HOME_UNCERTAIN_LISTED`]: the tile folds them under the others.
     pub uncertain_changes: Vec<HistoryEntryPayload>,
+    /// How many there are, those not listed included.
+    pub uncertain_count: u32,
     /// Projects not archived, the most recently active first.
     pub projects: Vec<HomeProjectPayload>,
     /// People other than the user, the most recently mentioned first.
@@ -257,21 +262,35 @@ pub fn home(
         library,
         items: HashMap::new(),
     };
-    // Newest first: the confident changes up to the tile's length, and the changes about
-    // less certain items made in the same stretch of time.
+    // Newest first: the confident changes up to the tile's length, read page after page
+    // until there are enough or the history ends, and the changes about less certain
+    // items made in the same stretch of time, all counted, the latest listed.
     let mut sure = Vec::new();
     let mut unsure = Vec::new();
-    for change in library
-        .recent_changes(Actor::Curator, HOME_CHANGES_READ)
-        .map_err(storage_error)?
-    {
-        if uncertain.about(&change)? {
-            unsure.push(change);
-        } else if sure.len() < HOME_CHANGES {
-            sure.push(change);
-        } else {
+    let mut unsure_count: u32 = 0;
+    let mut offset = 0;
+    'reading: loop {
+        let page = library
+            .recent_changes_from(Actor::Curator, offset, HOME_CHANGES_READ)
+            .map_err(storage_error)?;
+        let read = page.len() as u32;
+        for change in page {
+            if uncertain.about(&change)? {
+                unsure_count += 1;
+                if unsure.len() < HOME_UNCERTAIN_LISTED {
+                    unsure.push(change);
+                }
+            } else {
+                sure.push(change);
+                if sure.len() == HOME_CHANGES {
+                    break 'reading;
+                }
+            }
+        }
+        if read < HOME_CHANGES_READ {
             break;
         }
+        offset += read;
     }
     let mut sources = Sources {
         library,
@@ -282,6 +301,7 @@ pub fn home(
         open_actions,
         changes: entries(library, &sure)?,
         uncertain_changes: entries(library, &unsure)?,
+        uncertain_count: unsure_count,
         projects: projects(library, &mut sources, &mut uncertain, now)?,
         people: people(library, &mut sources)?,
     })
@@ -462,6 +482,46 @@ mod tests {
             ["Perhaps book a room", "Maybe call the vendor"]
         );
         assert_eq!(page.projects[0].news, 1);
+    }
+
+    /// #213 review: a burst of less certain items after a few confident ones (a long
+    /// meeting) neither hides the confident changes nor caps the count it folds.
+    #[test]
+    fn a_burst_of_less_certain_items_keeps_the_confident_changes_and_their_true_count() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let kickoff = meeting(&mut library, &["Hello"]);
+        let version = library.current_version(kickoff).unwrap().unwrap();
+        let run = library
+            .start_curation(version.id, None, "claude-haiku-5-5", "test")
+            .unwrap()
+            .id;
+        let mut action = |text: String, confidence: f64| {
+            library
+                .apply_change(
+                    NewChange::create(
+                        Actor::Curator,
+                        TargetKind::Item,
+                        fields(json!({"kind": "action", "text": text})),
+                    )
+                    .from_curation(run, confidence),
+                )
+                .unwrap();
+        };
+        for n in 0..3 {
+            action(format!("Sure {n}"), 0.95);
+        }
+        for n in 0..120 {
+            action(format!("Maybe {n}"), 0.4);
+        }
+        let now = library.now();
+
+        let page = home(&library, 0, now).unwrap();
+        let subjects: Vec<String> = page.changes.iter().map(|e| e.subject.clone()).collect();
+        assert_eq!(subjects, ["Sure 2", "Sure 1", "Sure 0"]);
+        assert_eq!(page.uncertain_count, 120);
+        assert_eq!(page.uncertain_changes.len(), HOME_UNCERTAIN_LISTED);
+        assert_eq!(page.uncertain_changes[0].subject, "Maybe 119");
     }
 
     #[test]
