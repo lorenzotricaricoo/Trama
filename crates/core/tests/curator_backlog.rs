@@ -1140,6 +1140,28 @@ fn a_source_whose_read_the_trash_cut_short_is_read_again_once_restored() {
     assert!(curations_queued(&library, new[3]).is_empty());
 }
 
+/// A claimed curate job can be trashed before its handler starts reading. This must
+/// remain identifiable without inventing a failed curation row.
+#[test]
+fn trash_after_claim_before_read_queues_one_retry_without_a_curation() {
+    let server = MockServer::start();
+    let (setup, _meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
+    let mut library = setup.lib();
+    let source = library
+        .create_note("Pre-read", "A note to curate.")
+        .unwrap()
+        .id;
+    library.enqueue_job(JobKind::Curate, source).unwrap();
+    let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+    assert_eq!(claimed.target_id, Some(source));
+    library.trash(source).unwrap();
+    library.finish_job(claimed.id).unwrap();
+    let version = library.current_version(source).unwrap().unwrap().id;
+    assert!(library.curations(version).unwrap().is_empty());
+    library.restore(source).unwrap();
+    assert_eq!(curations_queued(&library, source).len(), 1);
+}
+
 /// X-01 of #154, in the pass after the backlog: a source read again only in part is read
 /// again once restored.
 #[test]

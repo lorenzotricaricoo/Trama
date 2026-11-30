@@ -21,6 +21,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0009_maintenance.sql"),
     include_str!("migrations/0010_page_sections.sql"),
     include_str!("migrations/0011_curation_replies.sql"),
+    include_str!("migrations/0012_curate_trash_interrupt.sql"),
 ];
 
 /// Schema version written by this build.
@@ -174,6 +175,20 @@ mod tests {
         )
         .unwrap();
         assert!(!hold("new"));
+    }
+
+    #[test]
+    fn schema_11_upgrades_with_an_unset_trash_interrupt_marker() {
+        let mut conn = memory();
+        migrate(&mut conn, &MIGRATIONS[..11]).unwrap();
+        migrate(&mut conn, MIGRATIONS).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), SCHEMA_VERSION);
+        let marker: String = conn.query_row(
+            "SELECT dflt_value FROM pragma_table_info('job') WHERE name = 'interrupted_by_trash'",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(marker, "0");
     }
 
     /// Phase 1 data in every table of schema version 5.

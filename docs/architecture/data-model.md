@@ -926,8 +926,10 @@ source and a `reason`, so the history says which source caused it, and can be un
   - Sources in the trash are left out, and their jobs do not hold the backlog; restored,
     they join it again.
   - A source that goes to the trash while its `curate` job runs gets nothing from that
-    run: the curation is `failed` and the job `done`. Restoring it queues a `curate` job
-    again, in the same transaction, when its last job ended that way and its current
+    run. If reading had started, its curation is `failed`; if trash wins before reading,
+    no curation is recorded. In either case a private job marker preserves the
+    interruption after the job is `done`. Restoring it queues a `curate` job again, in
+    the same transaction, when its last job ended that way and its current
     version has no finished curation, or the pass below was reading it again. A source whose
     last job finished a curation, read nothing, failed for good or was cancelled, or that
     never had one, gets nothing queued. A source in that state that 0.2.0 already

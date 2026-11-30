@@ -227,7 +227,9 @@ impl Curate {
         let result = catch_unwind(AssertUnwindSafe(|| {
             self.run_pipeline(job, ctx, &prepared, &halvings)
         }));
-        if !matches!(result, Ok(Ok(Some(_))))
+        let interrupted_by_trash = ctx.library().curation_interrupted_by_trash(job.id)?;
+        if !interrupted_by_trash
+            && !matches!(result, Ok(Ok(Some(_))))
             && let Err(err) = ctx
                 .library()
                 .finish_curation(prepared.curation_id, CurationState::Failed)
