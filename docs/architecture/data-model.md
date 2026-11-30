@@ -678,6 +678,21 @@ What the curator may not do (the user's decisions win, [ADR 0009](../adr/0009-cu
   not count), or whose record (an item, an assignment…) the user removed. A mention of a
   person (a quote, and a role they had none) is the same change in every source, so
   undoing it refuses it from that source only: another source still quotes them;
+- create again, from a later read of the same source, a person a run on it created and
+  the user removed or whose creation they undid: not for the name the curator gave
+  them, whatever role or alias the model gives this time, nor for a shorter form of it
+  ("Giulia" or "Ferri" for "Giulia Ferri") that no known person goes by, given as a
+  person or as an action's owner, where the removed person was said (#171). Where is
+  told by the quote of the name (for an owner, the quote of the action) against the
+  quotes the removed person's creation added: by position, overlapping, for a quote of
+  the creation found in the text read now; by words, one holding the other, for one no
+  longer found. When none of the creation's quotes is in the text read now (the source
+  transcribed again, the text edited away), or the creation had none, or the name's own
+  quote is in the text more than once (a bare "Giulia"), the name cannot be placed and is
+  refused: people have no doubt kind, and bringing back a removed person is the worse
+  error. Said elsewhere in the source, a shorter form may be someone else,
+  and is a new name like any other (a new person, with a `same_person` doubt when it
+  looks like a known one). Another source that names the person creates them again;
 - change a field the user changed last. The other fields of the same change are still
   applied.
 
@@ -713,9 +728,25 @@ link waits); updating the action with the same fields set to the same values, th
 compared without case, punctuation or spacing. An update with a new text, owner or
 deadline is asked, so what the source says is not lost. A doubt that is skipped, or
 whose source is in the trash, is not open, and once the doubt is answered the next
-source to say the change asks again. An update is any update: a "no" to its new text also
-makes a new owner or deadline asked. The curator still applies on its own what it is
-sure of about other items, and the same source's refusals still drop a change outright.
+source to say the change asks again. A "no" to updating an item (an action's text, owner
+or deadline, a decision's new wording) covers only the fields the update would have
+changed on the item as it is now (the text compared without case, punctuation or
+spacing): a later update that changes none of them, such as a deadline said in the
+action's own words after a "no" to a new text, is applied as usual; one that changes any
+of them, such as another deadline after a "no" to a deadline, is asked (#171). An update
+never rewrites a text that differs from the item's only in case, punctuation or spacing;
+one that then changes nothing writes nothing, not even the source's quote, and asks
+nothing (a quote-only change would not match an update the user undid, and would bring
+its quote back). An update the field guard leaves with no field still attaches its quote,
+as news of the item from that source (it shows the source under the item and counts for
+the maintenance pass's stale actions), unless the user undid a change of that same
+source on the item: that took its quote away on purpose, and it is not brought back.
+Such a text
+is also left out when telling whether an update is the same question as one asked
+before (which always set the text).
+Closings and replacements are declined whole.
+The curator still applies on its own what it is sure of about other items, and the same
+source's refusals still drop a change outright.
 This holds for every item, also one the curator made on its own, where the "no" was
 already not seen before 2026-11-30.
 

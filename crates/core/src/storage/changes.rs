@@ -448,6 +448,28 @@ fn refused_by_user(conn: &Connection, fingerprint: &str, source: Option<Id>) -> 
     Ok(false)
 }
 
+/// Whether the user undid a change made for `source` on the item `item`.
+fn undone_by_user_from(conn: &Connection, item: Id, source: Option<Id>) -> Result<bool> {
+    let Some(source) = source else {
+        return Ok(false);
+    };
+    let earlier: Vec<Change> = {
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {CHANGE_COLUMNS} FROM change
+             WHERE target_kind = 'item' AND target_id = ?1 AND source_id = ?2
+               AND undoes_id IS NULL"
+        ))?;
+        stmt.query_map(params![item.to_string(), source.to_string()], change_row)?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for change in earlier {
+        if change.state == ChangeState::Undone && refused(conn, &change)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Whether the user refused this change: they undid it, or removed the record it created.
 fn refused(conn: &Connection, change: &Change) -> Result<bool> {
     if change.state == ChangeState::Undone {
@@ -928,7 +950,15 @@ fn write(
                 }
             }
         }
-        if after.is_empty() && evidence.is_empty() {
+        // An update of an item the guard left with no field still attaches its quote (the
+        // source is news of the item), unless the user undid a change of this source on
+        // the item: that took its quote away on purpose, and it would come back (#171).
+        if after.is_empty()
+            && (evidence.is_empty()
+                || (dropped
+                    && target_kind == TargetKind::Item
+                    && undone_by_user_from(conn, target_id, source_id)?))
+        {
             return Ok(ChangeOutcome::Skipped(if dropped {
                 SkipReason::ChangedByUser
             } else {
@@ -1507,8 +1537,9 @@ impl Library {
     /// they created and the user refused: removed, or whose creation they undid (as the
     /// curator wrote them, whatever the person was renamed to since). The fingerprint of
     /// a creation holds every field, so a later read that gives such a person another
-    /// role or alias would not be refused by it: the curator refuses the name.
-    pub fn people_refused_by_user(&self, source_id: Id) -> Result<Vec<String>> {
+    /// role or alias would not be refused by it: the curator refuses the name. Each name
+    /// comes with the quotes the creation added, to tell where the person was said.
+    pub fn people_refused_by_user(&self, source_id: Id) -> Result<Vec<(String, Vec<String>)>> {
         let creations: Vec<Change> = {
             let mut stmt = self.conn.prepare_cached(&format!(
                 "SELECT {CHANGE_COLUMNS} FROM change
@@ -1527,7 +1558,13 @@ impl Library {
             if refused(&self.conn, &change)?
                 && let Some(name) = change.after.get("name").and_then(Value::as_str)
             {
-                names.push(name.to_owned());
+                let mut stmt = self.conn.prepare_cached(
+                    "SELECT quote FROM evidence WHERE change_id = ?1 ORDER BY rowid",
+                )?;
+                let quotes = stmt
+                    .query_map([change.id.to_string()], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                names.push((name.to_owned(), quotes));
             }
         }
         Ok(names)
