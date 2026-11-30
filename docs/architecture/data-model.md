@@ -713,9 +713,13 @@ link waits); updating the action with the same fields set to the same values, th
 compared without case, punctuation or spacing. An update with a new text, owner or
 deadline is asked, so what the source says is not lost. A doubt that is skipped, or
 whose source is in the trash, is not open, and once the doubt is answered the next
-source to say the change asks again. An update is any update: a "no" to its new text also
-makes a new owner or deadline asked. The curator still applies on its own what it is
-sure of about other items, and the same source's refusals still drop a change outright.
+source to say the change asks again. A "no" to updating an action covers only the fields
+the update would have changed on the item as it is now (the text compared without case,
+punctuation or spacing): a later update that changes none of them, such as a deadline
+said in the action's own words after a "no" to a new text, is applied as usual; one
+that changes any of them is asked (#171). Closings and replacements are declined whole.
+The curator still applies on its own what it is sure of about other items, and the same
+source's refusals still drop a change outright.
 This holds for every item, also one the curator made on its own, where the "no" was
 already not seen before 2026-11-30.
 

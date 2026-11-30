@@ -2718,3 +2718,111 @@ fn a_short_name_beside_a_surname_is_someone_else_when_said_first() {
 fn a_short_name_beside_a_surname_is_someone_else_when_said_last() {
     a_short_name_beside_a_surname(true);
 }
+
+const PLAN_DUE: &str =
+    "Paola Neri: il piano di comunicazione di Orsa va consegnato entro il 12 dicembre.";
+
+/// S2 of the review of #191: "no" to an update of Paola's plan that changed its text means
+/// "this is a separate item". A later meeting sure of a deadline for the plan, in the
+/// plan's own words, changes no field the user declined: it is applied. One that changes
+/// the text again is asked, as before.
+#[test]
+fn a_declined_update_asks_only_about_the_fields_it_changed() {
+    let server = MockServer::start_with(|request: &Recorded| {
+        let text = user(request);
+        let (action, relation_confidence) = if text.contains("preparo io il piano") {
+            let opens = action(
+                PLAN_TEXT,
+                "Paola Neri",
+                "open",
+                "preparo io il piano di comunicazione di Orsa entro venerdì",
+                UNSURE,
+            );
+            (opens, None)
+        } else if text.contains("va esteso anche alla stampa") {
+            let wider = action(
+                PLAN_PRINT,
+                "Paola Neri",
+                "open",
+                "il piano di comunicazione di Orsa va esteso anche alla stampa",
+                SURE,
+            );
+            (wider, Some(UNSURE))
+        } else if text.contains("entro il 12 dicembre") {
+            let mut due = action(
+                PLAN_TEXT,
+                "Paola Neri",
+                "open",
+                "il piano di comunicazione di Orsa va consegnato entro il 12 dicembre",
+                SURE,
+            );
+            due["due_on"] = json!("2026-12-12");
+            (due, Some(SURE))
+        } else {
+            let radio = action(
+                PLAN_FOR_RADIO.text,
+                "Paola Neri",
+                "open",
+                PLAN_FOR_RADIO.said,
+                SURE,
+            );
+            (radio, Some(SURE))
+        };
+        let new_text = action["text"].as_str().unwrap().to_owned();
+        match step(request).as_str() {
+            "meeting_summary" => summary(),
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+            "extraction" => {
+                extraction(json!([person("Paola Neri", "Paola Neri")]), json!([action]))
+            }
+            "filter" => keep_all(request),
+            "linking" => match relation_confidence {
+                None => links(&[]),
+                Some(confidence) => {
+                    let known = linking_list(request, "KNOWN ITEMS");
+                    let new = linking_list(request, "NEW ITEMS");
+                    let plan = id_exact(&known, PLAN_TEXT);
+                    let found = id_exact(&new, &new_text);
+                    links(&[(&found, &plan, "updates", confidence)])
+                }
+            },
+            other => panic!("unexpected request {other}"),
+        }
+    });
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 4)
+    };
+    let plan = accept_the_plan(&setup, ids[0]);
+    setup.read(
+        ids[1],
+        &["Paola Neri: il piano di comunicazione di Orsa va esteso anche alla stampa."],
+    );
+    decline(&setup, plan, Operation::Update);
+
+    setup.read(ids[2], &[PLAN_DUE]);
+    {
+        let library = setup.lib();
+        let item = library.item(plan).unwrap().item;
+        assert_eq!(
+            item.due_on.as_deref(),
+            Some("2026-12-12"),
+            "a deadline was asked about after a \"no\" to another text: {:#?}",
+            library.open_doubts().unwrap()
+        );
+        assert_eq!(item.text, PLAN_TEXT);
+        assert!(doubts_about(&library, plan, Operation::Update).is_empty());
+    }
+
+    // A new text is what the user declined: asked, not applied.
+    setup.read(
+        ids[3],
+        &["Paola Neri: il piano di comunicazione di Orsa include anche la radio."],
+    );
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(library.item(plan).unwrap().item.text, PLAN_TEXT);
+    one_doubt_about(&library, plan, Operation::Update);
+}

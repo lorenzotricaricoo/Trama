@@ -60,7 +60,7 @@ use super::thresholds::{ReviewKind, applies_on_its_own};
 use super::{Curation, Evidence, Owner, ProposedItem, SourceText, SourceType, evidence, fold_name};
 use crate::storage::{
     Actor, ChangeOutcome, ChangeReason, ChangeState, Doubt, DoubtKind, DoubtOption, DoubtQuestion,
-    EvidenceRole, Fields, Id, ItemKind, ItemState, Library, NewChange, NewDoubt, NewEvidence,
+    EvidenceRole, Fields, Id, Item, ItemKind, ItemState, Library, NewChange, NewDoubt, NewEvidence,
     Operation, ProposedChange, Result, SkipReason, StorageError, TargetKind, new_id,
 };
 
@@ -752,33 +752,99 @@ impl Refusal {
 /// sees it. A change of the same doubt kind and operation to that item may be what the
 /// user said no to, or news from a later source: it is asked, never applied on its own
 /// (#178). This holds for items the curator made on its own too.
+///
+/// A "no" to an update of an action says that what it would have changed is not so (the
+/// new text is a separate item): a later update that changes none of those fields (a
+/// deadline, in the action's own words) is free again; one that changes any of them is
+/// asked (#171). Closings and replacements are declined whole.
 struct Declined {
     kind: DoubtKind,
     operation: Operation,
     item: Id,
+    /// For an update of an action: the fields the declined proposal would change on the
+    /// item as it is now, and the item, to tell which fields a later update changes.
+    /// `None` for a closing or a replacement, or an item no longer there.
+    fields: Option<(HashSet<String>, Item)>,
+}
+
+/// The fields of `after` that would change `item`, the text compared once folded (case,
+/// punctuation and spacing aside). A field this does not know counts as changed.
+fn changed_fields(item: &Item, after: &Fields) -> HashSet<String> {
+    let id = |id: Option<Id>| id.map_or(Value::Null, |id| Value::from(id.to_string()));
+    let date = |date: &Option<String>| date.as_deref().map_or(Value::Null, Value::from);
+    after
+        .iter()
+        .filter(|(key, value)| {
+            let now = match key.as_str() {
+                "text" => {
+                    return value.as_str().map(fold_name) != Some(fold_name(&item.text));
+                }
+                "owner_id" => id(item.owner_id),
+                "project_id" => id(item.project_id),
+                "replaced_by_id" => id(item.replaced_by_id),
+                "due_on" => date(&item.due_on),
+                "decided_on" => date(&item.decided_on),
+                "state" => Value::from(item.state.as_str()),
+                _ => return true,
+            };
+            **value != now
+        })
+        .map(|(key, _)| key.clone())
+        .collect()
 }
 
 impl Declined {
     /// What an answered doubt declined, if it proposed closing or updating an item and
     /// the user chose another option.
-    fn of(doubt: &Doubt) -> Option<Self> {
-        if doubt.answer.as_ref()?.option == doubt.question.proposal {
-            return None;
+    fn of(library: &Library, doubt: &Doubt) -> Result<Option<Self>> {
+        let Some(answer) = &doubt.answer else {
+            return Ok(None);
+        };
+        if answer.option == doubt.question.proposal {
+            return Ok(None);
         }
-        let (operation, item, _) = item_change(&doubt.question)?;
-        Some(Self {
+        let Some((operation, item, after)) = item_change(&doubt.question) else {
+            return Ok(None);
+        };
+        let fields = if doubt.kind == DoubtKind::Item && operation == Operation::Update {
+            match library.item(item) {
+                Ok(now) => Some((changed_fields(&now.item, after), now.item)),
+                Err(StorageError::NotFound { .. }) => None,
+                Err(err) => return Err(err),
+            }
+        } else {
+            None
+        };
+        Ok(Some(Self {
             kind: doubt.kind,
             operation,
             item,
-        })
+            fields,
+        }))
     }
 
-    fn matches(&self, kind: DoubtKind, operation: Operation, item: Option<Id>) -> bool {
-        self.kind == kind && self.operation == operation && item == Some(self.item)
+    /// Whether a doubt of `kind` proposing `operation` on `item`, setting `after`, may be
+    /// what the user declined: the same change to the item, and for an update of an
+    /// action one that changes a field the declined proposal would have changed.
+    fn covers(
+        &self,
+        kind: DoubtKind,
+        operation: Operation,
+        item: Option<Id>,
+        after: &Fields,
+    ) -> bool {
+        self.kind == kind
+            && self.operation == operation
+            && item == Some(self.item)
+            && self.fields.as_ref().is_none_or(|(fields, now)| {
+                changed_fields(now, after)
+                    .iter()
+                    .any(|field| fields.contains(field))
+            })
     }
 
     fn verdict(&self, kind: DoubtKind, change: &NewChange) -> Verdict {
-        if self.matches(kind, change.operation, change.target_id) {
+        if self.covers(kind, change.operation, change.target_id, &change.after) {
             Verdict::Ask
         } else {
             Verdict::Free
@@ -876,7 +942,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             DoubtKind::Item,
         ] {
             for doubt in library.answered_doubts(kind)? {
-                declined.extend(Declined::of(&doubt));
+                declined.extend(Declined::of(library, &doubt)?);
                 if kind != DoubtKind::Item
                     && let Some(subject) = subject(&doubt.question)
                 {
@@ -1142,7 +1208,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             let declined = self
                 .declined
                 .iter()
-                .any(|d| d.matches(kind, operation, Some(item)));
+                .any(|d| d.covers(kind, operation, Some(item), after));
             let open = self
                 .open_item_changes
                 .get(&(kind, operation, item))
@@ -2004,7 +2070,7 @@ impl<'a, 'l> Applier<'a, 'l> {
 /// How an item of an earlier run is recognised when the source is processed again: by
 /// its text now, the text it was created with (the user may have edited it since) and
 /// its quotes from where it was first said.
-fn item_keys(library: &Library, item: &crate::storage::Item) -> Result<Vec<(ItemKind, String)>> {
+fn item_keys(library: &Library, item: &Item) -> Result<Vec<(ItemKind, String)>> {
     let mut texts = vec![item.text.clone()];
     if let Some(created) = library.history(TargetKind::Item, item.id)?.first()
         && let Some(text) = created.after.get("text").and_then(Value::as_str)
