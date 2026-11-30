@@ -2497,3 +2497,99 @@ fn a_person_the_user_removed_stays_removed_when_the_model_shortens_the_name() {
     let people = others(&setup.lib());
     assert_eq!(named(&people, "Giulia").len(), 1, "{people:#?}");
 }
+
+const RADIO: &str = "Paola: per il piano di Orsa vanno sentite anche le radio locali.";
+const PLAN_RADIO: &str = "Preparare il piano di comunicazione di Orsa anche per le radio";
+const PLAN_RADIO_REWORDED: &str = "Preparare il piano di comunicazione di Orsa con le radio";
+
+/// #171 (4): a meeting updates Paola's plan, so the plan has a quote from it. Read again,
+/// it proposes another update: the doubt shows no quote, and the user says no. A third
+/// read sure of that update, in other words, may be what they refused: it is asked, not
+/// applied. (0.2.1 applied it: the refusal had no quote to compare and matched only the
+/// same question. The "no" to an update of the plan now makes it asked, #178.)
+#[test]
+fn an_update_refused_in_a_doubt_without_a_quote_is_asked_when_reworded() {
+    let round = Arc::new(AtomicU32::new(0));
+    let server = MockServer::start_with({
+        let round = Arc::clone(&round);
+        move |request: &Recorded| {
+            if let Some(reply) = plan_opened(request) {
+                return reply;
+            }
+            let round = round.load(Ordering::SeqCst);
+            let (text, said, known, confidence) = match round {
+                0 => (
+                    PLAN_PRINT,
+                    "il piano di comunicazione di Orsa va esteso anche alla stampa",
+                    PLAN_TEXT,
+                    SURE,
+                ),
+                1 => (
+                    PLAN_RADIO,
+                    "vanno sentite anche le radio locali",
+                    PLAN_PRINT,
+                    UNSURE,
+                ),
+                _ => (
+                    PLAN_RADIO_REWORDED,
+                    "anche le radio locali",
+                    PLAN_PRINT,
+                    SURE,
+                ),
+            };
+            match step(request).as_str() {
+                "meeting_summary" => summary(),
+                "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+                "extraction" => extraction(
+                    json!([person("Paola Neri", "Paola")]),
+                    json!([action(text, "Paola Neri", "open", said, SURE)]),
+                ),
+                "filter" => keep_all(request),
+                "linking" => {
+                    let known = id_exact(&linking_list(request, "KNOWN ITEMS"), known);
+                    let new = id_exact(&linking_list(request, "NEW ITEMS"), text);
+                    links(&[(&new, &known, "updates", confidence)])
+                }
+                other => panic!("unexpected request {other}"),
+            }
+        }
+    });
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    setup.read(ids[0], &[PLAN]);
+    setup.read(ids[1], &[PLAN_WIDER]);
+    let plan = {
+        let library = setup.lib();
+        let plan = actions_with_text(&library, PLAN_PRINT).pop().unwrap().id;
+        assert!(library.open_doubts().unwrap().is_empty());
+        plan
+    };
+
+    // Transcribed again with one more line: another update, unsure, asked without a quote.
+    round.store(1, Ordering::SeqCst);
+    setup.read(ids[1], &[PLAN_WIDER, RADIO]);
+    {
+        let mut library = setup.lib();
+        let doubt = one_doubt_about(&library, plan, Operation::Update);
+        assert!(doubt.evidence.is_empty(), "{doubt:#?}");
+        library
+            .answer_doubt(doubt.id, DoubtAnswer::choose("no"))
+            .unwrap();
+    }
+
+    // Read again, sure of the same update in other words.
+    round.store(2, Ordering::SeqCst);
+    setup.read(ids[1], &[PLAN_WIDER, RADIO]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(
+        library.item(plan).unwrap().item.text,
+        PLAN_PRINT,
+        "the update the user refused, reworded, was applied"
+    );
+    one_doubt_about(&library, plan, Operation::Update);
+}
