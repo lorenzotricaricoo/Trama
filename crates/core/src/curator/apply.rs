@@ -22,9 +22,10 @@
 //!   the user answered "no" to about a source is not made on its own by a later run on
 //!   that source either, however sure it is: the same change is left out, and one that
 //!   may be it (other words, another owner, a meeting transcribed with other words) is
-//!   asked; a new item with the refused text and another owner too. After the user's
-//!   own edit of a note that takes out what they refused, the same or a close change is
-//!   asked once more, never made on its own. An item question is asked once per source:
+//!   asked; a new item with the refused text and another owner too. Once the user says
+//!   "no" again to such a change in other words, that later answer is the one to go by.
+//!   After the user's own edit of a note that takes out what they refused, the same or a
+//!   close change is asked once more, never made on its own. An item question is asked once per source:
 //!   another source asks it too once the first one's doubt is answered (an action can
 //!   come back every week);
 //! - a source processed again (a note edited after the curator read it, a meeting
@@ -533,6 +534,10 @@ struct Refusal {
     /// Whether the user edited the note since and took those quotes out: what it says
     /// now is theirs, so the refusal only asks, once.
     edited: bool,
+    /// Whether the user refused again, in a later doubt about the source, a close change
+    /// ([`Refusal::answered_again_by`]): that answer is the one to go by, so this one no
+    /// longer asks about a change only because its own quote is gone (#171).
+    retired: bool,
 }
 
 impl Refusal {
@@ -584,7 +589,22 @@ impl Refusal {
                 .collect(),
             said,
             edited: !said && text.source_type == SourceType::Note,
+            retired: false,
         })
+    }
+
+    /// Whether `later`, a refusal of a later doubt about the source, refuses a change
+    /// close to this one: of the same kind and operation, to the same record (for a new
+    /// item, of the same kind), with a close text when they have one. The user answered
+    /// it after this one asked, so its quote, not this one's, says where the refused change
+    /// is said.
+    fn answered_again_by(&self, later: &Refusal) -> bool {
+        self.kind == later.kind
+            && self.operation == later.operation
+            && self.target_id == later.target_id
+            && self.item_kind == later.item_kind
+            && ((self.text.is_empty() && later.text.is_empty())
+                || shared_words(&self.text, &later.text) >= REWORDED)
     }
 
     /// What it says of `change` (whose question is `subject`, said with `quote`). The
@@ -593,8 +613,9 @@ impl Refusal {
     /// record, and for a new item with a close text and the same owner; with another
     /// owner, it is asked. When the source no longer has the refused quote word for word
     /// (a meeting transcribed again), a change to the same record or a new item with a
-    /// close text may still be the refused one: it is asked. After the user's own edit of
-    /// a note, what would be refused is asked instead.
+    /// close text may still be the refused one: it is asked, until the user refuses a
+    /// close change again (`retired`). After the user's own edit of a note, what would be
+    /// refused is asked instead.
     fn verdict(
         &self,
         kind: DoubtKind,
@@ -608,6 +629,9 @@ impl Refusal {
         let field = |key: &str| change.after.get(key).and_then(Value::as_str);
         let same_owner = self.item_kind.is_none() || field("owner_id") == self.owner.as_deref();
         let same_quote = self.quotes.iter().any(|q| holds(q, quote));
+        // Its quote is gone, so a close change may be the refused one: asked, unless the
+        // user has answered a close one since.
+        let unsaid = !self.said && !self.retired;
         let verdict = if subject == Some(self.subject.as_str()) {
             if same_owner {
                 Verdict::Refused
@@ -623,7 +647,7 @@ impl Refusal {
                         Verdict::Free
                     } else if same_quote && same_owner {
                         Verdict::Refused
-                    } else if same_quote || !self.said {
+                    } else if same_quote || unsaid {
                         Verdict::Ask
                     } else {
                         Verdict::Free
@@ -633,7 +657,7 @@ impl Refusal {
                     Verdict::Free
                 }
                 None if same_quote => Verdict::Refused,
-                None if !self.said => Verdict::Ask,
+                None if unsaid => Verdict::Ask,
                 None => Verdict::Free,
             }
         };
@@ -791,6 +815,13 @@ impl<'a, 'l> Applier<'a, 'l> {
             };
             refused.extend(Refusal::of(&doubt, &subject, input.text));
             asked.entry(doubt.kind).or_default().insert(subject);
+        }
+        // Oldest first: a refusal the user gave again, in other words, in a later doubt is
+        // retired ([`Refusal::answered_again_by`]).
+        for at in 0..refused.len() {
+            let (earlier, later) = refused.split_at_mut(at + 1);
+            let refusal = &mut earlier[at];
+            refusal.retired = later.iter().any(|l| refusal.answered_again_by(l));
         }
 
         let mut previous = HashMap::new();

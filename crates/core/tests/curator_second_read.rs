@@ -2354,3 +2354,85 @@ fn two_replacements_of_a_decision_said_to_stand_ask_once_however_often_read() {
     one_doubt_about(&library, old, Operation::Update);
     assert_eq!(queue(&library), before);
 }
+
+// What 0.2.1 left open on a second read of a source (#171).
+
+/// Another fair, said in a later transcription of [`FAIR`]: an action close to the stand
+/// the user refused, from another sentence.
+const BOLOGNA: &str = "A marzo serve anche lo stand per la fiera di Bologna, lo prenoto io.";
+const STAND_BOLOGNA: &str = "Prenotare lo stand alla fiera di Bologna";
+
+/// Answers "no" to the one open doubt, about creating an item with this text.
+#[track_caller]
+fn answer_no(setup: &Setup, text: &str) {
+    let mut library = setup.lib();
+    let doubts = library.open_doubts().unwrap();
+    assert_eq!(doubts.len(), 1, "{doubts:#?}");
+    let doubt = item_doubt(&doubts, text).id;
+    library
+        .answer_doubt(doubt, DoubtAnswer::choose("no"))
+        .unwrap();
+}
+
+/// #171 (1): "no" to the stand; the meeting transcribed again loses that quote, so the
+/// stand said in other words is asked once more, and the user says "no" again. A third
+/// read that also says another fair is judged by that last answer, whose quote is still
+/// there: the old refusal, whose quote is gone, no longer asks about everything close to
+/// it. A question answered twice is not asked a third time.
+#[test]
+fn a_refusal_answered_again_in_other_words_no_longer_asks() {
+    let round = Arc::new(AtomicU32::new(0));
+    let server = MockServer::start_with({
+        let round = Arc::clone(&round);
+        move |request: &Recorded| {
+            let actions = match round.load(Ordering::SeqCst) {
+                0 => json!([action(STAND, "Io", "open", "prenoto io lo stand", UNSURE)]),
+                1 => json!([action(
+                    STAND_REWORDED,
+                    "Io",
+                    "open",
+                    "prenoto lo stand",
+                    SURE
+                )]),
+                _ => json!([
+                    action(STAND_REWORDED, "Io", "open", "prenoto lo stand", SURE),
+                    action(
+                        STAND_BOLOGNA,
+                        "Io",
+                        "open",
+                        "lo stand per la fiera di Bologna, lo prenoto io",
+                        SURE
+                    ),
+                ]),
+            };
+            match step(request).as_str() {
+                "meeting_summary" => summary(),
+                "assignment" => assignment(&[]),
+                "extraction" => extraction(json!([]), actions),
+                "filter" => keep_all(request),
+                "linking" => links(&[]),
+                other => panic!("unexpected request {other}"),
+            }
+        }
+    });
+    let setup = Setup::new(&server);
+    let id = meetings(&mut setup.lib(), 1)[0];
+    setup.read(id, &[FAIR]);
+    answer_no(&setup, STAND);
+
+    // Transcribed again: the refused quote is gone, so the stand in other words is asked.
+    round.store(1, Ordering::SeqCst);
+    setup.read(id, &[FAIR_RETRANSCRIBED]);
+    answer_no(&setup, STAND_REWORDED);
+
+    // Transcribed once more, with another fair: the stand stays refused, and the other
+    // fair is not taken for it.
+    round.store(2, Ordering::SeqCst);
+    setup.read(id, &[FAIR_RETRANSCRIBED, BOLOGNA]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let doubts = library.open_doubts().unwrap();
+    assert!(doubts.is_empty(), "asked a third time: {doubts:#?}");
+    assert!(actions_with_text(&library, STAND_REWORDED).is_empty());
+    assert_eq!(actions_with_text(&library, STAND_BOLOGNA).len(), 1);
+}
