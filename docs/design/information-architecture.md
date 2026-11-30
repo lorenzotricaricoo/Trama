@@ -178,14 +178,21 @@ others are **less certain** (#213).
   the project and person rows, the timeline, and on Home the open actions and a project's
   news.
 - **Home**: the curator's changes about less certain items fold under the confident ones
-  in the same way, each with *Undo*.
+  in the same way, each with *Undo* (in Italian the row agrees with "modifiche": "Altre
+  12, meno certe"). Home reads back until it has its six confident changes, however many
+  less certain ones a long meeting recorded after them; it counts every change about a
+  less certain item made since the oldest of the six, lists the latest 100, and says so
+  under them when there are more.
 - **Search**: a less certain item is found like any other, with "less certain" after its
   kind and project.
 - **Pages**: the overview states as fact only confident items; a less certain one may
   appear only as something that was mentioned, with its citation. The brief copied from a
-  project lists them apart, as "Less certain (mentioned, not confirmed)".
+  project lists them apart, as "Less certain (mentioned, not confirmed)", each with its kind
+  and, for an action, whether it is done (`[ ]` or `[x]`).
 - **Becoming confident**: editing an item, or closing an action by hand, makes it
-  confident; moving it to another project or writing a note about it does not.
+  confident; moving it to another project or writing a note about it does not. So an
+  uncertain action closed by hand leaves the fold the next time the list is read. Deleting
+  a source for good does not change whether the items it found are confident.
 
 ## Wireframes
 
