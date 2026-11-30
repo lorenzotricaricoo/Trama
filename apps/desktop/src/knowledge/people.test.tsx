@@ -343,7 +343,7 @@ describe('People', () => {
     await user.click(within(dialog).getByRole('button', { name: /Into/ }));
     await user.click(screen.getByRole('option', { name: 'Giulia Rossi' }));
     await user.click(within(dialog).getByRole('button', { name: 'Merge' }));
-    await waitFor(() => expect(onOpenPerson).toHaveBeenCalledWith('giulia'));
+    await waitFor(() => expect(onOpenPerson).toHaveBeenCalledWith('giulia', 'marco'));
     expect(commands('merge_people')[0]?.args).toEqual({ id: 'marco', into: 'giulia' });
     expect(onNotice.mock.calls[0]?.[0]).toBe('“Marco Ferri” merged into “Giulia Rossi”');
   });

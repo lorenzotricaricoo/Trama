@@ -68,7 +68,10 @@ impl State {
             kind: job.kind,
             target_id,
             running,
-            retrying: job.state == JobState::Queued && job.attempts > 0,
+            retrying: job.state == JobState::Queued
+                && (job.attempts > 0
+                    || job.error_code.as_deref()
+                        == Some(trama_core::storage::JOB_ERROR_BUDGET_EXCEEDED)),
             progress: if running { progress } else { None },
         };
         match self.jobs.insert(job.id, next) {
@@ -265,6 +268,19 @@ mod tests {
         state.apply_job(&summary, None);
         assert_eq!(state.busy(), None);
         assert!(!state.keeps_awake());
+    }
+
+    #[test]
+    fn a_budget_paused_summary_does_not_ask_before_quitting() {
+        let mut state = State::default();
+        let mut summary = job(JobKind::Summarize, JobState::Queued, 0);
+        summary.error_code = Some(trama_core::storage::JOB_ERROR_BUDGET_EXCEEDED.into());
+        summary.run_after = 100;
+        state.apply_job(&summary, None);
+        assert_eq!(state.busy(), None);
+        summary.state = JobState::Running;
+        state.apply_job(&summary, None);
+        assert_eq!(state.busy(), Some(Busy::Processing));
     }
 
     #[test]

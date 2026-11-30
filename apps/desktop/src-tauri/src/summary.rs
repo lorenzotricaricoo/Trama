@@ -116,6 +116,9 @@ const MAX_SUMMARY_CHARS: usize = 20_000;
 /// Most key points kept.
 const MAX_KEY_POINTS: usize = 50;
 
+/// Longest title a source keeps, in characters (matching notes).
+const MAX_TITLE_CHARS: usize = 200;
+
 /// Stores the user's edit of the summary and its key points. Empty key points are
 /// dropped; the generated summary stays in the history.
 #[tauri::command]
@@ -161,7 +164,13 @@ pub fn set_source_title(
 /// Sets the title of a source that is not in the trash (see [`set_source_title`]).
 fn rename_source(library: &mut Library, id: Id, title: &str) -> Result<TitlePayload, String> {
     crate::trash::ensure_not_trashed(library, id)?;
-    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title: String = title
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(MAX_TITLE_CHARS)
+        .collect();
     let source = if title.is_empty() {
         library.reset_title(id)
     } else {
@@ -175,6 +184,22 @@ fn rename_source(library: &mut Library, id: Id, title: &str) -> Result<TitlePayl
 mod tests {
     use super::*;
     use trama_core::storage::SourceKind;
+
+    #[test]
+    fn a_meeting_title_has_the_same_character_limit_as_a_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let meeting = library.create_meeting("it", 7).unwrap();
+        let allowed = "🎧".repeat(200);
+        let title = format!("  {allowed}x  ");
+        assert_eq!(
+            rename_source(&mut library, meeting.id, &title)
+                .unwrap()
+                .title,
+            allowed
+        );
+        assert_eq!(library.source(meeting.id).unwrap().title, allowed);
+    }
 
     #[test]
     fn a_source_in_the_trash_cannot_be_renamed() {

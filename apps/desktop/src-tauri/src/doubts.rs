@@ -523,6 +523,14 @@ fn may_ask(job: &Job) -> bool {
         && matches!(job.state, JobState::Done | JobState::Failed)
 }
 
+/// Publishes the sidebar count after the library read has finished.
+fn publish_count(waiting: trama_core::storage::Result<u32>, send: impl FnOnce(u32)) {
+    match waiting {
+        Ok(count) => send(count),
+        Err(error) => eprintln!("trama: cannot read the doubt count: {error}"),
+    }
+}
+
 /// Called for every job change: when a run of the curator or a maintenance pass ends,
 /// tells the frontend how many doubts are waiting and, if a run asked new ones while the
 /// window is in the background, shows a notification (unless turned off in Settings).
@@ -540,7 +548,7 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
         };
         let (waiting, new, title) = {
             let library = lock(&core.library);
-            let waiting = library.pending_doubt_count().unwrap_or(0);
+            let waiting = library.pending_doubt_count();
             let new = library.open_doubts_of_job(job_id).unwrap_or(0);
             let title = source_id
                 .and_then(|id| library.source(id).ok())
@@ -548,9 +556,11 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
                 .filter(|title| !title.is_empty());
             (waiting, new, title)
         };
-        if let Err(err) = app.emit(DOUBTS_EVENT, waiting) {
-            eprintln!("trama: cannot send the doubt count to the frontend: {err}");
-        }
+        publish_count(waiting, |count| {
+            if let Err(err) = app.emit(DOUBTS_EVENT, count) {
+                eprintln!("trama: cannot send the doubt count to the frontend: {err}");
+            }
+        });
         let enabled = app
             .try_state::<Settings>()
             .is_some_and(|settings| settings.config().notify_doubts);
@@ -579,6 +589,16 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_failed_read_preserves_the_last_published_doubt_count() {
+        let mut shown = 3;
+        let failed = Err(trama_core::storage::StorageError::Invalid("test error"));
+        publish_count(failed, |n| shown = n);
+        assert_eq!(shown, 3);
+        publish_count(Ok(0), |n| shown = n);
+        assert_eq!(shown, 0);
+    }
+
     use super::*;
     use serde_json::json;
     use trama_core::storage::{

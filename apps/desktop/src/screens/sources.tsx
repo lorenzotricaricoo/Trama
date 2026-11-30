@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
+import { useLocalDay } from '../knowledge/format';
 import type { SourceRow } from '../notes/api';
 
 /** Marks around a match in a search excerpt (see `HitPayload` in `src-tauri/src/notes.rs`). */
@@ -30,8 +31,6 @@ export function Highlighted({ text }: { text: string }) {
 export const plainExcerpt = (text: string) =>
   text.replaceAll(HIGHLIGHT_START, '').replaceAll(HIGHLIGHT_END, '');
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /**
  * Names and dates of sources as lists show them: the title, else a note's first line, else
  * "Meeting of …" or "Untitled note"; today's time, yesterday, the weekday within a week,
@@ -39,6 +38,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export function useSourceFormat() {
   const { t, locale } = useI18n();
+  useLocalDay();
   const formats = useMemo(
     () => ({
       date: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }),
@@ -62,10 +62,15 @@ export function useSourceFormat() {
 
   const when = useCallback(
     (at: number, now = Date.now()) => {
-      const startOfToday = new Date(now).setHours(0, 0, 0, 0);
-      if (at >= startOfToday) return formats.time.format(at);
-      if (at >= startOfToday - DAY_MS) return formats.relative.format(-1, 'day');
-      if (at >= startOfToday - 6 * DAY_MS) return formats.weekday.format(at);
+      const startOfToday = new Date(now);
+      startOfToday.setHours(0, 0, 0, 0);
+      if (at >= startOfToday.getTime()) return formats.time.format(at);
+      const startOfYesterday = new Date(startOfToday);
+      startOfYesterday.setDate(startOfYesterday.getDate() - 1);
+      if (at >= startOfYesterday.getTime()) return formats.relative.format(-1, 'day');
+      const startOfWeek = new Date(startOfToday);
+      startOfWeek.setDate(startOfWeek.getDate() - 6);
+      if (at >= startOfWeek.getTime()) return formats.weekday.format(at);
       return new Date(at).getFullYear() === new Date(now).getFullYear()
         ? formats.dayMonth.format(at)
         : formats.date.format(at);

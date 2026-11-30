@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -11,6 +11,7 @@ import { SourcesScreen } from './SourcesScreen';
 
 /** A core in memory, behind the same commands as `notes.rs`. */
 const core = vi.hoisted(() => ({
+  page: null as Promise<{ sources: SourceRow[]; next: null }> | null,
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   rows: [] as SourceRow[],
   results: [] as SearchResult[],
@@ -22,6 +23,7 @@ vi.mock('@tauri-apps/api/core', () => ({
     core.calls.push({ cmd, args });
     switch (cmd) {
       case 'list_sources': {
+        if (args.before && core.page) return core.page;
         const kind = args.kind as string | null;
         const project = args.project as string | null;
         const rows = core.rows.filter(
@@ -32,7 +34,7 @@ vi.mock('@tauri-apps/api/core', () => ({
         );
         return Promise.resolve({
           sources: rows.slice(0, Number(args.limit ?? 100)),
-          next: null,
+          next: core.page && !kind ? { id: 'cursor', occurredAt: NOW } : null,
         });
       }
       case 'source_counts': {
@@ -77,6 +79,7 @@ const NOTE = row({ id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
 const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
 
 beforeEach(() => {
+  core.page = null;
   core.calls.length = 0;
   core.rows = [SYNC, BUSY, NOTE];
   core.results = [];
@@ -403,4 +406,17 @@ describe('Command bar search', () => {
     expect(onOpenSource).toHaveBeenCalledWith(SYNC, 65_000);
     expect(bar.close).toHaveBeenCalled();
   });
+});
+
+it('discards a late page from the previous filter', async () => {
+  let resolvePage!: (page: { sources: SourceRow[]; next: null }) => void;
+  core.page = new Promise((resolve) => {
+    resolvePage = resolve;
+  });
+  const { user } = showSources();
+  await user.click(await screen.findByRole('button', { name: /show more/i }));
+  await user.click(screen.getByRole('radio', { name: /^Meetings/ }));
+  await waitFor(() => expect(screen.queryByText('Ideas for the launch')).toBeNull());
+  await act(async () => resolvePage({ sources: [NOTE], next: null }));
+  expect(screen.queryByText('Ideas for the launch')).toBeNull();
 });

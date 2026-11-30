@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
 import type { SourceRow } from '../notes/api';
@@ -11,9 +11,29 @@ export function calendarDate(date: string): number {
   return new Date(year, month - 1, day).getTime();
 }
 
+/** Re-render date labels when the local calendar day changes. */
+export function useLocalDay() {
+  const [day, setDay] = useState(() => new Date().toDateString());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const update = () => {
+      setDay(new Date().toDateString());
+      const next = new Date();
+      next.setHours(24, 0, 0, 0);
+      timer = setTimeout(update, Math.max(1, next.getTime() - Date.now()));
+    };
+    const next = new Date();
+    next.setHours(24, 0, 0, 0);
+    timer = setTimeout(update, Math.max(1, next.getTime() - Date.now()));
+    return () => clearTimeout(timer);
+  }, []);
+  return day;
+}
+
 /** Dates of the knowledge pages: "12 Nov", with the year when it is not this one. */
 export function useDay() {
   const { locale } = useI18n();
+  useLocalDay();
   const formats = useMemo(
     () => ({
       short: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }),

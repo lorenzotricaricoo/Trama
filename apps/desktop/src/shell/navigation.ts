@@ -109,6 +109,8 @@ export interface Navigation {
    * person; for these two, optionally at an item.
    */
   navigate: (screen: ScreenId, id?: string, at?: Place) => void;
+  /** Opens the merge target after removing every history entry for the merged-away record. */
+  mergeTo: (screen: 'project' | 'people', removedId: string, targetId: string) => void;
   back: () => void;
   /**
    * Records the id of a new note once it is saved, in the navigation entry that created it
@@ -183,6 +185,21 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     });
   }, []);
 
+  const mergeTo = useCallback(
+    (screen: 'project' | 'people', removedId: string, targetId: string) => {
+      setState((current) => ({
+        screen,
+        id: targetId,
+        entry: nextEntry(),
+        history: current.history.filter(
+          (route) => !(route.screen === screen && route.id === removedId),
+        ),
+        direction: towards(current.screen, screen),
+      }));
+    },
+    [],
+  );
+
   const setNoteId = useCallback((entry: number, noteId: string) => {
     const update = <T extends Route>(route: T): T =>
       route.entry === entry && route.screen === 'note' ? { ...route, id: noteId } : route;
@@ -210,6 +227,7 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     direction: state.direction,
     canGoBack: state.history.length > 0,
     navigate,
+    mergeTo,
     back,
     setNoteId,
   };

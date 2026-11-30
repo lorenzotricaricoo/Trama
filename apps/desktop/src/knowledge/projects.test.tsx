@@ -331,7 +331,7 @@ describe('Project page', () => {
     await user.click(within(dialog).getByRole('button', { name: /Into/ }));
     await user.click(screen.getByRole('option', { name: 'Hosting move' }));
     await user.click(merge);
-    await waitFor(() => expect(onOpenProject).toHaveBeenCalledWith('hosting'));
+    await waitFor(() => expect(onOpenProject).toHaveBeenCalledWith('hosting', 'atlas'));
     expect(commands('merge_projects')[0]?.args).toEqual({ id: 'atlas', into: 'hosting' });
     expect(onNotice.mock.calls[0]?.[0]).toBe('“Atlas” merged into “Hosting move”');
   });

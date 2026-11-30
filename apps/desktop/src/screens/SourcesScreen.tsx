@@ -1,6 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Button,
   GridList,
@@ -184,6 +184,7 @@ export function SourcesScreen({
   // Outside the app (a plain browser) there is no core to ask.
   const [rows, setRows] = useState<SourceRow[] | null>(() => (isTauri() ? null : []));
   const [next, setNext] = useState<SourceCursor | null>(null);
+  const listGeneration = useRef(0);
   const [loadingMore, setLoadingMore] = useState(false);
   // The last search done, with what it searched for; kept while the next one runs.
   const [found, setFound] = useState<{ words: string; results: SearchResult[] } | null>(null);
@@ -215,6 +216,11 @@ export function SourcesScreen({
       : undefined;
 
   useEffect(() => {
+    listGeneration.current += 1;
+    // The prior page request was invalidated by this filter change.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLoadingMore(false);
+    setNext(null);
     if (!isTauri() || trash) return;
     let active = true;
     const project = without ? 'without' : projectId !== null ? { project: projectId } : undefined;
@@ -270,14 +276,18 @@ export function SourcesScreen({
 
   const loadMore = () => {
     if (!next || loadingMore) return;
+    const generation = listGeneration.current;
     setLoadingMore(true);
     listSources({ kind, project: byProject, before: next, limit: PAGE })
       .then((page) => {
+        if (generation !== listGeneration.current) return;
         setRows((current) => [...(current ?? []), ...page.sources]);
         setNext(page.next);
       })
       .catch((error: unknown) => console.error('Cannot list more sources', error))
-      .finally(() => setLoadingMore(false));
+      .finally(() => {
+        if (generation === listGeneration.current) setLoadingMore(false);
+      });
   };
 
   // Search results are filtered here, by kind and by project.

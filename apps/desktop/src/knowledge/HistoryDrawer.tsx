@@ -193,8 +193,12 @@ function HistoryRows({
   const { t, locale } = useI18n();
   const day = useDay();
   const label = useMemo(() => {
-    const today = new Date().setHours(0, 0, 0, 0);
-    const yesterday = today - 24 * 60 * 60 * 1000;
+    const todayDate = new Date();
+    todayDate.setHours(0, 0, 0, 0);
+    const today = todayDate.getTime();
+    const yesterdayDate = new Date(todayDate);
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const yesterday = yesterdayDate.getTime();
     return (at: number) => {
       const start = new Date(at).setHours(0, 0, 0, 0);
       if (start === today) return t('history-today');

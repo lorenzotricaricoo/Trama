@@ -142,8 +142,13 @@ export function findPassage(
   const found = quote ? body.indexOf(quote) : -1;
   if (found >= 0) return { from: found, to: found + quote.length };
   const { start, end } = passage;
-  if (start !== null && end !== null && end > start && end <= body.length) {
-    return { from: start, to: end };
+  if (start !== null && end !== null && start >= 0 && end > start) {
+    // The core counts Unicode scalars. CodeMirror addresses UTF-16 code units.
+    const scalars = Array.from(body);
+    if (end <= scalars.length) {
+      const from = scalars.slice(0, start).join('').length;
+      return { from, to: from + scalars.slice(start, end).join('').length };
+    }
   }
   return undefined;
 }
