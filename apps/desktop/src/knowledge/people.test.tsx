@@ -267,6 +267,17 @@ describe('People', () => {
     ).toBeInTheDocument();
   });
 
+  it('reaches the earlier versions of a person with nothing left to say', async () => {
+    core.pages.marco = {
+      ...MARCO_PAGE,
+      overviewVersions: { pageId: 'page-marco', versionId: 'v3', versions: 3 },
+    };
+    renderPeople('marco');
+    expect(await screen.findByText(/Nothing left to say for now/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '3 versions' })).toBeInTheDocument();
+    expect(screen.queryByText(/No overview yet/)).not.toBeInTheDocument();
+  });
+
   it('shows no overview on the page of the user', async () => {
     core.people = [{ ...row('me', 'Lia'), isMe: true }];
     core.pages = {

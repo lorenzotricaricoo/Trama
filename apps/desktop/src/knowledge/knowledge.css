@@ -322,6 +322,12 @@
   min-width: 0;
 }
 
+/* Under the reason, in line with its text (the icon and the gap come first). */
+.ov-why-versions {
+  margin-top: 4px;
+  padding-left: 18px;
+}
+
 .ov-list {
   flex: none;
   display: flex;

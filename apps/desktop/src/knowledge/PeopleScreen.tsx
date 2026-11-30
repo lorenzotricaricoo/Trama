@@ -380,6 +380,7 @@ function PersonDetail({
         <Overview
           overview={page.overview}
           status={page.overviewStatus}
+          versions={page.overviewVersions}
           subject="person"
           name={name}
           sources={sources}
