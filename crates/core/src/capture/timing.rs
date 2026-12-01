@@ -47,8 +47,8 @@ pub enum TimingLine {
     /// `frames` frames of silence were written at `frame`: before the first audio
     /// (`start`), over a gap in the stream (`gap`), for audio lost in an overflow
     /// (`dropped`), up to the stop time (`end`), or for the time lost by audio written
-    /// at a wrong rate before the real one was found (`rate`, between two anchors with
-    /// the same host time).
+    /// at a wrong rate before the real one was found or its stream closed (`rate`,
+    /// between two anchors with the same host time).
     Pad {
         frame: u64,
         frames: u64,

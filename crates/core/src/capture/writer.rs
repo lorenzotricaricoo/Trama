@@ -148,11 +148,12 @@ pub(crate) fn run(cfg: WriterConfig, rx: Receiver<WriterMsg>) -> WriterOutcome {
                 backend,
             }) => {
                 w.drain();
+                w.end_segment();
                 w.begin_segment(frames, format, device, backend);
             }
             Ok(WriterMsg::Interrupted { host_ns, code }) => {
                 w.drain();
-                w.segment = None;
+                w.end_segment();
                 w.outcome.interruptions += 1;
                 w.line(&TimingLine::Interrupted {
                     host_ns,
@@ -161,6 +162,7 @@ pub(crate) fn run(cfg: WriterConfig, rx: Receiver<WriterMsg>) -> WriterOutcome {
             }
             Ok(WriterMsg::Finish { stop_ns }) => {
                 w.drain();
+                w.end_segment();
                 w.finish(Some(stop_ns));
                 return w.outcome;
             }
@@ -168,6 +170,7 @@ pub(crate) fn run(cfg: WriterConfig, rx: Receiver<WriterMsg>) -> WriterOutcome {
             Err(RecvTimeoutError::Disconnected) => {
                 // The recorder went away without stopping: finish at the last audio.
                 w.drain();
+                w.end_segment();
                 w.finish(None);
                 return w.outcome;
             }
@@ -385,6 +388,33 @@ impl TrackWriter {
                 seg.device.name, seg.format.sample_rate, change.rate
             ),
         );
+    }
+
+    /// The current stream ended: lost, replaced by a new one, or stopped. If it delivered
+    /// at another rate than it declared since its rate was last measured right, and was
+    /// closed before the rate watch found out (the supervisor reopens a stream whose
+    /// device reports a new format at its next check, up to 500 ms later), that audio was
+    /// written at the wrong rate and the file is behind the time line: silence makes up
+    /// for it here, as [`follow_rate`](Self::follow_rate) does when the watch finds the
+    /// rate (#199, X-11). Less than a gap ([`GAP_NS`]) is left alone, like jitter.
+    ///
+    /// A stream that delivered faster than declared leaves the file ahead instead; that
+    /// is not undone (it would take rewriting audio already written), and the anchors
+    /// still place every frame at the host time it was captured at.
+    fn end_segment(&mut self) {
+        let Some(seg) = self.segment.take() else {
+            return;
+        };
+        if !seg.started || self.files.is_none() {
+            return;
+        }
+        let rate = self.rate();
+        let (since_ns, since_mark) = seg.watch.settled();
+        let expected = since_mark as f64 + (seg.end_ns - since_ns) * rate / 1e9;
+        let behind = (expected - self.file_frames() as f64).round();
+        if behind * 1e9 / rate > GAP_NS {
+            self.pad("rate", behind as u64, seg.end_ns, seg.end_ns);
+        }
     }
 
     /// Writes converted audio and updates levels and the silence check.

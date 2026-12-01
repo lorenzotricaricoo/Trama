@@ -81,6 +81,14 @@ impl RateWatch {
         self.rate
     }
 
+    /// Host time and mark up to which the stream is known to deliver at
+    /// [`rate`](Self::rate): its first buffer, the end of the last window that measured
+    /// that rate, or the last gap. What came after may still turn out to be at another
+    /// rate.
+    pub fn settled(&self) -> (f64, u64) {
+        self.settled
+    }
+
     /// Takes the next buffer, of `frames` frames whose first was captured at `host_ns`,
     /// before it is written; `mark` is remembered with it. Returns the new rate when the
     /// stream turns out to deliver at another rate than [`rate`](Self::rate).

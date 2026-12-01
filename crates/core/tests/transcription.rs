@@ -878,7 +878,10 @@ fn transcribing_again_without_the_audio_is_refused_and_keeps_the_transcript() {
     assert_eq!(lock(&library).job(failed).unwrap().state, JobState::Failed);
     let db = lock(&library);
     assert_eq!(db.meeting(other).unwrap().status, MeetingStatus::Ready);
-    assert_eq!(db.current_version(other).unwrap().unwrap().id, other_version);
+    assert_eq!(
+        db.current_version(other).unwrap().unwrap().id,
+        other_version
+    );
 }
 
 #[test]

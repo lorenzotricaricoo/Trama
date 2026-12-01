@@ -491,9 +491,10 @@ struct Supervisor {
     faults_tx: Sender<Fault>,
     faults_rx: Receiver<Fault>,
     generation: u64,
-    /// The format of a stream closed because its device changed format, until a new
-    /// stream opens.
-    left_format: Option<StreamFormat>,
+    /// The device and format of a stream closed because its device changed format, until
+    /// a new stream opens. Only a stream of that same device, still in that format, is
+    /// not watched: one of another device opened after a failed reopen is (#199, X-11).
+    left_format: Option<(String, StreamFormat)>,
 }
 
 impl Supervisor {
@@ -505,11 +506,14 @@ impl Supervisor {
             .backend
             .open(self.source, self.pinned.as_deref(), sink, faults)?;
         let format = stream.format();
+        let device = stream.device();
         // Reopened for a new format and still in the old one: the backend can't follow
         // the device, so don't reopen it in a loop. The writer follows the real rate of
         // the buffers instead.
-        let watch_format = self.left_format.take() != Some(format);
-        let device = stream.device();
+        let watch_format = self
+            .left_format
+            .take()
+            .is_none_or(|(id, left)| id != device.id || left != format);
         let backend = stream.backend();
         let _ = self.writer_tx.send(WriterMsg::Segment {
             frames,
@@ -610,10 +614,10 @@ impl Supervisor {
                         .stream
                         .current_format()
                         .filter(|_| track.watch_format)?;
-                    (now != track.format).then_some((track.format, now))
+                    (now != track.format).then(|| (track.device.id.clone(), track.format, now))
                 });
-                if let Some((was, now)) = changed {
-                    self.left_format = Some(was);
+                if let Some((device, was, now)) = changed {
+                    self.left_format = Some((device, was));
                     let detail = format!(
                         "{} Hz, {} ch -> {} Hz, {} ch",
                         was.sample_rate, was.channels, now.sample_rate, now.channels
