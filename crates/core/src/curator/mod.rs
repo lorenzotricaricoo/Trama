@@ -14,9 +14,10 @@
 //!
 //! Then [`linking`] finds the new actions that close or update a known open action and
 //! the new decisions that replace a known one (step 4), and [`apply`] writes it all
-//! through the change API, applying what reaches the review threshold of the model
-//! ([`thresholds`]) and asking the user about the rest (step 5). The [`job`] runs the
-//! whole pipeline as the `curate` job.
+//! through the change API (step 5): items whatever their confidence, links and
+//! assignments when they reach the review threshold of the model ([`thresholds`]). The
+//! user is asked only about people and projects (ADR 0010). The [`job`] runs the whole
+//! pipeline as the `curate` job.
 //!
 //! Each step is a separate structured call to the model of the `extraction` task, with
 //! the client's retries. Before anything is proposed:

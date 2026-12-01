@@ -4,7 +4,8 @@ Assignment (per source)
     predicted set = project ids returned (unknown ids dropped);
     exact   = predicted set equals the truth set (or one of ``acceptable_projects``);
     jaccard = |P∩T| / |P∪T| (1.0 when both are empty), the partial credit;
-    a failed call counts as wrong with confidence 0 (it would go to review).
+    a failed call counts as wrong with confidence 0 (below any threshold: the app would
+    ask about the assignment).
     Confidence of the decision = ``decision_confidence``.
 
 Extraction (per source and type): see matching.py. Precision/recall/F1 are micro
@@ -30,16 +31,21 @@ Linking (decisions and actions, oracle input: see dataset.linking_case)
     recall per relation (closes / updates / replaces) on the expected links.
     A failed linking call counts every expected link of that source as missed.
 
-Confidence usefulness: for each threshold t, among items with a confidence,
-    errors caught   = share of wrong items with confidence < t (they go to review);
-    correct to review = share of right items with confidence < t (wasted review);
-    review load     = share of all items with confidence < t.
-Missed items (false negatives) carry no confidence and can never be caught.
+Confidence usefulness (``threshold_row``): for each threshold t, among items with a
+confidence,
+    share_at_or_above     = share of all items with confidence >= t;
+    precision_at_or_above = share of right items among those (the summary shows these two);
+    errors_below          = share of wrong items with confidence < t;
+    right_below           = share of right items with confidence < t;
+    share_below           = share of all items with confidence < t.
+Missed items (false negatives) carry no confidence and are in none of them.
 
-Review threshold (ADR 0009, thresholds.json): the model's threshold, calibrated or the
-default; at that threshold, the share of items applied on their own, their precision,
-and the share of errors sent to review. As in the app, a trailing '*' that some gateways
-add to model ids is ignored when looking the model up.
+Threshold (ADR 0010, thresholds.json): the model's threshold, calibrated or the default.
+The curator records items whatever their confidence, makes assignments and links at or
+above the threshold, asks about an assignment below it and does not make a link below
+it. At that threshold: the share of items, assignments and links at or above it and
+their precision. As in the app, a trailing '*' that some gateways add to model ids is
+ignored when looking the model up.
 """
 
 from __future__ import annotations
@@ -141,11 +147,11 @@ def threshold_row(pairs: list[tuple], t: float) -> dict:
     eb = sum(1 for c, ok in pts if not ok and c < t)
     cb = sum(1 for c, ok in pts if ok and c < t)
     auto = [ok for c, ok in pts if c >= t]
-    return {"errors_caught": eb / n_err if n_err else None,
-            "correct_to_review": cb / n_ok if n_ok else None,
-            "review_load": (eb + cb) / len(pts) if pts else None,
-            "auto_share": len(auto) / len(pts) if pts else None,
-            "auto_precision": sum(auto) / len(auto) if auto else None,
+    return {"errors_below": eb / n_err if n_err else None,
+            "right_below": cb / n_ok if n_ok else None,
+            "share_below": (eb + cb) / len(pts) if pts else None,
+            "share_at_or_above": len(auto) / len(pts) if pts else None,
+            "precision_at_or_above": sum(auto) / len(auto) if auto else None,
             "n": len(pts)}
 
 
@@ -502,26 +508,26 @@ def markdown_summary(scores: dict, title: str = "Curator evaluation — results"
             v = f.get(k)
             cells.append("–" if not v or v[0] is None else f"{_pct(v[0])} (n={v[1]})")
         L.append(f"| {m} | " + " | ".join(cells) + " |")
-    L += ["", "### Review threshold (ADR 0009)", "",
-          "Items at or above the model's threshold are applied on their own, the others become doubts. "
-          "Each cell: applied on their own / precision of what is applied / errors sent to review.", "",
+    L += ["", "### Threshold (ADR 0010)", "",
+          "Items are recorded whatever their confidence. Assignments and links at or above the model's "
+          "threshold are made on their own; below it an assignment is asked, a link is not made. "
+          "Each cell: share at or above the threshold / precision of those.", "",
           "| Model | Threshold | Assignment (source) | Entities (core, after filter) | Linking |",
           "|---|---|---|---|---|"]
     for m in models:
         th = scores[m]["threshold"]
         kind = "calibrated" if th["calibrated"] else "default, not calibrated"
-        cells = [f"{_pct(r['auto_share'])} / {_pct(r['auto_precision'])} / {_pct(r['errors_caught'])}"
+        cells = [f"{_pct(r['share_at_or_above'])} / {_pct(r['precision_at_or_above'])}"
                  for r in (th["assignment"], th["entities"], th["linking"])]
         L.append(f"| {m} | {th['value']} ({kind}) | " + " | ".join(cells) + " |")
-    L += ["", "### Threshold calibration: errors caught / correct answers sent to review / total review load", "",
+    L += ["", "### Threshold calibration: share at or above t / precision of those", "",
           "| Model | Task | " + " | ".join(f"t={t}" for t in THRESHOLDS) + " |",
           "|---|---|" + "---|" * len(THRESHOLDS)]
     for m in models:
         for label, key in (("assignment (source)", "conf_assignment"), ("entities (core types)", "conf_extraction"),
                            ("entities (after filter)", "conf_extraction_filtered"), ("linking", "conf_linking")):
             rows = scores[m][key]
-            cells = [f"{_pct(r['errors_caught'])} / {_pct(r['correct_to_review'])} / {_pct(r['review_load'])}"
-                     for r in rows]
+            cells = [f"{_pct(r['share_at_or_above'])} / {_pct(r['precision_at_or_above'])}" for r in rows]
             L.append(f"| {m} | {label} | " + " | ".join(cells) + " |")
     L += ["", "### Ambiguous source (S11): predictions and confidence", ""]
     for m in models:

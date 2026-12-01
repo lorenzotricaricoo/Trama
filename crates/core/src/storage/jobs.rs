@@ -50,8 +50,8 @@ text_enum! {
         DeleteAudio = "delete_audio",
         /// Run the curator on a source's current sealed version (phase 2).
         Curate = "curate",
-        /// The curator's periodic pass over the whole knowledge (duplicates, conflicts,
-        /// stale actions); it has no target.
+        /// The curator's periodic pass over the whole knowledge (people and projects
+        /// created twice); it has no target.
         Maintain = "maintain",
         /// Write a new version of a stale project or person page (phase 2); the target is
         /// a page.

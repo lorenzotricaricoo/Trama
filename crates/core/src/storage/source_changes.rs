@@ -106,6 +106,25 @@ pub(super) fn user_owned_item(conn: &Connection, item_id: Id) -> Result<bool> {
     )?)
 }
 
+/// Whether a source other than `source_id` acted on an item: one of its changes to the
+/// item (closing, updating or replacing it, with its quote) is in place.
+pub(super) fn item_held_by_other_source(
+    conn: &Connection,
+    item_id: Id,
+    source_id: Id,
+) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (
+             SELECT 1 FROM change c
+             WHERE c.target_kind = 'item' AND c.target_id = ?1
+               AND c.source_id IS NOT NULL AND c.source_id <> ?2
+               AND c.state = 'applied' AND c.undoes_id IS NULL
+         )",
+        params![item_id.to_string(), source_id.to_string()],
+        |row| row.get(0),
+    )?)
+}
+
 /// The curator's changes from runs on the source to items first said in another source
 /// (closing an action, replacing a decision, updating an action) whose effect is in
 /// place, oldest first. `except` leaves out one run.
