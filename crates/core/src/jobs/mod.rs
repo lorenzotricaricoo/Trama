@@ -363,6 +363,21 @@ impl Runner {
         Ok(job)
     }
 
+    /// Tells the job `id` to stop if it is the one running, without storing anything for
+    /// it: for a job whose row is gone because the library started over (#153). Its
+    /// outcome is not stored either, as for a cancelled job.
+    pub fn interrupt(&self, id: Id) {
+        if let Some((running, flag)) = &*self
+            .shared
+            .current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            && *running == id
+        {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
     /// Wakes the worker, for example after time moved on in a test.
     pub fn notify(&self) {
         self.shared.notify();
@@ -409,9 +424,25 @@ fn work(shared: &Shared) {
             sweep(shared);
             next_sweep = Some(now.saturating_add(SWEEP_INTERVAL_MS));
         }
-        let claimed = lock(&shared.library).claim_job(&kinds);
+        // The claimed job becomes the current one before the library is unlocked: a
+        // `cancel` or an `interrupt` made under the library lock (the library started
+        // over, #153) then either finds it current or finds no row to claim.
+        let claimed = {
+            let mut library = lock(&shared.library);
+            library.claim_job(&kinds).map(|claimed| {
+                claimed.map(|job| {
+                    let cancelled = Arc::new(AtomicBool::new(false));
+                    *shared
+                        .current
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner) =
+                        Some((job.id, Arc::clone(&cancelled)));
+                    (job, cancelled)
+                })
+            })
+        };
         match claimed {
-            Ok(Some(job)) => run(shared, job),
+            Ok(Some((job, cancelled))) => run(shared, job, cancelled),
             Ok(None) if fill_idle_queue(shared) => {}
             Ok(None) => {
                 let wait = {
@@ -523,16 +554,32 @@ pub fn next_month(at: Timestamp) -> Timestamp {
     month_start(month_start(at).saturating_add(32 * DAY_MS))
 }
 
-/// Runs one attempt of a claimed job and records the outcome.
-fn run(shared: &Shared, job: Job) {
-    let cancelled = Arc::new(AtomicBool::new(false));
-    *shared
-        .current
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some((job.id, Arc::clone(&cancelled)));
+/// Runs one attempt of a claimed job, already the current one with its `cancelled` flag,
+/// and records the outcome.
+fn run(shared: &Shared, job: Job, cancelled: Arc<AtomicBool>) {
+    // Cancelled or interrupted since it was claimed: it is not run, and nothing is sent
+    // or stored for it (a cancel stored and announced itself; an interrupted job's row is
+    // gone). Read under the library lock, which a start over holds while it interrupts:
+    // a job it interrupts is seen here. A user's cancel sets the flag after releasing
+    // the lock, so one that lands just after this read is caught by the check before the
+    // handler, or by the handler itself.
+    let skipped = {
+        let _library = lock(&shared.library);
+        cancelled.load(Ordering::SeqCst)
+    };
+    if skipped {
+        *shared
+            .current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        return;
+    }
     shared.emit(job.clone(), Some(0.0));
 
     let outcome = match shared.handler(job.kind) {
+        // Cancelled or interrupted while it was said to start: the handler is not called,
+        // so no provider either, and nothing is stored below.
+        _ if cancelled.load(Ordering::SeqCst) => Ok(()),
         Some(handler) => {
             let ctx = JobContext {
                 library: Arc::clone(&shared.library),
@@ -586,5 +633,64 @@ fn run(shared: &Shared, job: Job) {
     match stored {
         Ok(job) => shared.emit(job, None),
         Err(err) => eprintln!("trama: cannot store the outcome of job {}: {err}", job.id),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicU32;
+
+    use super::*;
+
+    struct Counted(Arc<AtomicU32>);
+
+    impl JobHandler for Counted {
+        fn kind(&self) -> JobKind {
+            JobKind::Curate
+        }
+
+        fn run(&self, _: &Job, _: &JobContext) -> std::result::Result<(), JobError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    /// A job interrupted between its claim and its start (the library started over) is
+    /// not run, and sends no event: not even that it started.
+    #[test]
+    fn a_job_interrupted_before_it_starts_sends_nothing() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut library = Library::open(temp.path().join("Library")).unwrap();
+        let note = library.create_note("Note", "Some words").unwrap();
+        library.enqueue_job(JobKind::Curate, note.id).unwrap();
+        let job = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+        let runs = Arc::new(AtomicU32::new(0));
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = {
+            let events = Arc::clone(&events);
+            move |event: JobEvent| events.lock().unwrap().push(event)
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let shared = Shared {
+            library: Arc::new(Mutex::new(library)),
+            handlers: vec![Arc::new(Counted(Arc::clone(&runs)))],
+            events: Arc::new(sink),
+            stop: Arc::new(AtomicBool::new(false)),
+            wake: Mutex::new(false),
+            wake_signal: Condvar::new(),
+            sweep: AtomicBool::new(false),
+            current: Mutex::new(Some((job.id, Arc::clone(&cancelled)))),
+        };
+        cancelled.store(true, Ordering::SeqCst);
+
+        run(&shared, job.clone(), cancelled);
+
+        assert_eq!(runs.load(Ordering::SeqCst), 0, "the handler ran");
+        assert!(events.lock().unwrap().is_empty(), "{:?}", events.lock());
+        assert!(shared.current.lock().unwrap().is_none());
+        assert_eq!(
+            lock(&shared.library).job(job.id).unwrap().state,
+            JobState::Running
+        );
     }
 }

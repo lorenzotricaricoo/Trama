@@ -279,6 +279,72 @@ settings-library-confirm = Use this folder
 settings-warning-library-maybe-synced = This folder may be synced by iCloud Drive, which can damage an open library. A folder outside Documents and Desktop is safer.
 settings-warning-library-exists = This folder already holds a Trama library: it will be opened as it is.
 
+## Starting over (Settings › Data and privacy › Library)
+
+settings-start-over-reread = Read everything again
+settings-start-over-reread-desc = Keeps your meetings and notes and clears what the curator made from them: projects, people, doubts, the history. Then it reads every source again.
+settings-start-over-clear = Clear what the curator knows…
+settings-start-over-fresh = Start over
+settings-start-over-fresh-desc = Moves the library to the Trash and starts an empty one. The settings, the provider keys and the transcription model stay.
+settings-start-over-delete = Delete the library…
+settings-start-over-library-recording = Not while a meeting is being recorded: stop the recording first.
+settings-start-over-library-transcribing = Not while a meeting is being transcribed: wait for it to finish, or cancel it.
+settings-start-over-goes = Goes
+settings-start-over-stays = Stays
+settings-clear-confirm-title = Clear what the curator knows?
+settings-clear-confirm-goes = { $projects ->
+    [one] 1 project
+   *[other] { $projects } projects
+}, { $people ->
+    [one] 1 person
+   *[other] { $people } people
+} and { $doubts ->
+    [one] 1 doubt
+   *[other] { $doubts } doubts
+}, with every decision, action, requirement and open question, the history, the notes to the curator and the pages.
+settings-clear-confirm-stays = { $sources ->
+    [one] 1 source
+   *[other] { $sources } sources
+} with their audio and summaries{ $trash ->
+    [0] {""}
+    [one] {" "}(and 1 in the trash)
+   *[other] {" "}(and { $trash } in the trash)
+}; your profile; the settings.
+settings-clear-confirm-reread = { $sources ->
+    [0] There are no sources to read again.
+    [one] The curator then reads the source again. That takes several calls to the provider, all counted in the month's spend.
+   *[other] The curator then reads the { $sources } sources again, one at a time, oldest first; those in the trash are not read. Each source takes several calls to the provider, all counted in the month's spend; if the budget is reached, it waits for the next month. The top of the window shows how far it got.
+}
+settings-clear-confirm = Clear and read again
+settings-delete-confirm-title = Delete the library?
+settings-delete-confirm-body = The library folder goes to the Trash and an empty library takes its place. Until the Trash is emptied, it can be put back from the Finder.
+settings-delete-confirm-goes = { $sources ->
+    [one] 1 source
+   *[other] { $sources } sources
+} with their audio{ $trash ->
+    [0] {""}
+    [one] {" "}(and 1 in the trash)
+   *[other] {" "}(and { $trash } in the trash)
+}, { $projects ->
+    [one] 1 project
+   *[other] { $projects } projects
+}, { $people ->
+    [one] 1 person
+   *[other] { $people } people
+}, { $doubts ->
+    [one] 1 doubt
+   *[other] { $doubts } doubts
+}: everything in the library.
+settings-delete-confirm-stays = Your profile, the settings, the providers and their keys, the month's spend and the transcription model.
+settings-delete-confirm = Move to Trash
+# Shown once the window is back on Home.
+settings-cleared-notice = { $sources ->
+    [0] What the curator knew is cleared.
+    [one] What the curator knew is cleared: it is reading your source again.
+   *[other] What the curator knew is cleared: it is reading your { $sources } sources again.
+}
+settings-deleted-notice = The old library is in the Trash. This one is new.
+
 ## Errors, by code
 
 settings-error-internal = Something went wrong. Try again.
@@ -301,6 +367,15 @@ settings-error-library-not-a-folder = This isn't a folder.
 settings-error-library-folder-not-empty = This folder has other files in it. Choose an empty folder or one that already holds a Trama library.
 settings-error-library-synced = This folder is synced by iCloud Drive or another cloud service, which can damage an open library. Choose a folder outside it.
 settings-error-library-not-writable = Trama can't write in this folder. Choose one you have permission to change.
+settings-error-library-recording = A meeting is being recorded: stop the recording, then try again.
+settings-error-library-transcribing = A meeting is being transcribed: wait for it to finish or cancel it, then try again.
+settings-error-library-other-files = The library folder also holds other files, which would go to the Trash with it. Move them out, then try again.
+settings-error-trash-failed = The library couldn't be moved to the Trash. Nothing was deleted.
+settings-error-trash-failed-closed = The library couldn't be moved to the Trash, and nothing was deleted, but it couldn't be opened again. Quit Trama and open it again.
+settings-error-library-is-link = The library folder is a link to another folder: only the link would go to the Trash, and the library would stay where it is. Choose the real folder with Change…, then try again.
+settings-error-library-put-back = No new library could be created, so the old one was put back where it was. Nothing was deleted.
+settings-error-library-put-back-closed = No new library could be created, so the old one was put back where it was, and nothing was deleted, but it couldn't be opened again. Quit Trama and open it again.
+settings-error-library-not-recreated = The library is in the Trash, but a new one couldn't be created. Quit Trama; to keep the old library, put it back from the Trash before opening Trama again.
 settings-error-model-not-enough-space = There isn't enough free space on the disk for the model.
 settings-error-model-network = The download was interrupted. Check the connection and resume it.
 settings-error-model-http-status = The download server refused the request. Try again later.

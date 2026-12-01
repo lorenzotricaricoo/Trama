@@ -26,6 +26,7 @@ mod search;
 mod settings;
 mod shortcut;
 mod source_knowledge;
+mod start_over;
 mod summary;
 mod trash;
 mod tray;
@@ -357,6 +358,9 @@ pub fn run() {
             settings::choose_library_folder,
             settings::set_library_location,
             settings::reveal_library,
+            start_over::start_over_state,
+            start_over::clear_curator_knowledge,
+            start_over::delete_library,
             settings::library_settings,
             settings::set_library_settings,
             settings::audio_retention_impact,

@@ -1,5 +1,5 @@
 import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from './i18n/I18nProvider';
 import { Onboarding } from './onboarding/Onboarding';
 import type { Step } from './onboarding/steps';
@@ -16,6 +16,8 @@ import { Screen, citationOpener, itemOpener, trashFromPage } from './screens/scr
 import { useSourceFormat } from './screens/sources';
 import { noteName, useMoveToTrash, type TrashTarget } from './trash/useTrash';
 import { useStartupNotices } from './settings/useStartupNotices';
+import type { StartedOver } from './settings/api';
+import { StartedOverContext } from './settings/useStartedOver';
 import { CommandBar, useCommandBar, type Command } from './shell/CommandBar';
 import { NAV_ITEMS, navItemOf, useNavigation, type Direction } from './shell/navigation';
 import { DropOverlay } from './notes/DropOverlay';
@@ -76,18 +78,41 @@ export function App({
   const [onboarding, setOnboarding] = useState<Step | null>(initial);
   // The onboarding asks the same things: once it ran, the welcome is not needed.
   const [welcome, setWelcome] = useState(curatorWelcome && initial === null);
+  // Starting over (#153) builds the shell again, so every screen reads the library afresh.
+  const [startedOver, setStartedOver] = useState<{ done: StartedOver; epoch: number } | null>(null);
+  const startOver = useCallback((done: StartedOver) => {
+    setStartedOver((current) => ({ done, epoch: (current?.epoch ?? 0) + 1 }));
+  }, []);
   if (onboarding !== null) {
     return <Onboarding initialStep={onboarding} onFinish={() => setOnboarding(null)} />;
   }
   return (
-    <>
-      <Shell onSetup={setOnboarding} />
+    <StartedOverContext.Provider value={startOver}>
+      <Shell
+        key={startedOver?.epoch ?? 0}
+        onSetup={setOnboarding}
+        startedOver={startedOver?.done ?? null}
+      />
       {welcome && <CuratorWelcome isOpen onClose={() => setWelcome(false)} />}
-    </>
+    </StartedOverContext.Provider>
   );
 }
 
-function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
+/** What the window says once the library started over. */
+function startedOverMessage(t: ReturnType<typeof useI18n>['t'], done: StartedOver): string {
+  return done.kind === 'cleared'
+    ? t('settings-cleared-notice', { sources: done.sources })
+    : t('settings-deleted-notice');
+}
+
+function Shell({
+  onSetup,
+  startedOver = null,
+}: {
+  onSetup: (step: Step) => void;
+  /** The library just started over: say so once. */
+  startedOver?: StartedOver | null;
+}) {
   const { t } = useI18n();
   useThemeClasses();
   const { reduceMotion } = useAppearance();
@@ -100,6 +125,12 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
   const projects = useProjects();
   const doubts = useDoubtCount();
   useStartupNotices(notice.show);
+  const said = useRef(false);
+  useEffect(() => {
+    if (startedOver === null || said.current) return;
+    said.current = true;
+    notice.show(startedOverMessage(t, startedOver));
+  }, [startedOver, notice, t]);
   // A note that could not be saved keeps the app open, with a way out.
   useFlushBeforeQuit(() => notice.show(t('quit-unsaved')));
 

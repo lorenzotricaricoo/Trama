@@ -15,6 +15,7 @@ import {
   type RetentionImpact,
 } from './api';
 import type { UpdateLibrary } from './SettingsScreen';
+import { StartOver } from './StartOver';
 import { ConfirmDialog, ErrorText, Group, Segmented } from './ui';
 
 interface Props {
@@ -31,7 +32,7 @@ type PendingDeletion =
 
 const deletes = (impact: RetentionImpact) => impact.deleteNow + impact.deleteLater > 0;
 
-/** Data and privacy: how long audio is kept, and where the library is. */
+/** Data and privacy: how long audio is kept, where the library is, and starting over. */
 export function DataSection({ app, onApp, library, onLibrary }: Props) {
   const { t } = useI18n();
   const [retentionError, setRetentionError] = useState<string | null>(null);
@@ -199,6 +200,7 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
           </Button>
         )}
         <ErrorText code={locationError} />
+        <StartOver />
       </Group>
 
       <ConfirmDialog

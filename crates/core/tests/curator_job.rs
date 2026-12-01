@@ -2825,3 +2825,60 @@ fn a_linking_reply_still_cut_is_asked_again_in_halves() {
         assert_eq!(library.item(id).unwrap().item.state, ItemState::Done);
     }
 }
+
+/// A curation the library dropped (it started over, #153) between being claimed and
+/// starting is not run: no call reaches the provider, and nothing is stored for it.
+#[test]
+fn an_interrupted_curation_that_has_not_started_calls_no_provider() {
+    let server = MockServer::start();
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let id = meeting(
+        &mut setup.lib(),
+        setup.clock.now(),
+        &["We ship the release on Friday."],
+    );
+    let database = setup.lib().root().join(DATABASE_FILE);
+
+    // The runner tells that the job started, then waits here until the test lets it go.
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let (started_tx, started) = channel();
+    let sink = {
+        let gate = Arc::clone(&gate);
+        let started_tx = Mutex::new(started_tx);
+        move |event: JobEvent| {
+            if event.job.kind == JobKind::Curate && event.progress == Some(0.0) {
+                let _ = started_tx.lock().unwrap().send(event.job.id);
+                let (open, opened) = &*gate;
+                let mut open = open.lock().unwrap();
+                while !*open {
+                    open = opened.wait(open).unwrap();
+                }
+            }
+        }
+    };
+    let runner = Runner::start(
+        Arc::clone(&setup.library),
+        vec![Arc::new(setup.curate())],
+        Arc::new(sink),
+    );
+    let job = runner.enqueue(JobKind::Curate, id).unwrap();
+    assert_eq!(started.recv_timeout(PATIENCE).unwrap(), job.id);
+
+    // As starting over does: the row goes and the job is interrupted, under the lock.
+    {
+        let _library = setup.lib();
+        rusqlite::Connection::open(&database)
+            .unwrap()
+            .execute("DELETE FROM job WHERE id = ?1", [job.id.to_string()])
+            .unwrap();
+        runner.interrupt(job.id);
+    }
+    let (open, opened) = &*gate;
+    *open.lock().unwrap() = true;
+    opened.notify_all();
+
+    std::thread::sleep(Duration::from_millis(300));
+    drop(runner);
+    assert_eq!(server.requests().len(), 0, "a provider was called");
+    assert!(setup.lib().job(job.id).is_err());
+}
