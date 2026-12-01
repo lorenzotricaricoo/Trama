@@ -58,24 +58,36 @@ to write:
   its commit; *Delete the library* says it after the database is replaced, whatever came
   of it, and the observer goes on with the new connection.
 
-A transaction that is rolled back sends nothing; a nested one that is rolled back drops
-only what it wrote. A write that SQLite's update hook would not see (a `DELETE` without a
-`WHERE` on a table no foreign key or trigger involves) says what it changed with
-`Library::knowledge_changed`. The callback runs inside the commit, with the library
-locked: it must not lock the library.
+The event is conservative: it may name a kind in which nothing changed, never miss one.
+A rolled-back `Library::transaction` sends nothing, and a nested one that is rolled back
+drops only what it wrote. Other failed writes (a rusqlite savepoint rolled back as the
+outermost transaction) may add their kinds to the next event: an extra read, never stale
+data. A write that SQLite's update hook would not see (a `DELETE` without a `WHERE` on a
+table no foreign key or trigger involves) says what it changed with
+`Library::knowledge_changed`.
 
-**No screen has its own reload rule.** A screen listens through the shared
-`useKnowledgeRevision(kinds?)` hook and reads through `useCoreQuery(fn, deps)`, with the
-revision among the deps. The query is `loading`, `ready` or `failed`, keeps the last data
-while it reads again, and has a `retry`; a failed read shows as failed, never as an empty
-list. The first read waits for the listener, so no commit falls between them. The project
-page and the trash list use them; the other screens move to them in #198.
+The observer runs inside the commit, with the library locked, so it must never block nor
+lock. The shell's only queues `(revision, kinds)`; a thread of its own sends the events,
+in order (`emit` may wait for the main thread, which may be waiting for the library).
+
+**No screen has its own reload rule.** A screen reads through
+`useCoreQuery(fn, deps, { kinds })`, which listens for the event itself: it reads again
+when `deps` change, when one of `kinds` changes (all of them when omitted), and on
+`retry`. Its first read waits until the listener is in place, so no commit falls between
+them. The query is `loading`, `ready` or `failed`. While a change of the knowledge is read
+again it keeps the data it had; when `deps` change it has none until the new read is in,
+so a screen never shows another key's data. A failed read shows as failed, never as an
+empty list or as the old data, and nothing of the old data shows while it is tried
+again. `useKnowledgeRevision(kinds?)` is for what must react to a change without reading
+(the project page's history drawer). The project page (`projects`, `items`, `people`,
+`sources`, `pages`) and the trash list (`trash`) use them; the other screens move to them
+in #198.
 
 **The daily purge** of the trash runs from the job runner's idle sweep, not from a
 thread of its own: at the first moment the runner has nothing to do, then once a day of
 library time, which goes on while the Mac sleeps (TA-18). The rows go under the library
-lock; the audio folders are deleted after it is released. A purge that fails is tried
-again after the runner's idle wait.
+lock; the audio folders are deleted after it is released. A purge that fails is logged
+and tried again 30 seconds later, then once an hour until it works.
 
 ## Principles of the model
 
