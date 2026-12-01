@@ -95,6 +95,74 @@ fn idle_day_runs_outside_the_lock_after_wall_time_advances() {
     runner.stop();
 }
 
+/// Idle maintenance that fails until `works` is set, and says when it ran.
+struct FailingIdle {
+    ran: std::sync::mpsc::Sender<Timestamp>,
+    works: Arc<AtomicBool>,
+}
+
+impl EventSink for FailingIdle {
+    fn send(&self, _event: JobEvent) {}
+
+    fn idle_day(&self, library: &SharedLibrary) -> bool {
+        let _ = self.ran.send(lock(library).now());
+        self.works.load(Ordering::SeqCst)
+    }
+}
+
+/// A purge that keeps failing is tried again after 30 seconds, then once an hour (and
+/// logged as often), and once a day again when it works.
+#[test]
+fn failing_idle_maintenance_backs_off_to_an_hour() {
+    const HOUR: i64 = 60 * 60 * 1000;
+    let (_dir, clock, library) = common::library();
+    let library = Arc::new(Mutex::new(library));
+    let (ran, runs) = channel();
+    let works = Arc::new(AtomicBool::new(false));
+    let events = FailingIdle {
+        ran,
+        works: Arc::clone(&works),
+    };
+    let runner = Runner::start(Arc::clone(&library), vec![], Arc::new(events));
+    let nothing_more = |runs: &Receiver<Timestamp>| {
+        assert!(runs.recv_timeout(Duration::from_millis(300)).is_err());
+    };
+    let advance = |by: i64| {
+        clock.advance(by);
+        runner.request_sweep();
+    };
+
+    assert_eq!(runs.recv_timeout(PATIENCE).unwrap(), ManualClock::START);
+    advance(IDLE_DAY_RETRY_MS);
+    assert_eq!(
+        runs.recv_timeout(PATIENCE).unwrap(),
+        ManualClock::START + IDLE_DAY_RETRY_MS
+    );
+    // Failed twice: not again 30 seconds later, but an hour later.
+    advance(IDLE_DAY_RETRY_MS);
+    nothing_more(&runs);
+    advance(HOUR - IDLE_DAY_RETRY_MS);
+    assert_eq!(
+        runs.recv_timeout(PATIENCE).unwrap(),
+        ManualClock::START + IDLE_DAY_RETRY_MS + HOUR
+    );
+    assert_eq!(IDLE_DAY_BACKOFF_MS, HOUR);
+
+    // It works: the next one is a day later, not an hour.
+    works.store(true, Ordering::SeqCst);
+    advance(HOUR);
+    assert_eq!(
+        runs.recv_timeout(PATIENCE).unwrap(),
+        ManualClock::START + IDLE_DAY_RETRY_MS + 2 * HOUR
+    );
+    advance(HOUR);
+    nothing_more(&runs);
+    advance(DAY);
+    assert!(runs.recv_timeout(PATIENCE).is_ok());
+
+    runner.stop();
+}
+
 /// Simulates a transcription: ten steps, reporting progress, stopping when asked. Steps
 /// after `pause_at` wait until `gate` opens, so a test can stop the core mid-way.
 struct Steps {

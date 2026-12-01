@@ -199,7 +199,8 @@ pub fn list_trash(core: State<'_, Core>) -> Result<Vec<TrashedSourcePayload>, St
 /// then once a day of library time, which goes on while the Mac sleeps (TA-18). The rows
 /// go under the library lock; the audio folders after it is released. The `knowledge`
 /// event follows the commit, as for any other write. Returns whether the purge went
-/// through; the runner tries again sooner when it did not.
+/// through; when it did not (logged), the runner tries again 30 seconds later, then once
+/// an hour until it does.
 pub fn run_purge<R: Runtime>(app: &AppHandle<R>, library: &SharedLibrary) -> bool {
     let purged = purge_expired(&mut lock(library));
     // Also retries the audio a previous pass could not delete.
