@@ -37,6 +37,29 @@ fn a_source_expires_thirty_days_after_it_was_trashed() {
     assert_eq!(trash_expires_at(5 * DAY), 35 * DAY);
 }
 
+/// The purge tells the screens (#197); a purge that finds nothing tells nothing.
+#[test]
+fn the_purge_tells_the_screens_when_something_went() {
+    let (_dir, clock, mut library) = library();
+    let note = library.create_note("Old", "Gone after thirty days").unwrap();
+    library.trash(note.id).unwrap();
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<Vec<KnowledgeKind>>>> =
+        std::sync::Arc::default();
+    let sink = std::sync::Arc::clone(&seen);
+    library
+        .observe_knowledge(move |_, kinds| sink.lock().unwrap().push(kinds))
+        .unwrap();
+
+    assert!(library.purge_expired_trash().unwrap().sources.is_empty());
+    assert!(seen.lock().unwrap().is_empty());
+
+    clock.advance(TRASH_RETENTION_DAYS * DAY);
+    assert_eq!(library.purge_expired_trash().unwrap().sources, [note.id]);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(seen[0].contains(&KnowledgeKind::Trash));
+}
+
 #[test]
 fn the_daily_purge_removes_what_has_been_in_the_trash_for_thirty_days() {
     let (_dir, clock, mut library) = library();

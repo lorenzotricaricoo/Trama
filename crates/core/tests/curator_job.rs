@@ -2977,3 +2977,41 @@ fn the_diagnostic_log_of_a_run_holds_no_source_text() {
         &["curator"],
     );
 }
+
+/// A curator run tells the screens what it changed (#197): the `knowledge` event of the
+/// app follows each commit of the run, with growing revisions.
+#[test]
+fn a_curator_run_tells_the_screens_what_it_changed() {
+    let server = MockServer::start_with(two_meetings);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let first = {
+        let mut library = setup.lib();
+        user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        user_project(&mut library, "Faro", "Portale web self-service.");
+        meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO])
+    };
+    let seen: Arc<Mutex<Vec<(u64, Vec<KnowledgeKind>)>>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    setup
+        .lib()
+        .observe_knowledge(move |revision, kinds| sink.lock().unwrap().push((revision, kinds)))
+        .unwrap();
+
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let seen = seen.lock().unwrap();
+    for kind in [
+        KnowledgeKind::Items,
+        KnowledgeKind::Projects,
+        KnowledgeKind::People,
+    ] {
+        assert!(
+            seen.iter().any(|(_, kinds)| kinds.contains(&kind)),
+            "no {kind:?} in {seen:#?}"
+        );
+    }
+    assert!(seen.windows(2).all(|pair| pair[0].0 < pair[1].0));
+}
