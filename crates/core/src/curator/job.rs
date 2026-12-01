@@ -228,11 +228,16 @@ impl Curate {
             self.run_pipeline(job, ctx, &prepared, &halvings)
         }));
         if !matches!(result, Ok(Ok(Some(_))))
-            && let Err(_err) = ctx
+            && let Err(err) = ctx
                 .library()
                 .finish_curation(prepared.curation_id, CurationState::Failed)
         {
-            crate::diagnostic!("WARN", "cannot finish curation {}", prepared.curation_id);
+            crate::diagnostic!(
+                "WARN",
+                "cannot finish curation {}: {}",
+                prepared.curation_id,
+                err.code()
+            );
         }
         let result = result.unwrap_or_else(|panic| resume_unwind(panic));
         if let Err(err) = &result {
@@ -529,11 +534,12 @@ impl ReplyStore for KeptReplies<'_> {
     fn get(&self, key: &str) -> Option<KeptReply> {
         match self.ctx.library().kept_curation_reply(self.version_id, key) {
             Ok(reply) => reply,
-            Err(_err) => {
+            Err(err) => {
                 crate::diagnostic!(
                     "WARN",
-                    "cannot read the replies kept for curation {}",
-                    self.curation_id
+                    "cannot read the replies kept for curation {}: {}",
+                    self.curation_id,
+                    err.code()
                 );
                 None
             }
@@ -541,15 +547,16 @@ impl ReplyStore for KeptReplies<'_> {
     }
 
     fn put(&self, key: &str, reply: &KeptReply) {
-        if let Err(_err) = self
+        if let Err(err) = self
             .ctx
             .library()
             .keep_curation_reply(self.curation_id, key, reply)
         {
             crate::diagnostic!(
                 "WARN",
-                "cannot keep a reply of curation {}",
-                self.curation_id
+                "cannot keep a reply of curation {}: {}",
+                self.curation_id,
+                err.code()
             );
         }
     }

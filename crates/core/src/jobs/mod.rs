@@ -458,9 +458,9 @@ fn work(shared: &Shared) {
                 };
                 shared.wait(wait);
             }
-            Err(_err) => {
+            Err(err) => {
                 // The database is unusable; keep trying, but say so (principle A4).
-                crate::diagnostic!("WARN", "cannot read the job queue");
+                crate::diagnostic!("WARN", "cannot read the job queue: {}", err.code());
                 shared.wait(IDLE_WAIT);
             }
         }
@@ -475,8 +475,12 @@ fn sweep(shared: &Shared) {
         let due = handler.due(&lock(&shared.library));
         let due = match due {
             Ok(due) => due,
-            Err(_err) => {
-                crate::diagnostic!("WARN", "cannot tell which {name} jobs are due");
+            Err(err) => {
+                crate::diagnostic!(
+                    "WARN",
+                    "cannot tell which {name} jobs are due: {}",
+                    err.code()
+                );
                 continue;
             }
         };
@@ -487,7 +491,11 @@ fn sweep(shared: &Shared) {
                     crate::diagnostic!("INFO", "queued {name} job {} for source {target}", job.id);
                     shared.emit(job, None);
                 }
-                Err(_err) => crate::diagnostic!("WARN", "cannot queue {name} for source {target}"),
+                Err(err) => crate::diagnostic!(
+                    "WARN",
+                    "cannot queue {name} for source {target}: {}",
+                    err.code()
+                ),
             }
         }
         if kind.has_target() {
@@ -506,7 +514,9 @@ fn sweep(shared: &Shared) {
                 crate::diagnostic!("INFO", "queued {name} job {}", job.id);
                 shared.emit(job, None);
             }
-            Some(Err(_err)) => crate::diagnostic!("WARN", "cannot queue a {name} pass"),
+            Some(Err(err)) => {
+                crate::diagnostic!("WARN", "cannot queue a {name} pass: {}", err.code());
+            }
             None => {}
         }
     }
@@ -522,8 +532,12 @@ fn fill_idle_queue(shared: &Shared) -> bool {
         let target = match next {
             Ok(Some(target)) => target,
             Ok(None) => continue,
-            Err(_err) => {
-                crate::diagnostic!("WARN", "cannot tell which {name} job comes next");
+            Err(err) => {
+                crate::diagnostic!(
+                    "WARN",
+                    "cannot tell which {name} job comes next: {}",
+                    err.code()
+                );
                 continue;
             }
         };
@@ -542,7 +556,9 @@ fn fill_idle_queue(shared: &Shared) -> bool {
                     return true;
                 }
             }
-            Err(_err) => crate::diagnostic!("WARN", "cannot queue {name} for {target}"),
+            Err(err) => {
+                crate::diagnostic!("WARN", "cannot queue {name} for {target}: {}", err.code());
+            }
         }
     }
     false
@@ -643,7 +659,12 @@ fn run(shared: &Shared, job: Job, cancelled: Arc<AtomicBool>) {
             }
             shared.emit(job, None);
         }
-        Err(_) => crate::diagnostic!("WARN", "cannot store the outcome of job {}", job.id),
+        Err(err) => crate::diagnostic!(
+            "WARN",
+            "cannot store the outcome of job {}: {}",
+            job.id,
+            err.code()
+        ),
     }
 }
 

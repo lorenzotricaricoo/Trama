@@ -150,12 +150,20 @@ impl Transcribe {
         // The transcript is stored: failing now would make a retry transcribe and store
         // it again, so a summary that cannot be queued is logged instead (the user can
         // still ask for it, `summary::regenerate`).
-        if let Err(_err) = crate::summary::enqueue_after_transcription(ctx, id) {
-            crate::diagnostic!("WARN", "cannot queue the summary of meeting {id}");
+        if let Err(err) = crate::summary::enqueue_after_transcription(ctx, id) {
+            crate::diagnostic!(
+                "WARN",
+                "cannot queue the summary of meeting {id}: {}",
+                err.code()
+            );
         }
         // Same for the audio: the runner's next sweep queues its deletion anyway.
-        if let Err(_err) = super::delete_audio::enqueue_if_due(ctx, id) {
-            crate::diagnostic!("WARN", "cannot queue the audio deletion of meeting {id}");
+        if let Err(err) = super::delete_audio::enqueue_if_due(ctx, id) {
+            crate::diagnostic!(
+                "WARN",
+                "cannot queue the audio deletion of meeting {id}: {}",
+                err.code()
+            );
         }
         ctx.progress(1.0);
         Ok(TranscriptionReport {
@@ -207,8 +215,8 @@ fn repair_interrupted(path: &Path) {
     if info.header_frames >= info.file_frames {
         return;
     }
-    if let Err(_err) = wav::repair_wav(path) {
-        crate::diagnostic!("WARN", "cannot repair audio track");
+    if let Err(err) = wav::repair_wav(path) {
+        crate::diagnostic!("WARN", "cannot repair an audio track: {}", err.code);
     }
 }
 

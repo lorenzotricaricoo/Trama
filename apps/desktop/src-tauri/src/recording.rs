@@ -28,7 +28,9 @@ use trama_core::capture::{
     CaptureBackend, CaptureError, CaptureEvent, CaptureObserver, Level, Recording, RecordingOptions,
 };
 use trama_core::jobs::lock;
-use trama_core::storage::{Id, Job, JobKind, JobState, MeetingStatus, RecordingNote, Timestamp};
+use trama_core::storage::{
+    Id, Job, JobKind, JobState, MeetingStatus, RecordingNote, StorageError, Timestamp,
+};
 
 use crate::jobs::Core;
 
@@ -288,8 +290,8 @@ impl<R: Runtime> CaptureObserver for Forwarder<R> {
     }
 }
 
-fn storage_error(_: impl std::fmt::Display) -> String {
-    trama_core::diagnostic!("WARN", "recording: storage error");
+fn storage_error(err: StorageError) -> String {
+    trama_core::diagnostic!("WARN", "recording: storage error: {}", err.code());
     error_code::STORAGE_FAILED.to_owned()
 }
 
@@ -435,8 +437,12 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
         Ok(Ok(recording)) => recording,
         failed => {
             // Nothing was recorded: leave no empty meeting behind.
-            if lock(&core.library).discard_meeting(meeting_id).is_err() {
-                trama_core::diagnostic!("WARN", "cannot remove the meeting that did not record");
+            if let Err(err) = lock(&core.library).discard_meeting(meeting_id) {
+                trama_core::diagnostic!(
+                    "WARN",
+                    "cannot remove the meeting that did not record: {}",
+                    err.code()
+                );
             }
             return Err(match failed {
                 Ok(Err(err)) => capture_error(&err),
@@ -448,11 +454,12 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
         // Without its tracks the meeting cannot be transcribed: stop at once.
         let code = storage_error(err);
         let _ = recording.stop();
-        if lock(&core.library)
-            .set_meeting_failed(meeting_id, &code)
-            .is_err()
-        {
-            trama_core::diagnostic!("WARN", "cannot mark the meeting as failed");
+        if let Err(err) = lock(&core.library).set_meeting_failed(meeting_id, &code) {
+            trama_core::diagnostic!(
+                "WARN",
+                "cannot mark meeting {meeting_id} as failed: {}",
+                err.code()
+            );
         }
         return Err(code);
     }

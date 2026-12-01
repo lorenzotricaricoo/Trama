@@ -565,13 +565,13 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
             return;
         };
         let (heading, body) = notification_text(&l10n, new, title);
-        if (app
+        if app
             .notification()
             .builder()
             .title(heading)
             .body(body)
-            .show())
-        .is_err()
+            .show()
+            .is_err()
         {
             trama_core::diagnostic!("WARN", "cannot show the doubts notification");
         }

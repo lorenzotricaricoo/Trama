@@ -11,7 +11,7 @@ use tauri::State;
 use trama_core::curator::pages::{PERSON_SECTIONS, PROJECT_SECTIONS, parse_body};
 use trama_core::jobs::lock;
 use trama_core::storage::{
-    Id, Library, ModelTask, Page, PageCitation, PageSubject, PageVersion, Timestamp,
+    Id, Library, ModelTask, Page, PageCitation, PageSubject, PageVersion, StorageError, Timestamp,
 };
 
 use crate::jobs::Core;
@@ -98,8 +98,8 @@ pub struct PageVersionPayload {
     pub sources: Vec<SourcePayload>,
 }
 
-fn storage_error(_: impl std::fmt::Display) -> String {
-    trama_core::diagnostic!("WARN", "cannot read the pages");
+fn storage_error(err: StorageError) -> String {
+    trama_core::diagnostic!("WARN", "cannot read the pages: {}", err.code());
     "storage".to_owned()
 }
 

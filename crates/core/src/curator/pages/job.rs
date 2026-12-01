@@ -256,9 +256,13 @@ impl JobHandler for WritePage {
             .attempt(job, ctx, prepared)
             .map_err(providers::bad_content_is_final);
         if result.is_err()
-            && let Err(_err) = ctx.library().restore_page_stale(page_id, stale_since)
+            && let Err(err) = ctx.library().restore_page_stale(page_id, stale_since)
         {
-            crate::diagnostic!("WARN", "cannot mark page {page_id} stale again");
+            crate::diagnostic!(
+                "WARN",
+                "cannot mark page {page_id} stale again: {}",
+                err.code()
+            );
         }
         ctx.progress(1.0);
         result

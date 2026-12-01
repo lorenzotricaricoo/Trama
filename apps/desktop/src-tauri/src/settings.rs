@@ -181,9 +181,9 @@ pub async fn blocking<T: Send + 'static>(
         })?
 }
 
-/// A storage error as a code; the detail goes to the log.
-pub fn storage_code(_: StorageError) -> String {
-    trama_core::diagnostic!("WARN", "settings storage error");
+/// A storage error as a code; its kind goes to the log.
+pub fn storage_code(err: StorageError) -> String {
+    trama_core::diagnostic!("WARN", "settings storage error: {}", err.code());
     match err {
         StorageError::Invalid(_) => INVALID_SETTING.to_owned(),
         _ => STORAGE_ERROR.to_owned(),
@@ -452,10 +452,15 @@ pub fn reveal_library(settings: State<'_, Settings>) -> Result<(), String> {
     show_folder(&settings.open_library)
 }
 
+/// Shows the folder of the diagnostic log in the Finder, creating it if nothing was
+/// logged yet (#195).
 #[tauri::command]
 pub fn reveal_logs() -> Result<(), String> {
     let path = trama_core::diagnostics::directory().ok_or_else(|| INTERNAL_ERROR.to_owned())?;
-    std::fs::create_dir_all(path).map_err(|_| INTERNAL_ERROR.to_owned())?;
+    std::fs::create_dir_all(path).map_err(|err| {
+        trama_core::diagnostic!("WARN", "cannot create the log folder: io:{:?}", err.kind());
+        INTERNAL_ERROR.to_owned()
+    })?;
     show_folder(path)
 }
 
@@ -467,8 +472,12 @@ fn show_folder(path: &Path) -> Result<(), String> {
             .arg(path)
             .spawn()
             .map(drop)
-            .map_err(|_| {
-                trama_core::diagnostic!("WARN", "cannot show folder in Finder");
+            .map_err(|err| {
+                trama_core::diagnostic!(
+                    "WARN",
+                    "cannot show a folder in the Finder: io:{:?}",
+                    err.kind()
+                );
                 INTERNAL_ERROR.to_owned()
             })
     }

@@ -21,7 +21,13 @@ Please include:
 You will receive an answer as soon as possible. Once the problem is confirmed and
 fixed, it will be disclosed through a GitHub security advisory.
 
-Daily diagnostic logs stay on the device for seven UTC dates. Entries contain the
-time, severity, Rust module, operation and technical identifiers or counts. Source
-text, quotes, credentials, provider response bodies, file paths and device names
-are excluded. Settings → Data opens the log folder in Finder.
+## What the diagnostic log holds
+
+Trama writes a daily diagnostic log on the Mac, in `~/Library/Logs/Trama`, kept for
+seven days and never sent anywhere. A line holds the time, the level, the Rust module,
+the operation, and technical identifiers, counts and error codes. It never holds the
+text of your meetings and notes, quotes, titles or names, API keys, a provider's reply,
+device names, or file paths, with one exception: if deleting the library fails after it
+was moved to the Trash, the log says where it is in the Trash, so you can find it.
+Settings › Data and privacy shows the folder, with *Show in Finder*. If you attach a log
+to a report, read it first; it is plain text.

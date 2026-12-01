@@ -1318,6 +1318,15 @@ fn unreadable_reread_marker_does_not_start_another_pass() {
             "private-corrupt-marker",
         )
         .unwrap();
+    // Unreadable means done, before and after the pass looks at it (CU-20).
+    assert!(!library.needs_backlog_reread(recent).unwrap());
     assert_eq!(library.next_backlog_reread().unwrap(), None);
     assert!(!library.needs_backlog_reread(recent).unwrap());
+    assert_eq!(
+        library
+            .setting(setting_key::CURATOR_BACKLOG_REREAD)
+            .unwrap()
+            .as_deref(),
+        Some(Id::nil().to_string().as_str())
+    );
 }

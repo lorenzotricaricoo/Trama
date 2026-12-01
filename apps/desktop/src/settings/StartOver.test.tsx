@@ -17,6 +17,7 @@ const appSettings: AppSettings = {
   globalShortcut: 'Alt+Super+KeyR',
   defaultGlobalShortcut: 'Alt+Super+KeyR',
   globalShortcutError: null,
+  logDirectory: '/Users/test/Library/Logs/Trama',
   library: {
     current: '/Users/test/Library/Application Support/Trama/Library',
     next: '/Users/test/Library/Application Support/Trama/Library',

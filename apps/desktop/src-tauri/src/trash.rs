@@ -75,8 +75,12 @@ pub fn delete_pending_audio(library: &SharedLibrary) {
         let library = lock(library);
         match library.pending_audio_deletions() {
             Ok(pending) => (library.root().to_path_buf(), pending),
-            Err(_) => {
-                trama_core::diagnostic!("WARN", "cannot read the audio waiting to be deleted");
+            Err(err) => {
+                trama_core::diagnostic!(
+                    "WARN",
+                    "cannot read the audio waiting to be deleted: {}",
+                    err.code()
+                );
                 return;
             }
         }
@@ -92,11 +96,12 @@ pub fn delete_pending_audio(library: &SharedLibrary) {
             failed.len()
         );
     }
-    if lock(library)
-        .settle_audio_deletions(&pending, &failed)
-        .is_err()
-    {
-        trama_core::diagnostic!("WARN", "cannot record the audio left to delete");
+    if let Err(err) = lock(library).settle_audio_deletions(&pending, &failed) {
+        trama_core::diagnostic!(
+            "WARN",
+            "cannot record the audio left to delete: {}",
+            err.code()
+        );
     }
 }
 
@@ -109,8 +114,9 @@ pub fn delete_for_good(library: &mut Library, id: Id) -> Result<(), String> {
 
 /// Removes for good what has been in the trash for 30 days. Returns how many sources went;
 /// their audio is deleted by [`delete_pending_audio`].
-pub fn purge_expired(library: &mut Library) -> Result<usize, String> {
-    let purged = library.purge_expired_trash().map_err(storage_error)?;
+/// The core's error, whose code goes to the log (#195).
+pub fn purge_expired(library: &mut Library) -> Result<usize, StorageError> {
+    let purged = library.purge_expired_trash()?;
     Ok(purged.sources.len())
 }
 
@@ -220,7 +226,7 @@ fn run_purge<R: Runtime>(app: &AppHandle<R>, library: &SharedLibrary) {
                 );
                 sources_changed(app);
             }
-            Err(_) => trama_core::diagnostic!("WARN", "cannot purge the trash"),
+            Err(err) => trama_core::diagnostic!("WARN", "cannot purge the trash: {}", err.code()),
         }
         std::thread::sleep(PURGE_EVERY);
     }
@@ -361,13 +367,13 @@ mod tests {
         clock
             .0
             .fetch_add((TRASH_RETENTION_DAYS - 1) * DAY_MS, Ordering::SeqCst);
-        assert_eq!(purge_expired(&mut library), Ok(1));
+        assert_eq!(purge_expired(&mut library).unwrap(), 1);
         let left: Vec<String> = trash_list(&library)
             .unwrap()
             .into_iter()
             .map(|row| row.source.id)
             .collect();
         assert_eq!(left, [recent.id.to_string()]);
-        assert_eq!(purge_expired(&mut library), Ok(0));
+        assert_eq!(purge_expired(&mut library).unwrap(), 0);
     }
 }

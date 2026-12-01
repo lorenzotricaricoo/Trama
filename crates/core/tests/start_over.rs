@@ -960,11 +960,15 @@ fn a_folder_with_other_files_is_not_deleted() {
     let filled = fill(&mut setup.library, &setup.clock);
     let root = setup.root();
     std::fs::write(root.join("thesis.pdf"), b"%PDF").unwrap();
+    std::fs::write(root.join("thesis.pdf.bak"), b"%PDF").unwrap();
     let trash = setup.trash();
+    let refused = setup.library.delete_library(&trash).unwrap_err();
     assert!(matches!(
-        setup.library.delete_library(&trash),
-        Err(StorageError::OtherFiles(name)) if name == "thesis.pdf"
+        &refused,
+        StorageError::OtherFiles { first, count: 2 } if first.starts_with("thesis.pdf")
     ));
+    // The log gets the kind, never the names.
+    assert_eq!(refused.code(), "other_files");
     assert!(root.join("thesis.pdf").is_file());
     assert!(setup.library.source(filled.note.id).is_ok());
     assert_eq!(std::fs::read_dir(setup.trash_dir()).unwrap().count(), 0);

@@ -296,7 +296,9 @@ fn read_model<R: Runtime>(app: &AppHandle<R>) -> Model {
                     .map(|source| (source.id, source.title))
                     .collect();
             }
-            Err(_) => trama_core::diagnostic!("WARN", "cannot list the latest meetings"),
+            Err(err) => {
+                trama_core::diagnostic!("WARN", "cannot list the latest meetings: {}", err.code());
+            }
         }
     }
     Model {

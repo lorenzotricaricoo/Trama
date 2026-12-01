@@ -221,9 +221,9 @@ impl TaskModelClient {
                 input_tokens: usage.input_tokens,
                 output_tokens: usage.output_tokens,
             };
-            if let Err(_err) = lock(&library).record_usage(&record) {
+            if let Err(err) = lock(&library).record_usage(&record) {
                 // Losing one usage row must not fail a reply that was already paid for.
-                crate::diagnostic!("WARN", "cannot record model usage");
+                crate::diagnostic!("WARN", "cannot record model usage: {}", err.code());
             }
         });
         self.client = self.client.with_usage_hook(hook).with_request_guard(guard);

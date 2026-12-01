@@ -317,7 +317,10 @@ fn recording_texts(l10n: &Localizer) -> recording::Texts {
 /// Starts the desktop app.
 pub fn run() {
     let context = tauri::generate_context!();
+    // First, before anything is logged: the development build (`Trama Dev`) keeps its own
+    // log folder, as it keeps its own library.
     trama_core::diagnostics::initialize(context.config().identifier.ends_with(".dev"));
+    trama_core::diagnostics::log_panics();
     let login_item = background::login_item_name(&context.config().identifier);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -500,7 +503,13 @@ pub fn run() {
             if let Some(core) = opening.core {
                 match trama_core::jobs::lock(&core.library).active_jobs() {
                     Ok(jobs) => activity::seed(app.handle(), &jobs),
-                    Err(_) => trama_core::diagnostic!("WARN", "cannot read the queued jobs"),
+                    Err(err) => {
+                        trama_core::diagnostic!(
+                            "WARN",
+                            "cannot read the queued jobs: {}",
+                            err.code()
+                        );
+                    }
                 }
                 // What has been in the trash for 30 days goes now, then once a day.
                 trash::start_purge(app.handle(), Arc::clone(&core.library));

@@ -306,8 +306,12 @@ impl Library {
         // later write would land in it, the library's own included (they are savepoints
         // and only release), and be lost when the app quits. Undo it all instead.
         let left_open = outermost && !self.conn.is_autocommit();
-        if left_open && let Err(_err) = self.conn.execute_batch("ROLLBACK") {
-            crate::diagnostic!("WARN", "cannot roll back a transaction left open");
+        if left_open && let Err(err) = self.conn.execute_batch("ROLLBACK") {
+            crate::diagnostic!(
+                "WARN",
+                "cannot roll back a transaction left open: {}",
+                StorageError::from(err).code()
+            );
         }
         debug_assert!(!outermost || self.conn.is_autocommit());
         match outcome {
@@ -331,10 +335,14 @@ impl Library {
         let rolled_back = self.conn.execute_batch(&format!(
             "ROLLBACK TO {TRANSACTION_SAVEPOINT}; RELEASE {TRANSACTION_SAVEPOINT}"
         ));
-        if let Err(_err) = rolled_back {
+        if let Err(err) = rolled_back {
             // SQLite undoes the whole transaction on its own after some errors (a full
             // disk, an I/O error), and then the savepoint is gone: nothing is left to undo.
-            crate::diagnostic!("WARN", "cannot roll back a transaction");
+            crate::diagnostic!(
+                "WARN",
+                "cannot roll back a transaction: {}",
+                StorageError::from(err).code()
+            );
         }
     }
 }
