@@ -2978,6 +2978,9 @@ fn the_diagnostic_log_of_a_run_holds_no_source_text() {
     );
 }
 
+/// What the library reports to the `knowledge` event of the app, in order.
+type Seen = Arc<Mutex<Vec<(u64, Vec<KnowledgeKind>)>>>;
+
 /// A curator run tells the screens what it changed (#197): the `knowledge` event of the
 /// app follows each commit of the run, with growing revisions.
 #[test]
@@ -2990,7 +2993,7 @@ fn a_curator_run_tells_the_screens_what_it_changed() {
         user_project(&mut library, "Faro", "Portale web self-service.");
         meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO])
     };
-    let seen: Arc<Mutex<Vec<(u64, Vec<KnowledgeKind>)>>> = Arc::default();
+    let seen: Seen = Arc::default();
     let sink = Arc::clone(&seen);
     setup
         .lib()

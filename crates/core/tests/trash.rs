@@ -41,10 +41,11 @@ fn a_source_expires_thirty_days_after_it_was_trashed() {
 #[test]
 fn the_purge_tells_the_screens_when_something_went() {
     let (_dir, clock, mut library) = library();
-    let note = library.create_note("Old", "Gone after thirty days").unwrap();
+    let note = library
+        .create_note("Old", "Gone after thirty days")
+        .unwrap();
     library.trash(note.id).unwrap();
-    let seen: std::sync::Arc<std::sync::Mutex<Vec<Vec<KnowledgeKind>>>> =
-        std::sync::Arc::default();
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<Vec<KnowledgeKind>>>> = std::sync::Arc::default();
     let sink = std::sync::Arc::clone(&seen);
     library
         .observe_knowledge(move |_, kinds| sink.lock().unwrap().push(kinds))
