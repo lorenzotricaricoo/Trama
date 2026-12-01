@@ -109,7 +109,10 @@ export interface Navigation {
    * person; for these two, optionally at an item.
    */
   navigate: (screen: ScreenId, id?: string, at?: Place) => void;
-  /** Opens the merge target after removing every history entry for the merged-away record. */
+  /**
+   * After `removedId` was merged into `targetId` (a project or a person): opens the target
+   * and takes the page merged away out of the history, so Back does not open it.
+   */
   mergeTo: (screen: 'project' | 'people', removedId: string, targetId: string) => void;
   back: () => void;
   /**
@@ -187,15 +190,25 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
 
   const mergeTo = useCallback(
     (screen: 'project' | 'people', removedId: string, targetId: string) => {
-      setState((current) => ({
-        screen,
-        id: targetId,
-        entry: nextEntry(),
-        history: current.history.filter(
-          (route) => !(route.screen === screen && route.id === removedId),
-        ),
-        direction: towards(current.screen, screen),
-      }));
+      setState((current) => {
+        // The page merged away no longer exists: Back skips it. Two pages it separated,
+        // now side by side, are one step, and so is the target right behind it.
+        const history: Route[] = [];
+        for (const route of current.history) {
+          if (route.screen === screen && route.id === removedId) continue;
+          const last = history.at(-1);
+          if (last?.screen === route.screen && last.id === route.id) continue;
+          history.push(route);
+        }
+        while (history.at(-1)?.screen === screen && history.at(-1)?.id === targetId) history.pop();
+        return {
+          screen,
+          id: targetId,
+          entry: nextEntry(),
+          history,
+          direction: towards(current.screen, screen),
+        };
+      });
     },
     [],
   );
