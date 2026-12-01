@@ -192,6 +192,61 @@ describe('Note page: the curator (phase 2)', () => {
     expect(view.hasFocus).toBe(true);
   });
 
+  it('selects the passage of a note imported with Windows line ends', async () => {
+    // The core counts the `\r` of each line end; the editor turns `\r\n` into `\n`.
+    core.body = BODY.replaceAll('\n', '\r\n');
+    const stale = 'what the curator read once';
+    const start = Array.from(core.body).length - 'Ask Giulia for the list of groups'.length;
+    const end = start + 'Ask Giulia'.length;
+    const item = knowledge().items[0];
+    core.knowledge = knowledge({
+      curator: 'stale',
+      items: [
+        {
+          ...item!,
+          citations: [
+            {
+              sourceId: NOTE_ID,
+              role: 'opened',
+              atMs: null,
+              quote: stale,
+              charStart: start,
+              charEnd: end,
+            },
+          ],
+        },
+      ],
+    });
+    const { user } = show();
+    const column = await aside();
+    await user.click(within(column).getByRole('button', { name: `Open the passage “${stale}”` }));
+    const view = await editorView();
+    await waitFor(() => {
+      const { from, to } = view.state.selection.main;
+      expect(view.state.sliceDoc(from, to)).toBe('Ask Giulia');
+    });
+  });
+
+  it('names the passage for a screen reader with spaces, not the separator shown', async () => {
+    const quote = '## Roles for Atlas\n- [ ] Ask Giulia';
+    const item = knowledge().items[0];
+    core.knowledge = knowledge({
+      items: [
+        {
+          ...item!,
+          citations: [
+            { sourceId: NOTE_ID, role: 'opened', atMs: null, quote, charStart: 0, charEnd: 1 },
+          ],
+        },
+      ],
+    });
+    show();
+    const column = await aside();
+    expect(
+      within(column).getByRole('button', { name: 'Open the passage “Roles for Atlas Ask Giulia”' }),
+    ).toBeInTheDocument();
+  });
+
   it('finds the passage where it moved, and says so when it is gone', async () => {
     // Text written above the passage since the curator read it.
     core.body = `A new first line.\n\n${BODY}`;

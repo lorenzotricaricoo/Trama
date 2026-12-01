@@ -28,20 +28,37 @@ describe('plainQuote', () => {
     );
   });
 
-  it('joins lines into one with a separator between them', () => {
+  it('joins lines into one with a separator between two blocks', () => {
     expect(plainQuote('- one\n- two')).toBe('one · two');
+    expect(plainQuote('- one\r\n- two')).toBe('one · two');
     expect(
       plainQuote('## Next steps\n**Anna Rossi**: finish the analysis\n- [ ] send the keys'),
     ).toBe('Next steps · Anna Rossi: finish the analysis · send the keys');
-    // Blank lines don't add separators.
+    // A blank line ends a paragraph, however many there are.
     expect(plainQuote('Confirm the terms\n\n\nReview them in January')).toBe(
       'Confirm the terms · Review them in January',
     );
+    // So do the start and the end of a block quote.
+    expect(plainQuote('Intro\n> quoted')).toBe('Intro · quoted');
+    expect(plainQuote('> quoted\nafter')).toBe('quoted · after');
   });
 
-  it('needs no separator after a line that ends a sentence or a clause', () => {
+  it('runs a paragraph wrapped on several lines on after a space, as Markdown shows it', () => {
+    expect(plainQuote('We need to finish\nthe analysis by Friday')).toBe(
+      'We need to finish the analysis by Friday',
+    );
+    expect(plainQuote('> a\n> b')).toBe('a b');
+    expect(plainQuote('- send the keys\n  to Giulia')).toBe('send the keys to Giulia');
+  });
+
+  it('needs no separator after a block that ends a sentence or a clause', () => {
+    expect(plainQuote('We agreed.\n\nAnna sends it')).toBe('We agreed. Anna sends it');
     expect(plainQuote('We agreed.\nAnna sends it')).toBe('We agreed. Anna sends it');
     expect(plainQuote('Two things:\n- one\n- two')).toBe('Two things: one · two');
-    expect(plainQuote('**Done?**\nYes')).toBe('Done? Yes');
+    expect(plainQuote('## Done?\nYes')).toBe('Done? Yes');
+  });
+
+  it('puts the separator asked for between two blocks', () => {
+    expect(plainQuote('## Next steps\n- send the keys', ' ')).toBe('Next steps send the keys');
   });
 });

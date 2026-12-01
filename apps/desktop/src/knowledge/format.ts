@@ -129,25 +129,47 @@ function plainLine(line: string): string {
     .trim();
 }
 
-/** A line that ends a sentence or a clause: the next one follows it after a space. */
+/** Text that ends a sentence or a clause: what follows needs no separator. */
 const ENDS_CLAUSE = /[.,;:!?…]["'”’)\]]*$/;
+
+/** A line that starts a block of its own: a heading, a list item, a numbered item. */
+const STARTS_BLOCK = /^\s*(?:>\s*)*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s)/;
+/** A heading: the line after it starts a new block even without a blank line. */
+const HEADING = /^\s*(?:>\s*)*#{1,6}\s/;
+/** A line inside a block quote. */
+const QUOTED = /^\s*>/;
 
 /**
  * A quote from a note as plain text: the Markdown marks (emphasis, code, headings, list and
- * quote markers, links, images) are dropped and the lines run together on one, with " · "
- * between two lines unless the first ends a sentence or a clause, so a heading and the list
- * under it don't read as one sentence. Display only: the stored quote is left as it is, so
- * it still matches the source it is opened in.
+ * quote markers, links, images) are dropped and the lines run together on one. Between two
+ * blocks (after a blank line or a heading, before a heading or a list item, into or out of
+ * a block quote) goes `separator`, so a heading and the list under it don't read as one
+ * sentence; not after a block that ends a sentence or a clause. A paragraph wrapped on
+ * several lines goes on after a space, as Markdown shows it. Display only: the stored
+ * quote is left as it is, so it still matches the source it is opened in.
  */
-export function plainQuote(quote: string): string {
-  return quote
-    .split('\n')
-    .map(plainLine)
-    .filter(Boolean)
-    .reduce(
-      (text, line) => (text ? `${text}${ENDS_CLAUSE.test(text) ? ' ' : ' · '}${line}` : line),
-      '',
-    );
+export function plainQuote(quote: string, separator = ' · '): string {
+  let text = '';
+  let blankBefore = false;
+  let afterHeading = false;
+  let quoted = false;
+  for (const raw of quote.split(/\r\n?|\n/)) {
+    const line = plainLine(raw);
+    if (!line) {
+      blankBefore = true;
+      continue;
+    }
+    const inQuote = QUOTED.test(raw);
+    if (text) {
+      const boundary = blankBefore || afterHeading || STARTS_BLOCK.test(raw) || inQuote !== quoted;
+      text += boundary && !ENDS_CLAUSE.test(text) ? separator : ' ';
+    }
+    text += line;
+    blankBefore = false;
+    afterHeading = HEADING.test(raw);
+    quoted = inQuote;
+  }
+  return text;
 }
 
 /**

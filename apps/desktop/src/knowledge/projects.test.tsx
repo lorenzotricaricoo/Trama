@@ -758,6 +758,22 @@ describe('Opening citations', () => {
     });
     expect(findPassage('😀', { quote: 'old', start: 1, end: 2 })).toBeUndefined();
   });
+
+  it('finds the passage of a note imported with Windows line ends where the editor has it', () => {
+    // The core counts the `\r` of each line end; the editor has one `\n` there.
+    expect(findPassage('a\r\nb\r\nchanged text', { quote: 'old', start: 6, end: 13 })).toEqual({
+      from: 4,
+      to: 11,
+    });
+    expect(findPassage('a\rb\rchanged text', { quote: 'old', start: 4, end: 11 })).toEqual({
+      from: 4,
+      to: 11,
+    });
+    // A quote over two lines, with the line end it was quoted with.
+    expect(
+      findPassage('x\r\n- one\r\n- two', { quote: '- one\r\n- two', start: null, end: null }),
+    ).toEqual({ from: 2, to: 13 });
+  });
 });
 
 describe('Brief', () => {

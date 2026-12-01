@@ -183,7 +183,8 @@ function CitationJump({
   return (
     <Button
       className="sk-ts"
-      aria-label={t('source-open-passage', { quote: plainQuote(citation.quote) })}
+      // A screen reader reads " · " out loud: the blocks are joined by a plain space.
+      aria-label={t('source-open-passage', { quote: plainQuote(citation.quote, ' ') })}
       onPress={() => onCite(citation)}
     >
       {t('history-passage')}
