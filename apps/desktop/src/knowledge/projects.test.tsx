@@ -17,8 +17,10 @@ import { ProjectsScreen } from './ProjectsScreen';
 const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   page: null as unknown,
-  /** get_project_page rejects while true. */
-  pageFails: false,
+  /** get_project_page waits for this, when set. */
+  hold: null as Promise<void> | null,
+  /** get_project_page rejects with this code while set. */
+  pageFails: null as string | null,
   knowledge: undefined as
     undefined | ((event: { payload: { revision: number; kinds: string[] } }) => void),
   versions: [] as unknown[],
@@ -40,7 +42,9 @@ vi.mock('@tauri-apps/api/core', () => ({
     core.calls.push({ cmd, args });
     switch (cmd) {
       case 'get_project_page':
-        return core.pageFails ? Promise.reject('storage') : Promise.resolve(core.page);
+        return (core.hold ?? Promise.resolve()).then(() =>
+          core.pageFails ? Promise.reject(core.pageFails) : core.page,
+        );
       case 'list_page_versions':
         return Promise.resolve(core.versions);
       case 'get_page_version':
@@ -243,7 +247,8 @@ function renderProject(props: Partial<Parameters<typeof ProjectScreen>[0]> = {})
 beforeEach(() => {
   core.calls = [];
   core.page = page();
-  core.pageFails = false;
+  core.pageFails = null;
+  core.hold = null;
   core.versions = [];
   core.version = {};
 });
@@ -284,22 +289,58 @@ describe('Project page', () => {
   });
 
   it('shows a failed read as failed, and reads again with Try again', async () => {
-    core.pageFails = true;
+    core.pageFails = 'storage';
     const { user } = renderProject();
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByText('Cannot open this project')).toBeInTheDocument();
+    expect(within(alert).getByText(/could not be read just now/)).toBeInTheDocument();
+    expect(within(alert).queryByText(/may have been removed/)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 1, name: /Atlas/ })).not.toBeInTheDocument();
 
-    core.pageFails = false;
+    core.pageFails = null;
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { level: 1, name: /Atlas/ })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('says a project that is gone may have been removed', async () => {
+    core.pageFails = 'project_not_found';
+    renderProject();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText(/may have been removed/)).toBeInTheDocument();
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('shows no old page while a failed read is tried again', async () => {
+    const { user } = renderProject();
+    await screen.findByRole('heading', { level: 1, name: /Atlas/ });
+    core.pageFails = 'storage';
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items'] } }));
+    const alert = await screen.findByRole('alert');
+    // The retry waits: nothing of the old page shows meanwhile.
+    let release = () => {};
+    core.pageFails = null;
+    core.hold = new Promise<void>((resolve) => (release = resolve));
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(screen.queryByRole('heading', { level: 1, name: /Atlas/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    act(() => release());
+    expect(await screen.findByRole('heading', { level: 1, name: /Atlas/ })).toBeInTheDocument();
+  });
+
+  it('reads again only for what the page shows', async () => {
+    renderProject();
+    await screen.findByRole('heading', { level: 1, name: /Atlas/ });
+    const before = commands('get_project_page').length;
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['trash', 'doubts'] } }));
+    await act(async () => {});
+    expect(commands('get_project_page')).toHaveLength(before);
+  });
+
   it('shows a reread that fails after a change as failed, not the old page', async () => {
     renderProject();
     await screen.findByRole('heading', { level: 1, name: /Atlas/ });
-    core.pageFails = true;
+    core.pageFails = 'storage';
     act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items'] } }));
     expect(await screen.findByText('Cannot open this project')).toBeInTheDocument();
   });

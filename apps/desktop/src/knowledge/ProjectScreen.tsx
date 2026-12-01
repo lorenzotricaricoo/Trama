@@ -1,11 +1,10 @@
-import { useCoreQuery } from './useCoreQuery';
-import { useKnowledgeRevision } from './useKnowledgeRevision';
 import { motion, type Variants } from 'motion/react';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle';
 import type { SourceRow } from '../notes/api';
+import { errorCode } from '../recording/errors';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
@@ -40,7 +39,9 @@ import { ProjectStylePicker } from './ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise, Tile } from './Tile';
 import { useChangeNotice, useUndoRedo } from './useChangeNotice';
+import { useCoreQuery } from './useCoreQuery';
 import { useItemFocus } from './useItemFocus';
+import { useKnowledgeRevision, type KnowledgeKind } from './useKnowledgeRevision';
 import './knowledge.css';
 
 interface ProjectScreenProps {
@@ -60,6 +61,9 @@ interface ProjectScreenProps {
   /** An item to show highlighted, found by the command bar. */
   focusItemId?: string;
 }
+
+/** What the page shows: it reads again when one of them changes. */
+const SHOWN: readonly KnowledgeKind[] = ['projects', 'items', 'people', 'sources', 'pages'];
 
 const list: Variants = { show: { transition: { staggerChildren: 0.05, delayChildren: 0.03 } } };
 
@@ -82,9 +86,10 @@ export default function ProjectScreen({
   const { t } = useI18n();
   const format = useSourceFormat();
   const day = useDay();
-  const revision = useKnowledgeRevision();
-  const query = useCoreQuery(() => getProjectPage(projectId), [projectId, revision]);
-  const page = query.data?.project.id === projectId ? query.data : undefined;
+  const query = useCoreQuery(() => getProjectPage(projectId), [projectId], { kinds: SHOWN });
+  const page = query.data;
+  // The history drawer reads again on the same changes.
+  const revision = useKnowledgeRevision(SHOWN);
   const [merging, setMerging] = useState(false);
   const [history, setHistory] = useState(false);
   const title = useRef<EditableTitleHandle>(null);
@@ -125,7 +130,11 @@ export default function ProjectScreen({
             <FoldersIcon />
           </span>
           <h1 className="empty-title">{t('project-load-failed-title')}</h1>
-          <p className="empty-body">{t('project-load-failed-body')}</p>
+          <p className="empty-body">
+            {errorCode(query.error) === 'project_not_found'
+              ? t('project-load-failed-body')
+              : t('project-load-failed-error')}
+          </p>
           <Button className="btn" onPress={query.retry}>
             {t('project-load-failed-retry')}
           </Button>
