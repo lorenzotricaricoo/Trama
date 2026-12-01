@@ -374,6 +374,7 @@ settings-error-trash-failed = The library couldn't be moved to the Trash. Nothin
 settings-error-trash-failed-closed = The library couldn't be moved to the Trash, and nothing was deleted, but it couldn't be opened again. Quit Trama and open it again.
 settings-error-library-is-link = The library folder is a link to another folder: only the link would go to the Trash, and the library would stay where it is. Choose the real folder with Change…, then try again.
 settings-error-library-put-back = No new library could be created, so the old one was put back where it was. Nothing was deleted.
+settings-error-library-put-back-closed = No new library could be created, so the old one was put back where it was, and nothing was deleted, but it couldn't be opened again. Quit Trama and open it again.
 settings-error-library-not-recreated = The library is in the Trash, but a new one couldn't be created. Quit Trama; to keep the old library, put it back from the Trash before opening Trama again.
 settings-error-model-not-enough-space = There isn't enough free space on the disk for the model.
 settings-error-model-network = The download was interrupted. Check the connection and resume it.

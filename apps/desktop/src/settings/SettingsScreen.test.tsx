@@ -940,6 +940,7 @@ const SETTINGS_CODES = [
   'library_is_link',
   'trash_failed_closed',
   'library_put_back',
+  'library_put_back_closed',
 ];
 const WARNINGS = ['library_maybe_synced', 'library_exists'];
 const NOTICES = ['settings_reset', 'settings_unreadable', 'library_unavailable', 'library_failed'];

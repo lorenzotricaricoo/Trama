@@ -35,6 +35,8 @@ pub const TRASH_FAILED: &str = "trash_failed";
 pub const TRASH_FAILED_CLOSED: &str = "trash_failed_closed";
 /// No new library could be created, so the old one was put back: nothing was deleted.
 pub const LIBRARY_PUT_BACK: &str = "library_put_back";
+/// The old library was put back, but could not be opened again: restart Trama.
+pub const LIBRARY_PUT_BACK_CLOSED: &str = "library_put_back_closed";
 /// The library is in the Trash, but no new one could be created: restart Trama.
 pub const LIBRARY_NOT_RECREATED: &str = "library_not_recreated";
 
@@ -84,7 +86,10 @@ fn error_code(err: StorageError) -> String {
         StorageError::TrashFailed {
             reopened: false, ..
         } => TRASH_FAILED_CLOSED.to_owned(),
-        StorageError::PutBack { .. } => LIBRARY_PUT_BACK.to_owned(),
+        StorageError::PutBack { reopened: true, .. } => LIBRARY_PUT_BACK.to_owned(),
+        StorageError::PutBack {
+            reopened: false, ..
+        } => LIBRARY_PUT_BACK_CLOSED.to_owned(),
         StorageError::NotRecreated { .. } => LIBRARY_NOT_RECREATED.to_owned(),
         _ => STORAGE_ERROR.to_owned(),
     }
@@ -306,6 +311,14 @@ mod tests {
                     reopened: true,
                 },
                 LIBRARY_PUT_BACK,
+            ),
+            // Put back but closed: it says to restart, not that all is as it was.
+            (
+                StorageError::PutBack {
+                    reason: String::new(),
+                    reopened: false,
+                },
+                LIBRARY_PUT_BACK_CLOSED,
             ),
             (
                 StorageError::NotRecreated {

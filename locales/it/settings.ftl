@@ -374,6 +374,7 @@ settings-error-trash-failed = Non è stato possibile spostare la libreria nel Ce
 settings-error-trash-failed-closed = Non è stato possibile spostare la libreria nel Cestino, e non è stato cancellato niente, ma non è stato possibile riaprirla. Esci da Trama e riaprilo.
 settings-error-library-is-link = La cartella della libreria è un collegamento a un'altra cartella: nel Cestino finirebbe solo il collegamento, e la libreria resterebbe dov'è. Scegli la cartella vera con Cambia…, poi riprova.
 settings-error-library-put-back = Non è stato possibile creare una libreria nuova, quindi la vecchia è stata rimessa al suo posto. Non è stato cancellato niente.
+settings-error-library-put-back-closed = Non è stato possibile creare una libreria nuova, quindi la vecchia è stata rimessa al suo posto, e non è stato cancellato niente, ma non è stato possibile riaprirla. Esci da Trama e riaprilo.
 settings-error-library-not-recreated = La libreria è nel Cestino, ma non è stato possibile crearne una nuova. Esci da Trama; per tenere la vecchia libreria, ripristinala dal Cestino prima di riaprire Trama.
 settings-error-model-not-enough-space = Non c'è abbastanza spazio libero sul disco per il modello.
 settings-error-model-network = Il download si è interrotto. Controlla la connessione e riprendilo.
