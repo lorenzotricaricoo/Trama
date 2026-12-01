@@ -39,6 +39,14 @@ record-notice-interrupted = Dispositivo audio perso: riprovo a collegarlo, la re
 record-notice-frames-dropped = Il Mac è sotto sforzo: qualche istante di audio potrebbe mancare.
 record-notice-write-failed = Non riesco a scrivere l'audio: il disco potrebbe essere pieno.
 record-notice-track-size-limit = La registrazione ha raggiunto la durata massima di una traccia.
+# Il pannello dopo che la registrazione si è fermata da sola. $clock è il tempo registrato, come 12:34.
+record-failed-title = Registrazione interrotta
+record-failed-capture = Qualcosa è andato storto nel salvare l'audio, quindi la registrazione si è fermata a { $clock }.
+record-failed-generic = Qualcosa è andato storto ({ $code }), quindi la registrazione si è fermata a { $clock }.
+record-failed-saved = Tutto quello che è stato registrato fino a quel momento è salvato, e il meeting è in trascrizione.
+record-failed-kept = Tutto quello che è stato registrato fino a quel momento è conservato: puoi trascriverlo dalla pagina del meeting.
+record-failed-again = Per continuare, avvia una nuova registrazione.
+record-close = Chiudi
 
 ## Errori della registrazione
 

@@ -125,9 +125,13 @@ struct TrackRuntime {
     device: String,
     audio_path: PathBuf,
     timing_path: PathBuf,
+    /// The WAV on disk, to repair if the writer failed.
+    audio_file: PathBuf,
     supervisor: Option<JoinHandle<()>>,
     writer: Option<JoinHandle<WriterOutcome>>,
     writer_tx: Sender<WriterMsg>,
+    /// Set when its writer or its supervisor failed.
+    failed: Arc<AtomicBool>,
 }
 
 /// A recording in progress. Stop it with [`stop`](Self::stop); dropping it also stops
@@ -139,6 +143,39 @@ pub struct Recording {
     stop: Arc<AtomicBool>,
     start_ns: u64,
     stopped: bool,
+}
+
+/// Runs the body of a capture thread. If it panics, the recording cannot go on: the
+/// track is marked failed, every supervisor is told to stop (so neither track goes on
+/// alone with nothing written for the other), and the observer gets
+/// [`CaptureEvent::Failed`]. Without this a dead writer went unnoticed until the stop,
+/// while the recording seemed to go on (#199, B23).
+fn guarded<T>(
+    source: Source,
+    thread: &str,
+    failed: &AtomicBool,
+    stop: &AtomicBool,
+    observer: &dyn CaptureObserver,
+    body: impl FnOnce() -> T,
+) -> Option<T> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
+        Ok(value) => Some(value),
+        Err(_) => {
+            // The panic itself went to the panic hook (the diagnostic log in the app).
+            failed.store(true, Ordering::Release);
+            stop.store(true, Ordering::Release);
+            let event = CaptureEvent::Failed {
+                source,
+                code: error_code::CAPTURE_FAILED,
+                detail: format!("the {thread} thread panicked"),
+            };
+            // The observer may be what panicked: it must not take the thread down again.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                observer.event(event);
+            }));
+            None
+        }
+    }
 }
 
 impl std::fmt::Debug for Recording {
@@ -223,7 +260,21 @@ impl Recording {
         };
         let unix_ms = unix_ms();
         for source in sources {
-            if let Err(err) = recording.start_track(source, &options, &observer, &dir, unix_ms) {
+            let started = recording
+                .start_track(source, &options, &observer, &dir, unix_ms)
+                .and_then(|()| {
+                    // A thread of a track already started failed meanwhile.
+                    if recording.failed() {
+                        Err(CaptureError::new(
+                            error_code::CAPTURE_FAILED,
+                            "a capture thread failed while starting",
+                        ))
+                    } else {
+                        Ok(())
+                    }
+                });
+            if let Err(err) = started {
+                // Nothing was recorded yet: leave nothing behind.
                 let _ = recording.finish();
                 for track in &recording.tracks {
                     let _ = std::fs::remove_file(options.library_root.join(&track.audio_path));
@@ -263,34 +314,22 @@ impl Recording {
             max_data_bytes: options.max_track_bytes,
         };
         let spawn_err = |e: std::io::Error| CaptureError::new(error_code::INTERNAL, e);
-        let writer_stop = self.stop.clone();
-        let writer_observer = observer.clone();
-        let writer = std::thread::Builder::new()
-            .name(format!("capture-writer-{}", source.as_str()))
-            .spawn(move || {
-                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    writer::run(cfg, writer_rx)
-                })) {
-                    Ok(outcome) => outcome,
-                    Err(_) => {
-                        // A writer owns one track's timeline and files. If it panics, stop
-                        // every supervisor so the other track cannot keep recording alone.
-                        writer_stop.store(true, Ordering::Release);
-                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            writer_observer.event(CaptureEvent::TrackProblem {
-                                source,
-                                code: error_code::WRITE_FAILED,
-                                detail: "capture writer panicked".to_owned(),
-                            });
-                        }));
-                        WriterOutcome {
-                            problems: vec![error_code::WRITE_FAILED],
-                            ..WriterOutcome::default()
-                        }
-                    }
-                }
-            })
-            .map_err(spawn_err)?;
+        let failed = Arc::new(AtomicBool::new(false));
+        let writer = {
+            let (failed, stop, observer) = (failed.clone(), self.stop.clone(), observer.clone());
+            std::thread::Builder::new()
+                .name(format!("capture-writer-{}", source.as_str()))
+                .spawn(move || {
+                    // A writer that panicked dropped its files on the way out: the audio
+                    // reached the disk, the sidecar was flushed, and the WAV header counts
+                    // up to the last checkpoint until `finish` repairs it.
+                    guarded(source, "writer", &failed, &stop, observer.as_ref(), || {
+                        writer::run(cfg, writer_rx)
+                    })
+                    .unwrap_or_default()
+                })
+                .map_err(spawn_err)?
+        };
 
         let (faults_tx, faults_rx) = mpsc::channel();
         let supervisor = Supervisor {
@@ -310,17 +349,34 @@ impl Recording {
             left_format: None,
         };
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
-        let handle = std::thread::Builder::new()
-            .name(format!("capture-{}", source.as_str()))
-            .spawn(move || supervisor.run(ready_tx));
+        let handle = {
+            let (failed, stop, observer) = (failed.clone(), self.stop.clone(), observer.clone());
+            std::thread::Builder::new()
+                .name(format!("capture-{}", source.as_str()))
+                .spawn(move || {
+                    // Its stream closes on the way out; before it is ready, `start` fails.
+                    let _ = guarded(
+                        source,
+                        "supervisor",
+                        &failed,
+                        &stop,
+                        observer.as_ref(),
+                        || {
+                            supervisor.run(ready_tx);
+                        },
+                    );
+                })
+        };
         let mut track = TrackRuntime {
             source,
             device: String::new(),
+            audio_file: dir.join(&wav_name),
             audio_path: rel_dir.join(wav_name),
             timing_path: rel_dir.join(timing_name),
             supervisor: None,
             writer: Some(writer),
             writer_tx,
+            failed,
         };
         let result = match handle {
             Ok(handle) => {
@@ -347,6 +403,14 @@ impl Recording {
         self.meeting_id
     }
 
+    /// Whether a capture thread failed ([`CaptureEvent::Failed`]): the recording stopped
+    /// by itself, and waits for [`stop`](Self::stop) to finish the files.
+    pub fn failed(&self) -> bool {
+        self.tracks
+            .iter()
+            .any(|track| track.failed.load(Ordering::Acquire))
+    }
+
     /// The tracks being recorded, ready for [`Library::add_track`].
     pub fn new_tracks(&self) -> Vec<NewTrack> {
         self.tracks
@@ -370,6 +434,11 @@ impl Recording {
     }
 
     /// Stops the streams, finishes the files and reports how the tracks went.
+    ///
+    /// After a capture thread failed ([`failed`](Self::failed)) the summary still
+    /// covers what was written: the track that failed has
+    /// [`error_code::CAPTURE_FAILED`] among its problems, and its WAV is repaired so its
+    /// header counts every frame on disk.
     pub fn stop(mut self) -> Result<RecordingSummary> {
         self.finish()
     }
@@ -390,10 +459,23 @@ impl Recording {
             let Some(handle) = track.writer.take() else {
                 continue;
             };
-            let Ok(outcome) = handle.join() else {
+            let Ok(mut outcome) = handle.join() else {
                 panicked = true;
                 continue;
             };
+            if track.failed.load(Ordering::Acquire) {
+                outcome.problems.push(error_code::CAPTURE_FAILED);
+                if outcome.format.is_none() && track.audio_file.exists() {
+                    // The writer itself failed: what it wrote is all there is.
+                    match repair_wav(&track.audio_file) {
+                        Ok(info) => {
+                            outcome.format = Some(info.format);
+                            outcome.frames = info.file_frames;
+                        }
+                        Err(err) => outcome.problems.push(err.code),
+                    }
+                }
+            }
             let duration_ms = outcome
                 .format
                 .map_or(0, |f| outcome.frames * 1000 / u64::from(f.sample_rate));
@@ -415,17 +497,8 @@ impl Recording {
         }
         if panicked {
             return Err(CaptureError::new(
-                error_code::WRITE_FAILED,
+                error_code::INTERNAL,
                 "a capture thread panicked",
-            ));
-        }
-        if summaries
-            .iter()
-            .any(|track| track.problems.contains(&error_code::WRITE_FAILED))
-        {
-            return Err(CaptureError::new(
-                error_code::WRITE_FAILED,
-                "capture writer failed",
             ));
         }
         Ok(RecordingSummary {

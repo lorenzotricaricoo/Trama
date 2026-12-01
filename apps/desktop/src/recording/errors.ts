@@ -46,6 +46,19 @@ export function recordingNoticeMessage(code: string | null): string | undefined 
   return code === null ? undefined : NOTICES[code];
 }
 
+/**
+ * Why the recording stopped by itself, by capture code (the panel's `recording-failed`
+ * event). Codes not listed get the generic message, with the code.
+ */
+const FAILURES: Record<string, string> = {
+  capture_failed: 'record-failed-capture',
+};
+
+/** The message id for why the recording stopped by itself. */
+export function recordingFailureMessage(code: string): string {
+  return FAILURES[code] ?? 'record-failed-generic';
+}
+
 /** An error as a code: commands reject with a string, anything else is unexpected. */
 export function errorCode(error: unknown): string {
   return typeof error === 'string' ? error : 'internal';

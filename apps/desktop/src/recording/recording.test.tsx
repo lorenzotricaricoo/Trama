@@ -67,6 +67,7 @@ vi.mock('@tauri-apps/api/core', () => ({
       }
       case 'set_recording_panel_compact':
       case 'show_recording_panel':
+      case 'close_recording_panel':
         return Promise.resolve(null);
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));
@@ -245,6 +246,58 @@ describe('Recording panel', () => {
     expect(commands('set_recording_panel_compact').at(-1)?.args).toEqual({ compact: false });
     await user.keyboard('{Meta>}{Alt>}r{/Alt}{/Meta}');
     expect(commands('stop_recording')).toHaveLength(1);
+  });
+
+  /** The recording stops by itself, as `stop_after_failure` in `recording.rs` sends it. */
+  function stopsByItself(transcribing: boolean) {
+    emit('recording-failed', {
+      meetingId: MEETING_ID,
+      code: 'capture_failed',
+      elapsedMs: 754_000,
+      transcribing,
+    });
+    core.status = null;
+    emit('recording-state', { recording: null, stoppedMeetingId: MEETING_ID });
+  }
+
+  it('says why the recording stopped by itself and what was saved, until closed', async () => {
+    const user = renderWith(<RecordingPanel />);
+    // Reduced to a pill, it opens again to say so.
+    await user.click(await screen.findByRole('button', { name: 'Reduce' }));
+    await waitFor(() => expect(core.handlers.has('recording-failed')).toBe(true));
+    stopsByItself(true);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Something went wrong while saving the audio, so the recording stopped at 12:34.',
+    );
+    expect(alert).toHaveTextContent(
+      'Everything recorded until then is saved, and the meeting is being transcribed.',
+    );
+    expect(screen.getByText('Recording stopped')).toBeInTheDocument();
+    expect(screen.getByRole('timer')).toHaveTextContent('12:34');
+    expect(commands('set_recording_panel_compact').at(-1)?.args).toEqual({ compact: false });
+    expect(screen.queryByRole('button', { name: 'Stop recording' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(commands('close_recording_panel')).toHaveLength(1);
+  });
+
+  it('points to the meeting page when the stopped recording could not be saved', async () => {
+    renderWith(<RecordingPanel />);
+    await waitFor(() => expect(core.handlers.has('recording-failed')).toBe(true));
+    stopsByItself(false);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Everything recorded until then is kept: you can transcribe it from the meeting's page.",
+    );
+
+    // A new recording in the same panel leaves the failure behind.
+    emit('recording-state', {
+      recording: { meetingId: 'meeting-2', startedAt: 0, elapsedMs: 0 },
+      stoppedMeetingId: null,
+    });
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

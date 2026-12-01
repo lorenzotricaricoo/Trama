@@ -6,7 +6,9 @@
 //!   time) and opens the panel. If the capture cannot start, the empty meeting is removed
 //!   and the error code goes back to the interface.
 //! - While recording: levels go to the panel (`recording-level`), warnings and lost devices
-//!   to every window (`recording-notice`).
+//!   to every window (`recording-notice`). If a capture thread fails, the recording stops
+//!   by itself like a stop, and the panel stays open on what happened and what was saved
+//!   (`recording-failed`) until the user closes it.
 //! - Stop: finishes the files, marks the meeting as processing and queues its
 //!   transcription; the summary follows (see `trama_core::summary`). When the summary is
 //!   done, or the transcription fails for good, a system notification says so.
@@ -47,6 +49,9 @@ pub const RECORDING_NOTICE_EVENT: &str = "recording-notice";
 /// Sent to the main window when starting or stopping from the menu bar item or the global
 /// shortcut failed. The payload is the error code.
 pub const RECORDING_ERROR_EVENT: &str = "recording-error";
+
+/// Sent to the panel when the recording stopped by itself (see [`stop_after_failure`]).
+pub const RECORDING_FAILED_EVENT: &str = "recording-failed";
 
 /// Error codes of this module, on top of the capture codes
 /// (`trama_core::capture::error_code`). The interface translates them.
@@ -209,6 +214,20 @@ pub struct NoticePayload {
     pub code: Option<&'static str>,
 }
 
+/// Payload of [`RECORDING_FAILED_EVENT`].
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedPayload {
+    pub meeting_id: String,
+    /// Why it stopped: a capture code (`capture_failed`).
+    pub code: &'static str,
+    /// Time recorded when it stopped.
+    pub elapsed_ms: u64,
+    /// The meeting was saved and its transcription queued, as after a stop. Otherwise
+    /// its audio is kept and the meeting page offers to transcribe it.
+    pub transcribing: bool,
+}
+
 /// A note taken while recording.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -240,6 +259,8 @@ impl NoticePayload {
                 (source, "interrupted", Some(*code))
             }
             CaptureEvent::TrackProblem { source, code, .. } => (source, "problem", Some(*code)),
+            // Not a warning: the recording stops, see `stop_after_failure`.
+            CaptureEvent::Failed { .. } => return None,
         };
         Some(Self {
             source: source.as_str(),
@@ -271,7 +292,8 @@ impl<R: Runtime> CaptureObserver for Forwarder<R> {
 
     fn event(&self, event: CaptureEvent) {
         if let CaptureEvent::TrackInterrupted { source, code, .. }
-        | CaptureEvent::TrackProblem { source, code, .. } = &event
+        | CaptureEvent::TrackProblem { source, code, .. }
+        | CaptureEvent::Failed { source, code, .. } = &event
         {
             trama_core::diagnostic!(
                 "WARN",
@@ -279,6 +301,9 @@ impl<R: Runtime> CaptureObserver for Forwarder<R> {
                 self.meeting_id,
                 source.as_str()
             );
+        }
+        if let CaptureEvent::Failed { code, .. } = &event {
+            stop_after_failure(&self.app, self.meeting_id, code);
         }
         if let Some(payload) = NoticePayload::from_event(&event)
             && self.app.emit(RECORDING_NOTICE_EVENT, payload).is_err()
@@ -532,6 +557,101 @@ pub async fn stop_recording<R: Runtime>(app: AppHandle<R>) -> Result<String, Str
         },
     );
     result.map(|()| meeting_id.to_string())
+}
+
+/// The recording stopped by itself: a capture thread failed ([`CaptureEvent::Failed`]),
+/// both streams are closed and nothing more is written (#199, B23). Finishes it as a stop
+/// does: the files are completed, the meeting saved and its transcription queued, with the
+/// audio written until then. The panel stays open, shown again if hidden, and says what
+/// happened and what was saved, until the user closes it ([`close_recording_panel`]).
+///
+/// Called from a capture thread. Does nothing if the recording is already stopping (the
+/// user stopped it meanwhile: that stop keeps the audio the same way) or is another one.
+/// A failure just before `start_recording` puts the recording in place waits for it.
+fn stop_after_failure<R: Runtime>(app: &AppHandle<R>, meeting_id: Id, code: &'static str) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let taken = {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                for _ in 0..100 {
+                    let recorder = app.state::<Recorder>();
+                    let mut phase = recorder.phase();
+                    match std::mem::replace(&mut *phase, Phase::Stopping) {
+                        Phase::Recording(active) if active.meeting_id == meeting_id => {
+                            return Some(active);
+                        }
+                        Phase::Starting => *phase = Phase::Starting,
+                        other => {
+                            *phase = other;
+                            return None;
+                        }
+                    }
+                    drop(phase);
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                None
+            })
+            .await
+        };
+        let Ok(Some(active)) = taken else {
+            return;
+        };
+        let elapsed_ms = active.elapsed_ms();
+        let stopped = tauri::async_runtime::spawn_blocking(move || {
+            active.recording.stop().map(|summary| summary.duration_ms)
+        })
+        .await
+        .unwrap_or_else(|_| {
+            Err(CaptureError::new(
+                trama_core::capture::error_code::INTERNAL,
+                "the stop panicked",
+            ))
+        });
+        let result = finish(&app.state::<Core>(), meeting_id, stopped);
+        let recorder = app.state::<Recorder>();
+        *recorder.phase() = Phase::Idle;
+        if result.is_ok() {
+            recorder.awaiting().insert(meeting_id);
+        }
+        if open_panel(&app).is_err() {
+            trama_core::diagnostic!("WARN", "cannot show the recording panel");
+        }
+        let payload = FailedPayload {
+            meeting_id: meeting_id.to_string(),
+            code,
+            elapsed_ms,
+            transcribing: result.is_ok(),
+        };
+        // Before the state, which the panel would otherwise show as a recording at zero.
+        if app
+            .emit_to(RECORDING_WINDOW, RECORDING_FAILED_EVENT, payload)
+            .is_err()
+        {
+            trama_core::diagnostic!("WARN", "cannot send the recording failure");
+        }
+        emit_state(
+            &app,
+            RecordingStatePayload {
+                recording: None,
+                stopped_meeting_id: Some(meeting_id.to_string()),
+            },
+        );
+    });
+}
+
+/// Closes the panel left open by a recording that stopped by itself. Refused while a
+/// recording starts, runs or stops.
+#[tauri::command]
+pub fn close_recording_panel<R: Runtime>(
+    app: AppHandle<R>,
+    recorder: State<'_, Recorder>,
+) -> Result<(), String> {
+    if !recorder.is_idle() {
+        return Err(error_code::ALREADY_RECORDING.to_owned());
+    }
+    close_panel(&app);
+    Ok(())
 }
 
 /// Starts or stops recording from the menu bar item or the global shortcut, with or
@@ -812,6 +932,27 @@ mod tests {
         .unwrap();
         assert_eq!(started.kind, "started");
         assert_eq!(started.code, None);
+    }
+
+    #[test]
+    fn a_failure_is_not_a_notice_and_carries_its_code() {
+        let failed = CaptureEvent::Failed {
+            source: Source::Microphone,
+            code: trama_core::capture::error_code::CAPTURE_FAILED,
+            detail: "the writer thread panicked".into(),
+        };
+        assert_eq!(NoticePayload::from_event(&failed), None);
+        let json = serde_json::to_value(FailedPayload {
+            meeting_id: "m".into(),
+            code: trama_core::capture::error_code::CAPTURE_FAILED,
+            elapsed_ms: 754_000,
+            transcribing: true,
+        })
+        .unwrap();
+        assert_eq!(json["meetingId"], "m");
+        assert_eq!(json["code"], "capture_failed");
+        assert_eq!(json["elapsedMs"], 754_000);
+        assert_eq!(json["transcribing"], true);
     }
 
     #[test]

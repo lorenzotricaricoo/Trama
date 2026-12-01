@@ -39,6 +39,14 @@ record-notice-interrupted = Audio device lost: reconnecting, the recording goes 
 record-notice-frames-dropped = The Mac is under load: a few moments of audio may be missing.
 record-notice-write-failed = Cannot write the audio: the disk may be full.
 record-notice-track-size-limit = The recording reached the longest length of a track.
+# The panel after the recording stopped by itself. $clock is the time recorded, as 12:34.
+record-failed-title = Recording stopped
+record-failed-capture = Something went wrong while saving the audio, so the recording stopped at { $clock }.
+record-failed-generic = Something went wrong ({ $code }), so the recording stopped at { $clock }.
+record-failed-saved = Everything recorded until then is saved, and the meeting is being transcribed.
+record-failed-kept = Everything recorded until then is kept: you can transcribe it from the meeting's page.
+record-failed-again = To go on, start a new recording.
+record-close = Close
 
 ## Recording errors
 
