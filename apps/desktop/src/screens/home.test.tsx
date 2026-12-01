@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DoubtCard } from '../doubts/api';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { HomeOverview, Project } from '../knowledge/api';
@@ -402,6 +402,59 @@ describe('Home (phase 2)', () => {
       expect.objectContaining({ atMs: 18 * 60_000 + 2_000 }),
       KICKOFF,
     );
+  });
+});
+
+describe('Home past midnight', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows the new date, the new week and yesterday’s rows as yesterday', async () => {
+    // Saturday 5 December, half a minute before a Sunday that starts a new week in English.
+    const saturday = new Date(2026, 11, 5, 23, 59, 30);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(saturday);
+    const morning = new Date(2026, 11, 5, 10).getTime();
+    core.rows = [
+      { ...KICKOFF, occurredAt: morning, updatedAt: morning },
+      {
+        ...KICKOFF,
+        id: 'n1',
+        kind: 'note',
+        title: 'Roles',
+        occurredAt: morning,
+        updatedAt: morning,
+      },
+    ];
+    core.overview = overview({ projects: [{ ...ATLAS, lastActivity: morning, news: 0 }] });
+    showHome();
+    expect(await screen.findByText('Saturday, December 5')).toBeInTheDocument();
+    const rows = async () =>
+      Promise.all([
+        within(await screen.findByRole('grid', { name: /Latest meetings/ })).findByRole('row', {
+          name: 'Atlas kickoff',
+        }),
+        within(await screen.findByRole('grid', { name: /Active projects/ })).findByRole('row', {
+          name: 'Atlas',
+        }),
+        within(await screen.findByRole('grid', { name: /Recent notes/ })).findByRole('row', {
+          name: 'Roles',
+        }),
+      ]);
+    for (const row of await rows()) expect(row).toHaveTextContent('10:00');
+    expect(commands('get_home').at(-1)?.args).toEqual({ weekStart: weekStart('en', saturday) });
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(await screen.findByText('Sunday, December 6')).toBeInTheDocument();
+    for (const row of await rows()) {
+      expect(row).toHaveTextContent('yesterday');
+      expect(row).not.toHaveTextContent('10:00');
+    }
+    const sunday = new Date(2026, 11, 6).getTime();
+    await waitFor(() => expect(commands('get_home').at(-1)?.args).toEqual({ weekStart: sunday }));
   });
 });
 

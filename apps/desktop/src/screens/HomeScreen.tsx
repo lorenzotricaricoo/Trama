@@ -7,7 +7,13 @@ import { choices, question, type Choice } from '../doubts/choices';
 import { useI18n } from '../i18n/I18nProvider';
 import { getHome, type HistoryEntry, type HomePerson, type Project } from '../knowledge/api';
 import type { OpenCitation } from '../knowledge/Citations';
-import { citationHint, initials, personName } from '../knowledge/format';
+import {
+  citationHint,
+  initials,
+  localMidnight,
+  personName,
+  useLocalDay,
+} from '../knowledge/format';
 import { historyTag } from '../knowledge/HistoryDrawer';
 import { LessCertainRow } from '../knowledge/LessCertain';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
@@ -78,10 +84,7 @@ export function weekStart(locale: string, now = new Date()): number {
   } catch {
     // An unknown locale keeps Monday.
   }
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  start.setDate(start.getDate() - ((start.getDay() - first + 7) % 7));
-  return start.getTime();
+  return localMidnight(now.getTime(), -((now.getDay() - first + 7) % 7));
 }
 
 /**
@@ -106,6 +109,7 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const { t, locale } = useI18n();
   const format = useSourceFormat();
+  const today = useLocalDay();
   // Outside the app (a plain browser) there is no core to ask.
   const tiles = useCoreQuery(
     async () => {
@@ -119,9 +123,10 @@ export function HomeScreen({
     [],
     { kinds: TILES },
   );
+  // The week of today: on the first day of a new one, its counts start again.
   const home = useCoreQuery(
-    () => (isTauri() ? getHome(weekStart(locale)) : Promise.resolve(null)),
-    [locale],
+    () => (isTauri() ? getHome(weekStart(locale, new Date(today))) : Promise.resolve(null)),
+    [locale, today],
     { kinds: OVERVIEW },
   );
   const doubtsQuery = useCoreQuery(() => (isTauri() ? listDoubts() : Promise.resolve([])), [], {
@@ -132,12 +137,13 @@ export function HomeScreen({
   const overview = home.data ?? null;
   const doubts = doubtsQuery.data ?? null;
   const [answering, setAnswering] = useState<string | null>(null);
-  const today = useMemo(
+  // Today's date, at the top: a new one at midnight, with the window left open.
+  const todayLine = useMemo(
     () =>
       new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(
-        new Date(),
+        today,
       ),
-    [locale],
+    [locale, today],
   );
   const projectMap = useMemo(
     () => new Map((projects ?? []).map((project) => [project.id, project])),
@@ -208,7 +214,7 @@ export function HomeScreen({
     <motion.div className="screen home" variants={list} initial="hide" animate="show">
       <motion.header className="screen-top screen-top-row" variants={rise}>
         <div>
-          <p className="kicker">{today}</p>
+          <p className="kicker">{todayLine}</p>
           <h1 className="screen-title">{t('home-title')}</h1>
         </div>
         {overview && (
