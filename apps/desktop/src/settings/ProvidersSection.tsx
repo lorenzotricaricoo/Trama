@@ -237,47 +237,55 @@ export function TasksGroup({ state }: { state: ProvidersState }) {
     }
   };
 
+  // Until the models chosen are read, no task says "No model": a failed read says so.
+  const read = providers !== null;
   return (
     <Group title={t('settings-group-tasks')} description={t('settings-tasks-desc')}>
-      {TASKS.map((task) => {
-        const choice = tasks.find((existing) => existing.task === task);
-        const recommended = recommendations.find((r) => r.task === task)?.modelId;
-        // The core says whether the chosen model is calibrated; a model it does not
-        // list (yet) gets no warning.
-        const chosenModel =
-          choice &&
-          providers
-            ?.find((provider) => provider.id === choice.providerId)
-            ?.models.find((model) => model.modelId === choice.modelId);
-        const description = t(`settings-task-${task}-desc`);
-        return (
-          <Fragment key={task}>
-            <Row
-              label={t(`settings-task-${task}`)}
-              description={
-                recommended
-                  ? `${description} ${t('settings-task-recommended', { model: recommended })}`
-                  : description
-              }
-            >
-              <SelectField
+      {!read && state.error !== null && (
+        <ReadFailed variant="line" title={t('settings-tasks-failed')} onRetry={state.reload} />
+      )}
+      {read &&
+        TASKS.map((task) => {
+          const choice = tasks.find((existing) => existing.task === task);
+          const recommended = recommendations.find((r) => r.task === task)?.modelId;
+          // The core says whether the chosen model is calibrated; a model it does not
+          // list (yet) gets no warning.
+          const chosenModel =
+            choice &&
+            providers
+              ?.find((provider) => provider.id === choice.providerId)
+              ?.models.find((model) => model.modelId === choice.modelId);
+          const description = t(`settings-task-${task}-desc`);
+          return (
+            <Fragment key={task}>
+              <Row
                 label={t(`settings-task-${task}`)}
-                labelHidden
-                mono
-                options={modelOptions}
-                value={choice ? `${choice.providerId}${KEY_SEPARATOR}${choice.modelId}` : NO_MODEL}
-                onChange={(key) => void chooseTask(task, key)}
-              />
-            </Row>
-            {task === 'extraction' && chosenModel?.calibrated === false && (
-              <p className="set-warn">
-                <WarningIcon aria-hidden />
-                {t('settings-task-uncalibrated', { model: chosenModel.modelId })}
-              </p>
-            )}
-          </Fragment>
-        );
-      })}
+                description={
+                  recommended
+                    ? `${description} ${t('settings-task-recommended', { model: recommended })}`
+                    : description
+                }
+              >
+                <SelectField
+                  label={t(`settings-task-${task}`)}
+                  labelHidden
+                  mono
+                  options={modelOptions}
+                  value={
+                    choice ? `${choice.providerId}${KEY_SEPARATOR}${choice.modelId}` : NO_MODEL
+                  }
+                  onChange={(key) => void chooseTask(task, key)}
+                />
+              </Row>
+              {task === 'extraction' && chosenModel?.calibrated === false && (
+                <p className="set-warn">
+                  <WarningIcon aria-hidden />
+                  {t('settings-task-uncalibrated', { model: chosenModel.modelId })}
+                </p>
+              )}
+            </Fragment>
+          );
+        })}
       <ErrorText code={taskError} />
     </Group>
   );

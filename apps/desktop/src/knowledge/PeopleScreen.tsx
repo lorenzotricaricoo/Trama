@@ -32,7 +32,7 @@ import { Overview } from './Overview';
 import { PageActions } from './PageActions';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise, Tile } from './Tile';
-import { useCoreQuery } from './useCoreQuery';
+import { useCoreQuery, useLastRead } from './useCoreQuery';
 import { useItemFocus } from './useItemFocus';
 import { useKnowledgePage } from './useKnowledgePage';
 import type { KnowledgeKind } from './useKnowledgeRevision';
@@ -71,7 +71,10 @@ export default function PeopleScreen({
   const query = useCoreQuery(() => (isTauri() ? listPeople() : Promise.resolve(null)), [], {
     kinds: PEOPLE,
   });
-  const rows = query.data ?? null;
+  // A failed read again keeps the list and the person open (with what is being written
+  // on their page): the failure shows above them.
+  const rows = useLastRead(query, 'people') ?? null;
+  const failed = query.status === 'failed';
 
   const selected = personId ?? rows?.[0]?.id;
 
@@ -81,13 +84,16 @@ export default function PeopleScreen({
         <h1 className="screen-title">{t('people-title')}</h1>
         <p className="screen-desc">{t('people-desc')}</p>
       </motion.header>
-      {query.status === 'failed' && (
+      {failed && rows === null && (
         <ReadFailed
           variant="screen"
           icon={<UsersIcon />}
           title={t('people-load-failed')}
           onRetry={query.retry}
         />
+      )}
+      {failed && rows !== null && (
+        <ReadFailed variant="line" title={t('people-reload-failed')} onRetry={query.retry} />
       )}
       {rows !== null &&
         (rows.length === 0 ? (
@@ -176,6 +182,7 @@ function PersonDetail({
   const {
     query,
     notes: notesRef,
+    draft,
     history,
     setHistory,
     announce,
@@ -411,6 +418,7 @@ function PersonDetail({
         ref={notesRef}
         page={{ kind: 'person', id: person.id, name }}
         notes={page.notes}
+        draft={draft}
         items={page.actions}
         onNotice={onNotice}
       />

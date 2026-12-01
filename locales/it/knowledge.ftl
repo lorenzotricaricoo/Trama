@@ -2,7 +2,7 @@
 
 nav-projects = Progetti
 # Non è stato possibile leggere i progetti della barra laterale: la riga li rilegge.
-nav-projects-failed = Non riesco a leggere i progetti. Riprova
+nav-projects-failed = Non riesco a leggere i progetti. Riprova.
 person-me = Tu
 # Accanto al nome dell'utente nell'elenco delle persone.
 person-you-tag = tu
@@ -14,6 +14,7 @@ projects-desc = Creati e tenuti aggiornati dal curatore a partire dalle tue font
 projects-empty-title = Ancora nessun progetto
 projects-empty-body = Il curatore propone un progetto quando le tue fonti ne parlano. Quando lo confermi, compare qui e nella barra laterale.
 projects-load-failed = Non riesco a leggere i progetti.
+projects-reload-failed = Non riesco a rileggere i progetti: questo elenco potrebbe non essere aggiornato.
 # Sotto un numero, nella scheda di un progetto.
 projects-stat-decisions = { $count ->
     [one] decisione
@@ -169,6 +170,7 @@ people-desc = Chi compare nelle tue fonti, con quello che vi siete detti.
 people-list = Persone
 people-empty-title = Ancora nessuno
 people-load-failed = Non riesco a leggere le persone.
+people-reload-failed = Non riesco a rileggere le persone: questo elenco potrebbe non essere aggiornato.
 people-empty-body = Il curatore aggiunge le persone citate nei meeting e nelle note. Compaiono qui, con le loro azioni e dove sono state citate.
 person-name-label = Nome della persona
 person-aliases = Chiamata anche { $aliases }
@@ -501,7 +503,7 @@ item-kind = { $kind ->
 }
 source-curator-aside = Il lavoro del curatore
 source-extracted = Ricavato dal curatore
-source-curator-read-failed = Non riesco a leggere cosa ha estratto il curatore.
+source-curator-read-failed = Non riesco a leggere quello che ha estratto il curatore.
 source-curator-none = Il curatore non l’ha ancora letto.
 source-curator-queued = Il curatore lo leggerà a breve.
 source-curator-running = Il curatore lo sta leggendo…

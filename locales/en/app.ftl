@@ -70,7 +70,7 @@ job-waiting-curator-model = Choose a model for the curator
 # The curator reads the sources recorded before it, oldest first (read or given up on, of all).
 job-backlog = Reading earlier sources: { $done } of { $total }
 # The progress of the earlier sources could not be read; a button reads it again.
-job-backlog-failed = Couldn’t read the curator’s progress
+job-backlog-failed = Couldn’t read the curator’s progress.
 # The same, paused until next month or until the budget is raised (Settings › Providers and models › Usage and budget).
 job-backlog-paused-budget = Budget reached: earlier sources paused at { $done } of { $total }
 # Further background jobs after the one shown.
@@ -89,6 +89,7 @@ command-group-items = Found by the curator
 command-group-sources = In your sources
 command-empty-title = No results
 command-empty-body = Try the name of a project, a person or a meeting.
+command-search-failed = Couldn’t search everything: some results may be missing.
 # Next to a project found by the search.
 command-hint-project = Project
 # Under a project or a person found by another of their names.
@@ -107,7 +108,7 @@ key-escape = esc
 
 welcome-title = Welcome to { -brand }
 home-empty-title = Your overview starts here
-home-load-failed = Couldn’t read the library
+home-load-failed = Couldn’t read the library.
 home-load-failed-body = Your meetings and notes are still there. Try again in a moment.
 home-sources-failed = Couldn’t read the latest sources.
 home-curator-failed = Couldn’t read what the curator did.
@@ -198,6 +199,7 @@ sources-column-length = LENGTH
 sources-none-of-kind = Nothing of this kind yet.
 sources-load-failed = Couldn’t read the sources.
 sources-search-failed = Couldn’t search the sources.
+sources-more-failed = Couldn’t read more sources.
 sources-none-without-project = Every source belongs to a project.
 sources-none-in-project = Nothing of this kind in this project.
 # In the projects column, for a source that belongs to none.
@@ -253,7 +255,7 @@ note-stats = { $count ->
 note-stats-empty = No words yet
 note-front-matter = Properties
 note-link-failed = This link can't be opened.
-note-load-failed-title = This note can't be opened
+note-load-failed-title = This note can’t be opened
 note-load-failed-body = It may have been moved to the trash.
 note-load-failed-error = It could not be read just now.
 # The button of a read that failed: reads again.

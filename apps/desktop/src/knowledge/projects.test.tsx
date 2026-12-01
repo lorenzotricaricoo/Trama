@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -12,6 +12,7 @@ import type { Citation, Item, Overview, ProjectPage, ProjectRow } from './api';
 import { projectBrief } from './brief';
 import ProjectScreen from './ProjectScreen';
 import { ProjectsScreen } from './ProjectsScreen';
+import { useProjects } from './useProjects';
 
 /** A core in memory, behind the same commands as `knowledge.rs`. */
 const core = vi.hoisted(() => ({
@@ -25,6 +26,8 @@ const core = vi.hoisted(() => ({
     undefined | ((event: { payload: { revision: number; kinds: string[] } }) => void),
   versions: [] as unknown[],
   version: {} as Record<string, unknown>,
+  /** What list_projects answers, or rejects while null. */
+  projects: [] as unknown[] | null,
 }));
 
 vi.mock('@tauri-apps/api/event', () => ({
@@ -51,6 +54,8 @@ vi.mock('@tauri-apps/api/core', () => ({
         return Promise.resolve(core.version[args.versionId as string]);
       case 'update_project_details':
         return Promise.resolve('change-1');
+      case 'list_projects':
+        return core.projects ? Promise.resolve(core.projects) : Promise.reject('storage');
       case 'merge_projects':
         return Promise.resolve('change-2');
       case 'undo_change':
@@ -249,6 +254,7 @@ beforeEach(() => {
   core.hold = null;
   core.versions = [];
   core.version = {};
+  core.projects = [];
 });
 
 describe('Projects list', () => {
@@ -287,6 +293,23 @@ describe('Projects list', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Couldn’t read the projects.');
     expect(screen.queryByRole('heading', { name: 'No projects yet' })).toBeNull();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the projects read before when a read again fails, with a line above', async () => {
+    const onRetry = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <I18nProvider locale="en">
+        <ProjectsScreen projects={[HOSTING]} failed onRetry={onRetry} onOpenProject={vi.fn()} />
+      </I18nProvider>,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Couldn’t read the projects again: this list may be out of date.',
+    );
+    expect(screen.getByRole('row', { name: 'Hosting move' })).toBeInTheDocument();
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
@@ -356,6 +379,28 @@ describe('Project page', () => {
     core.pageFails = 'storage';
     act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items'] } }));
     expect(await screen.findByText('Cannot open this project')).toBeInTheDocument();
+  });
+
+  it('keeps the note being written through a failed reread and Try again', async () => {
+    const { user } = renderProject();
+    await screen.findByRole('heading', { level: 1, name: /Atlas/ });
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Note for the curator' }),
+      'Ask Giulia about the roles',
+    );
+
+    core.pageFails = 'storage';
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items'] } }));
+    const alert = await screen.findByRole('alert');
+    // The failure takes the page's place, the composer with it.
+    expect(screen.queryByRole('textbox', { name: 'Note for the curator' })).toBeNull();
+
+    core.pageFails = null;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('textbox', { name: 'Note for the curator' })).toHaveValue(
+      'Ask Giulia about the roles',
+    );
   });
 
   it('shows the items in force with their citations', async () => {
@@ -927,5 +972,61 @@ describe('Projects in the sidebar', () => {
       screen.getByRole('button', { name: /Couldn’t read the projects\. Try again/ }),
     );
     expect(onRetryProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the projects read before above the failure, under one heading', () => {
+    render(
+      <I18nProvider locale="en">
+        <Sidebar
+          active="home"
+          collapsed={false}
+          onNavigate={vi.fn()}
+          onToggle={vi.fn()}
+          onRecord={vi.fn()}
+          onCommandBar={vi.fn()}
+          projects={[HOSTING]}
+          projectsFailed
+          onRetryProjects={vi.fn()}
+          onOpenProject={vi.fn()}
+          onProjectStyle={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    const project = within(nav).getByRole('link', { name: 'Hosting move' });
+    const failed = within(nav).getByRole('button', {
+      name: /Couldn’t read the projects\. Try again/,
+    });
+    expect(project.compareDocumentPosition(failed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nav.querySelectorAll('.side-slabel')).toHaveLength(1);
+  });
+});
+
+describe('useProjects', () => {
+  it('keeps the last list when a read again fails, says so, and reads with retry', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.projects = [HOSTING];
+    const { result } = renderHook(() => useProjects());
+    await waitFor(() => expect(result.current.list).toEqual([HOSTING]));
+    expect(result.current.failed).toBe(false);
+
+    core.projects = null;
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['projects'] } }));
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.list).toEqual([HOSTING]);
+
+    const vega = { ...HOSTING, id: 'vega', name: 'Vega' };
+    core.projects = [HOSTING, vega];
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.list).toEqual([HOSTING, vega]));
+    expect(result.current.failed).toBe(false);
+  });
+
+  it('has no list when the first read fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.projects = null;
+    const { result } = renderHook(() => useProjects());
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.list).toBeNull();
   });
 });

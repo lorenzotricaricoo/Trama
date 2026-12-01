@@ -20,7 +20,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
 import type { Project } from '../knowledge/api';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
-import { useCoreQuery, useKeptWhileLoading } from '../knowledge/useCoreQuery';
+import { useCoreQuery, useKeptWhileLoading, useLastRead } from '../knowledge/useCoreQuery';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease } from '../motion';
 import {
@@ -269,23 +269,37 @@ export function SourcesScreen({
   );
   // Another filter or other words keep the table until their first read arrives, so
   // typing or picking does not blank it.
-  const page = useKeptWhileLoading(listQuery);
+  const kept = useKeptWhileLoading(listQuery);
+  const lastPage = useLastRead(listQuery, filterKey);
+  // *Show more* asked, for this filter, after the page read then: it is pending until a
+  // new read of the list arrives, and a failure of it keeps the pages already shown.
+  const [more, setMore] = useState<{ of: string; after: SourcePage | null } | null>(null);
+  if (
+    more !== null &&
+    (more.of !== filterKey || (listQuery.data !== undefined && listQuery.data !== more.after))
+  ) {
+    setMore(null);
+  }
+  const moreFailed = more !== null && listQuery.status === 'failed';
+  const loadingMore = more !== null && listQuery.status === 'loading';
+  const page = moreFailed ? lastPage : kept;
   const counts = useKeptWhileLoading(countsQuery) ?? null;
   const found = useKeptWhileLoading(searchQuery);
   const rows = page?.rows ?? null;
   const next = page?.next ?? null;
-  const listFailed = listQuery.status === 'failed' || countsQuery.status === 'failed';
+  const listFailed =
+    (listQuery.status === 'failed' && !moreFailed) || countsQuery.status === 'failed';
   const searchFailed = words.length > 0 && searchQuery.status === 'failed';
   const searching = words.length > 0 && (found != null || searchFailed);
   const results = searching ? (found?.results ?? NO_RESULTS) : null;
-  const loadingMore = listQuery.status === 'loading' && page !== undefined;
   const retryList = () => {
     listQuery.retry();
     countsQuery.retry();
   };
 
   const loadMore = () => {
-    if (!next || loadingMore) return;
+    if (!next || loadingMore || !page) return;
+    setMore({ of: filterKey, after: page });
     pages.current = { of: filterKey, count: pages.current.count + 1 };
     listQuery.retry();
   };
@@ -317,16 +331,18 @@ export function SourcesScreen({
     };
   }, [counts, results, inProject]);
 
+  // A failed search counts nothing: no badge rather than zeros it did not find.
+  const counted = searchFailed ? null : tally;
   const filters: { id: Filter; label: string; count: number | undefined }[] = [
     {
       id: 'all',
       label: t('sources-filter-all'),
-      count: tally ? tally.meetings + tally.notes : undefined,
+      count: counted ? counted.meetings + counted.notes : undefined,
     },
-    { id: 'meeting', label: t('sources-filter-meetings'), count: tally?.meetings },
-    { id: 'note', label: t('sources-filter-notes'), count: tally?.notes },
-    { id: 'without', label: t('sources-filter-without-project'), count: tally?.withoutProject },
-    { id: 'trash', label: t('sources-filter-trash'), count: tally?.trash },
+    { id: 'meeting', label: t('sources-filter-meetings'), count: counted?.meetings },
+    { id: 'note', label: t('sources-filter-notes'), count: counted?.notes },
+    { id: 'without', label: t('sources-filter-without-project'), count: counted?.withoutProject },
+    { id: 'trash', label: t('sources-filter-trash'), count: counts?.trash },
   ];
   const visible = results ? shown.length : (rows?.length ?? null);
   const total = trash
@@ -689,7 +705,10 @@ export function SourcesScreen({
               )}
             </div>
           )}
-          {!trash && !searching && !listFailed && next && (
+          {!trash && !searching && moreFailed && (
+            <ReadFailed variant="line" title={t('sources-more-failed')} onRetry={listQuery.retry} />
+          )}
+          {!trash && !searching && !listFailed && !moreFailed && next && (
             <div className="src-more">
               <Button className="btn" isDisabled={loadingMore} onPress={loadMore}>
                 {t('sources-more')}

@@ -1,7 +1,7 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ShowNotice } from '../shell/Notice';
 import type { Item } from './api';
-import type { CuratorNotesHandle } from './CuratorNotes';
+import type { Composer, ComposerDraft, CuratorNotesHandle } from './CuratorNotes';
 import { useChangeNotice, useUndoRedo } from './useChangeNotice';
 import { useCoreQuery } from './useCoreQuery';
 import type { KnowledgeKind } from './useKnowledgeRevision';
@@ -31,6 +31,15 @@ export function useKnowledgePage<T>(
 ) {
   const query = useCoreQuery(() => read(id), [read, id], { kinds: PAGE_KINDS });
   const notes = useRef<CuratorNotesHandle>(null);
+  // The note being written lives here, above the page a failed read replaces: it is
+  // there again after *Try again*. Another page starts with none.
+  const [composer, setComposer] = useState<Composer | null>(null);
+  const [composerOf, setComposerOf] = useState(id);
+  if (composerOf !== id) {
+    setComposerOf(id);
+    setComposer(null);
+  }
+  const draft: ComposerDraft = useMemo(() => ({ composer, setComposer }), [composer]);
   const [history, setHistory] = useState(false);
   const announce = useChangeNotice(onNotice);
   const { undo, redo } = useUndoRedo(onNotice);
@@ -38,5 +47,5 @@ export function useKnowledgePage<T>(
   const noteOn = useCallback((item: Item) => {
     notes.current?.write({ kind: 'item', id: item.id, text: item.text, itemKind: item.kind });
   }, []);
-  return { query, notes, history, setHistory, announce, undo, redo, noteOn };
+  return { query, notes, draft, history, setHistory, announce, undo, redo, noteOn };
 }

@@ -521,6 +521,17 @@ describe('Doubts listed again, and answers that fail', () => {
     await user.clear(name);
     await user.type(name, 'Renewals 2027');
 
+    // The card being edited is gone from the core's list (answered in another window):
+    // without the protection the re-list would withdraw it under the user's hands.
+    core.doubts = [SAME_PERSON];
+    doubtsChanged();
+    await waitFor(() => expect(commands('list_doubts')).toHaveLength(2));
+    // Let the merge run.
+    await act(async () => {});
+    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('Renewals 2027');
+    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveFocus();
+
+    // Another version of it, while it is still being edited: the user's text stays too.
     const renamed = doubt({
       ...NEW_PROJECT,
       subject: {
@@ -530,9 +541,9 @@ describe('Doubts listed again, and answers that fail', () => {
     });
     core.doubts = [renamed, SAME_PERSON];
     doubtsChanged();
-    await waitFor(() => expect(commands('list_doubts')).toHaveLength(2));
+    await waitFor(() => expect(commands('list_doubts')).toHaveLength(3));
+    await act(async () => {});
     expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('Renewals 2027');
-    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveFocus();
   });
 
   it('says when the doubts cannot be listed again, and keeps the cards', async () => {
@@ -556,7 +567,7 @@ describe('Doubts listed again, and answers that fail', () => {
   it('says when the doubts cannot be read, never that there are none', async () => {
     core.failing.add('list_doubts');
     const { user } = renderScreen();
-    expect(await heading("Couldn't read the doubts.")).toBeInTheDocument();
+    expect(await heading('Couldn’t read the doubts.')).toBeInTheDocument();
     expect(screen.queryByText('All clear')).not.toBeInTheDocument();
 
     core.failing.delete('list_doubts');

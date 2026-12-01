@@ -1216,6 +1216,16 @@ button {
   margin-left: auto;
 }
 
+/* Right under a screen's title, as wide as the content below it. */
+.screen > .read-failed-line {
+  margin: 14px 28px 0;
+}
+
+/* In the command bar, between the field and the list. */
+.read-failed-line.cmd-failed {
+  margin: 8px 10px 0;
+}
+
 /* The sidebar's projects that could not be read: a row that reads them again. */
 .side-failed {
   width: 100%;

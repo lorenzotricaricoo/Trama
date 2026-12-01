@@ -37,7 +37,7 @@ export function ReadFailed({
   );
   if (variant === 'line') {
     return (
-      <p className="read-failed-line" role="alert">
+      <p className={`read-failed-line ${className}`.trim()} role="alert">
         <WarningIcon aria-hidden />
         <span>{title}</span>
         <Button className="home-link" onPress={onRetry}>

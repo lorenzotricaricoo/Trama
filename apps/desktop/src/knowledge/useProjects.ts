@@ -1,11 +1,14 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { listProjects, type ProjectRow } from './api';
-import { useCoreQuery } from './useCoreQuery';
+import { useCoreQuery, useLastRead } from './useCoreQuery';
 import type { KnowledgeKind } from './useKnowledgeRevision';
 
 /** The projects, shared by the sidebar and the screens. */
 export interface Projects {
-  /** Null while the first read runs, and while the last one failed. */
+  /**
+   * Null while the first read runs, and when it failed. A read again that fails keeps
+   * the last list, with `failed` set.
+   */
   list: ProjectRow[] | null;
   /** The last read failed: the sidebar and the Projects list say so, with *Try again*. */
   failed: boolean;
@@ -24,5 +27,6 @@ export function useProjects(): Projects {
   const query = useCoreQuery(() => (isTauri() ? listProjects() : Promise.resolve([])), [], {
     kinds: PROJECT_ROWS,
   });
-  return { list: query.data ?? null, failed: query.status === 'failed', retry: query.retry };
+  const list = useLastRead(query, 'projects') ?? null;
+  return { list, failed: query.status === 'failed', retry: query.retry };
 }

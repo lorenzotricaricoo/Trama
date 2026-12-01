@@ -9,9 +9,12 @@ import { ProjectIcon, projectColorClass } from './projectIcons';
 import './knowledge.css';
 
 interface ProjectsScreenProps {
-  /** Null while the first read runs, and while it failed. */
+  /** Null while the first read runs, and when it failed. */
   projects: readonly ProjectRow[] | null;
-  /** The list could not be read: it shows as failed, never as empty (FE-08). */
+  /**
+   * The list could not be read: it shows as failed, never as empty (FE-08); a read again
+   * that failed shows a line above the list read before.
+   */
   failed?: boolean;
   onRetry?: () => void;
   onOpenProject: (id: string) => void;
@@ -37,7 +40,7 @@ export function ProjectsScreen({
         <h1 className="screen-title">{t('projects-title')}</h1>
         <p className="screen-desc">{t('projects-desc')}</p>
       </motion.header>
-      {failed && (
+      {failed && projects === null && (
         <ReadFailed
           variant="screen"
           icon={<FoldersIcon />}
@@ -45,8 +48,10 @@ export function ProjectsScreen({
           onRetry={onRetry}
         />
       )}
-      {!failed &&
-        projects !== null &&
+      {failed && projects !== null && (
+        <ReadFailed variant="line" title={t('projects-reload-failed')} onRetry={onRetry} />
+      )}
+      {projects !== null &&
         (projects.length === 0 ? (
           <motion.section className="empty" variants={rise} aria-label={t('projects-empty-title')}>
             <span className="empty-ic" aria-hidden>

@@ -35,10 +35,15 @@ release ([releasing](docs/development/releasing.md)).
   ([#198](https://github.com/lorenzotricaricoo/Trama/issues/198)): a person page, Home,
   Sources, the doubts, a meeting's and a note's curator column, the sidebar and Settings
   update when the curator finishes, without losing what you are typing or the card you
-  are answering. A read that fails says so with *Try again*, never as an empty list:
-  Sources and its search, Home, the note's curator column, the projects, the providers,
-  the startup notices and the curator's progress. An open doubt card refreshes when what
-  it asks about changes, and a new icon or colour for a project offers *Undo*.
+  are answering. A read that fails says so with *Try again*, never as an empty list or a
+  zero: Sources, its search and *Show more*, Home, the note's curator column, the people
+  and the projects, your profile, the providers and the models chosen for each task, the
+  startup notices, the command bar and the curator's progress. A list read before stays
+  on screen, with a line saying it may be out of date. When a project or person page
+  can't be read again, the failure takes its place: a note to the curator you are
+  writing is there again after *Try again*, but a name being edited on that page is
+  lost. An open doubt card refreshes when what it asks about changes, and a new icon or
+  colour for a project offers *Undo*.
 
 ### Start again
 

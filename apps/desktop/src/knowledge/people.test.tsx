@@ -238,7 +238,7 @@ describe('People: reads that follow the knowledge (#198)', () => {
       },
     };
     const read = commands('get_person_page').length;
-    changed(['items', 'sources']);
+    changed(['items']);
     expect(await within(tile).findByText('Book the review room')).toBeInTheDocument();
     expect(commands('get_person_page')).toHaveLength(read + 1);
     // The fold stays open and the page stays on screen while it is read again.
@@ -284,6 +284,57 @@ describe('People: reads that follow the knowledge (#198)', () => {
     core.fails.clear();
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('option', { name: /Marco Ferri/ })).toBeInTheDocument();
+  });
+
+  it('keeps the note being written when the person is not read again, and after Try again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { user } = renderPeople('giulia');
+    await screen.findByRole('heading', { level: 2, name: /Giulia Rossi/ });
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    await user.type(screen.getByRole('textbox', { name: 'Note for the curator' }), 'She left Acme');
+
+    core.fails.add('get_person_page');
+    changed(['items']);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Cannot open this person');
+    expect(screen.queryByRole('textbox', { name: 'Note for the curator' })).toBeNull();
+
+    core.fails.clear();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('textbox', { name: 'Note for the curator' })).toHaveValue(
+      'She left Acme',
+    );
+  });
+
+  it('keeps the list, the person and the note being written when the list is not read again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { user } = renderPeople('giulia');
+    await screen.findByRole('heading', { level: 2, name: /Giulia Rossi/ });
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    await user.type(screen.getByRole('textbox', { name: 'Note for the curator' }), 'She left Acme');
+
+    core.fails.add('list_people');
+    const lists = commands('list_people').length;
+    changed(['people']);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Couldn’t read the people again: this list may be out of date.',
+    );
+    expect(commands('list_people')).toHaveLength(lists + 1);
+    expect(screen.getByRole('option', { name: /Marco Ferri/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: /Giulia Rossi/ })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Note for the curator' })).toHaveValue(
+      'She left Acme',
+    );
+
+    core.fails.clear();
+    core.people = [...core.people, row('anna', 'Anna Bianchi')];
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('option', { name: /Anna Bianchi/ })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Note for the curator' })).toHaveValue(
+      'She left Acme',
+    );
   });
 });
 

@@ -6,6 +6,7 @@ import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { cleanProfile, profileApi, profileOf, sameProfile, type Profile } from '../profile/api';
 import { ProfileFields } from '../profile/ProfileFields';
 import { CheckIcon, InfoIcon } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
 import { errorCode } from './api';
 import { ErrorText, Group } from './ui';
 
@@ -38,12 +39,7 @@ export function ProfileSection() {
 
   if (draft === null || saved === null) {
     return query.status === 'failed' ? (
-      <div className="set-load">
-        <ErrorText code={errorCode(query.error)} />
-        <Button className="set-btn" onPress={query.retry}>
-          {t('read-retry')}
-        </Button>
-      </div>
+      <ReadFailed variant="line" title={t('settings-profile-failed')} onRetry={query.retry} />
     ) : (
       <p className="set-load" role="status">
         {t('settings-loading')}
@@ -71,6 +67,14 @@ export function ProfileSection() {
 
   return (
     <Group title={t('settings-group-profile')} description={t('settings-profile-desc')}>
+      {/* A read again that failed: the form and what is typed in it stay. */}
+      {query.status === 'failed' && (
+        <ReadFailed
+          variant="line"
+          title={t('settings-profile-reload-failed')}
+          onRetry={query.retry}
+        />
+      )}
       <ProfileFields
         value={draft}
         onChange={(next) => {

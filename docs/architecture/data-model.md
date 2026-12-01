@@ -99,23 +99,33 @@ Every read of the knowledge goes through them (#198); each says which kinds it s
 | Sources list and search | `sources`; the counts also `trash` |
 | Trash list | `trash` |
 | Meeting page | `sources` |
-| What the curator extracted from a source (meeting and note) | `items`, `projects`, `people`, and when the curator's job on it starts or ends (the meeting) or the note is saved after the curator read it |
+| Curator's extraction from a source (meeting, note) | `items`, `projects`, `people` (1) |
 | Command bar search | `sources`, `projects`, `people`, `items` |
-| Curator's backlog progress (top bar) | `sources`, and when a `curate` job starts or ends |
+| Curator's backlog progress (top bar) | `sources`, and a `curate` job starting or ending |
 | Settings › Profile | `people` |
 | Settings › Data: audio held | `sources` |
 
+(1) Also when the curator's job on the meeting starts or ends, and when the note is saved
+after the curator read it.
+
 What no knowledge change touches reads once, and again on *Try again* (`READ_ONCE`): the
-note's text (the editor owns it), the notes in the recording window, the settings, providers, budget, the login item, startup notices, the transcription model
+note's text (the editor owns it), the notes in the recording window, the settings, the
+providers, the budget, the login item, the startup notices, the transcription model
 (whose progress comes from its own event), and the first launch. Two hooks stay stores
 of their own events, read once when they start listening: the jobs (`job` events over
 `active_jobs`) and the recording (`recording-state` over `recording_status`); they show
 no knowledge.
 
 A read again never takes the place of what the user is writing: the note's text and
-title, the open doubt card (an answer being edited keeps its card), a Settings form that
-has changes not saved (Profile), and a summary draft on the meeting page. A fold open on a
-page stays open across reads (#215).
+title, the note to the curator being written on a project or person page (it is kept
+above the page, so a failed read and *Try again* find it there), the open doubt card (an
+answer being edited keeps its card), a Settings form that has changes not saved
+(Profile), and a summary draft on the meeting page. A fold open on a page stays open
+across reads (#215). A list read again that fails keeps what it showed, with a line that
+says so: the people, the projects, the doubts, and the pages of Sources already shown
+when *Show more* fails. A project or person page read again that fails is replaced by
+the failure: a name or detail being edited on it is lost (the note to the curator is
+not).
 
 **The daily purge** of the trash runs from the job runner's idle sweep, not from a
 thread of its own: at the first moment the runner has nothing to do, then once a day of

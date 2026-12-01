@@ -91,21 +91,29 @@ what it found, with no navigation (see *Knowledge change events* in the data mod
 - **While it reads again**, a screen keeps what it shows: no blank, no spinner in place
   of the list, and the scroll stays where it was. Moving to another project, person,
   filter or search shows nothing of the previous one.
-- **What the user is writing stays**: the note being typed, the doubt card open (an
-  answer being edited, or the card on screen when the queue is read again), a Settings
-  form with changes not saved. A fold opened by the user stays open.
+- **What the user is writing stays**: the note being typed, a note to the curator being
+  written on a project or person page (also across a failed read and *Try again*), the
+  doubt card open (an answer being edited, or the card on screen when the queue is read
+  again), a Settings form with changes not saved. A fold opened by the user stays open.
+  One case does not: a name or detail being edited on a project or person page is lost
+  when a read again of that page fails, since the failure takes the page's place.
 - **A failed read says so, with *Try again*, never as empty.** Where it stands:
   - in place of the screen, when there is nothing else to show: project and person
-    pages, a note, a meeting, the Projects list, the doubts, Home when nothing could be
-    read;
+    pages, a note, a meeting, the Projects and People lists and the doubts read for the
+    first time, Home when nothing could be read;
   - in place of the tile or the list: Sources and its search, the trash, each tile of
-    Home (latest meetings, recent notes, the doubt, the curator's changes, people), the
-    People list, what the curator extracted from a meeting or a note;
-  - as one line above what is still shown: the doubts read again after a change (the
-    cards may be out of date), the startup notices, the providers, the budget and the
-    audio held in Settings;
-  - in the chrome: a row in the sidebar where the projects go, and a pill in the top bar
-    where the curator's progress goes.
+    Home (latest meetings, recent notes, the doubt, the curator's changes, projects,
+    people), what the curator extracted from a meeting or a note;
+  - as one line above what is still shown: the doubts, the People and Projects lists
+    read again after a change (they may be out of date), the Profile form, the startup
+    notices, the providers, the models per task, the budget and the audio still kept in
+    Settings, a search of the command bar that failed in part;
+  - as one line below the sources already shown, when *Show more* fails;
+  - in the chrome: a row in the sidebar below the projects read before, and a pill in
+    the top bar where the curator's progress goes.
+- **No count where a read failed**: a failed search of Sources shows no counts on its
+  filters. The sidebar shows no count of the doubts before it is read, then keeps the
+  last one when a read again fails.
 - **A change made with *Undo*** says so in a notice, wherever it is made: the icon and
   colour of a project, from its page or the sidebar, like a rename.
 

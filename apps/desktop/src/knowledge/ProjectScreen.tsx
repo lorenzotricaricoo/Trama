@@ -72,6 +72,7 @@ export default function ProjectScreen({
   const {
     query,
     notes: notesRef,
+    draft,
     history,
     setHistory,
     announce,
@@ -378,6 +379,7 @@ export default function ProjectScreen({
               ref={notesRef}
               page={{ kind: 'project', id: project.id, name: project.name }}
               notes={page.notes}
+              draft={draft}
               items={page.items}
               onNotice={onNotice}
             />

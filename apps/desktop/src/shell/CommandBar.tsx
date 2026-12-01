@@ -44,6 +44,7 @@ import {
   WaveformIcon,
   type Icon,
 } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
 
 export interface Command {
   id: string;
@@ -109,9 +110,15 @@ const ITEM_KINDS: Record<ItemKind, { icon: Icon; label: string }> = {
 interface Found {
   sources: SearchResult[];
   knowledge: KnowledgeResults;
+  /** A part of the search failed: what it shows may not be all there is. */
+  failed: boolean;
 }
 
-const NOTHING: Found = { sources: [], knowledge: { projects: [], people: [], items: [] } };
+const NOTHING: Found = {
+  sources: [],
+  knowledge: { projects: [], people: [], items: [] },
+  failed: false,
+};
 
 /** What the search finds: sources, projects, people (by any of their names) and items. */
 const SEARCHED: readonly KnowledgeKind[] = ['sources', 'projects', 'people', 'items'];
@@ -120,7 +127,7 @@ const SEARCHED: readonly KnowledgeKind[] = ['sources', 'projects', 'people', 'it
  * Sources, projects, people and items that contain what is typed, read after a short
  * pause. A search that fails leaves the other's results.
  */
-function useSearch(input: string): Found {
+function useSearch(input: string): { found: Found; retry: () => void } {
   const words = input.trim();
   const searchable = words.length >= MIN_QUERY && isTauri();
   // What is searched for, a short pause after typing.
@@ -148,6 +155,7 @@ function useSearch(input: string): Found {
       return {
         sources: sources.status === 'fulfilled' ? sources.value : [],
         knowledge: knowledge.status === 'fulfilled' ? knowledge.value : NOTHING.knowledge,
+        failed: sources.status === 'rejected' || knowledge.status === 'rejected',
       };
     },
     [term],
@@ -155,7 +163,10 @@ function useSearch(input: string): Found {
   );
   // The results of the last search done; kept while the next one runs.
   const found = useKeptWhileLoading(query);
-  return searchable ? (found ?? NOTHING) : NOTHING;
+  if (!searchable) return { found: NOTHING, retry: query.retry };
+  // A search that failed says so, never "no results" (FE-08).
+  const failed = query.status === 'failed' || (found?.failed ?? false);
+  return { found: { ...(found ?? NOTHING), failed }, retry: query.retry };
 }
 
 interface CommandBarProps {
@@ -187,7 +198,10 @@ export function CommandBar({
   const { contains } = useFilter({ sensitivity: 'base' });
   const format = useSourceFormat();
   const [input, setInput] = useState('');
-  const { sources: results, knowledge } = useSearch(input);
+  const {
+    found: { sources: results, knowledge, failed: searchFailed },
+    retry: retrySearch,
+  } = useSearch(input);
 
   const run = (key: Key) => {
     bar.close();
@@ -273,16 +287,27 @@ export function CommandBar({
                 <Input className="cmd-input" placeholder={t('command-input')} />
                 <kbd className="kbd">{t('key-escape')}</kbd>
               </TextField>
+              {searchFailed && (
+                <ReadFailed
+                  variant="line"
+                  className="cmd-failed"
+                  title={t('command-search-failed')}
+                  onRetry={retrySearch}
+                />
+              )}
               <Menu
                 className="cmd-list"
                 aria-label={t('command-bar-label')}
                 onAction={run}
-                renderEmptyState={() => (
-                  <div className="cmd-empty">
-                    <span className="cmd-empty-title">{t('command-empty-title')}</span>
-                    <span>{t('command-empty-body')}</span>
-                  </div>
-                )}
+                renderEmptyState={() =>
+                  // A failed search is said above: not "no results" too.
+                  searchFailed ? null : (
+                    <div className="cmd-empty">
+                      <span className="cmd-empty-title">{t('command-empty-title')}</span>
+                      <span>{t('command-empty-body')}</span>
+                    </div>
+                  )
+                }
               >
                 {GROUPS.map((group) => (
                   <MenuSection key={group.id} id={group.id} className="cmd-group">

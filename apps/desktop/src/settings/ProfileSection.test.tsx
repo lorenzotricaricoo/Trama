@@ -107,4 +107,27 @@ describe('ProfileSection reads (#198)', () => {
     await user.click(within(alert.parentElement!).getByRole('button', { name: /Try again/ }));
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('Giulia Conti');
   });
+
+  it('says a read again failed, keeping what the user is typing, and reads with Try again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = renderSection();
+    const role = await screen.findByRole('textbox', { name: 'Role' });
+    await user.clear(role);
+    await user.type(role, 'Head of');
+
+    core.person = null;
+    changed(['people']);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Couldn’t read your profile again: what you type here is kept.',
+    );
+    expect(screen.getByRole('textbox', { name: 'Role' })).toHaveValue('Head of');
+
+    core.person = { ...GIULIA, name: 'Giulia C.' };
+    const read = commands('get_profile').length;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(commands('get_profile')).toHaveLength(read + 1));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByRole('textbox', { name: 'Role' })).toHaveValue('Head of');
+  });
 });

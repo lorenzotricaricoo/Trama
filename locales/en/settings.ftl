@@ -3,7 +3,7 @@
 
 settings-sections = Settings sections
 settings-loading = Loading settings…
-settings-notices-failed = Couldn’t read the notices from the start.
+settings-notices-failed = Couldn’t read the startup notices.
 settings-section-general = General
 settings-section-providers = Providers and models
 settings-section-transcription = Transcription
@@ -59,8 +59,11 @@ settings-group-providers = Providers
 settings-providers-desc = Any OpenAI-compatible service, company gateway or local server. API keys are kept in the macOS Keychain and never shown again.
 settings-providers-empty = No provider yet. Add one to generate summaries.
 settings-providers-failed = Couldn’t read the providers.
+settings-profile-failed = Couldn’t read your profile.
+settings-profile-reload-failed = Couldn’t read your profile again: what you type here is kept.
+settings-tasks-failed = Couldn’t read the models chosen for each task.
 settings-budget-failed = Couldn’t read what was spent this month.
-settings-held-failed = Couldn’t read the audio kept from before.
+settings-held-failed = Couldn’t read the audio still kept.
 settings-provider-add = Add provider
 settings-provider-add-confirm = Add
 settings-provider-test = Test connection

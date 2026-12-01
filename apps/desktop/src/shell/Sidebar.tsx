@@ -157,11 +157,13 @@ export function Sidebar({
         </Hint>
         <nav className="side-nav" aria-label={t('nav-label')} onKeyDown={onNavKeyDown}>
           {NAV_ITEMS.filter((nav) => nav.place === 'main').map((nav) => item(nav))}
+          {(projects.length > 0 || projectsFailed) && (
+            <div className="side-slabel" aria-hidden>
+              {t('nav-projects')}
+            </div>
+          )}
           {projects.length > 0 && (
             <>
-              <div className="side-slabel" aria-hidden>
-                {t('nav-projects')}
-              </div>
               {projects.map((project) => {
                 const current = project.id === activeProjectId;
                 const color = projectColorClass(project.color);
@@ -206,18 +208,14 @@ export function Sidebar({
             </>
           )}
           {projectsFailed && (
-            // The projects could not be read: say so rather than list none (FE-08).
-            <>
-              <div className="side-slabel" aria-hidden>
-                {t('nav-projects')}
-              </div>
-              <Hint label={t('nav-projects-failed')} isDisabled={!collapsed}>
-                <Button className="side-item side-failed" onPress={onRetryProjects}>
-                  <WarningIcon className="side-ic" aria-hidden />
-                  <span className="side-label">{t('nav-projects-failed')}</span>
-                </Button>
-              </Hint>
-            </>
+            // The projects could not be read: say so rather than list none (FE-08). The
+            // ones read before stay above it.
+            <Hint label={t('nav-projects-failed')} isDisabled={!collapsed}>
+              <Button className="side-item side-failed" onPress={onRetryProjects}>
+                <WarningIcon className="side-ic" aria-hidden />
+                <span className="side-label">{t('nav-projects-failed')}</span>
+              </Button>
+            </Hint>
           )}
           <div className="side-grow" />
           {NAV_ITEMS.filter((nav) => nav.place === 'bottom').map((nav) =>
