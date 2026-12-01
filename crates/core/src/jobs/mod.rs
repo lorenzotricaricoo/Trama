@@ -361,8 +361,10 @@ impl Runner {
         Ok(job)
     }
 
-    /// Stops a recording and schedules its transcription in the same transaction. Only
-    /// announce and wake the worker once both writes have committed.
+    /// A recording stopped: marks its meeting `processing`, with its duration, and queues
+    /// its transcription, in one transaction, then wakes the worker. Written in two steps,
+    /// a crash between them left the meeting `processing` with no job (#199, B21). If the
+    /// job cannot be queued, the status is not written either.
     pub fn finish_recording(&self, id: Id, duration_ms: i64) -> Result<Job> {
         let job = lock(&self.shared.library).transaction(|library| {
             library.set_meeting_status(

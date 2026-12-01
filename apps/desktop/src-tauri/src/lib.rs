@@ -260,9 +260,10 @@ fn start_core<R: Runtime>(
     if !recovery.is_empty() {
         trama_core::diagnostic!(
             "INFO",
-            "recovered: {} jobs requeued, {} jobs failed, {} recordings interrupted",
+            "recovered: {} jobs requeued, {} jobs failed, {} transcriptions queued, {} recordings interrupted",
             recovery.requeued_jobs.len(),
             recovery.failed_jobs.len(),
+            recovery.missing_transcriptions.len(),
             recovery.interrupted_recordings.len()
         );
     }

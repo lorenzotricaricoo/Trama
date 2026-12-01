@@ -123,9 +123,12 @@ impl Job {
 pub struct Recovery {
     /// Jobs that were running, put back in the queue in their original place.
     pub requeued_jobs: Vec<Id>,
-    /// Jobs created for recordings stopped by an older version, before it queued transcription.
+    /// Transcription jobs queued for meetings found `processing` with none: stopped by a
+    /// version that wrote the status and queued the job in two steps, and died between
+    /// them (#199, B21).
     pub missing_transcriptions: Vec<Id>,
-    /// Jobs that were running on their last attempt, marked failed.
+    /// Jobs that were running on their last attempt, marked failed. A transcription among
+    /// them also fails its meeting, still `processing`, with [`JOB_ERROR_INTERRUPTED`].
     pub failed_jobs: Vec<Id>,
     /// Meetings that were recording, marked failed with
     /// [`meeting_error::RECORDING_INTERRUPTED`].
@@ -234,6 +237,17 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
                 params![job.id.to_string(), JOB_ERROR_INTERRUPTED, now],
             )?;
             super::replies::forget_for_job(&tx, job.id)?;
+            // Its handler never recorded the failure: without this the meeting would stay
+            // `processing`, with nothing left to run.
+            if job.kind == JobKind::Transcribe
+                && let Some(meeting) = job.target_id
+            {
+                tx.execute(
+                    "UPDATE meeting SET status = 'failed', error_code = ?2
+                     WHERE source_id = ?1 AND status = 'processing'",
+                    params![meeting.to_string(), JOB_ERROR_INTERRUPTED],
+                )?;
+            }
             recovery.failed_jobs.push(job.id);
         } else {
             tx.execute(
@@ -243,8 +257,10 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
             recovery.requeued_jobs.push(job.id);
         }
     }
-    // Older shells wrote processing first and queued the job separately. Only repair
-    // the gap between those writes: a cancelled or exhausted job stays terminal.
+    // Shells before #199 wrote `processing` and queued the transcription in two steps; a
+    // crash between them left the meeting waiting for a job that never comes. Only that
+    // gap is repaired: a meeting with any transcription job, even a cancelled or failed
+    // one, is left as it is.
     let orphaned: Vec<Id> = {
         let mut stmt = tx.prepare(
             "SELECT m.source_id FROM meeting m JOIN source s ON s.id = m.source_id
