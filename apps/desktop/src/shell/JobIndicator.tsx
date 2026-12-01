@@ -1,8 +1,10 @@
 import { motion } from 'motion/react';
+import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { backlogProcessed, isBacklogRunning, type CuratorBacklog } from '../jobs/useCuratorBacklog';
 import type { Job } from '../jobs/useJobs';
 import { spring } from '../motion';
+import { WarningIcon } from '../ui/icons';
 
 /** A job waits in the queue until its task gets a model (`JOB_ERROR_NO_MODEL` in the core). */
 const NO_MODEL = 'no_model_for_task';
@@ -19,10 +21,33 @@ const NO_MODEL = 'no_model_for_task';
 export function JobIndicator({
   jobs,
   backlog = null,
+  backlogFailed = false,
+  onRetryBacklog,
 }: {
   jobs: readonly Job[];
   backlog?: CuratorBacklog | null;
+  /** The backlog could not be read: a pill says so, with *Try again* (FE-08). */
+  backlogFailed?: boolean;
+  onRetryBacklog?: () => void;
 }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {backlogFailed && (
+        <p className="job job-failed" role="alert">
+          <WarningIcon aria-hidden />
+          <span>{t('job-backlog-failed')}</span>
+          <Button className="home-link" onPress={onRetryBacklog}>
+            {t('read-retry')}
+          </Button>
+        </p>
+      )}
+      <JobPill jobs={jobs} backlog={backlog} />
+    </>
+  );
+}
+
+function JobPill({ jobs, backlog }: { jobs: readonly Job[]; backlog: CuratorBacklog | null }) {
   const { t, locale } = useI18n();
   const active = jobs.filter((job) => job.state === 'running' || job.state === 'queued');
   const [first] = [...active].sort(

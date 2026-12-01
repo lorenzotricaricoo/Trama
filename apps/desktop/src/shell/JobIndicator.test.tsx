@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { CuratorBacklog } from '../jobs/useCuratorBacklog';
 import type { Job } from '../jobs/useJobs';
@@ -135,6 +136,20 @@ describe('JobIndicator', () => {
       expect(screen.getByRole('status')).toHaveTextContent(
         'Lettura delle fonti precedenti: 34 di 120',
       );
+    });
+
+    it('says when its progress could not be read, with Retry (FE-08)', async () => {
+      const onRetryBacklog = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <I18nProvider locale="en">
+          <JobIndicator jobs={[]} backlog={null} backlogFailed onRetryBacklog={onRetryBacklog} />
+        </I18nProvider>,
+      );
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('Couldn’t read the curator’s progress');
+      await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+      expect(onRetryBacklog).toHaveBeenCalledTimes(1);
     });
   });
 });

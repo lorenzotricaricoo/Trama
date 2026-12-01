@@ -14,6 +14,9 @@ interface TopBarProps {
   jobs: readonly Job[];
   /** The curator's backlog of sources from before it, counted in the indicator. */
   backlog?: CuratorBacklog | null;
+  /** The backlog could not be read: the indicator says so. */
+  backlogFailed?: boolean;
+  onRetryBacklog?: () => void;
   /** The time recorded, while recording: a pill that shows the recording panel. */
   recordingClock?: string;
   onShowRecording: () => void;
@@ -26,6 +29,8 @@ export function TopBar({
   onBack,
   jobs,
   backlog = null,
+  backlogFailed = false,
+  onRetryBacklog,
   recordingClock,
   onShowRecording,
 }: TopBarProps) {
@@ -50,7 +55,12 @@ export function TopBar({
         {title}
       </span>
       <div className="topbar-end" data-tauri-drag-region>
-        <JobIndicator jobs={jobs} backlog={backlog} />
+        <JobIndicator
+          jobs={jobs}
+          backlog={backlog}
+          backlogFailed={backlogFailed}
+          onRetryBacklog={onRetryBacklog}
+        />
         {recordingClock !== undefined && (
           <Hint label={t('record-show-panel')} placement="bottom">
             <Button

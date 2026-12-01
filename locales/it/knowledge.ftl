@@ -1,6 +1,8 @@
 # Progetti e persone: le pagine della conoscenza della fase 2 (frontend).
 
 nav-projects = Progetti
+# Non è stato possibile leggere i progetti della barra laterale: la riga li rilegge.
+nav-projects-failed = Non riesco a leggere i progetti. Riprova.
 person-me = Tu
 # Accanto al nome dell'utente nell'elenco delle persone.
 person-you-tag = tu
@@ -11,6 +13,8 @@ projects-title = Progetti
 projects-desc = Creati e tenuti aggiornati dal curatore a partire dalle tue fonti.
 projects-empty-title = Ancora nessun progetto
 projects-empty-body = Il curatore propone un progetto quando le tue fonti ne parlano. Quando lo confermi, compare qui e nella barra laterale.
+projects-load-failed = Non riesco a leggere i progetti.
+projects-reload-failed = Non riesco a rileggere i progetti: questo elenco potrebbe non essere aggiornato.
 # Sotto un numero, nella scheda di un progetto.
 projects-stat-decisions = { $count ->
     [one] decisione
@@ -147,6 +151,7 @@ project-color-green = Verde
 project-color-amber = Ambra
 project-color-pink = Rosa
 project-renamed = Progetto rinominato «{ $name }»
+project-restyled = Icona e colore di «{ $name }» cambiati
 project-merged = «{ $name }» unito a «{ $into }»
 project-edit-failed = La modifica non è stata salvata. Riprova.
 project-merge-title = Unisci «{ $name }» a un altro progetto
@@ -164,6 +169,8 @@ people-title = Persone
 people-desc = Chi compare nelle tue fonti, con quello che vi siete detti.
 people-list = Persone
 people-empty-title = Ancora nessuno
+people-load-failed = Non riesco a leggere le persone.
+people-reload-failed = Non riesco a rileggere le persone: questo elenco potrebbe non essere aggiornato.
 people-empty-body = Il curatore aggiunge le persone citate nei meeting e nelle note. Compaiono qui, con le loro azioni e dove sono state citate.
 person-name-label = Nome della persona
 person-aliases = Chiamata anche { $aliases }
@@ -206,6 +213,7 @@ person-merge-body = Azioni e menzioni passano alla persona che scegli, e «{ $na
 person-merge-into = A
 person-load-failed-title = Non riesco ad aprire questa persona
 person-load-failed-body = Potrebbe essere stata unita a un'altra o rimossa.
+person-load-failed-error = Non è stato possibile leggerla adesso.
 
 ## Azioni
 
@@ -429,6 +437,7 @@ doubts-announce-skipped = Saltato per ora
 doubts-announce-undone = Scelta annullata: la carta è tornata
 doubts-failed = Non riesco a salvare la risposta. Riprova.
 doubts-load-failed = Non riesco a leggere i dubbi.
+doubts-relist-failed = Non riesco a rileggere i dubbi: queste schede potrebbero non essere aggiornate.
 
 ## Le domande. $text e $other sono frasi, nomi o azioni come li ha letti il curatore.
 
@@ -494,6 +503,7 @@ item-kind = { $kind ->
 }
 source-curator-aside = Il lavoro del curatore
 source-extracted = Ricavato dal curatore
+source-curator-read-failed = Non riesco a leggere quello che ha estratto il curatore.
 source-curator-none = Il curatore non l’ha ancora letto.
 source-curator-queued = Il curatore lo leggerà a breve.
 source-curator-running = Il curatore lo sta leggendo…

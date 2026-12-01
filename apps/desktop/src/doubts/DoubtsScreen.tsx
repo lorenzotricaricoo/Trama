@@ -1,5 +1,3 @@
-import { isTauri } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import {
   AnimatePresence,
   animate,
@@ -23,12 +21,14 @@ import {
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { OpenCitation } from '../knowledge/Citations';
+import { useCoreQuery } from '../knowledge/useCoreQuery';
 import type { SourceRow } from '../notes/api';
 import type { ShowNotice } from '../shell/Notice';
 import { spring } from '../motion';
-import { ArrowCounterClockwiseIcon, CheckIcon } from '../ui/icons';
+import { ArrowCounterClockwiseIcon, CheckIcon, SealQuestionIcon } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
 import {
-  DOUBTS_EVENT,
+  DOUBT_KINDS,
   answerDoubt,
   listDoubts,
   reopenDoubt,
@@ -254,8 +254,6 @@ function StackCard({
 
 interface DoubtsScreenProps {
   onNotice: ShowNotice;
-  /** The doubts waiting changed: the sidebar counts them again. */
-  onCountChange: () => void;
   onOpenSource: (source: SourceRow) => void;
   onOpenCitation: OpenCitation;
 }
@@ -276,7 +274,6 @@ function elsewhere(target: EventTarget | null): boolean {
  */
 export default function DoubtsScreen({
   onNotice,
-  onCountChange,
   onOpenSource,
   onOpenCitation,
 }: DoubtsScreenProps) {
@@ -299,10 +296,10 @@ export default function DoubtsScreen({
   // re-list shows them as they were before, so it leaves them as the user put them.
   const pending = useRef(new Map<string, number>());
   const seq = useRef(0);
-  // What the queue holds now, for a re-list.
-  const latest = useRef({ queue, skipped });
+  // What the queue holds now, and the card being edited, for a re-list.
+  const latest = useRef({ queue, skipped, editing });
   useEffect(() => {
-    latest.current = { queue, skipped };
+    latest.current = { queue, skipped, editing };
   });
 
   const merge = useCallback((list: DoubtCard[], initial: boolean) => {
@@ -313,17 +310,23 @@ export default function DoubtsScreen({
       setSkipped(list.filter((card) => card.state === 'skipped').map((card) => card.id));
       return;
     }
-    // A re-list: new open doubts join the end of the queue, and the ones the core no longer
-    // has (withdrawn by the curator) leave it. The doubts on their way to the core keep
-    // what the user did with them.
-    const busy = pending.current;
+    // A re-list (B16): each card shows what the core has now, new open doubts join the end
+    // of the queue, the ones the core no longer has (answered elsewhere, withdrawn by the
+    // curator) leave it, and a card skipped or opened again elsewhere moves between the
+    // queue and the skipped ones. The doubts on their way to the core, and the card whose
+    // project is being edited, keep what the user did with them.
+    const { queue: queued, skipped: aside, editing: edited } = latest.current;
+    const busy = new Set([...pending.current.keys(), ...(edited === null ? [] : [edited])]);
     const fresh = list.filter((card) => !busy.has(card.id));
     const listed = new Set(list.map((card) => card.id));
-    const waiting = new Set([...latest.current.queue, ...latest.current.skipped]);
+    const waiting = new Set([...queued, ...aside]);
     const withdrawn = new Set([...waiting].filter((id) => !busy.has(id) && !listed.has(id)));
-    const added = fresh
-      .filter((card) => card.state === 'open' && !waiting.has(card.id))
-      .map((card) => card.id);
+    const opened = new Set(
+      fresh.filter((card) => card.state === 'open' && !queued.includes(card.id)).map((c) => c.id),
+    );
+    const put = new Set(
+      fresh.filter((card) => card.state === 'skipped' && !aside.includes(card.id)).map((c) => c.id),
+    );
     setCards((current) => {
       const next = new Map(current ?? []);
       for (const card of fresh) next.set(card.id, card);
@@ -338,51 +341,31 @@ export default function DoubtsScreen({
       ];
     });
     setQueue((current) => [
-      ...current.filter((id) => !withdrawn.has(id)),
-      ...added.filter((id) => !current.includes(id)),
+      ...current.filter((id) => !withdrawn.has(id) && !put.has(id)),
+      ...[...opened].filter((id) => !current.includes(id)),
     ]);
-    setSkipped((current) => current.filter((id) => !withdrawn.has(id)));
+    setSkipped((current) => [
+      ...current.filter((id) => !withdrawn.has(id) && !opened.has(id)),
+      ...[...put].filter((id) => !current.includes(id)),
+    ]);
     setLog((current) => current.filter((step) => !withdrawn.has(step.id)));
   }, []);
 
+  // The doubts, read again on each change to what a card shows. The list is read after
+  // the answers already given reach the core, so it shows them.
+  const query = useCoreQuery(() => chain.current.then(listDoubts), [], { kinds: DOUBT_KINDS });
+  const listedNow = query.data;
+  const merged = useRef<DoubtCard[] | undefined>(undefined);
   useEffect(() => {
-    let active = true;
-    listDoubts()
-      .then((list) => {
-        if (active) merge(list, true);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot load the doubts', error);
-        if (active) {
-          setCards(new Map());
-          onNotice(t('doubts-load-failed'));
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [merge, onNotice, t]);
-
-  // New doubts from the curator join the end of the queue. The list is read after the
-  // answers already given reach the core, so it shows them.
-  useEffect(() => {
-    if (!isTauri()) return;
-    const unlisten = listen<number>(DOUBTS_EVENT, () => {
-      chain.current = chain.current
-        .then(listDoubts)
-        .then((list) => {
-          merge(list, false);
-        })
-        .catch((error: unknown) => {
-          console.error('Cannot load the new doubts', error);
-        });
-    });
-    return () => {
-      void unlisten.then((stop) => {
-        stop();
-      });
-    };
-  }, [merge]);
+    if (listedNow === undefined || merged.current === listedNow) return;
+    const initial = merged.current === undefined;
+    merged.current = listedNow;
+    merge(listedNow, initial);
+  }, [listedNow, merge]);
+  // Never read: the screen says so. Read once, then a re-list failed: the cards stay, and
+  // a line above them says the list may be out of date.
+  const loadFailed = query.status === 'failed' && cards === null;
+  const relistFailed = query.status === 'failed' && cards !== null;
 
   /** Sends a step to the core after the others; on failure, `undo` puts it back. */
   const run = useCallback(
@@ -391,7 +374,6 @@ export default function DoubtsScreen({
       for (const id of ids) held.set(id, (held.get(id) ?? 0) + 1);
       chain.current = chain.current
         .then(work)
-        .then(onCountChange)
         .catch((error: unknown) => {
           console.error('Cannot save the answer to a doubt', error);
           undo();
@@ -405,7 +387,7 @@ export default function DoubtsScreen({
           }
         });
     },
-    [onCountChange, onNotice, t],
+    [onNotice, t],
   );
 
   const headId = queue[0];
@@ -601,8 +583,20 @@ export default function DoubtsScreen({
         <p className="screen-desc">{t('doubts-desc')}</p>
       </header>
       <div className="ds-wrap">
+        {loadFailed && (
+          <ReadFailed
+            variant="screen"
+            heading={2}
+            icon={<SealQuestionIcon />}
+            title={t('doubts-load-failed')}
+            onRetry={query.retry}
+          />
+        )}
         {cards !== null && (
           <div className="ds-root">
+            {relistFailed && (
+              <ReadFailed variant="line" title={t('doubts-relist-failed')} onRetry={query.retry} />
+            )}
             <div className="ds-prog">
               <span
                 className="ds-steps"

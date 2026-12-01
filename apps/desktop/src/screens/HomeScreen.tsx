@@ -1,18 +1,11 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, GridList, GridListItem } from 'react-aria-components';
-import { answerDoubt, listDoubts, unanswerDoubt, type DoubtCard } from '../doubts/api';
+import { answerDoubt, DOUBT_KINDS, listDoubts, unanswerDoubt, type DoubtCard } from '../doubts/api';
 import { choices, question, type Choice } from '../doubts/choices';
 import { useI18n } from '../i18n/I18nProvider';
-import type { Job } from '../jobs/useJobs';
-import {
-  getHome,
-  type HistoryEntry,
-  type HomeOverview,
-  type HomePerson,
-  type Project,
-} from '../knowledge/api';
+import { getHome, type HistoryEntry, type HomePerson, type Project } from '../knowledge/api';
 import type { OpenCitation } from '../knowledge/Citations';
 import { citationHint, initials, personName } from '../knowledge/format';
 import { historyTag } from '../knowledge/HistoryDrawer';
@@ -20,6 +13,8 @@ import { LessCertainRow } from '../knowledge/LessCertain';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import { useBusyRows } from '../knowledge/useBusyRows';
 import { useUndoRedo } from '../knowledge/useChangeNotice';
+import { useCoreQuery } from '../knowledge/useCoreQuery';
+import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease } from '../motion';
 import { listSources, type SourceRow } from '../notes/api';
 import { SetupTile } from '../onboarding/SetupTile';
@@ -28,13 +23,11 @@ import { formatClock, minutes } from '../recording/format';
 import type { ShowNotice } from '../shell/Notice';
 import { SHORTCUTS } from '../shell/shortcuts';
 import { CheckIcon, HouseIcon, NotePencilIcon } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
 import { useSourceFormat } from './sources';
 import { ProjectChips } from './SourcesScreen';
 
 interface HomeScreenProps {
-  jobs: readonly Job[];
-  /** Changes when sources arrive from outside the screen (an import): read them again. */
-  revision?: number;
   onOpenNote: (noteId: string) => void;
   onOpenMeeting: (meetingId: string) => void;
   onSources: () => void;
@@ -43,10 +36,6 @@ interface HomeScreenProps {
   onSetup?: (step: Step) => void;
   /** The projects, shared with the sidebar: the chips of the meetings. */
   projects?: readonly Project[] | null;
-  /** Changes when the projects are read again: the tiles read again too. */
-  projectsRevision?: number;
-  /** Doubts waiting, as the sidebar counts them. */
-  doubtCount?: number;
   onNotice?: ShowNotice;
   onOpenProject?: (projectId: string) => void;
   onOpenPerson?: (personId: string) => void;
@@ -54,9 +43,16 @@ interface HomeScreenProps {
   onProjects?: () => void;
   onPeople?: () => void;
   onDoubts?: () => void;
-  /** An undo or an answer here changed the knowledge: the sidebar counts read again. */
-  onKnowledgeChanged?: () => void;
 }
+
+/**
+ * What each read of Home shows, so it reads again when one of them changes: the latest
+ * meetings and notes (their titles, states, lengths and projects), the curator's tiles
+ * (`get_home`: the week's counts, the changes, the active projects, the people seen), and
+ * the doubts waiting.
+ */
+const TILES: readonly KnowledgeKind[] = ['sources'];
+const OVERVIEW: readonly KnowledgeKind[] = ['sources', 'items', 'people', 'projects'];
 
 /** Rows in each tile of sources. */
 const TILE_ROWS = 6;
@@ -94,16 +90,12 @@ export function weekStart(locale: string, now = new Date()): number {
  * projects, the recent notes and the people seen most recently (phase 2, #85).
  */
 export function HomeScreen({
-  jobs,
-  revision = 0,
   onOpenNote,
   onOpenMeeting,
   onSources,
   onNewNote,
   onSetup,
   projects = [],
-  projectsRevision = 0,
-  doubtCount = 0,
   onNotice = noop,
   onOpenProject = noop,
   onOpenPerson = noop,
@@ -111,15 +103,34 @@ export function HomeScreen({
   onProjects = noop,
   onPeople = noop,
   onDoubts = noop,
-  onKnowledgeChanged = noop,
 }: HomeScreenProps) {
   const { t, locale } = useI18n();
   const format = useSourceFormat();
-  const [meetings, setMeetings] = useState<SourceRow[] | null>(() => (isTauri() ? null : []));
-  const [notes, setNotes] = useState<SourceRow[] | null>(() => (isTauri() ? null : []));
-  const [overview, setOverview] = useState<HomeOverview | null>(null);
-  const [doubts, setDoubts] = useState<DoubtCard[] | null>(null);
-  const [own, setOwn] = useState(0);
+  // Outside the app (a plain browser) there is no core to ask.
+  const tiles = useCoreQuery(
+    async () => {
+      if (!isTauri()) return { meetings: [], notes: [] };
+      const [latest, recent] = await Promise.all([
+        listSources({ kind: 'meeting', limit: TILE_ROWS }),
+        listSources({ kind: 'note', limit: TILE_ROWS }),
+      ]);
+      return { meetings: latest.sources, notes: recent.sources };
+    },
+    [],
+    { kinds: TILES },
+  );
+  const home = useCoreQuery(
+    () => (isTauri() ? getHome(weekStart(locale)) : Promise.resolve(null)),
+    [locale],
+    { kinds: OVERVIEW },
+  );
+  const doubtsQuery = useCoreQuery(() => (isTauri() ? listDoubts() : Promise.resolve([])), [], {
+    kinds: DOUBT_KINDS,
+  });
+  const meetings = tiles.data?.meetings ?? null;
+  const notes = tiles.data?.notes ?? null;
+  const overview = home.data ?? null;
+  const doubts = doubtsQuery.data ?? null;
   const [answering, setAnswering] = useState<string | null>(null);
   const today = useMemo(
     () =>
@@ -133,78 +144,26 @@ export function HomeScreen({
     [projects],
   );
 
-  // A job that starts or ends changes a meeting's status and title, and what the curator
-  // found: read them again.
-  const jobsKey = jobs.map((job) => `${job.id}:${job.state}`).join(',');
-  const reload = useCallback(() => setOwn((current) => current + 1), []);
-  const changed = useCallback(() => {
-    reload();
-    onKnowledgeChanged();
-  }, [reload, onKnowledgeChanged]);
-  const { undo } = useUndoRedo(onNotice, changed);
+  // An answer or an undo here changes the knowledge: the reads follow its event.
+  const { undo } = useUndoRedo(onNotice);
 
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    Promise.all([
-      listSources({ kind: 'meeting', limit: TILE_ROWS }),
-      listSources({ kind: 'note', limit: TILE_ROWS }),
-    ])
-      .then(([latest, recent]) => {
-        if (!active) return;
-        setMeetings(latest.sources);
-        setNotes(recent.sources);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read the overview', error);
-        if (active) {
-          setMeetings([]);
-          setNotes([]);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [jobsKey, revision, own]);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    getHome(weekStart(locale))
-      .then((found) => {
-        if (active) setOverview(found);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read the curator tiles', error);
-      });
-    return () => {
-      active = false;
-    };
-  }, [locale, jobsKey, revision, own, projectsRevision, doubtCount]);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    listDoubts()
-      .then((found) => {
-        if (active) setDoubts(found);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read the doubts', error);
-        if (active) setDoubts([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [doubtCount, own]);
-
+  // Empty only once everything is read, and found empty: never on a failed read.
   const empty =
     meetings?.length === 0 &&
     notes?.length === 0 &&
-    (overview === null ||
-      (overview.changes.length === 0 &&
+    (!isTauri() ||
+      (overview !== null &&
+        overview.changes.length === 0 &&
         overview.uncertainCount === 0 &&
         overview.projects.length === 0));
+  // Nothing could be read: one failure for the whole screen rather than one per tile.
+  const nothingRead =
+    tiles.status === 'failed' && home.status === 'failed' && doubtsQuery.status === 'failed';
+  const retryAll = () => {
+    tiles.retry();
+    home.retry();
+    doubtsQuery.retry();
+  };
 
   const status = (row: SourceRow) => {
     if (row.status === 'recording')
@@ -225,16 +184,13 @@ export function HomeScreen({
     setAnswering(card.id);
     answerDoubt(card.id, choice.option)
       .then(() => {
-        changed();
         onNotice(t('home-doubt-answered', { answer: choice.label }), {
           label: t('change-undo'),
           run: () => {
-            unanswerDoubt(card.id)
-              .then(changed)
-              .catch((error: unknown) => {
-                console.error('Cannot undo the answer', error);
-                onNotice(t('doubts-failed'));
-              });
+            unanswerDoubt(card.id).catch((error: unknown) => {
+              console.error('Cannot undo the answer', error);
+              onNotice(t('doubts-failed'));
+            });
           },
         });
       })
@@ -265,17 +221,27 @@ export function HomeScreen({
               <dt>{t('home-sum-actions', { count: overview.openActions })}</dt>
               <dd className="home-sumn">{overview.openActions}</dd>
             </div>
-            <div>
-              <dt>{t('home-sum-doubts', { count: doubtCount })}</dt>
-              <dd className="home-sumn">{doubtCount}</dd>
-            </div>
+            {doubts !== null && (
+              <div>
+                <dt>{t('home-sum-doubts', { count: doubts.length })}</dt>
+                <dd className="home-sumn">{doubts.length}</dd>
+              </div>
+            )}
           </dl>
         )}
       </motion.header>
 
       {onSetup && <SetupTile onOpen={onSetup} />}
 
-      {empty ? (
+      {nothingRead ? (
+        <ReadFailed
+          variant="screen"
+          icon={<HouseIcon />}
+          title={t('home-load-failed')}
+          body={t('home-load-failed-body')}
+          onRetry={retryAll}
+        />
+      ) : empty ? (
         <motion.section className="empty" variants={rise} aria-label={t('home-empty-title')}>
           <span className="empty-ic" aria-hidden>
             <HouseIcon />
@@ -305,7 +271,10 @@ export function HomeScreen({
                 {t('home-all-sources')}
               </Button>
             </h2>
-            {meetings !== null &&
+            {tiles.status === 'failed' ? (
+              <ReadFailed title={t('home-sources-failed')} onRetry={tiles.retry} />
+            ) : (
+              meetings !== null &&
               (meetings.length === 0 ? (
                 <p className="home-none">{t('home-no-meetings')}</p>
               ) : (
@@ -334,10 +303,13 @@ export function HomeScreen({
                     </GridListItem>
                   )}
                 </GridList>
-              ))}
+              ))
+            )}
           </motion.section>
 
           <DoubtTile
+            failed={doubtsQuery.status === 'failed'}
+            onRetry={doubtsQuery.retry}
             doubts={doubts}
             waiting={waiting}
             skipped={skipped}
@@ -350,6 +322,8 @@ export function HomeScreen({
           />
 
           <ChangesTile
+            failed={home.status === 'failed'}
+            onRetry={home.retry}
             changes={overview?.changes ?? null}
             uncertain={overview?.uncertainChanges ?? []}
             uncertainCount={overview?.uncertainCount ?? 0}
@@ -368,7 +342,10 @@ export function HomeScreen({
                   {t('home-all-projects')}
                 </Button>
               </h2>
-              {overview !== null &&
+              {home.status === 'failed' ? (
+                <ReadFailed title={t('projects-load-failed')} onRetry={home.retry} />
+              ) : (
+                overview !== null &&
                 (overview.projects.length === 0 ? (
                   <p className="home-none">{t('home-no-projects')}</p>
                 ) : (
@@ -401,7 +378,8 @@ export function HomeScreen({
                       </GridListItem>
                     )}
                   </GridList>
-                ))}
+                ))
+              )}
             </motion.section>
 
             <motion.section
@@ -415,7 +393,10 @@ export function HomeScreen({
                   {t('note-new')}
                 </Button>
               </h2>
-              {notes !== null &&
+              {tiles.status === 'failed' ? (
+                <ReadFailed title={t('home-sources-failed')} onRetry={tiles.retry} />
+              ) : (
+                notes !== null &&
                 (notes.length === 0 ? (
                   <p className="home-none">{t('home-no-notes')}</p>
                 ) : (
@@ -443,11 +424,14 @@ export function HomeScreen({
                       </GridListItem>
                     )}
                   </GridList>
-                ))}
+                ))
+              )}
             </motion.section>
           </div>
 
           <PeopleTile
+            failed={home.status === 'failed'}
+            onRetry={home.retry}
             people={overview?.people ?? null}
             onPeople={onPeople}
             onOpenPerson={onOpenPerson}
@@ -461,6 +445,8 @@ export function HomeScreen({
 
 /** The first doubt waiting, with its answers, and the way into the queue. */
 function DoubtTile({
+  failed,
+  onRetry,
   doubts,
   waiting,
   skipped,
@@ -469,6 +455,8 @@ function DoubtTile({
   onDoubts,
   onOpenSource,
 }: {
+  failed: boolean;
+  onRetry: () => void;
   doubts: DoubtCard[] | null;
   waiting: readonly DoubtCard[];
   skipped: number;
@@ -502,7 +490,9 @@ function DoubtTile({
         <span>{t('home-doubts')}</span>
         {doubts !== null && <span className="pj-meta">{meta}</span>}
       </h2>
-      {doubts === null ? null : card ? (
+      {failed ? (
+        <ReadFailed title={t('doubts-load-failed')} onRetry={onRetry} />
+      ) : doubts === null ? null : card ? (
         <div className="home-hd">
           {source && (
             <p className="home-hd-src">
@@ -569,11 +559,15 @@ function DoubtTile({
  * certain items are folded under them (ADR 0010), with *Undo* too.
  */
 function ChangesTile({
+  failed,
+  onRetry,
   changes,
   uncertain,
   uncertainCount,
   onUndo,
 }: {
+  failed: boolean;
+  onRetry: () => void;
   changes: readonly HistoryEntry[] | null;
   /** The latest changes about less certain items. */
   uncertain: readonly HistoryEntry[];
@@ -614,7 +608,9 @@ function ChangesTile({
         <span>{t('home-changes')}</span>
         <span className="pj-meta">{t('home-changes-meta')}</span>
       </h2>
-      {changes !== null &&
+      {failed && <ReadFailed title={t('home-curator-failed')} onRetry={onRetry} />}
+      {!failed &&
+        changes !== null &&
         (changes.length === 0 && uncertainCount === 0 ? (
           <div className="home-empty">
             <p className="home-empty-title">{t('home-changes-empty-title')}</p>
@@ -644,11 +640,15 @@ function ChangesTile({
 
 /** The people seen most recently, with where they were last mentioned. */
 function PeopleTile({
+  failed,
+  onRetry,
   people,
   onPeople,
   onOpenPerson,
   onOpenCitation,
 }: {
+  failed: boolean;
+  onRetry: () => void;
   people: readonly HomePerson[] | null;
   onPeople: () => void;
   onOpenPerson: (personId: string) => void;
@@ -668,7 +668,9 @@ function PeopleTile({
           {t('home-all-people')}
         </Button>
       </h2>
-      {people !== null &&
+      {failed && <ReadFailed title={t('people-load-failed')} onRetry={onRetry} />}
+      {!failed &&
+        people !== null &&
         (people.length === 0 ? (
           <p className="home-none">{t('home-no-people')}</p>
         ) : (

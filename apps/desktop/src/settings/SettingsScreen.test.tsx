@@ -1,7 +1,7 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBundle, createTranslate, SUPPORTED_LOCALES } from '../i18n/catalogs';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type {
@@ -776,6 +776,35 @@ describe('SettingsScreen safeguards', () => {
         choice: { task: 'page_writing', providerId: provider.id, modelId: 'strong-model' },
       }),
     );
+  });
+
+  it('says no task has "No model" when the providers could not be read', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let fail = true;
+    mockShell({
+      list_providers: () => {
+        if (fail) throw 'storage';
+        return [];
+      },
+    });
+    const user = renderSettings();
+    await user.click(await screen.findByRole('tab', { name: 'Providers and models' }));
+    const alert = await screen.findByRole('alert');
+    // One read, one line, one Try again.
+    expect(alert).toHaveTextContent(
+      'Couldn’t read the providers and the models chosen for each task.',
+    );
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+    expect(screen.queryByText('Model per task')).toBeNull();
+    expect(screen.queryByText('No model')).toBeNull();
+    expect(screen.queryByText('Curator')).toBeNull();
+
+    fail = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Curator')).toBeInTheDocument();
+    expect(screen.getAllByText('No model').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('alert')).toBeNull();
+    quiet.mockRestore();
   });
 
   it('ignores an older answer that arrives after a newer change', async () => {

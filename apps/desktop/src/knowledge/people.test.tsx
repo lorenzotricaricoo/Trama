@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -11,12 +11,16 @@ const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   people: [] as unknown[],
   pages: {} as Record<string, unknown>,
+  /** The reads that fail. */
+  fails: new Set<string>(),
+  handlers: new Map<string, (event: { payload: unknown }) => void>(),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
   invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
     core.calls.push({ cmd, args });
+    if (core.fails.has(cmd)) return Promise.reject(new Error(`${cmd} failed`));
     switch (cmd) {
       case 'list_people':
         return Promise.resolve(core.people);
@@ -36,7 +40,21 @@ vi.mock('@tauri-apps/api/core', () => ({
   }),
 }));
 
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
+    core.handlers.set(name, handler);
+    return Promise.resolve(() => {});
+  }),
+}));
+
 const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+
+/** Announces a change of the knowledge, as the core does after a write. */
+let revision = 0;
+function changed(kinds: string[]) {
+  revision += 1;
+  act(() => core.handlers.get('knowledge')?.({ payload: { revision, kinds } }));
+}
 
 const NOV = (day: number) => Date.UTC(2026, 10, day, 10, 0);
 
@@ -187,6 +205,137 @@ beforeEach(() => {
   core.calls = [];
   core.people = [row('giulia', 'Giulia Rossi', 'Acme'), row('marco', 'Marco Ferri')];
   core.pages = { giulia: GIULIA_PAGE, marco: MARCO_PAGE };
+  core.fails.clear();
+});
+
+describe('People: reads that follow the knowledge (#198)', () => {
+  it('updates the open person when the curator finishes, keeping a fold open (#215)', async () => {
+    const unsure = {
+      ...GIULIA_PAGE.actions[0]!,
+      id: 'u1',
+      text: 'Maybe call Paolo',
+      confident: false,
+    };
+    core.pages = {
+      ...core.pages,
+      giulia: { ...GIULIA_PAGE, actions: [...GIULIA_PAGE.actions, unsure] },
+    };
+    const { user } = renderPeople('giulia');
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    await user.click(within(tile).getByRole('button', { name: '1 more, less certain' }));
+    expect(within(tile).getByText('Maybe call Paolo')).toBeInTheDocument();
+
+    // The curator read a new meeting: a new action of hers, and an edit to her projects.
+    core.pages = {
+      ...core.pages,
+      giulia: {
+        ...GIULIA_PAGE,
+        actions: [
+          ...GIULIA_PAGE.actions,
+          unsure,
+          { ...GIULIA_PAGE.actions[0]!, id: 'a2', text: 'Book the review room' },
+        ],
+      },
+    };
+    const read = commands('get_person_page').length;
+    changed(['items']);
+    expect(await within(tile).findByText('Book the review room')).toBeInTheDocument();
+    expect(commands('get_person_page')).toHaveLength(read + 1);
+    // The fold stays open and the page stays on screen while it is read again.
+    expect(within(tile).getByText('Maybe call Paolo')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: 'Less certain · 1' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('does not read the person again for a change elsewhere', async () => {
+    renderPeople('giulia');
+    await screen.findByRole('heading', { level: 2, name: /Giulia Rossi/ });
+    const read = commands('get_person_page').length;
+    changed(['doubts']);
+    changed(['trash']);
+    await waitFor(() => expect(commands('get_person_page')).toHaveLength(read));
+  });
+
+  it('says the person could not be read, with Retry (FE-08)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.fails.add('get_person_page');
+    const { user } = renderPeople('giulia');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Cannot open this person');
+    expect(alert).toHaveTextContent('They could not be read just now.');
+
+    core.fails.clear();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('heading', { level: 2, name: /Giulia Rossi/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('says the list could not be read, never that there is nobody (FE-08)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.fails.add('list_people');
+    const { user } = renderPeople();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t read the people.');
+    expect(screen.queryByText(/where people come from/i)).toBeNull();
+
+    core.fails.clear();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('option', { name: /Marco Ferri/ })).toBeInTheDocument();
+  });
+
+  it('keeps the note being written when the person is not read again, and after Try again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { user } = renderPeople('giulia');
+    await screen.findByRole('heading', { level: 2, name: /Giulia Rossi/ });
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    await user.type(screen.getByRole('textbox', { name: 'Note for the curator' }), 'She left Acme');
+
+    core.fails.add('get_person_page');
+    changed(['items']);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Cannot open this person');
+    expect(screen.queryByRole('textbox', { name: 'Note for the curator' })).toBeNull();
+
+    core.fails.clear();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('textbox', { name: 'Note for the curator' })).toHaveValue(
+      'She left Acme',
+    );
+  });
+
+  it('keeps the list, the person and the note being written when the list is not read again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { user } = renderPeople('giulia');
+    await screen.findByRole('heading', { level: 2, name: /Giulia Rossi/ });
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    await user.type(screen.getByRole('textbox', { name: 'Note for the curator' }), 'She left Acme');
+
+    core.fails.add('list_people');
+    const lists = commands('list_people').length;
+    changed(['people']);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Couldn’t read the people again: this list may be out of date.',
+    );
+    expect(commands('list_people')).toHaveLength(lists + 1);
+    expect(screen.getByRole('option', { name: /Marco Ferri/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: /Giulia Rossi/ })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Note for the curator' })).toHaveValue(
+      'She left Acme',
+    );
+
+    core.fails.clear();
+    core.people = [...core.people, row('anna', 'Anna Bianchi')];
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('option', { name: /Anna Bianchi/ })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Note for the curator' })).toHaveValue(
+      'She left Acme',
+    );
+  });
 });
 
 describe('People', () => {

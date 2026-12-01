@@ -121,7 +121,8 @@ function job(overrides: Partial<Job>): Job {
 
 beforeEach(() => {
   core.calls.length = 0;
-  core.handlers.clear();
+  // The `knowledge` listener is once for the whole window: it outlives each test.
+  for (const name of core.handlers.keys()) if (name !== 'knowledge') core.handlers.delete(name);
   core.status = null;
   core.startError = null;
   core.meeting = null;
@@ -168,6 +169,8 @@ describe('Recording (flow F2)', () => {
       ],
     });
     emit('job', job({ state: 'done', progress: 1 }));
+    // The transcript is written: a change of the sources, which the page reads again.
+    emit('knowledge', { revision: 1, kinds: ['sources'] });
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Roadmap sync' }),
     ).toBeInTheDocument();

@@ -35,17 +35,10 @@ const TRASH = ['trash'] as const;
 /**
  * The Trash filter of Sources: what was moved to the trash, when, and when it goes for good
  * (30 days later). Each source can be restored, or deleted for good after a confirmation
- * that says it can't be undone. `onChanged` runs after either, so the counts read again.
+ * that says it can't be undone. The list and the counts read again on the `knowledge`
+ * event either one sends: one `list_trash` each (FE-19).
  */
-export function TrashList({
-  onNotice,
-  onChanged,
-}: {
-  /** Changes when the trash changes elsewhere: the list reads again. */
-  revision?: number;
-  onNotice: ShowNotice;
-  onChanged: () => void;
-}) {
+export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
   const { t } = useI18n();
   const format = useSourceFormat();
   const query = useCoreQuery(() => (isTauri() ? listTrash() : Promise.resolve([])), [], {
@@ -63,7 +56,6 @@ export function TrashList({
     run(row.id, () =>
       restoreSource(row.id)
         .then(() => {
-          onChanged();
           onNotice(t('trash-restored', args));
         })
         .catch((error: unknown) => {
@@ -79,7 +71,6 @@ export function TrashList({
     run(row.id, () =>
       deleteSourceForGood(row.id)
         .then(() => {
-          onChanged();
           onNotice(t('trash-deleted', args));
         })
         .catch((error: unknown) => {

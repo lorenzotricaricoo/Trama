@@ -1,7 +1,8 @@
 import { isTauri } from '@tauri-apps/api/core';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { api } from '../settings/api';
 import { useModelStatus } from '../settings/TranscriptionSection';
 import { WrenchIcon } from '../ui/icons';
@@ -40,23 +41,18 @@ export function setupNeeds(
 
 function useSetupNeeds(): SetupNeed[] | null {
   const model = useModelStatus().status;
-  const [summaryChosen, setSummaryChosen] = useState<boolean | null>(null);
-  const [microphone, setMicrophone] = useState<Permission | null>(null);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    Promise.all([api.taskModels(), onboardingApi.microphone()])
-      .then(([tasks, permission]) => {
-        if (!active) return;
-        setSummaryChosen(tasks.some((task) => task.task === 'summary'));
-        setMicrophone(permission);
-      })
-      .catch((error: unknown) => console.error('Cannot read what the setup left', error));
-    return () => {
-      active = false;
-    };
-  }, []);
+  // Settings, not knowledge: read once. Unread or unreadable, the tile stays hidden: it
+  // only offers a way back to the onboarding, and Home shows without it.
+  const read = useCoreQuery(
+    () =>
+      isTauri()
+        ? Promise.all([api.taskModels(), onboardingApi.microphone()])
+        : Promise.resolve(null),
+    [],
+    { kinds: READ_ONCE },
+  ).data;
+  const summaryChosen = read ? read[0].some((task) => task.task === 'summary') : null;
+  const microphone: Permission | null = read ? read[1] : null;
 
   return setupNeeds(model?.state, summaryChosen, microphone);
 }

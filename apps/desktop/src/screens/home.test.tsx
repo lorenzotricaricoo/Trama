@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DoubtCard } from '../doubts/api';
@@ -15,12 +15,16 @@ const core = vi.hoisted(() => ({
   doubts: [] as DoubtCard[],
   /** When set, undos wait here until the test lets them finish. */
   held: null as (() => void)[] | null,
+  /** The reads that fail. */
+  fails: new Set<string>(),
+  handlers: new Map<string, (event: { payload: unknown }) => void>(),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
   invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
     core.calls.push({ cmd, args });
+    if (core.fails.has(cmd)) return Promise.reject(new Error(`${cmd} failed`));
     switch (cmd) {
       case 'list_sources':
         return Promise.resolve({
@@ -44,6 +48,13 @@ vi.mock('@tauri-apps/api/core', () => ({
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));
     }
+  }),
+}));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
+    core.handlers.set(name, handler);
+    return Promise.resolve(() => {});
   }),
 }));
 
@@ -148,7 +159,7 @@ const DOUBT: DoubtCard = {
   },
 };
 
-function showHome(doubtCount = 1) {
+function showHome() {
   const user = userEvent.setup();
   const props = {
     onOpenMeeting: vi.fn(),
@@ -160,15 +171,21 @@ function showHome(doubtCount = 1) {
     onOpenPerson: vi.fn(),
     onOpenCitation: vi.fn(),
     onDoubts: vi.fn(),
-    onKnowledgeChanged: vi.fn(),
   };
   render(
     <I18nProvider locale="en">
-      <HomeScreen jobs={[]} projects={[ATLAS]} doubtCount={doubtCount} {...props} />
+      <HomeScreen projects={[ATLAS]} {...props} />
     </I18nProvider>,
   );
   return { user, ...props };
 }
+
+/** Announces a change of the knowledge, as the core does after a write. */
+function changed(kinds: string[]) {
+  revision += 1;
+  act(() => core.handlers.get('knowledge')?.({ payload: { revision, kinds } }));
+}
+let revision = 0;
 
 beforeEach(() => {
   core.calls = [];
@@ -176,15 +193,18 @@ beforeEach(() => {
   core.rows = [KICKOFF];
   core.overview = overview();
   core.doubts = [DOUBT];
+  core.fails.clear();
 });
 
 describe('Home (phase 2)', () => {
   it('counts the week and shows the meetings with their project', async () => {
-    showHome(3);
+    core.doubts = [DOUBT, { ...DOUBT, id: 'd2' }, { ...DOUBT, id: 'd3', state: 'skipped' }];
+    showHome();
     expect(await screen.findByText('meetings this week')).toBeInTheDocument();
     expect(screen.getByText('4')).toBeInTheDocument();
     expect(screen.getByText('open actions')).toBeInTheDocument();
-    expect(screen.getByText('doubts to resolve')).toBeInTheDocument();
+    expect(await screen.findByText('doubts to resolve')).toBeInTheDocument();
+    expect(screen.getByText('3')).toBeInTheDocument();
     const meetings = await screen.findByRole('grid', { name: /Latest meetings/ });
     expect(await within(meetings).findByRole('row', { name: 'Atlas kickoff' })).toHaveTextContent(
       'Atlas',
@@ -193,16 +213,68 @@ describe('Home (phase 2)', () => {
   });
 
   it('answers the first doubt in place, with Undo', async () => {
-    const { user, onNotice, onKnowledgeChanged } = showHome();
+    const { user, onNotice } = showHome();
     expect(await screen.findByText(/Does this source belong to .Hosting.\?/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Yes, it.s Hosting.*my proposal/ }));
     await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
     expect(commands('answer_doubt')[0]?.args).toEqual({ id: 'd1', option: 'yes', project: null });
     await waitFor(() => expect(onNotice).toHaveBeenCalled());
-    expect(onKnowledgeChanged).toHaveBeenCalled();
+    // The answer changes the knowledge: Home reads the doubts again from its event.
+    const listed = commands('list_doubts').length;
+    core.doubts = [];
+    changed(['doubts', 'sources']);
+    await waitFor(() => expect(commands('list_doubts')).toHaveLength(listed + 1));
+    expect(await screen.findByText('All in order')).toBeInTheDocument();
     const [, action] = onNotice.mock.calls[0] as [string, { run: () => void }];
     action.run();
     await waitFor(() => expect(commands('unanswer_doubt')).toHaveLength(1));
+  });
+
+  it('says which part could not be read, never that it is empty (FE-08)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.fails.add('get_home').add('list_doubts');
+    const { user } = showHome();
+    const meetings = await screen.findByRole('grid', { name: /Latest meetings/ });
+    expect(await within(meetings).findByRole('row', { name: 'Atlas kickoff' })).toBeInTheDocument();
+    const changes = await screen.findByRole('region', { name: /Curator.s changes/ });
+    expect(within(changes).getByRole('alert')).toHaveTextContent(
+      'Couldn’t read what the curator did.',
+    );
+    expect(screen.queryByText('All in order')).not.toBeInTheDocument();
+    expect(screen.queryByText('meetings this week')).not.toBeInTheDocument();
+
+    core.fails.clear();
+    await user.click(within(changes).getByRole('button', { name: 'Try again' }));
+    expect(await within(changes).findByText('OAuth for the SSO')).toBeInTheDocument();
+  });
+
+  it('says once when nothing could be read, and reads it all again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.fails.add('get_home').add('list_doubts').add('list_sources');
+    const { user } = showHome();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t read the library');
+    // Not the invitation to start: something is there, it just could not be read.
+    expect(screen.queryByRole('heading', { name: 'Your overview starts here' })).toBeNull();
+
+    core.fails.clear();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('meetings this week')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps what it shows while it reads again after a change', async () => {
+    showHome();
+    const meetings = await screen.findByRole('grid', { name: /Latest meetings/ });
+    await within(meetings).findByRole('row', { name: 'Atlas kickoff' });
+    const read = commands('list_sources').length;
+    // A burst of changes: at most one read in flight and one queued, and no blank in between.
+    for (let i = 0; i < 5; i += 1) changed(['sources']);
+    expect(within(meetings).getByRole('row', { name: 'Atlas kickoff' })).toBeInTheDocument();
+    await waitFor(() => expect(commands('list_sources').length).toBeGreaterThan(read));
+    // Each read of the tile is two lists (meetings and notes).
+    expect(commands('list_sources').length - read).toBeLessThanOrEqual(4);
+    expect(within(meetings).getByRole('row', { name: 'Atlas kickoff' })).toBeInTheDocument();
   });
 
   it('sends "yes, but" and the evidence to the queue', async () => {
@@ -214,7 +286,7 @@ describe('Home (phase 2)', () => {
       },
       { ...DOUBT, id: 'd2' },
     ];
-    const { user, onDoubts } = showHome(2);
+    const { user, onDoubts } = showHome();
     await user.click(await screen.findByRole('button', { name: /Yes, but change the name/ }));
     expect(onDoubts).toHaveBeenCalledTimes(1);
     expect(commands('answer_doubt')).toHaveLength(0);
@@ -224,7 +296,7 @@ describe('Home (phase 2)', () => {
 
   it('says when the curator has no questions', async () => {
     core.doubts = [];
-    showHome(0);
+    showHome();
     expect(await screen.findByText('All in order')).toBeInTheDocument();
     expect(screen.getByText('The curator has no other questions.')).toBeInTheDocument();
   });

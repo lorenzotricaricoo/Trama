@@ -1,6 +1,8 @@
 # Projects and people: the knowledge pages of phase 2 (frontend).
 
 nav-projects = Projects
+# The projects of the sidebar could not be read: the row reads them again.
+nav-projects-failed = Couldn’t read the projects. Try again.
 person-me = You
 # Beside the user's name in the People list.
 person-you-tag = you
@@ -11,6 +13,8 @@ projects-title = Projects
 projects-desc = Created and kept up to date by the curator from your sources.
 projects-empty-title = No projects yet
 projects-empty-body = The curator proposes a project when your sources talk about one. Once you confirm it, it shows here and in the sidebar.
+projects-load-failed = Couldn’t read the projects.
+projects-reload-failed = Couldn’t read the projects again: this list may be out of date.
 # Under a number on a project card.
 projects-stat-decisions = { $count ->
     [one] decision
@@ -132,6 +136,7 @@ project-color-green = Green
 project-color-amber = Amber
 project-color-pink = Pink
 project-renamed = Project renamed “{ $name }”
+project-restyled = Icon and colour of “{ $name }” changed
 project-merged = “{ $name }” merged into “{ $into }”
 project-edit-failed = The change was not saved. Try again.
 project-merge-title = Merge “{ $name }” into another project
@@ -149,6 +154,8 @@ people-title = People
 people-desc = Who shows up in your sources, with what you said to each other.
 people-list = People
 people-empty-title = Nobody yet
+people-load-failed = Couldn’t read the people.
+people-reload-failed = Couldn’t read the people again: this list may be out of date.
 people-empty-body = The curator adds the people your meetings and notes mention. They show here, with their actions and where they were mentioned.
 person-name-label = Name of the person
 person-aliases = Also called { $aliases }
@@ -188,6 +195,7 @@ person-merge-body = Their actions and mentions move to the person you choose, an
 person-merge-into = Into
 person-load-failed-title = Cannot open this person
 person-load-failed-body = They may have been merged or removed.
+person-load-failed-error = They could not be read just now.
 
 ## Actions
 
@@ -407,7 +415,8 @@ doubts-announce-answered = Answered: { $answer }
 doubts-announce-skipped = Skipped for now
 doubts-announce-undone = Choice undone: the card is back
 doubts-failed = Couldn't save the answer. Try again.
-doubts-load-failed = Couldn't read the doubts.
+doubts-load-failed = Couldn’t read the doubts.
+doubts-relist-failed = Couldn’t read the doubts again: these cards may be out of date.
 
 ## The questions. $text and $other are statements, names or actions as the curator read them.
 
@@ -473,6 +482,7 @@ item-kind = { $kind ->
 }
 source-curator-aside = The curator's work
 source-extracted = Extracted by the curator
+source-curator-read-failed = Couldn’t read what the curator extracted.
 source-curator-none = The curator hasn't read this yet.
 source-curator-queued = The curator will read this soon.
 source-curator-running = The curator is reading this…

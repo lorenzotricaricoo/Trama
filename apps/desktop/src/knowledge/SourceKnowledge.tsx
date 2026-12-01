@@ -1,12 +1,12 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { motion } from 'motion/react';
-import { useCallback, useEffect, useState } from 'react';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
 import { formatClock } from '../recording/format';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
+import { ReadFailed } from '../ui/ReadFailed';
 import { PlusIcon, XIcon } from '../ui/icons';
 import {
   assignSourceProject,
@@ -23,32 +23,34 @@ import { initials, personName, plainQuote } from './format';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise } from './Tile';
 import { useChangeNotice } from './useChangeNotice';
+import { useCoreQuery, useReadAgainOn } from './useCoreQuery';
+import type { KnowledgeKind } from './useKnowledgeRevision';
 
 /**
- * What the curator made of a source, read again when `revision` changes (a job on the
- * source started or ended). Null while the first read runs, or outside the app.
+ * What a source's curator column shows: it reads again when one of them changes. Not
+ * `sources`: each autosave of a note writes a version, and is not read again (FE-19).
  */
-export function useSourceKnowledge(sourceId: string | undefined, revision: string | number) {
-  const [knowledge, setKnowledge] = useState<SourceKnowledge | null>(null);
-  const [own, setOwn] = useState(0);
-  const reload = useCallback(() => setOwn((current) => current + 1), []);
+const SOURCE_KNOWLEDGE: readonly KnowledgeKind[] = ['items', 'projects', 'people'];
 
-  useEffect(() => {
-    if (!isTauri() || sourceId === undefined) return;
-    let active = true;
-    getSourceKnowledge(sourceId)
-      .then((found) => {
-        if (active) setKnowledge(found);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read what the curator found', error);
-      });
-    return () => {
-      active = false;
-    };
-  }, [sourceId, revision, own]);
-
-  return { knowledge, reload };
+/**
+ * What the curator made of a source: read again when the knowledge it shows changes, and
+ * when `jobs` changes (a job on the source started or ended: the curator's state is the
+ * job's), keeping the column meanwhile. Null while the first read runs, or outside the app.
+ */
+export function useSourceKnowledge(sourceId: string | undefined, jobs: string) {
+  const query = useCoreQuery(
+    () =>
+      isTauri() && sourceId !== undefined ? getSourceKnowledge(sourceId) : Promise.resolve(null),
+    [sourceId],
+    { kinds: SOURCE_KNOWLEDGE },
+  );
+  useReadAgainOn(query, jobs);
+  return {
+    knowledge: query.data ?? null,
+    failed: query.status === 'failed',
+    /** Reads it again: after a failure, or when an edit makes it belong to an earlier version. */
+    retry: query.retry,
+  };
 }
 
 /** The label of an item's kind, with the owner of an action: "Action · Giulia R.". */
@@ -90,6 +92,19 @@ export type SourceKind = 'meeting' | 'note';
  * and open questions, each with its quote's minute (a meeting) or passage (a note). When
  * the curator has not read it yet, or waits for a model, the tile says so quietly.
  */
+/** The curator's column when what it found could not be read: failed, with *Try again*. */
+export function ExtractedFailed({ onRetry }: { onRetry: () => void }) {
+  const { t } = useI18n();
+  return (
+    <motion.section className="mt-tile" variants={rise} aria-labelledby="sk-extracted">
+      <h2 className="mt-th" id="sk-extracted">
+        <span>{t('source-extracted')}</span>
+      </h2>
+      <ReadFailed title={t('source-curator-read-failed')} onRetry={onRetry} />
+    </motion.section>
+  );
+}
+
 export function ExtractedTile({
   knowledge,
   onCite,
@@ -202,7 +217,6 @@ export function LinksTile({
   sourceId,
   knowledge,
   projects,
-  onChanged,
   onNotice,
   onOpenProject,
   onOpenPerson,
@@ -211,14 +225,12 @@ export function LinksTile({
   knowledge: SourceKnowledge | null;
   /** Every project, to add one. */
   projects: readonly Project[];
-  /** The links changed: read the source's knowledge and the projects again. */
-  onChanged: () => void;
   onNotice: ShowNotice;
   onOpenProject: (projectId: string) => void;
   onOpenPerson: (personId: string) => void;
 }) {
   const { t } = useI18n();
-  const announce = useChangeNotice(onNotice, onChanged);
+  const announce = useChangeNotice(onNotice);
   if (!knowledge) return null;
   const linked = new Set(knowledge.projects.map((project) => project.id));
   const others = projects.filter((project) => !project.archived && !linked.has(project.id));

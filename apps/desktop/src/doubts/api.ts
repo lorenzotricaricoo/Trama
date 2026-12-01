@@ -1,9 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Citation, ItemKind, ProjectColor } from '../knowledge/api';
+import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import type { SourceRow } from '../notes/api';
-
-/** Sent by the core when the doubts waiting change outside this window's own answers. */
-export const DOUBTS_EVENT = 'doubts';
 
 export type DoubtKind =
   | 'newProject'
@@ -80,6 +78,18 @@ export interface ProjectOverrides {
   icon?: string;
   color?: ProjectColor;
 }
+
+/**
+ * What `list_doubts` reads: the doubts, and the sources, quotes, people and projects a
+ * card shows.
+ */
+export const DOUBT_KINDS: readonly KnowledgeKind[] = [
+  'doubts',
+  'people',
+  'projects',
+  'sources',
+  'items',
+];
 
 export function listDoubts(): Promise<DoubtCard[]> {
   return invoke<DoubtCard[]>('list_doubts');

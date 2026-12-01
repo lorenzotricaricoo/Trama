@@ -1,8 +1,10 @@
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Tab, TabList, TabPanel, Tabs } from 'react-aria-components';
+import { useCallback, useRef, useState } from 'react';
+import { Button, Tab, TabList, TabPanel, Tabs } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { duration, ease } from '../motion';
+import { ReadFailed } from '../ui/ReadFailed';
 import {
   MicrophoneIcon,
   PaletteIcon,
@@ -15,7 +17,7 @@ import {
   type Icon,
 } from '../ui/icons';
 import { AppearanceSection } from './AppearanceSection';
-import { api, errorCode, type AppSettings, type LibrarySettings, type StartupNotice } from './api';
+import { api, errorCode, type AppSettings, type LibrarySettings } from './api';
 import { DataSection } from './DataSection';
 import { GeneralSection } from './GeneralSection';
 import { ProfileSection } from './ProfileSection';
@@ -80,33 +82,26 @@ export function SettingsScreen() {
   const noticeText = useNoticeText();
   const [app, setApp] = useState<AppSettings | null>(null);
   const [library, setLibrary] = useState<LibrarySettings | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [notices, setNotices] = useState<StartupNotice[]>([]);
   // Number of the latest library change: answers to older ones are ignored.
   const libraryRequest = useRef(0);
 
-  useEffect(() => {
-    let active = true;
-    // Notices are shown even when the library can't be read.
-    void api
-      .startupNotices()
-      .then((list) => {
-        if (active) setNotices(list);
-      })
-      .catch(() => {});
-    Promise.all([api.appSettings(), api.librarySettings()])
-      .then(([appSettings, librarySettings]) => {
-        if (!active) return;
-        setApp(appSettings);
-        setLibrary(librarySettings);
-      })
-      .catch((error: unknown) => {
-        if (active) setLoadError(errorCode(error));
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  // Notices are shown even when the library can't be read.
+  const notices = useCoreQuery(() => api.startupNotices(), [], { kinds: READ_ONCE });
+  // Settings are read once (and on *Try again*): from then on the sections hold what the
+  // user changes, and nothing reads over it.
+  const settings = useCoreQuery(() => Promise.all([api.appSettings(), api.librarySettings()]), [], {
+    kinds: READ_ONCE,
+  });
+  const [read, setRead] = useState<[AppSettings, LibrarySettings]>();
+  if (settings.data !== undefined && settings.data !== read) {
+    setRead(settings.data);
+    setApp(settings.data[0]);
+    setLibrary(settings.data[1]);
+  }
+  const loadError =
+    settings.status === 'failed' && (app === null || library === null)
+      ? errorCode(settings.error)
+      : null;
 
   const updateLibrary: UpdateLibrary = useCallback(
     async (change, options) => {
@@ -132,9 +127,14 @@ export function SettingsScreen() {
       <motion.header className="screen-top" variants={rise}>
         <h1 className="screen-title">{t('nav-settings')}</h1>
       </motion.header>
-      {notices.length > 0 && (
+      {notices.status === 'failed' && (
         <div className="set-notices">
-          {notices.map((notice) => (
+          <ReadFailed variant="line" title={t('settings-notices-failed')} onRetry={notices.retry} />
+        </div>
+      )}
+      {notices.data !== undefined && notices.data.length > 0 && (
+        <div className="set-notices">
+          {notices.data.map((notice) => (
             <p key={notice.code} className="set-warn" role="status">
               <WarningIcon aria-hidden />
               {noticeText(notice)}
@@ -145,6 +145,9 @@ export function SettingsScreen() {
       {loadError !== null ? (
         <div className="set-load">
           <ErrorText code={loadError} />
+          <Button className="set-btn" onPress={settings.retry}>
+            {t('read-retry')}
+          </Button>
         </div>
       ) : app === null || library === null ? (
         <p className="set-load" role="status">

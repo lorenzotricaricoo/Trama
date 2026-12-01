@@ -26,11 +26,20 @@ export interface CuratorNotesHandle {
   write: (target?: NoteTargetRef) => void;
 }
 
-interface Composer {
+export interface Composer {
   target: NoteTargetRef;
   /** The note being edited, or null for a new one. */
   editing: string | null;
   text: string;
+}
+
+/**
+ * The composer's state, kept by the page above the part a failed read replaces: what the
+ * user is writing survives a failed read again and is there after *Try again*.
+ */
+export interface ComposerDraft {
+  composer: Composer | null;
+  setComposer: (composer: Composer | null) => void;
 }
 
 /**
@@ -43,21 +52,21 @@ export function CuratorNotes({
   page,
   notes,
   items,
+  draft,
   onNotice,
-  onChanged,
 }: {
   ref?: Ref<CuratorNotesHandle>;
   page: { kind: 'project' | 'person'; id: string; name: string };
   notes: readonly CuratorNote[];
   /** The page's items, to name the item a note is about. */
   items: readonly Item[];
+  draft: ComposerDraft;
   onNotice: ShowNotice;
-  onChanged: () => void;
 }) {
   const { t } = useI18n();
   const day = useDay();
-  const announce = useChangeNotice(onNotice, onChanged);
-  const [composer, setComposer] = useState<Composer | null>(null);
+  const announce = useChangeNotice(onNotice);
+  const { composer, setComposer } = draft;
   const area = useRef<HTMLTextAreaElement>(null);
   const tile = useRef<HTMLDivElement>(null);
   const pageTarget: NoteTargetRef = { kind: page.kind, id: page.id, name: page.name };

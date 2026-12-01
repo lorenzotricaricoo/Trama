@@ -1,22 +1,14 @@
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useRef, useState, type ReactNode } from 'react';
-import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { useRef, useState, type ReactNode } from 'react';
+import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle';
 import type { SourceRow } from '../notes/api';
 import { errorCode } from '../recording/errors';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
-import { Hint } from '../ui/Hint';
-import {
-  ArrowsMergeIcon,
-  ChatTeardropTextIcon,
-  ClockCounterClockwiseIcon,
-  CopyIcon,
-  DotsThreeIcon,
-  FoldersIcon,
-  PencilSimpleIcon,
-} from '../ui/icons';
+import { ArrowsMergeIcon, CopyIcon, FoldersIcon, PencilSimpleIcon } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
 import {
   getProjectPage,
   mergeProjects,
@@ -28,31 +20,26 @@ import {
 import { ActionRow, useActionHandlers } from './ActionRow';
 import { projectBrief } from './brief';
 import { Citations, type OpenCitation } from './Citations';
-import { CuratorNotes, type CuratorNotesHandle } from './CuratorNotes';
+import { CuratorNotes } from './CuratorNotes';
 import { inForce, useDay } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
 import { LessCertainRow, splitByConfidence, useFolds } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
 import { Overview } from './Overview';
+import { PageActions } from './PageActions';
 import { PersonLine } from './PersonLine';
 import { ProjectStylePicker } from './ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise, Tile } from './Tile';
-import { useChangeNotice, useUndoRedo } from './useChangeNotice';
-import { useCoreQuery } from './useCoreQuery';
 import { useItemFocus } from './useItemFocus';
-import { useKnowledgeRevision, type KnowledgeKind } from './useKnowledgeRevision';
+import { useKnowledgePage } from './useKnowledgePage';
 import './knowledge.css';
 
 interface ProjectScreenProps {
   projectId: string;
-  /** Changes when the knowledge changes (an edit, an undo): the page reads again. */
-  revision?: number;
   /** The other projects, to merge into. */
   projects: readonly Project[];
   onNotice: ShowNotice;
-  /** Reads the projects again after an edit. */
-  onChanged: () => void;
   onOpenCitation: OpenCitation;
   onOpenSource: (source: SourceRow) => void;
   onOpenProject: (id: string) => void;
@@ -61,9 +48,6 @@ interface ProjectScreenProps {
   /** An item to show highlighted, found by the command bar. */
   focusItemId?: string;
 }
-
-/** What the page shows: it reads again when one of them changes. */
-const SHOWN: readonly KnowledgeKind[] = ['projects', 'items', 'people', 'sources', 'pages'];
 
 const list: Variants = { show: { transition: { staggerChildren: 0.05, delayChildren: 0.03 } } };
 
@@ -76,7 +60,6 @@ export default function ProjectScreen({
   projectId,
   projects,
   onNotice,
-  onChanged,
   onOpenCitation,
   onOpenSource,
   onOpenProject,
@@ -86,23 +69,23 @@ export default function ProjectScreen({
   const { t } = useI18n();
   const format = useSourceFormat();
   const day = useDay();
-  const query = useCoreQuery(() => getProjectPage(projectId), [projectId], { kinds: SHOWN });
+  const {
+    query,
+    notes: notesRef,
+    draft,
+    history,
+    setHistory,
+    announce,
+    undo,
+    redo,
+    noteOn,
+  } = useKnowledgePage(getProjectPage, projectId, onNotice);
   const page = query.data;
-  // The history drawer reads again on the same changes.
-  const revision = useKnowledgeRevision(SHOWN);
   const [merging, setMerging] = useState(false);
-  const [history, setHistory] = useState(false);
   const title = useRef<EditableTitleHandle>(null);
-  const notesRef = useRef<CuratorNotesHandle>(null);
-  const announce = useChangeNotice(onNotice, onChanged);
   useItemFocus(focusItemId, page !== undefined);
-  const { undo, redo } = useUndoRedo(onNotice, onChanged);
-  const noteOn = useCallback((item: Item) => {
-    notesRef.current?.write({ kind: 'item', id: item.id, text: item.text, itemKind: item.kind });
-  }, []);
   const handlers = useActionHandlers({
     onNotice,
-    onChanged,
     onNote: noteOn,
     sources: page?.sources ?? [],
     onOpenCitation,
@@ -125,20 +108,18 @@ export default function ProjectScreen({
   if (query.status === 'failed') {
     return (
       <div className="screen">
-        <section className="empty" role="alert">
-          <span className="empty-ic" aria-hidden>
-            <FoldersIcon />
-          </span>
-          <h1 className="empty-title">{t('project-load-failed-title')}</h1>
-          <p className="empty-body">
-            {errorCode(query.error) === 'project_not_found'
+        <ReadFailed
+          variant="screen"
+          heading={1}
+          icon={<FoldersIcon />}
+          title={t('project-load-failed-title')}
+          body={
+            errorCode(query.error) === 'project_not_found'
               ? t('project-load-failed-body')
-              : t('project-load-failed-error')}
-          </p>
-          <Button className="btn" onPress={query.retry}>
-            {t('project-load-failed-retry')}
-          </Button>
-        </section>
+              : t('project-load-failed-error')
+          }
+          onRetry={query.retry}
+        />
       </div>
     );
   }
@@ -159,9 +140,10 @@ export default function ProjectScreen({
       onNotice(t('project-edit-failed'));
     }
   };
+  // A new icon or colour is a change like any other: undone from its notice (FE-11).
   const restyle = (changes: { icon?: string; color?: ProjectColor }) => {
     updateProject(project.id, changes)
-      .then(() => onChanged())
+      .then((change) => announce(t('project-restyled', { name: project.name }), change))
       .catch((error: unknown) => {
         console.error('Cannot change the project icon', error);
         onNotice(t('project-edit-failed'));
@@ -314,47 +296,25 @@ export default function ProjectScreen({
             />
           </div>
         </div>
-        <div className="pj-acts">
-          <Button className="btn" onPress={() => notesRef.current?.write()}>
-            <ChatTeardropTextIcon aria-hidden />
-            {t('note-write')}
-          </Button>
-          <Button className="btn" onPress={() => setHistory(true)}>
-            <ClockCounterClockwiseIcon aria-hidden />
-            {t('project-history')}
-            <span className="pj-count">{page.history}</span>
-          </Button>
+        <PageActions
+          history={page.history}
+          onWrite={() => notesRef.current?.write()}
+          onHistory={() => setHistory(true)}
+          menu={[
+            { id: 'rename', icon: PencilSimpleIcon, label: t('project-rename') },
+            { id: 'merge', icon: ArrowsMergeIcon, label: t('project-merge') },
+          ]}
+          disabled={others.length === 0 ? ['merge'] : []}
+          onMenu={(key) => {
+            if (key === 'rename') title.current?.edit();
+            if (key === 'merge') setMerging(true);
+          }}
+        >
           <Button className="btn pj-primary" onPress={copyBrief}>
             <CopyIcon aria-hidden />
             {t('project-copy-brief')}
           </Button>
-          <MenuTrigger>
-            <Hint label={t('project-more')} placement="bottom">
-              <Button className="icon-btn pj-more" aria-label={t('project-more')}>
-                <DotsThreeIcon aria-hidden />
-              </Button>
-            </Hint>
-            <Popover className="set-popover pj-menu-pop" placement="bottom end">
-              <Menu
-                className="set-listbox"
-                onAction={(key) => {
-                  if (key === 'rename') title.current?.edit();
-                  if (key === 'merge') setMerging(true);
-                }}
-                disabledKeys={others.length === 0 ? ['merge'] : []}
-              >
-                <MenuItem id="rename" className="set-option pj-menu-item">
-                  <PencilSimpleIcon aria-hidden />
-                  {t('project-rename')}
-                </MenuItem>
-                <MenuItem id="merge" className="set-option pj-menu-item">
-                  <ArrowsMergeIcon aria-hidden />
-                  {t('project-merge')}
-                </MenuItem>
-              </Menu>
-            </Popover>
-          </MenuTrigger>
-        </div>
+        </PageActions>
       </motion.header>
 
       <div className="pj-body">
@@ -419,9 +379,9 @@ export default function ProjectScreen({
               ref={notesRef}
               page={{ kind: 'project', id: project.id, name: project.name }}
               notes={page.notes}
+              draft={draft}
               items={page.items}
               onNotice={onNotice}
-              onChanged={onChanged}
             />
             <Tile title={t('project-people')}>
               {page.people.length === 0 ? (
@@ -493,7 +453,6 @@ export default function ProjectScreen({
             <ProjectIcon name={project.icon} />
           </span>
         }
-        revision={revision}
         onUndo={undo}
         onRedo={redo}
         onOpenCitation={(citation, source) => {

@@ -35,19 +35,17 @@ export interface ActionHandlers {
  */
 export function useActionHandlers({
   onNotice,
-  onChanged,
   onNote,
   sources,
   onOpenCitation,
 }: {
   onNotice: ShowNotice;
-  onChanged: () => void;
   onNote: (item: Item) => void;
   sources: readonly SourceRow[];
   onOpenCitation: OpenCitation;
 }): ActionHandlers {
   const { t } = useI18n();
-  const announce = useChangeNotice(onNotice, onChanged);
+  const announce = useChangeNotice(onNotice);
   return {
     onToggle: (item, closed) => {
       setActionClosed(item.id, closed)
