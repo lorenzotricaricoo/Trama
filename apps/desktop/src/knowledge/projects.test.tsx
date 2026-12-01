@@ -381,6 +381,41 @@ describe('Project page', () => {
     expect(await screen.findByText('Cannot open this project')).toBeInTheDocument();
   });
 
+  it('does not take the note being written to another project, nor back', async () => {
+    const user = userEvent.setup();
+    const props = {
+      projects: [{ ...ATLAS, decisions: 1, openActions: 1, sources: 2 }, HOSTING],
+      onNotice: vi.fn(),
+      onOpenCitation: vi.fn(),
+      onOpenSource: vi.fn(),
+      onOpenProject: vi.fn(),
+    };
+    const { rerender } = render(
+      <I18nProvider locale="en">
+        <ProjectScreen projectId="atlas" {...props} />
+      </I18nProvider>,
+    );
+    await screen.findByRole('heading', { level: 1, name: /Atlas/ });
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    await user.type(screen.getByRole('textbox', { name: 'Note for the curator' }), 'Only Atlas');
+
+    const show = async (projectId: string) => {
+      const reads = commands('get_project_page').length;
+      rerender(
+        <I18nProvider locale="en">
+          <ProjectScreen projectId={projectId} {...props} />
+        </I18nProvider>,
+      );
+      await waitFor(() => expect(commands('get_project_page').length).toBeGreaterThan(reads));
+      expect(commands('get_project_page').at(-1)?.args).toMatchObject({ id: projectId });
+      await screen.findByRole('heading', { level: 1 });
+    };
+    await show('hosting');
+    expect(screen.queryByRole('textbox', { name: 'Note for the curator' })).toBeNull();
+    await show('atlas');
+    expect(screen.queryByRole('textbox', { name: 'Note for the curator' })).toBeNull();
+  });
+
   it('keeps the note being written through a failed reread and Try again', async () => {
     const { user } = renderProject();
     await screen.findByRole('heading', { level: 1, name: /Atlas/ });

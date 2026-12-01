@@ -42,7 +42,8 @@ release ([releasing](docs/development/releasing.md)).
   on screen, with a line saying it may be out of date. When a project or person page
   can't be read again, the failure takes its place: a note to the curator you are
   writing is there again after *Try again*, but a name being edited on that page is
-  lost. An open doubt card refreshes when what it asks about changes, and a new icon or
+  lost, and so is what you typed or chose in its dialog to add a name or merge. An open
+  doubt card refreshes when what it asks about changes, and a new icon or
   colour for a project offers *Undo*.
 
 ### Start again

@@ -110,14 +110,17 @@ const ITEM_KINDS: Record<ItemKind, { icon: Icon; label: string }> = {
 interface Found {
   sources: SearchResult[];
   knowledge: KnowledgeResults;
-  /** A part of the search failed: what it shows may not be all there is. */
-  failed: boolean;
+  /**
+   * What of the search failed: `some` (what it shows may not be all there is), `all`
+   * (it found nothing because it could not search), or nothing.
+   */
+  failed: 'some' | 'all' | null;
 }
 
 const NOTHING: Found = {
   sources: [],
   knowledge: { projects: [], people: [], items: [] },
-  failed: false,
+  failed: null,
 };
 
 /** What the search finds: sources, projects, people (by any of their names) and items. */
@@ -155,7 +158,12 @@ function useSearch(input: string): { found: Found; retry: () => void } {
       return {
         sources: sources.status === 'fulfilled' ? sources.value : [],
         knowledge: knowledge.status === 'fulfilled' ? knowledge.value : NOTHING.knowledge,
-        failed: sources.status === 'rejected' || knowledge.status === 'rejected',
+        failed:
+          sources.status === 'rejected' && knowledge.status === 'rejected'
+            ? 'all'
+            : sources.status === 'rejected' || knowledge.status === 'rejected'
+              ? 'some'
+              : null,
       };
     },
     [term],
@@ -164,8 +172,10 @@ function useSearch(input: string): { found: Found; retry: () => void } {
   // The results of the last search done; kept while the next one runs.
   const found = useKeptWhileLoading(query);
   if (!searchable) return { found: NOTHING, retry: query.retry };
-  // A search that failed says so, never "no results" (FE-08).
-  const failed = query.status === 'failed' || (found?.failed ?? false);
+  // A search that failed says so, never "no results" (FE-08); only for the words typed
+  // now, not for the last ones while the new ones are searched.
+  const current = term === words;
+  const failed = !current ? null : query.status === 'failed' ? 'all' : (query.data?.failed ?? null);
   return { found: { ...(found ?? NOTHING), failed }, retry: query.retry };
 }
 
@@ -291,7 +301,9 @@ export function CommandBar({
                 <ReadFailed
                   variant="line"
                   className="cmd-failed"
-                  title={t('command-search-failed')}
+                  title={t(
+                    searchFailed === 'all' ? 'command-search-failed-all' : 'command-search-failed',
+                  )}
                   onRetry={retrySearch}
                 />
               )}

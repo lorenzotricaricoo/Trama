@@ -237,13 +237,12 @@ export function TasksGroup({ state }: { state: ProvidersState }) {
     }
   };
 
-  // Until the models chosen are read, no task says "No model": a failed read says so.
+  // Until the models chosen are read, no task says "No model". They are read with the
+  // providers: a failed read is said once, above, and this group waits for Try again.
   const read = providers !== null;
+  if (!read && state.error !== null) return null;
   return (
     <Group title={t('settings-group-tasks')} description={t('settings-tasks-desc')}>
-      {!read && state.error !== null && (
-        <ReadFailed variant="line" title={t('settings-tasks-failed')} onRetry={state.reload} />
-      )}
       {read &&
         TASKS.map((task) => {
           const choice = tasks.find((existing) => existing.task === task);

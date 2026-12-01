@@ -89,6 +89,7 @@ command-group-items = Ricavato dal curatore
 command-group-sources = Nelle fonti
 command-empty-title = Nessun risultato
 command-empty-body = Prova con il nome di un progetto, di una persona o di un meeting.
+command-search-failed-all = Non riesco a cercare.
 command-search-failed = Non riesco a cercare dappertutto: potrebbero mancare dei risultati.
 # Accanto a un progetto trovato dalla ricerca.
 command-hint-project = Progetto

@@ -789,18 +789,21 @@ describe('SettingsScreen safeguards', () => {
     });
     const user = renderSettings();
     await user.click(await screen.findByRole('tab', { name: 'Providers and models' }));
-    const line = await screen.findByText('Couldn’t read the models chosen for each task.');
-    expect(screen.getByText('Couldn’t read the providers.')).toBeInTheDocument();
+    const alert = await screen.findByRole('alert');
+    // One read, one line, one Try again.
+    expect(alert).toHaveTextContent(
+      'Couldn’t read the providers and the models chosen for each task.',
+    );
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+    expect(screen.queryByText('Model per task')).toBeNull();
     expect(screen.queryByText('No model')).toBeNull();
     expect(screen.queryByText('Curator')).toBeNull();
 
     fail = false;
-    const alert = line.closest('[role="alert"]');
-    if (!(alert instanceof HTMLElement)) throw new Error('no alert');
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Curator')).toBeInTheDocument();
     expect(screen.getAllByText('No model').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Couldn’t read the models chosen for each task.')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     quiet.mockRestore();
   });
 

@@ -124,8 +124,9 @@ answer being edited keeps its card), a Settings form that has changes not saved
 across reads (#215). A list read again that fails keeps what it showed, with a line that
 says so: the people, the projects, the doubts, and the pages of Sources already shown
 when *Show more* fails. A project or person page read again that fails is replaced by
-the failure: a name or detail being edited on it is lost (the note to the curator is
-not).
+the failure: a name or detail being edited on it is lost, and so is what was typed or
+chosen in its *Add another name* or *Merge into another…* dialog, which opens again
+empty after *Try again* (the note to the curator is not lost).
 
 **The daily purge** of the trash runs from the job runner's idle sweep, not from a
 thread of its own: at the first moment the runner has nothing to do, then once a day of

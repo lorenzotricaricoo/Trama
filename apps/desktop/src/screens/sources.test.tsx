@@ -62,7 +62,9 @@ vi.mock('@tauri-apps/api/core', () => ({
         });
       }
       case 'search_sources':
-        return Promise.resolve(core.results.slice(0, Number(args.limit ?? 100)));
+        return (core.hold ?? Promise.resolve()).then(() =>
+          core.results.slice(0, Number(args.limit ?? 100)),
+        );
       case 'search_knowledge':
         return Promise.resolve({ projects: [], people: [], items: [] });
       case 'get_home':
@@ -475,6 +477,39 @@ describe('Sources: Show more', () => {
     expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
   });
 
+  it('keeps the pages shown while it reads again after Show more failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { user } = showSources();
+    await screen.findByRole('grid', { name: 'Sources' });
+    core.failMore = true;
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    const alert = await screen.findByRole('alert');
+
+    // Through Try again: the read waits, the rows stay.
+    let release = () => {};
+    core.hold = new Promise<void>((resolve) => (release = resolve));
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await act(async () => {});
+    expect(listed()).toHaveLength(2);
+    core.hold = null;
+    act(() => release());
+    // It fails again: the failure line is back, under the same rows.
+    expect(await screen.findByText('Couldn’t read more sources.')).toBeInTheDocument();
+    expect(listed()).toHaveLength(2);
+
+    // Through a change of the sources: the same.
+    core.failMore = false;
+    core.hold = new Promise<void>((resolve) => (release = resolve));
+    const reads = commands('list_sources').length;
+    changed(['sources']);
+    await waitFor(() => expect(commands('list_sources').length).toBeGreaterThan(reads));
+    expect(listed()).toHaveLength(2);
+    core.hold = null;
+    act(() => release());
+    await waitFor(() => expect(listed()).toHaveLength(4));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('leaves Show more pressable while the list is read again for a change', async () => {
     showSources();
     await screen.findByRole('grid', { name: 'Sources' });
@@ -619,6 +654,50 @@ describe('Command bar search', () => {
 
     core.fails.clear();
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('menuitem', { name: /Roadmap sync/ })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says it could not search when every search failed, and not for the next words', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.results = [
+      {
+        source: SYNC,
+        hits: [{ kind: 'transcript', excerpt: 'the \u0002budget\u0003 plan', atMs: 65_000 }],
+      },
+    ];
+    core.fails.add('search_sources');
+    core.fails.add('search_knowledge');
+    const user = userEvent.setup();
+    const bar: CommandBarState = {
+      state: 'open',
+      isOpen: true,
+      open: vi.fn(),
+      close: vi.fn(),
+      toggle: vi.fn(),
+      closed: vi.fn(),
+    };
+    render(
+      <I18nProvider locale="en">
+        <CommandBar bar={bar} commands={[]} onOpenSource={vi.fn()} />
+      </I18nProvider>,
+    );
+    const field = screen.getByRole('textbox', { name: 'Search or type a command' });
+    await user.type(field, 'budget');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/^Couldn’t search\.Try again$/);
+    expect(screen.queryByText('No results')).toBeNull();
+
+    // Other words: the failure of the last ones is not said while they are searched.
+    core.fails.clear();
+    let release = () => {};
+    core.hold = new Promise<void>((resolve) => (release = resolve));
+    await user.type(field, ' plan');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(commands('search_sources').at(-1)?.args.query).toBe('budget plan'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    core.hold = null;
+    act(() => release());
     expect(await screen.findByRole('menuitem', { name: /Roadmap sync/ })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });

@@ -282,7 +282,9 @@ export function SourcesScreen({
   }
   const moreFailed = more !== null && listQuery.status === 'failed';
   const loadingMore = more !== null && listQuery.status === 'loading';
-  const page = moreFailed ? lastPage : kept;
+  // While *Show more* is pending (failed, or read again after it failed), the pages read
+  // before stay on screen.
+  const page = more !== null ? (kept ?? lastPage) : kept;
   const counts = useKeptWhileLoading(countsQuery) ?? null;
   const found = useKeptWhileLoading(searchQuery);
   const rows = page?.rows ?? null;

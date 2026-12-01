@@ -89,6 +89,7 @@ command-group-items = Found by the curator
 command-group-sources = In your sources
 command-empty-title = No results
 command-empty-body = Try the name of a project, a person or a meeting.
+command-search-failed-all = Couldn’t search.
 command-search-failed = Couldn’t search everything: some results may be missing.
 # Next to a project found by the search.
 command-hint-project = Project
