@@ -8,9 +8,11 @@
 //! is told to stop once its row is gone, and the frontend, which hears that those jobs
 //! ended.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, State};
-use trama_core::jobs::{JobEvent, lock};
+use trama_core::jobs::{EventSink, JobEvent, lock};
 use trama_core::storage::{
     Job, JobState, Library, LibraryContents, SourceBusy, StorageError, move_to_system_trash,
 };
@@ -25,8 +27,14 @@ pub const LIBRARY_RECORDING: &str = "library_recording";
 pub const LIBRARY_TRANSCRIBING: &str = "library_transcribing";
 /// The library folder holds files that are not the library's.
 pub const LIBRARY_OTHER_FILES: &str = "library_other_files";
-/// The library could not be moved to the Trash: nothing changed.
+/// The library path is a link: the Trash would get the link, not the library.
+pub const LIBRARY_IS_LINK: &str = "library_is_link";
+/// The library could not be moved to the Trash: nothing changed, and it is open again.
 pub const TRASH_FAILED: &str = "trash_failed";
+/// The library could not be moved to the Trash, nor opened again: restart Trama.
+pub const TRASH_FAILED_CLOSED: &str = "trash_failed_closed";
+/// No new library could be created, so the old one was put back: nothing was deleted.
+pub const LIBRARY_PUT_BACK: &str = "library_put_back";
 /// The library is in the Trash, but no new one could be created: restart Trama.
 pub const LIBRARY_NOT_RECREATED: &str = "library_not_recreated";
 
@@ -71,7 +79,12 @@ fn error_code(err: StorageError) -> String {
     match err {
         StorageError::LibraryBusy(busy) => busy_code(busy).to_owned(),
         StorageError::OtherFiles(_) => LIBRARY_OTHER_FILES.to_owned(),
-        StorageError::Io(_) => TRASH_FAILED.to_owned(),
+        StorageError::LibraryIsLink(..) => LIBRARY_IS_LINK.to_owned(),
+        StorageError::TrashFailed { reopened: true, .. } => TRASH_FAILED.to_owned(),
+        StorageError::TrashFailed {
+            reopened: false, ..
+        } => TRASH_FAILED_CLOSED.to_owned(),
+        StorageError::PutBack { .. } => LIBRARY_PUT_BACK.to_owned(),
         StorageError::NotRecreated { .. } => LIBRARY_NOT_RECREATED.to_owned(),
         _ => STORAGE_ERROR.to_owned(),
     }
@@ -96,9 +109,9 @@ fn busy(recording: bool, library: &Library) -> Result<Option<&'static str>, Stri
 
 /// Runs one way of starting over with the library locked. Afterwards the jobs whose rows
 /// went with it are told to stop (one may be running outside the lock) and announced as
-/// cancelled, and the runner looks at the queue again.
-fn start_over<R: Runtime, T>(
-    app: &AppHandle<R>,
+/// cancelled through `events`, and the runner looks at the queue again.
+fn start_over<T>(
+    events: &Arc<dyn EventSink>,
     core: &Core,
     recording: bool,
     work: impl FnOnce(&mut Library) -> Result<T, StorageError>,
@@ -120,7 +133,6 @@ fn start_over<R: Runtime, T>(
         }
         (value, gone)
     };
-    let events = crate::jobs::event_sink(app.clone());
     for job in gone {
         events.send(JobEvent {
             job: Job {
@@ -162,7 +174,8 @@ pub async fn start_over_state(app: AppHandle) -> Result<StartOverState, String> 
 pub async fn clear_curator_knowledge(app: AppHandle) -> Result<u32, String> {
     blocking(app, |app| {
         let core: State<'_, Core> = core_state(app)?;
-        start_over(app, &core, is_recording(app), |library| {
+        let events = crate::jobs::event_sink(app.clone());
+        start_over(&events, &core, is_recording(app), |library| {
             library.clear_curator_knowledge()
         })
     })
@@ -170,27 +183,44 @@ pub async fn clear_curator_knowledge(app: AppHandle) -> Result<u32, String> {
 }
 
 /// Moves the library folder to the Trash and creates a new empty library in its place.
-/// Returns where the old library went.
+/// Returns where the old library went, or `null` when the Trash did not say.
 #[tauri::command]
-pub async fn delete_library(app: AppHandle) -> Result<String, String> {
+pub async fn delete_library(app: AppHandle) -> Result<Option<String>, String> {
     blocking(app, |app| {
         let core: State<'_, Core> = core_state(app)?;
-        let trashed = start_over(app, &core, is_recording(app), |library| {
-            library.delete_library(&move_to_system_trash)
-        })?;
-        eprintln!(
-            "trama: the library went to the Trash: {}",
-            trashed.display()
-        );
-        Ok(path_text(&trashed))
+        let events = crate::jobs::event_sink(app.clone());
+        delete(&events, &core, is_recording(app), &move_to_system_trash)
     })
     .await
+}
+
+/// *Delete the library* with the given Trash; see [`delete_library`].
+fn delete(
+    events: &Arc<dyn EventSink>,
+    core: &Core,
+    recording: bool,
+    trash: trama_core::storage::MoveToTrash<'_>,
+) -> Result<Option<String>, String> {
+    let trashed = start_over(events, core, recording, |library| {
+        library.delete_library(trash)
+    })?;
+    match &trashed {
+        Some(path) => eprintln!("trama: the library went to the Trash: {}", path.display()),
+        None => eprintln!("trama: the library went to the Trash, which did not say where"),
+    }
+    Ok(trashed.as_deref().map(path_text))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::mpsc::{Receiver, channel};
+    use std::time::{Duration, Instant};
+    use trama_core::jobs::{JobContext, JobError, JobHandler, Runner};
+    use trama_core::storage::JobKind;
 
     #[test]
     fn the_state_uses_the_frontend_names() {
@@ -249,7 +279,7 @@ mod tests {
             error_code(StorageError::OtherFiles("x".into())),
             LIBRARY_OTHER_FILES
         );
-        let refused = |_: &Path| -> std::io::Result<PathBuf> {
+        let refused = |_: &Path| -> std::io::Result<Option<PathBuf>> {
             Err(std::io::Error::other("the Trash refused"))
         };
         let other = tempfile::tempdir().unwrap();
@@ -258,12 +288,177 @@ mod tests {
             error_code(empty.delete_library(&refused).unwrap_err()),
             TRASH_FAILED
         );
-        assert_eq!(
-            error_code(StorageError::NotRecreated {
-                trashed: PathBuf::from("/tmp/x"),
-                reason: String::new(),
-            }),
-            LIBRARY_NOT_RECREATED
+        let codes = [
+            (
+                StorageError::LibraryIsLink("/tmp/a".into(), "/tmp/b".into()),
+                LIBRARY_IS_LINK,
+            ),
+            (
+                StorageError::TrashFailed {
+                    reason: String::new(),
+                    reopened: false,
+                },
+                TRASH_FAILED_CLOSED,
+            ),
+            (
+                StorageError::PutBack {
+                    reason: String::new(),
+                    reopened: true,
+                },
+                LIBRARY_PUT_BACK,
+            ),
+            (
+                StorageError::NotRecreated {
+                    trashed: None,
+                    reason: String::new(),
+                },
+                LIBRARY_NOT_RECREATED,
+            ),
+            // Any other failure of the disk is not taken for the Trash's.
+            (
+                StorageError::Io(std::io::Error::other("disk")),
+                STORAGE_ERROR,
+            ),
+        ];
+        for (err, code) in codes {
+            assert_eq!(error_code(err), code);
+        }
+    }
+
+    /// A curator job that runs until it is told to stop.
+    struct Endless {
+        stopped: Arc<AtomicU32>,
+    }
+
+    impl JobHandler for Endless {
+        fn kind(&self) -> JobKind {
+            JobKind::Curate
+        }
+
+        fn run(&self, _job: &Job, ctx: &JobContext) -> Result<(), JobError> {
+            while !ctx.should_stop() {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            self.stopped.fetch_add(1, Ordering::SeqCst);
+            Err(JobError::stopped())
+        }
+    }
+
+    /// Job events, and a way to wait for one.
+    fn channel_sink() -> (Arc<dyn EventSink>, Receiver<JobEvent>) {
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        let sink = move |event: JobEvent| {
+            let _ = tx.lock().unwrap().send(event);
+        };
+        (Arc::new(sink), rx)
+    }
+
+    #[track_caller]
+    fn wait_for(events: &Receiver<JobEvent>, want: impl Fn(&JobEvent) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let event = events.recv_timeout(left).expect("event not received");
+            if want(&event) {
+                return;
+            }
+        }
+    }
+
+    /// A core on a library in a temporary folder, with `handlers`; no window.
+    fn core(
+        root: &Path,
+        handlers: Vec<Arc<dyn JobHandler>>,
+    ) -> (Core, Arc<dyn EventSink>, Receiver<JobEvent>) {
+        let library = Arc::new(Mutex::new(Library::open(root).unwrap()));
+        let (events, received) = channel_sink();
+        let runner = Runner::start(Arc::clone(&library), handlers, Arc::clone(&events));
+        (Core { library, runner }, events, received)
+    }
+
+    #[test]
+    fn starting_over_stops_the_running_curation_and_says_it_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let stopped = Arc::new(AtomicU32::new(0));
+        let (core, events, received) = core(
+            &dir.path().join("Library"),
+            vec![Arc::new(Endless {
+                stopped: Arc::clone(&stopped),
+            })],
         );
+        let note = lock(&core.library).create_note("A", "Text").unwrap();
+        let job = core.runner.enqueue(JobKind::Curate, note.id).unwrap();
+        wait_for(&received, |e| e.job.id == job.id && e.progress == Some(0.0));
+
+        let read = start_over(&events, &core, false, |library| {
+            library.clear_curator_knowledge()
+        })
+        .unwrap();
+        assert_eq!(read, 1);
+        // The running job was told to stop, and the interface hears it ended.
+        wait_for(&received, |e| {
+            e.job.id == job.id && e.job.state == JobState::Cancelled && e.progress.is_none()
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while stopped.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "the job did not stop");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(lock(&core.library).job(job.id).is_err());
+    }
+
+    #[test]
+    fn starting_over_is_refused_while_the_app_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, events, _received) = core(&dir.path().join("Library"), vec![]);
+        let note = lock(&core.library).create_note("A", "Text").unwrap();
+        let moved = std::cell::Cell::new(false);
+        let trash = |_: &Path| {
+            moved.set(true);
+            Ok(None)
+        };
+        assert_eq!(
+            delete(&events, &core, true, &trash).unwrap_err(),
+            LIBRARY_RECORDING
+        );
+        assert_eq!(
+            start_over(&events, &core, true, |library| {
+                library.clear_curator_knowledge()
+            })
+            .unwrap_err(),
+            LIBRARY_RECORDING
+        );
+        assert!(!moved.get());
+        assert!(lock(&core.library).source(note.id).is_ok());
+    }
+
+    /// The path the interface gets: where the Trash put the library, or `None` when it
+    /// did not say; never an empty one.
+    #[test]
+    fn deleting_gives_where_the_library_went_or_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let trash_dir = dir.path().join("Trash");
+        std::fs::create_dir_all(&trash_dir).unwrap();
+        let root = dir.path().join("Library");
+        let (core, events, _received) = core(&root, vec![]);
+        let into = trash_dir.join("first");
+        let said = |path: &Path| {
+            assert!(path.starts_with(dir.path()));
+            std::fs::rename(path, &into)?;
+            Ok(Some(into.clone()))
+        };
+        assert_eq!(
+            delete(&events, &core, false, &said).unwrap(),
+            Some(path_text(&into))
+        );
+        let silent = |path: &Path| {
+            assert!(path.starts_with(dir.path()));
+            std::fs::rename(path, trash_dir.join("second"))?;
+            Ok(None)
+        };
+        assert_eq!(delete(&events, &core, false, &silent).unwrap(), None);
+        assert!(trash_dir.join("second").join("trama.db").is_file());
+        assert!(root.join("trama.db").is_file());
     }
 }

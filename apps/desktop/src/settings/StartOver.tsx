@@ -52,7 +52,10 @@ export function StartOver() {
           return next;
         },
         (err: unknown) => {
-          setError(errorCode(err));
+          // An error already shown says more: after a failed delete the library may be
+          // closed, and reading it fails too.
+          const code = errorCode(err);
+          setError((shown) => shown ?? code);
           return null;
         },
       ),
@@ -162,7 +165,10 @@ export function StartOver() {
                 people: counts.people,
                 doubts: counts.doubts,
               })}
-              stays={t('settings-clear-confirm-stays', { sources: counts.sources })}
+              stays={t('settings-clear-confirm-stays', {
+                sources: counts.sources,
+                trash: counts.sourcesInTrash,
+              })}
             />
             <p className="set-warn">
               <InfoIcon aria-hidden />

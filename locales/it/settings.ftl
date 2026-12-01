@@ -305,11 +305,15 @@ settings-clear-confirm-goes = { $projects ->
 settings-clear-confirm-stays = { $sources ->
     [one] 1 fonte
    *[other] { $sources } fonti
-} con il loro audio e i riassunti, anche quelle nel cestino; il tuo profilo; le impostazioni.
+} con il loro audio e i riassunti{ $trash ->
+    [0] {""}
+    [one] {" "}(e 1 nel cestino)
+   *[other] {" "}(e { $trash } nel cestino)
+}; il tuo profilo; le impostazioni.
 settings-clear-confirm-reread = { $sources ->
     [0] Non ci sono fonti da rileggere.
-    [one] Poi il curatore rilegge la fonte. È una chiamata al provider, contata nella spesa del mese.
-   *[other] Poi il curatore rilegge le { $sources } fonti, una alla volta, dalla più vecchia. Ognuna è una chiamata al provider, contata nella spesa del mese; se il budget è raggiunto, aspetta il mese dopo. In cima alla finestra si vede a che punto è.
+    [one] Poi il curatore rilegge la fonte. Servono più chiamate al provider, tutte contate nella spesa del mese.
+   *[other] Poi il curatore rilegge le { $sources } fonti, una alla volta, dalla più vecchia; quelle nel cestino non vengono rilette. Ogni fonte richiede più chiamate al provider, tutte contate nella spesa del mese; se il budget è raggiunto, aspetta il mese dopo. In cima alla finestra si vede a che punto è.
 }
 settings-clear-confirm = Cancella e rileggi
 settings-delete-confirm-title = Eliminare la libreria?
@@ -367,6 +371,9 @@ settings-error-library-recording = Si sta registrando una riunione: ferma la reg
 settings-error-library-transcribing = Si sta trascrivendo una riunione: aspetta che finisca o annullala, poi riprova.
 settings-error-library-other-files = La cartella della libreria contiene anche altri file, che finirebbero nel Cestino con lei. Spostali altrove, poi riprova.
 settings-error-trash-failed = Non è stato possibile spostare la libreria nel Cestino. Non è stato cancellato niente.
+settings-error-trash-failed-closed = Non è stato possibile spostare la libreria nel Cestino, e non è stato cancellato niente, ma non è stato possibile riaprirla. Esci da Trama e riaprilo.
+settings-error-library-is-link = La cartella della libreria è un collegamento a un'altra cartella: nel Cestino finirebbe solo il collegamento, e la libreria resterebbe dov'è. Scegli la cartella vera con Cambia…, poi riprova.
+settings-error-library-put-back = Non è stato possibile creare una libreria nuova, quindi la vecchia è stata rimessa al suo posto. Non è stato cancellato niente.
 settings-error-library-not-recreated = La libreria è nel Cestino, ma non è stato possibile crearne una nuova. Esci da Trama; per tenere la vecchia libreria, ripristinala dal Cestino prima di riaprire Trama.
 settings-error-model-not-enough-space = Non c'è abbastanza spazio libero sul disco per il modello.
 settings-error-model-network = Il download si è interrotto. Controlla la connessione e riprendilo.

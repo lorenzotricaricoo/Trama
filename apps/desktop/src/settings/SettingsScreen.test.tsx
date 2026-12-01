@@ -476,10 +476,17 @@ describe('Starting over', () => {
     expect(
       within(dialog).getByText(/^5 projects, 12 people and 7 doubts, with every decision/),
     ).toBeVisible();
-    expect(within(dialog).getByText(/^42 sources with their audio and summaries/)).toBeVisible();
-    // Each source is a call to the provider: the confirmation says how many.
+    // The sources stay, those in the trash counted apart: only the 42 others are read.
     expect(
-      within(dialog).getByText(/reads the 42 sources again, one at a time.*call to the provider/),
+      within(dialog).getByText(
+        '42 sources with their audio and summaries (and 3 in the trash); your profile; the settings.',
+      ),
+    ).toBeVisible();
+    // Each source takes calls to the provider: the confirmation says how many sources.
+    expect(
+      within(dialog).getByText(
+        /reads the 42 sources again, one at a time, oldest first; those in the trash are not read\. Each source takes several calls to the provider/,
+      ),
     ).toBeVisible();
     // The destructive choice is not the one Return would press.
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
@@ -576,6 +583,37 @@ describe('Starting over', () => {
       ),
     ).toBeVisible();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps saying why when the library is left closed', async () => {
+    let closed = false;
+    const calls = mockShell({
+      start_over_state: () => (closed ? Promise.reject('storage') : startOverState),
+      delete_library: () => {
+        closed = true;
+        return Promise.reject('trash_failed_closed');
+      },
+    });
+    const reads = () => calls.filter((call) => call.cmd === 'start_over_state').length;
+    const user = renderSettings();
+    const library = await openLibrary(user);
+    const remove = within(library).getByRole('button', { name: 'Delete the library…' });
+    await waitFor(() => expect(remove).toBeEnabled());
+
+    await user.click(remove);
+    const before = reads();
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Move to Trash',
+      }),
+    );
+    // The library is read again after the failure, and that fails too: the reason stays.
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    await waitFor(() =>
+      expect(within(library).getByRole('alert')).toHaveTextContent(
+        "The library couldn't be moved to the Trash, and nothing was deleted, but it couldn't be opened again. Quit Trama and open it again.",
+      ),
+    );
   });
 });
 
@@ -899,6 +937,9 @@ const SETTINGS_CODES = [
   'library_other_files',
   'trash_failed',
   'library_not_recreated',
+  'library_is_link',
+  'trash_failed_closed',
+  'library_put_back',
 ];
 const WARNINGS = ['library_maybe_synced', 'library_exists'];
 const NOTICES = ['settings_reset', 'settings_unreadable', 'library_unavailable', 'library_failed'];

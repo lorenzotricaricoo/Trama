@@ -233,8 +233,8 @@ export const api = {
   startOverState: () => invoke<StartOverState>('start_over_state'),
   /** Resolves to the number of sources the curator reads again. */
   clearCuratorKnowledge: () => invoke<number>('clear_curator_knowledge'),
-  /** Resolves to where the old library went in the Trash. */
-  deleteLibrary: () => invoke<string>('delete_library'),
+  /** Resolves to where the old library went in the Trash; `null` when the Trash did not say. */
+  deleteLibrary: () => invoke<string | null>('delete_library'),
   startupNotices: () => invoke<StartupNotice[]>('startup_notices'),
   librarySettings: () => invoke<LibrarySettings>('library_settings'),
   /** `confirmAudioDeletion`: the user confirmed that existing audio may be deleted. */

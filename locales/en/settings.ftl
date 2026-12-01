@@ -305,11 +305,15 @@ settings-clear-confirm-goes = { $projects ->
 settings-clear-confirm-stays = { $sources ->
     [one] 1 source
    *[other] { $sources } sources
-} with their audio and summaries, those in the trash too; your profile; the settings.
+} with their audio and summaries{ $trash ->
+    [0] {""}
+    [one] {" "}(and 1 in the trash)
+   *[other] {" "}(and { $trash } in the trash)
+}; your profile; the settings.
 settings-clear-confirm-reread = { $sources ->
     [0] There are no sources to read again.
-    [one] The curator then reads the source again. It is a call to the provider, counted in the month's spend.
-   *[other] The curator then reads the { $sources } sources again, one at a time, oldest first. Each one is a call to the provider, counted in the month's spend; if the budget is reached, it waits for the next month. The top of the window shows how far it got.
+    [one] The curator then reads the source again. That takes several calls to the provider, all counted in the month's spend.
+   *[other] The curator then reads the { $sources } sources again, one at a time, oldest first; those in the trash are not read. Each source takes several calls to the provider, all counted in the month's spend; if the budget is reached, it waits for the next month. The top of the window shows how far it got.
 }
 settings-clear-confirm = Clear and read again
 settings-delete-confirm-title = Delete the library?
@@ -367,6 +371,9 @@ settings-error-library-recording = A meeting is being recorded: stop the recordi
 settings-error-library-transcribing = A meeting is being transcribed: wait for it to finish or cancel it, then try again.
 settings-error-library-other-files = The library folder also holds other files, which would go to the Trash with it. Move them out, then try again.
 settings-error-trash-failed = The library couldn't be moved to the Trash. Nothing was deleted.
+settings-error-trash-failed-closed = The library couldn't be moved to the Trash, and nothing was deleted, but it couldn't be opened again. Quit Trama and open it again.
+settings-error-library-is-link = The library folder is a link to another folder: only the link would go to the Trash, and the library would stay where it is. Choose the real folder with Change…, then try again.
+settings-error-library-put-back = No new library could be created, so the old one was put back where it was. Nothing was deleted.
 settings-error-library-not-recreated = The library is in the Trash, but a new one couldn't be created. Quit Trama; to keep the old library, put it back from the Trash before opening Trama again.
 settings-error-model-not-enough-space = There isn't enough free space on the disk for the model.
 settings-error-model-network = The download was interrupted. Check the connection and resume it.
