@@ -116,6 +116,33 @@ describe('useCoreQuery', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('reads a burst of changes twice, and shows the latest', async () => {
+    const pending: { resolve: (value: string) => void }[] = [];
+    const read = vi.fn(() => {
+      const held = deferred<string>();
+      pending.push(held);
+      return held.promise;
+    });
+    const { result } = renderHook(() => useCoreQuery(read, [], { kinds: ['items'] }));
+    act(() => bridge.ready());
+    await act(async () => {});
+    await act(async () => pending[0]!.resolve('first'));
+    expect(result.current.data).toBe('first');
+
+    // Ten changes while the read of the first one is held.
+    for (let event = 0; event < 10; event++) {
+      changed('items');
+      await act(async () => {});
+    }
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => pending[1]!.resolve('stale'));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(result.current).toMatchObject({ status: 'loading', data: 'first' });
+    await act(async () => pending[2]!.resolve('latest'));
+    expect(result.current).toMatchObject({ status: 'ready', data: 'latest' });
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
   it('shows no old data after a failure, while it reads again', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     let next = deferred<string>();
