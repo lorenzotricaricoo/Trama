@@ -2,36 +2,31 @@
 //! whole knowledge for what a run on one source cannot see, and asks the user about it.
 //! It never changes anything on its own: everything it finds becomes a doubt.
 //!
-//! - **Duplicate people** (`same_person`) and **duplicate projects** (`same_project`):
-//!   two records that may be the same, with the quotes of both. Answering "yes" merges
-//!   one into the other.
-//! - **Decisions that conflict** (`replace_decision`): two decisions in force in the same
-//!   project where the newer may replace the older.
-//! - **Stale actions** (`close_action`): an action open for [`STALE_ACTION_DAYS`] days
-//!   without a new quote or a change by the user, while its project (or, without one,
-//!   the library) has had newer sources. The doubt asks whether it is still open: `open`
-//!   keeps it open and starts the count again, `done` and `dropped` close it that way.
+//! It asks only about the main actors (ADR 0010): **duplicate people** (`same_person`)
+//! and **duplicate projects** (`same_project`), two records that may be the same, with
+//! the quotes of both. Answering "yes" merges one into the other. Decisions that may
+//! conflict and actions nobody mentions any more are no longer looked for: what is said
+//! about the actors is the curator's to keep.
 //!
 //! How it finds them, so the cost stays bounded:
 //!
 //! 1. **Deterministic candidates**, without the model: names and aliases that are the
 //!    same, one inside the other, spelled alike or with the same surname; shared projects
 //!    and roles count for, being quoted in the same source and different roles against.
-//!    Decisions of the same project sharing enough words. At most
-//!    [`MAX_PEOPLE_CANDIDATES`], [`MAX_PROJECT_CANDIDATES`] and
-//!    [`MAX_CONFLICT_CANDIDATES`] per pass, the most likely first.
+//!    At most [`MAX_PEOPLE_CANDIDATES`] and [`MAX_PROJECT_CANDIDATES`] per pass, the most
+//!    likely first.
 //! 2. **A model check** of the candidates that are not certain, with the model of the
 //!    `extraction` task, in one call for up to [`CANDIDATES_PER_REQUEST`] of them, as
 //!    many as fit the model's context window with the reply; a reply still cut at the
 //!    output limit after the client's raises is asked again in halves (#174). A
 //!    candidate the model rejects is remembered (`maintenance_check`) and checked again
 //!    only when what the model read changes. Exact duplicates (the same name, the alias
-//!    of a project) and stale actions need no model.
+//!    of a project) need no model.
 //! 3. **Without an `extraction` model** (none chosen) the pass does only what
 //!    needs no model and leaves the rest for a later pass: it does not fail.
 //!
-//! The user's decisions win: a merge or a replacement the user refused in a doubt
-//! (answered "no", skipped, or still open), a merge the user undid (in either
+//! The user's decisions win: a merge the user refused in a doubt (answered "no",
+//! skipped, or still open), a merge the user undid (in either
 //! direction), and a change whose fingerprint the user undid or whose record the user
 //! removed ([`Library::preview_change`]) are never proposed again.
 //!
@@ -56,28 +51,21 @@ use crate::providers::{
     estimate_tokens, reply_tokens, usable_room,
 };
 use crate::storage::{
-    Actor, ChangeOutcome, DAY_MS, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, Evidence,
-    Fields, Id, ItemKind, ItemProfile, ItemState, Job, JobKind, Library, ModelTask, NewChange,
-    NewDoubt, NewEvidence, Operation, PersonProfile, ProjectProfile, ProposedChange, Result,
-    SkipReason, TargetKind, Timestamp, date_of,
+    Actor, ChangeOutcome, DAY_MS, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, Evidence, Id,
+    Job, JobKind, Library, ModelTask, NewChange, NewDoubt, NewEvidence, Operation, PersonProfile,
+    ProjectProfile, ProposedChange, Result, SkipReason, TargetKind,
 };
 
 /// Longest time between two passes, when sources were curated meanwhile.
 pub const MAINTAIN_INTERVAL_MS: i64 = DAY_MS;
 /// Curations after which a pass runs without waiting for [`MAINTAIN_INTERVAL_MS`].
 pub const MAINTAIN_AFTER_CURATIONS: usize = 20;
-/// Days an open action can go without news before the pass asks whether it is done.
-pub const STALE_ACTION_DAYS: i64 = 30;
 
 /// Pairs of people looked at per pass. A pair the model dismissed, with what it would
 /// read now, takes no place: the next one does (B8).
 pub const MAX_PEOPLE_CANDIDATES: usize = 8;
 /// Pairs of projects looked at per pass, likewise.
 pub const MAX_PROJECT_CANDIDATES: usize = 4;
-/// Pairs of decisions looked at per pass, likewise.
-pub const MAX_CONFLICT_CANDIDATES: usize = 6;
-/// Stale actions asked about per pass.
-pub const MAX_STALE_ACTIONS: usize = 10;
 /// Candidates sent to the model in one request.
 pub const CANDIDATES_PER_REQUEST: usize = 10;
 /// Longest maintenance reply asked for, in tokens.
@@ -87,12 +75,6 @@ pub const MAINTENANCE_OUTPUT_TOKENS: u32 = 2048;
 const CANDIDATE_SCORE: f64 = 0.55;
 /// Likeness from which a pair of people or projects is asked about without the model.
 const STRONG_SCORE: f64 = 0.9;
-/// Share of words two decisions must have in common to be compared.
-const CONFLICT_OVERLAP: f64 = 0.25;
-/// Confidence of a stale-action doubt: the pass does not know, it asks.
-const STALE_CONFIDENCE: f64 = 0.5;
-/// The answer to a stale-action doubt that keeps the action open.
-pub const STALE_OPEN: &str = "open";
 /// Quotes of each record shown to the model and on the doubt.
 const QUOTES_PER_RECORD: usize = 2;
 /// Characters of a quote sent to the model.
@@ -105,8 +87,6 @@ const TITLES_PER_PROJECT: usize = 3;
 pub enum Check {
     SamePerson,
     SameProject,
-    /// The newer decision may replace the older one.
-    ConflictingDecisions,
 }
 
 impl Check {
@@ -115,7 +95,6 @@ impl Check {
         match self {
             Self::SamePerson => "same_person",
             Self::SameProject => "same_project",
-            Self::ConflictingDecisions => "conflicting_decisions",
         }
     }
 }
@@ -124,9 +103,9 @@ impl Check {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
     pub check: Check,
-    /// The record that goes: merged into `keep`, or the older decision, replaced.
+    /// The record that goes: merged into `keep`.
     pub drop: Id,
-    /// The record that stays: the one merged into, or the newer decision.
+    /// The record that stays: the one merged into.
     pub keep: Id,
     /// How likely it is, from the deterministic signals.
     pub score: f64,
@@ -140,7 +119,7 @@ impl Candidate {
 
     /// Asked about without the model.
     fn certain(&self) -> bool {
-        self.check != Check::ConflictingDecisions && self.score >= STRONG_SCORE
+        self.score >= STRONG_SCORE
     }
 }
 
@@ -155,8 +134,6 @@ pub struct MaintenanceReport {
     /// Doubts asked, by kind.
     pub same_person: usize,
     pub same_project: usize,
-    pub replace_decision: usize,
-    pub close_action: usize,
     /// Candidates sent to the model.
     pub checked: usize,
     /// Candidates the model found nothing to ask about.
@@ -175,7 +152,7 @@ pub struct MaintenanceReport {
 impl MaintenanceReport {
     /// Doubts asked in all.
     pub fn doubts(&self) -> usize {
-        self.same_person + self.same_project + self.replace_decision + self.close_action
+        self.same_person + self.same_project
     }
 }
 
@@ -389,67 +366,6 @@ pub fn project_candidates(
     best_first(out)
 }
 
-/// The words of a decision that say what it is about: four letters or more.
-fn content_words(text: &str) -> HashSet<String> {
-    words(text)
-        .into_iter()
-        .filter(|w| w.chars().count() >= 4)
-        .collect()
-}
-
-/// When a decision was taken, to tell the older from the newer: its date, then the
-/// date of its first source, then its creation.
-fn decided(profile: &ItemProfile) -> (String, Timestamp, Timestamp) {
-    (
-        profile.item.decided_on.clone().unwrap_or_default(),
-        profile.sources.first().map_or(0, |(_, at)| *at),
-        profile.item.created_at,
-    )
-}
-
-/// Pairs of decisions in force in the same project that may conflict, the most similar
-/// first, all of them (the pass keeps [`MAX_CONFLICT_CANDIDATES`]). Decisions first said
-/// in the same source are left to the run on that source.
-pub fn conflict_candidates(decisions: &[ItemProfile], blocked: &HashSet<String>) -> Vec<Candidate> {
-    let mut out = Vec::new();
-    for (i, a) in decisions.iter().enumerate() {
-        for b in &decisions[i + 1..] {
-            if a.item.project_id.is_none() || a.item.project_id != b.item.project_id {
-                continue;
-            }
-            if let (Some((sa, _)), Some((sb, _))) = (a.sources.first(), b.sources.first())
-                && sa == sb
-            {
-                continue;
-            }
-            let (wa, wb) = (content_words(&a.item.text), content_words(&b.item.text));
-            let union = wa.union(&wb).count();
-            if union == 0 {
-                continue;
-            }
-            let overlap = wa.intersection(&wb).count() as f64 / union as f64;
-            if overlap < CONFLICT_OVERLAP {
-                continue;
-            }
-            let (older, newer) = if decided(a) <= decided(b) {
-                (a, b)
-            } else {
-                (b, a)
-            };
-            let candidate = Candidate {
-                check: Check::ConflictingDecisions,
-                drop: older.item.id,
-                keep: newer.item.id,
-                score: overlap,
-            };
-            if !blocked.contains(&candidate.subject()) {
-                out.push(candidate);
-            }
-        }
-    }
-    best_first(out)
-}
-
 fn best_first(mut candidates: Vec<Candidate>) -> Vec<Candidate> {
     candidates.sort_by(|a, b| {
         b.score
@@ -464,7 +380,6 @@ fn max_candidates(check: Check) -> usize {
     match check {
         Check::SamePerson => MAX_PEOPLE_CANDIDATES,
         Check::SameProject => MAX_PROJECT_CANDIDATES,
-        Check::ConflictingDecisions => MAX_CONFLICT_CANDIDATES,
     }
 }
 
@@ -473,12 +388,8 @@ fn max_candidates(check: Check) -> usize {
 /// The doubts asked before, as the pass needs them.
 #[derive(Default)]
 struct Asked {
-    /// Subjects of merges and replacements asked about, in any state but obsolete.
+    /// Subjects of merges asked about, in any state but obsolete.
     subjects: HashSet<String>,
-    /// Actions with an open `close_action` doubt.
-    open_actions: HashSet<Id>,
-    /// When each action was last asked about (answered or skipped): it counts as news.
-    actions_asked_at: HashMap<Id, Timestamp>,
 }
 
 fn id_value(value: Option<&Value>) -> Option<Id> {
@@ -510,44 +421,6 @@ impl Asked {
                 }
             }
         }
-        for doubt in library.doubts_of_kind(DoubtKind::ReplaceDecision)? {
-            if doubt.state == DoubtState::Obsolete {
-                continue;
-            }
-            for change in doubt.question.options.iter().flat_map(|o| &o.changes) {
-                if let (Some(old), Some(new)) = (
-                    change.target_id,
-                    id_value(change.after.get("replaced_by_id")),
-                ) {
-                    asked
-                        .subjects
-                        .insert(subject(Check::ConflictingDecisions, old, new));
-                }
-            }
-        }
-        for doubt in library.doubts_of_kind(DoubtKind::CloseAction)? {
-            let closes: Vec<Id> = doubt
-                .question
-                .options
-                .iter()
-                .flat_map(|o| &o.changes)
-                .filter(|c| c.operation == Operation::Close)
-                .filter_map(|c| c.target_id)
-                .collect();
-            for action in closes {
-                match doubt.state {
-                    DoubtState::Open => {
-                        asked.open_actions.insert(action);
-                    }
-                    DoubtState::Answered | DoubtState::Skipped => {
-                        let at = doubt.answered_at.unwrap_or(doubt.created_at);
-                        let entry = asked.actions_asked_at.entry(action).or_insert(at);
-                        *entry = (*entry).max(at);
-                    }
-                    DoubtState::Obsolete => {}
-                }
-            }
-        }
         for (kind, check) in [
             (TargetKind::Person, Check::SamePerson),
             (TargetKind::Project, Check::SameProject),
@@ -564,67 +437,21 @@ impl Asked {
 struct Plan {
     people: HashMap<Id, PersonProfile>,
     projects: HashMap<Id, ProjectProfile>,
-    decisions: HashMap<Id, ItemProfile>,
     candidates: Vec<Candidate>,
-    stale: Vec<ItemProfile>,
     /// Names of every project, by id, for the views.
     project_names: HashMap<Id, String>,
     /// Titles of the sources of the candidate projects.
     titles: HashMap<Id, String>,
-    /// The offset of the user's time zone at a time, in minutes.
-    utc_offset_minutes: fn(Timestamp) -> i32,
 }
 
 impl Plan {
-    /// `YYYY-MM-DD` of a time in the user's time zone.
-    fn date_of(&self, at: Timestamp) -> String {
-        date_of(at, (self.utc_offset_minutes)(at))
-    }
-
-    fn gather(library: &Library, utc_offset_minutes: fn(Timestamp) -> i32) -> Result<Self> {
-        let now = library.now();
+    fn gather(library: &Library) -> Result<Self> {
         let asked = Asked::read(library)?;
         let people = library.person_profiles()?;
         let projects = library.project_profiles()?;
-        let decisions = library.item_profiles(ItemKind::Decision, ItemState::Active)?;
 
         let mut candidates = person_candidates(&people, &asked.subjects);
         candidates.extend(project_candidates(&projects, &asked.subjects));
-        candidates.extend(conflict_candidates(&decisions, &asked.subjects));
-
-        // A deadline is a date of the user's calendar, as the header of the source gave
-        // it to the model: compared with the user's today, not UTC's (B15).
-        let today = date_of(now, utc_offset_minutes(now));
-        let mut stale = Vec::new();
-        for action in library.item_profiles(ItemKind::Action, ItemState::Open)? {
-            let id = action.item.id;
-            if asked.open_actions.contains(&id)
-                || action
-                    .item
-                    .due_on
-                    .as_deref()
-                    .is_some_and(|due| due >= today.as_str())
-            {
-                continue;
-            }
-            let news = asked
-                .actions_asked_at
-                .get(&id)
-                .map_or(action.last_news, |at| (*at).max(action.last_news));
-            if now - news < STALE_ACTION_DAYS * DAY_MS {
-                continue;
-            }
-            let project = match action.item.project_id {
-                Some(project) => Some(library.project_root(project)?),
-                None => None,
-            };
-            if library.sources_after(project, news)? == 0 {
-                continue;
-            }
-            stale.push((news, action));
-        }
-        stale.sort_by_key(|(news, action)| (*news, action.item.id));
-        stale.truncate(MAX_STALE_ACTIONS);
 
         let mut project_names = HashMap::new();
         for project in library.projects()? {
@@ -633,12 +460,9 @@ impl Plan {
         Ok(Self {
             people: people.into_iter().map(|p| (p.person.id, p)).collect(),
             projects: projects.into_iter().map(|p| (p.project.id, p)).collect(),
-            decisions: decisions.into_iter().map(|d| (d.item.id, d)).collect(),
             candidates,
-            stale: stale.into_iter().map(|(_, action)| action).collect(),
             project_names,
             titles: HashMap::new(),
-            utc_offset_minutes,
         })
     }
 
@@ -709,21 +533,6 @@ impl Plan {
                     "sources": titles,
                 })
             }
-            Check::ConflictingDecisions => {
-                let Some(d) = self.decisions.get(&id) else {
-                    return Value::Null;
-                };
-                let date = d
-                    .item
-                    .decided_on
-                    .clone()
-                    .or_else(|| d.sources.first().map(|(_, at)| self.date_of(*at)));
-                json!({
-                    "text": d.item.text,
-                    "date": date,
-                    "quotes": Self::quotes(&d.quotes),
-                })
-            }
         }
     }
 
@@ -764,8 +573,8 @@ impl Plan {
     }
 }
 
-/// A candidate as the model reads it: `a` is the record that goes (the older decision),
-/// `b` the one that stays.
+/// A candidate as the model reads it: `a` is the record that goes, `b` the one that
+/// stays.
 #[derive(Debug, Clone, Serialize)]
 struct CandidateView {
     id: String,
@@ -947,19 +756,6 @@ impl Writer<'_> {
         let Some(proposal) = options.first().map(|o| o.key.clone()) else {
             return Ok(());
         };
-        self.ask_with(kind, &proposal, confidence, options, evidence)
-    }
-
-    /// Asks a doubt whose proposal is `proposal`, one of its option keys.
-    fn ask_with(
-        &mut self,
-        kind: DoubtKind,
-        proposal: &str,
-        confidence: f64,
-        options: Vec<DoubtOption>,
-        evidence: Vec<NewEvidence>,
-    ) -> Result<()> {
-        let proposal = proposal.to_owned();
         self.library.add_doubt(NewDoubt {
             kind,
             curation_id: None,
@@ -973,8 +769,6 @@ impl Writer<'_> {
         match kind {
             DoubtKind::SamePerson => self.report.same_person += 1,
             DoubtKind::SameProject => self.report.same_project += 1,
-            DoubtKind::ReplaceDecision => self.report.replace_decision += 1,
-            DoubtKind::CloseAction => self.report.close_action += 1,
             _ => {}
         }
         Ok(())
@@ -1078,99 +872,11 @@ impl Writer<'_> {
                 ];
                 self.ask(DoubtKind::SameProject, confidence, options, quotes)
             }
-            Check::ConflictingDecisions => {
-                let active = |id: Id| {
-                    self.library.item(id).map(|i| {
-                        i.item.state == ItemState::Active
-                            && i.item.removed_at.is_none()
-                            && i.item.merged_into_id.is_none()
-                    })
-                };
-                if !active(candidate.drop)? || !active(candidate.keep)? {
-                    return Ok(());
-                }
-                let (Some(older), Some(newer)) = (
-                    plan.decisions.get(&candidate.drop),
-                    plan.decisions.get(&candidate.keep),
-                ) else {
-                    return Ok(());
-                };
-                let closing: Vec<NewEvidence> = newer
-                    .quotes
-                    .first()
-                    .map(|e| NewEvidence {
-                        role: crate::storage::EvidenceRole::Closed,
-                        ..as_new(e)
-                    })
-                    .into_iter()
-                    .collect();
-                let mut after = Fields::new();
-                after.insert("state".into(), ItemState::Replaced.as_str().into());
-                after.insert("replaced_by_id".into(), candidate.keep.to_string().into());
-                let change =
-                    NewChange::update(Actor::Curator, TargetKind::Item, candidate.drop, after)
-                        .with_evidence(closing);
-                if !self.worth_asking(&change)? {
-                    return Ok(());
-                }
-                let mut quotes = last_quotes(&newer.quotes);
-                quotes.extend(last_quotes(&older.quotes));
-                let options = vec![
-                    DoubtOption {
-                        key: "yes".into(),
-                        changes: vec![proposed(&change, None)],
-                    },
-                    DoubtOption {
-                        key: "no".into(),
-                        changes: Vec::new(),
-                    },
-                ];
-                self.ask(DoubtKind::ReplaceDecision, confidence, options, quotes)
-            }
         }
-    }
-
-    /// Asks whether a stale action is done.
-    fn stale(&mut self, action: &ItemProfile) -> Result<()> {
-        let current = self.library.item(action.item.id)?.item;
-        if current.state != ItemState::Open
-            || current.removed_at.is_some()
-            || current.merged_into_id.is_some()
-        {
-            return Ok(());
-        }
-        let close = NewChange::close(Actor::Curator, action.item.id, ItemState::Done);
-        if !self.worth_asking(&close)? {
-            return Ok(());
-        }
-        // "Is it still open?": still open, done, or dropped. The proposal is "done".
-        let close = |state: ItemState| DoubtOption {
-            key: state.as_str().into(),
-            changes: vec![proposed(
-                &NewChange::close(Actor::User, action.item.id, state),
-                None,
-            )],
-        };
-        let options = vec![
-            DoubtOption {
-                key: STALE_OPEN.into(),
-                changes: Vec::new(),
-            },
-            close(ItemState::Done),
-            close(ItemState::Dropped),
-        ];
-        self.ask_with(
-            DoubtKind::CloseAction,
-            ItemState::Done.as_str(),
-            STALE_CONFIDENCE,
-            options,
-            last_quotes(&action.quotes),
-        )
     }
 
     /// Marks obsolete the open doubts of earlier passes whose records changed since: the
-    /// people or projects merged or removed, the action closed, a decision no longer in
-    /// force.
+    /// people or projects merged or removed.
     fn obsolete_earlier_doubts(&mut self) -> Result<()> {
         for doubt in self.library.open_doubts()? {
             if doubt.curation_id.is_some() {
@@ -1204,18 +910,6 @@ impl Writer<'_> {
                                 .is_ok_and(|p| p.merged_into_id.is_none() && p.removed_at.is_none())
                         })
                     }
-                    DoubtKind::CloseAction => self
-                        .library
-                        .item(target)
-                        .is_ok_and(|i| i.item.state == ItemState::Open),
-                    DoubtKind::ReplaceDecision => {
-                        let newer = id_value(change.after.get("replaced_by_id"));
-                        [Some(target), newer].into_iter().flatten().all(|id| {
-                            self.library.item(id).is_ok_and(|i| {
-                                i.item.state == ItemState::Active && i.item.removed_at.is_none()
-                            })
-                        })
-                    }
                     _ => true,
                 };
             }
@@ -1232,9 +926,6 @@ impl Writer<'_> {
 pub struct Maintain {
     secrets: Arc<dyn SecretStore>,
     config: ClientConfig,
-    /// The offset of the user's time zone at a time, in minutes: "today" for the
-    /// deadlines of actions, and the dates the model reads.
-    utc_offset_minutes: fn(Timestamp) -> i32,
 }
 
 impl std::fmt::Debug for Maintain {
@@ -1263,17 +954,7 @@ pub fn pass_due(library: &Library) -> Result<bool> {
 
 impl Maintain {
     pub fn new(secrets: Arc<dyn SecretStore>, config: ClientConfig) -> Self {
-        Self {
-            secrets,
-            config,
-            utc_offset_minutes: super::job::local_utc_offset_minutes,
-        }
-    }
-
-    /// The same handler with another time zone, for tests.
-    pub fn with_utc_offset(mut self, utc_offset_minutes: fn(Timestamp) -> i32) -> Self {
-        self.utc_offset_minutes = utc_offset_minutes;
-        self
+        Self { secrets, config }
     }
 
     fn attempt(&self, ctx: &JobContext) -> std::result::Result<(), JobError> {
@@ -1285,7 +966,7 @@ impl Maintain {
             };
             writer.obsolete_earlier_doubts()?;
             let report = writer.report;
-            let plan = Plan::gather(&library, self.utc_offset_minutes)?;
+            let plan = Plan::gather(&library)?;
             let language = library.meeting_language()?;
             (plan, language, report)
         };
@@ -1377,19 +1058,14 @@ impl Maintain {
                 writer.report.dismissed += 1;
             }
         }
-        for action in &plan.stale {
-            writer.stale(action)?;
-        }
         let report = writer.report;
         drop(library);
         crate::diagnostic!(
             "INFO",
-            "maintenance: {} doubts ({} people, {} projects, {} decisions, {} actions), {} checked by the model, {} dismissed, {} waiting for a model, {} left to the user, {} doubts obsolete, {} requests halved",
+            "maintenance: {} doubts ({} people, {} projects), {} checked by the model, {} dismissed, {} waiting for a model, {} left to the user, {} doubts obsolete, {} requests halved",
             report.doubts(),
             report.same_person,
             report.same_project,
-            report.replace_decision,
-            report.close_action,
             report.checked,
             report.dismissed,
             report.waiting,

@@ -339,4 +339,59 @@ mod tests {
         assert!(pages.contains(&"project") && pages.contains(&"person"));
         assert!(pages.contains(&"source"));
     }
+
+    /// ADR 0010: search finds every item, the less certain ones too, with the same mark
+    /// the lists read.
+    #[test]
+    fn search_finds_the_less_certain_items_and_marks_them() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let meeting = library.create_meeting("it", 1_000).unwrap();
+        let version = library
+            .complete_transcription(
+                meeting.id,
+                "test",
+                &[trama_core::storage::NewSegment {
+                    role: trama_core::storage::Role::Others,
+                    start_ms: 0,
+                    end_ms: 900,
+                    text: "Forse rivediamo il budget".into(),
+                }],
+            )
+            .unwrap();
+        let run = library
+            .start_curation(version.id, None, "claude-haiku-5-5", "test")
+            .unwrap()
+            .id;
+        let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+        let mut item = |text: &str, confidence: f64| {
+            let Value::Object(fields) =
+                json!({"kind": "action", "text": text, "project_id": atlas.to_string()})
+            else {
+                unreachable!()
+            };
+            library
+                .apply_change(
+                    NewChange::create(Actor::Curator, TargetKind::Item, fields)
+                        .from_curation(run, confidence),
+                )
+                .unwrap()
+                .applied()
+                .unwrap()
+                .target_id
+        };
+        let sure = item("Budget da approvare", 0.9);
+        let unsure = item("Budget forse da rivedere", 0.4);
+        let payload =
+            results_payload(&library, &library.search_knowledge("budget", 10).unwrap()).unwrap();
+        let confident = |id: Id| {
+            payload
+                .items
+                .iter()
+                .find(|hit| hit.item.id == id.to_string())
+                .map(|hit| hit.item.confident)
+        };
+        assert_eq!(confident(sure), Some(true));
+        assert_eq!(confident(unsure), Some(false));
+    }
 }

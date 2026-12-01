@@ -42,6 +42,7 @@ import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes, type CuratorNotesHandle } from './CuratorNotes';
 import { initials, personName, quoteText, useDay } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
+import { LessCertainRow, splitByConfidence, useFolds } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
 import { Overview } from './Overview';
 import { ProjectIcon, projectColorClass } from './projectIcons';
@@ -210,6 +211,9 @@ function PersonDetail({
     sources: loaded.state === 'ready' ? loaded.page.sources : [],
     onOpenCitation,
   });
+  // Their confident actions, and the less certain ones folded under them (ADR 0010).
+  const actions = splitByConfidence(loaded.state === 'ready' ? loaded.page.actions : []);
+  const folds = useFolds(focusItemId, { actions: actions.unsure });
 
   useEffect(() => {
     let active = true;
@@ -243,11 +247,26 @@ function PersonDetail({
   const { person, sources } = page;
   const name = personName(t, person);
   const others = people.filter((other) => other.id !== person.id);
-  const open = page.actions.filter((action) => action.state === 'open').length;
+  const open = actions.sure.filter((action) => action.state === 'open').length;
   const sourceOf = new Map(sources.map((source) => [source.id, source]));
   const noted = new Set(
     page.notes.filter((note) => note.targetKind === 'item').map((note) => note.targetId),
   );
+
+  const actionRow = (item: Item) => {
+    const project = page.projects.find((p) => p.id === item.projectId);
+    return (
+      <ActionRow
+        key={item.id}
+        item={item}
+        cites={<Citations citations={item.citations} sources={sources} onOpen={onOpenCitation} />}
+        extra={project && <ProjectChip project={project} onOpen={onOpenProject} />}
+        hasNote={noted.has(item.id)}
+        handlers={handlers}
+        unsure={!item.confident}
+      />
+    );
+  };
 
   const fail = (what: string) => (error: unknown) => {
     console.error(what, error);
@@ -396,25 +415,15 @@ function PersonDetail({
           <p className="pj-none">{t('person-no-actions')}</p>
         ) : (
           <ul className="pj-rows">
-            {page.actions.map((item) => {
-              const project = page.projects.find((p) => p.id === item.projectId);
-              return (
-                <ActionRow
-                  key={item.id}
-                  item={item}
-                  cites={
-                    <Citations
-                      citations={item.citations}
-                      sources={sources}
-                      onOpen={onOpenCitation}
-                    />
-                  }
-                  extra={project && <ProjectChip project={project} onOpen={onOpenProject} />}
-                  hasNote={noted.has(item.id)}
-                  handlers={handlers}
-                />
-              );
-            })}
+            {actions.sure.map(actionRow)}
+            <LessCertainRow
+              count={actions.unsure.length}
+              alone={actions.sure.length === 0}
+              open={folds.isOpen('actions')}
+              onToggle={() => folds.toggle('actions')}
+              check
+            />
+            {folds.isOpen('actions') && actions.unsure.map(actionRow)}
           </ul>
         )}
       </Tile>

@@ -26,6 +26,11 @@
 //! and one at a time, in the same idle time ([`Library::next_backlog_reread`]). The pass
 //! is recorded when it starts ([`setting_key::CURATOR_BACKLOG_REREAD`]); everything else
 //! is derived from the curations and jobs, so it survives a restart too.
+//!
+//! Clearing what the curator knows (#153) makes every source the backlog again, but
+//! records that pass as started before any curation, so it has nothing to read: each
+//! source is read once, by the backlog or by its own job
+//! ([`Library::clear_curator_knowledge`]).
 
 use rusqlite::{Connection, OptionalExtension, params};
 

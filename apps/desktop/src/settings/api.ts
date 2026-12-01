@@ -149,6 +149,31 @@ export interface InputDevices {
   defaultId: string | null;
 }
 
+/** Why the library can't start over now (`settings-start-over-<code>`). */
+export const START_OVER_BUSY = ['library_recording', 'library_transcribing'] as const;
+
+/**
+ * What starting over would remove (see `src-tauri/src/start_over.rs`), and why it can't
+ * be done now, if so.
+ */
+export interface StartOverState {
+  /** Sources not in the trash: the curator reads them all again after a clear. */
+  sources: number;
+  sourcesInTrash: number;
+  projects: number;
+  /** People, the user left out. */
+  people: number;
+  items: number;
+  /** Doubts waiting for an answer. */
+  doubts: number;
+  busy: (typeof START_OVER_BUSY)[number] | null;
+  /** The folder *Delete the library* moves to the Trash. */
+  library: string;
+}
+
+/** What starting over did, for the shell to say once it is back. */
+export type StartedOver = { kind: 'cleared'; sources: number } | { kind: 'deleted' };
+
 export interface ChosenFolder {
   path: string;
   warning: string | null;
@@ -207,6 +232,11 @@ export const api = {
     invoke<LibraryLocation>('set_library_location', { path }),
   revealLibrary: () => invoke<void>('reveal_library'),
   revealLogs: () => invoke<void>('reveal_logs'),
+  startOverState: () => invoke<StartOverState>('start_over_state'),
+  /** Resolves to the number of sources the curator reads again. */
+  clearCuratorKnowledge: () => invoke<number>('clear_curator_knowledge'),
+  /** Resolves to where the old library went in the Trash; `null` when the Trash did not say. */
+  deleteLibrary: () => invoke<string | null>('delete_library'),
   startupNotices: () => invoke<StartupNotice[]>('startup_notices'),
   librarySettings: () => invoke<LibrarySettings>('library_settings'),
   /** `confirmAudioDeletion`: the user confirmed that existing audio may be deleted. */

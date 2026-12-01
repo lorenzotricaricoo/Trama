@@ -28,6 +28,41 @@ pub enum StorageError {
     #[error("the meeting is busy: {0}")]
     SourceBusy(SourceBusy),
 
+    /// A meeting records or is transcribed, so the library can't start over now.
+    #[error("the library is busy: a meeting {0}")]
+    LibraryBusy(SourceBusy),
+
+    /// The library folder holds a file or folder that is not the library's (the first
+    /// one found): moving the folder to the Trash would take it too.
+    #[error("the library folder also holds {0:?}")]
+    OtherFiles(String),
+
+    /// The library path is a symbolic link: moving it to the Trash would move only the
+    /// link, and the library would stay where the link points.
+    #[error("the library path {} is a link to {}", .0.display(), .1.display())]
+    LibraryIsLink(PathBuf, PathBuf),
+
+    /// The library could not be moved to the Trash: nothing was deleted. `reopened` says
+    /// whether the library is open again; if not, every later call fails until the app
+    /// opens a library again.
+    #[error("the library could not be moved to the Trash ({reason}); {}", if *.reopened { "it is open again" } else { "it could not be opened again" })]
+    TrashFailed { reason: String, reopened: bool },
+
+    /// The library went to the Trash, but no new one could be created in its place, so
+    /// the old one was put back where it was: nothing was deleted. `reopened` says whether
+    /// it is open again.
+    #[error("no new library could be created ({reason}), so the old one was put back; {}", if *.reopened { "it is open again" } else { "it could not be opened again" })]
+    PutBack { reason: String, reopened: bool },
+
+    /// The library went to the Trash, but no new one could be created in its place, and
+    /// the old one could not be put back: it is still in the Trash, at `trashed` when the
+    /// Trash said where. The library is closed until the app opens one again.
+    #[error("the library was moved to the Trash ({}), but no new one could be created: {reason}", trashed.as_deref().map_or_else(|| "the Trash did not say where".into(), |path| path.display().to_string()))]
+    NotRecreated {
+        trashed: Option<PathBuf>,
+        reason: String,
+    },
+
     /// A stored value does not match the schema (a bug or a damaged database).
     #[error("corrupt value in the library: {0}")]
     Corrupt(String),
@@ -39,7 +74,8 @@ pub enum StorageError {
     Io(#[from] std::io::Error),
 }
 
-/// Why a meeting can't go to the trash ([`crate::storage::Library::trash`]).
+/// Why a meeting can't go to the trash ([`crate::storage::Library::trash`]), and why the
+/// library can't start over ([`StorageError::LibraryBusy`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SourceBusy {
     /// It is being recorded: its audio is still being written.

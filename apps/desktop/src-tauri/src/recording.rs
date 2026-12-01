@@ -147,6 +147,11 @@ impl Recorder {
         *self.texts.lock().unwrap_or_else(PoisonError::into_inner) = texts;
     }
 
+    /// No recording is starting, running or stopping.
+    pub fn is_idle(&self) -> bool {
+        matches!(*self.phase(), Phase::Idle)
+    }
+
     fn texts(&self) -> Texts {
         self.texts
             .lock()
