@@ -40,7 +40,11 @@ The version is written in three places, and `npm run bundle` stops if they diffe
 
    The About, the Wiki and the Dependabot milestone (created on GitHub, then its number set
    in the file) are the maintainer's to change.
-4. Open the PR, let CI pass, merge it.
+4. Open the PR, let CI pass, merge it. The `Rust` check runs on Linux and is the one
+   required to merge; it does not build the macOS-only code. Before tagging, `Rust
+   (macOS)` must be green on the merged `main`, or `cargo clippy --workspace
+   --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` must pass
+   on your Mac (see [CI](#ci)).
 5. On the merged `main`, build and sign from `apps/desktop`:
 
    ```sh
@@ -79,6 +83,26 @@ The version is written in three places, and `npm run bundle` stops if they diffe
    skipped, the next one covers the whole codebase, not only the changes since the
    previous version: the review of `0.1.0`, skipped when it was released, covers the whole
    codebase.
+
+## CI
+
+What each job of [ci.yml](../../.github/workflows/ci.yml) covers:
+
+| Job | Runs on | Required | Covers |
+|-----|---------|----------|--------|
+| `Frontend` | Linux | yes | format, lint, typecheck, tests and build of the web app |
+| `Rust` | Linux | yes | `cargo fmt`, `clippy` and `test` on the workspace, without the macOS-only code: the audio capture, the Keychain, the system Trash and the ScreenCaptureKit fallback are not built |
+| `Rust (macOS)` | macOS (Apple Silicon) | no | the same, on the target platform, plus `clippy` with the ScreenCaptureKit fallback |
+| `Curator eval` | Linux | no | the curator's test set, unit tests and a run against the mock provider |
+
+`Rust` runs on Linux because GitHub does not always assign a macOS runner, and a required
+check that waits for one blocks every merge. For the same reason `Rust (macOS)` can be
+cancelled without a runner: it is not required, so a merge does not wait for it, and
+that makes it easy to forget. **Before tagging a release it must be green on `main`**, or
+else `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo clippy -p
+trama-core --all-targets --locked --features screencapturekit -- -D warnings` and `cargo
+test --workspace --locked` must pass on a Mac: the Linux job cannot catch a break in the
+macOS code.
 
 ## Manual checks
 
