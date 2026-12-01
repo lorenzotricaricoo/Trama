@@ -125,20 +125,30 @@ const decode = (text: string): Draft => {
   return { title, body };
 };
 
+/** Line ends as the editor has them: CodeMirror turns `\r\n` and a lone `\r` into `\n`. */
+const editorLines = (text: string) => text.replace(/\r\n?/g, '\n');
+
 /**
- * Where a quoted passage is in the text: where the quote is found, else the stretch it was
- * quoted from when that is still inside the text.
+ * Where a quoted passage is in the text, as the editor addresses it: where the quote is
+ * found, else the stretch it was quoted from when that is still inside the text.
  */
 export function findPassage(
   body: string,
   passage: NotePassage,
 ): { from: number; to: number } | undefined {
-  const quote = passage.quote.trim();
-  const found = quote ? body.indexOf(quote) : -1;
+  const quote = editorLines(passage.quote).trim();
+  const found = quote ? editorLines(body).indexOf(quote) : -1;
   if (found >= 0) return { from: found, to: found + quote.length };
   const { start, end } = passage;
-  if (start !== null && end !== null && end > start && end <= body.length) {
-    return { from: start, to: end };
+  if (start !== null && end !== null && start >= 0 && end > start) {
+    // The core counts Unicode scalars of the text as stored, `\r` included (an imported
+    // note keeps its line ends). CodeMirror addresses UTF-16 code units, with one `\n`
+    // for each line end.
+    const scalars = Array.from(body);
+    if (end <= scalars.length) {
+      const at = (offset: number) => editorLines(scalars.slice(0, offset).join('')).length;
+      return { from: at(start), to: at(end) };
+    }
   }
   return undefined;
 }

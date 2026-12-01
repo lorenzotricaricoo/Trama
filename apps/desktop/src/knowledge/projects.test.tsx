@@ -508,7 +508,7 @@ describe('Project page', () => {
     await user.click(within(dialog).getByRole('button', { name: /Into/ }));
     await user.click(screen.getByRole('option', { name: 'Hosting move' }));
     await user.click(merge);
-    await waitFor(() => expect(onOpenProject).toHaveBeenCalledWith('hosting'));
+    await waitFor(() => expect(onOpenProject).toHaveBeenCalledWith('hosting', 'atlas'));
     expect(commands('merge_projects')[0]?.args).toEqual({ id: 'atlas', into: 'hosting' });
     expect(onNotice.mock.calls[0]?.[0]).toBe('“Atlas” merged into “Hosting move”');
   });
@@ -748,6 +748,31 @@ describe('Opening citations', () => {
     });
     expect(findPassage(body, { quote: 'gone', start: 0, end: 6 })).toEqual({ from: 0, to: 6 });
     expect(findPassage(body, { quote: 'gone', start: 0, end: 900 })).toBeUndefined();
+  });
+
+  it('reads the stretch of a quote no longer found in characters, not UTF-16 units (X-12)', () => {
+    // The core counts Unicode scalars; the editor counts UTF-16 units: 😀 is one, then two.
+    expect(findPassage('😀 changed', { quote: 'old', start: 2, end: 5 })).toEqual({
+      from: 3,
+      to: 6,
+    });
+    expect(findPassage('😀', { quote: 'old', start: 1, end: 2 })).toBeUndefined();
+  });
+
+  it('finds the passage of a note imported with Windows line ends where the editor has it', () => {
+    // The core counts the `\r` of each line end; the editor has one `\n` there.
+    expect(findPassage('a\r\nb\r\nchanged text', { quote: 'old', start: 6, end: 13 })).toEqual({
+      from: 4,
+      to: 11,
+    });
+    expect(findPassage('a\rb\rchanged text', { quote: 'old', start: 4, end: 11 })).toEqual({
+      from: 4,
+      to: 11,
+    });
+    // A quote over two lines, with the line end it was quoted with.
+    expect(
+      findPassage('x\r\n- one\r\n- two', { quote: '- one\r\n- two', start: null, end: null }),
+    ).toEqual({ from: 2, to: 13 });
   });
 });
 

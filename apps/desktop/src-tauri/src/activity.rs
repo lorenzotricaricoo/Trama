@@ -8,7 +8,7 @@ use std::process::{Child, Command};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::{AppHandle, Manager, Runtime};
-use trama_core::storage::{Id, Job, JobKind, JobState};
+use trama_core::storage::{Id, JOB_ERROR_BUDGET_EXCEEDED, Job, JobKind, JobState};
 
 /// A meeting being transcribed or summarized.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,6 +18,9 @@ pub struct Processing {
     pub running: bool,
     /// Waiting to try again after a failure: it is not about to run.
     pub retrying: bool,
+    /// Paused by the monthly budget: it waits for the next month or a new budget, and
+    /// resumes at the next start without loss. The menu shows it as waiting.
+    pub paused: bool,
     /// From 0 to 1, while running, when known.
     pub progress: Option<f32>,
 }
@@ -64,11 +67,16 @@ impl State {
             };
         }
         let running = job.state == JobState::Running;
+        let paused = job.state == JobState::Queued
+            && job.error_code.as_deref() == Some(JOB_ERROR_BUDGET_EXCEEDED);
         let next = Processing {
             kind: job.kind,
             target_id,
             running,
-            retrying: job.state == JobState::Queued && job.attempts > 0,
+            // A pause outranks an earlier failure: a job that failed once, ran again and
+            // was then paused by the budget waits for the month, it is not about to retry.
+            retrying: job.state == JobState::Queued && job.attempts > 0 && !paused,
+            paused,
             progress: if running { progress } else { None },
         };
         match self.jobs.insert(job.id, next) {
@@ -94,11 +102,12 @@ impl State {
     }
 
     /// What quitting would interrupt: the recording first, then a meeting being processed
-    /// or about to be. A job waiting to retry resumes at the next start without loss.
+    /// or about to be. A job waiting to retry, or paused by the budget, resumes at the next
+    /// start without loss.
     pub fn busy(&self) -> Option<Busy> {
         if self.recording {
             Some(Busy::Recording)
-        } else if self.jobs.values().any(|job| !job.retrying) {
+        } else if self.jobs.values().any(|job| !job.retrying && !job.paused) {
             Some(Busy::Processing)
         } else {
             None
@@ -265,6 +274,22 @@ mod tests {
         state.apply_job(&summary, None);
         assert_eq!(state.busy(), None);
         assert!(!state.keeps_awake());
+    }
+
+    #[test]
+    fn a_budget_paused_summary_does_not_ask_before_quitting() {
+        let mut state = State::default();
+        let mut summary = job(JobKind::Summarize, JobState::Queued, 0);
+        summary.error_code = Some(JOB_ERROR_BUDGET_EXCEEDED.into());
+        summary.run_after = 100;
+        state.apply_job(&summary, None);
+        assert_eq!(state.busy(), None);
+        // Waiting, not retrying: the menu says so (see `tray.rs`).
+        let shown = state.jobs[&summary.id];
+        assert!(shown.paused && !shown.retrying);
+        summary.state = JobState::Running;
+        state.apply_job(&summary, None);
+        assert_eq!(state.busy(), Some(Busy::Processing));
     }
 
     #[test]

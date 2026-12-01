@@ -23,7 +23,7 @@ import {
   type ProjectColor,
 } from './api';
 import type { OpenCitation } from './Citations';
-import { initials, useDay } from './format';
+import { initials, localMidnight, useDay, useLocalDay } from './format';
 import './history.css';
 import { COLOR_LABELS, PROJECT_ICONS } from './projectIcons';
 import { useBusyRows } from './useBusyRows';
@@ -183,16 +183,16 @@ function HistoryRows({
 }) {
   const { t, locale } = useI18n();
   const day = useDay();
+  const today = useLocalDay();
   const label = useMemo(() => {
-    const today = new Date().setHours(0, 0, 0, 0);
-    const yesterday = today - 24 * 60 * 60 * 1000;
+    const yesterday = localMidnight(today, -1);
     return (at: number) => {
-      const start = new Date(at).setHours(0, 0, 0, 0);
+      const start = localMidnight(at);
       if (start === today) return t('history-today');
       if (start === yesterday) return t('history-yesterday');
       return day(at);
     };
-  }, [t, day]);
+  }, [t, day, today]);
   const time = useMemo(
     () => new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }),
     [locale],

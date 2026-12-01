@@ -558,6 +558,7 @@ export function SourcesScreen({
                   className="src-list"
                   aria-label={t('sources-results-label')}
                   items={shown.map((result) => ({ ...result, id: result.source.id }))}
+                  dependencies={[format.when]}
                   onAction={(key) => {
                     const result = shown.find((candidate) => candidate.source.id === key);
                     if (!result) return;
@@ -645,6 +646,7 @@ export function SourcesScreen({
                     className="src-list"
                     aria-label={t('sources-list-label')}
                     items={rows}
+                    dependencies={[format.when]}
                     onAction={(key) => {
                       const row = rows.find((candidate) => candidate.id === key);
                       if (row) open(row);

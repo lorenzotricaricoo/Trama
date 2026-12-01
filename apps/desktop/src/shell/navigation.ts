@@ -109,6 +109,11 @@ export interface Navigation {
    * person; for these two, optionally at an item.
    */
   navigate: (screen: ScreenId, id?: string, at?: Place) => void;
+  /**
+   * After `removedId` was merged into `targetId` (a project or a person): opens the target
+   * and takes the page merged away out of the history, so Back does not open it.
+   */
+  mergeTo: (screen: 'project' | 'people', removedId: string, targetId: string) => void;
   back: () => void;
   /**
    * Records the id of a new note once it is saved, in the navigation entry that created it
@@ -135,6 +140,11 @@ interface NavState extends Route {
 
 let lastEntry = 0;
 const nextEntry = () => ++lastEntry;
+
+/** Whether two routes show the same page at the same place (moment, passage, item). */
+function samePlace(a: Route, b: Route): boolean {
+  return a.screen === b.screen && a.id === b.id && JSON.stringify(a.at) === JSON.stringify(b.at);
+}
 
 function towards(from: ScreenId, to: ScreenId): Direction {
   return order(to) >= order(from) ? 'down' : 'up';
@@ -183,6 +193,46 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     });
   }, []);
 
+  const mergeTo = useCallback(
+    (screen: 'project' | 'people', removedId: string, targetId: string) => {
+      setState((current) => {
+        const removed = (route: Route) => route.screen === screen && route.id === removedId;
+        // The page merged away no longer exists: Back skips it. Two pages it separated, now
+        // side by side, are one step when they are the same page at the same place; two
+        // moments of a meeting, one after the other, stay two steps.
+        const history: Route[] = [];
+        let skipped = false;
+        for (const route of current.history) {
+          if (removed(route)) {
+            skipped = true;
+            continue;
+          }
+          const last = history.at(-1);
+          if (!(skipped && last && samePlace(last, route))) history.push(route);
+          skipped = false;
+        }
+        // People opened from the sidebar has no id: it shows the first person of the list,
+        // who may be the one merged away. The target takes its place there too.
+        const onMerged =
+          removed(current) || (current.screen === screen && current.id === undefined);
+        if (!onMerged) {
+          // The merge ended after the user went to another page: it stays on screen, and
+          // Back does not show it twice in a row.
+          const last = history.at(-1);
+          if (skipped && last && samePlace(last, current)) history.pop();
+          return { ...current, history };
+        }
+        // The page on screen is the one merged away: the target takes its place, and Back
+        // does not show the target again right behind it, at any of its items.
+        const target: Route = { screen, id: targetId, entry: nextEntry() };
+        const last = history.at(-1);
+        if (last?.screen === screen && last.id === targetId) history.pop();
+        return { ...target, history, direction: towards(current.screen, screen) };
+      });
+    },
+    [],
+  );
+
   const setNoteId = useCallback((entry: number, noteId: string) => {
     const update = <T extends Route>(route: T): T =>
       route.entry === entry && route.screen === 'note' ? { ...route, id: noteId } : route;
@@ -210,6 +260,7 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     direction: state.direction,
     canGoBack: state.history.length > 0,
     navigate,
+    mergeTo,
     back,
     setNoteId,
   };

@@ -7,13 +7,19 @@ import { choices, question, type Choice } from '../doubts/choices';
 import { useI18n } from '../i18n/I18nProvider';
 import { getHome, type HistoryEntry, type HomePerson, type Project } from '../knowledge/api';
 import type { OpenCitation } from '../knowledge/Citations';
-import { citationHint, initials, personName } from '../knowledge/format';
+import {
+  citationHint,
+  initials,
+  localMidnight,
+  personName,
+  useLocalDay,
+} from '../knowledge/format';
 import { historyTag } from '../knowledge/HistoryDrawer';
 import { LessCertainRow } from '../knowledge/LessCertain';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import { useBusyRows } from '../knowledge/useBusyRows';
 import { useUndoRedo } from '../knowledge/useChangeNotice';
-import { useCoreQuery } from '../knowledge/useCoreQuery';
+import { useCoreQuery, useKeptWhileLoading } from '../knowledge/useCoreQuery';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease } from '../motion';
 import { listSources, type SourceRow } from '../notes/api';
@@ -78,10 +84,7 @@ export function weekStart(locale: string, now = new Date()): number {
   } catch {
     // An unknown locale keeps Monday.
   }
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  start.setDate(start.getDate() - ((start.getDay() - first + 7) % 7));
-  return start.getTime();
+  return localMidnight(now.getTime(), -((now.getDay() - first + 7) % 7));
 }
 
 /**
@@ -106,6 +109,7 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const { t, locale } = useI18n();
   const format = useSourceFormat();
+  const today = useLocalDay();
   // Outside the app (a plain browser) there is no core to ask.
   const tiles = useCoreQuery(
     async () => {
@@ -119,25 +123,27 @@ export function HomeScreen({
     [],
     { kinds: TILES },
   );
-  const home = useCoreQuery(
-    () => (isTauri() ? getHome(weekStart(locale)) : Promise.resolve(null)),
-    [locale],
-    { kinds: OVERVIEW },
-  );
+  // The week of today: on the first day of a new one, its counts start again. Read again
+  // only then, not every midnight; the tiles keep the last week's until the new one is in.
+  const week = weekStart(locale, new Date(today));
+  const home = useCoreQuery(() => (isTauri() ? getHome(week) : Promise.resolve(null)), [week], {
+    kinds: OVERVIEW,
+  });
   const doubtsQuery = useCoreQuery(() => (isTauri() ? listDoubts() : Promise.resolve([])), [], {
     kinds: DOUBT_KINDS,
   });
   const meetings = tiles.data?.meetings ?? null;
   const notes = tiles.data?.notes ?? null;
-  const overview = home.data ?? null;
+  const overview = useKeptWhileLoading(home) ?? null;
   const doubts = doubtsQuery.data ?? null;
   const [answering, setAnswering] = useState<string | null>(null);
-  const today = useMemo(
+  // Today's date, at the top: a new one at midnight, with the window left open.
+  const todayLine = useMemo(
     () =>
       new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(
-        new Date(),
+        today,
       ),
-    [locale],
+    [locale, today],
   );
   const projectMap = useMemo(
     () => new Map((projects ?? []).map((project) => [project.id, project])),
@@ -208,7 +214,7 @@ export function HomeScreen({
     <motion.div className="screen home" variants={list} initial="hide" animate="show">
       <motion.header className="screen-top screen-top-row" variants={rise}>
         <div>
-          <p className="kicker">{today}</p>
+          <p className="kicker">{todayLine}</p>
           <h1 className="screen-title">{t('home-title')}</h1>
         </div>
         {overview && (
@@ -282,6 +288,7 @@ export function HomeScreen({
                   className="home-list"
                   aria-labelledby="home-meetings"
                   items={meetings}
+                  dependencies={[format.when]}
                   onAction={(key) => onOpenMeeting(String(key))}
                 >
                   {(row) => (
@@ -353,6 +360,7 @@ export function HomeScreen({
                     className="home-list"
                     aria-labelledby="home-projects"
                     items={overview.projects}
+                    dependencies={[format.when]}
                     onAction={(key) => onOpenProject(String(key))}
                   >
                     {(project) => (
@@ -404,6 +412,7 @@ export function HomeScreen({
                     className="home-list"
                     aria-labelledby="home-notes"
                     items={notes}
+                    dependencies={[format.when]}
                     onAction={(key) => onOpenNote(String(key))}
                   >
                     {(row) => (

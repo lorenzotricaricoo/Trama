@@ -45,7 +45,7 @@ interface PeopleScreenProps {
   /** The person picked; the first of the list when undefined. */
   personId: string | undefined;
   onNotice: ShowNotice;
-  onOpenPerson: (personId: string) => void;
+  onOpenPerson: (personId: string, mergedId?: string) => void;
   onOpenProject: (projectId: string) => void;
   onOpenCitation: OpenCitation;
   /** An action to show highlighted, found by the command bar. */
@@ -171,7 +171,7 @@ function PersonDetail({
   personId: string;
   people: readonly PersonRow[];
   onNotice: ShowNotice;
-  onOpenPerson: (personId: string) => void;
+  onOpenPerson: (personId: string, mergedId?: string) => void;
   onOpenProject: (projectId: string) => void;
   onOpenCitation: OpenCitation;
   focusItemId?: string;
@@ -270,7 +270,7 @@ function PersonDetail({
     const target = others.find((other) => other.id === into);
     mergePeople(person.id, into)
       .then((change) => {
-        onOpenPerson(into);
+        onOpenPerson(into, person.id);
         announce(t('person-merged', { name, into: target ? personName(t, target) : '' }), change);
       })
       .catch(fail('Cannot merge the people'));

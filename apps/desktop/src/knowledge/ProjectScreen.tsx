@@ -42,7 +42,7 @@ interface ProjectScreenProps {
   onNotice: ShowNotice;
   onOpenCitation: OpenCitation;
   onOpenSource: (source: SourceRow) => void;
-  onOpenProject: (id: string) => void;
+  onOpenProject: (id: string, mergedId?: string) => void;
   /** Opens the page of a person, once people have pages. */
   onOpenPerson?: (personId: string) => void;
   /** An item to show highlighted, found by the command bar. */
@@ -154,7 +154,7 @@ export default function ProjectScreen({
     const target = others.find((other) => other.id === into);
     mergeProjects(project.id, into)
       .then((change) => {
-        onOpenProject(into);
+        onOpenProject(into, project.id);
         announce(t('project-merged', { name: project.name, into: target?.name ?? '' }), change);
       })
       .catch((error: unknown) => {

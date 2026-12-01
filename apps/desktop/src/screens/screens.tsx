@@ -138,7 +138,11 @@ export function Screen({
             onNotice={onNotice}
             onOpenCitation={citationOpener(nav)}
             onOpenSource={(source) => openSource(nav, source)}
-            onOpenProject={(projectId) => nav.navigate('project', projectId)}
+            onOpenProject={(projectId, mergedId) =>
+              mergedId
+                ? nav.mergeTo('project', mergedId, projectId)
+                : nav.navigate('project', projectId)
+            }
             onOpenPerson={(personId) => nav.navigate('people', personId)}
             focusItemId={nav.focusItemId}
           />
@@ -150,7 +154,11 @@ export function Screen({
           <PeopleScreen
             personId={nav.personId}
             onNotice={onNotice}
-            onOpenPerson={(personId) => nav.navigate('people', personId)}
+            onOpenPerson={(personId, mergedId) =>
+              mergedId
+                ? nav.mergeTo('people', mergedId, personId)
+                : nav.navigate('people', personId)
+            }
             onOpenProject={(projectId) => nav.navigate('project', projectId)}
             onOpenCitation={citationOpener(nav)}
             focusItemId={nav.focusItemId}
