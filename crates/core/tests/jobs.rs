@@ -163,6 +163,43 @@ fn failing_idle_maintenance_backs_off_to_an_hour() {
     runner.stop();
 }
 
+/// A clock set back by more than a day would put the next purge further away than a
+/// day: it runs at once instead, then a day later as usual.
+#[test]
+fn idle_maintenance_runs_at_once_when_the_clock_is_set_back() {
+    let (_dir, clock, library) = common::library();
+    let library = Arc::new(Mutex::new(library));
+    let (ran, runs) = channel();
+    let events = FailingIdle {
+        ran,
+        works: Arc::new(AtomicBool::new(true)),
+    };
+    let runner = Runner::start(Arc::clone(&library), vec![], Arc::new(events));
+    assert_eq!(runs.recv_timeout(PATIENCE).unwrap(), ManualClock::START);
+
+    // Half a day on, then set back a quarter: the next one is still less than a day away.
+    clock.advance(DAY / 2);
+    runner.request_sweep();
+    assert!(runs.recv_timeout(Duration::from_millis(300)).is_err());
+    clock.advance(-DAY / 4);
+    runner.request_sweep();
+    assert!(runs.recv_timeout(Duration::from_millis(300)).is_err());
+
+    // Set back further: it would be more than a day away, so it runs now.
+    clock.advance(-DAY / 2);
+    runner.request_sweep();
+    let back = ManualClock::START - DAY / 4;
+    assert_eq!(runs.recv_timeout(PATIENCE).unwrap(), back);
+    clock.advance(DAY - 1);
+    runner.request_sweep();
+    assert!(runs.recv_timeout(Duration::from_millis(300)).is_err());
+    clock.advance(1);
+    runner.request_sweep();
+    assert_eq!(runs.recv_timeout(PATIENCE).unwrap(), back + DAY);
+
+    runner.stop();
+}
+
 /// Simulates a transcription: ten steps, reporting progress, stopping when asked. Steps
 /// after `pause_at` wait until `gate` opens, so a test can stop the core mid-way.
 struct Steps {

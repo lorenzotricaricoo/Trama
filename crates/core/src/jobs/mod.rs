@@ -185,9 +185,12 @@ pub trait EventSink: Send + Sync {
     fn send(&self, event: JobEvent);
     /// Daily maintenance (the purge of the trash), when no job is due. Called on the
     /// worker thread, so no job runs meanwhile, and without the library lock, which it may
-    /// take briefly; it may block on disk work, but must not wait for a job. At first idle, then a day of library time later (time the machine slept
-    /// included). Returns whether it went through: if not, it is tried again after
-    /// [`IDLE_DAY_RETRY_MS`], then every [`IDLE_DAY_BACKOFF_MS`] until it does.
+    /// take briefly; it may block on disk work, but must not wait for a job.
+    ///
+    /// At first idle, then a day of library time later (time the machine slept
+    /// included), or at once if the clock was set back by more than that. Returns whether
+    /// it went through: if not, it is tried again after [`IDLE_DAY_RETRY_MS`], then every
+    /// [`IDLE_DAY_BACKOFF_MS`] until it does.
     fn idle_day(&self, _library: &SharedLibrary) -> bool {
         true
     }
@@ -474,7 +477,8 @@ fn work(shared: &Shared) {
         match claimed {
             Ok(Some((job, cancelled))) => run(shared, job, cancelled),
             Ok(None) => {
-                if next_idle.is_none_or(|at| now >= at) {
+                // Due, or further away than a day can make it: the clock was set back.
+                if next_idle.is_none_or(|at| now >= at || at.saturating_sub(now) > DAY_MS) {
                     let success = shared.events.idle_day(&shared.library);
                     next_idle = Some(next_idle_day(now, success, idle_failures));
                     idle_failures = if success {
