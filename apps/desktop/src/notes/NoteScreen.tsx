@@ -1,5 +1,3 @@
-import type { SourceKnowledge } from '../knowledge/api';
-import { ReadFailure } from '../ui/ReadFailure';
 import { motion, type Variants } from 'motion/react';
 import {
   useCallback,
@@ -197,7 +195,9 @@ export default function NoteScreen({
   });
   // The note's id once it exists: a new note gets one with its first save.
   const [sourceId, setSourceId] = useState<string | undefined>(noteId);
-  const [editedKnowledge, setEditedKnowledge] = useState<SourceKnowledge | null>(null);
+  // Saves since the page opened: an edit after the curator read the note makes its work
+  // belong to an earlier version, so the column is read again after each save.
+  const [saves, setSaves] = useState(0);
   const [asideOpen, setAsideOpen] = useCuratorColumn();
 
   // Reads the note once the writes of screens left earlier are done: coming Back to a new
@@ -260,7 +260,6 @@ export default function NoteScreen({
         }
         if (next.body !== stored.body) {
           await saveNote(id, next.body);
-          setEditedKnowledge(latestKnowledge.current);
           stored = { ...stored, body: next.body };
         }
         if (next.title !== stored.title) {
@@ -272,6 +271,7 @@ export default function NoteScreen({
         setStatus(next);
         if (next === 'saved') {
           setSavedAt(Date.now());
+          setSaves((count) => count + 1);
         }
       },
     );
@@ -302,20 +302,12 @@ export default function NoteScreen({
   }, [ready, readyId, opened]);
 
   // What the curator made of the note, read again when a job on it starts or ends, and
-  // when the knowledge graph changes.
+  // after each save.
   const jobsKey = jobs
     .filter((job) => job.targetId === sourceId)
     .map((job) => `${job.id}:${job.state}`)
     .join(',');
-  const knowledge = useSourceKnowledge(sourceId, jobsKey);
-  const latestKnowledge = useRef(knowledge.knowledge);
-  useEffect(() => {
-    latestKnowledge.current = knowledge.knowledge;
-  }, [knowledge.knowledge]);
-  const shownKnowledge =
-    knowledge.knowledge?.curator === 'done' && knowledge.knowledge === editedKnowledge
-      ? { ...knowledge.knowledge, curator: 'stale' as const }
-      : knowledge.knowledge;
+  const knowledge = useSourceKnowledge(sourceId, `${jobsKey}|${saves}`);
   const reloadLinks = knowledge.reload;
   const linksChanged = useCallback(() => {
     reloadLinks();
@@ -357,8 +349,7 @@ export default function NoteScreen({
     [loaded, locale],
   );
   const words = useMemo(() => countWords(preview), [preview]);
-  const showAside =
-    asideOpen && sourceId !== undefined && (knowledge.failed || knowledge.knowledge !== null);
+  const showAside = asideOpen && sourceId !== undefined && knowledge.knowledge !== null;
   const statusText =
     status === 'saved' && savedAt !== null
       ? t('note-status-saved-at', {
@@ -541,10 +532,7 @@ export default function NoteScreen({
             initial="hide"
             animate="show"
           >
-            {knowledge.failed && (
-              <ReadFailure retry={knowledge.reload} message={t('read-curator-failed')} />
-            )}
-            <ExtractedTile knowledge={shownKnowledge} onCite={cite} kind="note" />
+            <ExtractedTile knowledge={knowledge.knowledge} onCite={cite} kind="note" />
             <LinksTile
               sourceId={sourceId}
               knowledge={knowledge.knowledge}

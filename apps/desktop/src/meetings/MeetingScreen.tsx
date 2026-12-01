@@ -1,4 +1,3 @@
-import { ReadFailure } from '../ui/ReadFailure';
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -589,9 +588,6 @@ export default function MeetingScreen({
           </motion.section>
         </div>
         <aside className="mt-col mt-aside" aria-label={t('source-curator-aside')}>
-          {knowledge.failed && (
-            <ReadFailure retry={knowledge.reload} message={t('read-curator-failed')} />
-          )}
           <ExtractedTile knowledge={knowledge.knowledge} onCite={cite} />
           <LinksTile
             sourceId={meetingId}

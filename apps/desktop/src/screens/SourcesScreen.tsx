@@ -1,6 +1,3 @@
-import { useKnowledgeRevision } from '../knowledge/useKnowledgeRevision';
-import { useCoreQuery } from '../knowledge/useCoreQuery';
-import { ReadFailure } from '../ui/ReadFailure';
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
@@ -29,8 +26,9 @@ import {
   searchSources,
   sourceCounts,
   type ProjectFilter,
-  type SourcePage,
+  type SearchResult,
   type SourceCounts,
+  type SourceCursor,
   type SourceRow,
 } from '../notes/api';
 import { formatClock } from '../recording/format';
@@ -182,12 +180,21 @@ export function SourcesScreen({
   // The project picked; null for every project.
   const [pickedProject, setProjectId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [extension, setExtension] = useState<{ first: SourcePage; rest: SourcePage } | null>(null);
+  const [counts, setCounts] = useState<SourceCounts | null>(null);
+  // Outside the app (a plain browser) there is no core to ask.
+  const [rows, setRows] = useState<SourceRow[] | null>(() => (isTauri() ? null : []));
+  const [next, setNext] = useState<SourceCursor | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  // The last search done, with what it searched for; kept while the next one runs.
+  const [found, setFound] = useState<{ words: string; results: SearchResult[] } | null>(null);
   const [menu, setMenu] = useState<ContextMenuAt | null>(null);
   const trash = filter === 'trash';
   // The search finds sources out of the trash: the Trash filter lists them all.
   const words = trash ? '' : query.trim();
+  // The list stays until the first results arrive, so typing does not blank the table.
+  const searching = words.length > 0 && found !== null;
+  const results = searching ? found.results : null;
+
   // A job that starts or ends changes a meeting's status: read the list again.
   const jobsKey = jobs.map((job) => `${job.id}:${job.state}`).join(',');
   const kind = filter === 'meeting' || filter === 'note' ? filter : undefined;
@@ -207,53 +214,69 @@ export function SourcesScreen({
       ? { project: projectId }
       : undefined;
 
-  const graphRevision = useKnowledgeRevision(['sources', 'projects', 'trash']);
-  const firstQuery = useCoreQuery(async () => {
-    if (!isTauri() || trash) return null;
-    return listSources({ kind, project: byProject, limit: PAGE });
-  }, [kind, without, projectId, jobsKey, revision, trash, graphRevision]);
-  const totals = useCoreQuery(async () => {
-    if (!isTauri()) return null;
-    return sourceCounts(projectId ?? undefined);
-  }, [projectId, jobsKey, revision, graphRevision]);
-  const counts = totals.data ?? null;
-  const first = firstQuery.status === 'ready' ? firstQuery.data : null;
-  const rest = extension && extension.first === first ? extension.rest : null;
-  const rows = first ? [...first.sources, ...(rest?.sources ?? [])] : isTauri() ? null : [];
-  const next = rest ? rest.next : first?.next;
-
-  const [debounced, setDebounced] = useState('');
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(words), SEARCH_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [words]);
-  const search = useCoreQuery(async () => {
-    if (!debounced || !isTauri()) return null;
-    return { words: debounced, results: await searchSources(debounced) };
-  }, [debounced, jobsKey, revision, graphRevision]);
-  const found = search.data;
-  const searching = words.length > 0 && found != null;
-  const results = searching ? found.results : null;
-  const failedSearch = words !== '' && debounced === words && search.status === 'failed';
-  const failed = failedSearch
-    ? search
-    : totals.status === 'failed'
-      ? totals
-      : firstQuery.status === 'failed'
-        ? firstQuery
-        : null;
+    if (!isTauri() || trash) return;
+    let active = true;
+    const project = without ? 'without' : projectId !== null ? { project: projectId } : undefined;
+    Promise.all([listSources({ kind, project, limit: PAGE }), sourceCounts(projectId ?? undefined)])
+      .then(([page, total]) => {
+        if (!active) return;
+        setRows(page.sources);
+        setNext(page.next);
+        setCounts(total);
+      })
+      .catch((error: unknown) => {
+        console.error('Cannot list the sources', error);
+        if (active) setRows([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [kind, without, projectId, jobsKey, revision, trash]);
+
+  // The Trash filter counts what is in the trash.
+  useEffect(() => {
+    if (!isTauri() || !trash) return;
+    let active = true;
+    sourceCounts(projectId ?? undefined)
+      .then((total) => {
+        if (active) setCounts(total);
+      })
+      .catch((error: unknown) => console.error('Cannot count the sources', error));
+    return () => {
+      active = false;
+    };
+  }, [trash, projectId, revision]);
+
+  // The search reads every kind: the filter and its counts work on the results.
+  useEffect(() => {
+    if (!words || !isTauri()) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      searchSources(words)
+        .then((results) => {
+          if (active) setFound({ words, results });
+        })
+        .catch((error: unknown) => {
+          console.error('Cannot search the sources', error);
+          if (active) setFound({ words, results: [] });
+        });
+    }, SEARCH_DELAY_MS);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [words, jobsKey, revision]);
 
   const loadMore = () => {
-    if (!first || !next || loadingMore) return;
+    if (!next || loadingMore) return;
     setLoadingMore(true);
     listSources({ kind, project: byProject, before: next, limit: PAGE })
       .then((page) => {
-        setExtension({
-          first,
-          rest: { ...page, sources: [...(rest?.sources ?? []), ...page.sources] },
-        });
+        setRows((current) => [...(current ?? []), ...page.sources]);
+        setNext(page.next);
       })
-      .catch(() => onNotice?.(t('read-sources-failed'), { label: t('read-retry'), run: loadMore }))
+      .catch((error: unknown) => console.error('Cannot list more sources', error))
       .finally(() => setLoadingMore(false));
   };
 
@@ -390,12 +413,7 @@ export function SourcesScreen({
         </div>
       </motion.header>
 
-      {failed ? (
-        <ReadFailure
-          retry={failed.retry}
-          message={t(failedSearch ? 'read-search-failed' : 'read-sources-failed')}
-        />
-      ) : library ? (
+      {library ? (
         <motion.section className="empty" variants={rise} aria-label={t('sources-empty-title')}>
           <span className="empty-ic" aria-hidden>
             <StackIcon />

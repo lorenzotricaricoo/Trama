@@ -1,7 +1,6 @@
-import { useCoreQuery } from './useCoreQuery';
-import { useKnowledgeRevision } from './useKnowledgeRevision';
 import { isTauri } from '@tauri-apps/api/core';
 import { motion } from 'motion/react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
@@ -30,12 +29,26 @@ import { useChangeNotice } from './useChangeNotice';
  * source started or ended). Null while the first read runs, or outside the app.
  */
 export function useSourceKnowledge(sourceId: string | undefined, revision: string | number) {
-  const changed = useKnowledgeRevision(['items', 'projects', 'people', 'doubts']);
-  const query = useCoreQuery(
-    async () => isTauri() && sourceId !== undefined ? getSourceKnowledge(sourceId) : null,
-    [sourceId, revision, changed],
-  );
-  return { knowledge: query.data ?? null, reload: query.retry, failed: query.status === 'failed' };
+  const [knowledge, setKnowledge] = useState<SourceKnowledge | null>(null);
+  const [own, setOwn] = useState(0);
+  const reload = useCallback(() => setOwn((current) => current + 1), []);
+
+  useEffect(() => {
+    if (!isTauri() || sourceId === undefined) return;
+    let active = true;
+    getSourceKnowledge(sourceId)
+      .then((found) => {
+        if (active) setKnowledge(found);
+      })
+      .catch((error: unknown) => {
+        console.error('Cannot read what the curator found', error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sourceId, revision, own]);
+
+  return { knowledge, reload };
 }
 
 /** The label of an item's kind, with the owner of an action: "Action · Giulia R.". */

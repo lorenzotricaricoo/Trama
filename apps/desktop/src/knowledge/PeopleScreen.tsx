@@ -1,11 +1,6 @@
-import { ReadFailure } from '../ui/ReadFailure';
-import { useCoreQuery } from './useCoreQuery';
-import { useKnowledgeRevision } from './useKnowledgeRevision';
-import { PageActions } from './PageActions';
-import { useKnowledgePage } from './useKnowledgePage';
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Button,
   ListBox,
@@ -21,7 +16,15 @@ import { formatClock } from '../recording/format';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
-import { ArrowsMergeIcon, DotsThreeIcon, PencilSimpleIcon, TagIcon, UsersIcon } from '../ui/icons';
+import {
+  ArrowsMergeIcon,
+  ChatTeardropTextIcon,
+  ClockCounterClockwiseIcon,
+  DotsThreeIcon,
+  PencilSimpleIcon,
+  TagIcon,
+  UsersIcon,
+} from '../ui/icons';
 import {
   addPersonAlias,
   getPersonPage,
@@ -29,6 +32,7 @@ import {
   mergePeople,
   renamePerson,
   type Item,
+  type PersonPage,
   type PersonRow,
   type Project,
 } from './api';
@@ -73,12 +77,25 @@ export default function PeopleScreen({
   focusItemId,
 }: PeopleScreenProps) {
   const { t } = useI18n();
-  const changed = useKnowledgeRevision();
+  const [rows, setRows] = useState<PersonRow[] | null>(null);
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => setRevision((n) => n + 1), []);
 
-  const people = useCoreQuery(async () => (isTauri() ? listPeople() : []), [revision, changed]);
-  const rows = people.data ?? null;
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    listPeople()
+      .then((people) => {
+        if (active) setRows(people);
+      })
+      .catch((error: unknown) => {
+        console.error('Cannot read the people', error);
+        if (active) setRows([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [revision]);
 
   const selected = personId ?? rows?.[0]?.id;
 
@@ -88,10 +105,7 @@ export default function PeopleScreen({
         <h1 className="screen-title">{t('people-title')}</h1>
         <p className="screen-desc">{t('people-desc')}</p>
       </motion.header>
-      {people.status === 'failed' ? (
-        <ReadFailure retry={people.retry} message={t('read-people-failed')} />
-      ) : (
-        rows !== null &&
+      {rows !== null &&
         (rows.length === 0 ? (
           <motion.section className="empty" variants={rise} aria-label={t('people-empty-title')}>
             <span className="empty-ic" aria-hidden>
@@ -148,11 +162,12 @@ export default function PeopleScreen({
               />
             )}
           </motion.div>
-        ))
-      )}
+        ))}
     </motion.div>
   );
 }
+
+type Loaded = { state: 'loading' } | { state: 'ready'; page: PersonPage } | { state: 'failed' };
 
 function PersonDetail({
   personId,
@@ -178,13 +193,13 @@ function PersonDetail({
   const { t } = useI18n();
   const format = useSourceFormat();
   const day = useDay();
-  const loaded = useKnowledgePage(personId, revision, getPersonPage);
+  const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const [dialog, setDialog] = useState<'alias' | 'merge' | null>(null);
   const [history, setHistory] = useState(false);
   const title = useRef<EditableTitleHandle>(null);
   const notesRef = useRef<CuratorNotesHandle>(null);
   const announce = useChangeNotice(onNotice, onChanged);
-  useItemFocus(focusItemId, !!loaded.data);
+  useItemFocus(focusItemId, loaded.state === 'ready');
   const { undo, redo } = useUndoRedo(onNotice, onChanged);
   const noteOn = useCallback((item: Item) => {
     notesRef.current?.write({ kind: 'item', id: item.id, text: item.text, itemKind: item.kind });
@@ -193,17 +208,42 @@ function PersonDetail({
     onNotice,
     onChanged,
     onNote: noteOn,
-    sources: !!loaded.data ? loaded.data.sources : [],
+    sources: loaded.state === 'ready' ? loaded.page.sources : [],
     onOpenCitation,
   });
   // Their confident actions, and the less certain ones folded under them (ADR 0010).
   const actions = splitByConfidence(loaded.state === 'ready' ? loaded.page.actions : []);
   const folds = useFolds(focusItemId, { actions: actions.unsure });
 
-  if (loaded.status === 'failed')
-    return <ReadFailure retry={loaded.retry} message={t('person-load-failed-title')} />;
-  if (!loaded.data) return <div className="pp-detail" />;
-  const page = loaded.data;
+  useEffect(() => {
+    let active = true;
+    getPersonPage(personId)
+      .then((page) => {
+        if (active) setLoaded({ state: 'ready', page });
+      })
+      .catch((error: unknown) => {
+        console.error('Cannot open the person', error);
+        if (active) setLoaded({ state: 'failed' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [personId, revision]);
+
+  if (loaded.state === 'loading') return <div className="pp-detail" />;
+  if (loaded.state === 'failed') {
+    return (
+      <section className="pp-detail empty" role="alert">
+        <span className="empty-ic" aria-hidden>
+          <UsersIcon />
+        </span>
+        <h2 className="empty-title">{t('person-load-failed-title')}</h2>
+        <p className="empty-body">{t('person-load-failed-body')}</p>
+      </section>
+    );
+  }
+
+  const { page } = loaded;
   const { person, sources } = page;
   const name = personName(t, person);
   const others = people.filter((other) => other.id !== person.id);
@@ -308,11 +348,16 @@ function PersonDetail({
             ))
           )}
         </div>
-        <PageActions
-          write={() => notesRef.current?.write()}
-          history={() => setHistory(true)}
-          count={page.history}
-        >
+        <div className="pj-acts">
+          <Button className="btn" onPress={() => notesRef.current?.write()}>
+            <ChatTeardropTextIcon aria-hidden />
+            {t('note-write')}
+          </Button>
+          <Button className="btn" onPress={() => setHistory(true)}>
+            <ClockCounterClockwiseIcon aria-hidden />
+            {t('project-history')}
+            <span className="pj-count">{page.history}</span>
+          </Button>
           <MenuTrigger>
             <Hint label={t('project-more')} placement="bottom">
               <Button className="icon-btn pj-more" aria-label={t('project-more')}>
@@ -347,7 +392,7 @@ function PersonDetail({
               </Menu>
             </Popover>
           </MenuTrigger>
-        </PageActions>
+        </div>
       </motion.div>
 
       {!person.isMe && (

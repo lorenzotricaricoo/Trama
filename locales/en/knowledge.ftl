@@ -497,11 +497,3 @@ source-project-unlink = Remove from { $name }
 source-project-linked = Added to { $name }.
 source-project-unlinked = Removed from { $name }.
 source-project-failed = Cannot change the projects right now.
-
-read-retry = Try again
-read-home-failed = Couldn't load Home.
-read-sources-failed = Couldn't load the sources.
-read-search-failed = Couldn't search the sources.
-read-curator-failed = Couldn't load the curator's work for this source.
-read-people-failed = Couldn't load the people.
-project-style-changed = Project appearance updated.

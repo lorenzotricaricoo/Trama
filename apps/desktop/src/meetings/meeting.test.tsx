@@ -56,7 +56,9 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'retry_job':
         return Promise.resolve({ id: 'job-2' });
       case 'get_source_knowledge':
-        return Promise.resolve(core.knowledge);
+        return core.knowledge
+          ? Promise.resolve(core.knowledge)
+          : Promise.reject(new Error('no knowledge'));
       case 'assign_source_project':
       case 'unassign_source_project':
         return Promise.resolve('change-1');
