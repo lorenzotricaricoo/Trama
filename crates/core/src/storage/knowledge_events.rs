@@ -1,18 +1,31 @@
 //! Invalidate the knowledge read models at the SQLite commit boundary. Collection is
 //! independent of who changed a row (command, background job, or cascading deletion).
+//!
+//! SQLite reports row writes to the update hook, except rows removed by a `DELETE`
+//! without a `WHERE` on a table no foreign key or trigger involves (the truncate
+//! optimization). A write that may take that path, or that replaces the database
+//! itself (starting over, #153), says what it changed with
+//! [`Library::knowledge_changed`].
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use rusqlite::Connection;
 use rusqlite::hooks::{Action, Wal};
 use serde::Serialize;
 
 use super::{Library, Result};
 
+type Changed = dyn FnMut(u64, Vec<KnowledgeKind>) + Send;
+
+/// The observer of a library, kept across the connections it opens (starting over
+/// replaces the database, #153).
 #[derive(Clone)]
 pub(super) struct KnowledgeTracking {
     pending: Arc<AtomicU8>,
     suppress: Arc<AtomicBool>,
+    revision: Arc<AtomicU64>,
+    changed: Arc<Mutex<Box<Changed>>>,
 }
 
 impl KnowledgeTracking {
@@ -28,8 +41,57 @@ impl KnowledgeTracking {
         self.pending.store(snapshot, Ordering::Relaxed);
         self.suppress.store(suppressed, Ordering::Relaxed);
     }
+
+    /// Publishes what is pending, if anything, as the next revision.
+    fn publish(&self) {
+        let bits = if self.suppress.load(Ordering::Relaxed) {
+            0
+        } else {
+            self.pending.swap(0, Ordering::Relaxed)
+        };
+        if bits == 0 {
+            return;
+        }
+        let kinds = KnowledgeKind::ALL
+            .into_iter()
+            .filter(|kind| bits & kind.bit() != 0)
+            .collect();
+        // Under the lock, so that revisions reach the callback in order.
+        let mut changed = self.changed.lock().unwrap_or_else(PoisonError::into_inner);
+        let revision = self.revision.fetch_add(1, Ordering::Relaxed) + 1;
+        changed(revision, kinds);
+    }
+
+    /// Watches the writes of `conn`, a connection of the library just opened.
+    fn install(&self, conn: &mut Connection) -> Result<()> {
+        self.pending.store(0, Ordering::Relaxed);
+        let writes = Arc::clone(&self.pending);
+        conn.update_hook(Some(move |_: Action, db: &str, table: &str, _: i64| {
+            if db == "main" {
+                writes.fetch_or(affected(table), Ordering::Relaxed);
+            }
+        }))?;
+        let rollback = Arc::clone(&self.pending);
+        conn.rollback_hook(Some(move || {
+            rollback.store(0, Ordering::Relaxed);
+        }))?;
+        // Registering a WAL hook replaces SQLite's auto-checkpoint hook. Preserve its
+        // configured interval and PASSIVE behavior. Checkpoint errors never undo a commit.
+        let threshold: i32 = conn.pragma_query_value(None, "wal_autocheckpoint", |r| r.get(0))?;
+        let tracking = self.clone();
+        conn.wal_hook(Some(move |wal: &mut Wal, pages: i32| {
+            tracking.publish();
+            if threshold > 0 && pages >= threshold {
+                let _ = wal.checkpoint();
+            }
+            Ok(())
+        }))?;
+        Ok(())
+    }
 }
 
+/// A read model of the knowledge that a write can change, as the `knowledge` event of the
+/// desktop shell names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum KnowledgeKind {
@@ -43,7 +105,8 @@ pub enum KnowledgeKind {
 }
 
 impl KnowledgeKind {
-    const ALL: [Self; 7] = [
+    /// Every kind, for a change that may touch any of them.
+    pub const ALL: [Self; 7] = [
         Self::Sources,
         Self::Items,
         Self::People,
@@ -81,72 +144,72 @@ impl Library {
     /// Reports conservative invalidations after successful WAL commits. The callback must
     /// not acquire the library lock. Savepoint rollbacks may over-invalidate on the next
     /// commit, but readers only see committed data. A full rollback discards the batch.
+    ///
+    /// The observer stays when starting over opens the database again (#153).
     pub fn observe_knowledge(
         &mut self,
-        mut changed: impl FnMut(u64, Vec<KnowledgeKind>) + Send + 'static,
+        changed: impl FnMut(u64, Vec<KnowledgeKind>) + Send + 'static,
     ) -> Result<()> {
-        let pending = Arc::new(AtomicU8::new(0));
-        let suppress = Arc::new(AtomicBool::new(false));
-        self.knowledge_tracking = Some(KnowledgeTracking {
-            pending: pending.clone(),
-            suppress: suppress.clone(),
-        });
-        let writes = pending.clone();
-        self.conn
-            .update_hook(Some(move |_: Action, db: &str, table: &str, _: i64| {
-                if db == "main" {
-                    writes.fetch_or(affected(table), Ordering::Relaxed);
-                }
-            }))?;
-        let rollback = pending.clone();
-        self.conn.rollback_hook(Some(move || {
-            rollback.store(0, Ordering::Relaxed);
-        }))?;
-        // Registering a WAL hook replaces SQLite's auto-checkpoint hook. Preserve its
-        // configured interval and PASSIVE behavior. Checkpoint errors never undo a commit.
-        let threshold: i32 = self
-            .conn
-            .pragma_query_value(None, "wal_autocheckpoint", |r| r.get(0))?;
-        let mut revision = 0;
-        self.conn.wal_hook(Some(move |wal: &mut Wal, pages: i32| {
-            let bits = if suppress.load(Ordering::Relaxed) {
-                0
-            } else {
-                pending.swap(0, Ordering::Relaxed)
-            };
-            if bits != 0 {
-                revision += 1;
-                changed(
-                    revision,
-                    KnowledgeKind::ALL
-                        .into_iter()
-                        .filter(|k| bits & k.bit() != 0)
-                        .collect(),
-                );
-            }
-            if threshold > 0 && pages >= threshold {
-                let _ = wal.checkpoint();
-            }
-            Ok(())
-        }))?;
+        let tracking = KnowledgeTracking {
+            pending: Arc::new(AtomicU8::new(0)),
+            suppress: Arc::new(AtomicBool::new(false)),
+            revision: Arc::new(AtomicU64::new(0)),
+            changed: Arc::new(Mutex::new(Box::new(changed))),
+        };
+        tracking.install(&mut self.conn)?;
+        self.knowledge_tracking = Some(tracking);
         Ok(())
+    }
+
+    /// Watches the connection that took the place of the previous one (starting over,
+    /// #153), with the same observer and the same revisions.
+    pub(super) fn observe_new_connection(&mut self) {
+        if let Some(tracking) = &self.knowledge_tracking
+            && let Err(err) = tracking.install(&mut self.conn)
+        {
+            crate::diagnostic!(
+                "ERROR",
+                "cannot watch the library for knowledge changes: {}",
+                err.code()
+            );
+        }
+    }
+
+    /// Says that `kinds` changed in a way the update hook may not see (see the module
+    /// documentation). Inside a [`Library::transaction`] it is published with the commit,
+    /// or dropped with a rollback; outside one, now.
+    pub fn knowledge_changed(&self, kinds: &[KnowledgeKind]) {
+        let Some(tracking) = &self.knowledge_tracking else {
+            return;
+        };
+        let bits = kinds.iter().fold(0, |bits, kind| bits | kind.bit());
+        tracking.pending.fetch_or(bits, Ordering::Relaxed);
+        if self.conn.is_autocommit() {
+            tracking.publish();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+
+    type Seen = Arc<Mutex<Vec<(u64, Vec<KnowledgeKind>)>>>;
+
+    fn observed(library: &mut Library) -> Seen {
+        let events: Seen = Arc::default();
+        let sink = Arc::clone(&events);
+        library
+            .observe_knowledge(move |revision, kinds| sink.lock().unwrap().push((revision, kinds)))
+            .unwrap();
+        events
+    }
 
     #[test]
     fn one_notification_for_a_commit_and_none_for_an_aborted_change() {
         let dir = tempfile::tempdir().unwrap();
         let mut library = Library::open(dir.path()).unwrap();
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let sink = events.clone();
-        library
-            .observe_knowledge(move |revision, kinds| sink.lock().unwrap().push((revision, kinds)))
-            .unwrap();
+        let events = observed(&mut library);
         let failed: Result<()> = library.transaction(|library| {
             library.create_note("discarded", "discarded")?;
             Err(super::super::StorageError::Invalid("abort"))
@@ -161,5 +224,33 @@ mod tests {
         assert_eq!(events[1].0, 2);
         assert!(events[0].1.contains(&KnowledgeKind::Sources));
         assert!(events[1].1.contains(&KnowledgeKind::Trash));
+    }
+
+    #[test]
+    fn a_declared_change_goes_with_the_commit_or_with_the_rollback() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let events = observed(&mut library);
+
+        let failed: Result<()> = library.transaction(|library| {
+            library.knowledge_changed(&KnowledgeKind::ALL);
+            library.create_note("discarded", "discarded")?;
+            Err(super::super::StorageError::Invalid("abort"))
+        });
+        assert!(failed.is_err());
+        assert!(events.lock().unwrap().is_empty());
+
+        library
+            .transaction(|library| {
+                library.knowledge_changed(&[KnowledgeKind::Doubts]);
+                library.create_note("kept", "kept").map(drop)
+            })
+            .unwrap();
+        library.knowledge_changed(&[KnowledgeKind::Pages]);
+        let events = events.lock().unwrap();
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert!(events[0].1.contains(&KnowledgeKind::Doubts));
+        assert!(events[0].1.contains(&KnowledgeKind::Sources));
+        assert_eq!(events[1], (2, vec![KnowledgeKind::Pages]));
     }
 }

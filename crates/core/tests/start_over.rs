@@ -1250,3 +1250,82 @@ fn when_the_trash_does_not_say_where_no_path_is_given() {
         LibraryContents::default()
     );
 }
+
+/// What the library reports to the `knowledge` event of the app, in order.
+type Seen = std::sync::Arc<std::sync::Mutex<Vec<(u64, Vec<KnowledgeKind>)>>>;
+
+fn observe(library: &mut Library) -> Seen {
+    let seen = Seen::default();
+    let sink = std::sync::Arc::clone(&seen);
+    library
+        .observe_knowledge(move |revision, kinds| sink.lock().unwrap().push((revision, kinds)))
+        .unwrap();
+    seen
+}
+
+/// The clear says it changed everything, once, with its commit.
+#[test]
+fn clearing_tells_every_screen_once() {
+    let mut setup = Setup::new();
+    fill(&mut setup.library, &setup.clock);
+    let seen = observe(&mut setup.library);
+
+    setup.library.clear_curator_knowledge().unwrap();
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.as_slice(), &[(1, KnowledgeKind::ALL.to_vec())]);
+}
+
+#[test]
+fn a_clear_that_is_refused_tells_nothing() {
+    let mut setup = Setup::new();
+    fill(&mut setup.library, &setup.clock);
+    setup
+        .library
+        .create_meeting("it", setup.clock.now())
+        .unwrap();
+    let seen = observe(&mut setup.library);
+
+    assert!(setup.library.clear_curator_knowledge().is_err());
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn deleting_the_library_tells_every_screen_and_the_new_one_is_watched() {
+    let mut setup = Setup::new();
+    fill(&mut setup.library, &setup.clock);
+    let seen = observe(&mut setup.library);
+    let trash = setup.trash();
+
+    setup.library.delete_library(&trash).unwrap();
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        &[(1, KnowledgeKind::ALL.to_vec())]
+    );
+
+    // A write to the new library is reported too, with the next revision.
+    setup.library.create_note("First", "A new start").unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert_eq!(seen[1].0, 2);
+    assert!(seen[1].1.contains(&KnowledgeKind::Sources));
+}
+
+#[test]
+fn a_library_opened_again_after_a_failed_move_is_still_watched() {
+    let mut setup = Setup::new();
+    fill(&mut setup.library, &setup.clock);
+    let seen = observe(&mut setup.library);
+    let trash =
+        |_: &Path| -> std::io::Result<Option<PathBuf>> { Err(std::io::Error::other("refused")) };
+
+    assert!(matches!(
+        setup.library.delete_library(&trash),
+        Err(StorageError::TrashFailed { reopened: true, .. })
+    ));
+    setup.library.create_note("After", "Still here").unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert_eq!(seen[0], (1, KnowledgeKind::ALL.to_vec()));
+    assert!(seen[1].1.contains(&KnowledgeKind::Sources));
+}

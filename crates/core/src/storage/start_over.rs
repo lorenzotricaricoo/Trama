@@ -28,8 +28,8 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    AUDIO_DIR, DATABASE_FILE, Id, LOCK_FILE, Library, Opened, Result, SourceBusy, StorageError,
-    setting_key,
+    AUDIO_DIR, DATABASE_FILE, Id, KnowledgeKind, LOCK_FILE, Library, Opened, Result, SourceBusy,
+    StorageError, setting_key,
 };
 
 /// How long [`Library::clear_curator_knowledge`] waits, at most, for the clock to pass the
@@ -384,6 +384,11 @@ impl Library {
                 return Err(StorageError::LibraryBusy(busy));
             }
             library.conn.execute_batch(CLEAR_KNOWLEDGE)?;
+            // Every screen reads again, with the commit. The update hook sees these
+            // deletes today only because the tables have foreign keys: a `DELETE`
+            // without `WHERE` on a table without them takes SQLite's truncate path,
+            // which it does not see.
+            library.knowledge_changed(&KnowledgeKind::ALL);
             library.set_setting(setting_key::CURATOR_SINCE, &since.to_string())?;
             library.set_curator_backlog_ready()?;
             // No pass reads sources again after this backlog (#117): each source is read
@@ -442,7 +447,22 @@ impl Library {
         // would delete the log of the new library created at the same path. The lock
         // stays held through the move, so no other Trama opens the library meanwhile.
         self.close_database()?;
-        let trashed = match trash(&root) {
+        let replaced = self.replace_closed(&root, &carried, trash);
+        // Whatever came of it, the screens now read another database, the same one
+        // opened again, or none: they all read again.
+        self.knowledge_changed(&KnowledgeKind::ALL);
+        replaced
+    }
+
+    /// The part of [`Library::delete_library`] after the database is closed: moves the
+    /// folder to the Trash and creates the new library, or puts the old one back.
+    fn replace_closed(
+        &mut self,
+        root: &Path,
+        carried: &Carried,
+        trash: MoveToTrash<'_>,
+    ) -> Result<Option<PathBuf>> {
+        let trashed = match trash(root) {
             Ok(path) => path,
             Err(err) => {
                 crate::diagnostic!(
@@ -471,7 +491,7 @@ impl Library {
             code,
             made_here,
             lock: half_made_lock,
-        } = match self.create_in_place(&carried) {
+        } = match self.create_in_place(carried) {
             Ok(()) => return Ok(trashed),
             Err(not_made) => not_made,
         };
@@ -482,7 +502,7 @@ impl Library {
         // The old library goes back where it was, in place of what this call made there;
         // never over something else that took the folder's place since the move.
         let put = match &trashed {
-            Some(trashed) => put_back(&root, trashed, made_here),
+            Some(trashed) => put_back(root, trashed, made_here),
             None => Err(std::io::Error::other("the Trash did not say where it is")),
         };
         // Held until here, through the removal of what was made.
@@ -541,6 +561,7 @@ impl Library {
         let opened = Opened::open(&self.root, self.now(), false, Some(held))?;
         self.conn = opened.conn;
         self.lock = opened.lock;
+        self.observe_new_connection();
         Ok(())
     }
 
@@ -605,6 +626,7 @@ impl Library {
                 self.conn = opened.conn;
                 self.lock = opened.lock;
                 self.recovery = opened.recovery;
+                self.observe_new_connection();
                 Ok(())
             }
             Err(err) => Err(NotMade {
