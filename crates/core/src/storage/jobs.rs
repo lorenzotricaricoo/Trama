@@ -180,6 +180,8 @@ fn insert_job(conn: &Connection, kind: JobKind, target_id: Id, now: Timestamp) -
     Ok(id)
 }
 
+/// Refuses to transcribe a meeting whose audio was deleted (#199, B13): the job could
+/// only fail, and its failure would hide the transcript the meeting has.
 fn check_audio(conn: &Connection, kind: JobKind, target_id: Id) -> Result<()> {
     if kind == JobKind::Transcribe
         && conn.query_row(
@@ -320,7 +322,8 @@ impl Library {
     }
 
     /// Queues a job on a source. If the same kind of job is already queued or running for
-    /// that source, returns it instead of adding another.
+    /// that source, returns it instead of adding another. A transcription of a meeting
+    /// whose audio was deleted is refused with [`StorageError::MeetingAudioDeleted`].
     pub fn enqueue_job(&mut self, kind: JobKind, target_id: Id) -> Result<Job> {
         if !kind.has_target() {
             return Err(StorageError::Invalid("this job has no target"));
@@ -608,7 +611,8 @@ impl Library {
         load_job(&self.conn, id)
     }
 
-    /// Queues a failed or cancelled job again, with all its attempts.
+    /// Queues a failed or cancelled job again, with all its attempts. Like
+    /// [`enqueue_job`](Self::enqueue_job), refuses a transcription whose audio was deleted.
     pub fn retry_job(&mut self, id: Id) -> Result<Job> {
         let now = self.now();
         let job = load_job(&self.conn, id)?;

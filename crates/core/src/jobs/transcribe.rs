@@ -23,6 +23,10 @@ const MEMORY_SAMPLING: Duration = Duration::from_millis(200);
 /// it `failed` with [`error_code::CANCELLED`]. When the app stops, the job goes back in
 /// the queue and the meeting stays `processing` until it runs again.
 ///
+/// A meeting whose audio was deleted is not queued again
+/// ([`crate::storage::StorageError::MeetingAudioDeleted`]); a job queued before the audio
+/// went fails with [`error_code::AUDIO_MISSING`] and leaves a `ready` meeting as it is.
+///
 /// The transcript and the `ready` status are written in one transaction
 /// ([`crate::storage::Library::complete_transcription`]), so a retry never stores a
 /// second version. If the meeting goes to the trash while the job runs, the job fails
@@ -196,7 +200,13 @@ impl Transcribe {
             err.code
         };
         let mut library = ctx.library();
-        if code == error_code::AUDIO_MISSING && library.meeting(id)?.status == MeetingStatus::Ready
+        // A transcription queued before retention deleted the audio (the queue refuses
+        // one after, #199): nothing can be transcribed again, and the transcript the
+        // meeting has stays readable. Only the job says it failed.
+        if code == error_code::AUDIO_MISSING
+            && library
+                .meeting(id)
+                .is_ok_and(|meeting| meeting.status == MeetingStatus::Ready)
         {
             return Ok(());
         }

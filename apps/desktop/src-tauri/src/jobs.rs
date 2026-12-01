@@ -8,7 +8,9 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use trama_core::jobs::{JobEvent, Runner, SharedLibrary, lock};
 use trama_core::storage::{Id, Job, KnowledgeKind, Library};
 
-fn job_storage_error(err: trama_core::storage::StorageError) -> String {
+/// A refused job as the frontend reads it: the code of the missing audio, which the
+/// meeting page translates, or the error's text as before.
+pub(crate) fn job_storage_error(err: trama_core::storage::StorageError) -> String {
     match err {
         trama_core::storage::StorageError::MeetingAudioDeleted => {
             trama_core::transcription::error_code::AUDIO_MISSING.to_owned()
@@ -156,7 +158,8 @@ pub fn active_jobs(core: State<'_, Core>) -> Result<Vec<JobPayload>, String> {
     Ok(jobs.iter().map(|job| JobPayload::new(job, None)).collect())
 }
 
-/// Queues a failed or cancelled job again.
+/// Queues a failed or cancelled job again. A transcription whose audio was deleted is
+/// refused with `audio_missing`.
 #[tauri::command]
 pub fn retry_job(core: State<'_, Core>, id: String) -> Result<JobPayload, String> {
     let job = core
