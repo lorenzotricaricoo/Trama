@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
 import type { SourceRow } from '../notes/api';
@@ -11,42 +11,70 @@ export function calendarDate(date: string): number {
   return new Date(year, month - 1, day).getTime();
 }
 
+/** Longest wait between two readings of the clock: a timer set for midnight can fire late
+ * after the Mac slept, even with the window focused all along. */
+const MAX_DAY_WAIT_MS = 60 * 60 * 1000;
+
+/** Today's local midnight, shared by every label on screen: one timer for them all. */
+const localDay = {
+  today: 0,
+  timer: undefined as ReturnType<typeof setTimeout> | undefined,
+  listeners: new Set<() => void>(),
+};
+
+function readLocalDay() {
+  const today = localMidnight(Date.now());
+  if (today !== localDay.today) {
+    localDay.today = today;
+    for (const listener of localDay.listeners) listener();
+  }
+  clearTimeout(localDay.timer);
+  const untilMidnight = localMidnight(Date.now(), 1) - Date.now();
+  localDay.timer = setTimeout(readLocalDay, Math.min(MAX_DAY_WAIT_MS, Math.max(1, untilMidnight)));
+}
+
+function subscribeLocalDay(listener: () => void) {
+  localDay.listeners.add(listener);
+  if (localDay.listeners.size === 1) {
+    localDay.today = localMidnight(Date.now());
+    readLocalDay();
+    window.addEventListener('focus', readLocalDay);
+    document.addEventListener('visibilitychange', readLocalDay);
+  }
+  return () => {
+    localDay.listeners.delete(listener);
+    if (localDay.listeners.size > 0) return;
+    clearTimeout(localDay.timer);
+    localDay.timer = undefined;
+    window.removeEventListener('focus', readLocalDay);
+    document.removeEventListener('visibilitychange', readLocalDay);
+  };
+}
+
+function localDaySnapshot() {
+  return localDay.listeners.size > 0 ? localDay.today : localMidnight(Date.now());
+}
+
 /**
  * Today's local midnight; it changes at the next one. Labels that depend on today
  * ("yesterday", the weekday, the year) are computed from it, so a window left open past
- * midnight does not keep yesterday's. The timer may fire late after the Mac slept, so
- * today is also read again when the window is shown or focused.
+ * midnight does not keep yesterday's. One store for the whole window: the clock is read
+ * again at midnight, at least every hour, and when the window is shown or focused.
  */
 export function useLocalDay(): number {
-  const [today, setToday] = useState(() => localMidnight(Date.now()));
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const update = () => {
-      setToday(localMidnight(Date.now()));
-      schedule();
-    };
-    const schedule = () => {
-      clearTimeout(timer);
-      timer = setTimeout(update, Math.max(1, localMidnight(Date.now(), 1) - Date.now()));
-    };
-    schedule();
-    window.addEventListener('focus', update);
-    document.addEventListener('visibilitychange', update);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('focus', update);
-      document.removeEventListener('visibilitychange', update);
-    };
-  }, []);
-  return today;
+  return useSyncExternalStore(subscribeLocalDay, localDaySnapshot);
 }
 
 /** Midnight of the local day `days` from the one of `at`: calendar days, so 23 or 25 hours
- * across a change of daylight saving time. */
+ * across a change of daylight saving time. On a day whose clocks skip midnight, the first
+ * moment it has. */
 export function localMidnight(at: number, days = 0): number {
   const date = new Date(at);
-  date.setHours(0, 0, 0, 0);
+  // The day first, then its start: setDate keeps the time of day, so from a start that
+  // is not midnight (01:00 on a day the clocks skipped it) it would land at 01:00 on the
+  // other day too, an hour after it began.
   date.setDate(date.getDate() + days);
+  date.setHours(0, 0, 0, 0);
   return date.getTime();
 }
 

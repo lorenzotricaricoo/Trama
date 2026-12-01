@@ -468,6 +468,17 @@ describe('History drawer: day labels', () => {
     expect(within(drawer).getByText('Yesterday')).toBeInTheDocument();
   });
 
+  it('calls the day before “Yesterday” on a day that has no midnight', async () => {
+    // On 6 September 2026 the clocks in Santiago go from 00:00 to 01:00: that day starts at
+    // 01:00, the one before at 00:00.
+    vi.stubEnv('TZ', 'America/Santiago');
+    expect(new Date(2026, 8, 6, 0, 30).getHours()).toBe(1);
+    const drawer = await openHistory(new Date(2026, 8, 6, 12), [
+      entry({ id: 'c1', at: new Date(2026, 8, 5, 10).getTime() }),
+    ]);
+    expect(within(drawer).getByText('Yesterday')).toBeInTheDocument();
+  });
+
   it('moves today’s changes under “Yesterday” when the drawer stays open past midnight', async () => {
     const drawer = await openHistory(new Date(2026, 10, 27, 23, 59, 30), [
       entry({ id: 'c1', at: new Date(2026, 10, 27, 10).getTime() }),
