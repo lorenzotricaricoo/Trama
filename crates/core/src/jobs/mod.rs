@@ -57,6 +57,24 @@ pub mod error_code {
 /// Longest the worker sleeps without checking the queue, in case a wake-up is missed.
 const IDLE_WAIT: Duration = Duration::from_secs(30);
 
+/// When [`EventSink::idle_day`] fails: tried again after this the first time, in library
+/// time, then after [`IDLE_DAY_BACKOFF_MS`] until it works.
+pub const IDLE_DAY_RETRY_MS: i64 = 30 * 1000;
+/// When [`EventSink::idle_day`] fails again: an hour, so that a purge that keeps failing
+/// is tried, and logged, once an hour rather than every 30 seconds.
+pub const IDLE_DAY_BACKOFF_MS: i64 = 60 * 60 * 1000;
+
+/// When the next [`EventSink::idle_day`] is due after one that went through (`true`) or
+/// failed, given how many failed in a row before it.
+fn next_idle_day(now: Timestamp, success: bool, failed_before: u32) -> Timestamp {
+    let after = match (success, failed_before) {
+        (true, _) => DAY_MS,
+        (false, 0) => IDLE_DAY_RETRY_MS,
+        (false, _) => IDLE_DAY_BACKOFF_MS,
+    };
+    now.saturating_add(after)
+}
+
 /// How often the runner asks the handlers which sources are due, in library time.
 pub const SWEEP_INTERVAL_MS: i64 = 15 * 60 * 1000;
 
@@ -160,9 +178,22 @@ pub struct JobEvent {
     pub progress: Option<f32>,
 }
 
-/// Receives job events. Must not block: it is called from the worker thread.
+/// Receives job events, and runs the daily maintenance when the runner is idle.
 pub trait EventSink: Send + Sync {
+    /// Must not block: it is called for every change of a job, from the thread that runs
+    /// it, between steps of the job.
     fn send(&self, event: JobEvent);
+    /// Daily maintenance (the purge of the trash), when no job is due. Called on the
+    /// worker thread, so no job runs meanwhile, and without the library lock, which it may
+    /// take briefly; it may block on disk work, but must not wait for a job.
+    ///
+    /// At first idle, then a day of library time later (time the machine slept
+    /// included), or at once if the clock was set back by more than that. Returns whether
+    /// it went through: if not, it is tried again after [`IDLE_DAY_RETRY_MS`], then every
+    /// [`IDLE_DAY_BACKOFF_MS`] until it does.
+    fn idle_day(&self, _library: &SharedLibrary) -> bool {
+        true
+    }
 }
 
 impl<F: Fn(JobEvent) + Send + Sync> EventSink for F {
@@ -418,6 +449,8 @@ fn work(shared: &Shared) {
     let kinds = shared.kinds();
     // The first sweep happens right away.
     let mut next_sweep: Option<Timestamp> = None;
+    let mut next_idle: Option<Timestamp> = None;
+    let mut idle_failures: u32 = 0;
     while !shared.stop.load(Ordering::SeqCst) {
         let now = lock(&shared.library).now();
         if shared.sweep.swap(false, Ordering::SeqCst) || next_sweep.is_none_or(|at| now >= at) {
@@ -443,8 +476,20 @@ fn work(shared: &Shared) {
         };
         match claimed {
             Ok(Some((job, cancelled))) => run(shared, job, cancelled),
-            Ok(None) if fill_idle_queue(shared) => {}
             Ok(None) => {
+                // Due, or further away than a day can make it: the clock was set back.
+                if next_idle.is_none_or(|at| now >= at || at.saturating_sub(now) > DAY_MS) {
+                    let success = shared.events.idle_day(&shared.library);
+                    next_idle = Some(next_idle_day(now, success, idle_failures));
+                    idle_failures = if success {
+                        0
+                    } else {
+                        idle_failures.saturating_add(1)
+                    };
+                }
+                if fill_idle_queue(shared) {
+                    continue;
+                }
                 let wait = {
                     let library = lock(&shared.library);
                     let now = library.now();

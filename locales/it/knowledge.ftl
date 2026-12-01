@@ -98,6 +98,8 @@ project-timeline-decided = deciso: { $text }
 project-timeline-created = progetto creato
 project-load-failed-title = Non riesco ad aprire questo progetto
 project-load-failed-body = Forse è stato rimosso. Le sue fonti sono ancora in Fonti.
+project-load-failed-error = Non è stato possibile leggerlo adesso. Le sue fonti sono ancora in Fonti.
+project-load-failed-retry = Riprova
 
 ## Elementi meno certi (ADR 0010): quello che il curatore ha registrato sotto la sua
 ## soglia, piegato sotto gli elementi certi di una lista.

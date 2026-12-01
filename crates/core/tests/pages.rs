@@ -384,10 +384,29 @@ fn a_project_page_is_written_with_only_cited_sentences() {
     let server = MockServer::start_with(|request| chat(&good_reply(request)));
     let setup = Setup::new(&server, true);
     let atlas = atlas(&mut setup.lib());
+    let knowledge_events = Arc::new(Mutex::new(Vec::new()));
+    let observed = Arc::clone(&knowledge_events);
+    setup
+        .lib()
+        .observe_knowledge(move |revision, kinds| observed.lock().unwrap().push((revision, kinds)))
+        .unwrap();
     setup.clock.advance(PAGE_WRITE_DELAY_MS);
     let (_runner, events) = setup.start();
     assert_eq!(events.page_written().state, JobState::Done);
     assert_eq!(events.page_written().state, JobState::Done);
+    let knowledge_events = knowledge_events.lock().unwrap();
+    assert!(
+        knowledge_events
+            .iter()
+            .any(|(_, kinds)| kinds.contains(&KnowledgeKind::Pages)),
+        "page writer should publish a pages revision; got {knowledge_events:#?}"
+    );
+    assert!(
+        knowledge_events
+            .windows(2)
+            .all(|pair| pair[0].0 < pair[1].0)
+    );
+    drop(knowledge_events);
 
     let library = setup.lib();
     let page = library

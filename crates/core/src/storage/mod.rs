@@ -16,6 +16,7 @@ mod error;
 mod history;
 mod jobs;
 mod knowledge;
+mod knowledge_events;
 mod maintenance;
 mod meetings;
 mod migrations;
@@ -43,6 +44,7 @@ pub use changes::Fields;
 pub use error::{Result, SourceBusy, StorageError};
 pub use jobs::*;
 pub use knowledge::*;
+pub use knowledge_events::KnowledgeKind;
 pub use maintenance::*;
 pub use migrations::SCHEMA_VERSION;
 pub use model::*;
@@ -111,6 +113,7 @@ pub struct Library {
     conn: Connection,
     clock: Box<dyn Clock>,
     recovery: Recovery,
+    knowledge_tracking: Option<knowledge_events::KnowledgeTracking>,
     // Held for the lifetime of the library; the OS releases it when the file is closed.
     lock: File,
 }
@@ -138,6 +141,7 @@ impl Library {
             conn: opened.conn,
             clock,
             recovery: opened.recovery,
+            knowledge_tracking: None,
             lock: opened.lock,
         })
     }
@@ -283,6 +287,10 @@ impl Library {
         E: From<StorageError>,
     {
         let outermost = self.conn.is_autocommit();
+        let knowledge_snapshot = self
+            .knowledge_tracking
+            .as_ref()
+            .map(knowledge_events::KnowledgeTracking::snapshot);
         self.conn
             .execute_batch(&format!("SAVEPOINT {TRANSACTION_SAVEPOINT}"))
             .map_err(StorageError::from)?;
@@ -293,12 +301,12 @@ impl Library {
                     .conn
                     .execute_batch(&format!("RELEASE {TRANSACTION_SAVEPOINT}"));
                 if released.is_err() {
-                    self.roll_back_transaction();
+                    self.roll_back_transaction(knowledge_snapshot);
                 }
                 released.map_err(StorageError::from)
             }
             _ => {
-                self.roll_back_transaction();
+                self.roll_back_transaction(knowledge_snapshot);
                 Ok(())
             }
         };
@@ -306,12 +314,20 @@ impl Library {
         // later write would land in it, the library's own included (they are savepoints
         // and only release), and be lost when the app quits. Undo it all instead.
         let left_open = outermost && !self.conn.is_autocommit();
-        if left_open && let Err(err) = self.conn.execute_batch("ROLLBACK") {
-            crate::diagnostic!(
-                "WARN",
-                "cannot roll back a transaction left open: {}",
-                StorageError::from(err).code()
-            );
+        if left_open {
+            let roll_back = || {
+                if let Err(err) = self.conn.execute_batch("ROLLBACK") {
+                    crate::diagnostic!(
+                        "WARN",
+                        "cannot roll back a transaction left open: {}",
+                        StorageError::from(err).code()
+                    );
+                }
+            };
+            match &self.knowledge_tracking {
+                Some(tracking) => tracking.rollback(knowledge_snapshot.unwrap_or(0), roll_back),
+                None => roll_back(),
+            }
         }
         debug_assert!(!outermost || self.conn.is_autocommit());
         match outcome {
@@ -331,10 +347,21 @@ impl Library {
     }
 
     /// Undoes the innermost [`Library::transaction`] and closes it.
-    fn roll_back_transaction(&self) {
-        let rolled_back = self.conn.execute_batch(&format!(
-            "ROLLBACK TO {TRANSACTION_SAVEPOINT}; RELEASE {TRANSACTION_SAVEPOINT}"
-        ));
+    fn roll_back_transaction(&self, knowledge_snapshot: Option<u16>) {
+        let rollback = || {
+            self.conn.execute_batch(&format!(
+                "ROLLBACK TO {TRANSACTION_SAVEPOINT}; RELEASE {TRANSACTION_SAVEPOINT}"
+            ))
+        };
+        let rolled_back = if let (Some(tracking), Some(snapshot)) =
+            (&self.knowledge_tracking, knowledge_snapshot)
+        {
+            let mut result = Ok(());
+            tracking.rollback(snapshot, || result = rollback());
+            result
+        } else {
+            rollback()
+        };
         if let Err(err) = rolled_back {
             // SQLite undoes the whole transaction on its own after some errors (a full
             // disk, an I/O error), and then the savepoint is gone: nothing is left to undo.

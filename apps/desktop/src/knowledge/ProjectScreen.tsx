@@ -1,10 +1,10 @@
-import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle';
 import type { SourceRow } from '../notes/api';
+import { errorCode } from '../recording/errors';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
@@ -24,7 +24,6 @@ import {
   type Item,
   type Project,
   type ProjectColor,
-  type ProjectPage,
 } from './api';
 import { ActionRow, useActionHandlers } from './ActionRow';
 import { projectBrief } from './brief';
@@ -40,13 +39,15 @@ import { ProjectStylePicker } from './ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise, Tile } from './Tile';
 import { useChangeNotice, useUndoRedo } from './useChangeNotice';
+import { useCoreQuery } from './useCoreQuery';
 import { useItemFocus } from './useItemFocus';
+import { useKnowledgeRevision, type KnowledgeKind } from './useKnowledgeRevision';
 import './knowledge.css';
 
 interface ProjectScreenProps {
   projectId: string;
   /** Changes when the knowledge changes (an edit, an undo): the page reads again. */
-  revision: number;
+  revision?: number;
   /** The other projects, to merge into. */
   projects: readonly Project[];
   onNotice: ShowNotice;
@@ -61,7 +62,8 @@ interface ProjectScreenProps {
   focusItemId?: string;
 }
 
-type Loaded = { state: 'loading' } | { state: 'ready'; page: ProjectPage } | { state: 'failed' };
+/** What the page shows: it reads again when one of them changes. */
+const SHOWN: readonly KnowledgeKind[] = ['projects', 'items', 'people', 'sources', 'pages'];
 
 const list: Variants = { show: { transition: { staggerChildren: 0.05, delayChildren: 0.03 } } };
 
@@ -72,7 +74,6 @@ const list: Variants = { show: { transition: { staggerChildren: 0.05, delayChild
  */
 export default function ProjectScreen({
   projectId,
-  revision,
   projects,
   onNotice,
   onChanged,
@@ -85,15 +86,16 @@ export default function ProjectScreen({
   const { t } = useI18n();
   const format = useSourceFormat();
   const day = useDay();
-  const [loaded, setLoaded] = useState<Loaded>(() =>
-    isTauri() ? { state: 'loading' } : { state: 'failed' },
-  );
+  const query = useCoreQuery(() => getProjectPage(projectId), [projectId], { kinds: SHOWN });
+  const page = query.data;
+  // The history drawer reads again on the same changes.
+  const revision = useKnowledgeRevision(SHOWN);
   const [merging, setMerging] = useState(false);
   const [history, setHistory] = useState(false);
   const title = useRef<EditableTitleHandle>(null);
   const notesRef = useRef<CuratorNotesHandle>(null);
   const announce = useChangeNotice(onNotice, onChanged);
-  useItemFocus(focusItemId, loaded.state === 'ready');
+  useItemFocus(focusItemId, page !== undefined);
   const { undo, redo } = useUndoRedo(onNotice, onChanged);
   const noteOn = useCallback((item: Item) => {
     notesRef.current?.write({ kind: 'item', id: item.id, text: item.text, itemKind: item.kind });
@@ -102,11 +104,11 @@ export default function ProjectScreen({
     onNotice,
     onChanged,
     onNote: noteOn,
-    sources: loaded.state === 'ready' ? loaded.page.sources : [],
+    sources: page?.sources ?? [],
     onOpenCitation,
   });
   // Each list: its confident items, and the less certain ones folded under them (ADR 0010).
-  const items = loaded.state === 'ready' ? loaded.page.items : [];
+  const items = page?.items ?? [];
   const lists = {
     decisions: splitByConfidence(inForce(items, 'decision')),
     requirements: splitByConfidence(inForce(items, 'requirement')),
@@ -120,24 +122,7 @@ export default function ProjectScreen({
     questions: lists.questions.unsure,
   });
 
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    getProjectPage(projectId)
-      .then((page) => {
-        if (active) setLoaded({ state: 'ready', page });
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot open the project', error);
-        if (active) setLoaded({ state: 'failed' });
-      });
-    return () => {
-      active = false;
-    };
-  }, [projectId, revision]);
-
-  if (loaded.state === 'loading') return <div className="screen" />;
-  if (loaded.state === 'failed') {
+  if (query.status === 'failed') {
     return (
       <div className="screen">
         <section className="empty" role="alert">
@@ -145,13 +130,20 @@ export default function ProjectScreen({
             <FoldersIcon />
           </span>
           <h1 className="empty-title">{t('project-load-failed-title')}</h1>
-          <p className="empty-body">{t('project-load-failed-body')}</p>
+          <p className="empty-body">
+            {errorCode(query.error) === 'project_not_found'
+              ? t('project-load-failed-body')
+              : t('project-load-failed-error')}
+          </p>
+          <Button className="btn" onPress={query.retry}>
+            {t('project-load-failed-retry')}
+          </Button>
         </section>
       </div>
     );
   }
 
-  const { page } = loaded;
+  if (!page) return <div className="screen" />;
   const { project, sources } = page;
   const color = projectColorClass(project.color);
   const people = new Map(page.people.map((person) => [person.id, person]));

@@ -155,7 +155,8 @@ not deleted yet.
   was moved and when it goes for good. *Restore* brings one back; *Delete for good* deletes
   it now, with its audio, after a confirmation that says it can't be undone.
 - **After 30 days** a source in the trash is deleted for good, with its audio. The app
-  checks at start and once a day while it runs.
+  checks when it is first idle after starting, then once a day while it runs (time
+  asleep counts).
 
 ## Starting over
 

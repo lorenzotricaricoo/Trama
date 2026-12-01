@@ -26,6 +26,11 @@ release ([releasing](docs/development/releasing.md)).
   certain"), and the counts and the timeline read only the confident ones. Search marks
   them "less certain". The overview says them only as something mentioned, and the copied
   brief lists them apart.
+- An open project page updates by itself when the curator, the maintenance pass or the
+  page writer finishes, and so does the trash list
+  ([#197](https://github.com/lorenzotricaricoo/Trama/issues/197)). When a project can't
+  be read, its page now offers *Try again*. The trash is purged when the app is first
+  idle and then once a day, counting the time the Mac sleeps.
 
 ### Start again
 

@@ -1013,3 +1013,29 @@ fn diagnostics_do_not_contain_provider_or_source_data() {
         &["maintenance"],
     );
 }
+
+/// What the library reports to the `knowledge` event of the app, in order.
+type Seen = Arc<Mutex<Vec<(u64, Vec<KnowledgeKind>)>>>;
+
+/// The maintenance pass tells the screens about the doubts it asks (#197).
+#[test]
+fn the_pass_tells_the_screens_about_its_doubts() {
+    let server = MockServer::start_with(judge);
+    let setup = Setup::new(&server, true);
+    two_espositos(&mut setup.lib());
+    let seen: Seen = Arc::default();
+    let sink = Arc::clone(&seen);
+    setup
+        .lib()
+        .observe_knowledge(move |revision, kinds| sink.lock().unwrap().push((revision, kinds)))
+        .unwrap();
+
+    assert_eq!(setup.pass().state, JobState::Done);
+
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.iter()
+            .any(|(_, kinds)| kinds.contains(&KnowledgeKind::Doubts)),
+        "{seen:#?}"
+    );
+}
