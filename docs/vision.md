@@ -55,8 +55,11 @@ An automatic curator runs the pipeline:
 
 - **On every new source**: assign it to projects, extract entities, propose updates,
   each with a confidence level.
-- **Policy**: confident changes are applied automatically; uncertain ones go to a
-  **review queue** that takes seconds to clear. Every change is logged and can be undone.
+- **Policy**: what is said about projects and people is recorded without asking, with its
+  confidence and its quote. The curator asks only about the projects and people
+  themselves (a new project, two people who may be the same), in a short **review
+  queue** ([ADR 0010](adr/0010-curator-asks-only-about-people-and-projects.md)). Every
+  change is logged and can be undone.
 - **Maintenance**: periodically merge duplicates, flag outdated or conflicting information,
   consolidate pages.
 - **Model tiers**: small, cheap models for classification and extraction; a strong model

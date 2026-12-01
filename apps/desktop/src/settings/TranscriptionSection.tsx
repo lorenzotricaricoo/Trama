@@ -1,8 +1,9 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Label, ProgressBar } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { DownloadSimpleIcon, TrashIcon, WaveformIcon } from '../ui/icons';
 import {
   api,
@@ -73,34 +74,31 @@ export function useMeetingLanguageOptions() {
 
 /** Follows the transcription model: its state as the core reports it, live. */
 export function useModelStatus() {
-  const [status, setStatus] = useState<ModelStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // The state an event or an action of the model card gave: newer than any read.
+  const [live, setStatus] = useState<ModelStatus | null>(null);
+  const [actionError, setError] = useState<string | null>(null);
+  const listening = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
-    let active = true;
-    let updated = false;
-    const unlisten = isTauri()
-      ? listen<ModelStatus>(MODEL_EVENT, (event) => {
-          updated = true;
-          setStatus(event.payload);
-        })
-      : Promise.resolve(() => {});
-    // Listen first, then load: an event that arrives meanwhile is newer.
-    void unlisten
-      .then(() => api.modelStatus())
-      .then((initial) => {
-        if (active && !updated) setStatus(initial);
-      })
-      .catch((err: unknown) => {
-        if (active) setError(`model_${errorCode(err)}`);
-      });
+    if (!isTauri()) return;
+    const unlisten = listen<ModelStatus>(MODEL_EVENT, (event) => {
+      setStatus(event.payload);
+    });
+    listening.current = unlisten;
     return () => {
-      active = false;
       void unlisten.then((stop) => stop());
     };
   }, []);
+  // Listen first, then read: the read waits for the listener above, so an event that
+  // arrives meanwhile is newer and wins. The model is not knowledge: read once.
+  const read = useCoreQuery(() => listening.current.then(() => api.modelStatus()), [], {
+    kinds: READ_ONCE,
+  });
 
-  return { status, setStatus, error, setError };
+  const status = live ?? read.data ?? null;
+  const readFailed = live === null && read.status === 'failed';
+  const error = actionError ?? (readFailed ? `model_${errorCode(read.error)}` : null);
+  return { status, setStatus, error, setError, retry: read.retry };
 }
 
 /** The transcription model: its state, download with progress, check and removal. */

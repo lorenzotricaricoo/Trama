@@ -1,5 +1,5 @@
 import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from './i18n/I18nProvider';
 import { Onboarding } from './onboarding/Onboarding';
 import type { Step } from './onboarding/steps';
@@ -8,6 +8,7 @@ import { useModelStatus } from './settings/TranscriptionSection';
 import { useCuratorBacklog } from './jobs/useCuratorBacklog';
 import { useJobs } from './jobs/useJobs';
 import { updateProject } from './knowledge/api';
+import { useChangeNotice } from './knowledge/useChangeNotice';
 import { useProjects } from './knowledge/useProjects';
 import { duration, ease } from './motion';
 import { getMeeting } from './meetings/api';
@@ -16,6 +17,8 @@ import { Screen, citationOpener, itemOpener, trashFromPage } from './screens/scr
 import { useSourceFormat } from './screens/sources';
 import { noteName, useMoveToTrash, type TrashTarget } from './trash/useTrash';
 import { useStartupNotices } from './settings/useStartupNotices';
+import type { StartedOver } from './settings/api';
+import { StartedOverContext } from './settings/useStartedOver';
 import { CommandBar, useCommandBar, type Command } from './shell/CommandBar';
 import { NAV_ITEMS, navItemOf, useNavigation, type Direction } from './shell/navigation';
 import { DropOverlay } from './notes/DropOverlay';
@@ -76,18 +79,41 @@ export function App({
   const [onboarding, setOnboarding] = useState<Step | null>(initial);
   // The onboarding asks the same things: once it ran, the welcome is not needed.
   const [welcome, setWelcome] = useState(curatorWelcome && initial === null);
+  // Starting over (#153) builds the shell again, so every screen reads the library afresh.
+  const [startedOver, setStartedOver] = useState<{ done: StartedOver; epoch: number } | null>(null);
+  const startOver = useCallback((done: StartedOver) => {
+    setStartedOver((current) => ({ done, epoch: (current?.epoch ?? 0) + 1 }));
+  }, []);
   if (onboarding !== null) {
     return <Onboarding initialStep={onboarding} onFinish={() => setOnboarding(null)} />;
   }
   return (
-    <>
-      <Shell onSetup={setOnboarding} />
+    <StartedOverContext.Provider value={startOver}>
+      <Shell
+        key={startedOver?.epoch ?? 0}
+        onSetup={setOnboarding}
+        startedOver={startedOver?.done ?? null}
+      />
       {welcome && <CuratorWelcome isOpen onClose={() => setWelcome(false)} />}
-    </>
+    </StartedOverContext.Provider>
   );
 }
 
-function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
+/** What the window says once the library started over. */
+function startedOverMessage(t: ReturnType<typeof useI18n>['t'], done: StartedOver): string {
+  return done.kind === 'cleared'
+    ? t('settings-cleared-notice', { sources: done.sources })
+    : t('settings-deleted-notice');
+}
+
+function Shell({
+  onSetup,
+  startedOver = null,
+}: {
+  onSetup: (step: Step) => void;
+  /** The library just started over: say so once. */
+  startedOver?: StartedOver | null;
+}) {
   const { t } = useI18n();
   useThemeClasses();
   const { reduceMotion } = useAppearance();
@@ -100,6 +126,12 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
   const projects = useProjects();
   const doubts = useDoubtCount();
   useStartupNotices(notice.show);
+  const said = useRef(false);
+  useEffect(() => {
+    if (startedOver === null || said.current) return;
+    said.current = true;
+    notice.show(startedOverMessage(t, startedOver));
+  }, [startedOver, notice, t]);
   // A note that could not be saved keeps the app open, with a way out.
   useFlushBeforeQuit(() => notice.show(t('quit-unsaved')));
 
@@ -149,15 +181,13 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
   };
 
   // Markdown files dropped on the window or chosen with ⌘O become notes (#57). One note
-  // opens; several show in Sources, which reads its list again.
-  const [revision, setRevision] = useState(0);
+  // opens; several show in Sources, which reads its list again on the `knowledge` event.
   const noteImport = useNoteImport({
     t,
     onImported: (result) => {
       notice.show(importMessage(t, result));
       const [first, ...others] = result.imported;
       if (!first) return;
-      setRevision((current) => current + 1);
       bar.close();
       if (others.length === 0) nav.navigate('note', first.id);
       else nav.navigate('sources');
@@ -169,14 +199,10 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
     noteImport.choose();
   };
 
-  // The trash (#115): from a page, from Sources and from ⌘K, each with Undo. What the
-  // curator hid or brought back changes the projects too.
-  const reloadProjects = projects.reload;
-  const sourcesChanged = useCallback(() => {
-    setRevision((current) => current + 1);
-    reloadProjects();
-  }, [reloadProjects]);
-  const moveToTrash = useMoveToTrash(notice.show, sourcesChanged);
+  // The trash (#115): from a page, from Sources and from ⌘K, each with Undo.
+  const moveToTrash = useMoveToTrash(notice.show);
+  // A new icon or colour from the sidebar, with Undo (FE-11).
+  const announce = useChangeNotice(notice.show);
   const format = useSourceFormat();
   const trashCurrent = (kind: TrashTarget['kind'], id: string) => {
     bar.close();
@@ -323,13 +349,16 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
           active={navItemOf(nav.screen)}
           activeProjectId={nav.projectId}
           collapsed={collapsed}
-          counts={{ doubts: doubts.count }}
+          counts={{ doubts }}
           onNavigate={nav.navigate}
           projects={pinned}
+          projectsFailed={projects.failed}
+          onRetryProjects={projects.retry}
           onOpenProject={(projectId) => nav.navigate('project', projectId)}
           onProjectStyle={(projectId, changes) => {
+            const name = pinned.find((project) => project.id === projectId)?.name ?? '';
             updateProject(projectId, changes)
-              .then(() => projects.reload())
+              .then((change) => announce(t('project-restyled', { name }), change))
               .catch((error: unknown) => {
                 console.error('Cannot change the project icon', error);
                 notice.show(t('project-edit-failed'));
@@ -350,7 +379,9 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
             canGoBack={nav.canGoBack}
             onBack={nav.back}
             jobs={jobs}
-            backlog={backlog}
+            backlog={backlog.backlog}
+            backlogFailed={backlog.failed}
+            onRetryBacklog={backlog.retry}
             recordingClock={recording.status ? formatClock(elapsed) : undefined}
             onShowRecording={showPanel}
           />
@@ -375,13 +406,9 @@ function Shell({ onSetup }: { onSetup: (step: Step) => void }) {
                   nav={nav}
                   jobs={jobs}
                   onNotice={notice.show}
-                  revision={revision}
                   onSetup={onSetup}
                   projects={projects}
-                  onDoubtsChanged={doubts.refresh}
-                  doubtCount={doubts.count}
                   onTrash={moveToTrash}
-                  onSourcesChanged={sourcesChanged}
                 />
               </motion.div>
             </AnimatePresence>

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use crate::jobs::{SharedLibrary, lock};
-use crate::storage::{Id, Library, Source, StorageError, Timestamp};
+use crate::storage::{Id, Library, Source, StorageError, Timestamp, title_line};
 
 /// Largest file imported, in bytes. A note this long is already far beyond what anyone
 /// writes by hand; bigger files are likely exports or data, not notes.
@@ -26,9 +26,6 @@ pub const MAX_FILES: usize = 1000;
 
 /// Extensions of the files imported as notes, compared ignoring case.
 pub const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown"];
-
-/// Longest title kept, in characters.
-const MAX_TITLE_CHARS: usize = 200;
 
 /// Files read and stored together: memory stays bounded however many files arrive.
 const BATCH: usize = 32;
@@ -182,15 +179,14 @@ fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>, skipped: &mut Vec<Sk
     }
 }
 
-/// The title of a note imported from `path`: the file name without its extension, on one
-/// line, at most [`MAX_TITLE_CHARS`] long.
+/// The title of a note imported from `path`: the file name without its extension, as a
+/// [`title_line`].
 pub fn title_of(path: &Path) -> String {
     let stem = path
         .file_stem()
         .map(|stem| stem.to_string_lossy())
         .unwrap_or_default();
-    let line = stem.split_whitespace().collect::<Vec<_>>().join(" ");
-    line.chars().take(MAX_TITLE_CHARS).collect()
+    title_line(&stem)
 }
 
 /// Reads a Markdown file to import.
@@ -311,6 +307,13 @@ fn import_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::MAX_TITLE_CHARS;
+
+    #[test]
+    fn a_title_from_a_long_file_name_is_cut_without_a_space_at_the_end() {
+        let name = format!("{} next.md", "è".repeat(MAX_TITLE_CHARS - 1));
+        assert_eq!(title_of(Path::new(&name)), "è".repeat(MAX_TITLE_CHARS - 1));
+    }
 
     #[test]
     fn deeply_nested_folder_is_reported() {

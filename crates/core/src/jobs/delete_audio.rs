@@ -35,8 +35,9 @@ impl JobHandler for DeleteAudio {
         let (root, files, retention) = {
             let library = ctx.library();
             if !library.is_audio_due(id)? {
-                eprintln!(
-                    "trama: kept the audio of meeting {id}: the retention setting doesn't delete it now"
+                crate::diagnostic!(
+                    "INFO",
+                    "kept the audio of meeting {id}: the retention setting doesn't delete it now"
                 );
                 return Ok(());
             }
@@ -59,8 +60,9 @@ impl JobHandler for DeleteAudio {
         })?;
 
         ctx.library().mark_audio_deleted(id)?;
-        eprintln!(
-            "trama: deleted the audio of meeting {id} ({} files, audio retention {})",
+        crate::diagnostic!(
+            "INFO",
+            "deleted the audio of meeting {id} ({} files, audio retention {})",
             files.len(),
             retention.as_str()
         );

@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
 import type { CuratorNote, HistoryEntry, Item, ProjectPage } from './api';
@@ -74,6 +74,7 @@ function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): It
     closedBy: null,
     createdAt: at(9),
     citations: [],
+    confident: true,
     ...overrides,
   };
 }
@@ -160,7 +161,6 @@ const HISTORY: HistoryEntry[] = [
 function renderProject() {
   const handlers = {
     onNotice: vi.fn(),
-    onChanged: vi.fn(),
     onOpenCitation: vi.fn(),
     onOpenSource: vi.fn(),
     onOpenProject: vi.fn(),
@@ -168,7 +168,7 @@ function renderProject() {
   const user = userEvent.setup();
   render(
     <I18nProvider locale="en">
-      <ProjectScreen projectId="atlas" revision={0} projects={[]} {...handlers} />
+      <ProjectScreen projectId="atlas" projects={[]} {...handlers} />
     </I18nProvider>,
   );
   return { user, ...handlers };
@@ -227,14 +227,14 @@ describe('History drawer', () => {
   });
 
   it('undoes and redoes a change from its row, with a notice that offers the opposite', async () => {
-    const { user, onNotice, onChanged } = renderProject();
+    const { user, onNotice } = renderProject();
     await user.click(await screen.findByRole('button', { name: /History/ }));
     const drawer = await screen.findByRole('dialog', { name: 'History' });
     await user.click(
       within(drawer).getByRole('button', { name: 'Undo: Action closed · Send the test keys' }),
     );
     await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'c3' }));
-    expect(onChanged).toHaveBeenCalled();
+    await waitFor(() => expect(onNotice).toHaveBeenCalled());
     const [text, action] = onNotice.mock.lastCall as [string, { label: string; run: () => void }];
     expect(text).toBe('Change undone');
     expect(action.label).toBe('Redo');
@@ -429,5 +429,64 @@ describe('Notes for the curator', () => {
     await user.click(screen.getByRole('button', { name: 'Remove the note: Marco sends them' }));
     await waitFor(() => expect(commands('remove_curator_note')[0]?.args).toEqual({ id: 'n1' }));
     expect(onNotice.mock.lastCall?.[0]).toBe('Note removed');
+  });
+});
+
+describe('History drawer: day labels', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  async function openHistory(now: Date, entries: HistoryEntry[]) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(now);
+    core.history = entries;
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    render(
+      <I18nProvider locale="en">
+        <ProjectScreen
+          projectId="atlas"
+          projects={[]}
+          onNotice={vi.fn()}
+          onOpenCitation={vi.fn()}
+          onOpenSource={vi.fn()}
+          onOpenProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    await user.click(await screen.findByRole('button', { name: /History/ }));
+    return screen.findByRole('dialog', { name: 'History' });
+  }
+
+  it('calls the day before “Yesterday” after the clocks went back', async () => {
+    // 25 October 2026 has 25 hours in Rome: its first hour is more than a day ago.
+    vi.stubEnv('TZ', 'Europe/Rome');
+    const drawer = await openHistory(new Date(2026, 9, 26, 12), [
+      entry({ id: 'c1', at: new Date(2026, 9, 25, 0, 30).getTime() }),
+    ]);
+    expect(within(drawer).getByText('Yesterday')).toBeInTheDocument();
+  });
+
+  it('calls the day before “Yesterday” on a day that has no midnight', async () => {
+    // On 6 September 2026 the clocks in Santiago go from 00:00 to 01:00: that day starts at
+    // 01:00, the one before at 00:00.
+    vi.stubEnv('TZ', 'America/Santiago');
+    expect(new Date(2026, 8, 6, 0, 30).getHours()).toBe(1);
+    const drawer = await openHistory(new Date(2026, 8, 6, 12), [
+      entry({ id: 'c1', at: new Date(2026, 8, 5, 10).getTime() }),
+    ]);
+    expect(within(drawer).getByText('Yesterday')).toBeInTheDocument();
+  });
+
+  it('moves today’s changes under “Yesterday” when the drawer stays open past midnight', async () => {
+    const drawer = await openHistory(new Date(2026, 10, 27, 23, 59, 30), [
+      entry({ id: 'c1', at: new Date(2026, 10, 27, 10).getTime() }),
+    ]);
+    expect(within(drawer).getByText('Today')).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(within(drawer).getByText('Yesterday')).toBeInTheDocument();
   });
 });

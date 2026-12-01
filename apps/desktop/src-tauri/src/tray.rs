@@ -199,7 +199,7 @@ impl Tray {
             .unwrap_or_else(PoisonError::into_inner)
             .send(update);
         if sent.is_err() {
-            eprintln!("trama: the menu bar item stopped updating");
+            trama_core::diagnostic!("WARN", "the menu bar item stopped updating");
         }
     }
 }
@@ -254,8 +254,8 @@ fn work<R: Runtime>(app: &AppHandle<R>, icon: &TrayIcon<R>, updates: &Receiver<U
         } else {
             update_progress(app, icon, &l10n, &mut built)
         };
-        if let Err(err) = result {
-            eprintln!("trama: cannot update the menu bar item: {err}");
+        if result.is_err() {
+            trama_core::diagnostic!("WARN", "cannot update the menu bar item");
         }
     }
 }
@@ -296,7 +296,9 @@ fn read_model<R: Runtime>(app: &AppHandle<R>) -> Model {
                     .map(|source| (source.id, source.title))
                     .collect();
             }
-            Err(err) => eprintln!("trama: cannot list the latest meetings: {err}"),
+            Err(err) => {
+                trama_core::diagnostic!("WARN", "cannot list the latest meetings: {}", err.code());
+            }
         }
     }
     Model {
@@ -510,8 +512,11 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     };
     let to_main = |event: &str, payload: String| {
         background::show_main(app);
-        if let Err(err) = app.emit_to(background::MAIN_WINDOW, event, payload) {
-            eprintln!("trama: cannot send {event} to the main window: {err}");
+        if app
+            .emit_to(background::MAIN_WINDOW, event, payload)
+            .is_err()
+        {
+            trama_core::diagnostic!("WARN", "cannot send {event} to the main window");
         }
     };
     match command {
@@ -539,6 +544,7 @@ mod tests {
             target_id: Id::now_v7(),
             running,
             retrying: false,
+            paused: false,
             progress,
         }
     }
@@ -659,6 +665,33 @@ mod tests {
             for id in ["tray-tooltip", "tray-tooltip-recording", "tray-no-meetings"] {
                 assert_ne!(l10n.message(id, None), id, "{id} is missing in {locale}");
             }
+        }
+    }
+
+    #[test]
+    fn a_summary_paused_by_the_budget_is_waiting() {
+        // Paused at its first attempt (which `pause_job` does not count), and paused after
+        // one that failed: both wait for the budget, neither is about to try again.
+        for attempts in [0, 1] {
+            let job = trama_core::storage::Job {
+                id: Id::now_v7(),
+                kind: JobKind::Summarize,
+                target_id: Some(Id::now_v7()),
+                state: trama_core::storage::JobState::Queued,
+                attempts,
+                max_attempts: 5,
+                run_after: 100,
+                error_code: Some(trama_core::storage::JOB_ERROR_BUDGET_EXCEEDED.into()),
+                error_detail: None,
+                created_at: 0,
+                updated_at: 0,
+                finished_at: None,
+            };
+            let mut state = crate::activity::State::default();
+            state.apply_job(&job, None);
+            let shown = state.jobs[&job.id];
+            assert_eq!(status_text(&l10n("en"), &shown), "Waiting", "{attempts}");
+            assert_eq!(state.busy(), None, "{attempts}");
         }
     }
 

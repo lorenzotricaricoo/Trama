@@ -36,8 +36,8 @@ fn is_background(mut args: impl Iterator<Item = String>) -> bool {
 fn set_dock<R: Runtime>(app: &AppHandle<R>, visible: bool) {
     #[cfg(target_os = "macos")]
     {
-        if let Err(err) = app.set_dock_visibility(visible) {
-            eprintln!("trama: cannot change the Dock visibility: {err}");
+        if app.set_dock_visibility(visible).is_err() {
+            trama_core::diagnostic!("WARN", "cannot change the Dock visibility");
         }
         if visible {
             // Back in the Dock: with the icon of the accent, not the bundle's.
@@ -63,8 +63,8 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
         .show()
         .and_then(|()| window.unminimize())
         .and_then(|()| window.set_focus());
-    if let Err(err) = result {
-        eprintln!("trama: cannot show the main window: {err}");
+    if result.is_err() {
+        trama_core::diagnostic!("WARN", "cannot show the main window");
     }
 }
 
@@ -72,9 +72,9 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
 /// stays loaded, so the editor keeps saving and quitting still lets it finish.
 pub fn hide_main<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW)
-        && let Err(err) = window.hide()
+        && window.hide().is_err()
     {
-        eprintln!("trama: cannot hide the main window: {err}");
+        trama_core::diagnostic!("WARN", "cannot hide the main window");
     }
     set_dock(app, false);
 }
@@ -83,8 +83,8 @@ pub fn hide_main<R: Runtime>(app: &AppHandle<R>) {
 #[tauri::command]
 pub fn open_at_login<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
-    app.autolaunch().is_enabled().map_err(|err| {
-        eprintln!("trama: cannot read the login item: {err}");
+    app.autolaunch().is_enabled().map_err(|_| {
+        trama_core::diagnostic!("WARN", "cannot read the login item");
         LOGIN_ITEM_FAILED.to_owned()
     })
 }
@@ -99,8 +99,8 @@ pub fn set_open_at_login<R: Runtime>(app: AppHandle<R>, enabled: bool) -> Result
     } else {
         launcher.disable()
     };
-    result.map_err(|err| {
-        eprintln!("trama: cannot change the login item: {err}");
+    result.map_err(|_| {
+        trama_core::diagnostic!("WARN", "cannot change the login item");
         LOGIN_ITEM_FAILED.to_owned()
     })
 }

@@ -65,6 +65,7 @@ function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): It
     closedBy: null,
     createdAt: NOW,
     citations: [],
+    confident: true,
     ...overrides,
   };
 }
@@ -145,6 +146,29 @@ describe('Command bar: projects, people and items', () => {
     await user.click(decision);
     expect(onOpenItem).toHaveBeenCalledWith(DECISION);
     expect(onOpenProject).not.toHaveBeenCalled();
+  });
+
+  it('marks a less certain item, as its list does (ADR 0010)', async () => {
+    core.knowledge = {
+      projects: [],
+      people: [],
+      items: [
+        DECISION,
+        {
+          ...DECISION,
+          item: item({ id: 'u1', kind: 'action', text: 'Giulia maybe calls', confident: false }),
+          excerpt: '\u0002Giulia\u0003 maybe calls',
+        },
+      ],
+    };
+    const { user } = showBar();
+    await user.type(screen.getByRole('textbox', { name: 'Search or type a command' }), 'giulia');
+    const unsure = await screen.findByRole('menuitem', { name: /Giulia maybe calls/ });
+    expect(unsure).toHaveAccessibleName('Action: Giulia maybe calls, Atlas, less certain');
+    expect(unsure).toHaveTextContent('Action · Atlas · less certain');
+    expect(unsure).toHaveAttribute('data-unsure');
+    const sure = screen.getByRole('menuitem', { name: /signs off/ });
+    expect(sure).not.toHaveTextContent('less certain');
   });
 
   it('opens a project from its result', async () => {
