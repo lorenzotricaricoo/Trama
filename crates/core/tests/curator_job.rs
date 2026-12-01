@@ -2882,3 +2882,98 @@ fn an_interrupted_curation_that_has_not_started_calls_no_provider() {
     assert_eq!(server.requests().len(), 0, "a provider was called");
     assert!(setup.lib().job(job.id).is_err());
 }
+
+/// A run of the curator through the runner, read and failed, writes its diagnostic log
+/// (`TRAMA_LOGS`, in a child process: the folder is resolved once per process) without
+/// any text of the sources, quote, key or provider reply (#195).
+#[test]
+fn the_diagnostic_log_of_a_run_holds_no_source_text() {
+    const TEST: &str = "the_diagnostic_log_of_a_run_holds_no_source_text";
+    const CHILD: &str = "TRAMA_TEST_CURATOR_LOG_CHILD";
+    const NOTE: &str = "Appunto riservato: Giulia Ferri lascia il progetto Vela a giugno.";
+    const REPLY: &str = "private-provider-reply-body-for-the-log";
+
+    if std::env::var_os(CHILD).is_some() {
+        // Two meetings read through the runner: summaries, curations, items and links.
+        let (setup, _, _, _server) = second_meeting_says(&[PLAN_DONE, NEW_DATE], two_meetings);
+        drop(setup);
+        // A provider that refuses, echoing what it was sent.
+        let server = MockServer::start_with(|request: &Recorded| {
+            let echoed = format!("{REPLY}: {}", user(request));
+            Reply::json(400, json!({"error": {"message": echoed}}).to_string())
+        });
+        let setup = Setup::new(&server, UNCALIBRATED);
+        let note = setup
+            .lib()
+            .import_note("Appunti", NOTE, ManualClock::START)
+            .unwrap()
+            .unwrap()
+            .id;
+        let (runner, events) = setup.start();
+        trama_core::curator::job::enqueue(&runner, note).unwrap();
+        let job = events.curation_settles();
+        runner.stop();
+        assert!(job.error_code.is_some(), "{job:#?}");
+        assert!(!server.requests().is_empty());
+        return;
+    }
+
+    let logs = tempfile::tempdir().unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", TEST])
+        .env("TRAMA_LOGS", logs.path())
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("1 passed"), "{stdout}");
+    // One file a day: two only if the run crossed midnight (UTC).
+    let log: String = std::fs::read_dir(logs.path())
+        .unwrap()
+        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect();
+    // What happened is there…
+    assert!(log.contains("curated source"), "{log}");
+    assert!(log.contains("(curate) "), "{log}");
+    // …and no word of what the user or the provider wrote: the sources, titles, project
+    // and person names, quotes, item texts and reasons, the key and the reply.
+    common::assert_no_fixture_words(
+        &log,
+        &[
+            PLAN,
+            DATE,
+            FARO,
+            PLAN_DONE,
+            NEW_DATE,
+            NOTE,
+            "Appunti",
+            "Orsa",
+            "Faro",
+            "Lancio del nuovo prodotto Orsa.",
+            "Portale web self-service.",
+            "Riunione",
+            "Il team fa il punto sul lavoro della settimana e sulle prossime scadenze.",
+            "Punto della situazione.",
+            "Paola Neri",
+            "Sono Paola Neri",
+            "Il lancio di Orsa è il 12 maggio",
+            "fissato al 12 maggio",
+            "Il portale Faro usa Postgres",
+            "decidiamo di usare Postgres",
+            "Preparare il piano di comunicazione di Orsa",
+            "preparo io il piano di comunicazione di Orsa entro venerdì",
+            "Il lancio di Orsa slitta al 19 maggio",
+            "slitta al 19 maggio",
+            "Il piano di comunicazione di Orsa è stato inviato",
+            "il piano di comunicazione di Orsa è pronto",
+            "Impegno chiaro con un responsabile.",
+            "Il progetto è citato in modo esplicito.",
+            "È la stessa attività.",
+            KEY,
+            REPLY,
+        ],
+        // The key's words that the log uses on its own: its module paths.
+        &["curator"],
+    );
+}

@@ -75,12 +75,20 @@ impl StartOverState {
     }
 }
 
-/// A core error as a code the interface translates; the detail goes to the log.
+/// A core error as a code the interface translates; the kind goes to the log, with how
+/// many files are not the library's, never their names (#195). After a failed *Delete
+/// the library* the core logs where the old library is in the Trash.
 fn error_code(err: StorageError) -> String {
-    eprintln!("trama: cannot start the library over: {err}");
+    match &err {
+        StorageError::OtherFiles { count, .. } => trama_core::diagnostic!(
+            "WARN",
+            "cannot start the library over: {count} files in the folder are not the library's"
+        ),
+        _ => trama_core::diagnostic!("WARN", "cannot start the library over: {}", err.code()),
+    }
     match err {
         StorageError::LibraryBusy(busy) => busy_code(busy).to_owned(),
-        StorageError::OtherFiles(_) => LIBRARY_OTHER_FILES.to_owned(),
+        StorageError::OtherFiles { .. } => LIBRARY_OTHER_FILES.to_owned(),
         StorageError::LibraryIsLink(..) => LIBRARY_IS_LINK.to_owned(),
         StorageError::TrashFailed { reopened: true, .. } => TRASH_FAILED.to_owned(),
         StorageError::TrashFailed {
@@ -209,10 +217,16 @@ fn delete(
     let trashed = start_over(events, core, recording, |library| {
         library.delete_library(trash)
     })?;
-    match &trashed {
-        Some(path) => eprintln!("trama: the library went to the Trash: {}", path.display()),
-        None => eprintln!("trama: the library went to the Trash, which did not say where"),
-    }
+    // Done: the interface shows where it went, so the path stays out of the log.
+    trama_core::diagnostic!(
+        "INFO",
+        "the library went to the Trash ({}) and a new one was created",
+        if trashed.is_some() {
+            "the Trash said where"
+        } else {
+            "the Trash did not say where"
+        }
+    );
     Ok(trashed.as_deref().map(path_text))
 }
 
@@ -281,7 +295,10 @@ mod tests {
         assert_eq!(busy(false, &library).unwrap(), Some(LIBRARY_TRANSCRIBING));
 
         assert_eq!(
-            error_code(StorageError::OtherFiles("x".into())),
+            error_code(StorageError::OtherFiles {
+                first: "x".into(),
+                count: 1
+            }),
             LIBRARY_OTHER_FILES
         );
         let refused = |_: &Path| -> std::io::Result<Option<PathBuf>> {

@@ -32,11 +32,15 @@ type PendingDeletion =
 
 const deletes = (impact: RetentionImpact) => impact.deleteNow + impact.deleteLater > 0;
 
-/** Data and privacy: how long audio is kept, where the library is, and starting over. */
+/**
+ * Data and privacy: how long audio is kept, what leaves the Mac, where the diagnostic log
+ * is, where the library is, and starting over.
+ */
 export function DataSection({ app, onApp, library, onLibrary }: Props) {
   const { t } = useI18n();
   const [retentionError, setRetentionError] = useState<string | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [logError, setLogError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<ChosenFolder | null>(null);
   const [pending, setPending] = useState<PendingDeletion | null>(null);
   const [held, setHeld] = useState<HeldAudio | null>(null);
@@ -123,6 +127,15 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
     }
   };
 
+  const revealLogs = async () => {
+    setLogError(null);
+    try {
+      await api.revealLogs();
+    } catch (err) {
+      setLogError(errorCode(err));
+    }
+  };
+
   return (
     <>
       <Group title={t('settings-group-retention')} description={t('settings-retention-desc')}>
@@ -168,6 +181,22 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
             </div>
           ))}
         </dl>
+      </Group>
+
+      <Group title={t('settings-group-logs')} description={t('settings-logs-desc')}>
+        {app.logDirectory && (
+          <div className="set-pathbox">
+            <HardDrivesIcon aria-hidden />
+            <span className="set-mono set-pathbox-path" title={app.logDirectory}>
+              {app.logDirectory}
+            </span>
+            <Button className="set-btn" data-variant="quiet" onPress={() => void revealLogs()}>
+              {t('settings-library-reveal')}
+            </Button>
+          </div>
+        )}
+        {/* No folder: the app found no home folder, and logs go nowhere. */}
+        <ErrorText code={app.logDirectory ? logError : 'internal'} />
       </Group>
 
       <Group title={t('settings-group-library')} description={t('settings-library-desc')}>

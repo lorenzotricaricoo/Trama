@@ -248,14 +248,21 @@ fn is_trama_file(name: &str) -> bool {
 /// (exFAT, FAT, some network shares). Such a file only describes its sibling; a sibling
 /// that is not the library's is refused on its own.
 fn check_only_library(root: &Path) -> Result<()> {
+    let mut first = None;
+    let mut count = 0;
     for entry in std::fs::read_dir(root)? {
         let name = entry?.file_name();
         let name = name.to_string_lossy();
         if !(is_trama_file(&name) || FINDER_FILES.contains(&&*name) || name.starts_with("._")) {
-            return Err(StorageError::OtherFiles(name.into_owned()));
+            first.get_or_insert_with(|| name.into_owned());
+            count += 1;
         }
     }
-    Ok(())
+    match first {
+        // The count goes to the log, the names do not (#195).
+        Some(first) => Err(StorageError::OtherFiles { first, count }),
+        None => Ok(()),
+    }
 }
 
 /// Removes what opening a library made in `root` when the new library could not be
@@ -309,6 +316,8 @@ fn put_back(root: &Path, trashed: &Path, made_here: bool) -> std::io::Result<()>
 /// Why no new library was made after the move.
 struct NotMade {
     reason: String,
+    /// The kind of the failure, for the diagnostic log: never a path (#195).
+    code: String,
     /// What is at the library path now is only what this call made, so it may go.
     made_here: bool,
     /// The lock of the library that failed, held until what was made is removed.
@@ -436,10 +445,19 @@ impl Library {
         let trashed = match trash(&root) {
             Ok(path) => path,
             Err(err) => {
+                crate::diagnostic!(
+                    "WARN",
+                    "the library could not be moved to the Trash: io:{:?}",
+                    err.kind()
+                );
                 let reopened = self
                     .reopen()
                     .inspect_err(|reopen| {
-                        eprintln!("trama: the library could not be opened again: {reopen}");
+                        crate::diagnostic!(
+                            "ERROR",
+                            "the library could not be opened again: {}",
+                            reopen.code()
+                        );
                     })
                     .is_ok();
                 return Err(StorageError::TrashFailed {
@@ -450,18 +468,16 @@ impl Library {
         };
         let NotMade {
             reason,
+            code,
             made_here,
             lock: half_made_lock,
         } = match self.create_in_place(&carried) {
             Ok(()) => return Ok(trashed),
             Err(not_made) => not_made,
         };
-        eprintln!(
-            "trama: the library went to the Trash ({}), but no new one could be created: {reason}",
-            trashed.as_deref().map_or_else(
-                || "the Trash did not say where".into(),
-                |path| path.display().to_string()
-            )
+        crate::diagnostic!(
+            "ERROR",
+            "the library went to the Trash, but no new one could be created: {code}"
         );
         // The old library goes back where it was, in place of what this call made there;
         // never over something else that took the folder's place since the move.
@@ -472,18 +488,36 @@ impl Library {
         // Held until here, through the removal of what was made.
         drop(half_made_lock);
         if let Err(err) = put {
-            eprintln!("trama: the library could not be put back: {err}");
+            // The one path the log holds (#195): where the old library is in the Trash,
+            // which is how the user finds it again now that it could not be put back.
+            crate::diagnostic!(
+                "ERROR",
+                "the library could not be put back from the Trash ({}): io:{:?}",
+                trashed.as_deref().map_or_else(
+                    || "the Trash did not say where".into(),
+                    |path| path.display().to_string()
+                ),
+                err.kind()
+            );
             // Closed for good: its lock goes too, so it can be opened from wherever the
             // user puts it back.
             if let Err(err) = self.lock.unlock() {
-                eprintln!("trama: cannot release the library lock: {err}");
+                crate::diagnostic!(
+                    "WARN",
+                    "cannot release the library lock: io:{:?}",
+                    err.kind()
+                );
             }
             return Err(StorageError::NotRecreated { trashed, reason });
         }
         let reopened = self
             .reopen()
             .inspect_err(|reopen| {
-                eprintln!("trama: the library could not be opened again: {reopen}");
+                crate::diagnostic!(
+                    "ERROR",
+                    "the library could not be opened again: {}",
+                    reopen.code()
+                );
             })
             .is_ok();
         Err(StorageError::PutBack { reason, reopened })
@@ -526,6 +560,7 @@ impl Library {
             };
             return Err(NotMade {
                 reason,
+                code: format!("io:{:?}", err.kind()),
                 made_here: false,
                 lock: None,
             });
@@ -539,6 +574,7 @@ impl Library {
                 return Err(NotMade {
                     made_here: !matches!(err, StorageError::Locked(_)),
                     reason: err.to_string(),
+                    code: err.code(),
                     lock: None,
                 });
             }
@@ -551,6 +587,7 @@ impl Library {
                 return Err(NotMade {
                     made_here: true,
                     reason: err.to_string(),
+                    code: format!("io:{:?}", err.kind()),
                     lock: Some(lock),
                 });
             }
@@ -573,6 +610,7 @@ impl Library {
             Err(err) => Err(NotMade {
                 made_here: true,
                 reason: err.to_string(),
+                code: err.code(),
                 lock: Some(kept),
             }),
         }

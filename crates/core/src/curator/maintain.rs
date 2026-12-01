@@ -22,8 +22,11 @@
 //!    candidate the model rejects is remembered (`maintenance_check`) and checked again
 //!    only when what the model read changes. Exact duplicates (the same name, the alias
 //!    of a project) need no model.
-//! 3. **Without an `extraction` model** (none chosen, no key) the pass does only what
-//!    needs no model and leaves the rest for a later pass: it does not fail.
+//! 3. **Without an `extraction` model** (none chosen) the pass does only what
+//!    needs no model and leaves the rest for a later pass: it does not fail. When the
+//!    model can't be used for another reason (no key, the budget reached), the pass
+//!    also does and saves what needs no model, then reports that error: the job fails,
+//!    or waits for the budget, and its retry does not ask the same doubts again.
 //!
 //! The user's decisions win: a merge the user refused in a doubt (answered "no",
 //! skipped, or still open), a merge the user undid (in either
@@ -980,15 +983,15 @@ impl Maintain {
             ModelTask::Extraction,
             self.config.clone(),
         );
-        let model = match model {
-            Ok(model) => Some(model.recording_usage(ctx.shared_library())),
-            Err(err) => {
-                eprintln!(
-                    "trama: maintenance without a model ({}): only what needs none",
-                    err.code()
-                );
-                None
-            }
+        // Without a model chosen the pass does only what needs none, and is done. Any
+        // other reason (no key, the budget reached…) is reported as itself (CU-15), but
+        // only after the part that needs no model is done and saved: a pass paused by the
+        // budget still asks about exact duplicates. A retry does not ask them again: they
+        // are among the doubts asked ([`Asked`]).
+        let (model, unavailable) = match model {
+            Ok(model) => (Some(model.recording_usage(ctx.shared_library())), None),
+            Err(err) if err.kind == ErrorKind::NoModelForTask => (None, None),
+            Err(err) => (None, Some(err)),
         };
         let checks = {
             let library = ctx.library();
@@ -1065,8 +1068,9 @@ impl Maintain {
         }
         let report = writer.report;
         drop(library);
-        eprintln!(
-            "trama: maintenance: {} doubts ({} people, {} projects), {} checked by the model, {} dismissed, {} waiting for a model, {} left to the user, {} doubts obsolete, {} requests halved",
+        crate::diagnostic!(
+            "INFO",
+            "maintenance: {} doubts ({} people, {} projects), {} checked by the model, {} dismissed, {} waiting for a model, {} left to the user, {} doubts obsolete, {} requests halved",
             report.doubts(),
             report.same_person,
             report.same_project,
@@ -1077,6 +1081,9 @@ impl Maintain {
             report.obsolete,
             report.halvings,
         );
+        if let Some(err) = unavailable {
+            return Err(err.into());
+        }
         ctx.progress(1.0);
         Ok(())
     }

@@ -178,6 +178,9 @@ does not have yet is skipped.
       moves the folder to the Trash (it can be put back from the Finder), Home starts
       empty without the first launch, and the profile, the providers with their keys, the
       model per task and the transcription model are still there.
+- [ ] Settings › Data and privacy › Diagnostic logs shows `~/Library/Logs/Trama`
+      (`Trama Dev` for the development build); *Show in Finder* opens it, and today's
+      `trama-YYYY-MM-DD.log` has lines with ids and codes only.
 
 **Appearance**
 

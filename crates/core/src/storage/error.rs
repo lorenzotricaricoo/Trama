@@ -33,9 +33,10 @@ pub enum StorageError {
     LibraryBusy(SourceBusy),
 
     /// The library folder holds a file or folder that is not the library's (the first
-    /// one found): moving the folder to the Trash would take it too.
-    #[error("the library folder also holds {0:?}")]
-    OtherFiles(String),
+    /// one found, and how many there are): moving the folder to the Trash would take
+    /// them too.
+    #[error("the library folder also holds {first:?} ({count} files that are not the library's)")]
+    OtherFiles { first: String, count: usize },
 
     /// The library path is a symbolic link: moving it to the Trash would move only the
     /// link, and the library would stay where the link points.
@@ -87,6 +88,31 @@ pub enum SourceBusy {
 }
 
 impl StorageError {
+    /// What went wrong, for the diagnostic log ([`crate::diagnostics`]): the kind of
+    /// error, with SQLite's result code or the I/O error kind. Never a path, a file name,
+    /// a stored value or SQLite's message, which the [`std::fmt::Display`] text can hold.
+    pub fn code(&self) -> String {
+        match self {
+            Self::Locked(_) => "locked".into(),
+            Self::NewerSchema { .. } => "newer_schema".into(),
+            Self::NotFound { kind, .. } => format!("not_found:{kind}"),
+            Self::Invalid(_) => "invalid".into(),
+            Self::SourceBusy(_) => "source_busy".into(),
+            Self::LibraryBusy(_) => "library_busy".into(),
+            Self::OtherFiles { .. } => "other_files".into(),
+            Self::LibraryIsLink(..) => "library_is_link".into(),
+            Self::TrashFailed { .. } => "trash_failed".into(),
+            Self::PutBack { .. } => "put_back".into(),
+            Self::NotRecreated { .. } => "not_recreated".into(),
+            Self::Corrupt(_) => "corrupt".into(),
+            Self::Sqlite(rusqlite::Error::QueryReturnedNoRows) => "sqlite:no_rows".into(),
+            Self::Sqlite(err) => err
+                .sqlite_error_code()
+                .map_or_else(|| "sqlite".into(), |code| format!("sqlite:{code:?}")),
+            Self::Io(err) => format!("io:{:?}", err.kind()),
+        }
+    }
+
     pub(crate) fn not_found(kind: &'static str, id: impl ToString) -> Self {
         Self::NotFound {
             kind,
