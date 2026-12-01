@@ -556,8 +556,17 @@ fn clearing_what_the_curator_knows_keeps_the_sources_and_reads_them_again() {
         assert_eq!(after[*table], 0, "{table} still has rows");
     }
     for table in KEPT {
-        assert_eq!(after[*table], before[*table], "{table} changed");
+        // One setting more: the pass after the backlog (#117), with nothing to read.
+        let added = i64::from(*table == "setting");
+        assert_eq!(after[*table], before[*table] + added, "{table} changed");
     }
+    assert_eq!(
+        setup
+            .library
+            .setting(setting_key::CURATOR_BACKLOG_REREAD)
+            .unwrap(),
+        Some(Id::nil().to_string())
+    );
     // The user and their other names stay; nobody else.
     assert_eq!(after["person"], 1);
     assert_eq!(
@@ -701,9 +710,10 @@ fn a_source_from_the_very_millisecond_of_the_clear_is_read_again() {
 }
 
 /// With the system clock: a source created right after the clear, even in the same
-/// millisecond, is not in the backlog, so the backlog never queues it and only its own
-/// job reads it, once. Done many times, since one try lands in the same millisecond only
-/// sometimes.
+/// millisecond, is not in the backlog, so the backlog never queues it: it is left to its
+/// own job. (That no pass reads it again once the backlog is over is
+/// `no_source_is_read_twice_after_a_clear`.) Done many times, since one try lands in the
+/// same millisecond only sometimes.
 #[test]
 fn a_source_added_right_after_clearing_is_left_to_its_own_job() {
     let temp = TempDir::new().unwrap();
@@ -733,6 +743,62 @@ fn a_source_added_right_after_clearing_is_left_to_its_own_job() {
         queued += 1;
     }
     assert_eq!(queued, earlier - 1);
+}
+
+/// Reads `source` as its `curate` job would: a curation finished for its current version.
+fn curate_by_hand(library: &mut Library, source: Id) {
+    let job = library.enqueue_job(JobKind::Curate, source).unwrap();
+    let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+    assert_eq!(claimed.id, job.id);
+    let version = library.current_version(source).unwrap().unwrap().id;
+    let run = library
+        .start_curation(version, Some(job.id), "mock-model", "1")
+        .unwrap();
+    library
+        .finish_curation(run.id, CurationState::Done)
+        .unwrap();
+    library.finish_job(job.id).unwrap();
+}
+
+/// How many `curate` jobs read `source`.
+fn reads(library: &Library, source: Id) -> usize {
+    library
+        .jobs_for(source)
+        .unwrap()
+        .iter()
+        .filter(|job| job.kind == JobKind::Curate && job.state == JobState::Done)
+        .count()
+}
+
+/// After a clear every source is read once: those it had by the backlog, one recorded
+/// after it by its own job, even when that job runs while the backlog still does. The
+/// pass that follows the first backlog (#117) would read that one again, and charge it
+/// twice, once the backlog is over: it does not follow a clear.
+#[test]
+fn no_source_is_read_twice_after_a_clear() {
+    let mut setup = Setup::new();
+    let old = setup
+        .library
+        .create_note("Old", "Before the clear")
+        .unwrap();
+    curate_by_hand(&mut setup.library, old.id);
+    setup.library.clear_curator_knowledge().unwrap();
+    setup.clock.advance(DAY);
+    let new = setup.library.create_note("New", "After the clear").unwrap();
+
+    // The new note's own job goes first, while the backlog has not read the old one yet.
+    curate_by_hand(&mut setup.library, new.id);
+    assert_eq!(setup.library.next_backlog_source().unwrap(), Some(old.id));
+    curate_by_hand(&mut setup.library, old.id);
+    assert!(setup.library.curator_backlog().unwrap().is_finished());
+
+    assert_eq!(setup.library.next_backlog_reread().unwrap(), None);
+    assert!(!setup.library.needs_backlog_reread(new.id).unwrap());
+    assert_eq!(setup.library.next_backlog_source().unwrap(), None);
+    assert_eq!(setup.library.next_cut_short_source().unwrap(), None);
+    assert_eq!(reads(&setup.library, new.id), 1);
+    // Its read before the clear went with the curator's jobs; the backlog read it once.
+    assert_eq!(reads(&setup.library, old.id), 1);
 }
 
 #[test]
@@ -958,6 +1024,70 @@ fn when_no_new_library_can_be_made_the_old_one_is_whole_in_the_trash() {
     assert!(old.source(filled.meeting.id).is_ok());
     assert_eq!(old.projects().unwrap().len(), 1);
     assert!(into.join(&filled.audio).is_file());
+}
+
+/// A folder holding a database took the library's place since the move: it is not
+/// Trama's to remove, even with the names of Trama's files, so nothing there is touched
+/// and the old library stays whole in the Trash.
+#[test]
+fn a_folder_that_took_the_place_of_the_library_is_left_alone() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let into = setup.trash_dir().join("Library");
+    let trash = |path: &Path| {
+        std::fs::rename(path, &into)?;
+        std::fs::create_dir(path)?;
+        std::fs::write(path.join("trama.db"), b"someone else's")?;
+        Ok(Some(into.clone()))
+    };
+
+    let err = setup.library.delete_library(&trash).unwrap_err();
+    assert!(
+        matches!(&err, StorageError::NotRecreated { trashed, .. } if trashed.as_deref() == Some(into.as_path())),
+        "{err:?}"
+    );
+    assert_eq!(
+        std::fs::read(root.join("trama.db")).unwrap(),
+        b"someone else's"
+    );
+    drop(setup.library);
+    let old = Library::open(&into).unwrap();
+    assert!(old.source(filled.meeting.id).is_ok());
+}
+
+/// Another Trama opened a library where the old one was, as soon as it moved: that
+/// library is its own, and is neither filled nor removed.
+#[test]
+fn a_library_another_trama_made_in_its_place_is_left_alone() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let into = setup.trash_dir().join("Library");
+    let other = std::cell::RefCell::new(None);
+    let trash = |path: &Path| {
+        std::fs::rename(path, &into)?;
+        let mut library = Library::open(path).map_err(std::io::Error::other)?;
+        library
+            .create_note("Theirs", "Written by the other Trama")
+            .map_err(std::io::Error::other)?;
+        *other.borrow_mut() = Some(library);
+        Ok(Some(into.clone()))
+    };
+
+    let err = setup.library.delete_library(&trash).unwrap_err();
+    assert!(
+        matches!(&err, StorageError::NotRecreated { trashed, .. } if trashed.as_deref() == Some(into.as_path())),
+        "{err:?}"
+    );
+    let other = other.into_inner().expect("the other Trama opened it");
+    assert_eq!(other.library_contents().unwrap().sources, 1);
+    drop(other);
+    let theirs = Library::open(&root).unwrap();
+    assert_eq!(theirs.library_contents().unwrap().sources, 1);
+    drop(setup.library);
+    let old = Library::open(&into).unwrap();
+    assert!(old.source(filled.meeting.id).is_ok());
 }
 
 #[test]

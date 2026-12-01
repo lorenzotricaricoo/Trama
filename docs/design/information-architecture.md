@@ -177,15 +177,18 @@ reinstalling. They are not offered from ⌘K.
   as the earlier sources do when the curator is first set up: the top bar shows *Reading
   earlier sources: X of Y* on every screen, it waits for the next month when the budget is
   reached, and it waits for a model when the extraction has none. A source added after
-  the clear is read once, by its own job, not by the re-read.
+  the clear is read once, by its own job, not by the re-read; and unlike the first
+  backlog, no pass reads sources again once it is over (#117), so every source is read,
+  and paid for, once.
 - **The Trash.** *Delete* moves the folder to the macOS Trash, where it can be put back
   from the Finder until the Trash is emptied. The library stays locked through the move.
   It is not moved when the folder holds other files (the user is asked to move them out
   first; what the Finder adds and the `._` files macOS writes on exFAT or FAT disks don't
   count), or when the library path is a link (only the link would go). If the move fails
-  nothing changes. If no new library can be made after it, what was made in its place
-  (only Trama's own files) is removed and the old library is put back and opened again;
-  only if that fails too does the app say that it is in the Trash.
+  nothing changes. If no new library can be made after it, what Trama made in its place
+  (only its own files) is removed and the old library is put back and opened again. If
+  something else took the folder's place meanwhile, it is left alone; then, or if putting
+  it back fails, the app says that the old library is in the Trash.
 - **Afterwards** the window starts again on Home with a notice saying what was done. The
   curator and the maintenance pass are stopped first, a job of the old library that was
   running is cancelled, and the first launch is not shown again.

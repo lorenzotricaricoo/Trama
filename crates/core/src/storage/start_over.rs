@@ -6,7 +6,10 @@
 //!   runs and their kept replies, the maintenance checks, and the curator's jobs. Every
 //!   source then becomes the curator's backlog again ([`super::backlog`]): it is read
 //!   once more, one source at a time, with the progress, the budget pause and the wait
-//!   for a model the backlog already has. One transaction: it is all done or not at all.
+//!   for a model the backlog already has. Unlike the first backlog, no pass reads sources
+//!   again once it is over (#117): a source recorded after the clear is read by its own
+//!   job only, so every source is read, and paid for, once. One transaction: it is all
+//!   done or not at all.
 //! - [`Library::delete_library`] moves the library folder to the Trash, where it can
 //!   still be recovered from the Finder, and creates a new empty library in its place.
 //!   The library settings, the providers and their models, the models chosen for each
@@ -25,7 +28,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    AUDIO_DIR, DATABASE_FILE, LOCK_FILE, Library, Opened, Result, SourceBusy, StorageError,
+    AUDIO_DIR, DATABASE_FILE, Id, LOCK_FILE, Library, Opened, Result, SourceBusy, StorageError,
     setting_key,
 };
 
@@ -277,13 +280,27 @@ fn remove_half_made(root: &Path) -> std::io::Result<()> {
     std::fs::remove_dir(root)
 }
 
-/// Puts the library at `trashed` back at `root`, removing first what opening a new
-/// library made there.
-fn put_back(root: &Path, trashed: &Path) -> std::io::Result<()> {
+/// Puts the library at `trashed` back at `root`. Something at `root` is removed first
+/// only when `made_here`: this call made the folder, and no one else took it since.
+/// Anything else there is left alone, and the library is not put back.
+fn put_back(root: &Path, trashed: &Path, made_here: bool) -> std::io::Result<()> {
     if root.symlink_metadata().is_ok() {
+        if !made_here {
+            return Err(std::io::Error::other(format!(
+                "{} is no longer free",
+                root.display()
+            )));
+        }
         remove_half_made(root)?;
     }
     std::fs::rename(trashed, root)
+}
+
+/// Why no new library was made after the move.
+struct NotMade {
+    reason: String,
+    /// What is at the library path now is only what this call made, so it may go.
+    made_here: bool,
 }
 
 impl Library {
@@ -339,8 +356,7 @@ impl Library {
     pub fn clear_curator_knowledge(&mut self) -> Result<u32> {
         // The backlog is the sources created before `since` (`created_at < since`).
         // Every source there is now, also one created in this very millisecond, is
-        // before it, so the backlog reads them all again, oldest first, and the pass that
-        // follows it starts afresh.
+        // before it, so the backlog reads them all again, oldest first.
         let since = self.now().saturating_add(1);
         let sources = self.transaction(|library| {
             if let Some(busy) = library.start_over_busy()? {
@@ -349,10 +365,11 @@ impl Library {
             library.conn.execute_batch(CLEAR_KNOWLEDGE)?;
             library.set_setting(setting_key::CURATOR_SINCE, &since.to_string())?;
             library.set_curator_backlog_ready()?;
-            library.conn.execute(
-                "DELETE FROM setting WHERE key = ?1",
-                [setting_key::CURATOR_BACKLOG_REREAD],
-            )?;
+            // No pass reads sources again after this backlog (#117): each source is read
+            // once, by the backlog or by its own job, and none is paid for twice. A pass
+            // recorded as started before any curation (the nil id sorts before every id)
+            // has nothing to read again, and is never started anew.
+            library.set_setting(setting_key::CURATOR_BACKLOG_REREAD, &Id::nil().to_string())?;
             Ok(library.library_contents()?.sources)
         })?;
         // A source created from now on is read by its own job, as any new source, so it
@@ -379,9 +396,10 @@ impl Library {
     /// open again unless that failed too. The lock is held from start to end, so no other
     /// Trama opens the library meanwhile.
     ///
-    /// If the new library can't be created after the move, what was made in its place
-    /// (only Trama's own files) is removed and the old library is put back and opened
-    /// again ([`StorageError::PutBack`]). If even that can't be done,
+    /// If the new library can't be created after the move, what this call made in its
+    /// place (only Trama's own files) is removed and the old library is put back and
+    /// opened again ([`StorageError::PutBack`]). When something else took the folder's
+    /// place since the move, or putting it back fails, nothing there is touched:
     /// [`StorageError::NotRecreated`] says where the old library is in the Trash, and this
     /// library is closed, its lock released: every later call fails until the app opens a
     /// library again.
@@ -418,14 +436,9 @@ impl Library {
                 });
             }
         };
-        let reason = if root.symlink_metadata().is_ok() {
-            // Not created over something that took the folder's place since the move.
-            format!("{} is no longer free", root.display())
-        } else {
-            match self.create_in_place(&carried) {
-                Ok(()) => return Ok(trashed),
-                Err(err) => err.to_string(),
-            }
+        let NotMade { reason, made_here } = match self.create_in_place(&carried) {
+            Ok(()) => return Ok(trashed),
+            Err(not_made) => not_made,
         };
         eprintln!(
             "trama: the library went to the Trash ({}), but no new one could be created: {reason}",
@@ -434,9 +447,10 @@ impl Library {
                 |path| path.display().to_string()
             )
         );
-        // The old library goes back where it was, in place of what was made there.
+        // The old library goes back where it was, in place of what this call made there;
+        // never over something else that took the folder's place since the move.
         let put = match &trashed {
-            Some(trashed) => put_back(&root, trashed),
+            Some(trashed) => put_back(&root, trashed, made_here),
             None => Err(std::io::Error::other("the Trash did not say where it is")),
         };
         if let Err(err) = put {
@@ -481,14 +495,41 @@ impl Library {
     /// Creates a new library in the folder after [`Library::close_database`] and the
     /// move, with what goes from the old one, in one transaction. Only once it is made
     /// does the lock of the old library go.
-    fn create_in_place(&mut self, carried: &Carried) -> Result<()> {
-        let mut opened = Opened::open(&self.root, self.now(), true, None)?;
-        let transaction = opened.conn.transaction()?;
-        carried.write(&transaction)?;
-        transaction.commit()?;
-        self.conn = opened.conn;
-        self.lock = opened.lock;
-        self.recovery = opened.recovery;
-        Ok(())
+    ///
+    /// The folder must be free: it is made here, or nothing is. A folder that took the
+    /// library's place since the move, or another Trama that opened a library in the one
+    /// made here, is someone else's, and is not filled nor removed.
+    fn create_in_place(&mut self, carried: &Carried) -> std::result::Result<(), NotMade> {
+        if let Err(err) = std::fs::create_dir(&self.root) {
+            let reason = if err.kind() == std::io::ErrorKind::AlreadyExists {
+                format!("{} is no longer free", self.root.display())
+            } else {
+                err.to_string()
+            };
+            return Err(NotMade {
+                reason,
+                made_here: false,
+            });
+        }
+        let now = self.now();
+        let made = (|| -> Result<Opened> {
+            let mut opened = Opened::open(&self.root, now, true, None)?;
+            let transaction = opened.conn.transaction()?;
+            carried.write(&transaction)?;
+            transaction.commit()?;
+            Ok(opened)
+        })();
+        match made {
+            Ok(opened) => {
+                self.conn = opened.conn;
+                self.lock = opened.lock;
+                self.recovery = opened.recovery;
+                Ok(())
+            }
+            Err(err) => Err(NotMade {
+                made_here: !matches!(err, StorageError::Locked(_)),
+                reason: err.to_string(),
+            }),
+        }
     }
 }
