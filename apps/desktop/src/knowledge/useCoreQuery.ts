@@ -19,6 +19,7 @@ export function useCoreQuery<T>(fn: () => Promise<T>, deps: DependencyList) {
         if (active) setSettled({ request, result: { status: 'ready', data } });
       })
       .catch((error: unknown) => {
+        console.error('A read from the core failed', error);
         if (active) {
           setSettled((previous) => ({
             request,

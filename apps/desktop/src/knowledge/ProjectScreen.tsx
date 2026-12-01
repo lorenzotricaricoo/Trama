@@ -127,7 +127,7 @@ export default function ProjectScreen({
           <h1 className="empty-title">{t('project-load-failed-title')}</h1>
           <p className="empty-body">{t('project-load-failed-body')}</p>
           <Button className="btn" onPress={query.retry}>
-            {t('sources-trash-retry')}
+            {t('project-load-failed-retry')}
           </Button>
         </section>
       </div>

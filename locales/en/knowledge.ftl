@@ -92,6 +92,7 @@ project-timeline-decided = decided: { $text }
 project-timeline-created = project created
 project-load-failed-title = Cannot open this project
 project-load-failed-body = It may have been removed. Its sources are still in Sources.
+project-load-failed-retry = Try again
 
 ## Less certain items (ADR 0010): what the curator recorded below its threshold, folded
 ## under the confident items of a list.

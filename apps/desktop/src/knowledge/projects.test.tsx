@@ -17,6 +17,8 @@ import { ProjectsScreen } from './ProjectsScreen';
 const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   page: null as unknown,
+  /** get_project_page rejects while true. */
+  pageFails: false,
   knowledge: undefined as
     undefined | ((event: { payload: { revision: number; kinds: string[] } }) => void),
   versions: [] as unknown[],
@@ -38,7 +40,7 @@ vi.mock('@tauri-apps/api/core', () => ({
     core.calls.push({ cmd, args });
     switch (cmd) {
       case 'get_project_page':
-        return Promise.resolve(core.page);
+        return core.pageFails ? Promise.reject('storage') : Promise.resolve(core.page);
       case 'list_page_versions':
         return Promise.resolve(core.versions);
       case 'get_page_version':
@@ -241,6 +243,7 @@ function renderProject(props: Partial<Parameters<typeof ProjectScreen>[0]> = {})
 beforeEach(() => {
   core.calls = [];
   core.page = page();
+  core.pageFails = false;
   core.versions = [];
   core.version = {};
 });
@@ -278,6 +281,27 @@ describe('Project page', () => {
     core.page = page({ sources: [{ ...KICKOFF, title: 'After curation' }] });
     act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items', 'projects'] } }));
     expect(await screen.findByText('After curation')).toBeInTheDocument();
+  });
+
+  it('shows a failed read as failed, and reads again with Try again', async () => {
+    core.pageFails = true;
+    const { user } = renderProject();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('Cannot open this project')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: /Atlas/ })).not.toBeInTheDocument();
+
+    core.pageFails = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: /Atlas/ })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows a reread that fails after a change as failed, not the old page', async () => {
+    renderProject();
+    await screen.findByRole('heading', { level: 1, name: /Atlas/ });
+    core.pageFails = true;
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items'] } }));
+    expect(await screen.findByText('Cannot open this project')).toBeInTheDocument();
   });
 
   it('shows the items in force with their citations', async () => {
@@ -708,6 +732,27 @@ describe('Less certain items (ADR 0010)', () => {
     const timeline = (await screen.findByRole('heading', { name: 'Timeline' })).closest('section')!;
     expect(within(timeline).getByText(/decided: OAuth for the SSO/)).toBeInTheDocument();
     expect(within(timeline).queryByText(/Maybe drop SAML/)).not.toBeInTheDocument();
+  });
+
+  it('keeps an open fold open, with its new count, when the page reads again', async () => {
+    core.page = page({
+      items: [item({ id: 'a1', kind: 'action', text: 'Send the keys' }), ...unsureActions(3)],
+    });
+    const { user } = renderProject();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    await user.click(within(tile).getByRole('button', { name: '3 more, less certain' }));
+    expect(within(tile).getByText('Maybe task 3')).toBeInTheDocument();
+
+    // The curator records one more while the page is open.
+    core.page = page({
+      items: [item({ id: 'a1', kind: 'action', text: 'Send the keys' }), ...unsureActions(4)],
+    });
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items'] } }));
+    expect(await within(tile).findByText('Maybe task 4')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: 'Less certain · 4' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
   });
 
   it('opens the folded list of a less certain item the command bar found', async () => {
