@@ -1,0 +1,3 @@
+# Text files keep LF on every platform, whatever core.autocrlf says. The curator embeds
+# its prompts with include_str!, so a CRLF checkout on Windows changes their bytes.
+* text=auto eol=lf

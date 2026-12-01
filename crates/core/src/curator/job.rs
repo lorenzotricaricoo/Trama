@@ -82,11 +82,14 @@ pub fn local_utc_offset_minutes(at: Timestamp) -> i32 {
     i32::try_from(seconds / 60).unwrap_or(0)
 }
 
-/// The offset of this computer's time zone at `at`, in minutes (UTC off macOS).
+/// The offset of this computer's time zone at `at`, in minutes (0 if `at` is out of range).
 #[cfg(not(target_os = "macos"))]
 pub fn local_utc_offset_minutes(at: Timestamp) -> i32 {
-    let _ = at;
-    0
+    use chrono::{Local, Offset, TimeZone};
+    Local
+        .timestamp_millis_opt(at)
+        .single()
+        .map_or(0, |local| local.offset().fix().local_minus_utc() / 60)
 }
 
 /// Queues the curation of a source (for example an imported note), or returns the job
@@ -638,6 +641,16 @@ mod tests {
             rusqlite::ffi::Error::new(code),
             None,
         ))
+    }
+
+    #[test]
+    fn the_local_offset_is_a_real_time_zone_offset() {
+        // 2026-01-15 and 2026-07-15, either side of daylight saving time.
+        for at in [1_768_478_400_000, 1_784_116_800_000] {
+            let minutes = local_utc_offset_minutes(at);
+            assert!((-12 * 60..=14 * 60).contains(&minutes), "{minutes}");
+            assert_eq!(minutes % 15, 0, "{minutes}");
+        }
     }
 
     #[test]
