@@ -75,13 +75,36 @@ pub fn observe_knowledge<R: Runtime>(
     library: &mut Library,
     app: AppHandle<R>,
 ) -> trama_core::storage::Result<()> {
-    library.observe_knowledge(move |revision, kinds| {
+    let forward = knowledge_forwarder(move |revision, kinds| {
         if app
             .emit(KNOWLEDGE_EVENT, KnowledgeEvent { revision, kinds })
             .is_err()
         {
             trama_core::diagnostic!("WARN", "cannot send a knowledge event to the frontend");
         }
+    })?;
+    library.observe_knowledge(forward)
+}
+
+/// The core calls its observer inside the commit, with the library locked, and `emit`
+/// may wait for the main thread, which may be waiting for the library. So the observer
+/// only queues what changed, and one thread of its own sends it, in order. The thread
+/// ends when the library, and with it the queue, is dropped.
+fn knowledge_forwarder(
+    emit: impl Fn(u64, Vec<KnowledgeKind>) + Send + 'static,
+) -> std::io::Result<impl FnMut(u64, Vec<KnowledgeKind>) + Send + 'static> {
+    let (queue, changes) = std::sync::mpsc::channel::<(u64, Vec<KnowledgeKind>)>();
+    std::thread::Builder::new()
+        .name("trama-knowledge".into())
+        .spawn(move || {
+            for (revision, kinds) in changes {
+                emit(revision, kinds);
+            }
+        })?;
+    // An unbounded queue: sending never blocks nor locks, and fails only once the
+    // thread is gone.
+    Ok(move |revision, kinds| {
+        let _ = queue.send((revision, kinds));
     })
 }
 
@@ -147,7 +170,47 @@ pub fn cancel_job(core: State<'_, Core>, id: String) -> Result<JobPayload, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
     use trama_core::storage::{JobKind, JobState};
+
+    /// The forwarding thread sends every event, in order, and loses none when starting
+    /// over replaces the library's database.
+    #[test]
+    fn knowledge_events_go_out_in_order_across_a_start_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Library");
+        let trash_dir = dir.path().join("Trash");
+        std::fs::create_dir_all(&trash_dir).unwrap();
+        let mut library = Library::open(&root).unwrap();
+        let (sent, received) = channel();
+        let forward = knowledge_forwarder(move |revision, kinds| {
+            sent.send((revision, kinds)).unwrap();
+        })
+        .unwrap();
+        library.observe_knowledge(forward).unwrap();
+
+        for n in 0..20 {
+            library.create_note(&format!("Note {n}"), "Text").unwrap();
+        }
+        // A "Trash" in the test's own temporary folder: nothing reaches the real one.
+        let trash = move |path: &Path| -> std::io::Result<Option<PathBuf>> {
+            let to = trash_dir.join("Library");
+            std::fs::rename(path, &to)?;
+            Ok(Some(to))
+        };
+        library.delete_library(&trash).unwrap();
+        library.create_note("After", "A new start").unwrap();
+        drop(library);
+
+        let seen: Vec<(u64, Vec<KnowledgeKind>)> =
+            std::iter::from_fn(|| received.recv_timeout(Duration::from_secs(5)).ok()).collect();
+        let revisions: Vec<u64> = seen.iter().map(|(revision, _)| *revision).collect();
+        assert_eq!(revisions, (1..=22).collect::<Vec<u64>>());
+        assert_eq!(seen[20].1, KnowledgeKind::ALL.to_vec());
+        assert!(seen[21].1.contains(&KnowledgeKind::Sources));
+    }
 
     #[test]
     fn payload_uses_the_frontend_names() {
