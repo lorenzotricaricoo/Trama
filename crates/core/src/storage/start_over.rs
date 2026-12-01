@@ -25,8 +25,13 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    AUDIO_DIR, DATABASE_FILE, LOCK_FILE, Library, Result, SourceBusy, StorageError, setting_key,
+    AUDIO_DIR, DATABASE_FILE, LOCK_FILE, Library, Opened, Result, SourceBusy, StorageError,
+    setting_key,
 };
+
+/// How long [`Library::clear_curator_knowledge`] waits, at most, for the clock to pass the
+/// moment the backlog ends.
+const CLOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// What may be in a library folder besides Trama's own files: what the Finder adds.
 const FINDER_FILES: &[&str] = &[".DS_Store", ".localized"];
@@ -85,14 +90,14 @@ pub struct LibraryContents {
     pub doubts: u32,
 }
 
-/// Moves a folder to the Trash and returns where it went. Starting over takes it as a
-/// parameter, so that tests use a folder of their own.
-pub type MoveToTrash<'a> = &'a dyn Fn(&Path) -> std::io::Result<PathBuf>;
+/// Moves a folder to the Trash and returns where it went, when the Trash says so.
+/// Starting over takes it as a parameter, so that tests use a folder of their own.
+pub type MoveToTrash<'a> = &'a dyn Fn(&Path) -> std::io::Result<Option<PathBuf>>;
 
 /// Moves `path` to the macOS Trash with the Finder's own call, so it can be put back from
-/// there, and returns where it went.
+/// there, and returns where it went (`None` when the Trash does not say).
 #[cfg(target_os = "macos")]
-pub fn move_to_system_trash(path: &Path) -> std::io::Result<PathBuf> {
+pub fn move_to_system_trash(path: &Path) -> std::io::Result<Option<PathBuf>> {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
 
     let text = path
@@ -106,12 +111,12 @@ pub fn move_to_system_trash(path: &Path) -> std::io::Result<PathBuf> {
     Ok(moved
         .and_then(|url| url.path())
         .map(|path| PathBuf::from(path.to_string()))
-        .unwrap_or_default())
+        .filter(|path| !path.as_os_str().is_empty()))
 }
 
 /// The Trash is a macOS feature; elsewhere the library is never deleted.
 #[cfg(not(target_os = "macos"))]
-pub fn move_to_system_trash(_path: &Path) -> std::io::Result<PathBuf> {
+pub fn move_to_system_trash(_path: &Path) -> std::io::Result<Option<PathBuf>> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "moving to the Trash is only available on macOS",
@@ -221,26 +226,64 @@ impl Carried {
     }
 }
 
+/// Whether `name`, in a library folder, is one of the files Trama makes there: the audio
+/// folder, the lock, the database and SQLite's companions of it.
+fn is_trama_file(name: &str) -> bool {
+    name == AUDIO_DIR
+        || name == LOCK_FILE
+        || name == DATABASE_FILE
+        || name
+            .strip_prefix(DATABASE_FILE)
+            .is_some_and(|rest| matches!(rest, "-wal" | "-shm" | "-journal"))
+}
+
 /// Refuses a folder that holds anything besides a library: moving it to the Trash would
 /// take the user's other files with it.
+///
+/// Besides Trama's own files, it lets through what the Finder adds ([`FINDER_FILES`]) and
+/// the `._` files macOS writes beside each file on disks that can't keep its metadata
+/// (exFAT, FAT, some network shares). Such a file only describes its sibling; a sibling
+/// that is not the library's is refused on its own.
 fn check_only_library(root: &Path) -> Result<()> {
-    let own = |name: &str| {
-        name == AUDIO_DIR
-            || name == LOCK_FILE
-            || name == DATABASE_FILE
-            || name
-                .strip_prefix(DATABASE_FILE)
-                .is_some_and(|rest| matches!(rest, "-wal" | "-shm" | "-journal"))
-            || FINDER_FILES.contains(&name)
-    };
     for entry in std::fs::read_dir(root)? {
         let name = entry?.file_name();
         let name = name.to_string_lossy();
-        if !own(&name) {
+        if !(is_trama_file(&name) || FINDER_FILES.contains(&&*name) || name.starts_with("._")) {
             return Err(StorageError::OtherFiles(name.into_owned()));
         }
     }
     Ok(())
+}
+
+/// Removes what opening a library made in `root` when the new library could not be
+/// created there after the move: Trama's own files and the empty audio folder, then the
+/// folder. Anything else stops it, and is left where it is with the folder.
+fn remove_half_made(root: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name == AUDIO_DIR {
+            // Fails unless it is empty: a new library has no audio yet.
+            std::fs::remove_dir(entry.path())?;
+        } else if is_trama_file(&name) {
+            std::fs::remove_file(entry.path())?;
+        } else {
+            return Err(std::io::Error::other(format!(
+                "{name:?} is not one of the files Trama makes"
+            )));
+        }
+    }
+    std::fs::remove_dir(root)
+}
+
+/// Puts the library at `trashed` back at `root`, removing first what opening a new
+/// library made there.
+fn put_back(root: &Path, trashed: &Path) -> std::io::Result<()> {
+    if root.symlink_metadata().is_ok() {
+        remove_half_made(root)?;
+    }
+    std::fs::rename(trashed, root)
 }
 
 impl Library {
@@ -294,108 +337,158 @@ impl Library {
     /// The user's profile stays: their name, role and other names. Refused with
     /// [`StorageError::LibraryBusy`] while a meeting records or is transcribed.
     pub fn clear_curator_knowledge(&mut self) -> Result<u32> {
-        let now = self.now();
-        self.transaction(|library| {
+        // The backlog is the sources created before `since` (`created_at < since`).
+        // Every source there is now, also one created in this very millisecond, is
+        // before it, so the backlog reads them all again, oldest first, and the pass that
+        // follows it starts afresh.
+        let since = self.now().saturating_add(1);
+        let sources = self.transaction(|library| {
             if let Some(busy) = library.start_over_busy()? {
                 return Err(StorageError::LibraryBusy(busy));
             }
             library.conn.execute_batch(CLEAR_KNOWLEDGE)?;
-            // Every source is now from before the curator: the backlog reads them all
-            // again, oldest first, and the pass that follows it starts afresh. One
-            // millisecond on, so a source created at this very moment is one of them.
-            library.set_setting(
-                setting_key::CURATOR_SINCE,
-                &now.saturating_add(1).to_string(),
-            )?;
+            library.set_setting(setting_key::CURATOR_SINCE, &since.to_string())?;
             library.set_curator_backlog_ready()?;
             library.conn.execute(
                 "DELETE FROM setting WHERE key = ?1",
                 [setting_key::CURATOR_BACKLOG_REREAD],
             )?;
             Ok(library.library_contents()?.sources)
-        })
+        })?;
+        // A source created from now on is read by its own job, as any new source, so it
+        // must not be in the backlog too, or it would be read twice. Sources are created
+        // only through this library, which the caller holds: waiting until the clock has
+        // passed `since` puts every later one after it. A clock that does not move (a
+        // test's) is not waited for long.
+        let waited = std::time::Instant::now();
+        while self.now() < since && waited.elapsed() < CLOCK_WAIT {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        Ok(sources)
     }
 
     /// Moves the library folder to the Trash with `trash` and creates a new empty library
     /// in its place, with the library settings, the providers, the models of each task,
     /// the record of what models cost and the user's profile (see the module
-    /// documentation). Returns where the old library went.
+    /// documentation). Returns where the old library went, when the Trash says so.
     ///
-    /// Nothing changes when it is refused ([`StorageError::LibraryBusy`], or
-    /// [`StorageError::OtherFiles`] for a folder that holds more than a library) or when
-    /// the move fails: the library stays open as it was. If the new library can't be
-    /// created after the move, the old one is put back when nothing took its place;
-    /// otherwise [`StorageError::NotRecreated`] says where it is, and this library is
-    /// closed: every later call fails until the app opens a library again.
-    pub fn delete_library(&mut self, trash: MoveToTrash<'_>) -> Result<PathBuf> {
+    /// Nothing changes when it is refused: [`StorageError::LibraryBusy`],
+    /// [`StorageError::LibraryIsLink`] for a library path that is a link, or
+    /// [`StorageError::OtherFiles`] for a folder that holds more than a library. When the
+    /// move fails, [`StorageError::TrashFailed`]: nothing was deleted, and the library is
+    /// open again unless that failed too. The lock is held from start to end, so no other
+    /// Trama opens the library meanwhile.
+    ///
+    /// If the new library can't be created after the move, what was made in its place
+    /// (only Trama's own files) is removed and the old library is put back and opened
+    /// again ([`StorageError::PutBack`]). If even that can't be done,
+    /// [`StorageError::NotRecreated`] says where the old library is in the Trash, and this
+    /// library is closed, its lock released: every later call fails until the app opens a
+    /// library again.
+    pub fn delete_library(&mut self, trash: MoveToTrash<'_>) -> Result<Option<PathBuf>> {
         if let Some(busy) = self.start_over_busy()? {
             return Err(StorageError::LibraryBusy(busy));
         }
         let root = self.root.clone();
+        // A link would go to the Trash alone, and the library would stay where it points.
+        if root.symlink_metadata()?.file_type().is_symlink() {
+            let target = std::fs::read_link(&root)?;
+            return Err(StorageError::LibraryIsLink(root, target));
+        }
         check_only_library(&root)?;
         let carried = Carried::read(&self.conn)?;
 
         // The database is closed before the folder moves. SQLite deletes the write-ahead
         // log by its path when the last connection closes: closed after the move, it
-        // would delete the log of the new library created at the same path.
-        self.close()?;
+        // would delete the log of the new library created at the same path. The lock
+        // stays held through the move, so no other Trama opens the library meanwhile.
+        self.close_database()?;
         let trashed = match trash(&root) {
             Ok(path) => path,
             Err(err) => {
-                self.reopen()?;
-                return Err(err.into());
+                let reopened = self
+                    .reopen()
+                    .inspect_err(|reopen| {
+                        eprintln!("trama: the library could not be opened again: {reopen}");
+                    })
+                    .is_ok();
+                return Err(StorageError::TrashFailed {
+                    reason: err.to_string(),
+                    reopened,
+                });
             }
         };
-        match self.create_in_place(&carried) {
-            Ok(()) => Ok(trashed),
-            Err(err) => {
-                eprintln!(
-                    "trama: the library went to the Trash ({}), but no new one could be created: {err}",
-                    trashed.display()
-                );
-                // Put back only where nothing at all took its place.
-                if root.symlink_metadata().is_err() && std::fs::rename(&trashed, &root).is_ok() {
-                    self.reopen()?;
-                    return Err(err);
-                }
-                Err(StorageError::NotRecreated {
-                    trashed,
-                    reason: err.to_string(),
-                })
+        let reason = if root.symlink_metadata().is_ok() {
+            // Not created over something that took the folder's place since the move.
+            format!("{} is no longer free", root.display())
+        } else {
+            match self.create_in_place(&carried) {
+                Ok(()) => return Ok(trashed),
+                Err(err) => err.to_string(),
             }
+        };
+        eprintln!(
+            "trama: the library went to the Trash ({}), but no new one could be created: {reason}",
+            trashed.as_deref().map_or_else(
+                || "the Trash did not say where".into(),
+                |path| path.display().to_string()
+            )
+        );
+        // The old library goes back where it was, in place of what was made there.
+        let put = match &trashed {
+            Some(trashed) => put_back(&root, trashed),
+            None => Err(std::io::Error::other("the Trash did not say where it is")),
+        };
+        if let Err(err) = put {
+            eprintln!("trama: the library could not be put back: {err}");
+            // Closed for good: its lock goes too, so it can be opened from wherever the
+            // user puts it back.
+            if let Err(err) = self.lock.unlock() {
+                eprintln!("trama: cannot release the library lock: {err}");
+            }
+            return Err(StorageError::NotRecreated { trashed, reason });
         }
+        let reopened = self
+            .reopen()
+            .inspect_err(|reopen| {
+                eprintln!("trama: the library could not be opened again: {reopen}");
+            })
+            .is_ok();
+        Err(StorageError::PutBack { reason, reopened })
     }
 
-    /// Closes the database and releases the lock, leaving an empty in-memory database in
-    /// their place until [`Library::reopen`] or [`Library::create_in_place`].
-    fn close(&mut self) -> Result<()> {
+    /// Closes the database, leaving an empty in-memory one in its place until
+    /// [`Library::reopen`] or [`Library::create_in_place`]. The lock stays held.
+    fn close_database(&mut self) -> Result<()> {
         let conn = std::mem::replace(&mut self.conn, Connection::open_in_memory()?);
         if let Err((conn, err)) = conn.close() {
             self.conn = conn;
             return Err(err.into());
         }
-        self.lock.unlock()?;
         Ok(())
     }
 
-    /// Opens the library in its folder again after [`Library::close`], without the
-    /// repairs of a start: jobs may be running.
+    /// Opens the library in its folder again after [`Library::close_database`], under
+    /// the lock still held and without the repairs of a start: jobs may be running.
     fn reopen(&mut self) -> Result<()> {
-        let clock = std::mem::replace(&mut self.clock, Box::new(super::SystemClock));
-        let recovery = std::mem::take(&mut self.recovery);
-        let mut reopened = Library::open_inner(self.root.clone(), clock, false)?;
-        reopened.recovery = recovery;
-        *self = reopened;
+        let held = self.lock.try_clone()?;
+        let opened = Opened::open(&self.root, self.now(), false, Some(held))?;
+        self.conn = opened.conn;
+        self.lock = opened.lock;
         Ok(())
     }
 
-    /// Creates a new library in the folder after [`Library::close`] and the move, with
-    /// what goes from the old one, in one transaction.
+    /// Creates a new library in the folder after [`Library::close_database`] and the
+    /// move, with what goes from the old one, in one transaction. Only once it is made
+    /// does the lock of the old library go.
     fn create_in_place(&mut self, carried: &Carried) -> Result<()> {
-        let clock = std::mem::replace(&mut self.clock, Box::new(super::SystemClock));
-        let mut fresh = Library::open_inner(self.root.clone(), clock, true)?;
-        fresh.transaction(|fresh| carried.write(&fresh.conn))?;
-        *self = fresh;
+        let mut opened = Opened::open(&self.root, self.now(), true, None)?;
+        let transaction = opened.conn.transaction()?;
+        carried.write(&transaction)?;
+        transaction.commit()?;
+        self.conn = opened.conn;
+        self.lock = opened.lock;
+        self.recovery = opened.recovery;
         Ok(())
     }
 }

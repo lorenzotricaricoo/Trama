@@ -102,18 +102,13 @@ impl Setup {
     }
 
     /// A "Trash" in the test's temporary folder: a rename, like the Finder's.
-    fn trash(&self) -> impl Fn(&Path) -> std::io::Result<PathBuf> + use<> {
+    fn trash(&self) -> impl Fn(&Path) -> std::io::Result<Option<PathBuf>> + use<> {
         let into = self.trash_dir();
         move |path: &Path| {
-            assert!(
-                path.starts_with(std::env::temp_dir().canonicalize().unwrap())
-                    || path.starts_with(std::env::temp_dir()),
-                "only a temporary folder may be trashed here: {}",
-                path.display()
-            );
+            assert_temporary(path);
             let to = into.join("Library");
             std::fs::rename(path, &to)?;
-            Ok(to)
+            Ok(Some(to))
         }
     }
 
@@ -129,6 +124,17 @@ impl Setup {
             b"weights"
         );
     }
+}
+
+/// Every fake Trash here moves only what is in a temporary folder.
+#[track_caller]
+fn assert_temporary(path: &Path) {
+    assert!(
+        path.starts_with(std::env::temp_dir().canonicalize().unwrap())
+            || path.starts_with(std::env::temp_dir()),
+        "only a temporary folder may be trashed here: {}",
+        path.display()
+    );
 }
 
 /// Rows per table, read with a connection of the test's own.
@@ -525,6 +531,23 @@ fn clearing_what_the_curator_knows_keeps_the_sources_and_reads_them_again() {
         }
     );
 
+    let before_search: BTreeMap<&str, i64> = ["text_search", "segment_search"]
+        .into_iter()
+        .map(|table| {
+            (
+                table,
+                count(&root, &format!("SELECT COUNT(*) FROM {table}")),
+            )
+        })
+        .collect();
+    assert!(before_search.values().all(|rows| *rows > 0));
+    let me = setup.library.me().unwrap().id;
+    let knowledge_rows = count(
+        &root,
+        &format!("SELECT COUNT(*) FROM knowledge_search WHERE ref <> '{me}'"),
+    );
+    assert!(knowledge_rows > 0, "the fixture indexes no knowledge");
+
     let to_read = setup.library.clear_curator_knowledge().unwrap();
     assert_eq!(to_read, 2);
 
@@ -542,6 +565,21 @@ fn clearing_what_the_curator_knows_keeps_the_sources_and_reads_them_again() {
         1
     );
     assert_eq!(after["person_alias"], 1);
+    // The search over the knowledge finds only the user; the search over the sources
+    // is as it was.
+    assert_eq!(
+        count(
+            &root,
+            "SELECT COUNT(*) FROM knowledge_search
+             WHERE NOT (kind = 'person' AND ref = (SELECT id FROM person WHERE is_me = 1))"
+        ),
+        0
+    );
+    assert!(count(&root, "SELECT COUNT(*) FROM knowledge_search") > 0);
+    for table in ["text_search", "segment_search"] {
+        let sql = format!("SELECT COUNT(*) FROM {table}");
+        assert_eq!(count(&root, &sql), before_search[table], "{table} changed");
+    }
     // The curator's jobs go; the summary waiting to run stays.
     let jobs: Vec<(JobKind, Option<Id>)> = setup
         .library
@@ -650,16 +688,51 @@ fn the_reading_again_waits_for_the_budget_like_the_backlog() {
 }
 
 #[test]
-fn a_source_added_after_clearing_is_read_once_not_twice() {
+fn a_source_from_the_very_millisecond_of_the_clear_is_read_again() {
     let mut setup = Setup::new();
     fill(&mut setup.library, &setup.clock);
+    // Created in the same millisecond as the clear, just before it: the clock does not
+    // move in between.
+    let last = setup.library.create_note("Last", "Just before").unwrap();
     setup.library.clear_curator_knowledge().unwrap();
-    setup.clock.advance(1);
-    let new = setup.library.create_note("New", "Recorded after").unwrap();
-    // Not part of the backlog: its own job reads it, as for any new source.
     let backlog = setup.library.curator_backlog().unwrap();
-    assert_eq!(backlog.total, 2);
-    assert!(!setup.library.needs_backlog_reread(new.id).unwrap());
+    assert_eq!(backlog.total, 3);
+    assert!(last.created_at < setup.library.curator_since().unwrap());
+}
+
+/// With the system clock: a source created right after the clear, even in the same
+/// millisecond, is not in the backlog, so the backlog never queues it and only its own
+/// job reads it, once. Done many times, since one try lands in the same millisecond only
+/// sometimes.
+#[test]
+fn a_source_added_right_after_clearing_is_left_to_its_own_job() {
+    let temp = TempDir::new().unwrap();
+    let mut library = Library::open(temp.path().join("Library")).unwrap();
+    let mut earlier = 0;
+    for round in 0..30 {
+        library.create_note("Before", "Before the clear").unwrap();
+        earlier += 1;
+        library.clear_curator_knowledge().unwrap();
+        let after = library.create_note("After", "After the clear").unwrap();
+        let since = library.curator_since().unwrap();
+        assert!(
+            after.created_at >= since,
+            "round {round}: created at {} with the backlog up to {since}",
+            after.created_at
+        );
+        assert_eq!(library.curator_backlog().unwrap().total, earlier);
+        // The next round's clear makes it an earlier source too.
+        earlier += 1;
+    }
+    // The backlog queues only the earlier sources, never one created after the clear.
+    let mut queued = 0;
+    while let Some(source) = library.next_backlog_source().unwrap() {
+        let job = library.enqueue_job(JobKind::Curate, source).unwrap();
+        library.claim_job(&[JobKind::Curate]).unwrap();
+        library.finish_job(job.id).unwrap();
+        queued += 1;
+    }
+    assert_eq!(queued, earlier - 1);
 }
 
 #[test]
@@ -730,7 +803,7 @@ fn deleting_the_library_moves_it_to_the_trash_and_starts_an_empty_one() {
     let root = setup.root();
     let trash = setup.trash();
 
-    let trashed = setup.library.delete_library(&trash).unwrap();
+    let trashed = setup.library.delete_library(&trash).unwrap().unwrap();
     assert_eq!(trashed, setup.trash_dir().join("Library"));
     assert_eq!(setup.library.root(), root);
 
@@ -788,7 +861,7 @@ fn deleting_is_refused_while_a_meeting_records_or_is_transcribed() {
     let moved = std::cell::Cell::new(false);
     let trash = |path: &Path| {
         moved.set(true);
-        Ok(path.to_path_buf())
+        Ok(Some(path.to_path_buf()))
     };
     let recording = setup
         .library
@@ -837,16 +910,17 @@ fn when_the_move_fails_the_library_stays_open_as_it_was() {
     let filled = fill(&mut setup.library, &setup.clock);
     let root = setup.root();
     let before = row_counts(&root);
-    let trash = |_: &Path| -> std::io::Result<PathBuf> {
+    let trash = |_: &Path| -> std::io::Result<Option<PathBuf>> {
         Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             "the Trash refused",
         ))
     };
 
+    // The move's own error, and that the library is open again.
     assert!(matches!(
         setup.library.delete_library(&trash),
-        Err(StorageError::Io(_))
+        Err(StorageError::TrashFailed { reason, reopened: true }) if reason == "the Trash refused"
     ));
     assert_eq!(row_counts(&root), before);
     assert_eq!(setup.library.projects().unwrap().len(), 1);
@@ -867,12 +941,12 @@ fn when_no_new_library_can_be_made_the_old_one_is_whole_in_the_trash() {
     let trash = |path: &Path| {
         std::fs::rename(path, &into)?;
         std::fs::write(path, b"in the way")?;
-        Ok(into.clone())
+        Ok(Some(into.clone()))
     };
 
     let err = setup.library.delete_library(&trash).unwrap_err();
     assert!(
-        matches!(&err, StorageError::NotRecreated { trashed, .. } if *trashed == into),
+        matches!(&err, StorageError::NotRecreated { trashed, .. } if trashed.as_deref() == Some(into.as_path())),
         "{err:?}"
     );
     // What took its place is left alone.
@@ -899,7 +973,7 @@ fn when_the_new_library_cannot_be_written_the_old_one_is_whole_in_the_trash() {
         let mut readonly = std::fs::metadata(&app_data)?.permissions();
         readonly.set_readonly(true);
         std::fs::set_permissions(&app_data, readonly)?;
-        Ok(into.clone())
+        Ok(Some(into.clone()))
     };
     let err = setup.library.delete_library(&trash);
     let mut writable = std::fs::metadata(&app_data).unwrap().permissions();
@@ -908,11 +982,137 @@ fn when_the_new_library_cannot_be_written_the_old_one_is_whole_in_the_trash() {
     std::fs::set_permissions(&app_data, writable).unwrap();
 
     assert!(
-        matches!(&err, Err(StorageError::NotRecreated { trashed, .. }) if *trashed == into),
+        matches!(&err, Err(StorageError::NotRecreated { trashed, .. }) if trashed.as_deref() == Some(into.as_path())),
         "{err:?}"
     );
     setup.assert_app_files_intact();
     let old = Library::open(&into).unwrap();
     assert!(old.source(filled.note.id).is_ok());
     assert_eq!(old.projects().unwrap().len(), 1);
+}
+
+/// The new library is made in the folder, then can't be written: what was made there
+/// goes, and the old library is back where it was, open, with everything it had.
+#[test]
+fn when_the_new_library_cannot_be_written_the_old_one_is_put_back() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    // A model of a task that no provider lists: the old database allows it (the test's
+    // connection does not check foreign keys), the new one refuses it once copied.
+    Connection::open(root.join(DATABASE_FILE))
+        .unwrap()
+        .execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             INSERT INTO task_model (task, provider_id, model_id, updated_at)
+             VALUES ('test_task', 'no-such-provider', 'no-such-model', 0);",
+        )
+        .unwrap();
+    let before = row_counts(&root);
+    let made = std::cell::Cell::new(false);
+    let trash = setup.trash();
+    let trash = |path: &Path| {
+        let moved = trash(path);
+        made.set(true);
+        moved
+    };
+
+    let err = setup.library.delete_library(&trash).unwrap_err();
+    assert!(made.get(), "the library was not moved");
+    assert!(
+        matches!(&err, StorageError::PutBack { reopened: true, .. }),
+        "{err:?}"
+    );
+    // Back in place, whole, and open: nothing of the new library is left.
+    assert_eq!(std::fs::read_dir(setup.trash_dir()).unwrap().count(), 0);
+    assert_eq!(row_counts(&root), before);
+    assert!(root.join(&filled.audio).is_file());
+    assert_eq!(setup.library.projects().unwrap().len(), 1);
+    assert!(setup.library.source(filled.meeting.id).is_ok());
+    setup.library.create_note("After", "Still here").unwrap();
+    assert!(matches!(Library::open(&root), Err(StorageError::Locked(_))));
+    setup.assert_app_files_intact();
+    drop(setup.library);
+    let reopened = Library::open(&root).unwrap();
+    assert!(reopened.source(filled.note.id).is_ok());
+    assert_eq!(reopened.open_doubts().unwrap().len(), 1);
+}
+
+/// No other Trama can open the library while it moves: the lock is held through the
+/// move, and only the new library's lock replaces it.
+#[test]
+fn the_library_stays_locked_while_it_moves() {
+    let mut setup = Setup::new();
+    fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let opened_meanwhile = std::cell::Cell::new(None);
+    let trash = setup.trash();
+    let trash = |path: &Path| {
+        opened_meanwhile.set(Some(matches!(
+            Library::open(path),
+            Err(StorageError::Locked(_))
+        )));
+        trash(path)
+    };
+    setup.library.delete_library(&trash).unwrap();
+    assert_eq!(opened_meanwhile.get(), Some(true), "it could be opened");
+    // The new library is this process's too.
+    assert!(matches!(Library::open(&root), Err(StorageError::Locked(_))));
+}
+
+#[test]
+fn a_library_path_that_is_a_link_is_not_deleted() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let link = root.with_file_name("Linked");
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+    let trash = setup.trash();
+    let trash_dir = setup.trash_dir();
+    let _temp = setup.temp;
+    drop(setup.library);
+    let mut library = Library::open(&link).unwrap();
+
+    assert!(matches!(
+        library.delete_library(&trash),
+        Err(StorageError::LibraryIsLink(path, target)) if path == link && target == root
+    ));
+    // Nothing moved, and the library still works.
+    assert_eq!(std::fs::read_dir(&trash_dir).unwrap().count(), 0);
+    assert!(link.is_symlink());
+    assert!(root.join(&filled.audio).is_file());
+    assert!(library.source(filled.note.id).is_ok());
+    library.create_note("After", "Still here").unwrap();
+}
+
+/// On disks that can't keep a file's metadata (exFAT, FAT, some shares), macOS writes a
+/// `._` file beside each file: those of the library's own files go with it.
+#[test]
+fn the_metadata_files_macos_writes_beside_the_library_do_not_stop_it() {
+    let mut setup = Setup::new();
+    fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    for name in ["._trama.db", "._audio", ".DS_Store"] {
+        std::fs::write(root.join(name), b"metadata").unwrap();
+    }
+    let trash = setup.trash();
+    let trashed = setup.library.delete_library(&trash).unwrap().unwrap();
+    assert!(trashed.join("._trama.db").is_file());
+    assert!(!root.join("._trama.db").exists());
+}
+
+/// The Trash may not say where the folder went: the library is deleted all the same,
+/// and no made-up path is given.
+#[test]
+fn when_the_trash_does_not_say_where_no_path_is_given() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let trash = setup.trash();
+    let silent = |path: &Path| trash(path).map(|_| None);
+    assert_eq!(setup.library.delete_library(&silent).unwrap(), None);
+    assert!(setup.library.source(filled.note.id).is_err());
+    assert_eq!(
+        setup.library.library_contents().unwrap(),
+        LibraryContents::default()
+    );
 }

@@ -131,24 +131,52 @@ impl Library {
 
     /// Like [`Library::open`], with the given clock.
     pub fn open_with_clock(root: impl AsRef<Path>, clock: Box<dyn Clock>) -> Result<Self> {
-        Self::open_inner(root.as_ref().to_path_buf(), clock, true)
+        let root = root.as_ref().to_path_buf();
+        let opened = Opened::open(&root, clock.now(), true, None)?;
+        Ok(Self {
+            root,
+            conn: opened.conn,
+            clock,
+            recovery: opened.recovery,
+            lock: opened.lock,
+        })
     }
+}
 
+/// The database, the lock and the repairs of a library just opened, without the clock,
+/// so that starting over (#153) can open a library again and keep its own.
+struct Opened {
+    conn: Connection,
+    recovery: Recovery,
+    lock: File,
+}
+
+impl Opened {
     /// Opens the library in `root`; `recover` repairs what a run that did not stop
     /// cleanly left (jobs left running, recordings cut short), which only a start may do.
-    fn open_inner(root: PathBuf, clock: Box<dyn Clock>, recover: bool) -> Result<Self> {
+    /// `held` is the lock of this library already held by the caller, which goes on
+    /// holding it; otherwise the lock file is opened and locked here.
+    fn open(root: &Path, now: Timestamp, recover: bool, held: Option<File>) -> Result<Self> {
         std::fs::create_dir_all(root.join(AUDIO_DIR))?;
 
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(root.join(LOCK_FILE))?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(StorageError::Locked(root)),
-            Err(TryLockError::Error(err)) => return Err(err.into()),
-        }
+        let lock = match held {
+            Some(lock) => lock,
+            None => {
+                let lock = File::options()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .open(root.join(LOCK_FILE))?;
+                match lock.try_lock() {
+                    Ok(()) => {}
+                    Err(TryLockError::WouldBlock) => {
+                        return Err(StorageError::Locked(root.to_path_buf()));
+                    }
+                    Err(TryLockError::Error(err)) => return Err(err.into()),
+                }
+                lock
+            }
+        };
 
         let mut conn = Connection::open(root.join(DATABASE_FILE))?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
@@ -160,22 +188,22 @@ impl Library {
         migrations::migrate(&mut conn, migrations::MIGRATIONS)?;
         conn.pragma_update(None, "foreign_keys", true)?;
         let recovery = if recover {
-            jobs::recover(&mut conn, clock.now())?
+            jobs::recover(&mut conn, now)?
         } else {
             Recovery::default()
         };
-        knowledge::ensure_me(&conn, clock.now())?;
-        backlog::ensure_curator_since(&conn, clock.now())?;
+        knowledge::ensure_me(&conn, now)?;
+        backlog::ensure_curator_since(&conn, now)?;
 
         Ok(Self {
-            root,
             conn,
-            clock,
             recovery,
             lock,
         })
     }
+}
 
+impl Library {
     /// The library folder.
     pub fn root(&self) -> &Path {
         &self.root

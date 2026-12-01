@@ -424,9 +424,25 @@ fn work(shared: &Shared) {
             sweep(shared);
             next_sweep = Some(now.saturating_add(SWEEP_INTERVAL_MS));
         }
-        let claimed = lock(&shared.library).claim_job(&kinds);
+        // The claimed job becomes the current one before the library is unlocked: a
+        // `cancel` or an `interrupt` made under the library lock (the library started
+        // over, #153) then either finds it current or finds no row to claim.
+        let claimed = {
+            let mut library = lock(&shared.library);
+            library.claim_job(&kinds).map(|claimed| {
+                claimed.map(|job| {
+                    let cancelled = Arc::new(AtomicBool::new(false));
+                    *shared
+                        .current
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner) =
+                        Some((job.id, Arc::clone(&cancelled)));
+                    (job, cancelled)
+                })
+            })
+        };
         match claimed {
-            Ok(Some(job)) => run(shared, job),
+            Ok(Some((job, cancelled))) => run(shared, job, cancelled),
             Ok(None) if fill_idle_queue(shared) => {}
             Ok(None) => {
                 let wait = {
@@ -538,16 +554,15 @@ pub fn next_month(at: Timestamp) -> Timestamp {
     month_start(month_start(at).saturating_add(32 * DAY_MS))
 }
 
-/// Runs one attempt of a claimed job and records the outcome.
-fn run(shared: &Shared, job: Job) {
-    let cancelled = Arc::new(AtomicBool::new(false));
-    *shared
-        .current
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some((job.id, Arc::clone(&cancelled)));
+/// Runs one attempt of a claimed job, already the current one with its `cancelled` flag,
+/// and records the outcome.
+fn run(shared: &Shared, job: Job, cancelled: Arc<AtomicBool>) {
     shared.emit(job.clone(), Some(0.0));
 
     let outcome = match shared.handler(job.kind) {
+        // Cancelled or interrupted before it started: the handler is not called, so no
+        // provider either, and nothing is stored below.
+        _ if cancelled.load(Ordering::SeqCst) => Ok(()),
         Some(handler) => {
             let ctx = JobContext {
                 library: Arc::clone(&shared.library),
