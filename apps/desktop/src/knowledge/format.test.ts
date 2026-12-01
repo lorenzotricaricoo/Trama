@@ -58,6 +58,26 @@ describe('plainQuote', () => {
     expect(plainQuote('## Done?\nYes')).toBe('Done? Yes');
   });
 
+  it('drops code fences, rules and setext underlines, which end the block before them', () => {
+    expect(plainQuote('Run it:\n```sh\nnpm test\n```\nThen merge')).toBe(
+      'Run it: npm test · Then merge',
+    );
+    expect(plainQuote('One part\n---\nAnother part')).toBe('One part · Another part');
+    expect(plainQuote('Above\n\n* * *\n\nBelow')).toBe('Above · Below');
+    expect(plainQuote('Next steps\n==========\nSend the keys')).toBe('Next steps · Send the keys');
+    expect(plainQuote('> ~~~\n> code\n> ~~~')).toBe('code');
+  });
+
+  it('keeps a number with a dot inside a paragraph, and drops it from a list item', () => {
+    expect(plainQuote('We moved the launch to\n2024. Then more came')).toBe(
+      'We moved the launch to 2024. Then more came',
+    );
+    expect(plainQuote('Steps\n1. plan\n2. build\n   it well\n3. ship')).toBe(
+      'Steps · plan · build it well · ship',
+    );
+    expect(plainQuote('Done:\n\n2. build')).toBe('Done: build');
+  });
+
   it('puts the separator asked for between two blocks', () => {
     expect(plainQuote('## Next steps\n- send the keys', ' ')).toBe('Next steps send the keys');
   });

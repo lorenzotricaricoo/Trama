@@ -114,11 +114,16 @@ export function personName(t: Translate, person: Pick<Person, 'name' | 'isMe'>):
   return person.name || (person.isMe ? t('person-me') : '');
 }
 
-/** A line of a note without its Markdown marks. */
-function plainLine(line: string): string {
+/** The marks that start a heading or a list item, after the quote markers. */
+const BULLET_MARK = /^(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?)/;
+const LIST_MARK = /^(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/;
+
+/** A line of a note without its Markdown marks. The number of a numbered item goes only
+ * when the line is one (`numbered`): inside a paragraph, `2024. Then more` keeps its year. */
+function plainLine(line: string, numbered: boolean): string {
   return line
     .replace(/^\s*(?:>\s*)*/, '')
-    .replace(/^(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/, '')
+    .replace(numbered ? LIST_MARK : BULLET_MARK, '')
     .replace(/!?\[\[([^\]]*)\]\]/g, '$1')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/(\*\*|__|~~)(.+?)\1/g, '$2')
@@ -132,41 +137,61 @@ function plainLine(line: string): string {
 /** Text that ends a sentence or a clause: what follows needs no separator. */
 const ENDS_CLAUSE = /[.,;:!?…]["'”’)\]]*$/;
 
-/** A line that starts a block of its own: a heading, a list item, a numbered item. */
-const STARTS_BLOCK = /^\s*(?:>\s*)*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s)/;
+/** A line that starts a block of its own wherever it is: a heading, a bulleted item. */
+const STARTS_BLOCK = /^\s*(?:>\s*)*(?:#{1,6}\s|[-*+]\s)/;
+/** A line that looks like a numbered item. It is one at the start of a block, in a list, or
+ * as item 1; inside a paragraph it is text (CommonMark's rule). */
+const NUMBERED = /^\s*(?:>\s*)*\d+[.)]\s/;
+const FIRST_NUMBERED = /^\s*(?:>\s*)*0*1[.)]\s/;
 /** A heading: the line after it starts a new block even without a blank line. */
 const HEADING = /^\s*(?:>\s*)*#{1,6}\s/;
 /** A line inside a block quote. */
 const QUOTED = /^\s*>/;
+/** Lines that show no text: a code fence, a rule, a setext heading's underline. Each ends
+ * the block before it. */
+const NO_TEXT = /^\s*(?:>\s*)*(?:`{3,}.*|~{3,}.*|([-*_])(?:\s*\1){2,}\s*|=+\s*|-+\s*)$/;
 
 /**
  * A quote from a note as plain text: the Markdown marks (emphasis, code, headings, list and
- * quote markers, links, images) are dropped and the lines run together on one. Between two
- * blocks (after a blank line or a heading, before a heading or a list item, into or out of
- * a block quote) goes `separator`, so a heading and the list under it don't read as one
- * sentence; not after a block that ends a sentence or a clause. A paragraph wrapped on
- * several lines goes on after a space, as Markdown shows it. Display only: the stored
- * quote is left as it is, so it still matches the source it is opened in.
+ * quote markers, links, images, code fences, rules) are dropped and the lines run together
+ * on one. Between two blocks (after a blank line, a heading or a rule, before a heading or a
+ * list item, into or out of a block quote) goes `separator`, so a heading and the list
+ * under it don't read as one sentence; not after a block that ends a sentence or a clause.
+ * A paragraph wrapped on several lines goes on after a space, as Markdown shows it. Display
+ * only: the stored quote is left as it is, so it still matches the source it is opened in.
  */
 export function plainQuote(quote: string, separator = ' · '): string {
   let text = '';
-  let blankBefore = false;
-  let afterHeading = false;
+  // The next line starts a block: the first one, or after a blank line, a heading, a rule.
+  let blockStart = true;
+  let inList = false;
   let quoted = false;
   for (const raw of quote.split(/\r\n?|\n/)) {
-    const line = plainLine(raw);
-    if (!line) {
-      blankBefore = true;
+    if (NO_TEXT.test(raw)) {
+      blockStart = true;
+      inList = false;
       continue;
     }
     const inQuote = QUOTED.test(raw);
+    const numbered: boolean =
+      NUMBERED.test(raw) &&
+      (blockStart || inList || inQuote !== quoted || FIRST_NUMBERED.test(raw));
+    const line = plainLine(raw, numbered);
+    if (!line) {
+      blockStart = true;
+      inList = false;
+      continue;
+    }
+    const heading = HEADING.test(raw);
+    const item: boolean = numbered || (STARTS_BLOCK.test(raw) && !heading);
     if (text) {
-      const boundary = blankBefore || afterHeading || STARTS_BLOCK.test(raw) || inQuote !== quoted;
+      const boundary = blockStart || item || heading || inQuote !== quoted;
       text += boundary && !ENDS_CLAUSE.test(text) ? separator : ' ';
     }
     text += line;
-    blankBefore = false;
-    afterHeading = HEADING.test(raw);
+    blockStart = heading;
+    // A wrapped line of an item stays in the list: the next number is an item too.
+    inList = item || (inList && !heading);
     quoted = inQuote;
   }
   return text;
