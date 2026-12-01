@@ -61,8 +61,8 @@ to write:
 The event is conservative: it may name a kind in which nothing changed, never miss one.
 A rolled-back `Library::transaction` sends nothing, and a nested one that is rolled back
 drops only what it wrote. Other failed writes (a rusqlite savepoint rolled back as the
-outermost transaction) may add their kinds to the next event: an extra read, never stale
-data. A write that SQLite's update hook would not see (a `DELETE` without a `WHERE` on a
+outermost transaction) may send an extra event, or add their kinds to the next one: an
+extra read, never stale data. A write that SQLite's update hook would not see (a `DELETE` without a `WHERE` on a
 table no foreign key or trigger involves) says what it changed with
 `Library::knowledge_changed`.
 
@@ -78,7 +78,10 @@ them. The query is `loading`, `ready` or `failed`. While a change of the knowled
 again it keeps the data it had; when `deps` change it has none until the new read is in,
 so a screen never shows another key's data. A failed read shows as failed, never as an
 empty list or as the old data, and nothing of the old data shows while it is tried
-again. `useKnowledgeRevision(kinds?)` is for what must react to a change without reading
+again. One read is in flight at a time, with one queued after it: the changes that come
+meanwhile are read once, when it returns, so a burst of events costs at most two reads,
+and the later one is shown; a change of `deps` reads at once and drops the old reads.
+`useKnowledgeRevision(kinds?)` is for what must react to a change without reading
 (the project page's history drawer). The project page (`projects`, `items`, `people`,
 `sources`, `pages`) and the trash list (`trash`) use them; the other screens move to them
 in #198.

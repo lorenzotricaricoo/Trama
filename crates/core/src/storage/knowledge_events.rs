@@ -149,8 +149,8 @@ impl Library {
     ///
     /// A rolled-back [`Library::transaction`] reports nothing, and a nested one drops
     /// only its own writes. Other failed writes (a rusqlite savepoint rolled back as the
-    /// outermost transaction) may add their kinds to the next report, with nothing
-    /// changed in them: an extra read, never stale data.
+    /// outermost transaction) may send an extra report, or add their kinds to the next
+    /// one, with nothing changed in them: an extra read, never stale data.
     ///
     /// The observer stays when starting over opens the database again (#153).
     pub fn observe_knowledge(
