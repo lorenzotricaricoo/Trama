@@ -997,3 +997,68 @@ button.pj-pers[data-hovered] {
     position: static;
   }
 }
+
+/* ---------- Less certain items (ADR 0010): folded under the confident ones */
+
+/* The folded row: as tall as a row, on the text's left edge, in the secondary colour. */
+.pj-fold-row {
+  display: block;
+  padding: 0;
+}
+
+.pj-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--mute);
+  font: inherit;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--d2);
+}
+
+.pj-fold[data-hovered] {
+  color: var(--ink);
+}
+
+.pj-fold[data-focus-visible] {
+  box-shadow: 0 0 0 2px var(--acc);
+}
+
+/* In the actions, the chevron sits in the check's column and the label on the text. */
+.pj-fold-row[data-check] .pj-fold {
+  gap: 12px;
+}
+
+.pj-fold-row[data-check] .pj-fold-ic {
+  width: 18px;
+}
+
+.pj-fold-ic {
+  flex: none;
+  font-size: 12px;
+  transition: transform var(--d2) var(--e-out);
+}
+
+.pj-fold-ic[data-open] {
+  transform: rotate(90deg);
+}
+
+/* A less certain item reads as "mentioned": the same row in the secondary colour, its
+   state quiet too. */
+[data-unsure] .pj-text,
+[data-unsure] .pj-act-text {
+  color: var(--mute);
+}
+
+[data-unsure] .chip.pj-status[data-open] {
+  background: var(--panel-2);
+  color: var(--mute);
+}

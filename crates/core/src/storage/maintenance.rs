@@ -1,6 +1,6 @@
 //! What the curator's maintenance pass reads and remembers (the `maintain` job, issue
-//! #88): profiles of people and projects to compare, the open actions and decisions in
-//! force, the merges the user undid, and the candidates the model already checked.
+//! #88): profiles of people and projects to compare, the merges the user undid, and the
+//! candidates the model already checked.
 //! The pass itself lives in `crate::curator::maintain`.
 
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use rusqlite::{OptionalExtension, params};
 
 use super::knowledge::{Doubt, Project, TargetKind};
-use super::knowledge::{DoubtKind, Evidence, Item, ItemFilter, ItemKind, ItemState, Person};
+use super::knowledge::{DoubtKind, Evidence, ItemFilter, ItemKind, Person};
 use super::{Id, Library, MAX_MERGE_DEPTH, Result, Timestamp, id_column};
 
 /// A person as the maintenance pass compares them.
@@ -33,19 +33,6 @@ pub struct ProjectProfile {
     pub sources: Vec<Id>,
     /// People quoted in those sources (merges followed), sorted.
     pub people: Vec<Id>,
-}
-
-/// An open action or a decision in force, with what the pass needs to judge it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ItemProfile {
-    pub item: Item,
-    /// Its quotes shown, oldest first.
-    pub quotes: Vec<Evidence>,
-    /// The sources of those quotes, in the same order, with when they happened.
-    pub sources: Vec<(Id, Timestamp)>,
-    /// The last time anything was heard of it: its newest quote's source, a change by
-    /// the user, or the item's creation when it has neither.
-    pub last_news: Timestamp,
 }
 
 impl Library {
@@ -207,76 +194,6 @@ impl Library {
             });
         }
         Ok(profiles)
-    }
-
-    /// Items of a kind in a state (open actions, decisions in force), oldest first, with
-    /// their sources and the last time anything was heard of them.
-    pub fn item_profiles(&self, kind: ItemKind, state: ItemState) -> Result<Vec<ItemProfile>> {
-        let filter = ItemFilter {
-            kind: Some(kind),
-            state: Some(state),
-            ..ItemFilter::default()
-        };
-        let mut versions: HashMap<Id, (Id, Timestamp)> = HashMap::new();
-        let mut profiles = Vec::new();
-        for entry in self.items(&filter)? {
-            let mut sources = Vec::with_capacity(entry.evidence.len());
-            for evidence in &entry.evidence {
-                let source = match versions.get(&evidence.version_id) {
-                    Some(source) => *source,
-                    None => {
-                        let version = self.version(evidence.version_id)?;
-                        let source = self.source(version.source_id)?;
-                        let pair = (source.id, source.occurred_at);
-                        versions.insert(evidence.version_id, pair);
-                        pair
-                    }
-                };
-                sources.push(source);
-            }
-            let by_user: Option<Timestamp> = self.conn.query_row(
-                "SELECT MAX(at) FROM change
-                 WHERE target_kind = 'item' AND target_id = ?1 AND actor = 'user'",
-                [entry.item.id.to_string()],
-                |row| row.get(0),
-            )?;
-            let heard = sources.iter().map(|(_, at)| *at).max();
-            let last_news = match (heard, by_user) {
-                (None, None) => entry.item.created_at,
-                (a, b) => a.max(b).unwrap_or(entry.item.created_at),
-            };
-            profiles.push(ItemProfile {
-                item: entry.item,
-                quotes: entry.evidence,
-                sources,
-                last_news,
-            });
-        }
-        Ok(profiles)
-    }
-
-    /// Sources not in the trash that happened after `after`: of a project (and the
-    /// projects merged into it), or of the whole library for `None`.
-    pub fn sources_after(&self, project: Option<Id>, after: Timestamp) -> Result<usize> {
-        let count: i64 = match project {
-            Some(project) => self.conn.query_row(
-                &format!(
-                    "{} SELECT COUNT(DISTINCT s.id) FROM assignment a
-                     JOIN source s ON s.id = a.source_id
-                     WHERE a.project_id IN (SELECT id FROM family) AND a.removed_at IS NULL
-                       AND s.deleted_at IS NULL AND s.occurred_at > ?2",
-                    super::knowledge::merged_family("project")
-                ),
-                params![project.to_string(), after],
-                |row| row.get(0),
-            )?,
-            None => self.conn.query_row(
-                "SELECT COUNT(*) FROM source WHERE deleted_at IS NULL AND occurred_at > ?1",
-                [after],
-                |row| row.get(0),
-            )?,
-        };
-        Ok(usize::try_from(count).unwrap_or(0))
     }
 
     /// Every doubt of a kind, in any state, oldest first.

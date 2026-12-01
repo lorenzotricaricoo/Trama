@@ -161,7 +161,8 @@ pub fn set_source_title(
 /// Sets the title of a source that is not in the trash (see [`set_source_title`]).
 fn rename_source(library: &mut Library, id: Id, title: &str) -> Result<TitlePayload, String> {
     crate::trash::ensure_not_trashed(library, id)?;
-    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    // On one line and as long as any title at most.
+    let title = trama_core::storage::title_line(title);
     let source = if title.is_empty() {
         library.reset_title(id)
     } else {
@@ -175,6 +176,22 @@ fn rename_source(library: &mut Library, id: Id, title: &str) -> Result<TitlePayl
 mod tests {
     use super::*;
     use trama_core::storage::SourceKind;
+
+    #[test]
+    fn a_meeting_title_has_the_same_character_limit_as_a_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let meeting = library.create_meeting("it", 7).unwrap();
+        let allowed = "🎧".repeat(200);
+        let title = format!("  {allowed}x  ");
+        assert_eq!(
+            rename_source(&mut library, meeting.id, &title)
+                .unwrap()
+                .title,
+            allowed
+        );
+        assert_eq!(library.source(meeting.id).unwrap().title, allowed);
+    }
 
     #[test]
     fn a_source_in_the_trash_cannot_be_renamed() {

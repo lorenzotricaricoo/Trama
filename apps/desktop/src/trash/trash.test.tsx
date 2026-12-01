@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useCallback, useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { createBundle, createTranslate } from '../i18n/catalogs';
 import { historyReason } from '../knowledge/HistoryDrawer';
@@ -13,7 +12,7 @@ import type { Navigation } from '../shell/navigation';
 import { Notice, useNotice } from '../shell/Notice';
 import type { TrashedSource } from './api';
 import { SourceMenu } from './SourceMenu';
-import { daysLeft } from './TrashList';
+import { TrashList, daysLeft } from './TrashList';
 import { noteName, trashBlocked, useMoveToTrash } from './useTrash';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -27,9 +26,21 @@ const core = vi.hoisted(() => ({
   refuse: null as string | null,
   /** list_trash rejects while true. */
   listFails: false,
+  notifyTrash: () => {},
   holdRestore: false,
   /** restore_source waits for these, by id (the request stays in flight). */
   held: new Map<string, () => void>(),
+}));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: async (name: string, handler: (event: unknown) => void) => {
+    let revision = 0;
+    if (name === 'knowledge')
+      // A source in or out of the trash changes both, as `knowledge_events.rs` says.
+      core.notifyTrash = () =>
+        handler({ payload: { revision: ++revision, kinds: ['sources', 'trash'] } });
+    return () => {};
+  },
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -53,6 +64,7 @@ vi.mock('@tauri-apps/api/core', () => ({
         if (!row) return Promise.reject('storage');
         core.rows = core.rows.filter((candidate) => candidate.id !== id);
         core.trash = [{ ...row, deletedAt: NOW, expiresAt: NOW + 30 * DAY }, ...core.trash];
+        core.notifyTrash();
         return Promise.resolve();
       }
       case 'restore_source': {
@@ -62,6 +74,7 @@ vi.mock('@tauri-apps/api/core', () => ({
           if (!row) return Promise.reject('storage');
           core.trash = core.trash.filter((candidate) => candidate.id !== id);
           core.rows = [...core.rows, row];
+          core.notifyTrash();
           return Promise.resolve();
         };
         if (core.holdRestore) {
@@ -73,10 +86,12 @@ vi.mock('@tauri-apps/api/core', () => ({
         if (!row) return Promise.reject('storage');
         core.trash = core.trash.filter((candidate) => candidate.id !== id);
         core.rows = [...core.rows, row];
+        core.notifyTrash();
         return Promise.resolve();
       }
       case 'delete_source_for_good':
         core.trash = core.trash.filter((candidate) => candidate.id !== id);
+        core.notifyTrash();
         return Promise.resolve();
       case 'list_trash':
         if (core.listFails) return Promise.reject('storage');
@@ -119,29 +134,20 @@ beforeEach(() => {
 /** Sources with the notice and the trash wired as in the app. */
 function Harness() {
   const notice = useNotice();
-  const [revision, setRevision] = useStateRevision();
-  const moveToTrash = useMoveToTrash(notice.show, setRevision);
+  const moveToTrash = useMoveToTrash(notice.show);
   return (
     <>
       <SourcesScreen
         jobs={[]}
-        revision={revision}
         onOpenMeeting={vi.fn()}
         onOpenNote={vi.fn()}
         onNewNote={vi.fn()}
         onTrash={moveToTrash}
-        onSourcesChanged={setRevision}
         onNotice={notice.show}
       />
       <Notice notice={notice.notice} onDismiss={notice.dismiss} />
     </>
   );
-}
-
-function useStateRevision(): [number, () => void] {
-  const [revision, setRevision] = useState(0);
-  const bump = useCallback(() => setRevision((current) => current + 1), []);
-  return [revision, bump];
 }
 
 function showSources() {
@@ -240,10 +246,13 @@ describe('The Trash filter', () => {
     // The project filter and the search don't apply to the trash.
     expect(screen.queryByRole('button', { name: /All projects/ })).toBeNull();
 
+    const listed = commands('list_trash').length;
     await user.click(within(list).getByRole('button', { name: 'Restore “Kickoff”' }));
     await waitFor(() => expect(commands('restore_source')[0]?.args).toEqual({ id: 'm9' }));
     await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(1));
     expect(screen.getByRole('status')).toHaveTextContent('“Kickoff” is back in Sources');
+    // One read of the trash per restore, from the change the core announces (FE-19).
+    expect(commands('list_trash')).toHaveLength(listed + 1);
   });
 
   it('deletes for good only after a confirmation that says it cannot be undone', async () => {
@@ -260,10 +269,12 @@ describe('The Trash filter', () => {
 
     await user.click(within(list).getByRole('button', { name: 'Delete “Old plan” for good' }));
     dialog = await screen.findByRole('alertdialog');
+    const listed = commands('list_trash').length;
     await user.click(within(dialog).getByRole('button', { name: 'Delete for good' }));
     await waitFor(() => expect(commands('delete_source_for_good')[0]?.args).toEqual({ id: 'n9' }));
     await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(1));
     expect(screen.getByRole('status')).toHaveTextContent('“Old plan” deleted for good');
+    expect(commands('list_trash')).toHaveLength(listed + 1);
   });
 
   it('keeps each row disabled until its own request settles', async () => {
@@ -412,5 +423,27 @@ describe('Helpers', () => {
     expect(historyReason(it_, entry)).toBe('fonte nel cestino: Kickoff');
     expect(historyReason(t, { ...entry, reasonSource: null })).toBe('source in the trash');
     expect(historyReason(t, { ...entry, reason: null })).toBeNull();
+  });
+});
+
+describe('Day labels in the trash', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('shows “yesterday” for what was moved there when the window stays open past midnight', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 10, 30, 23, 59, 30));
+    const moved = new Date(2026, 10, 30, 10).getTime();
+    core.trash = [{ ...SYNC, deletedAt: moved, expiresAt: moved + 30 * DAY }];
+    render(
+      <I18nProvider locale="en">
+        <TrashList onNotice={vi.fn()} />
+      </I18nProvider>,
+    );
+    const list = await screen.findByRole('grid', { name: 'Sources in the trash' });
+    expect(within(list).getByRole('row')).not.toHaveTextContent('yesterday');
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(within(list).getByRole('row')).toHaveTextContent('yesterday');
   });
 });

@@ -62,8 +62,8 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, accent: &str) {
     #[cfg(target_os = "macos")]
     {
         let png = find(ICONS, accent);
-        if let Err(err) = app.run_on_main_thread(move || set(png)) {
-            eprintln!("trama: cannot change the Dock icon: {err}");
+        if app.run_on_main_thread(move || set(png)).is_err() {
+            trama_core::diagnostic!("WARN", "cannot change the Dock icon");
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -77,13 +77,13 @@ fn set(png: Option<&'static [u8]>) {
     use objc2_foundation::NSData;
 
     let Some(mtm) = MainThreadMarker::new() else {
-        eprintln!("trama: the Dock icon can only change on the main thread");
+        trama_core::diagnostic!("WARN", "the Dock icon can only change on the main thread");
         return;
     };
     let image =
         png.and_then(|bytes| NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(bytes)));
     if png.is_some() && image.is_none() {
-        eprintln!("trama: cannot read the Dock icon");
+        trama_core::diagnostic!("WARN", "cannot read the Dock icon");
         return;
     }
     let app = NSApplication::sharedApplication(mtm);

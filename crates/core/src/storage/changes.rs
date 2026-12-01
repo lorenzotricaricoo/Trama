@@ -540,9 +540,9 @@ fn insert_change(conn: &Connection, row: ChangeRow<'_>) -> Result<()> {
     conn.execute(
         "INSERT INTO change (id, at, actor, operation, target_kind, target_id, before, after,
              curation_id, confidence, doubt_id, depends_on_id, undoes_id, state, fingerprint,
-             source_id, reason)
+             source_id, reason, model)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'applied', ?14,
-                 ?15, ?16)",
+                 ?15, ?16, (SELECT model FROM curation WHERE id = ?9))",
         params![
             row.id.to_string(),
             row.now,

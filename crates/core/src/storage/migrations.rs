@@ -21,6 +21,8 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0009_maintenance.sql"),
     include_str!("migrations/0010_page_sections.sql"),
     include_str!("migrations/0011_curation_replies.sql"),
+    include_str!("migrations/0012_retired_doubts.sql"),
+    include_str!("migrations/0013_change_model.sql"),
 ];
 
 /// Schema version written by this build.
@@ -580,6 +582,8 @@ mod tests {
 
     #[test]
     fn doubts_gain_same_project_and_keep_their_changes() {
+        // Up to 0.2.2: the open `item` doubt below would be retired after (ADR 0010).
+        let migrations = &MIGRATIONS[..11];
         let mut conn = memory();
         migrate(&mut conn, &MIGRATIONS[..8]).unwrap();
         conn.execute_batch(
@@ -603,7 +607,7 @@ mod tests {
             )
             .is_err()
         );
-        migrate(&mut conn, MIGRATIONS).unwrap();
+        migrate(&mut conn, migrations).unwrap();
         let doubt: Option<String> = conn
             .query_row(
                 "SELECT doubt_id FROM change WHERE id = '01900000-0000-7000-8000-0000000000b2'",
@@ -707,6 +711,111 @@ mod tests {
             .unwrap();
         assert_eq!(count("curation_reply"), 0);
         assert_eq!(count("curation"), curations - 1);
+    }
+
+    /// Schema version of a library written by 0.2.2.
+    const RELEASE_0_2_2: usize = 11;
+
+    /// ADR 0010: a 0.2.2 library opened by this version has no doubt of the retired kinds
+    /// left in the queue; the answered ones, and the other kinds, stay as they were.
+    #[test]
+    fn a_0_2_2_library_has_no_retired_doubt_left_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let doubts = [
+            ("a1", "item", "open"),
+            ("a2", "item", "skipped"),
+            ("a3", "item", "answered"),
+            ("a4", "close_action", "open"),
+            ("a5", "close_action", "answered"),
+            ("a6", "replace_decision", "skipped"),
+            ("a7", "replace_decision", "answered"),
+            ("a8", "item", "obsolete"),
+            ("a9", "assignment", "open"),
+            ("aa", "same_person", "skipped"),
+            ("ab", "new_project", "open"),
+            ("ac", "same_project", "answered"),
+        ];
+        let id = |suffix: &str| format!("01900000-0000-7000-8000-0000000000{suffix}");
+        {
+            let mut conn = Connection::open(dir.path().join(super::super::DATABASE_FILE)).unwrap();
+            conn.pragma_update(None, "foreign_keys", true).unwrap();
+            migrate(&mut conn, &MIGRATIONS[..RELEASE_0_2_2]).unwrap();
+            for (suffix, kind, state) in doubts {
+                let answer = (state == "answered").then_some(r#"{"option":"no"}"#);
+                conn.execute(
+                    "INSERT INTO doubt (id, kind, question, state, answer, created_at)
+                     VALUES (?1, ?2, '{}', ?3, ?4, 1)",
+                    rusqlite::params![id(suffix), kind, state, answer],
+                )
+                .unwrap();
+            }
+        }
+
+        let library = super::super::Library::open(dir.path()).unwrap();
+        assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
+        for (suffix, kind, before) in doubts {
+            let retired = ["item", "close_action", "replace_decision"].contains(&kind);
+            let expected = if retired && matches!(before, "open" | "skipped") {
+                "obsolete"
+            } else {
+                before
+            };
+            let (state, answer): (String, Option<String>) = library
+                .conn
+                .query_row(
+                    "SELECT state, answer FROM doubt WHERE id = ?1",
+                    [id(suffix)],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(state, expected, "{kind} {before}");
+            assert_eq!(answer.is_some(), before == "answered", "{kind} {before}");
+        }
+    }
+
+    /// #213: each change keeps the model of its run, so purging the source (which removes
+    /// the run) does not change how confident its items read.
+    #[test]
+    fn changes_keep_the_model_of_their_run() {
+        let mut conn = memory();
+        migrate(&mut conn, &MIGRATIONS[..12]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO source (id, kind, title, title_origin, occurred_at, created_at, updated_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a1', 'note', 'N', 'user', 1, 1, 1);
+             INSERT INTO source_version (id, source_id, number, origin, body, created_at, edited_at, sealed_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a2', '01900000-0000-7000-8000-0000000000a1',
+                     1, 'editor', 'Atlas', 1, 1, 1);
+             INSERT INTO curation (id, version_id, model, prompt_version, state, started_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a3', '01900000-0000-7000-8000-0000000000a2',
+                     'claude-haiku-5-5', 'curator-v5', 'done', 1);
+             INSERT INTO change (id, at, actor, operation, target_kind, target_id, after,
+                                 curation_id, confidence, state)
+             VALUES ('01900000-0000-7000-8000-0000000000b1', 1, 'curator', 'create', 'item',
+                     '01900000-0000-7000-8000-0000000000c1', '{}',
+                     '01900000-0000-7000-8000-0000000000a3', 0.85, 'applied');
+             INSERT INTO change (id, at, actor, operation, target_kind, target_id, after, state)
+             VALUES ('01900000-0000-7000-8000-0000000000b2', 1, 'user', 'create', 'project',
+                     '01900000-0000-7000-8000-0000000000c2', '{}', 'applied');",
+        )
+        .unwrap();
+        migrate(&mut conn, MIGRATIONS).unwrap();
+        // The run goes with its source; the model stays on the change.
+        conn.execute(
+            "DELETE FROM source WHERE id = '01900000-0000-7000-8000-0000000000a1'",
+            [],
+        )
+        .unwrap();
+        let models: Vec<(Option<String>, Option<String>)> = conn
+            .prepare("SELECT curation_id, model FROM change ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            models,
+            vec![(None, Some("claude-haiku-5-5".to_owned())), (None, None)]
+        );
     }
 
     #[test]

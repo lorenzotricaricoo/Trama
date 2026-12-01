@@ -12,7 +12,14 @@ import { REASONS as SKIP_REASONS } from '../notes/importNotes';
 import { NEED_STEPS } from '../onboarding/SetupTile';
 import { STEPS } from '../onboarding/steps';
 import { CURATOR_TASKS } from '../profile/CuratorWelcome';
-import { LEAVES_ITEMS, MODEL_FACTS, MODEL_STATES, RETENTIONS, TASKS } from '../settings/api';
+import {
+  LEAVES_ITEMS,
+  MODEL_FACTS,
+  MODEL_STATES,
+  RETENTIONS,
+  START_OVER_BUSY,
+  TASKS,
+} from '../settings/api';
 import { createBundle, SUPPORTED_LOCALES } from './catalogs';
 
 /**
@@ -37,6 +44,10 @@ const TEMPLATES: {
   { id: (value) => `settings-task-${value}`, values: TASKS, suffixes: ['', '-desc'] },
   { id: (value) => `settings-leaves-${value}`, values: LEAVES_ITEMS, suffixes: ['', '-desc'] },
   { id: (value) => `settings-model-state-${value}`, values: MODEL_STATES },
+  {
+    id: (value) => `settings-start-over-${value.replace(/_/g, '-')}`,
+    values: START_OVER_BUSY,
+  },
   { id: (value) => `settings-model-fact-${value}`, values: MODEL_FACTS, suffixes: ['', '-desc'] },
   { id: (value) => `curator-welcome-proposed-${value}`, values: CURATOR_TASKS },
   { id: (value) => `curator-welcome-task-${value}`, values: CURATOR_TASKS },

@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -28,6 +28,8 @@ import { Citations, type OpenCitation } from './Citations';
 import { useDay } from './format';
 import './history.css';
 import { rise } from './Tile';
+import { READ_ONCE, useCoreQuery } from './useCoreQuery';
+import type { KnowledgeKind } from './useKnowledgeRevision';
 
 interface OverviewProps {
   overview: OverviewData | null;
@@ -178,6 +180,9 @@ function Statements({
 
 type Rows = { state: 'loading' } | { state: 'ready'; rows: PageVersionRow[] } | { state: 'failed' };
 
+/** The versions of a page are its own. */
+const VERSIONS: readonly KnowledgeKind[] = ['pages'];
+
 /** Date and time of a version: two can be written on the same day. */
 function useMoment() {
   const { locale } = useI18n();
@@ -214,41 +219,23 @@ export function PageVersionsDialog({
 }) {
   const { t } = useI18n();
   const moment = useMoment();
-  const [rows, setRows] = useState<Rows>({ state: 'loading' });
-  const [selected, setSelected] = useState(currentId);
-  const [version, setVersion] = useState<PageVersion | null | 'failed'>(null);
-
-  useEffect(() => {
-    let active = true;
-    listPageVersions(pageId)
-      .then((list) => {
-        if (!active) return;
-        setRows({ state: 'ready', rows: list });
-        if (!list.some((row) => row.id === currentId) && list[0]) setSelected(list[0].id);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot list the versions of the page', error);
-        if (active) setRows({ state: 'failed' });
-      });
-    return () => {
-      active = false;
-    };
-  }, [pageId, currentId]);
-
-  useEffect(() => {
-    let active = true;
-    getPageVersion(selected)
-      .then((read) => {
-        if (active) setVersion(read);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read the version of the page', error);
-        if (active) setVersion('failed');
-      });
-    return () => {
-      active = false;
-    };
-  }, [selected]);
+  // The versions, read again when the curator writes a new one.
+  const list = useCoreQuery(() => listPageVersions(pageId), [pageId], { kinds: VERSIONS });
+  const rows: Rows =
+    list.status === 'failed'
+      ? { state: 'failed' }
+      : list.data === undefined
+        ? { state: 'loading' }
+        : { state: 'ready', rows: list.data };
+  // The version picked; else the current one, or the latest when the current isn't listed.
+  const [picked, setSelected] = useState<string | null>(null);
+  const fallback =
+    list.data && !list.data.some((row) => row.id === currentId) ? list.data[0]?.id : undefined;
+  const selected = picked ?? fallback ?? currentId;
+  // A version, once written, does not change: it is read once.
+  const read = useCoreQuery(() => getPageVersion(selected), [selected], { kinds: READ_ONCE });
+  const version: PageVersion | null | 'failed' =
+    read.status === 'failed' ? 'failed' : (read.data ?? null);
 
   const selectedRow = rows.state === 'ready' ? rows.rows.find((row) => row.id === selected) : null;
   const shown = version && version !== 'failed' && version.overview.versionId === selected;

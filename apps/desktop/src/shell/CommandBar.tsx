@@ -20,6 +20,8 @@ import { useI18n } from '../i18n/I18nProvider';
 import type { ItemKind } from '../knowledge/api';
 import { personName } from '../knowledge/format';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
+import { useCoreQuery, useKeptWhileLoading } from '../knowledge/useCoreQuery';
+import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease, spring } from '../motion';
 import { searchSources, type SearchResult, type SourceRow } from '../notes/api';
 import { formatClock } from '../recording/format';
@@ -42,6 +44,7 @@ import {
   WaveformIcon,
   type Icon,
 } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
 
 export interface Command {
   id: string;
@@ -107,46 +110,73 @@ const ITEM_KINDS: Record<ItemKind, { icon: Icon; label: string }> = {
 interface Found {
   sources: SearchResult[];
   knowledge: KnowledgeResults;
+  /**
+   * What of the search failed: `some` (what it shows may not be all there is), `all`
+   * (it found nothing because it could not search), or nothing.
+   */
+  failed: 'some' | 'all' | null;
 }
 
-const NOTHING: Found = { sources: [], knowledge: { projects: [], people: [], items: [] } };
+const NOTHING: Found = {
+  sources: [],
+  knowledge: { projects: [], people: [], items: [] },
+  failed: null,
+};
+
+/** What the search finds: sources, projects, people (by any of their names) and items. */
+const SEARCHED: readonly KnowledgeKind[] = ['sources', 'projects', 'people', 'items'];
 
 /**
  * Sources, projects, people and items that contain what is typed, read after a short
  * pause. A search that fails leaves the other's results.
  */
-function useSearch(input: string): Found {
+function useSearch(input: string): { found: Found; retry: () => void } {
   const words = input.trim();
   const searchable = words.length >= MIN_QUERY && isTauri();
-  // The results of the last search done; kept while the next one runs.
-  const [found, setFound] = useState<Found>(NOTHING);
+  // What is searched for, a short pause after typing.
+  const [typed, setTyped] = useState('');
+  if (!searchable && typed) setTyped('');
   useEffect(() => {
     if (!searchable) return;
-    let active = true;
-    const timer = window.setTimeout(() => {
-      void Promise.allSettled([
-        searchSources(words, { limit: MAX_HITS }),
-        searchKnowledge(words, { limit: MAX_KNOWLEDGE_HITS }),
-      ]).then(([sources, knowledge]) => {
-        if (sources.status === 'rejected') {
-          console.error('Cannot search the sources', sources.reason);
-        }
-        if (knowledge.status === 'rejected') {
-          console.error('Cannot search the projects and people', knowledge.reason);
-        }
-        if (!active) return;
-        setFound({
-          sources: sources.status === 'fulfilled' ? sources.value : [],
-          knowledge: knowledge.status === 'fulfilled' ? knowledge.value : NOTHING.knowledge,
-        });
-      });
-    }, SEARCH_DELAY_MS);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
+    const timer = window.setTimeout(() => setTyped(words), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
   }, [words, searchable]);
-  return searchable ? found : NOTHING;
+  const term = searchable ? typed : '';
+  const query = useCoreQuery(
+    async (): Promise<Found> => {
+      if (!term) return NOTHING;
+      const [sources, knowledge] = await Promise.allSettled([
+        searchSources(term, { limit: MAX_HITS }),
+        searchKnowledge(term, { limit: MAX_KNOWLEDGE_HITS }),
+      ]);
+      if (sources.status === 'rejected') {
+        console.error('Cannot search the sources', sources.reason);
+      }
+      if (knowledge.status === 'rejected') {
+        console.error('Cannot search the projects and people', knowledge.reason);
+      }
+      return {
+        sources: sources.status === 'fulfilled' ? sources.value : [],
+        knowledge: knowledge.status === 'fulfilled' ? knowledge.value : NOTHING.knowledge,
+        failed:
+          sources.status === 'rejected' && knowledge.status === 'rejected'
+            ? 'all'
+            : sources.status === 'rejected' || knowledge.status === 'rejected'
+              ? 'some'
+              : null,
+      };
+    },
+    [term],
+    { kinds: SEARCHED },
+  );
+  // The results of the last search done; kept while the next one runs.
+  const found = useKeptWhileLoading(query);
+  if (!searchable) return { found: NOTHING, retry: query.retry };
+  // A search that failed says so, never "no results" (FE-08); only for the words typed
+  // now, not for the last ones while the new ones are searched.
+  const current = term === words;
+  const failed = !current ? null : query.status === 'failed' ? 'all' : (query.data?.failed ?? null);
+  return { found: { ...(found ?? NOTHING), failed }, retry: query.retry };
 }
 
 interface CommandBarProps {
@@ -178,7 +208,10 @@ export function CommandBar({
   const { contains } = useFilter({ sensitivity: 'base' });
   const format = useSourceFormat();
   const [input, setInput] = useState('');
-  const { sources: results, knowledge } = useSearch(input);
+  const {
+    found: { sources: results, knowledge, failed: searchFailed },
+    retry: retrySearch,
+  } = useSearch(input);
 
   const run = (key: Key) => {
     bar.close();
@@ -264,16 +297,29 @@ export function CommandBar({
                 <Input className="cmd-input" placeholder={t('command-input')} />
                 <kbd className="kbd">{t('key-escape')}</kbd>
               </TextField>
+              {searchFailed && (
+                <ReadFailed
+                  variant="line"
+                  className="cmd-failed"
+                  title={t(
+                    searchFailed === 'all' ? 'command-search-failed-all' : 'command-search-failed',
+                  )}
+                  onRetry={retrySearch}
+                />
+              )}
               <Menu
                 className="cmd-list"
                 aria-label={t('command-bar-label')}
                 onAction={run}
-                renderEmptyState={() => (
-                  <div className="cmd-empty">
-                    <span className="cmd-empty-title">{t('command-empty-title')}</span>
-                    <span>{t('command-empty-body')}</span>
-                  </div>
-                )}
+                renderEmptyState={() =>
+                  // A failed search is said above: not "no results" too.
+                  searchFailed ? null : (
+                    <div className="cmd-empty">
+                      <span className="cmd-empty-title">{t('command-empty-title')}</span>
+                      <span>{t('command-empty-body')}</span>
+                    </div>
+                  )
+                }
               >
                 {GROUPS.map((group) => (
                   <MenuSection key={group.id} id={group.id} className="cmd-group">
@@ -454,13 +500,16 @@ function ItemResult({ hit }: { hit: ItemHit }) {
   const { t } = useI18n();
   const kind = ITEM_KINDS[hit.item.kind];
   const KindIcon = kind.icon;
-  const meta = [t(kind.label), hit.project?.name].filter(Boolean).join(' · ');
+  // A less certain item says so, quietly, as its row does in the lists (ADR 0010).
+  const unsure = hit.item.confident ? null : t('less-certain-hint');
+  const meta = [t(kind.label), hit.project?.name, unsure].filter(Boolean).join(' · ');
   return (
     <MenuItem
       id={`${KEY.item}${hit.item.id}`}
       className="cmd-item cmd-hit"
+      data-unsure={unsure !== null || undefined}
       textValue={`${t(kind.label)}: ${hit.item.text}`}
-      aria-label={[`${t(kind.label)}: ${hit.item.text}`, hit.project?.name]
+      aria-label={[`${t(kind.label)}: ${hit.item.text}`, hit.project?.name, unsure]
         .filter(Boolean)
         .join(', ')}
     >

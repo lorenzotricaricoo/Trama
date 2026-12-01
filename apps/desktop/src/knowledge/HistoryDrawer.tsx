@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   Button,
   Dialog,
@@ -23,12 +23,18 @@ import {
   type ProjectColor,
 } from './api';
 import type { OpenCitation } from './Citations';
-import { initials, useDay } from './format';
+import { initials, localMidnight, useDay, useLocalDay } from './format';
 import './history.css';
 import { COLOR_LABELS, PROJECT_ICONS } from './projectIcons';
 import { useBusyRows } from './useBusyRows';
+import { useCoreQuery } from './useCoreQuery';
+import type { KnowledgeKind } from './useKnowledgeRevision';
+import { ReadFailed } from '../ui/ReadFailed';
 
 type Filter = 'all' | 'curator' | 'mine';
+
+/** A change is about a project, a person or an item; its entry names the source it came from. */
+const HISTORY: readonly KnowledgeKind[] = ['projects', 'people', 'items', 'sources'];
 
 interface HistoryDrawerProps {
   isOpen: boolean;
@@ -37,8 +43,6 @@ interface HistoryDrawerProps {
   page: { kind: 'project' | 'person'; id: string; name: string };
   /** The square of the project, or the avatar of the person, next to the title. */
   icon: ReactNode;
-  /** Changes when the knowledge changes: the history reads again. */
-  revision: number;
   onUndo: (changeId: string) => Promise<void>;
   onRedo: (changeId: string) => Promise<void>;
   onOpenCitation: OpenCitation;
@@ -54,35 +58,24 @@ export function HistoryDrawer({
   onClose,
   page,
   icon,
-  revision,
   onUndo,
   onRedo,
   onOpenCitation,
 }: HistoryDrawerProps) {
   const { t } = useI18n();
-  const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
-  const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const { busy, run: runRow } = useBusyRows();
-
-  useEffect(() => {
-    if (!isOpen) return;
-    let active = true;
-    const read = page.kind === 'project' ? getProjectHistory : getPersonHistory;
-    read(page.id)
-      .then((rows) => {
-        if (!active) return;
-        setEntries(rows);
-        setFailed(false);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read the history', error);
-        if (active) setFailed(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isOpen, page.kind, page.id, revision]);
+  // Read while open, and again when a change of the page's knowledge comes.
+  const query = useCoreQuery(
+    () =>
+      isOpen
+        ? (page.kind === 'project' ? getProjectHistory : getPersonHistory)(page.id)
+        : Promise.resolve(null),
+    [isOpen, page.kind, page.id],
+    { kinds: HISTORY },
+  );
+  const entries = query.data ?? null;
+  const failed = query.status === 'failed';
 
   const all = entries ?? [];
   const mine = all.filter((entry) => entry.actor === 'user').length;
@@ -151,9 +144,7 @@ export function HistoryDrawer({
           </div>
           <div className="hd-list">
             {failed ? (
-              <p className="hd-empty" role="alert">
-                {t('history-load-failed')}
-              </p>
+              <ReadFailed title={t('history-load-failed')} onRetry={query.retry} />
             ) : entries === null ? null : shown.length === 0 ? (
               <div className="hd-empty">
                 <p className="hd-empty-title">{t('history-empty-title')}</p>
@@ -192,16 +183,16 @@ function HistoryRows({
 }) {
   const { t, locale } = useI18n();
   const day = useDay();
+  const today = useLocalDay();
   const label = useMemo(() => {
-    const today = new Date().setHours(0, 0, 0, 0);
-    const yesterday = today - 24 * 60 * 60 * 1000;
+    const yesterday = localMidnight(today, -1);
     return (at: number) => {
-      const start = new Date(at).setHours(0, 0, 0, 0);
+      const start = localMidnight(at);
       if (start === today) return t('history-today');
       if (start === yesterday) return t('history-yesterday');
       return day(at);
     };
-  }, [t, day]);
+  }, [t, day, today]);
   const time = useMemo(
     () => new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }),
     [locale],

@@ -546,6 +546,15 @@ button {
   white-space: nowrap;
 }
 
+/* The curator's progress could not be read: said, with Try again. */
+.job-failed {
+  margin: 0;
+}
+
+.job-failed svg {
+  color: var(--acc-t);
+}
+
 .job-pulse {
   width: 8px;
   height: 8px;
@@ -1177,6 +1186,63 @@ button {
   padding: 32px 28px;
   color: var(--mute);
   text-align: center;
+}
+
+/* A read from the core that failed, with Try again (FE-08). Inside a tile it takes less room. */
+.mt-tile .read-failed,
+.pp-detail .read-failed {
+  padding: 16px 12px;
+}
+
+.read-failed-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--acc-soft);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.read-failed-line svg {
+  flex: none;
+  color: var(--acc-t);
+  font-size: 14px;
+}
+
+.read-failed-line .home-link {
+  margin-left: auto;
+}
+
+/* Right under a screen's title, as wide as the content below it. */
+.screen > .read-failed-line {
+  margin: 14px 28px 0;
+}
+
+/* In the command bar, between the field and the list. */
+.read-failed-line.cmd-failed {
+  margin: 8px 10px 0;
+}
+
+/* The sidebar's projects that could not be read: a row that reads them again. */
+.side-failed {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+}
+
+.side-failed .side-ic {
+  color: var(--acc-t);
+}
+
+/* Open, the sidebar says it in full, on two lines; closed, the icon and its hint. */
+.app:not([data-collapsed]) .side-failed {
+  align-items: flex-start;
+  white-space: normal;
 }
 
 .src-more {
@@ -1880,6 +1946,11 @@ button {
   font-size: 11.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A less certain item (ADR 0010): its text in the secondary colour until it is focused. */
+.cmd-hit[data-unsure]:not([data-focused]) .cmd-item-text {
+  color: var(--mute);
 }
 
 /* An item found by the command bar, highlighted on its page for a moment. */
@@ -2995,6 +3066,23 @@ button {
 .home-crow:hover + .home-crow,
 .home-crow:focus-within + .home-crow {
   border-top-color: transparent;
+}
+
+/* A change about a less certain item (ADR 0010), folded under the others. */
+.home-crow[data-unsure] .home-name {
+  color: var(--mute);
+}
+
+/* Under them, when only the latest are listed: a quiet line, not a row to act on. */
+.home-crow.home-listed {
+  display: block;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.home-crow.home-listed:hover {
+  border-top-color: var(--line);
+  background: none;
 }
 
 .home-tag {

@@ -28,7 +28,9 @@ use trama_core::capture::{
     CaptureBackend, CaptureError, CaptureEvent, CaptureObserver, Level, Recording, RecordingOptions,
 };
 use trama_core::jobs::lock;
-use trama_core::storage::{Id, Job, JobKind, JobState, MeetingStatus, RecordingNote, Timestamp};
+use trama_core::storage::{
+    Id, Job, JobKind, JobState, MeetingStatus, RecordingNote, StorageError, Timestamp,
+};
 
 use crate::jobs::Core;
 
@@ -148,6 +150,11 @@ impl Recorder {
         *self.texts.lock().unwrap_or_else(PoisonError::into_inner) = texts;
     }
 
+    /// No recording is starting, running or stopping.
+    pub fn is_idle(&self) -> bool {
+        matches!(*self.phase(), Phase::Idle)
+    }
+
     fn texts(&self) -> Texts {
         self.texts
             .lock()
@@ -248,6 +255,7 @@ impl NoticePayload {
 /// Forwards levels and events to the windows. Called from the capture threads: emitting
 /// only queues a message for the webview.
 struct Forwarder<R: Runtime> {
+    meeting_id: Id,
     app: AppHandle<R>,
 }
 
@@ -265,26 +273,31 @@ impl<R: Runtime> CaptureObserver for Forwarder<R> {
     }
 
     fn event(&self, event: CaptureEvent) {
-        if let CaptureEvent::TrackInterrupted { detail, .. }
-        | CaptureEvent::TrackProblem { detail, .. } = &event
+        if let CaptureEvent::TrackInterrupted { source, code, .. }
+        | CaptureEvent::TrackProblem { source, code, .. } = &event
         {
-            eprintln!("trama: recording: {event:?} ({detail})");
+            trama_core::diagnostic!(
+                "WARN",
+                "meeting {} track {}: {code}",
+                self.meeting_id,
+                source.as_str()
+            );
         }
         if let Some(payload) = NoticePayload::from_event(&event)
-            && let Err(err) = self.app.emit(RECORDING_NOTICE_EVENT, payload)
+            && self.app.emit(RECORDING_NOTICE_EVENT, payload).is_err()
         {
-            eprintln!("trama: cannot send a recording notice: {err}");
+            trama_core::diagnostic!("WARN", "cannot send a recording notice");
         }
     }
 }
 
-fn storage_error(err: impl std::fmt::Display) -> String {
-    eprintln!("trama: recording: storage error: {err}");
+fn storage_error(err: StorageError) -> String {
+    trama_core::diagnostic!("WARN", "recording: storage error: {}", err.code());
     error_code::STORAGE_FAILED.to_owned()
 }
 
 fn capture_error(err: &CaptureError) -> String {
-    eprintln!("trama: recording: {err}");
+    trama_core::diagnostic!("WARN", "capture failed: {}", err.code);
     err.code.to_owned()
 }
 
@@ -345,16 +358,16 @@ fn open_panel<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 /// Closes the panel without asking (it only hides when the user closes it).
 fn close_panel<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(RECORDING_WINDOW)
-        && let Err(err) = window.destroy()
+        && window.destroy().is_err()
     {
-        eprintln!("trama: cannot close the recording panel: {err}");
+        trama_core::diagnostic!("WARN", "cannot close the recording panel");
     }
 }
 
 fn emit_state<R: Runtime>(app: &AppHandle<R>, payload: RecordingStatePayload) {
     crate::activity::set_recording(app, payload.recording.is_some());
-    if let Err(err) = app.emit(RECORDING_STATE_EVENT, payload) {
-        eprintln!("trama: cannot send the recording state: {err}");
+    if app.emit(RECORDING_STATE_EVENT, payload).is_err() {
+        trama_core::diagnostic!("WARN", "cannot send the recording state");
     }
 }
 
@@ -376,9 +389,9 @@ pub async fn start_recording<R: Runtime>(app: AppHandle<R>) -> Result<RecordingS
         Ok(active) => {
             let status = active.status();
             *recorder.phase() = Phase::Recording(Box::new(active));
-            if let Err(err) = open_panel(&app) {
+            if open_panel(&app).is_err() {
                 // The recording goes on; the main window still shows it and can stop it.
-                eprintln!("trama: cannot open the recording panel: {err}");
+                trama_core::diagnostic!("WARN", "cannot open the recording panel");
             }
             emit_state(
                 &app,
@@ -411,7 +424,10 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
             .map_err(storage_error)?;
         (meeting.id, started_at, library.root().to_path_buf())
     };
-    let observer = Arc::new(Forwarder { app: app.clone() });
+    let observer = Arc::new(Forwarder {
+        app: app.clone(),
+        meeting_id,
+    });
     let options = RecordingOptions::new(root, meeting_id);
     let opened = {
         let backend = Arc::clone(&backend);
@@ -423,7 +439,11 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
         failed => {
             // Nothing was recorded: leave no empty meeting behind.
             if let Err(err) = lock(&core.library).discard_meeting(meeting_id) {
-                eprintln!("trama: cannot remove the meeting that did not record: {err}");
+                trama_core::diagnostic!(
+                    "WARN",
+                    "cannot remove the meeting that did not record: {}",
+                    err.code()
+                );
             }
             return Err(match failed {
                 Ok(Err(err)) => capture_error(&err),
@@ -436,7 +456,11 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
         let code = storage_error(err);
         let _ = recording.stop();
         if let Err(err) = lock(&core.library).set_meeting_failed(meeting_id, &code) {
-            eprintln!("trama: cannot mark the meeting as failed: {err}");
+            trama_core::diagnostic!(
+                "WARN",
+                "cannot mark meeting {meeting_id} as failed: {}",
+                err.code()
+            );
         }
         return Err(code);
     }
@@ -540,10 +564,11 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>) {
                 if code == error_code::ALREADY_RECORDING || code == error_code::NOT_RECORDING => {}
             Err(code) => {
                 crate::background::show_main(&app);
-                if let Err(err) =
-                    app.emit_to(crate::background::MAIN_WINDOW, RECORDING_ERROR_EVENT, code)
+                if app
+                    .emit_to(crate::background::MAIN_WINDOW, RECORDING_ERROR_EVENT, code)
+                    .is_err()
                 {
-                    eprintln!("trama: cannot report the recording error: {err}");
+                    trama_core::diagnostic!("WARN", "cannot report the recording error");
                 }
             }
         }
@@ -563,7 +588,7 @@ pub fn stop_on_exit<R: Runtime>(app: &AppHandle<R>) {
     let meeting_id = active.meeting_id;
     let stopped = active.recording.stop().map(|summary| summary.duration_ms);
     if let Err(code) = finish(&core, meeting_id, stopped) {
-        eprintln!("trama: the recording stopped by quitting failed: {code}");
+        trama_core::diagnostic!("WARN", "the recording stopped by quitting failed: {code}");
     }
     *recorder.phase() = Phase::Idle;
 }
@@ -774,8 +799,15 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
             }
             _ => (texts.failed_title.clone(), texts.failed_body.clone()),
         };
-        if let Err(err) = app.notification().builder().title(title).body(body).show() {
-            eprintln!("trama: cannot show the meeting notification: {err}");
+        if app
+            .notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .is_err()
+        {
+            trama_core::diagnostic!("WARN", "cannot show the meeting notification");
         }
     });
 }

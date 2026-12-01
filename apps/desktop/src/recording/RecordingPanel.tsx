@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button } from 'react-aria-components';
 import { useAppearance } from '../appearance';
 import { useI18n } from '../i18n/I18nProvider';
+import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { duration, ease } from '../motion';
 import { SHORTCUTS, useShortcuts } from '../shell/shortcuts';
 import { ArrowsOutSimpleIcon, CheckIcon, PencilSimpleIcon, TrashIcon, XIcon } from '../ui/icons';
@@ -86,21 +87,19 @@ export function RecordingPanel() {
     return () => document.documentElement.classList.remove('rec-window');
   }, []);
 
-  // Notes already taken, when the panel opens again during the recording.
-  useEffect(() => {
-    if (!meetingId) return;
-    let active = true;
-    recordingNotes(meetingId)
-      .then((stored) => {
-        if (active) setNotes(stored);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read the recording notes', error);
-      });
-    return () => {
-      active = false;
-    };
-  }, [meetingId]);
+  // Notes already taken, when the panel opens again during the recording. Read once per
+  // meeting: the notes taken here are added as they are saved, and a transcript written
+  // meanwhile doesn't read them again.
+  const stored = useCoreQuery(
+    () => (meetingId ? recordingNotes(meetingId) : Promise.resolve(null)),
+    [meetingId],
+    { kinds: READ_ONCE },
+  ).data;
+  const [seen, setSeen] = useState<RecordingNote[] | null>(null);
+  if (stored && stored !== seen) {
+    setSeen(stored);
+    setNotes(stored);
+  }
 
   useEffect(() => {
     if (!isTauri()) return;

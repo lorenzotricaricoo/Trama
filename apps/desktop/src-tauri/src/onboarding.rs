@@ -49,7 +49,7 @@ pub fn prepare(settings: &Settings, config_existed: bool) {
     }
     // A file that cannot be written only means the onboarding shows again next time.
     if let Err(code) = settings.update(|config| config.set_onboarding(FIRST_STEP)) {
-        eprintln!("trama: cannot record the onboarding ({code})");
+        trama_core::diagnostic!("WARN", "cannot record the onboarding ({code})");
     }
 }
 
@@ -138,7 +138,7 @@ impl Permissions {
             None
         };
         if fake.is_some() {
-            eprintln!("trama: using the permissions of {FAKE_PERMISSIONS_ENV}");
+            trama_core::diagnostic!("INFO", "using the permissions of {FAKE_PERMISSIONS_ENV}");
         }
         Self {
             fake: fake.map(Mutex::new),
@@ -257,8 +257,8 @@ pub fn open_privacy_settings(pane: String) -> Result<(), String> {
             .arg(url)
             .spawn()
             .map(drop)
-            .map_err(|err| {
-                eprintln!("trama: cannot open System Settings: {err}");
+            .map_err(|_| {
+                trama_core::diagnostic!("WARN", "cannot open System Settings");
                 INTERNAL_ERROR.to_owned()
             })
     }

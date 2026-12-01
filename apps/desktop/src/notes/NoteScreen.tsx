@@ -1,23 +1,19 @@
 import { motion, type Variants } from 'motion/react';
-import {
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, ToggleButton, ToggleButtonGroup, Toolbar, type Key } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
 import type { Citation, Project } from '../knowledge/api';
 import {
+  ExtractedFailed,
   ExtractedTile,
   LinksTile,
   ProjectChip,
   useSourceKnowledge,
 } from '../knowledge/SourceKnowledge';
+import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
+import { isMissingError } from '../meetings/errors';
+import { ReadFailed } from '../ui/ReadFailed';
 import { duration, ease } from '../motion';
 import type { NotePassage } from '../shell/navigation';
 import type { ShowNotice } from '../shell/Notice';
@@ -63,8 +59,6 @@ interface NoteScreenProps {
   jobs?: readonly Job[];
   /** Every project, to link the note to one. */
   projects?: readonly Project[];
-  /** The note's projects changed: the projects' counts change too. */
-  onProjectsChanged?: () => void;
   onOpenProject?: (projectId: string) => void;
   onOpenPerson?: (personId: string) => void;
   /** Moves the note to the trash (the "…" menu), once it exists. */
@@ -88,12 +82,13 @@ const column: Variants = {
   },
 };
 
-type Loaded =
-  | { state: 'loading' }
-  | { state: 'ready'; id: string | undefined; title: string; body: string; occurredAt: number }
-  | {
-      state: 'failed';
-    };
+/** The note as the screen opened it; `id` is undefined for a new note. */
+interface Opened {
+  id: string | undefined;
+  title: string;
+  body: string;
+  occurredAt: number;
+}
 
 /** Write: the text alone; split: text and preview side by side; read: the preview alone. */
 export type NoteMode = 'write' | 'split' | 'read';
@@ -130,20 +125,30 @@ const decode = (text: string): Draft => {
   return { title, body };
 };
 
+/** Line ends as the editor has them: CodeMirror turns `\r\n` and a lone `\r` into `\n`. */
+const editorLines = (text: string) => text.replace(/\r\n?/g, '\n');
+
 /**
- * Where a quoted passage is in the text: where the quote is found, else the stretch it was
- * quoted from when that is still inside the text.
+ * Where a quoted passage is in the text, as the editor addresses it: where the quote is
+ * found, else the stretch it was quoted from when that is still inside the text.
  */
 export function findPassage(
   body: string,
   passage: NotePassage,
 ): { from: number; to: number } | undefined {
-  const quote = passage.quote.trim();
-  const found = quote ? body.indexOf(quote) : -1;
+  const quote = editorLines(passage.quote).trim();
+  const found = quote ? editorLines(body).indexOf(quote) : -1;
   if (found >= 0) return { from: found, to: found + quote.length };
   const { start, end } = passage;
-  if (start !== null && end !== null && end > start && end <= body.length) {
-    return { from: start, to: end };
+  if (start !== null && end !== null && start >= 0 && end > start) {
+    // The core counts Unicode scalars of the text as stored, `\r` included (an imported
+    // note keeps its line ends). CodeMirror addresses UTF-16 code units, with one `\n`
+    // for each line end.
+    const scalars = Array.from(body);
+    if (end <= scalars.length) {
+      const at = (offset: number) => editorLines(scalars.slice(0, offset).join('')).length;
+      return { from: at(start), to: at(end) };
+    }
   }
   return undefined;
 }
@@ -167,7 +172,7 @@ export default function NoteScreen({
   passage,
   jobs = [],
   projects = [],
-  onProjectsChanged = noop,
+
   onOpenProject = noop,
   onOpenPerson = noop,
   onTrash,
@@ -175,7 +180,6 @@ export default function NoteScreen({
   const { t, locale } = useI18n();
   // What this screen opened with; a new note gets its id later without reloading.
   const [opened] = useState({ noteId, entry });
-  const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const [status, setStatus] = useState<SaveStatus>('idle');
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [title, setTitle] = useState('');
@@ -195,55 +199,42 @@ export default function NoteScreen({
   });
   // The note's id once it exists: a new note gets one with its first save.
   const [sourceId, setSourceId] = useState<string | undefined>(noteId);
-  // Saves since the page opened: an edit after the curator read the note makes its work
-  // belong to an earlier version, so the column is read again after each save.
-  const [saves, setSaves] = useState(0);
+  // After a save, what to do about the curator's column (see below).
+  const afterSave = useRef<() => void>(noop);
   const [asideOpen, setAsideOpen] = useCuratorColumn();
 
   // Reads the note once the writes of screens left earlier are done: coming Back to a new
   // note whose creation was still running opens that note instead of creating another.
-  useEffect(() => {
-    let active = true;
-    afterLeftScreens(opened.entry)
-      .then(async (createdId): Promise<Loaded> => {
+  // Read once: from then on the title field and the editor hold the text, and no change
+  // of the knowledge reads it again over what is being typed.
+  const read = useCoreQuery(
+    () =>
+      afterLeftScreens(opened.entry).then(async (createdId): Promise<Opened> => {
         const id = opened.noteId ?? createdId;
-        if (id === undefined)
-          return { state: 'ready', id, title: '', body: '', occurredAt: Date.now() };
+        if (id === undefined) return { id, title: '', body: '', occurredAt: Date.now() };
         const note = await getNote(id);
-        return {
-          state: 'ready',
-          id,
-          title: note.title,
-          body: note.body,
-          occurredAt: note.occurredAt,
-        };
-      })
-      .then((ready) => {
-        if (!active) return;
-        if (ready.state === 'ready') {
-          draft.current = { title: ready.title, body: ready.body };
-          setSourceId(ready.id);
-          setTitle(ready.title);
-          setBody(ready.body);
-          // Nothing to read yet: open ready to write.
-          if (!ready.body.trim()) setMode('write');
-        }
-        setLoaded(ready);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot open the note', error);
-        if (active) setLoaded({ state: 'failed' });
-      });
-    return () => {
-      active = false;
-    };
-  }, [opened]);
+        return { id, title: note.title, body: note.body, occurredAt: note.occurredAt };
+      }),
+    [opened],
+    { kinds: READ_ONCE },
+  );
+  const loaded = read.data;
+  const [shown, setShown] = useState<Opened>();
+  if (loaded !== undefined && shown !== loaded) {
+    setShown(loaded);
+    setSourceId(loaded.id);
+    setTitle(loaded.title);
+    setBody(loaded.body);
+    // Nothing to read yet: open ready to write.
+    if (!loaded.body.trim()) setMode('write');
+  }
 
   // One autosaver for the life of the screen; leaving the screen writes what is pending.
-  const ready = loaded.state === 'ready';
-  const readyId = loaded.state === 'ready' ? loaded.id : undefined;
+  const ready = loaded !== undefined;
+  const readyId = loaded?.id;
   useEffect(() => {
-    if (!ready) return;
+    if (!loaded) return;
+    draft.current = { title: loaded.title, body: loaded.body };
     let id = readyId;
     // What the core holds, to write only what changed.
     let stored: Draft = { ...draft.current };
@@ -271,7 +262,7 @@ export default function NoteScreen({
         setStatus(next);
         if (next === 'saved') {
           setSavedAt(Date.now());
-          setSaves((count) => count + 1);
+          afterSave.current();
         }
       },
     );
@@ -299,20 +290,22 @@ export default function NoteScreen({
         removeQuitFlush();
       });
     };
-  }, [ready, readyId, opened]);
+  }, [loaded, readyId, opened]);
 
-  // What the curator made of the note, read again when a job on it starts or ends, and
-  // after each save.
+  // What the curator made of the note, read again when what it shows changes and when a
+  // job on it starts or ends.
   const jobsKey = jobs
     .filter((job) => job.targetId === sourceId)
     .map((job) => `${job.id}:${job.state}`)
     .join(',');
-  const knowledge = useSourceKnowledge(sourceId, `${jobsKey}|${saves}`);
-  const reloadLinks = knowledge.reload;
-  const linksChanged = useCallback(() => {
-    reloadLinks();
-    onProjectsChanged();
-  }, [reloadLinks, onProjectsChanged]);
+  const knowledge = useSourceKnowledge(sourceId, jobsKey);
+  // A save after the curator read the note makes its work belong to an earlier version:
+  // the column is read again once, then no more after each autosave (FE-19).
+  const readAgain = knowledge.retry;
+  const curatorDone = knowledge.knowledge?.curator === 'done';
+  useEffect(() => {
+    afterSave.current = curatorDone ? readAgain : noop;
+  }, [curatorDone, readAgain]);
 
   /** Opens a quote of this note: its stretch selected in the editor, and in view. */
   const cite = (citation: Citation) => {
@@ -337,7 +330,7 @@ export default function NoteScreen({
 
   const created = useMemo(
     () =>
-      loaded.state === 'ready'
+      loaded
         ? new Intl.DateTimeFormat(locale, {
             day: 'numeric',
             month: 'long',
@@ -349,7 +342,8 @@ export default function NoteScreen({
     [loaded, locale],
   );
   const words = useMemo(() => countWords(preview), [preview]);
-  const showAside = asideOpen && sourceId !== undefined && knowledge.knowledge !== null;
+  const showAside =
+    asideOpen && sourceId !== undefined && (knowledge.knowledge !== null || knowledge.failed);
   const statusText =
     status === 'saved' && savedAt !== null
       ? t('note-status-saved-at', {
@@ -359,16 +353,19 @@ export default function NoteScreen({
         })
       : t(STATUS_MESSAGE[status]);
 
-  if (loaded.state === 'failed') {
+  if (read.status === 'failed') {
     return (
       <div className="screen">
-        <section className="empty" role="alert">
-          <span className="empty-ic" aria-hidden>
-            <NoteIcon />
-          </span>
-          <h1 className="empty-title">{t('note-load-failed-title')}</h1>
-          <p className="empty-body">{t('note-load-failed-body')}</p>
-        </section>
+        <ReadFailed
+          variant="screen"
+          heading={1}
+          icon={<NoteIcon />}
+          title={t('note-load-failed-title')}
+          body={
+            isMissingError(read.error) ? t('note-load-failed-body') : t('note-load-failed-error')
+          }
+          onRetry={read.retry}
+        />
       </div>
     );
   }
@@ -493,7 +490,7 @@ export default function NoteScreen({
         <div className="note-panes" data-mode={mode}>
           {/* The editor stays mounted in every mode, so undo and the caret survive a switch. */}
           <div className="note-pane note-pane-edit" hidden={mode === 'read'}>
-            {loaded.state === 'ready' && (
+            {loaded && (
               <NoteEditor
                 ref={editor}
                 initialText={loaded.body}
@@ -532,12 +529,15 @@ export default function NoteScreen({
             initial="hide"
             animate="show"
           >
-            <ExtractedTile knowledge={knowledge.knowledge} onCite={cite} kind="note" />
+            {knowledge.failed ? (
+              <ExtractedFailed onRetry={knowledge.retry} />
+            ) : (
+              <ExtractedTile knowledge={knowledge.knowledge} onCite={cite} kind="note" />
+            )}
             <LinksTile
               sourceId={sourceId}
               knowledge={knowledge.knowledge}
               projects={projects}
-              onChanged={linksChanged}
               onNotice={onNotice}
               onOpenProject={onOpenProject}
               onOpenPerson={onOpenPerson}

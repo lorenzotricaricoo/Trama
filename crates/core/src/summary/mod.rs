@@ -37,7 +37,7 @@ use crate::providers::{
 };
 use crate::storage::{
     Id, Job, JobKind, KeyPoint, Library, MeetingStatus, ModelLimits, ModelTask, NewSummary,
-    Segment, SourceKind, StorageError, Summary, VersionOrigin,
+    Segment, SourceKind, StorageError, Summary, VersionOrigin, title_line,
 };
 use prompt::{Notes, PointReply};
 
@@ -195,8 +195,12 @@ impl JobHandler for Summarize {
             // This was the last attempt. The transcript is complete and the summary is
             // optional: the meeting is ready, and the failed job stays visible with its
             // code until the user retries it.
-            if let Err(storage) = mark_ready(&mut ctx.library(), source_id) {
-                eprintln!("trama: cannot mark meeting {source_id} as ready: {storage}");
+            if let Err(err) = mark_ready(&mut ctx.library(), source_id) {
+                crate::diagnostic!(
+                    "WARN",
+                    "cannot mark meeting {source_id} as ready: {}",
+                    err.code()
+                );
             }
         }
         // The curator reads the meeting after its summary, or once there will be none
@@ -205,7 +209,11 @@ impl JobHandler for Summarize {
         if (result.is_ok() || last_failure)
             && let Err(err) = crate::curator::job::enqueue_after_summary(ctx, source_id)
         {
-            eprintln!("trama: cannot queue the curation of meeting {source_id}: {err}");
+            crate::diagnostic!(
+                "WARN",
+                "cannot queue the curation of meeting {source_id}: {}",
+                err.code()
+            );
         }
         result
     }
@@ -506,7 +514,8 @@ fn new_summary(
     }
 }
 
-/// A title on one line, without the quotes models like to add.
+/// A title on one line, without the quotes models like to add, cut like any title
+/// ([`title_line`]).
 fn clean_title(title: &str) -> String {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let quotes = [('"', '"'), ('\'', '\''), ('“', '”'), ('«', '»'), ('*', '*')];
@@ -516,13 +525,14 @@ fn clean_title(title: &str) -> String {
     }) {
         title = title[open.len_utf8()..title.len() - close.len_utf8()].trim();
     }
-    title.to_owned()
+    title_line(title)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::i18n::{Localizer, SUPPORTED_LOCALES};
+    use crate::storage::MAX_TITLE_CHARS;
 
     #[test]
     fn every_error_code_is_translated() {
@@ -542,6 +552,12 @@ mod tests {
         assert_eq!(clean_title("«**Kick-off**»"), "Kick-off");
         assert_eq!(clean_title("Piano\n trimestrale"), "Piano trimestrale");
         assert_eq!(clean_title("\"\""), "\"\"");
+    }
+
+    #[test]
+    fn a_title_written_by_the_model_has_the_same_limit_as_one_typed() {
+        let long = format!("\"{}\"", "🎧".repeat(MAX_TITLE_CHARS + 50));
+        assert_eq!(clean_title(&long), "🎧".repeat(MAX_TITLE_CHARS));
     }
 
     #[test]

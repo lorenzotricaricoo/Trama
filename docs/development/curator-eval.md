@@ -21,15 +21,18 @@ Each step of the pipeline is one model call with structured output, as in the AD
 
 On top of that the summary shows:
 
-- **review threshold**: with the threshold of each model in
+- **threshold**: with the threshold of each model in
   [`thresholds.json`](../../evals/curator/thresholds.json) (0.8 calibrated for
   `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5`, 0.9 for every other
-  model; a trailing `*` that a gateway adds to an id is ignored), the share of items
-  applied on their own, their precision and the share of errors sent to review. The
-  values come from the runs in the
+  model; a trailing `*` that a gateway adds to an id is ignored), the share of items,
+  assignments and links at or above it, and how right they are (their precision). The
+  app records every item whatever its confidence, makes assignments and links at or
+  above the threshold, asks about an assignment below it and makes no link below it
+  ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.md)). The values
+  come from the runs in the
   [calibration record](../adr/0009-curator-pipeline.md#calibration-record);
-- **threshold calibration**: errors caught, correct items sent to review and review load
-  at 0.5–0.9, for every step;
+- **threshold calibration**: the share at or above each threshold from 0.5 to 0.9, and
+  the precision of those, for every step;
 - **degenerate replies**: valid JSON matching the schema, but with empty texts or
   confidence 0;
 - field accuracy (action owner, status and deadline, decision date, `supersedes`, and
@@ -363,8 +366,8 @@ done
 ```
 
 One folder per source, so each has its own summary. In each `summary.md`, under
-**Review threshold** (0.8), write down the share of items applied on their own, their
-precision and the share of errors sent to review; the log line and the `parts` field
+**Threshold** (0.8), write down the share of items at or above it and their precision;
+the log line and the `parts` field
 of `calls.jsonl` must say 3 parts for S21, 4 for S22 and 2 for S23.
 
 - [ ] **S21** at 0.8, `claude-haiku-5-5`, 3 repeats
@@ -375,10 +378,11 @@ of `calls.jsonl` must say 3 parts for S21, 4 for S22 and 2 for S23.
   is linked
 - [ ] The same three for `claude-sonnet-5-5` (1 repeat is enough, as in the record), with
   `--model claude-sonnet-5-5 --label claude-sonnet-5-5 --price-in 2.20 --price-out 11.00`
-- [ ] Compare with the [calibration record](../adr/0009-curator-pipeline.md#calibration-record):
-  `claude-haiku-5-5` at 0.8 sent 77% of the errors of the items to review, and 29% of all
-  the items. Change a threshold only if the split sources ask for it, and say why in the
-  pull request
+- [ ] Compare with the [calibration record](../adr/0009-curator-pipeline.md#calibration-record),
+  measured when the items below the threshold were asked about: `claude-haiku-5-5` at 0.8
+  had 71% of the items at or above it, and 77% of the errors of the items below it.
+  Change a threshold only if the split sources ask for it, and say why in the pull
+  request
 - [ ] Update the calibration record in ADR 0009: the split sources, the date, the prompt,
   and the languages measured (Italian, and English for S24). If a
   threshold changes, change `thresholds.json` and `thresholds.rs` together; if the prompt
@@ -394,8 +398,10 @@ actions. Every statement must cite the facts or quotes it comes from, and the ap
 a statement whose citations are missing or not among the facts of its section before it
 stores the page, and a section left without a statement. The prompt and schema are
 `prompts/page_writing.txt` and `schemas/page_writing.schema.json`, versioned as
-`pages-v2` and identical to the app's copies in `crates/core/src/curator/` (a test
-checks it).
+`pages-v3` and identical to the app's copies in `crates/core/src/curator/` (a test
+checks it). Since `pages-v3` a fact may carry `"uncertain": true` (an item that is not
+confident, #213): the page may say it only as something that was mentioned. The cases
+in `data/pages/` have no such fact yet.
 
 Each case in `data/pages/` (`P01`…) holds the input of one page, in the format the app
 sends, with its ground truth: the facts the page must cite (`must_cite`), words a
@@ -448,15 +454,16 @@ of its sentences.
   "Dropped right / wrong" says what the filter cost and what it saved.
 - **Linking**: the F1 ignoring the relation tells whether the right items were linked
   even when the relation was wrong; "Links to unknown ids" counts invented ids.
-- **Review threshold**: a usable threshold applies most items on its own with high
-  precision and still sends most errors to review. A model whose errors all sit above
-  the threshold has an uninformative confidence: keep it at the default, or calibrate
-  it before raising it. To calibrate, pick the threshold where most errors are caught
-  while the review load stays low, and look at it per step (assignment, items after the
-  filter, linking): `claude-haiku-5-5` at 0.8 catches 77% of item errors with 29% of
-  the items sent to review, against 74% at 0.9. A model whose confidence is 0.9 or more
-  almost always (`gpt-6-luna`, `gemini-3.5-flash-lite`) cannot be calibrated: it keeps
-  the default and is not recommended for the curator.
+- **Threshold**: every item is recorded, so what matters is how right the items at or
+  above the threshold are, and that most items reach it. For links and assignments the
+  threshold decides what the curator does on its own: a link below it is not made, an
+  assignment below it is asked. A model whose errors all sit above the threshold has an
+  uninformative confidence: keep it at the default, or calibrate it before raising it.
+  To calibrate, pick the threshold where the precision of what is at or above it is high
+  and most items still reach it, and look at it per step (assignment, items after the
+  filter, linking). A model whose confidence is 0.9 or more almost always
+  (`gpt-6-luna`, `gemini-3.5-flash-lite`) cannot be calibrated: it keeps the default and
+  is not recommended for the curator.
 - **Gateway ids**: a gateway may list a model as `claude-haiku-5-5*`, at its own price.
   The threshold ignores the `*`; prices don't. A decorated id missing from `prices.json`
   is priced as the most expensive class, so add it with the gateway's price (in a copy
