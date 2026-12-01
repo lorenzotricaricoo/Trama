@@ -514,7 +514,12 @@ fn new_summary(
     }
 }
 
-/// A title on one line, without the quotes models like to add.
+/// Longest title a summary gives a meeting, in characters: as long as a title the user
+/// types.
+const MAX_TITLE_CHARS: usize = 200;
+
+/// A title on one line, without the quotes models like to add, at most
+/// [`MAX_TITLE_CHARS`] long.
 fn clean_title(title: &str) -> String {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let quotes = [('"', '"'), ('\'', '\''), ('“', '”'), ('«', '»'), ('*', '*')];
@@ -524,7 +529,8 @@ fn clean_title(title: &str) -> String {
     }) {
         title = title[open.len_utf8()..title.len() - close.len_utf8()].trim();
     }
-    title.to_owned()
+    let cut: String = title.chars().take(MAX_TITLE_CHARS).collect();
+    cut.trim_end().to_owned()
 }
 
 #[cfg(test)]
@@ -550,6 +556,12 @@ mod tests {
         assert_eq!(clean_title("«**Kick-off**»"), "Kick-off");
         assert_eq!(clean_title("Piano\n trimestrale"), "Piano trimestrale");
         assert_eq!(clean_title("\"\""), "\"\"");
+    }
+
+    #[test]
+    fn a_title_written_by_the_model_has_the_same_limit_as_one_typed() {
+        let long = format!("\"{}\"", "🎧".repeat(MAX_TITLE_CHARS + 50));
+        assert_eq!(clean_title(&long), "🎧".repeat(MAX_TITLE_CHARS));
     }
 
     #[test]

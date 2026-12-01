@@ -116,9 +116,6 @@ const MAX_SUMMARY_CHARS: usize = 20_000;
 /// Most key points kept.
 const MAX_KEY_POINTS: usize = 50;
 
-/// Longest title a source keeps, in characters (matching notes).
-const MAX_TITLE_CHARS: usize = 200;
-
 /// Stores the user's edit of the summary and its key points. Empty key points are
 /// dropped; the generated summary stays in the history.
 #[tauri::command]
@@ -164,13 +161,8 @@ pub fn set_source_title(
 /// Sets the title of a source that is not in the trash (see [`set_source_title`]).
 fn rename_source(library: &mut Library, id: Id, title: &str) -> Result<TitlePayload, String> {
     crate::trash::ensure_not_trashed(library, id)?;
-    let title: String = title
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(MAX_TITLE_CHARS)
-        .collect();
+    // On one line and as long as a note's title at most.
+    let title = crate::notes::clean_title(title);
     let source = if title.is_empty() {
         library.reset_title(id)
     } else {

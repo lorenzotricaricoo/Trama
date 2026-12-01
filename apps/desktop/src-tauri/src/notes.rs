@@ -243,7 +243,8 @@ fn parse_id(id: &str) -> Result<Id, String> {
 /// [`MAX_TITLE_CHARS`] long.
 pub fn clean_title(title: &str) -> String {
     let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    line.chars().take(MAX_TITLE_CHARS).collect()
+    let cut: String = line.chars().take(MAX_TITLE_CHARS).collect();
+    cut.trim_end().to_owned()
 }
 
 /// Creates a note with its first title and text, typed before the note existed. An empty
@@ -624,6 +625,9 @@ mod tests {
             clean_title(&"è".repeat(300)).chars().count(),
             MAX_TITLE_CHARS
         );
+        // A cut that falls on a space leaves none at the end.
+        let words = format!("{} next", "è".repeat(MAX_TITLE_CHARS - 1));
+        assert_eq!(clean_title(&words), "è".repeat(MAX_TITLE_CHARS - 1));
     }
 
     #[test]
