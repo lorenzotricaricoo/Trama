@@ -361,9 +361,3 @@ describe('Notes (flow F3)', () => {
     expect(screen.queryByRole('textbox', { name: 'Note text' })).not.toBeInTheDocument();
   });
 });
-
-it('maps stored scalar offsets to editor positions when the quote changed', async () => {
-  const { findPassage } = await import('./NoteScreen');
-  expect(findPassage('😀changed', { quote: 'old', start: 1, end: 4 })).toEqual({ from: 2, to: 5 });
-  expect(findPassage('😀', { quote: 'old', start: 1, end: 2 })).toBeUndefined();
-});

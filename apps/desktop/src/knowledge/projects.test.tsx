@@ -749,6 +749,15 @@ describe('Opening citations', () => {
     expect(findPassage(body, { quote: 'gone', start: 0, end: 6 })).toEqual({ from: 0, to: 6 });
     expect(findPassage(body, { quote: 'gone', start: 0, end: 900 })).toBeUndefined();
   });
+
+  it('reads the stretch of a quote no longer found in characters, not UTF-16 units (X-12)', () => {
+    // The core counts Unicode scalars; the editor counts UTF-16 units: 😀 is one, then two.
+    expect(findPassage('😀 changed', { quote: 'old', start: 2, end: 5 })).toEqual({
+      from: 3,
+      to: 6,
+    });
+    expect(findPassage('😀', { quote: 'old', start: 1, end: 2 })).toBeUndefined();
+  });
 });
 
 describe('Brief', () => {
