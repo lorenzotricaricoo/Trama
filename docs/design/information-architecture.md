@@ -12,7 +12,7 @@ What Trama shows and how the user moves through it. This document covers the
 | **Summary** | A short summary, a title and key points for each source, generated through the provider | Trama | 1 |
 | **Project** | The main unit of knowledge, with its own page | The curator | 2 |
 | **Person** | A page with role, projects, actions and where the person is mentioned | The curator | 2 |
-| **Decision, action, requirement, open question** | The items inside pages, each citing its source | The curator (the user can close an action and edit items) | 2 |
+| **Decision, action, requirement, open question** | The items inside pages, each citing its source; the less certain ones are folded (see *Less certain items*) | The curator (the user can close an action and edit items) | 2 |
 | **Doubt** | A question from the curator, with options and evidence, answered with one click | The curator | 2 |
 | **Change** | An entry in the history: what changed, why and from which source, or "by you". Can be undone | The curator and the user | 2 |
 | **Note to the curator** | A correction or some context the user writes on a project, a person or an item; the curator takes it into account from then on | The user | 2 |
@@ -192,6 +192,44 @@ reinstalling. They are not offered from ⌘K.
 - **Afterwards** the window starts again on Home with a notice saying what was done. The
   curator and the maintenance pass are stopped first, a job of the old library that was
   running is cancelled, and the first launch is not shown again.
+
+## Less certain items
+
+The curator records every item it finds, with its confidence, and asks nothing about
+items ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.md)). The
+interface reads that confidence through one rule, never as a number: an item is
+**confident** when the user wrote it or edited it, or when the curator was at or above the
+threshold of its model ([data model](../architecture/data-model.md#confident-items)). The
+others are **less certain** (#213).
+
+- **Lists** (decisions, requirements, actions and open questions of a project; the actions
+  of a person): the confident items show as before. Under them, one quiet row folds the
+  others: "12 more, less certain" (it: "Altri 12, meno certi"), with a chevron, in the
+  secondary colour, with no badge and no percentage. Open, it reads "Less certain · 12"
+  and the items are ordinary rows with the same controls, their text in the secondary
+  colour and their state chip muted. A list with only less certain items shows just "6
+  less certain", and no "nothing here" message.
+- **Folded by default**, each list on its own; the choice is not kept. Opening an item from
+  search or a link opens the fold that holds it.
+- **Counts** read only confident items: the header of a project's and a person's list,
+  the project and person rows, the timeline, and on Home the open actions and a project's
+  news.
+- **Home**: the curator's changes about less certain items fold under the confident ones
+  in the same way, each with *Undo* (in Italian the row agrees with "modifiche": "Altre
+  12, meno certe"). Home reads back until it has its six confident changes, however many
+  less certain ones a long meeting recorded after them; it counts every change about a
+  less certain item made since the oldest of the six, lists the latest 100, and says so
+  under them when there are more.
+- **Search**: a less certain item is found like any other, with "less certain" after its
+  kind and project.
+- **Pages**: the overview states as fact only confident items; a less certain one may
+  appear only as something that was mentioned, with its citation. The brief copied from a
+  project lists them apart, as "Less certain (mentioned, not confirmed)", each with its kind
+  and, for an action, whether it is done (`[ ]` or `[x]`).
+- **Becoming confident**: editing an item, or closing an action by hand, makes it
+  confident; moving it to another project or writing a note about it does not. So an
+  uncertain action closed by hand leaves the fold the next time the list is read. Deleting
+  a source for good does not change whether the items it found are confident.
 
 ## Wireframes
 

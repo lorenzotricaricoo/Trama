@@ -87,13 +87,24 @@ impl Library {
     /// The latest original changes made by `actor` whose effect is in place, newest first:
     /// what Home lists under the curator's changes, each with *Undo*.
     pub fn recent_changes(&self, actor: Actor, limit: u32) -> Result<Vec<Change>> {
+        self.recent_changes_from(actor, 0, limit)
+    }
+
+    /// Like [`Library::recent_changes`], skipping the `offset` most recent: the next
+    /// page of a reading that goes on.
+    pub fn recent_changes_from(
+        &self,
+        actor: Actor,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<Change>> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {CHANGE_COLUMNS} FROM change
              WHERE undoes_id IS NULL AND actor = ?1 AND state = ?2
-             ORDER BY rowid DESC LIMIT ?3"
+             ORDER BY rowid DESC LIMIT ?3 OFFSET ?4"
         ))?;
         let rows = stmt.query_map(
-            params![actor.as_str(), ChangeState::Applied.as_str(), limit],
+            params![actor.as_str(), ChangeState::Applied.as_str(), limit, offset],
             change_row,
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -142,6 +153,13 @@ mod tests {
         // The undone change and its undo are left out, and so is the user's.
         assert_eq!(ids, vec![onboarding.id, atlas.id]);
         assert_eq!(library.recent_changes(Actor::Curator, 1).unwrap().len(), 1);
+        let next: Vec<Id> = library
+            .recent_changes_from(Actor::Curator, 1, 10)
+            .unwrap()
+            .iter()
+            .map(|change| change.id)
+            .collect();
+        assert_eq!(next, vec![atlas.id], "the next page skips the first");
         assert_eq!(library.recent_changes(Actor::User, 10).unwrap().len(), 1);
     }
 }

@@ -93,6 +93,18 @@ project-timeline-created = project created
 project-load-failed-title = Cannot open this project
 project-load-failed-body = It may have been removed. Its sources are still in Sources.
 
+## Less certain items (ADR 0010): what the curator recorded below its threshold, folded
+## under the confident items of a list.
+
+# The folded row under the confident items of a list.
+less-certain-more = { $count } more, less certain
+# The folded row of a list with no confident item.
+less-certain-only = { $count } less certain
+# The row once open, above the less certain items.
+less-certain-open = Less certain · { $count }
+# Next to a search result that is less certain.
+less-certain-hint = less certain
+
 ## Editing a project
 
 project-style-title = Icon and colour · { $name }
@@ -343,6 +355,8 @@ brief-aliases = Also called: { $aliases }
 brief-due = due { $date }
 brief-meeting = meeting
 brief-note = note
+# The section of the brief with the less certain items.
+brief-less-certain = Less certain (mentioned, not confirmed)
 
 ## Doubts: the review queue, one card at a time
 

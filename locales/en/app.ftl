@@ -148,6 +148,15 @@ home-changes = Curator's changes
 home-changes-meta = every change can be undone
 home-changes-empty-title = No recent changes
 home-changes-empty-body = When the curator files something, you see it here.
+# The folded row of the changes about less certain items (ADR 0010). Separate from the
+# item lists' less-certain-* so languages with gender can agree with "changes".
+home-less-certain-more = { $count } more, less certain
+# The folded row when no change is about a confident item.
+home-less-certain-only = { $count } less certain
+# The row once open, above the changes about less certain items.
+home-less-certain-open = Less certain · { $count }
+# Under those changes, when there are more than are listed.
+home-less-certain-listed = Showing the latest { $count }
 home-active-projects = Active projects
 home-all-projects = All
 home-no-projects = No projects yet: the curator proposes them in Doubts.
