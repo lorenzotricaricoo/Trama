@@ -19,7 +19,7 @@ import { LessCertainRow } from '../knowledge/LessCertain';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import { useBusyRows } from '../knowledge/useBusyRows';
 import { useUndoRedo } from '../knowledge/useChangeNotice';
-import { useCoreQuery } from '../knowledge/useCoreQuery';
+import { useCoreQuery, useKeptWhileLoading } from '../knowledge/useCoreQuery';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease } from '../motion';
 import { listSources, type SourceRow } from '../notes/api';
@@ -123,18 +123,18 @@ export function HomeScreen({
     [],
     { kinds: TILES },
   );
-  // The week of today: on the first day of a new one, its counts start again.
-  const home = useCoreQuery(
-    () => (isTauri() ? getHome(weekStart(locale, new Date(today))) : Promise.resolve(null)),
-    [locale, today],
-    { kinds: OVERVIEW },
-  );
+  // The week of today: on the first day of a new one, its counts start again. Read again
+  // only then, not every midnight; the tiles keep the last week's until the new one is in.
+  const week = weekStart(locale, new Date(today));
+  const home = useCoreQuery(() => (isTauri() ? getHome(week) : Promise.resolve(null)), [week], {
+    kinds: OVERVIEW,
+  });
   const doubtsQuery = useCoreQuery(() => (isTauri() ? listDoubts() : Promise.resolve([])), [], {
     kinds: DOUBT_KINDS,
   });
   const meetings = tiles.data?.meetings ?? null;
   const notes = tiles.data?.notes ?? null;
-  const overview = home.data ?? null;
+  const overview = useKeptWhileLoading(home) ?? null;
   const doubts = doubtsQuery.data ?? null;
   const [answering, setAnswering] = useState<string | null>(null);
   // Today's date, at the top: a new one at midnight, with the window left open.

@@ -15,6 +15,8 @@ const core = vi.hoisted(() => ({
   doubts: [] as DoubtCard[],
   /** When set, undos wait here until the test lets them finish. */
   held: null as (() => void)[] | null,
+  /** When set, reads of Home's overview wait here until the test lets them finish. */
+  homeHeld: null as (() => void)[] | null,
   /** The reads that fail. */
   fails: new Set<string>(),
   handlers: new Map<string, (event: { payload: unknown }) => void>(),
@@ -32,7 +34,10 @@ vi.mock('@tauri-apps/api/core', () => ({
           next: null,
         });
       case 'get_home':
-        return Promise.resolve(core.overview);
+        // A held read answers when the test lets it.
+        return core.homeHeld
+          ? new Promise((resolve) => core.homeHeld!.push(() => resolve(core.overview)))
+          : Promise.resolve(core.overview);
       case 'list_doubts':
         return Promise.resolve(core.doubts);
       case 'undo_change':
@@ -190,6 +195,7 @@ let revision = 0;
 beforeEach(() => {
   core.calls = [];
   core.held = null;
+  core.homeHeld = null;
   core.rows = [KICKOFF];
   core.overview = overview();
   core.doubts = [DOUBT];
@@ -410,12 +416,12 @@ describe('Home past midnight', () => {
     vi.useRealTimers();
   });
 
-  it('shows the new date, the new week and yesterday’s rows as yesterday', async () => {
-    // Saturday 5 December, half a minute before a Sunday that starts a new week in English.
-    const saturday = new Date(2026, 11, 5, 23, 59, 30);
+  /** Home open half a minute before midnight, with a meeting, a note and a project of that
+   * morning. */
+  async function openBeforeMidnight(year: number, month: number, day: number) {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    vi.setSystemTime(saturday);
-    const morning = new Date(2026, 11, 5, 10).getTime();
+    vi.setSystemTime(new Date(year, month, day, 23, 59, 30));
+    const morning = new Date(year, month, day, 10).getTime();
     core.rows = [
       { ...KICKOFF, occurredAt: morning, updatedAt: morning },
       {
@@ -429,32 +435,65 @@ describe('Home past midnight', () => {
     ];
     core.overview = overview({ projects: [{ ...ATLAS, lastActivity: morning, news: 0 }] });
     showHome();
-    expect(await screen.findByText('Saturday, December 5')).toBeInTheDocument();
-    const rows = async () =>
-      Promise.all([
-        within(await screen.findByRole('grid', { name: /Latest meetings/ })).findByRole('row', {
-          name: 'Atlas kickoff',
-        }),
-        within(await screen.findByRole('grid', { name: /Active projects/ })).findByRole('row', {
-          name: 'Atlas',
-        }),
-        within(await screen.findByRole('grid', { name: /Recent notes/ })).findByRole('row', {
-          name: 'Roles',
-        }),
-      ]);
     for (const row of await rows()) expect(row).toHaveTextContent('10:00');
-    expect(commands('get_home').at(-1)?.args).toEqual({ weekStart: weekStart('en', saturday) });
+    expect(screen.getByText('meetings this week')).toBeInTheDocument();
+  }
 
+  const rows = async () =>
+    Promise.all([
+      within(await screen.findByRole('grid', { name: /Latest meetings/ })).findByRole('row', {
+        name: 'Atlas kickoff',
+      }),
+      within(await screen.findByRole('grid', { name: /Active projects/ })).findByRole('row', {
+        name: 'Atlas',
+      }),
+      within(await screen.findByRole('grid', { name: /Recent notes/ })).findByRole('row', {
+        name: 'Roles',
+      }),
+    ]);
+
+  async function passMidnight() {
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
-    expect(await screen.findByText('Sunday, December 6')).toBeInTheDocument();
+  }
+
+  it('shows the new date and yesterday’s rows as yesterday, without reading the week again', async () => {
+    // Monday 30 November to Tuesday: the same week.
+    await openBeforeMidnight(2026, 10, 30);
+    expect(screen.getByText('Monday, November 30')).toBeInTheDocument();
+    const reads = commands('get_home').length;
+    await passMidnight();
+    expect(await screen.findByText('Tuesday, December 1')).toBeInTheDocument();
     for (const row of await rows()) {
       expect(row).toHaveTextContent('yesterday');
       expect(row).not.toHaveTextContent('10:00');
     }
-    const sunday = new Date(2026, 11, 6).getTime();
-    await waitFor(() => expect(commands('get_home').at(-1)?.args).toEqual({ weekStart: sunday }));
+    expect(screen.getByText('meetings this week')).toBeInTheDocument();
+    expect(commands('get_home')).toHaveLength(reads);
+  });
+
+  it('reads the new week once, keeping the last one shown meanwhile', async () => {
+    // Saturday 5 December to a Sunday that starts a new week in English.
+    await openBeforeMidnight(2026, 11, 5);
+    expect(commands('get_home').at(-1)?.args).toEqual({
+      weekStart: weekStart('en', new Date(2026, 11, 5)),
+    });
+    const reads = commands('get_home').length;
+    core.homeHeld = [];
+    const held = core.homeHeld;
+    await passMidnight();
+    expect(await screen.findByText('Sunday, December 6')).toBeInTheDocument();
+    await waitFor(() => expect(commands('get_home')).toHaveLength(reads + 1));
+    expect(commands('get_home').at(-1)?.args).toEqual({
+      weekStart: new Date(2026, 11, 6).getTime(),
+    });
+    // While the new week is read, the tiles keep the last one: no blank.
+    expect(screen.getByText('meetings this week')).toBeInTheDocument();
+    for (const row of await rows()) expect(row).toHaveTextContent('yesterday');
+    act(() => held.forEach((release) => release()));
+    await waitFor(() => expect(screen.getByText('meetings this week')).toBeInTheDocument());
+    expect(commands('get_home')).toHaveLength(reads + 1);
   });
 });
 
