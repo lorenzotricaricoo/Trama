@@ -51,4 +51,49 @@ describe('navigation after a merge', () => {
     act(() => result.current.back());
     expect(result.current.screen).toBe('home');
   });
+
+  it('keeps two moments of a meeting, and the same page at two places, as two steps', () => {
+    const { result } = renderHook(() => useNavigation());
+    act(() => result.current.navigate('meeting', 'm1', 10_000));
+    act(() => result.current.navigate('meeting', 'm1', 20_000));
+    act(() => result.current.navigate('project', 'atlas'));
+    act(() => result.current.navigate('meeting', 'm1', 30_000));
+    act(() => result.current.navigate('project', 'atlas'));
+    act(() => result.current.mergeTo('project', 'atlas', 'hosting'));
+    // Home, m1 at 0:10, m1 at 0:20, (Atlas), m1 at 0:30, (Atlas): all the moments stay.
+    for (const at of [30_000, 20_000, 10_000]) {
+      act(() => result.current.back());
+      expect(result.current.meetingAt).toBe(at);
+    }
+    act(() => result.current.back());
+    expect(result.current.screen).toBe('home');
+  });
+
+  it('stays on the page the user went to while the merge was running', () => {
+    const { result } = renderHook(() => useNavigation());
+    act(() => result.current.navigate('sources'));
+    act(() => result.current.navigate('project', 'atlas'));
+    act(() => result.current.navigate('people', 'giulia'));
+    const entry = result.current.entry;
+    act(() => result.current.mergeTo('project', 'atlas', 'hosting'));
+    expect(result.current.screen).toBe('people');
+    expect(result.current.personId).toBe('giulia');
+    expect(result.current.entry).toBe(entry);
+    // Back skips the page merged away.
+    act(() => result.current.back());
+    expect(result.current.screen).toBe('sources');
+    act(() => result.current.back());
+    expect(result.current.screen).toBe('home');
+  });
+
+  it('does not show the page on screen twice in a row after the one between is gone', () => {
+    const { result } = renderHook(() => useNavigation());
+    act(() => result.current.navigate('sources'));
+    act(() => result.current.navigate('project', 'atlas'));
+    act(() => result.current.navigate('sources'));
+    act(() => result.current.mergeTo('project', 'atlas', 'hosting'));
+    expect(result.current.screen).toBe('sources');
+    act(() => result.current.back());
+    expect(result.current.screen).toBe('home');
+  });
 });
