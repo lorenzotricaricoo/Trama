@@ -398,8 +398,10 @@ actions. Every statement must cite the facts or quotes it comes from, and the ap
 a statement whose citations are missing or not among the facts of its section before it
 stores the page, and a section left without a statement. The prompt and schema are
 `prompts/page_writing.txt` and `schemas/page_writing.schema.json`, versioned as
-`pages-v2` and identical to the app's copies in `crates/core/src/curator/` (a test
-checks it).
+`pages-v3` and identical to the app's copies in `crates/core/src/curator/` (a test
+checks it). Since `pages-v3` a fact may carry `"uncertain": true` (an item that is not
+confident, #213): the page may say it only as something that was mentioned. The cases
+in `data/pages/` have no such fact yet.
 
 Each case in `data/pages/` (`P01`…) holds the input of one page, in the format the app
 sends, with its ground truth: the facts the page must cite (`must_cite`), words a

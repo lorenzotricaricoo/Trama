@@ -151,6 +151,24 @@ home-changes = Modifiche del curatore
 home-changes-meta = ogni modifica si può annullare
 home-changes-empty-title = Nessuna modifica recente
 home-changes-empty-body = Quando il curatore archivia qualcosa lo vedi qui.
+# La riga piegata delle modifiche su elementi meno certi (ADR 0010): "modifiche" è
+# femminile, a differenza degli elementi delle liste (less-certain-*).
+home-less-certain-more = { $count ->
+    [one] Un'altra, meno certa
+   *[other] Altre { $count }, meno certe
+}
+# La riga piegata quando non c'è nessuna modifica certa.
+home-less-certain-only = { $count ->
+    [one] 1 meno certa
+   *[other] { $count } meno certe
+}
+# La riga una volta aperta, sopra le modifiche meno certe.
+home-less-certain-open = { $count ->
+    [one] Meno certa · 1
+   *[other] Meno certe · { $count }
+}
+# Sotto le modifiche meno certe, quando sono più di quelle elencate.
+home-less-certain-listed = Mostrate le { $count } più recenti
 home-active-projects = Progetti attivi
 home-all-projects = Tutti
 home-no-projects = Ancora nessun progetto: il curatore li propone in Dubbi.

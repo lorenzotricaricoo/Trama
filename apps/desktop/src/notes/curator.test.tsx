@@ -91,6 +91,7 @@ function knowledge(overrides: Partial<SourceKnowledge> = {}): SourceKnowledge {
         dueOn: null,
         decidedOn: null,
         closedBy: null,
+        confident: true,
         createdAt: 0,
         citations: [
           {
