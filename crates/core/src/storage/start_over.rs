@@ -261,12 +261,18 @@ fn check_only_library(root: &Path) -> Result<()> {
 /// Removes what opening a library made in `root` when the new library could not be
 /// created there after the move: Trama's own files and the empty audio folder, then the
 /// folder. Anything else stops it, and is left where it is with the folder.
+///
+/// The caller holds the lock of that library, so the lock file goes last: while it is
+/// there, no other Trama gets past it to create a library in the folder. One that comes
+/// after makes a new lock file, and the folder, no longer empty, is not removed.
 fn remove_half_made(root: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(root)? {
         let entry = entry?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name == AUDIO_DIR {
+        if name == LOCK_FILE {
+            continue;
+        } else if name == AUDIO_DIR {
             // Fails unless it is empty: a new library has no audio yet.
             std::fs::remove_dir(entry.path())?;
         } else if is_trama_file(&name) {
@@ -276,6 +282,10 @@ fn remove_half_made(root: &Path) -> std::io::Result<()> {
                 "{name:?} is not one of the files Trama makes"
             )));
         }
+    }
+    match std::fs::remove_file(root.join(LOCK_FILE)) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err),
+        _ => {}
     }
     std::fs::remove_dir(root)
 }
@@ -301,6 +311,8 @@ struct NotMade {
     reason: String,
     /// What is at the library path now is only what this call made, so it may go.
     made_here: bool,
+    /// The lock of the library that failed, held until what was made is removed.
+    lock: Option<std::fs::File>,
 }
 
 impl Library {
@@ -436,7 +448,11 @@ impl Library {
                 });
             }
         };
-        let NotMade { reason, made_here } = match self.create_in_place(&carried) {
+        let NotMade {
+            reason,
+            made_here,
+            lock: half_made_lock,
+        } = match self.create_in_place(&carried) {
             Ok(()) => return Ok(trashed),
             Err(not_made) => not_made,
         };
@@ -453,6 +469,8 @@ impl Library {
             Some(trashed) => put_back(&root, trashed, made_here),
             None => Err(std::io::Error::other("the Trash did not say where it is")),
         };
+        // Held until here, through the removal of what was made.
+        drop(half_made_lock);
         if let Err(err) = put {
             eprintln!("trama: the library could not be put back: {err}");
             // Closed for good: its lock goes too, so it can be opened from wherever the
@@ -509,11 +527,37 @@ impl Library {
             return Err(NotMade {
                 reason,
                 made_here: false,
+                lock: None,
             });
         }
+        // The new library's lock is taken first and kept until what was made here is
+        // removed, if it must be: no other Trama creates its library in the folder
+        // meanwhile.
+        let lock = match Opened::lock(&self.root) {
+            Ok(lock) => lock,
+            Err(err) => {
+                return Err(NotMade {
+                    made_here: !matches!(err, StorageError::Locked(_)),
+                    reason: err.to_string(),
+                    lock: None,
+                });
+            }
+        };
+        // A second handle on the same lock: it holds it when the first goes with a
+        // library that failed.
+        let kept = match lock.try_clone() {
+            Ok(kept) => kept,
+            Err(err) => {
+                return Err(NotMade {
+                    made_here: true,
+                    reason: err.to_string(),
+                    lock: Some(lock),
+                });
+            }
+        };
         let now = self.now();
         let made = (|| -> Result<Opened> {
-            let mut opened = Opened::open(&self.root, now, true, None)?;
+            let mut opened = Opened::open(&self.root, now, true, Some(lock))?;
             let transaction = opened.conn.transaction()?;
             carried.write(&transaction)?;
             transaction.commit()?;
@@ -527,8 +571,9 @@ impl Library {
                 Ok(())
             }
             Err(err) => Err(NotMade {
-                made_here: !matches!(err, StorageError::Locked(_)),
+                made_here: true,
                 reason: err.to_string(),
+                lock: Some(kept),
             }),
         }
     }

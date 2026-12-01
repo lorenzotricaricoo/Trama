@@ -152,6 +152,21 @@ struct Opened {
 }
 
 impl Opened {
+    /// Opens the lock file of the library in `root` and locks it, or
+    /// [`StorageError::Locked`] when another Trama holds it.
+    fn lock(root: &Path) -> Result<File> {
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(root.join(LOCK_FILE))?;
+        match lock.try_lock() {
+            Ok(()) => Ok(lock),
+            Err(TryLockError::WouldBlock) => Err(StorageError::Locked(root.to_path_buf())),
+            Err(TryLockError::Error(err)) => Err(err.into()),
+        }
+    }
+
     /// Opens the library in `root`; `recover` repairs what a run that did not stop
     /// cleanly left (jobs left running, recordings cut short), which only a start may do.
     /// `held` is the lock of this library already held by the caller, which goes on
@@ -161,21 +176,7 @@ impl Opened {
 
         let lock = match held {
             Some(lock) => lock,
-            None => {
-                let lock = File::options()
-                    .create(true)
-                    .truncate(false)
-                    .write(true)
-                    .open(root.join(LOCK_FILE))?;
-                match lock.try_lock() {
-                    Ok(()) => {}
-                    Err(TryLockError::WouldBlock) => {
-                        return Err(StorageError::Locked(root.to_path_buf()));
-                    }
-                    Err(TryLockError::Error(err)) => return Err(err.into()),
-                }
-                lock
-            }
+            None => Self::lock(root)?,
         };
 
         let mut conn = Connection::open(root.join(DATABASE_FILE))?;
