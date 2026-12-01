@@ -65,6 +65,18 @@ pub const LOCK_FILE: &str = "trama.lock";
 /// Folder with the meetings' audio, one subfolder per meeting.
 pub const AUDIO_DIR: &str = "audio";
 
+/// Longest title a source keeps, in characters (Unicode scalars): typed by the user,
+/// taken from an imported file's name or written by a summary.
+pub const MAX_TITLE_CHARS: usize = 200;
+
+/// A title on one line (whitespace collapsed to single spaces), at most
+/// [`MAX_TITLE_CHARS`] long, with no space left at the ends.
+pub fn title_line(title: &str) -> String {
+    let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = line.chars().take(MAX_TITLE_CHARS).collect();
+    cut.trim_end().to_owned()
+}
+
 /// Days a source stays in the trash before it is removed for good.
 pub const TRASH_RETENTION_DAYS: i64 = 30;
 
@@ -441,6 +453,19 @@ pub(crate) fn new_id() -> Id {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn titles_are_kept_on_one_short_line() {
+        assert_eq!(title_line("  Weekly\n sync\t "), "Weekly sync");
+        assert_eq!(title_line("   "), "");
+        assert_eq!(
+            title_line(&"è".repeat(300)).chars().count(),
+            MAX_TITLE_CHARS
+        );
+        // A cut that falls on a space leaves none at the end.
+        let words = format!("{} next", "è".repeat(MAX_TITLE_CHARS - 1));
+        assert_eq!(title_line(&words), "è".repeat(MAX_TITLE_CHARS - 1));
+    }
 
     #[test]
     fn library_paths_stay_inside() {

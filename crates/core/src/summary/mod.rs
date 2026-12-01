@@ -37,7 +37,7 @@ use crate::providers::{
 };
 use crate::storage::{
     Id, Job, JobKind, KeyPoint, Library, MeetingStatus, ModelLimits, ModelTask, NewSummary,
-    Segment, SourceKind, StorageError, Summary, VersionOrigin,
+    Segment, SourceKind, StorageError, Summary, VersionOrigin, title_line,
 };
 use prompt::{Notes, PointReply};
 
@@ -514,12 +514,8 @@ fn new_summary(
     }
 }
 
-/// Longest title a summary gives a meeting, in characters: as long as a title the user
-/// types.
-const MAX_TITLE_CHARS: usize = 200;
-
-/// A title on one line, without the quotes models like to add, at most
-/// [`MAX_TITLE_CHARS`] long.
+/// A title on one line, without the quotes models like to add, cut like any title
+/// ([`title_line`]).
 fn clean_title(title: &str) -> String {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let quotes = [('"', '"'), ('\'', '\''), ('“', '”'), ('«', '»'), ('*', '*')];
@@ -529,14 +525,14 @@ fn clean_title(title: &str) -> String {
     }) {
         title = title[open.len_utf8()..title.len() - close.len_utf8()].trim();
     }
-    let cut: String = title.chars().take(MAX_TITLE_CHARS).collect();
-    cut.trim_end().to_owned()
+    title_line(title)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::i18n::{Localizer, SUPPORTED_LOCALES};
+    use crate::storage::MAX_TITLE_CHARS;
 
     #[test]
     fn every_error_code_is_translated() {

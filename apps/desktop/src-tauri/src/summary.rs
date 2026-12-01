@@ -161,8 +161,8 @@ pub fn set_source_title(
 /// Sets the title of a source that is not in the trash (see [`set_source_title`]).
 fn rename_source(library: &mut Library, id: Id, title: &str) -> Result<TitlePayload, String> {
     crate::trash::ensure_not_trashed(library, id)?;
-    // On one line and as long as a note's title at most.
-    let title = crate::notes::clean_title(title);
+    // On one line and as long as any title at most.
+    let title = trama_core::storage::title_line(title);
     let source = if title.is_empty() {
         library.reset_title(id)
     } else {
