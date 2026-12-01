@@ -1105,6 +1105,74 @@ fn a_stream_faster_than_declared_leaves_the_file_ahead_but_on_its_time_line() {
 }
 
 #[test]
+fn makes_up_for_a_second_slow_down_soon_after_the_rate_was_found() {
+    // #199, X-11: once the rate watch finds a slower rate it pads the time lost; the file
+    // position it then counts from must include that pad. Otherwise a second slow-down
+    // before the next window measures the new rate, cut short by a format check, counts
+    // the pad as audio and is not made up for.
+    let s = setup();
+    let rate = Arc::new(AtomicU32::new(0));
+    let reports = Arc::new(AtomicBool::new(false));
+    s.set_system(|d| {
+        d.signal = Signal::ToneAndClicks;
+        d.actual_rate = rate.clone();
+        d.reports_rate = reports.clone();
+    });
+    let recording = s.start().unwrap();
+    s.run_for(1_500);
+    rate.store(24_000, Ordering::Release);
+    // Until the watch finds 24 kHz, and no further.
+    let deadline = Instant::now() + PATIENCE;
+    while !s
+        .observer
+        .problems(Source::System)
+        .contains(&error_code::STREAM_RATE_MISMATCH)
+    {
+        assert!(Instant::now() < deadline, "the rate was never found");
+        s.run_for(20);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // At once down again, to 12 kHz, seen by the format check 300 ms later.
+    s.set_system(|d| d.format.sample_rate = 12_000);
+    rate.store(12_000, Ordering::Release);
+    s.run_for(300);
+    reports.store(true, Ordering::Release);
+    s.observer.wait_for("format change", |e| {
+        matches!(
+            e,
+            CaptureEvent::TrackInterrupted {
+                source: Source::System,
+                code: error_code::FORMAT_CHANGED,
+                ..
+            }
+        )
+    });
+    s.wait_for_streams(Source::System, 2);
+    s.run_for(2_000);
+    let (start, summary) = recording_stop(&s, recording);
+
+    let system = &summary.tracks[1];
+    assert_eq!(segment_rates(&s, system), [48_000, 24_000, 12_000]);
+    // 300 ms written as 150 ms: made up for, after the pad of the first slow-down.
+    let made_up = pads(&s, system, "rate");
+    assert_eq!(made_up.len(), 2, "{made_up:?}");
+    assert!(
+        (48 * 130..48 * 170).contains(&made_up[1]),
+        "{} ms made up",
+        made_up[1] / 48
+    );
+    let diff = system.duration_ms as i64 - summary.duration_ms as i64;
+    assert!(diff.abs() < 80, "{system:?} vs {} ms", summary.duration_ms);
+    let end = summary.duration_ms as f64 - 100.0;
+    assert_clicks(
+        "system",
+        &clicks_ms(&s, system),
+        &expected_clicks_from(&start, end - 1_500.0, end),
+        1.0,
+    );
+}
+
+#[test]
 fn watches_the_format_of_another_device_opened_after_a_failed_reopen() {
     // #199, X-11: a stream reopened in the format its device just left is not watched
     // (the backend can't follow that device). That memory outlived a reopen that failed,
@@ -1443,9 +1511,6 @@ fn registers_the_tracks_in_the_library() {
     }
 }
 
-/// What a crash leaves on disk: the files as they are mid-recording, without a final
-/// header patch. The writer appends every pass (20 ms by default) with no checkpoint
-/// needed, so a crash loses at most the audio of the last pass.
 /// Where [`Sabotage`] makes a microphone thread panic.
 #[derive(Clone, Copy, PartialEq)]
 enum Injected {
@@ -1625,6 +1690,9 @@ fn a_capture_thread_that_fails_while_starting_leaves_nothing_behind() {
     assert!(!s.audio_dir().exists());
 }
 
+/// What a crash leaves on disk: the files as they are mid-recording, without a final
+/// header patch. The writer appends every pass (20 ms by default) with no checkpoint
+/// needed, so a crash loses at most the audio of the last pass.
 #[test]
 fn a_crash_loses_only_the_last_writer_pass() {
     assert!(Tuning::default().writer_pass <= Duration::from_millis(100));

@@ -370,6 +370,8 @@ impl TrackWriter {
         let behind = (expected - self.file_frames() as f64).round();
         if behind >= 1.0 {
             self.pad("rate", behind as u64, host, host);
+            // The rate is now right from this buffer, which starts after the pad.
+            seg.watch.padded(behind as u64);
         }
         let frame = self.file_frames();
         self.line(&TimingLine::Segment {
@@ -399,8 +401,9 @@ impl TrackWriter {
     /// rate (#199, X-11). Less than a gap ([`GAP_NS`]) is left alone, like jitter.
     ///
     /// A stream that delivered faster than declared leaves the file ahead instead; that
-    /// is not undone (it would take rewriting audio already written), and the anchors
-    /// still place every frame at the host time it was captured at.
+    /// is not undone (it would take rewriting audio already written). That audio plays
+    /// slow, and its words can be mis-transcribed; the anchors still place every frame at
+    /// the host time it was captured at.
     fn end_segment(&mut self) {
         let Some(seg) = self.segment.take() else {
             return;
