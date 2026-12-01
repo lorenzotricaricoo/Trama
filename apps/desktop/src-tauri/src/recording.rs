@@ -30,7 +30,9 @@ use trama_core::capture::{
     CaptureBackend, CaptureError, CaptureEvent, CaptureObserver, Level, Recording, RecordingOptions,
 };
 use trama_core::jobs::lock;
-use trama_core::storage::{Id, Job, JobKind, JobState, RecordingNote, StorageError, Timestamp};
+use trama_core::storage::{
+    Id, Job, JobKind, JobState, MeetingStatus, RecordingNote, StorageError, Timestamp,
+};
 
 use crate::jobs::Core;
 
@@ -67,6 +69,9 @@ pub mod error_code {
     pub const UNSUPPORTED: &str = "recording_unsupported";
     /// A note without text.
     pub const EMPTY_NOTE: &str = "empty_note";
+    /// The recording started, then a capture thread failed before the windows were told:
+    /// it was finished at once, and the panel says what was saved.
+    pub const STOPPED_AT_START: &str = "stopped_at_start";
 }
 
 /// Size of the panel, in logical pixels.
@@ -91,16 +96,113 @@ pub struct Texts {
     pub failed_body: String,
 }
 
-/// Where the recording stands.
-enum Phase {
+/// Where the recording stands. Generic only so the decisions on it can be tested with a
+/// stand-in for the running recording (see [`Running`]).
+enum Phase<A = Box<Active>> {
     Idle,
     /// Opening the streams, possibly waiting for the microphone prompt.
     Starting,
     /// Running. Until `start_recording` has opened the panel and told the windows
     /// ([`Active::announced`]) only `start_recording` may take it.
-    Recording(Box<Active>),
+    Recording(A),
     /// Finishing the files.
     Stopping,
+}
+
+/// What the decisions on the [`Phase`] need of a running recording.
+trait Running {
+    fn meeting_id(&self) -> Id;
+    /// The windows were told it runs ([`Active::announced`]).
+    fn announced(&self) -> bool;
+    fn set_announced(&mut self);
+    /// A capture thread failed ([`Recording::failed`]).
+    fn failed(&self) -> bool;
+}
+
+impl Running for Box<Active> {
+    fn meeting_id(&self) -> Id {
+        self.meeting_id
+    }
+
+    fn announced(&self) -> bool {
+        self.announced
+    }
+
+    fn set_announced(&mut self) {
+        self.announced = true;
+    }
+
+    fn failed(&self) -> bool {
+        self.recording.failed()
+    }
+}
+
+/// [`announce`] on the phase, under its lock.
+fn announce_in<A: Running>(phase: &mut Phase<A>, meeting_id: Id) -> Option<A> {
+    match std::mem::replace(phase, Phase::Stopping) {
+        Phase::Recording(active) if active.meeting_id() == meeting_id && active.failed() => {
+            Some(active)
+        }
+        Phase::Recording(mut active) if active.meeting_id() == meeting_id => {
+            active.set_announced();
+            *phase = Phase::Recording(active);
+            None
+        }
+        // Taken meanwhile by quitting the app.
+        other => {
+            *phase = other;
+            None
+        }
+    }
+}
+
+/// [`take_active`] on the phase, under its lock.
+fn take_in<A: Running>(phase: &mut Phase<A>, any: bool) -> Option<A> {
+    match std::mem::replace(phase, Phase::Stopping) {
+        Phase::Recording(active) if active.announced() || any => Some(active),
+        other => {
+            *phase = other;
+            None
+        }
+    }
+}
+
+/// What a failure of the recording of `meeting_id` finds in the phase, under its lock:
+/// the recording, taken (the recorder left stopping), or who else finishes it (see
+/// [`stop_after_failure`]).
+fn claim_failure<A: Running>(phase: &mut Phase<A>, meeting_id: Id) -> Result<A, &'static str> {
+    match std::mem::replace(phase, Phase::Stopping) {
+        Phase::Recording(active) if active.meeting_id() == meeting_id && active.announced() => {
+            Ok(active)
+        }
+        other => {
+            let left_to = match &other {
+                Phase::Starting => "the start",
+                Phase::Recording(active) if active.meeting_id() == meeting_id => "the start",
+                Phase::Stopping => "the stop",
+                Phase::Idle | Phase::Recording(_) => "no one",
+            };
+            *phase = other;
+            Err(left_to)
+        }
+    }
+}
+
+/// What the menu bar item or the shortcut does: start (`false`), stop (`true`), or
+/// nothing while a recording starts, is not announced yet, or stops.
+fn toggle_stops<A: Running>(phase: &Phase<A>) -> Option<bool> {
+    match phase {
+        Phase::Idle => Some(false),
+        Phase::Recording(active) if active.announced() => Some(true),
+        Phase::Starting | Phase::Recording(_) | Phase::Stopping => None,
+    }
+}
+
+/// Leaves `Starting` for `Idle`; any other phase is left as it is.
+fn leave_starting<A>(phase: &mut Phase<A>) {
+    if matches!(phase, Phase::Starting) {
+        *phase = Phase::Idle;
+    }
 }
 
 struct Active {
@@ -194,9 +296,44 @@ struct LeaveStarting<'a>(&'a Recorder);
 
 impl Drop for LeaveStarting<'_> {
     fn drop(&mut self) {
-        let mut phase = self.0.phase();
-        if matches!(*phase, Phase::Starting) {
-            *phase = Phase::Idle;
+        leave_starting(&mut self.0.phase());
+    }
+}
+
+/// Announces the recording of `start_recording` ([`announce`]) even when it leaves before
+/// doing so, by a panic in `open_panel` or `emit_state`: otherwise nothing could stop the
+/// recording until the app quits. If a capture thread failed, the recording is finished
+/// as after a failure.
+struct Announcing<R: Runtime> {
+    app: AppHandle<R>,
+    /// Taken once announced.
+    meeting_id: Option<Id>,
+}
+
+impl<R: Runtime> Announcing<R> {
+    /// Announces it now: the recording, taken, if a capture thread already failed.
+    fn now(mut self) -> Option<Box<Active>> {
+        let meeting_id = self.meeting_id.take()?;
+        announce(&self.app.state::<Recorder>(), meeting_id)
+    }
+}
+
+impl<R: Runtime> Drop for Announcing<R> {
+    fn drop(&mut self) {
+        let Some(meeting_id) = self.meeting_id.take() else {
+            return;
+        };
+        trama_core::diagnostic!("WARN", "meeting {meeting_id}: announced on the way out");
+        if let Some(active) = announce(&self.app.state::<Recorder>(), meeting_id) {
+            let app = self.app.clone();
+            tauri::async_runtime::spawn(async move {
+                end_after_failure(
+                    &app,
+                    active,
+                    trama_core::capture::error_code::CAPTURE_FAILED,
+                )
+                .await;
+            });
         }
     }
 }
@@ -426,7 +563,8 @@ fn emit_state<R: Runtime>(app: &AppHandle<R>, payload: RecordingStatePayload) {
 ///
 /// If a capture thread failed before the windows were told the recording runs, it is
 /// finished here as [`stop_after_failure`] would, and the start fails with
-/// `capture_failed`: the panel says what was saved.
+/// `stopped_at_start`: the panel says what was saved. A failure inside
+/// `Recording::start` fails the start like any other start error (nothing is kept).
 #[tauri::command]
 pub async fn start_recording<R: Runtime>(app: AppHandle<R>) -> Result<RecordingStatus, String> {
     let recorder = app.state::<Recorder>();
@@ -446,6 +584,10 @@ pub async fn start_recording<R: Runtime>(app: AppHandle<R>) -> Result<RecordingS
     // In place for `recording_status` (the panel opening below asks for it), but neither a
     // stop nor a failure takes it before it is announced.
     *recorder.phase() = Phase::Recording(Box::new(active));
+    let announcing = Announcing {
+        app: app.clone(),
+        meeting_id: Some(meeting_id),
+    };
     if open_panel(&app).is_err() {
         // The recording goes on; the main window still shows it and can stop it.
         trama_core::diagnostic!("WARN", "cannot open the recording panel");
@@ -457,14 +599,14 @@ pub async fn start_recording<R: Runtime>(app: AppHandle<R>) -> Result<RecordingS
             stopped_meeting_id: None,
         },
     );
-    if let Some(active) = announce(&recorder, meeting_id) {
+    if let Some(active) = announcing.now() {
         end_after_failure(
             &app,
             active,
             trama_core::capture::error_code::CAPTURE_FAILED,
         )
         .await;
-        return Err(trama_core::capture::error_code::CAPTURE_FAILED.to_owned());
+        return Err(error_code::STOPPED_AT_START.to_owned());
     }
     Ok(status)
 }
@@ -479,24 +621,7 @@ pub async fn start_recording<R: Runtime>(app: AppHandle<R>) -> Result<RecordingS
 /// had set the flag before that look, so before this one, which sees it; one that looks
 /// after this one finds the recording announced and takes it.
 fn announce(recorder: &Recorder, meeting_id: Id) -> Option<Box<Active>> {
-    let mut phase = recorder.phase();
-    match std::mem::replace(&mut *phase, Phase::Stopping) {
-        Phase::Recording(active)
-            if active.meeting_id == meeting_id && active.recording.failed() =>
-        {
-            Some(active)
-        }
-        Phase::Recording(mut active) if active.meeting_id == meeting_id => {
-            active.announced = true;
-            *phase = Phase::Recording(active);
-            None
-        }
-        // Taken meanwhile by quitting the app.
-        other => {
-            *phase = other;
-            None
-        }
-    }
+    announce_in(&mut recorder.phase(), meeting_id)
 }
 
 async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
@@ -566,26 +691,28 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
 /// Takes the running recording, leaving the recorder stopping. One not announced yet
 /// (see [`announce`]) is taken only when the app quits (`any`).
 fn take_active(recorder: &Recorder, any: bool) -> Result<Box<Active>, String> {
-    let mut phase = recorder.phase();
-    match std::mem::replace(&mut *phase, Phase::Stopping) {
-        Phase::Recording(active) if active.announced || any => Ok(active),
-        other => {
-            *phase = other;
-            Err(error_code::NOT_RECORDING.to_owned())
-        }
-    }
+    take_in(&mut recorder.phase(), any).ok_or_else(|| error_code::NOT_RECORDING.to_owned())
 }
 
 /// Stores the outcome of a stopped recording and queues its transcription. If that cannot
-/// be stored, the meeting is marked failed so it is not left `recording` with no
-/// recording: it keeps its audio, which its page offers to transcribe again.
+/// be stored, the meeting is marked failed, with its duration, so it is not left
+/// `recording` with no recording: it keeps its audio, which its page offers to transcribe
+/// again.
 fn finish(core: &Core, meeting_id: Id, stopped: Result<u64, CaptureError>) -> Result<(), String> {
     match stopped {
         Ok(duration_ms) => {
             let duration = i64::try_from(duration_ms).unwrap_or(i64::MAX);
             if let Err(err) = core.runner.finish_recording(meeting_id, duration) {
                 let code = storage_error(err);
-                if let Err(err) = lock(&core.library).set_meeting_failed(meeting_id, &code) {
+                let failed = lock(&core.library).transaction(|library| {
+                    library.set_meeting_status(
+                        meeting_id,
+                        MeetingStatus::Failed,
+                        Some(duration),
+                    )?;
+                    library.set_meeting_failed(meeting_id, &code)
+                });
+                if let Err(err) = failed {
                     trama_core::diagnostic!(
                         "WARN",
                         "cannot mark meeting {meeting_id} as failed: {}",
@@ -650,25 +777,7 @@ pub async fn stop_recording<R: Runtime>(app: AppHandle<R>) -> Result<String, Str
 fn stop_after_failure<R: Runtime>(app: &AppHandle<R>, meeting_id: Id, code: &'static str) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let taken = {
-            let recorder = app.state::<Recorder>();
-            let mut phase = recorder.phase();
-            match std::mem::replace(&mut *phase, Phase::Stopping) {
-                Phase::Recording(active) if active.meeting_id == meeting_id && active.announced => {
-                    Ok(active)
-                }
-                other => {
-                    let left_to = match &other {
-                        Phase::Starting => "the start",
-                        Phase::Recording(active) if active.meeting_id == meeting_id => "the start",
-                        Phase::Stopping => "the stop",
-                        Phase::Idle | Phase::Recording(_) => "no one",
-                    };
-                    *phase = other;
-                    Err(left_to)
-                }
-            }
-        };
+        let taken = claim_failure(&mut app.state::<Recorder>().phase(), meeting_id);
         match taken {
             Ok(active) => end_after_failure(&app, active, code).await,
             Err(left_to) => {
@@ -759,10 +868,8 @@ pub fn close_recording_panel<R: Runtime>(
 /// without the main window. A failure brings the main window up, which explains it; a
 /// press while the recording is starting or stopping does nothing.
 pub fn toggle<R: Runtime>(app: &AppHandle<R>) {
-    let recording = match &*app.state::<Recorder>().phase() {
-        Phase::Idle => false,
-        Phase::Recording(active) if active.announced => true,
-        Phase::Starting | Phase::Recording(_) | Phase::Stopping => return,
+    let Some(recording) = toggle_stops(&*app.state::<Recorder>().phase()) else {
+        return;
     };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -1035,6 +1142,138 @@ mod tests {
         assert_eq!(started.code, None);
     }
 
+    /// A stand-in for a running recording.
+    #[derive(Debug, PartialEq)]
+    struct Fake {
+        meeting_id: Id,
+        announced: bool,
+        failed: bool,
+    }
+
+    impl Running for Fake {
+        fn meeting_id(&self) -> Id {
+            self.meeting_id
+        }
+        fn announced(&self) -> bool {
+            self.announced
+        }
+        fn set_announced(&mut self) {
+            self.announced = true;
+        }
+        fn failed(&self) -> bool {
+            self.failed
+        }
+    }
+
+    fn running(meeting_id: Id, announced: bool, failed: bool) -> Phase<Fake> {
+        Phase::Recording(Fake {
+            meeting_id,
+            announced,
+            failed,
+        })
+    }
+
+    fn is<A>(phase: &Phase<A>, what: &str) -> bool {
+        let name = match phase {
+            Phase::Idle => "idle",
+            Phase::Starting => "starting",
+            Phase::Recording(_) => "recording",
+            Phase::Stopping => "stopping",
+        };
+        name == what
+    }
+
+    #[test]
+    fn a_failure_before_the_announcement_is_left_to_the_start_which_finishes_it() {
+        let a = Id::now_v7();
+        // While starting, and once in place but not announced: left to the start.
+        let mut phase: Phase<Fake> = Phase::Starting;
+        assert_eq!(claim_failure(&mut phase, a), Err("the start"));
+        assert!(is(&phase, "starting"));
+        let mut phase = running(a, false, true);
+        assert_eq!(claim_failure(&mut phase, a), Err("the start"));
+        assert!(matches!(&phase, Phase::Recording(f) if !f.announced));
+        // The start sees the failure and takes it: no one else can take it now.
+        let taken = announce_in(&mut phase, a).unwrap();
+        assert!(taken.failed && !taken.announced);
+        assert!(is(&phase, "stopping"));
+        assert_eq!(claim_failure(&mut phase, a), Err("the stop"));
+        assert!(take_in(&mut phase, true).is_none());
+    }
+
+    #[test]
+    fn a_failure_after_the_announcement_takes_the_recording_once() {
+        let a = Id::now_v7();
+        let mut phase = running(a, false, false);
+        assert!(announce_in(&mut phase, a).is_none());
+        assert!(matches!(&phase, Phase::Recording(f) if f.announced));
+        // Two failures (both tracks): the first takes it, the second finds it stopping.
+        let taken = claim_failure(&mut phase, a).unwrap();
+        assert_eq!(taken.meeting_id, a);
+        assert!(is(&phase, "stopping"));
+        assert_eq!(claim_failure(&mut phase, a), Err("the stop"));
+        // Nor can the user's stop take it again.
+        assert!(take_in(&mut phase, false).is_none());
+        assert!(is(&phase, "stopping"));
+    }
+
+    #[test]
+    fn quitting_before_the_announcement_takes_the_recording() {
+        let a = Id::now_v7();
+        let mut phase = running(a, false, false);
+        let taken = take_in(&mut phase, true).unwrap();
+        assert!(!taken.announced);
+        // The start then finds it gone and leaves the phase alone.
+        assert!(announce_in(&mut phase, a).is_none());
+        assert!(is(&phase, "stopping"));
+    }
+
+    #[test]
+    fn a_stop_is_refused_until_the_recording_is_announced() {
+        let a = Id::now_v7();
+        let mut phase = running(a, false, false);
+        assert!(take_in(&mut phase, false).is_none());
+        assert_eq!(toggle_stops(&phase), None);
+        assert!(matches!(&phase, Phase::Recording(f) if !f.announced));
+        assert!(announce_in(&mut phase, a).is_none());
+        assert_eq!(toggle_stops(&phase), Some(true));
+        assert!(take_in(&mut phase, false).is_some());
+        assert!(is(&phase, "stopping"));
+        assert_eq!(toggle_stops(&phase), None);
+        assert_eq!(toggle_stops(&Phase::<Fake>::Starting), None);
+        assert_eq!(toggle_stops(&Phase::<Fake>::Idle), Some(false));
+    }
+
+    #[test]
+    fn a_stale_failure_leaves_the_next_recording_alone() {
+        let (a, b) = (Id::now_v7(), Id::now_v7());
+        // Recording A ended; B is starting, then running: A's late failure is no one's.
+        let mut phase: Phase<Fake> = Phase::Idle;
+        assert_eq!(claim_failure(&mut phase, a), Err("no one"));
+        assert!(is(&phase, "idle"));
+        let mut phase = running(b, true, false);
+        assert_eq!(claim_failure(&mut phase, a), Err("no one"));
+        assert!(matches!(&phase, Phase::Recording(f) if f.meeting_id == b && f.announced));
+        // Nor does announcing A touch B.
+        let mut phase = running(b, false, true);
+        assert!(announce_in(&mut phase, a).is_none());
+        assert!(matches!(&phase, Phase::Recording(f) if f.meeting_id == b && !f.announced));
+    }
+
+    #[test]
+    fn starting_always_ends_and_nothing_else_is_touched() {
+        let a = Id::now_v7();
+        let mut phase: Phase<Fake> = Phase::Starting;
+        leave_starting(&mut phase);
+        assert!(is(&phase, "idle"));
+        let mut phase = running(a, false, false);
+        leave_starting(&mut phase);
+        assert!(is(&phase, "recording"));
+        let mut phase: Phase<Fake> = Phase::Stopping;
+        leave_starting(&mut phase);
+        assert!(is(&phase, "stopping"));
+    }
+
     #[test]
     fn a_stop_that_cannot_be_stored_fails_the_meeting_and_keeps_its_audio() {
         let dir = tempfile::tempdir().unwrap();
@@ -1054,11 +1293,12 @@ mod tests {
         assert_eq!(err, error_code::STORAGE_FAILED);
         // Not left `recording` with no recording: failed, with its code.
         let stored = lock(&core.library).meeting(meeting).unwrap();
-        assert_eq!(stored.status, trama_core::storage::MeetingStatus::Failed);
+        assert_eq!(stored.status, MeetingStatus::Failed);
         assert_eq!(
             stored.error_code.as_deref(),
             Some(error_code::STORAGE_FAILED)
         );
+        assert_eq!(stored.duration_ms, Some(61_000));
         core.runner.stop();
     }
 

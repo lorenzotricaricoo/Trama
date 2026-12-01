@@ -20,6 +20,8 @@ const core = vi.hoisted(() => ({
   notes: [] as RecordingNote[],
   /** The failure the core keeps for a panel that loads after it (`recording_failure`). */
   failure: null as RecordingFailure | null,
+  /** `recording_failure` answers after the status, as a slow read would. */
+  failureLate: false,
 }));
 
 const MEETING_ID = 'meeting-1';
@@ -58,7 +60,9 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'recording_notes':
         return Promise.resolve([...core.notes]);
       case 'recording_failure':
-        return Promise.resolve(core.failure);
+        return core.failureLate
+          ? new Promise((resolve) => setTimeout(() => resolve(core.failure), 10))
+          : Promise.resolve(core.failure);
       case 'add_recording_note': {
         const note = {
           id: `n${core.notes.length + 1}`,
@@ -133,6 +137,7 @@ beforeEach(() => {
   core.meeting = null;
   core.notes = [];
   core.failure = null;
+  core.failureLate = false;
   localStorage.clear();
 });
 
@@ -194,6 +199,21 @@ describe('Recording (flow F2)', () => {
     await user.keyboard('{Meta>}{Alt>}r{/Alt}{/Meta}');
     expect(await screen.findByRole('status')).toHaveTextContent('Trama cannot use the microphone');
     expect(screen.getByRole('button', { name: 'Record meeting' })).toBeInTheDocument();
+
+    // A capture thread failed inside the start: nothing was kept, no panel opened.
+    core.startError = 'capture_failed';
+    await user.click(screen.getByRole('button', { name: 'Record meeting' }));
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('The recording could not start.'),
+    );
+    // It failed once started, before the windows were told: the panel says what was saved.
+    core.startError = 'stopped_at_start';
+    await user.click(screen.getByRole('button', { name: 'Record meeting' }));
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'The recording stopped as soon as it started: the recording window says what was saved.',
+      ),
+    );
 
     core.startError = 'something_new';
     await user.click(screen.getByRole('button', { name: 'Record meeting' }));
@@ -290,6 +310,27 @@ describe('Recording panel', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(commands('close_recording_panel')).toHaveLength(1);
+  });
+
+  it('never covers a running recording with a failure read late', async () => {
+    // The failure of the last recording, read after the next one started.
+    core.failure = {
+      meetingId: 'meeting-0',
+      code: 'capture_failed',
+      elapsedMs: 2_000,
+      transcribing: true,
+    };
+    core.failureLate = true;
+    renderWith(<RecordingPanel />);
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toBeInTheDocument();
+    await waitFor(() => expect(commands('recording_failure')).toHaveLength(1));
+    // Let the late read land.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('timer')).toHaveTextContent('01:01');
+    // Dropped, not kept for later: it does not show when this recording stops either.
+    emit('recording-state', { recording: null, stoppedMeetingId: MEETING_ID });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('says why the recording stopped when the panel opens after it was told', async () => {

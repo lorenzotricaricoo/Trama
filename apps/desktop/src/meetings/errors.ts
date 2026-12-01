@@ -10,6 +10,7 @@ const MEETING_ERRORS: Record<string, string> = {
   transcription_cancelled: 'meeting-error-cancelled',
   recording_interrupted: 'meeting-error-recording-interrupted',
   write_failed: 'meeting-error-write-failed',
+  storage_failed: 'meeting-error-storage-failed',
 };
 
 /** The message id for why a meeting failed. */

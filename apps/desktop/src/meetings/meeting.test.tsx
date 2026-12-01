@@ -280,6 +280,22 @@ describe('Meeting page (flow F4)', () => {
     expect(commands('retranscribe')).toEqual([{ cmd: 'retranscribe', args: { id: MEETING_ID } }]);
   });
 
+  it('says the recording was not saved, and transcribes its audio again', async () => {
+    core.summary = null;
+    core.meeting = meeting({
+      status: 'failed',
+      errorCode: 'storage_failed',
+      segments: [],
+      audio: [{ role: 'me', path: '/lib/audio/m/me.wav' }],
+    });
+    const { user } = show();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The recording could not be saved in the library. Its audio is kept: try again.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(commands('retranscribe')).toEqual([{ cmd: 'retranscribe', args: { id: MEETING_ID } }]);
+  });
+
   it('retries the failed job when there is one, and nothing without audio', async () => {
     core.summary = null;
     core.meeting = meeting({ status: 'failed', errorCode: 'model_missing', segments: [] });

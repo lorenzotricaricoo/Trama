@@ -17,6 +17,7 @@ const START_ERRORS: Record<string, string> = {
   storage_failed: 'record-error-storage-failed',
   already_recording: 'record-error-already-recording',
   capture_failed: 'record-error-capture-failed',
+  stopped_at_start: 'record-error-stopped-at-start',
 };
 
 /** The message id for an error of start or stop. */

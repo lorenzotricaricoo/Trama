@@ -84,9 +84,11 @@ export function RecordingPanel() {
     setDraft('');
     setWarnings({});
     setNoteFailed(false);
-    if (failure && failure.meetingId !== meetingId) setFailure(null);
   }
-  const failed = failure && failure.meetingId !== meetingId ? failure : null;
+  // A failure of another recording than the one running (the last one's, or one read
+  // late) is dropped; one is shown only while nothing runs.
+  if (failure && meetingId && failure.meetingId !== meetingId) setFailure(null);
+  const failed = failure && !status ? failure : null;
 
   // The panel shows above a transparent window: no page background.
   useEffect(() => {
