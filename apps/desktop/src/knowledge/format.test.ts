@@ -28,7 +28,20 @@ describe('plainQuote', () => {
     );
   });
 
-  it('joins lines into one', () => {
-    expect(plainQuote('- one\n- two')).toBe('one two');
+  it('joins lines into one with a separator between them', () => {
+    expect(plainQuote('- one\n- two')).toBe('one · two');
+    expect(
+      plainQuote('## Next steps\n**Anna Rossi**: finish the analysis\n- [ ] send the keys'),
+    ).toBe('Next steps · Anna Rossi: finish the analysis · send the keys');
+    // Blank lines don't add separators.
+    expect(plainQuote('Confirm the terms\n\n\nReview them in January')).toBe(
+      'Confirm the terms · Review them in January',
+    );
+  });
+
+  it('needs no separator after a line that ends a sentence or a clause', () => {
+    expect(plainQuote('We agreed.\nAnna sends it')).toBe('We agreed. Anna sends it');
+    expect(plainQuote('Two things:\n- one\n- two')).toBe('Two things: one · two');
+    expect(plainQuote('**Done?**\nYes')).toBe('Done? Yes');
   });
 });

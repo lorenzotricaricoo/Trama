@@ -89,20 +89,11 @@ export function personName(t: Translate, person: Pick<Person, 'name' | 'isMe'>):
   return person.name || (person.isMe ? t('person-me') : '');
 }
 
-/**
- * A quote from a note as plain text: the Markdown marks (emphasis, code, headings, list and
- * quote markers, links, images) are dropped and lines run together. Display only: the stored
- * quote is left as it is, so it still matches the source it is opened in.
- */
-export function plainQuote(quote: string): string {
-  return quote
-    .split('\n')
-    .map((line) =>
-      line
-        .replace(/^\s*(?:>\s*)*/, '')
-        .replace(/^(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/, ''),
-    )
-    .join(' ')
+/** A line of a note without its Markdown marks. */
+function plainLine(line: string): string {
+  return line
+    .replace(/^\s*(?:>\s*)*/, '')
+    .replace(/^(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/, '')
     .replace(/!?\[\[([^\]]*)\]\]/g, '$1')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/(\*\*|__|~~)(.+?)\1/g, '$2')
@@ -111,6 +102,27 @@ export function plainQuote(quote: string): string {
     .replace(/`([^`]*)`/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** A line that ends a sentence or a clause: the next one follows it after a space. */
+const ENDS_CLAUSE = /[.,;:!?…]["'”’)\]]*$/;
+
+/**
+ * A quote from a note as plain text: the Markdown marks (emphasis, code, headings, list and
+ * quote markers, links, images) are dropped and the lines run together on one, with " · "
+ * between two lines unless the first ends a sentence or a clause, so a heading and the list
+ * under it don't read as one sentence. Display only: the stored quote is left as it is, so
+ * it still matches the source it is opened in.
+ */
+export function plainQuote(quote: string): string {
+  return quote
+    .split('\n')
+    .map(plainLine)
+    .filter(Boolean)
+    .reduce(
+      (text, line) => (text ? `${text}${ENDS_CLAUSE.test(text) ? ' ' : ' · '}${line}` : line),
+      '',
+    );
 }
 
 /**
