@@ -195,8 +195,12 @@ impl JobHandler for Summarize {
             // This was the last attempt. The transcript is complete and the summary is
             // optional: the meeting is ready, and the failed job stays visible with its
             // code until the user retries it.
-            if let Err(storage) = mark_ready(&mut ctx.library(), source_id) {
-                eprintln!("trama: cannot mark meeting {source_id} as ready: {storage}");
+            if let Err(err) = mark_ready(&mut ctx.library(), source_id) {
+                crate::diagnostic!(
+                    "WARN",
+                    "cannot mark meeting {source_id} as ready: {}",
+                    err.code()
+                );
             }
         }
         // The curator reads the meeting after its summary, or once there will be none
@@ -205,7 +209,11 @@ impl JobHandler for Summarize {
         if (result.is_ok() || last_failure)
             && let Err(err) = crate::curator::job::enqueue_after_summary(ctx, source_id)
         {
-            eprintln!("trama: cannot queue the curation of meeting {source_id}: {err}");
+            crate::diagnostic!(
+                "WARN",
+                "cannot queue the curation of meeting {source_id}: {}",
+                err.code()
+            );
         }
         result
     }

@@ -74,6 +74,7 @@ export function ActionRow({
   extra,
   hasNote = false,
   handlers,
+  unsure = false,
 }: {
   item: Item;
   owner?: Person;
@@ -85,6 +86,8 @@ export function ActionRow({
   hasNote?: boolean;
   /** Without them, the action is read only. */
   handlers?: ActionHandlers;
+  /** A less certain action, shown under the confident ones (ADR 0010): a quieter row. */
+  unsure?: boolean;
 }) {
   const { t } = useI18n();
   const day = useDay();
@@ -104,7 +107,12 @@ export function ActionRow({
     </span>
   );
   return (
-    <li className="pj-row pj-act" data-item={item.id} data-closed={closed || undefined}>
+    <li
+      className="pj-row pj-act"
+      data-item={item.id}
+      data-closed={closed || undefined}
+      data-unsure={unsure || undefined}
+    >
       {handlers ? (
         <Checkbox
           className="pj-check-box"

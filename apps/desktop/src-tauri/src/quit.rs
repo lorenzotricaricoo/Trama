@@ -113,8 +113,8 @@ fn save_then_exit<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
     let request = quit.request.fetch_add(1, Ordering::SeqCst) + 1;
-    if let Err(err) = app.emit(QUIT_REQUESTED_EVENT, ()) {
-        eprintln!("trama: cannot ask the frontend to save before quitting: {err}");
+    if app.emit(QUIT_REQUESTED_EVENT, ()).is_err() {
+        trama_core::diagnostic!("WARN", "cannot ask the frontend to save before quitting");
         exit(app);
         return;
     }

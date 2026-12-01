@@ -17,6 +17,10 @@ import { ProjectsScreen } from './ProjectsScreen';
 const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   page: null as unknown,
+  /** get_project_page waits for this, when set. */
+  hold: null as Promise<void> | null,
+  /** get_project_page rejects with this code while set. */
+  pageFails: null as string | null,
   knowledge: undefined as
     undefined | ((event: { payload: { revision: number; kinds: string[] } }) => void),
   versions: [] as unknown[],
@@ -38,7 +42,9 @@ vi.mock('@tauri-apps/api/core', () => ({
     core.calls.push({ cmd, args });
     switch (cmd) {
       case 'get_project_page':
-        return Promise.resolve(core.page);
+        return (core.hold ?? Promise.resolve()).then(() =>
+          core.pageFails ? Promise.reject(core.pageFails) : core.page,
+        );
       case 'list_page_versions':
         return Promise.resolve(core.versions);
       case 'get_page_version':
@@ -90,6 +96,7 @@ function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): It
     closedBy: null,
     createdAt: NOV(12),
     citations: [],
+    confident: true,
     ...overrides,
   };
 }
@@ -240,6 +247,8 @@ function renderProject(props: Partial<Parameters<typeof ProjectScreen>[0]> = {})
 beforeEach(() => {
   core.calls = [];
   core.page = page();
+  core.pageFails = null;
+  core.hold = null;
   core.versions = [];
   core.version = {};
 });
@@ -277,6 +286,63 @@ describe('Project page', () => {
     core.page = page({ sources: [{ ...KICKOFF, title: 'After curation' }] });
     act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items', 'projects'] } }));
     expect(await screen.findByText('After curation')).toBeInTheDocument();
+  });
+
+  it('shows a failed read as failed, and reads again with Try again', async () => {
+    core.pageFails = 'storage';
+    const { user } = renderProject();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('Cannot open this project')).toBeInTheDocument();
+    expect(within(alert).getByText(/could not be read just now/)).toBeInTheDocument();
+    expect(within(alert).queryByText(/may have been removed/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: /Atlas/ })).not.toBeInTheDocument();
+
+    core.pageFails = null;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: /Atlas/ })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says a project that is gone may have been removed', async () => {
+    core.pageFails = 'project_not_found';
+    renderProject();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText(/may have been removed/)).toBeInTheDocument();
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('shows no old page while a failed read is tried again', async () => {
+    const { user } = renderProject();
+    await screen.findByRole('heading', { level: 1, name: /Atlas/ });
+    core.pageFails = 'storage';
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items'] } }));
+    const alert = await screen.findByRole('alert');
+    // The retry waits: nothing of the old page shows meanwhile.
+    let release = () => {};
+    core.pageFails = null;
+    core.hold = new Promise<void>((resolve) => (release = resolve));
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(screen.queryByRole('heading', { level: 1, name: /Atlas/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    act(() => release());
+    expect(await screen.findByRole('heading', { level: 1, name: /Atlas/ })).toBeInTheDocument();
+  });
+
+  it('reads again only for what the page shows', async () => {
+    renderProject();
+    await screen.findByRole('heading', { level: 1, name: /Atlas/ });
+    const before = commands('get_project_page').length;
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['trash', 'doubts'] } }));
+    await act(async () => {});
+    expect(commands('get_project_page')).toHaveLength(before);
+  });
+
+  it('shows a reread that fails after a change as failed, not the old page', async () => {
+    renderProject();
+    await screen.findByRole('heading', { level: 1, name: /Atlas/ });
+    core.pageFails = 'storage';
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items'] } }));
+    expect(await screen.findByText('Cannot open this project')).toBeInTheDocument();
   });
 
   it('shows the items in force with their citations', async () => {
@@ -633,6 +699,153 @@ describe('Brief', () => {
         '2. Notes on roles — nota, 2026-11-20',
         '',
       ].join('\n'),
+    );
+  });
+});
+
+/** `count` actions the curator recorded below its threshold. */
+const unsureActions = (count: number, from = 1) =>
+  Array.from({ length: count }, (_, n) =>
+    item({ id: `u${n + from}`, kind: 'action', text: `Maybe task ${n + from}`, confident: false }),
+  );
+
+describe('Less certain items (ADR 0010)', () => {
+  it('shows 3 confident actions and folds the 12 others under one counted row', async () => {
+    core.page = page({
+      items: [
+        item({ id: 'a1', kind: 'action', text: 'Send the test keys' }),
+        item({ id: 'a2', kind: 'action', text: 'Book the review' }),
+        item({ id: 'a3', kind: 'action', text: 'Ship the pilot', state: 'done' }),
+        ...unsureActions(12),
+      ],
+    });
+    const { user } = renderProject();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    // The count is of the confident actions only.
+    expect(within(tile).getByText('2 open · 1 closed')).toBeInTheDocument();
+    expect(within(tile).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(tile).queryByText('Maybe task 1')).not.toBeInTheDocument();
+    const fold = within(tile).getByRole('button', { name: '12 more, less certain' });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(fold);
+    const open = within(tile).getByRole('button', { name: 'Less certain · 12' });
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    // Open, they are rows like the others, with the same controls, in a quieter colour.
+    const row = within(tile).getByText('Maybe task 7').closest('li')!;
+    expect(row).toHaveAttribute('data-unsure');
+    expect(within(row).getByRole('checkbox')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'More on this action' })).toBeInTheDocument();
+    expect(within(tile).getAllByText(/^Maybe task/)).toHaveLength(12);
+
+    await user.click(open);
+    expect(within(tile).queryByText('Maybe task 7')).not.toBeInTheDocument();
+  });
+
+  it('shows only the folded row for a list with no confident item', async () => {
+    core.page = page({
+      items: [
+        item({ id: 'a1', kind: 'action', text: 'Send the test keys' }),
+        ...Array.from({ length: 6 }, (_, n) =>
+          item({ id: `r${n}`, kind: 'requirement', text: `Maybe need ${n}`, confident: false }),
+        ),
+        item({ id: 'q1', kind: 'openQuestion', text: 'Is it monthly?', confident: false }),
+      ],
+    });
+    renderProject();
+    const tile = (await screen.findByRole('heading', { name: /Requirements/ })).closest('section')!;
+    expect(within(tile).getByText('0')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: '6 less certain' })).toBeInTheDocument();
+    expect(within(tile).queryByText('No requirements recorded.')).not.toBeInTheDocument();
+    // Open questions show their tile for the less certain ones too.
+    const questions = screen.getByRole('heading', { name: /Open questions/ }).closest('section')!;
+    expect(within(questions).getByRole('button', { name: '1 less certain' })).toBeInTheDocument();
+  });
+
+  it('keeps the less certain decisions out of the timeline', async () => {
+    core.page = page({
+      items: [
+        item({ id: 'd1', kind: 'decision', text: 'OAuth for the SSO', decidedOn: '2026-11-27' }),
+        item({ id: 'd2', kind: 'decision', text: 'Maybe drop SAML', confident: false }),
+      ],
+    });
+    renderProject();
+    const timeline = (await screen.findByRole('heading', { name: 'Timeline' })).closest('section')!;
+    expect(within(timeline).getByText(/decided: OAuth for the SSO/)).toBeInTheDocument();
+    expect(within(timeline).queryByText(/Maybe drop SAML/)).not.toBeInTheDocument();
+  });
+
+  it('keeps an open fold open, with its new count, when the page reads again', async () => {
+    core.page = page({
+      items: [item({ id: 'a1', kind: 'action', text: 'Send the keys' }), ...unsureActions(3)],
+    });
+    const { user } = renderProject();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    await user.click(within(tile).getByRole('button', { name: '3 more, less certain' }));
+    expect(within(tile).getByText('Maybe task 3')).toBeInTheDocument();
+
+    // The curator records one more while the page is open.
+    core.page = page({
+      items: [item({ id: 'a1', kind: 'action', text: 'Send the keys' }), ...unsureActions(4)],
+    });
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items'] } }));
+    expect(await within(tile).findByText('Maybe task 4')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: 'Less certain · 4' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('opens the folded list of a less certain item the command bar found', async () => {
+    core.page = page({
+      items: [item({ id: 'a1', kind: 'action', text: 'Send the keys' }), ...unsureActions(3)],
+    });
+    renderProject({ focusItemId: 'u2' });
+    expect(await screen.findByText('Maybe task 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Less certain · 3' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('puts the less certain items of the brief apart, said as such', () => {
+    const t = createTranslate(createBundle('en'));
+    const text = projectBrief(
+      page({
+        items: [
+          item({ id: 'a1', kind: 'action', text: 'Send the test keys' }),
+          item({ id: 'u1', kind: 'action', text: 'Maybe call the vendor', confident: false }),
+          item({
+            id: 'u2',
+            kind: 'action',
+            text: 'Booked the room',
+            state: 'done',
+            confident: false,
+          }),
+          item({
+            id: 'u3',
+            kind: 'decision',
+            text: 'Release in January',
+            decidedOn: '2026-11-20',
+            confident: false,
+          }),
+          item({ id: 'u4', kind: 'requirement', text: 'Export to CSV', confident: false }),
+          item({ id: 'u5', kind: 'openQuestion', text: 'SMS too?', confident: false }),
+        ],
+        people: [],
+        sources: [],
+      }),
+      { t, sourceName: (source) => source.title, day: (at) => String(at) },
+    );
+    expect(text).toContain('## Actions\n\n- [ ] Send the test keys\n');
+    // Each keeps its kind, and an action its state, so an assistant can tell them apart.
+    expect(text).toContain(
+      '## Less certain (mentioned, not confirmed)\n\n' +
+        '- Decision: Release in January (2026-11-20)\n' +
+        '- Requirement: Export to CSV\n' +
+        '- [ ] Action: Maybe call the vendor\n' +
+        '- [x] Action: Booked the room\n' +
+        '- Open question: SMS too?\n',
     );
   });
 });

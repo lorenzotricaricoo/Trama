@@ -23,7 +23,13 @@ export function recordingErrorMessage(code: string): string {
   return START_ERRORS[code] ?? 'record-error-generic';
 }
 
-/** Warnings shown in the panel while recording, by capture code. */
+/**
+ * Warnings shown in the panel, by capture code. Codes not listed are not shown:
+ * `format_changed` (the device changed format; the track reopens) and
+ * `stream_rate_mismatch` (the device delivers another rate than it declares) go only to
+ * the diagnostic log, with the meeting id and the track (#195, Settings › Data and
+ * privacy › Diagnostic logs). Every capture problem is logged that way.
+ */
 const NOTICES: Record<string, string> = {
   microphone_silent: 'record-notice-microphone-silent',
   system_audio_silent: 'record-notice-system-audio-silent',

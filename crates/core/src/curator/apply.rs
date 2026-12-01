@@ -1,10 +1,18 @@
 //! Step 5 of the curator (ADR 0009): applying what it found through the change API.
 //!
 //! Every write is a [`NewChange`] by the curator, recorded with the run and its
-//! confidence, so the user can undo it. A change whose confidence reaches the review
-//! threshold of the model ([`super::thresholds`]) is applied on its own; one below it
-//! becomes a doubt for the review queue. Besides:
+//! confidence, so the user can undo it. The curator asks only about projects and people
+//! (ADR 0010):
 //!
+//! - a new **item** (decision, action, requirement, open question) the filter kept is
+//!   applied on its own with its confidence and its quote, whatever the confidence;
+//! - **closing** a known action, **updating** it or **replacing** a known decision is
+//!   applied on its own at or above the review threshold of the model
+//!   ([`super::thresholds`]). Below it the link is not made: nothing that exists changes,
+//!   and the new item is recorded next to the known one (a replacing decision is recorded
+//!   anyway, the older one stays in force);
+//! - an **assignment** to a known project at or above the threshold is applied on its
+//!   own, one below it becomes a doubt;
 //! - a **new project** is always a doubt, never created on its own;
 //! - a **new person** is created on its own, but one whose name looks like a known
 //!   person's (the same first name, a surname alone) also raises a `same_person` doubt.
@@ -24,14 +32,15 @@
 //!   the user answered "no" to about a source is not made on its own by a later run on
 //!   that source either, however sure it is: the same change is left out, and one that
 //!   may be it (other words, another owner, a meeting transcribed with other words) is
-//!   asked; a new item with the refused text and another owner too. Once the user says
-//!   "no" again to such a change in other words (for a new item, with the same owner),
-//!   that later answer is the one to go by, but only while its own quote is still in the
-//!   text read now.
-//!   After the user's own edit of a note that takes out what they refused, the same or a
-//!   close change is asked once more, never made on its own. An item question is asked once per source:
-//!   another source asks it too once the first one's doubt is answered (an action can
-//!   come back every week);
+//!   never made on its own; a new item with the refused text and another owner too. An
+//!   assignment that may be the refused one is asked; an item, a closing, an update or a
+//!   replacement is not asked any more (the answers about them come from versions before
+//!   ADR 0010, and keep their effect): such an item is left out, and such a link is not
+//!   made, as below the threshold. Once the user says "no" again to such a change in
+//!   other words (for a new item, with the same owner), that later answer is the one to
+//!   go by, but only while its own quote is still in the text read now. After the user's
+//!   own edit of a note that takes out what they refused, the same or a close change is
+//!   never made on its own either;
 //! - a source processed again (a note edited after the curator read it, a meeting
 //!   transcribed again, a source read again after the backlog) is compared with the
 //!   earlier runs. An open or skipped doubt of an earlier run that this run asks again
@@ -39,8 +48,12 @@
 //!   - an item found again is left as it is;
 //!   - an item not found again whose quote the new version still has is kept;
 //!   - an item whose quote is gone is updated to the new wording when the new version
-//!     says something close (same kind, mostly the same words), and taken back
-//!     otherwise ([`Library::retract_change`]);
+//!     says something close (same kind, mostly the same words), the new wording is at
+//!     or above the threshold and nobody else holds the item; it is kept as it is when
+//!     the new version says something close otherwise, and taken back when it says
+//!     nothing close ([`Library::retract_change`]);
+//!   - an item another source closed, updated or replaced
+//!     ([`Library::item_is_held_by_other_source`]) is never reworded nor taken back;
 //!   - what earlier runs did to items of other sources (closing an action, replacing a
 //!     decision, updating an action) is taken back when its quote is gone; a new item
 //!     with the quote of such a closing or update is that change found again, not a
@@ -97,7 +110,9 @@ pub struct Report {
     pub doubts: usize,
     /// Items an earlier run on the source already found.
     pub unchanged: usize,
-    /// Items an earlier run found and this one did not, whose quote is still there.
+    /// Items an earlier run found and this one did not, whose quote is still there, that
+    /// a new item says in other words without rewording them, or that another source
+    /// closed, updated or replaced.
     pub kept: usize,
     /// Items an earlier run found, updated to the new version's wording.
     pub reworded: usize,
@@ -1657,7 +1672,23 @@ impl<'a, 'l> Applier<'a, 'l> {
     /// earlier runs on the source are compared with them (see the module documentation).
     fn items(&mut self, plan: &Plan) -> Result<Vec<Placed>> {
         let input = self.input;
-        let links: HashMap<usize, &Link> = input.links.iter().map(|l| (l.candidate, l)).collect();
+        let mut links: HashMap<usize, &Link> =
+            input.links.iter().map(|l| (l.candidate, l)).collect();
+        // The closings and updates of known items first: one that is not made leaves its
+        // item unlinked, a new item like the others (ADR 0010).
+        for (index, item) in input.curation.candidates.iter().enumerate() {
+            let Some(&link) = links.get(&index).filter(|_| item.kept()) else {
+                continue;
+            };
+            let made = match link.relation {
+                Relation::Closes => self.close(plan, item, link)?,
+                Relation::Updates => self.update(plan, item, link)?,
+                Relation::Replaces => continue,
+            };
+            if !made {
+                links.remove(&index);
+            }
+        }
         let unlinked: Vec<(usize, &ProposedItem)> = input
             .curation
             .candidates
@@ -1703,7 +1734,31 @@ impl<'a, 'l> Applier<'a, 'l> {
                 unsaid.push(previous.clone());
             }
         }
-        // A new item close to one no longer said is that item, reworded.
+        // Who else holds an item no longer said: the user, who acted on it, or another
+        // source, which closed, updated or replaced it. Such an item is never reworded nor
+        // taken back because this source stopped saying it.
+        let mut users = HashSet::new();
+        let mut others = HashSet::new();
+        for previous in &unsaid {
+            if self.library.item_is_users(previous.id)? {
+                users.insert(previous.id);
+            } else if self
+                .library
+                .item_is_held_by_other_source(previous.id, input.source_id)?
+            {
+                others.insert(previous.id);
+            }
+        }
+        // The new items not found again, which may say an old one in other words.
+        let fresh: Vec<&ProposedItem> = own
+            .iter()
+            .filter(|(index, _)| !again.contains_key(index))
+            .map(|&(_, item)| item)
+            .collect();
+        // A new item close to one no longer said is that item, reworded: only one that is
+        // the curator's alone, and at or above the threshold (ADR 0010). Otherwise nothing
+        // that exists changes: the old item is kept as it is, and the new one is recorded
+        // next to it.
         let mut reworded: HashMap<usize, Previous> = HashMap::new();
         for &(index, item) in &own {
             if again.contains_key(&index) {
@@ -1716,8 +1771,30 @@ impl<'a, 'l> Applier<'a, 'l> {
                 .map(|(at, p)| (at, shared_words(&p.text, &item.text)))
                 .filter(|(_, share)| *share >= REWORDED)
                 .max_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((at, _)) = best {
-                reworded.insert(index, unsaid.remove(at));
+            let Some((at, _)) = best else { continue };
+            let previous = unsaid.remove(at);
+            if self.on_its_own(ReviewKind::Item(item.kind), item.confidence)
+                && !users.contains(&previous.id)
+                && !others.contains(&previous.id)
+            {
+                reworded.insert(index, previous);
+            } else {
+                self.report.kept += 1;
+            }
+        }
+        // Every other item no longer said is taken back, unless someone else holds it or a
+        // new item says it in other words (one new item may say several).
+        let mut gone = Vec::new();
+        for previous in unsaid {
+            let close = fresh.iter().any(|item| {
+                item.kind == previous.kind && shared_words(&previous.text, &item.text) >= REWORDED
+            });
+            if users.contains(&previous.id) {
+                self.report.refused += 1;
+            } else if close || others.contains(&previous.id) {
+                self.report.kept += 1;
+            } else {
+                gone.push(previous);
             }
         }
 
@@ -1732,10 +1809,8 @@ impl<'a, 'l> Applier<'a, 'l> {
             }
             let link = links.get(&index).copied();
             match link {
-                Some(link) if link.relation == Relation::Closes => self.close(plan, item, link)?,
-                Some(link) if link.relation == Relation::Updates => {
-                    self.update(plan, item, link)?;
-                }
+                // Made above.
+                Some(link) if matches!(link.relation, Relation::Closes | Relation::Updates) => {}
                 _ => {
                     let placement = if let Some(previous) = reworded.get(&index) {
                         self.reword(plan, item, previous)?
@@ -1746,7 +1821,7 @@ impl<'a, 'l> Applier<'a, 'l> {
                 }
             }
         }
-        for previous in unsaid {
+        for previous in gone {
             self.retract_item(&previous)?;
         }
         Ok(placed)
@@ -1783,8 +1858,9 @@ impl<'a, 'l> Applier<'a, 'l> {
         evidence::find(self.input.text, quote).is_some()
     }
 
-    /// Updates an item of an earlier run to the new version's wording, with a quote from
-    /// it. Below the threshold, it asks.
+    /// Updates an item of an earlier run, the curator's alone, to the new version's
+    /// wording, with a quote from it; the caller checked the threshold. Not when the user
+    /// may have refused that change.
     fn reword(
         &mut self,
         plan: &Plan,
@@ -1819,30 +1895,29 @@ impl<'a, 'l> Applier<'a, 'l> {
             pending_project: pending,
             without_project: previous.project.is_none(),
         };
-        let verdict = self.verdict(DoubtKind::Item, &change, Some(&item.evidence));
-        if verdict == Verdict::Refused {
-            return Ok(Some(placed));
-        }
-        if verdict == Verdict::Free && self.on_its_own(ReviewKind::Item(item.kind), item.confidence)
-        {
-            if self.apply(change)?.is_some() {
-                self.report.reworded += 1;
-            }
-        } else if self.worth_asking(&change)? {
-            let quotes = change.evidence.clone();
-            let yes = vec![proposed(&change, None)];
-            self.ask(DoubtKind::Item, item.confidence, Self::yes_no(yes), quotes)?;
+        if self.item_is_free(&change, &item.evidence) && self.apply(change)?.is_some() {
+            self.report.reworded += 1;
         }
         Ok(Some(placed))
     }
 
-    /// Takes back an item of an earlier run that the new version no longer says, unless
-    /// the user acted on it.
-    fn retract_item(&mut self, previous: &Previous) -> Result<()> {
-        if self.library.item_is_users(previous.id)? {
-            self.report.refused += 1;
-            return Ok(());
+    /// Whether an item, or a change to one, is made (ADR 0010): whatever its confidence,
+    /// unless an answer the user gave about the source refuses it or may (counted as
+    /// refused). It is never asked.
+    fn item_is_free(&mut self, change: &NewChange, said: &Evidence) -> bool {
+        match self.verdict(DoubtKind::Item, change, Some(said)) {
+            Verdict::Free => true,
+            Verdict::Ask => {
+                self.report.refused += 1;
+                false
+            }
+            Verdict::Refused => false,
         }
+    }
+
+    /// Takes back an item of an earlier run that the new version no longer says; the
+    /// caller checked that nobody else holds it.
+    fn retract_item(&mut self, previous: &Previous) -> Result<()> {
         let Some(creation) = self.library.creation(TargetKind::Item, previous.id)? else {
             return Ok(());
         };
@@ -1858,7 +1933,8 @@ impl<'a, 'l> Applier<'a, 'l> {
     }
 
     /// Takes back what earlier runs on the source did to items of other sources when
-    /// the new version no longer has its quote.
+    /// the new version no longer has its quote. A replacement stays while the decision
+    /// that replaces is there: kept because someone else holds it, or reworded.
     fn retract_changes_to_other_items(&mut self) -> Result<()> {
         let input = self.input;
         let earlier = self
@@ -1866,6 +1942,17 @@ impl<'a, 'l> Applier<'a, 'l> {
             .changes_to_other_items(input.source_id, Some(input.curation_id))?;
         for (change, quotes) in earlier {
             if quotes.is_empty() || quotes.iter().any(|q| self.still_said(&q.quote)) {
+                continue;
+            }
+            let replaced_by = change
+                .after
+                .get("replaced_by_id")
+                .and_then(Value::as_str)
+                .and_then(|id| Id::parse_str(id).ok());
+            if let Some(by) = replaced_by
+                && self.library.item(by)?.item.removed_at.is_none()
+            {
+                self.report.kept += 1;
                 continue;
             }
             if !self
@@ -1925,35 +2012,20 @@ impl<'a, 'l> Applier<'a, 'l> {
         let id = change
             .target_id
             .ok_or(StorageError::Invalid("a new item is created with its id"))?;
-        let verdict = self.verdict(DoubtKind::Item, &change, Some(&item.evidence));
-        if verdict == Verdict::Refused {
+        if !self.item_is_free(&change, &item.evidence) {
             return Ok(None);
         }
-        if verdict == Verdict::Free && self.on_its_own(ReviewKind::Item(item.kind), item.confidence)
-        {
-            let Some(created) = self.apply(change)? else {
-                return Ok(None);
-            };
-            if let Some(link) = link {
-                self.replace(plan, item, link, id, Some(created))?;
-            }
-            return Ok(Some(Placed {
-                item_id: id,
-                pending_project: pending,
-                without_project: project.is_none(),
-            }));
-        }
-        if !self.worth_asking(&change)? {
+        let Some(created) = self.apply(change)? else {
             return Ok(None);
-        }
-        let mut yes = vec![proposed(&change, None)];
+        };
         if let Some(link) = link {
-            let replace = self.replace_change(plan, item, link, id);
-            yes.push(proposed(&replace, Some(0)));
+            self.replace(plan, item, link, id, Some(created))?;
         }
-        let quotes = change.evidence.clone();
-        self.ask(DoubtKind::Item, item.confidence, Self::yes_no(yes), quotes)?;
-        Ok(None)
+        Ok(Some(Placed {
+            item_id: id,
+            pending_project: pending,
+            without_project: project.is_none(),
+        }))
     }
 
     /// The assignment change a known item depends on in this source; `Err` when the
@@ -1970,8 +2042,37 @@ impl<'a, 'l> Applier<'a, 'l> {
         }
     }
 
-    /// Closes a known action that a new one says is done.
-    fn close(&mut self, plan: &Plan, item: &ProposedItem, link: &Link) -> Result<()> {
+    /// Makes a link to a known item (closing it, updating it, replacing it) on its own
+    /// when its `confidence` is at or above the threshold of `review`, the user did not
+    /// refuse it nor may have (an answer about the source, a declined doubt), and the
+    /// source's assignment to the item's project is not itself a doubt (`assigned`).
+    /// Returns whether the link is settled: made, or refused (the user's "no" recorded
+    /// the new item). Otherwise it is not made and nothing that exists changes; the
+    /// caller records the new item (ADR 0010). Nothing is asked.
+    fn make_link(
+        &mut self,
+        kind: DoubtKind,
+        review: ReviewKind,
+        confidence: f64,
+        change: NewChange,
+        said: &Evidence,
+        assigned: bool,
+    ) -> Result<bool> {
+        Ok(match self.verdict(kind, &change, Some(said)) {
+            Verdict::Refused => true,
+            Verdict::Ask => false,
+            Verdict::Free if assigned && self.on_its_own(review, confidence) => {
+                self.apply(change)?;
+                true
+            }
+            Verdict::Free => false,
+        })
+    }
+
+    /// Closes a known action that a new one says is done. Returns whether the link is
+    /// settled ([`Self::make_link`]); when it is not, [`Self::items`] records the new
+    /// item instead.
+    fn close(&mut self, plan: &Plan, item: &ProposedItem, link: &Link) -> Result<bool> {
         let input = self.input;
         let known = &input.known[link.known];
         let confidence = link.confidence.min(item.confidence);
@@ -1982,25 +2083,21 @@ impl<'a, 'l> Applier<'a, 'l> {
         );
         let dependency = self.known_dependency(plan, known);
         change.depends_on_id = dependency.unwrap_or(None);
-        let verdict = self.verdict(DoubtKind::CloseAction, &change, Some(&item.evidence));
-        if verdict == Verdict::Refused {
-            return Ok(());
-        }
-        if verdict == Verdict::Free
-            && dependency.is_ok()
-            && self.on_its_own(ReviewKind::CloseAction, confidence)
-        {
-            self.apply(change)?;
-            return Ok(());
-        }
-        self.ask_about_known(plan, item, change, DoubtKind::CloseAction, confidence)
+        self.make_link(
+            DoubtKind::CloseAction,
+            ReviewKind::CloseAction,
+            confidence,
+            change,
+            &item.evidence,
+            dependency.is_ok(),
+        )
     }
 
     /// Updates a known open action that a new one changes (text, owner, deadline). A
     /// deadline the new one does not say is left as it is, and so is a text that differs
     /// only in case, punctuation or spacing: the model's spelling does not replace the
-    /// user's.
-    fn update(&mut self, plan: &Plan, item: &ProposedItem, link: &Link) -> Result<()> {
+    /// user's. Returns whether the link is settled, as [`Self::close`].
+    fn update(&mut self, plan: &Plan, item: &ProposedItem, link: &Link) -> Result<bool> {
         let input = self.input;
         let known = &input.known[link.known];
         let confidence = link.confidence.min(item.confidence);
@@ -2018,7 +2115,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         // would not match an update of this source the user undid (its fingerprint is
         // another), and would bring that quote back.
         if after.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
         let quotes = if self.has_evidence_from_source(known.id)? {
             Vec::new()
@@ -2032,47 +2129,14 @@ impl<'a, 'l> Applier<'a, 'l> {
         );
         let dependency = self.known_dependency(plan, known);
         change.depends_on_id = dependency.unwrap_or(None);
-        let verdict = self.verdict(DoubtKind::Item, &change, Some(&item.evidence));
-        if verdict == Verdict::Refused {
-            return Ok(());
-        }
-        if verdict == Verdict::Free
-            && dependency.is_ok()
-            && self.on_its_own(ReviewKind::UpdateAction, confidence)
-        {
-            self.apply(change)?;
-            return Ok(());
-        }
-        self.ask_about_known(plan, item, change, DoubtKind::Item, confidence)
-    }
-
-    /// Asks whether a change about a known item is right; "no" creates the new item on
-    /// its own instead.
-    fn ask_about_known(
-        &mut self,
-        plan: &Plan,
-        item: &ProposedItem,
-        change: NewChange,
-        doubt: DoubtKind,
-        confidence: f64,
-    ) -> Result<()> {
-        if !self.worth_asking(&change)? {
-            return Ok(());
-        }
-        let (project, depends_on, _) = self.place(plan, item);
-        let own = self.item_change(item, project, depends_on)?;
-        let quotes = change.evidence.clone();
-        let options = vec![
-            DoubtOption {
-                key: "yes".into(),
-                changes: vec![proposed(&change, None)],
-            },
-            DoubtOption {
-                key: "no".into(),
-                changes: vec![proposed(&own, None)],
-            },
-        ];
-        self.ask(doubt, confidence, options, quotes)
+        self.make_link(
+            DoubtKind::Item,
+            ReviewKind::UpdateAction,
+            confidence,
+            change,
+            &item.evidence,
+            dependency.is_ok(),
+        )
     }
 
     /// Whether a known item already has a quote from a version of this source.
@@ -2114,8 +2178,9 @@ impl<'a, 'l> Applier<'a, 'l> {
         change
     }
 
-    /// Marks a known decision replaced by the new one; `created` is the change that
-    /// created the new decision, which this one then depends on.
+    /// Marks a known decision replaced by the new one, as [`Self::make_link`] says: the
+    /// new decision is recorded either way. `created` is the change that created the new
+    /// decision, which this one then depends on.
     fn replace(
         &mut self,
         plan: &Plan,
@@ -2130,27 +2195,16 @@ impl<'a, 'l> Applier<'a, 'l> {
         if created.is_some() {
             change.depends_on_id = created;
         }
-        let verdict = self.verdict(DoubtKind::ReplaceDecision, &change, Some(&item.evidence));
-        if verdict == Verdict::Refused {
-            return Ok(());
-        }
-        if verdict == Verdict::Free
-            && self.known_dependency(plan, known).is_ok()
-            && self.on_its_own(ReviewKind::ReplaceDecision, confidence)
-        {
-            self.apply(change)?;
-            return Ok(());
-        }
-        if !self.worth_asking(&change)? {
-            return Ok(());
-        }
-        let quotes = change.evidence.clone();
-        self.ask(
+        let assigned = self.known_dependency(plan, known).is_ok();
+        self.make_link(
             DoubtKind::ReplaceDecision,
+            ReviewKind::ReplaceDecision,
             confidence,
-            Self::yes_no(vec![proposed(&change, None)]),
-            quotes,
-        )
+            change,
+            &item.evidence,
+            assigned,
+        )?;
+        Ok(())
     }
 
     /// Asks about the assignments below the threshold; "yes" also moves their items.

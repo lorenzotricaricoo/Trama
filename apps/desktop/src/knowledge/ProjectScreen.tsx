@@ -1,17 +1,22 @@
-import { useKnowledgeRevision } from './useKnowledgeRevision';
-import { useKnowledgePage } from './useKnowledgePage';
-import { PageActions } from './PageActions';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle';
 import type { SourceRow } from '../notes/api';
+import { errorCode } from '../recording/errors';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
-import { ReadFailure } from '../ui/ReadFailure';
-import { ArrowsMergeIcon, CopyIcon, DotsThreeIcon, PencilSimpleIcon } from '../ui/icons';
+import {
+  ArrowsMergeIcon,
+  ChatTeardropTextIcon,
+  ClockCounterClockwiseIcon,
+  CopyIcon,
+  DotsThreeIcon,
+  FoldersIcon,
+  PencilSimpleIcon,
+} from '../ui/icons';
 import {
   getProjectPage,
   mergeProjects,
@@ -26,6 +31,7 @@ import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes, type CuratorNotesHandle } from './CuratorNotes';
 import { inForce, useDay } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
+import { LessCertainRow, splitByConfidence, useFolds } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
 import { Overview } from './Overview';
 import { PersonLine } from './PersonLine';
@@ -33,7 +39,9 @@ import { ProjectStylePicker } from './ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise, Tile } from './Tile';
 import { useChangeNotice, useUndoRedo } from './useChangeNotice';
+import { useCoreQuery } from './useCoreQuery';
 import { useItemFocus } from './useItemFocus';
+import { useKnowledgeRevision, type KnowledgeKind } from './useKnowledgeRevision';
 import './knowledge.css';
 
 interface ProjectScreenProps {
@@ -53,6 +61,9 @@ interface ProjectScreenProps {
   /** An item to show highlighted, found by the command bar. */
   focusItemId?: string;
 }
+
+/** What the page shows: it reads again when one of them changes. */
+const SHOWN: readonly KnowledgeKind[] = ['projects', 'items', 'people', 'sources', 'pages'];
 
 const list: Variants = { show: { transition: { staggerChildren: 0.05, delayChildren: 0.03 } } };
 
@@ -75,9 +86,10 @@ export default function ProjectScreen({
   const { t } = useI18n();
   const format = useSourceFormat();
   const day = useDay();
-  const revision = useKnowledgeRevision();
-  const query = useKnowledgePage(projectId, revision, getProjectPage);
-  const page = query.data?.project.id === projectId ? query.data : undefined;
+  const query = useCoreQuery(() => getProjectPage(projectId), [projectId], { kinds: SHOWN });
+  const page = query.data;
+  // The history drawer reads again on the same changes.
+  const revision = useKnowledgeRevision(SHOWN);
   const [merging, setMerging] = useState(false);
   const [history, setHistory] = useState(false);
   const title = useRef<EditableTitleHandle>(null);
@@ -95,11 +107,38 @@ export default function ProjectScreen({
     sources: page?.sources ?? [],
     onOpenCitation,
   });
+  // Each list: its confident items, and the less certain ones folded under them (ADR 0010).
+  const items = page?.items ?? [];
+  const lists = {
+    decisions: splitByConfidence(inForce(items, 'decision')),
+    requirements: splitByConfidence(inForce(items, 'requirement')),
+    actions: splitByConfidence(inForce(items, 'action')),
+    questions: splitByConfidence(inForce(items, 'openQuestion')),
+  };
+  const folds = useFolds(focusItemId, {
+    decisions: lists.decisions.unsure,
+    requirements: lists.requirements.unsure,
+    actions: lists.actions.unsure,
+    questions: lists.questions.unsure,
+  });
 
   if (query.status === 'failed') {
     return (
       <div className="screen">
-        <ReadFailure retry={query.retry} message={t('project-load-failed-title')} />
+        <section className="empty" role="alert">
+          <span className="empty-ic" aria-hidden>
+            <FoldersIcon />
+          </span>
+          <h1 className="empty-title">{t('project-load-failed-title')}</h1>
+          <p className="empty-body">
+            {errorCode(query.error) === 'project_not_found'
+              ? t('project-load-failed-body')
+              : t('project-load-failed-error')}
+          </p>
+          <Button className="btn" onPress={query.retry}>
+            {t('project-load-failed-retry')}
+          </Button>
+        </section>
       </div>
     );
   }
@@ -122,7 +161,7 @@ export default function ProjectScreen({
   };
   const restyle = (changes: { icon?: string; color?: ProjectColor }) => {
     updateProject(project.id, changes)
-      .then((change) => announce(t('project-style-changed'), change))
+      .then(() => onChanged())
       .catch((error: unknown) => {
         console.error('Cannot change the project icon', error);
         onNotice(t('project-edit-failed'));
@@ -152,11 +191,6 @@ export default function ProjectScreen({
       });
   };
 
-  const decisions = inForce(page.items, 'decision');
-  const requirements = inForce(page.items, 'requirement');
-  const actions = inForce(page.items, 'action');
-  const questions = inForce(page.items, 'openQuestion');
-  const open = actions.filter((action) => action.state === 'open').length;
   const noted = new Set(
     page.notes.filter((note) => note.targetKind === 'item').map((note) => note.targetId),
   );
@@ -164,6 +198,84 @@ export default function ProjectScreen({
     <Citations citations={item.citations} sources={sources} onOpen={onOpenCitation} />
   );
 
+  const decisions = lists.decisions.sure;
+  const requirements = lists.requirements.sure;
+  const actions = lists.actions.sure;
+  const questions = lists.questions.sure;
+  const open = actions.filter((action) => action.state === 'open').length;
+  type ListKey = keyof typeof lists;
+  /** The folded row of a list, and its less certain items once open. */
+  const folded = (key: ListKey, row: (item: Item) => ReactNode, check = false) => {
+    const { sure, unsure } = lists[key];
+    return (
+      <>
+        <LessCertainRow
+          count={unsure.length}
+          alone={sure.length === 0}
+          open={folds.isOpen(key)}
+          onToggle={() => folds.toggle(key)}
+          check={check}
+        />
+        {folds.isOpen(key) && unsure.map(row)}
+      </>
+    );
+  };
+  /** Nothing to show, not even folded. */
+  const none = (key: ListKey) => lists[key].sure.length === 0 && lists[key].unsure.length === 0;
+  const decisionRow = (item: Item) => (
+    <li
+      key={item.id}
+      className="pj-row pj-dec"
+      data-item={item.id}
+      data-unsure={!item.confident || undefined}
+    >
+      <span className="pj-text pj-strong">
+        {item.text}
+        {cites(item)}
+      </span>
+      <span className="pj-meta">{day(item.decidedOn ?? item.createdAt)}</span>
+    </li>
+  );
+  const requirementRow = (item: Item) => (
+    <li
+      key={item.id}
+      className="pj-row pj-dec"
+      data-item={item.id}
+      data-unsure={!item.confident || undefined}
+    >
+      <span className="pj-text">
+        {item.text}
+        {cites(item)}
+      </span>
+      <span className="pj-meta">{day(item.createdAt)}</span>
+    </li>
+  );
+  const actionRow = (item: Item) => (
+    <ActionRow
+      key={item.id}
+      item={item}
+      owner={item.ownerId ? people.get(item.ownerId) : undefined}
+      cites={cites(item)}
+      onOpenPerson={onOpenPerson}
+      hasNote={noted.has(item.id)}
+      handlers={handlers}
+      unsure={!item.confident}
+    />
+  );
+  const questionRow = (item: Item) => (
+    <li
+      key={item.id}
+      className="pj-row pj-dec"
+      data-item={item.id}
+      data-unsure={!item.confident || undefined}
+    >
+      <span className="pj-text">
+        {item.text}
+        {cites(item)}
+      </span>
+      <span className="pj-meta">{t('project-question-since', { date: day(item.createdAt) })}</span>
+    </li>
+  );
   // The timeline: decisions as they were taken, and the project's creation.
   const timeline = [
     ...decisions.map((item) => ({
@@ -202,11 +314,16 @@ export default function ProjectScreen({
             />
           </div>
         </div>
-        <PageActions
-          write={() => notesRef.current?.write()}
-          history={() => setHistory(true)}
-          count={page.history}
-        >
+        <div className="pj-acts">
+          <Button className="btn" onPress={() => notesRef.current?.write()}>
+            <ChatTeardropTextIcon aria-hidden />
+            {t('note-write')}
+          </Button>
+          <Button className="btn" onPress={() => setHistory(true)}>
+            <ClockCounterClockwiseIcon aria-hidden />
+            {t('project-history')}
+            <span className="pj-count">{page.history}</span>
+          </Button>
           <Button className="btn pj-primary" onPress={copyBrief}>
             <CopyIcon aria-hidden />
             {t('project-copy-brief')}
@@ -237,7 +354,7 @@ export default function ProjectScreen({
               </Menu>
             </Popover>
           </MenuTrigger>
-        </PageActions>
+        </div>
       </motion.header>
 
       <div className="pj-body">
@@ -255,36 +372,22 @@ export default function ProjectScreen({
         <div className="pj-grid">
           <div className="pj-col">
             <Tile title={t('project-decisions')} count={String(decisions.length)}>
-              {decisions.length === 0 ? (
+              {none('decisions') ? (
                 <p className="pj-none">{t('project-no-decisions')}</p>
               ) : (
                 <ul className="pj-rows">
-                  {decisions.map((item) => (
-                    <li key={item.id} className="pj-row pj-dec" data-item={item.id}>
-                      <span className="pj-text pj-strong">
-                        {item.text}
-                        {cites(item)}
-                      </span>
-                      <span className="pj-meta">{day(item.decidedOn ?? item.createdAt)}</span>
-                    </li>
-                  ))}
+                  {decisions.map(decisionRow)}
+                  {folded('decisions', decisionRow)}
                 </ul>
               )}
             </Tile>
             <Tile title={t('project-requirements')} count={String(requirements.length)}>
-              {requirements.length === 0 ? (
+              {none('requirements') ? (
                 <p className="pj-none">{t('project-no-requirements')}</p>
               ) : (
                 <ul className="pj-rows">
-                  {requirements.map((item) => (
-                    <li key={item.id} className="pj-row pj-dec" data-item={item.id}>
-                      <span className="pj-text">
-                        {item.text}
-                        {cites(item)}
-                      </span>
-                      <span className="pj-meta">{day(item.createdAt)}</span>
-                    </li>
-                  ))}
+                  {requirements.map(requirementRow)}
+                  {folded('requirements', requirementRow)}
                 </ul>
               )}
             </Tile>
@@ -292,38 +395,20 @@ export default function ProjectScreen({
               title={t('project-actions')}
               count={t('project-actions-count', { open, closed: actions.length - open })}
             >
-              {actions.length === 0 ? (
+              {none('actions') ? (
                 <p className="pj-none">{t('project-no-actions')}</p>
               ) : (
                 <ul className="pj-rows">
-                  {actions.map((item) => (
-                    <ActionRow
-                      key={item.id}
-                      item={item}
-                      owner={item.ownerId ? people.get(item.ownerId) : undefined}
-                      cites={cites(item)}
-                      onOpenPerson={onOpenPerson}
-                      hasNote={noted.has(item.id)}
-                      handlers={handlers}
-                    />
-                  ))}
+                  {actions.map(actionRow)}
+                  {folded('actions', actionRow, true)}
                 </ul>
               )}
             </Tile>
-            {questions.length > 0 && (
+            {!none('questions') && (
               <Tile title={t('project-questions')} count={String(questions.length)}>
                 <ul className="pj-rows">
-                  {questions.map((item) => (
-                    <li key={item.id} className="pj-row pj-dec" data-item={item.id}>
-                      <span className="pj-text">
-                        {item.text}
-                        {cites(item)}
-                      </span>
-                      <span className="pj-meta">
-                        {t('project-question-since', { date: day(item.createdAt) })}
-                      </span>
-                    </li>
-                  ))}
+                  {questions.map(questionRow)}
+                  {folded('questions', questionRow)}
                 </ul>
               </Tile>
             )}

@@ -95,6 +95,111 @@ fn idle_day_runs_outside_the_lock_after_wall_time_advances() {
     runner.stop();
 }
 
+/// Idle maintenance that fails until `works` is set, and says when it ran.
+struct FailingIdle {
+    ran: std::sync::mpsc::Sender<Timestamp>,
+    works: Arc<AtomicBool>,
+}
+
+impl EventSink for FailingIdle {
+    fn send(&self, _event: JobEvent) {}
+
+    fn idle_day(&self, library: &SharedLibrary) -> bool {
+        let _ = self.ran.send(lock(library).now());
+        self.works.load(Ordering::SeqCst)
+    }
+}
+
+/// A purge that keeps failing is tried again after 30 seconds, then once an hour (and
+/// logged as often), and once a day again when it works.
+#[test]
+fn failing_idle_maintenance_backs_off_to_an_hour() {
+    const HOUR: i64 = 60 * 60 * 1000;
+    let (_dir, clock, library) = common::library();
+    let library = Arc::new(Mutex::new(library));
+    let (ran, runs) = channel();
+    let works = Arc::new(AtomicBool::new(false));
+    let events = FailingIdle {
+        ran,
+        works: Arc::clone(&works),
+    };
+    let runner = Runner::start(Arc::clone(&library), vec![], Arc::new(events));
+    let nothing_more = |runs: &Receiver<Timestamp>| {
+        assert!(runs.recv_timeout(Duration::from_millis(300)).is_err());
+    };
+    let advance = |by: i64| {
+        clock.advance(by);
+        runner.request_sweep();
+    };
+
+    assert_eq!(runs.recv_timeout(PATIENCE).unwrap(), ManualClock::START);
+    advance(IDLE_DAY_RETRY_MS);
+    assert_eq!(
+        runs.recv_timeout(PATIENCE).unwrap(),
+        ManualClock::START + IDLE_DAY_RETRY_MS
+    );
+    // Failed twice: not again 30 seconds later, but an hour later.
+    advance(IDLE_DAY_RETRY_MS);
+    nothing_more(&runs);
+    advance(HOUR - IDLE_DAY_RETRY_MS);
+    assert_eq!(
+        runs.recv_timeout(PATIENCE).unwrap(),
+        ManualClock::START + IDLE_DAY_RETRY_MS + HOUR
+    );
+    assert_eq!(IDLE_DAY_BACKOFF_MS, HOUR);
+
+    // It works: the next one is a day later, not an hour.
+    works.store(true, Ordering::SeqCst);
+    advance(HOUR);
+    assert_eq!(
+        runs.recv_timeout(PATIENCE).unwrap(),
+        ManualClock::START + IDLE_DAY_RETRY_MS + 2 * HOUR
+    );
+    advance(HOUR);
+    nothing_more(&runs);
+    advance(DAY);
+    assert!(runs.recv_timeout(PATIENCE).is_ok());
+
+    runner.stop();
+}
+
+/// A clock set back by more than a day would put the next purge further away than a
+/// day: it runs at once instead, then a day later as usual.
+#[test]
+fn idle_maintenance_runs_at_once_when_the_clock_is_set_back() {
+    let (_dir, clock, library) = common::library();
+    let library = Arc::new(Mutex::new(library));
+    let (ran, runs) = channel();
+    let events = FailingIdle {
+        ran,
+        works: Arc::new(AtomicBool::new(true)),
+    };
+    let runner = Runner::start(Arc::clone(&library), vec![], Arc::new(events));
+    assert_eq!(runs.recv_timeout(PATIENCE).unwrap(), ManualClock::START);
+
+    // Half a day on, then set back a quarter: the next one is still less than a day away.
+    clock.advance(DAY / 2);
+    runner.request_sweep();
+    assert!(runs.recv_timeout(Duration::from_millis(300)).is_err());
+    clock.advance(-DAY / 4);
+    runner.request_sweep();
+    assert!(runs.recv_timeout(Duration::from_millis(300)).is_err());
+
+    // Set back further: it would be more than a day away, so it runs now.
+    clock.advance(-DAY / 2);
+    runner.request_sweep();
+    let back = ManualClock::START - DAY / 4;
+    assert_eq!(runs.recv_timeout(PATIENCE).unwrap(), back);
+    clock.advance(DAY - 1);
+    runner.request_sweep();
+    assert!(runs.recv_timeout(Duration::from_millis(300)).is_err());
+    clock.advance(1);
+    runner.request_sweep();
+    assert_eq!(runs.recv_timeout(PATIENCE).unwrap(), back + DAY);
+
+    runner.stop();
+}
+
 /// Simulates a transcription: ten steps, reporting progress, stopping when asked. Steps
 /// after `pause_at` wait until `gate` opens, so a test can stop the core mid-way.
 struct Steps {
@@ -513,6 +618,94 @@ fn cancelling_stops_a_running_job() {
         lock(&library).job(job.id).unwrap().state,
         JobState::Cancelled
     );
+}
+
+#[test]
+fn interrupting_stops_a_running_job_and_stores_nothing() {
+    let (_dir, _, mut library) = library();
+    let first = meeting(&mut library);
+    let second = meeting(&mut library);
+    let library = Arc::new(Mutex::new(library));
+    let (sink, events) = Events::sink();
+    let runs = Arc::new(AtomicU32::new(0));
+    let runner = Runner::start(
+        Arc::clone(&library),
+        vec![Arc::new(Steps {
+            gate: Arc::new(AtomicBool::new(false)),
+            pause_at: 2,
+            runs: Arc::clone(&runs),
+        })],
+        sink,
+    );
+    let job = runner.enqueue(JobKind::Transcribe, first).unwrap();
+    events.wait_for(|e| e.job.id == job.id && e.progress == Some(0.2));
+    let next = runner.enqueue(JobKind::Transcribe, second).unwrap();
+    // Another job's id does nothing: the first one keeps running.
+    runner.interrupt(next.id);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
+
+    // For a job whose row is gone (the library started over): its handler stops, the
+    // next job runs, and nothing is stored or announced for the interrupted one.
+    runner.interrupt(job.id);
+    let seen = events.wait_for(|e| e.job.id == next.id && e.progress == Some(0.2));
+    assert!(seen.iter().all(|e| e.job.id != job.id), "{seen:#?}");
+    assert_eq!(lock(&library).job(job.id).unwrap().state, JobState::Running);
+    drop(runner);
+}
+
+/// A job interrupted after it was claimed but before its handler started is not run at
+/// all: a handler that calls a provider makes no call.
+#[test]
+fn a_job_interrupted_before_it_starts_is_not_run() {
+    let (_dir, _, mut library) = library();
+    let target = meeting(&mut library);
+    let library = Arc::new(Mutex::new(library));
+    let runs = Arc::new(AtomicU32::new(0));
+    // The runner says the job started, then waits here until the test lets it go.
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let (started_tx, started) = channel();
+    let sink = {
+        let gate = Arc::clone(&gate);
+        let started_tx = Mutex::new(started_tx);
+        move |event: JobEvent| {
+            if event.progress == Some(0.0) {
+                let _ = started_tx.lock().unwrap().send(event.job.id);
+                let (open, opened) = &*gate;
+                let mut open = open.lock().unwrap();
+                while !*open {
+                    open = opened.wait(open).unwrap();
+                }
+            }
+        }
+    };
+    let runner = Runner::start(
+        Arc::clone(&library),
+        vec![Arc::new(Steps {
+            gate: Arc::new(AtomicBool::new(true)),
+            pause_at: 10,
+            runs: Arc::clone(&runs),
+        })],
+        Arc::new(sink),
+    );
+    let job = runner.enqueue(JobKind::Transcribe, target).unwrap();
+    assert_eq!(
+        started.recv_timeout(Duration::from_secs(10)).unwrap(),
+        job.id
+    );
+    {
+        let _library = lock(&library);
+        runner.interrupt(job.id);
+    }
+    let (open, opened) = &*gate;
+    *open.lock().unwrap() = true;
+    opened.notify_all();
+
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(runs.load(Ordering::SeqCst), 0, "the handler ran");
+    // Nothing stored for it: still as claimed.
+    assert_eq!(lock(&library).job(job.id).unwrap().state, JobState::Running);
+    drop(runner);
 }
 
 #[test]

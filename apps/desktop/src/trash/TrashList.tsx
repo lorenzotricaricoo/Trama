@@ -4,7 +4,6 @@ import { Button, GridList, GridListItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { errorCode } from '../recording/errors';
 import { useCoreQuery } from '../knowledge/useCoreQuery';
-import { useKnowledgeRevision } from '../knowledge/useKnowledgeRevision';
 import { useBusyRows } from '../knowledge/useBusyRows';
 import { useSourceFormat } from '../screens/sources';
 import { ConfirmDialog } from '../settings/ui';
@@ -30,6 +29,9 @@ export function daysLeft(expiresAt: number, now = Date.now()): number {
   return Math.max(0, Math.ceil((expiresAt - now) / DAY_MS));
 }
 
+/** What the list shows: it reads again when it changes. */
+const TRASH = ['trash'] as const;
+
 /**
  * The Trash filter of Sources: what was moved to the trash, when, and when it goes for good
  * (30 days later). Each source can be restored, or deleted for good after a confirmation
@@ -46,8 +48,9 @@ export function TrashList({
 }) {
   const { t } = useI18n();
   const format = useSourceFormat();
-  const revision = useKnowledgeRevision(['trash']);
-  const query = useCoreQuery(() => (isTauri() ? listTrash() : Promise.resolve([])), [revision]);
+  const query = useCoreQuery(() => (isTauri() ? listTrash() : Promise.resolve([])), [], {
+    kinds: TRASH,
+  });
   const rows = query.data;
   // The source the confirmation is about; kept while the dialog closes.
   const [deleting, setDeleting] = useState<TrashedSource | null>(null);

@@ -196,9 +196,9 @@ impl AudioSource for WavSource {
             let whole = self.interleaved.len() / self.channels * self.channels;
             self.interleaved.truncate(whole);
             self.frames = self.frames_read + (whole / self.channels) as u64;
-            eprintln!(
-                "trama: {} ends early, after {} frames (fewer than its header declares); transcribing what is there",
-                self.path.display(),
+            crate::diagnostic!(
+                "WARN",
+                "audio track ends early after {} frames",
                 self.frames
             );
         }

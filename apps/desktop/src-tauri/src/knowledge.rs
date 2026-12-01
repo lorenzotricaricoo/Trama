@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::State;
+use trama_core::curator::confidence;
 use trama_core::jobs::lock;
 use trama_core::storage::{
     Actor, ChangeOutcome, CuratorNote, Evidence, Fields, Id, Item, ItemFilter, ItemKind, ItemState,
@@ -47,7 +48,7 @@ pub struct ProjectPayload {
     pub updated_at: Timestamp,
 }
 
-/// A card of the Projects list: the project with its counts.
+/// A card of the Projects list: the project with its counts, of confident items only.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectRowPayload {
@@ -94,6 +95,9 @@ pub struct ItemPayload {
     pub created_at: Timestamp,
     /// Quotes from sources that are not in the trash, oldest first.
     pub citations: Vec<CitationPayload>,
+    /// Whether the item is confident (`trama_core::curator::confidence`): lists show the
+    /// others folded, as less certain.
+    pub confident: bool,
 }
 
 /// A person, as lists show them.
@@ -127,6 +131,7 @@ pub struct CuratorNotePayload {
 pub struct PersonRowPayload {
     #[serde(flatten)]
     pub person: PersonPayload,
+    /// Their confident open actions.
     pub open_actions: u32,
     /// Quotes that mention them, in sources not in the trash.
     pub mentions: u32,
@@ -394,7 +399,14 @@ pub(crate) fn item_payload(
             .iter()
             .filter_map(|quote| citations.citation(quote))
             .collect(),
+        confident: is_confident(library, item)?,
     })
+}
+
+/// Whether an item is confident: the core's rule (ADR 0010), the one the lists and the
+/// counts read.
+pub(crate) fn is_confident(library: &Library, item: &Item) -> Result<bool, String> {
+    confidence::item_is_confident(library, item).map_err(storage_error)
 }
 
 /// The live sources among `ids`, oldest first, as list rows.
@@ -426,17 +438,23 @@ pub fn project_rows(library: &Library) -> Result<Vec<ProjectRowPayload>, String>
                     ..ItemFilter::default()
                 })
                 .map_err(storage_error)?;
-            let count = |kind: ItemKind, state: ItemState| {
-                items
-                    .iter()
-                    .filter(|entry| entry.item.kind == kind && entry.item.state == state)
-                    .count() as u32
+            let count = |kind: ItemKind, state: ItemState| -> Result<u32, String> {
+                let mut n = 0;
+                for entry in &items {
+                    if entry.item.kind == kind
+                        && entry.item.state == state
+                        && is_confident(library, &entry.item)?
+                    {
+                        n += 1;
+                    }
+                }
+                Ok(n)
             };
             let sources = library.project_sources(project.id).map_err(storage_error)?;
             Ok(ProjectRowPayload {
                 project: project_payload(project),
-                decisions: count(ItemKind::Decision, ItemState::Active),
-                open_actions: count(ItemKind::Action, ItemState::Open),
+                decisions: count(ItemKind::Decision, ItemState::Active)?,
+                open_actions: count(ItemKind::Action, ItemState::Open)?,
                 sources: sources.len() as u32,
             })
         })
@@ -670,7 +688,8 @@ pub fn person_rows(library: &Library) -> Result<Vec<PersonRowPayload>, String> {
         if person.is_me && person.name.trim().is_empty() {
             continue;
         }
-        let open_actions = library
+        let mut open_actions = 0;
+        for entry in library
             .items(&ItemFilter {
                 owner_id: Some(person.id),
                 kind: Some(ItemKind::Action),
@@ -678,7 +697,11 @@ pub fn person_rows(library: &Library) -> Result<Vec<PersonRowPayload>, String> {
                 ..ItemFilter::default()
             })
             .map_err(storage_error)?
-            .len() as u32;
+        {
+            if is_confident(library, &entry.item)? {
+                open_actions += 1;
+            }
+        }
         let quoted: Vec<Id> = library
             .person_evidence(person.id)
             .map_err(storage_error)?
@@ -1382,6 +1405,62 @@ mod tests {
         assert_eq!(page.meetings, 1);
         assert_eq!(person_rows(&library).unwrap()[0].open_actions, 1);
         assert!(person_page(&library, Id::now_v7()).is_err());
+    }
+
+    /// ADR 0010: the curator records every item, most of them below the threshold. The
+    /// pages mark those, and the counts leave them out.
+    #[test]
+    fn less_certain_items_are_marked_and_left_out_of_the_counts() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+        let (call, version) = meeting(&mut library, &["Marco sends the spec"]);
+        assign(&mut library, call, atlas);
+        let marco = create(&mut library, TargetKind::Person, json!({"name": "Marco"}));
+        let run = library
+            .start_curation(version.id, None, "claude-haiku-5-5", "test")
+            .unwrap()
+            .id;
+        let mut item = |kind: &str, text: &str, confidence: f64| {
+            let mut values = json!({"kind": kind, "text": text, "project_id": atlas.to_string()});
+            if kind == "action" {
+                values["owner_id"] = json!(marco.to_string());
+            }
+            library
+                .apply_change(
+                    NewChange::create(Actor::Curator, TargetKind::Item, fields(values))
+                        .from_curation(run, confidence),
+                )
+                .unwrap()
+                .applied()
+                .unwrap()
+                .target_id
+        };
+        let sure = item("action", "Send the spec", 0.9);
+        let unsure = item("action", "Maybe call the vendor", 0.5);
+        item("decision", "Perhaps move the launch", 0.3);
+
+        let page = project_page(&library, atlas).unwrap();
+        let confident = |id: Id| {
+            page.items
+                .iter()
+                .find(|i| i.id == id.to_string())
+                .unwrap()
+                .confident
+        };
+        assert!(confident(sure));
+        assert!(!confident(unsure));
+        let row = &project_rows(&library).unwrap()[0];
+        assert_eq!((row.decisions, row.open_actions), (0, 1));
+
+        let person = person_page(&library, marco).unwrap();
+        assert_eq!(person.actions.iter().filter(|a| a.confident).count(), 1);
+        let marco_row = person_rows(&library)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.person.id == marco.to_string())
+            .unwrap();
+        assert_eq!(marco_row.open_actions, 1);
     }
 
     #[test]

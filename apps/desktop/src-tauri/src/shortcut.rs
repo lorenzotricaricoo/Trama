@@ -90,8 +90,8 @@ fn register<R: Runtime>(app: &AppHandle<R>, shortcut: &str) -> Result<(), String
                 crate::recording::toggle(app);
             }
         })
-        .map_err(|err| {
-            eprintln!("trama: cannot register the global shortcut {shortcut}: {err}");
+        .map_err(|_| {
+            trama_core::diagnostic!("WARN", "cannot register the global shortcut");
             error_code::TAKEN.to_owned()
         })
 }
@@ -126,8 +126,8 @@ pub fn replace<R: Runtime>(
         return save();
     }
     let unregister = |old: &str| {
-        if let Err(err) = app.global_shortcut().unregister(old) {
-            eprintln!("trama: cannot unregister the global shortcut {old}: {err}");
+        if app.global_shortcut().unregister(old).is_err() {
+            trama_core::diagnostic!("WARN", "cannot unregister the global shortcut");
         }
     };
     if let Some(old) = &current {

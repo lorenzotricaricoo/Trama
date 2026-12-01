@@ -2,6 +2,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useSyncExternalStore } from 'react';
 
+/** The read models a `knowledge` event names (see `docs/architecture/data-model.md`). */
 export type KnowledgeKind =
   'sources' | 'items' | 'people' | 'projects' | 'pages' | 'doubts' | 'trash';
 
@@ -14,8 +15,12 @@ const listeners = new Set<() => void>();
 const revisions = new Map<KnowledgeKind, number>();
 let pending: Promise<() => void> | undefined;
 
-function subscribe(update: () => void) {
-  listeners.add(update);
+/**
+ * Starts listening for `knowledge` events, once for the whole window, and resolves when
+ * the listener is in place. A read that waits for it can't miss a commit made between
+ * the read and the listener.
+ */
+export function knowledgeListener(): Promise<unknown> {
   if (!pending && isTauri()) {
     pending = listen<KnowledgeEvent>('knowledge', ({ payload }) => {
       for (const kind of payload.kinds) {
@@ -27,6 +32,12 @@ function subscribe(update: () => void) {
       return () => {};
     });
   }
+  return pending ?? Promise.resolve();
+}
+
+function subscribe(update: () => void) {
+  listeners.add(update);
+  void knowledgeListener();
   return () => {
     listeners.delete(update);
     if (listeners.size === 0) {
@@ -37,11 +48,11 @@ function subscribe(update: () => void) {
   };
 }
 
-/** Initial reads wait for the event subscription so a commit cannot fall between them. */
-export function knowledgeListenerReady() {
-  return pending;
-}
-
+/**
+ * The latest revision of the knowledge among `kinds` (all of them when omitted): it
+ * changes when one of them changes. Screens read through `useCoreQuery`, which uses it;
+ * this is for what must react to a change without reading.
+ */
 export function useKnowledgeRevision(kinds?: readonly KnowledgeKind[]): number {
   return useSyncExternalStore(subscribe, () =>
     Math.max(0, ...(kinds ? kinds.map((kind) => revisions.get(kind) ?? 0) : revisions.values())),

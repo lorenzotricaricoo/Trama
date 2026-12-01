@@ -57,6 +57,24 @@ pub mod error_code {
 /// Longest the worker sleeps without checking the queue, in case a wake-up is missed.
 const IDLE_WAIT: Duration = Duration::from_secs(30);
 
+/// When [`EventSink::idle_day`] fails: tried again after this the first time, in library
+/// time, then after [`IDLE_DAY_BACKOFF_MS`] until it works.
+pub const IDLE_DAY_RETRY_MS: i64 = 30 * 1000;
+/// When [`EventSink::idle_day`] fails again: an hour, so that a purge that keeps failing
+/// is tried, and logged, once an hour rather than every 30 seconds.
+pub const IDLE_DAY_BACKOFF_MS: i64 = 60 * 60 * 1000;
+
+/// When the next [`EventSink::idle_day`] is due after one that went through (`true`) or
+/// failed, given how many failed in a row before it.
+fn next_idle_day(now: Timestamp, success: bool, failed_before: u32) -> Timestamp {
+    let after = match (success, failed_before) {
+        (true, _) => DAY_MS,
+        (false, 0) => IDLE_DAY_RETRY_MS,
+        (false, _) => IDLE_DAY_BACKOFF_MS,
+    };
+    now.saturating_add(after)
+}
+
 /// How often the runner asks the handlers which sources are due, in library time.
 pub const SWEEP_INTERVAL_MS: i64 = 15 * 60 * 1000;
 
@@ -160,11 +178,19 @@ pub struct JobEvent {
     pub progress: Option<f32>,
 }
 
-/// Receives job events. Must not block: it is called from the worker thread.
+/// Receives job events, and runs the daily maintenance when the runner is idle.
 pub trait EventSink: Send + Sync {
+    /// Must not block: it is called for every change of a job, from the thread that runs
+    /// it, between steps of the job.
     fn send(&self, event: JobEvent);
-    /// Daily maintenance with no due foreground job. Called outside the library lock,
-    /// at first idle and after a day of wall time (including time the machine slept).
+    /// Daily maintenance (the purge of the trash), when no job is due. Called on the
+    /// worker thread, so no job runs meanwhile, and without the library lock, which it may
+    /// take briefly; it may block on disk work, but must not wait for a job.
+    ///
+    /// At first idle, then a day of library time later (time the machine slept
+    /// included), or at once if the clock was set back by more than that. Returns whether
+    /// it went through: if not, it is tried again after [`IDLE_DAY_RETRY_MS`], then every
+    /// [`IDLE_DAY_BACKOFF_MS`] until it does.
     fn idle_day(&self, _library: &SharedLibrary) -> bool {
         true
     }
@@ -368,6 +394,21 @@ impl Runner {
         Ok(job)
     }
 
+    /// Tells the job `id` to stop if it is the one running, without storing anything for
+    /// it: for a job whose row is gone because the library started over (#153). Its
+    /// outcome is not stored either, as for a cancelled job.
+    pub fn interrupt(&self, id: Id) {
+        if let Some((running, flag)) = &*self
+            .shared
+            .current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            && *running == id
+        {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
     /// Wakes the worker, for example after time moved on in a test.
     pub fn notify(&self) {
         self.shared.notify();
@@ -408,25 +449,43 @@ fn work(shared: &Shared) {
     let kinds = shared.kinds();
     // The first sweep happens right away.
     let mut next_sweep: Option<Timestamp> = None;
-    let mut next_idle_day: Option<Timestamp> = None;
+    let mut next_idle: Option<Timestamp> = None;
+    let mut idle_failures: u32 = 0;
     while !shared.stop.load(Ordering::SeqCst) {
         let now = lock(&shared.library).now();
         if shared.sweep.swap(false, Ordering::SeqCst) || next_sweep.is_none_or(|at| now >= at) {
             sweep(shared);
             next_sweep = Some(now.saturating_add(SWEEP_INTERVAL_MS));
         }
-        let claimed = lock(&shared.library).claim_job(&kinds);
+        // The claimed job becomes the current one before the library is unlocked: a
+        // `cancel` or an `interrupt` made under the library lock (the library started
+        // over, #153) then either finds it current or finds no row to claim.
+        let claimed = {
+            let mut library = lock(&shared.library);
+            library.claim_job(&kinds).map(|claimed| {
+                claimed.map(|job| {
+                    let cancelled = Arc::new(AtomicBool::new(false));
+                    *shared
+                        .current
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner) =
+                        Some((job.id, Arc::clone(&cancelled)));
+                    (job, cancelled)
+                })
+            })
+        };
         match claimed {
-            Ok(Some(job)) => run(shared, job),
+            Ok(Some((job, cancelled))) => run(shared, job, cancelled),
             Ok(None) => {
-                if next_idle_day.is_none_or(|at| now >= at) {
+                // Due, or further away than a day can make it: the clock was set back.
+                if next_idle.is_none_or(|at| now >= at || at.saturating_sub(now) > DAY_MS) {
                     let success = shared.events.idle_day(&shared.library);
-                    let next = if success {
-                        DAY_MS
+                    next_idle = Some(next_idle_day(now, success, idle_failures));
+                    idle_failures = if success {
+                        0
                     } else {
-                        IDLE_WAIT.as_millis() as i64
+                        idle_failures.saturating_add(1)
                     };
-                    next_idle_day = Some(now.saturating_add(next));
                 }
                 if fill_idle_queue(shared) {
                     continue;
@@ -446,7 +505,7 @@ fn work(shared: &Shared) {
             }
             Err(err) => {
                 // The database is unusable; keep trying, but say so (principle A4).
-                eprintln!("trama: cannot read the job queue: {err}");
+                crate::diagnostic!("WARN", "cannot read the job queue: {}", err.code());
                 shared.wait(IDLE_WAIT);
             }
         }
@@ -462,7 +521,11 @@ fn sweep(shared: &Shared) {
         let due = match due {
             Ok(due) => due,
             Err(err) => {
-                eprintln!("trama: cannot tell which {name} jobs are due: {err}");
+                crate::diagnostic!(
+                    "WARN",
+                    "cannot tell which {name} jobs are due: {}",
+                    err.code()
+                );
                 continue;
             }
         };
@@ -470,10 +533,14 @@ fn sweep(shared: &Shared) {
             let queued = lock(&shared.library).enqueue_job(kind, target);
             match queued {
                 Ok(job) => {
-                    eprintln!("trama: queued {name} job {} for source {target}", job.id);
+                    crate::diagnostic!("INFO", "queued {name} job {} for source {target}", job.id);
                     shared.emit(job, None);
                 }
-                Err(err) => eprintln!("trama: cannot queue {name} for source {target}: {err}"),
+                Err(err) => crate::diagnostic!(
+                    "WARN",
+                    "cannot queue {name} for source {target}: {}",
+                    err.code()
+                ),
             }
         }
         if kind.has_target() {
@@ -489,10 +556,12 @@ fn sweep(shared: &Shared) {
         };
         match queued {
             Some(Ok(job)) => {
-                eprintln!("trama: queued {name} job {}", job.id);
+                crate::diagnostic!("INFO", "queued {name} job {}", job.id);
                 shared.emit(job, None);
             }
-            Some(Err(err)) => eprintln!("trama: cannot queue a {name} pass: {err}"),
+            Some(Err(err)) => {
+                crate::diagnostic!("WARN", "cannot queue a {name} pass: {}", err.code());
+            }
             None => {}
         }
     }
@@ -509,7 +578,11 @@ fn fill_idle_queue(shared: &Shared) -> bool {
             Ok(Some(target)) => target,
             Ok(None) => continue,
             Err(err) => {
-                eprintln!("trama: cannot tell which {name} job comes next: {err}");
+                crate::diagnostic!(
+                    "WARN",
+                    "cannot tell which {name} job comes next: {}",
+                    err.code()
+                );
                 continue;
             }
         };
@@ -528,7 +601,9 @@ fn fill_idle_queue(shared: &Shared) -> bool {
                     return true;
                 }
             }
-            Err(err) => eprintln!("trama: cannot queue {name} for {target}: {err}"),
+            Err(err) => {
+                crate::diagnostic!("WARN", "cannot queue {name} for {target}: {}", err.code());
+            }
         }
     }
     false
@@ -540,16 +615,32 @@ pub fn next_month(at: Timestamp) -> Timestamp {
     month_start(month_start(at).saturating_add(32 * DAY_MS))
 }
 
-/// Runs one attempt of a claimed job and records the outcome.
-fn run(shared: &Shared, job: Job) {
-    let cancelled = Arc::new(AtomicBool::new(false));
-    *shared
-        .current
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = Some((job.id, Arc::clone(&cancelled)));
+/// Runs one attempt of a claimed job, already the current one with its `cancelled` flag,
+/// and records the outcome.
+fn run(shared: &Shared, job: Job, cancelled: Arc<AtomicBool>) {
+    // Cancelled or interrupted since it was claimed: it is not run, and nothing is sent
+    // or stored for it (a cancel stored and announced itself; an interrupted job's row is
+    // gone). Read under the library lock, which a start over holds while it interrupts:
+    // a job it interrupts is seen here. A user's cancel sets the flag after releasing
+    // the lock, so one that lands just after this read is caught by the check before the
+    // handler, or by the handler itself.
+    let skipped = {
+        let _library = lock(&shared.library);
+        cancelled.load(Ordering::SeqCst)
+    };
+    if skipped {
+        *shared
+            .current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        return;
+    }
     shared.emit(job.clone(), Some(0.0));
 
     let outcome = match shared.handler(job.kind) {
+        // Cancelled or interrupted while it was said to start: the handler is not called,
+        // so no provider either, and nothing is stored below.
+        _ if cancelled.load(Ordering::SeqCst) => Ok(()),
         Some(handler) => {
             let ctx = JobContext {
                 library: Arc::clone(&shared.library),
@@ -601,7 +692,82 @@ fn run(shared: &Shared, job: Job) {
         }
     };
     match stored {
-        Ok(job) => shared.emit(job, None),
-        Err(err) => eprintln!("trama: cannot store the outcome of job {}: {err}", job.id),
+        Ok(job) => {
+            if let Some(code) = &job.error_code {
+                crate::diagnostic!(
+                    "WARN",
+                    "job {} ({}) {}: {code}",
+                    job.id,
+                    job.kind.as_str(),
+                    job.state.as_str()
+                );
+            }
+            shared.emit(job, None);
+        }
+        Err(err) => crate::diagnostic!(
+            "WARN",
+            "cannot store the outcome of job {}: {}",
+            job.id,
+            err.code()
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicU32;
+
+    use super::*;
+
+    struct Counted(Arc<AtomicU32>);
+
+    impl JobHandler for Counted {
+        fn kind(&self) -> JobKind {
+            JobKind::Curate
+        }
+
+        fn run(&self, _: &Job, _: &JobContext) -> std::result::Result<(), JobError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    /// A job interrupted between its claim and its start (the library started over) is
+    /// not run, and sends no event: not even that it started.
+    #[test]
+    fn a_job_interrupted_before_it_starts_sends_nothing() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut library = Library::open(temp.path().join("Library")).unwrap();
+        let note = library.create_note("Note", "Some words").unwrap();
+        library.enqueue_job(JobKind::Curate, note.id).unwrap();
+        let job = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+        let runs = Arc::new(AtomicU32::new(0));
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = {
+            let events = Arc::clone(&events);
+            move |event: JobEvent| events.lock().unwrap().push(event)
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let shared = Shared {
+            library: Arc::new(Mutex::new(library)),
+            handlers: vec![Arc::new(Counted(Arc::clone(&runs)))],
+            events: Arc::new(sink),
+            stop: Arc::new(AtomicBool::new(false)),
+            wake: Mutex::new(false),
+            wake_signal: Condvar::new(),
+            sweep: AtomicBool::new(false),
+            current: Mutex::new(Some((job.id, Arc::clone(&cancelled)))),
+        };
+        cancelled.store(true, Ordering::SeqCst);
+
+        run(&shared, job.clone(), cancelled);
+
+        assert_eq!(runs.load(Ordering::SeqCst), 0, "the handler ran");
+        assert!(events.lock().unwrap().is_empty(), "{:?}", events.lock());
+        assert!(shared.current.lock().unwrap().is_none());
+        assert_eq!(
+            lock(&shared.library).job(job.id).unwrap().state,
+            JobState::Running
+        );
     }
 }

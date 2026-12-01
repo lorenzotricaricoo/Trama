@@ -39,19 +39,58 @@ Library/
 
 ## Knowledge change events
 
-The desktop shell emits one `knowledge` event when SQLite reports a write to a tracked
-read model. Its payload is `{ revision, kinds }`: `revision` is monotonic for the lifetime
-of the open library connection, and `kinds` lists the
-affected collections (`sources`, `items`, `people`, `projects`, `pages`, `doubts`, or
-`trash`). The core observes database writes, so the same event covers user commands,
-background jobs, maintenance and trash purges. Failed library transactions discard their
-pending invalidation before SQLite's rollback callback runs; readers always reload the
-committed database state.
+When the knowledge changes, the desktop shell sends every window one `knowledge` event
+(#197). Its payload is `{ revision, kinds }`: `revision` only grows while the app runs,
+and `kinds` lists the read models that changed (`sources`, `items`, `people`,
+`projects`, `pages`, `doubts`, `trash`).
 
-Screens subscribe through the shared `useKnowledgeRevision(kinds?)` hook and load data
-through `useCoreQuery(fn, deps)`. A screen must not define its own knowledge event
-listener or reload rule. The query hook keeps its last result while a reload is pending,
-surfaces read failures, and provides a retry action.
+**One place emits it.** The core watches the library's database connection
+(`Library::observe_knowledge`): SQLite's update hook notes which tables a write touched,
+and its write-ahead-log hook publishes them once the transaction commits. The shell
+registers the only observer when it opens the library (`jobs::observe_knowledge`), and
+no command or job sends the event itself. So the same event follows, with nothing more
+to write:
+
+- every change the user makes (an edit, an undo, an answer to a doubt, the trash);
+- a curator run, the maintenance pass and the page writer, each commit as it lands;
+- the daily purge of the trash;
+- starting over (#153). *Clear what the curator knows* says it changed every kind, with
+  its commit; *Delete the library* says it after the database is replaced, whatever came
+  of it, and the observer goes on with the new connection.
+
+The event is conservative: it may name a kind in which nothing changed, never miss one.
+A rolled-back `Library::transaction` sends nothing, and a nested one that is rolled back
+drops only what it wrote. Other failed writes (a rusqlite savepoint rolled back as the
+outermost transaction) may send an extra event, or add their kinds to the next one: an
+extra read, never stale data. A write that SQLite's update hook would not see (a `DELETE` without a `WHERE` on a
+table no foreign key or trigger involves) says what it changed with
+`Library::knowledge_changed`.
+
+The observer runs inside the commit, with the library locked, so it must never block nor
+lock. The shell's only queues `(revision, kinds)`; a thread of its own sends the events,
+in order (`emit` may wait for the main thread, which may be waiting for the library).
+
+**No screen has its own reload rule.** A screen reads through
+`useCoreQuery(fn, deps, { kinds })`, which listens for the event itself: it reads again
+when `deps` change, when one of `kinds` changes (all of them when omitted), and on
+`retry`. Its first read waits until the listener is in place, so no commit falls between
+them. The query is `loading`, `ready` or `failed`. While a change of the knowledge is read
+again it keeps the data it had; when `deps` change it has none until the new read is in,
+so a screen never shows another key's data. A failed read shows as failed, never as an
+empty list or as the old data, and nothing of the old data shows while it is tried
+again. One read is in flight at a time, with one queued after it: the changes that come
+meanwhile are read once, when it returns, so a burst of events costs at most two reads,
+and the later one is shown; a change of `deps` reads at once and drops the old reads.
+`useKnowledgeRevision(kinds?)` is for what must react to a change without reading
+(the project page's history drawer). The project page (`projects`, `items`, `people`,
+`sources`, `pages`) and the trash list (`trash`) use them; the other screens move to them
+in #198.
+
+**The daily purge** of the trash runs from the job runner's idle sweep, not from a
+thread of its own: at the first moment the runner has nothing to do, then once a day of
+library time, which goes on while the Mac sleeps (TA-18). The rows go under the library
+lock; the audio folders are deleted after it is released. A purge that fails is logged
+and tried again 30 seconds later, then once an hour until it works.
 
 ## Principles of the model
 
@@ -228,7 +267,7 @@ Keychain and the database keeps only a reference.
 | `budget.enforce` | `true` to refuse model calls once the month's spend reaches the budget | `false` |
 | `curator.backlog_ready` | `true` once the user has answered or skipped the phase 2 welcome (#91), or has chosen a model for `extraction` in Settings (#117). From then on the sources the library had before the curator may be queued for it (#87); they still wait while `extraction` has no model. Not part of `LibrarySettings` | absent |
 | `curator.since` | When a build with the curator first opened the library (UTC milliseconds), written once when the library is opened. The live sources created before are the curator's backlog ([phase 2](#jobs-tasks-and-settings-of-phase-2)): every source of a library upgraded from 0.1.0, none of a new one. Not part of `LibrarySettings` | set on open |
-| `curator.backlog_reread` | Written once, when the backlog is over and the curator starts reading again the sources it read before the backlog was over (#117): an id taken at that moment (UUIDv7, so it sorts after the curations and jobs created before it). Not part of `LibrarySettings` | absent |
+| `curator.backlog_reread` | Written once, when the backlog is over and the curator starts reading again the sources it read before the backlog was over (#117): an id taken at that moment (UUIDv7, so it sorts after the curations and jobs created before it). After *Clear what the curator knows* (#153) it holds the nil id, so that pass has nothing to read; a later upgrade that wants a real pass again must delete or replace the key. Not part of `LibrarySettings` | absent |
 
 Preferences of the app on one Mac (interface language, theme, microphone, global
 shortcut, library location) are not library settings: they live in the
@@ -662,6 +701,7 @@ One entry in the history.
 | `before`, `after` | The values of the fields that changed, as JSON objects keyed by column (projects and people also have `aliases`); `before` is empty for a creation |
 | `curation_id` | The run that proposed it; empty for a change by the user |
 | `confidence` | The curator's confidence |
+| `model` | The model of the run that proposed it, copied from the run when the change is written (#213). It stays when purging the source removes the run (`curation_id` becomes empty), so whether an item is [confident](#confident-items) does not change with a purge. Empty for a change by the user, and for a change whose run was purged before 0.2.3 |
 | `doubt_id` | The doubt whose answer applied it |
 | `depends_on_id` | The change it depends on: undoing a change also undoes the changes that depend on it (the items brought to a project by a wrong assignment) |
 | `undoes_id` | For an undo: the change it reverts. Undoing an undo is a redo |
@@ -730,41 +770,38 @@ by hand is theirs again. A project created or an assignment made by answering a 
 stays the user's, as before, and so does an item the user accepted when its source no
 longer says it: the curator does not take it back.
 
+The curator no longer asks about items (0.2.3, ADR 0010), but the answers given to the
+`item`, `close_action` and `replace_decision` doubts of earlier releases keep holding.
+A "no" to a new item about a source keeps the curator from making it again from that
+source; a later read that may say it (other words where it was said, the same item for
+another owner) leaves it out rather than make what the user may have refused.
+
 A "no" to changing an item writes nothing on the item, so the field guard does not see
 it. The curator remembers it from the doubt instead. Every answered doubt (`item`,
-`close_action` or `replace_decision`, from any source or from the maintenance pass)
-whose proposal closes or updates a known item, and whose answer is another option ("no",
-"still open", "dropped" for "done"…), makes the curator ask, never apply on its own, the
-same kind of change to that item: a doubt of the same kind, with the same operation
-(close or update) on the same item. While such a doubt is open, the curator does not
-ask the same again, and counts what it leaves out (`already open` in the run's log
-line). The same is: closing the item, whatever the state; marking the decision
-replaced, whichever decision replaces it (the newer decision is made anyway, only its
-link waits); updating the action with the same fields set to the same values, the text
-compared without case, punctuation or spacing. An update with a new text, owner or
-deadline is asked, so what the source says is not lost. A doubt that is skipped, or
-whose source is in the trash, is not open, and once the doubt is answered the next
-source to say the change asks again. A "no" to updating an item (an action's text, owner
-or deadline, a decision's new wording) covers only the fields the update would have
-changed on the item as it is now (the text compared without case, punctuation or
-spacing): a later update that changes none of them, such as a deadline said in the
-action's own words after a "no" to a new text, is applied as usual; one that changes any
-of them, such as another deadline after a "no" to a deadline, is asked (#171). An update
-never rewrites a text that differs from the item's only in case, punctuation or spacing;
-one that then changes nothing writes nothing, not even the source's quote, and asks
-nothing (a quote-only change would not match an update the user undid, and would bring
-its quote back). An update the field guard leaves with no field still attaches its quote,
-as news of the item from that source (it shows the source under the item and counts for
-the maintenance pass's stale actions), unless the user undid a change of that same
-source on the item: that took its quote away on purpose, and it is not brought back.
-Such a text
-is also left out when telling whether an update is the same question as one asked
-before (which always set the text).
-Closings and replacements are declined whole.
-The curator still applies on its own what it is sure of about other items, and the same
-source's refusals still drop a change outright.
-This holds for every item, also one the curator made on its own, where the "no" was
-already not seen before 2026-11-30.
+`close_action` or `replace_decision`, from any source or from the maintenance pass of
+earlier releases) whose proposal closes or updates a known item, and whose answer is
+another option ("no", "still open", "dropped" for "done"…), keeps the curator from making
+the same kind of change to that item on its own: closing the item, whatever the state;
+marking the decision replaced, whichever decision replaces it; updating the action with
+the same fields set to the same values, the text compared without case, punctuation or
+spacing. Such a change is not made, and the source's own item is recorded next to the
+old one, as for a link below the threshold, so what the source says is not lost. A "no"
+to updating an item (an action's text, owner or deadline, a decision's new wording)
+covers only the fields the update would have changed on the item as it is now (the
+text compared without case, punctuation or spacing): a later update that changes none
+of them, such as a deadline said in the action's own words after a "no" to a new text,
+is applied as usual; one that changes any of them, such as another deadline after a
+"no" to a deadline, is not (#171). An update never rewrites a text that differs from the
+item's only in case, punctuation or spacing; one that then changes nothing writes
+nothing, not even the source's quote (a quote-only change would not match an update the
+user undid, and would bring its quote back). An update the field guard leaves with no
+field still attaches its quote, as news of the item from that source (it shows the
+source under the item), unless the user undid a change of that same source on the item:
+that took its quote away on purpose, and it is not brought back. Such a text is also
+left out when telling whether an update is the change the user declined (which always
+set the text). Closings and replacements are declined whole. The curator still makes on
+its own what it is sure of about other items, and the same source's refusals still drop
+a change outright. This holds for every item, also one the curator made on its own.
 
 Purging a source from the trash deletes its doubts, and the changes made by answering
 them lose their `doubt_id`. An item the user accepted from a purged source then counts
@@ -786,12 +823,13 @@ stays in force. The user closes or updates it by hand.
 
 ### Doubt
 
-A question the curator asks instead of applying a change it is not sure of.
+A question the curator asks about people and projects instead of applying a change it is
+not sure of ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.md)).
 
 | Field | Meaning |
 |-------|---------|
 | `id` | UUIDv7 |
-| `kind` | `new_project`, `assignment`, `same_person`, `same_project`, `item`, `close_action` or `replace_decision` |
+| `kind` | `new_project`, `assignment`, `same_person` or `same_project`. Up to 0.2.2 the curator also asked `item`, `close_action` and `replace_decision` doubts: migration 0012 marked the open and skipped ones `obsolete`, and the answered ones stay in the history and keep their effect |
 | `curation_id` | The run that asked it; empty for a doubt of the [maintenance pass](#maintenance-pass) |
 | `question` | The options, as JSON: `{"proposal": <option key>, "confidence": …, "options": [{"key": "yes", "changes": […]}, {"key": "no", "changes": []}]}`. Each proposed change has an `operation`, a `target_kind`, a `target_id` (the id a new record will get, so later changes can point to it), the values `after`, its `evidence`, and `depends_on`, the index of an earlier change of the same option |
 | `evidence` | The quotes, as JSON, with their version and segment, so the card shows them with their minute |
@@ -847,7 +885,7 @@ tried again on its own: the page waits until a change touches it again.
 
 **Page version**: `id`, `page_id`, `number`, `body` (Markdown, one section per heading),
 `language` (the app's language when it was written), `model`, `prompt_version`
-(`pages-v2`), `sections` (JSON: the fingerprint of each section's input), `created_at`. A
+(`pages-v3`), `sections` (JSON: the fingerprint of each section's input), `created_at`. A
 new version rewrites only the sections whose fingerprint changed and copies the others; a
 different language rewrites them all. A version never changes once written. A page
 whose facts are all gone (every item removed) gets an empty version, with no body,
@@ -858,6 +896,15 @@ from the trash copy their old sections, again without the model.
 The body has a `## <section>` heading per section (`goal` and `state` for a project;
 `role`, `work` and `actions` for a person), then one statement per line, ending with its
 citations: `[item:<id>]` or `[evidence:<id>]`.
+
+The writer is given every item with whether it is [confident](#confident-items) (#213): a
+fact that is not carries `"uncertain": true`, and the page may say it only as something
+that was mentioned, with its citation, never as a decision, a commitment or the state of
+things. A confident fact's input is the same as before, so its fingerprint did not change
+with `pages-v3` and no page was rewritten for it: a section is rewritten with the new rule
+when its facts change. When a section has more facts than the writer is given, the latest
+confident ones go first and the less certain ones fill the room left; a request too large
+drops the oldest less certain fact first.
 
 **Page citation**: `id`, `page_version_id`, `item_id` or `evidence_id`. The body marks each
 statement with the ids of its citations. A statement without a citation, or citing
@@ -889,15 +936,27 @@ source and a `reason`, so the history says which source caused it, and can be un
   ones:
   - an item found again is left as it is;
   - an item not found again whose quote the new version still has is kept;
+  - an item whose quote is gone is **held** when the user acted on it, or when another
+    source closed, updated or replaced it (one of that source's changes to it is in
+    place). A held item is never reworded nor taken back because this source stopped
+    saying it: the other source, or the user, still backs it;
   - an item whose quote is gone is updated to the new wording when the new version says
     something close (same kind, at least half the words in common), with a quote
-    `updated` from the new version; otherwise its creation is undone by the curator;
-  - what earlier runs did to items of other sources is undone when its quote is gone;
+    `updated` from the new version, if the item is not held and the new wording is at or
+    above the threshold (see *Review thresholds* below). Only the closest such item is
+    reworded; every other one close to a new wording is kept as it is, and the new
+    wording is a new item next to them;
+  - an item whose quote is gone, not held, with nothing close in the new version, is
+    taken back: its creation is undone by the curator;
+  - what earlier runs did to items of other sources is undone when its quote is gone,
+    except a replacement whose new decision is still there (held, reworded or kept as
+    close): the older decision stays replaced;
   - an open or skipped doubt of an earlier run that the new run asks again stays as it
     is; the others become `obsolete`.
 - **The user wins.** An item the user created (also by answering a doubt), edited,
   closed by hand, brought back, or wrote a curator note about is never removed because of
-  a source; it only loses the quote. The change API leaves alone every field the user
+  a source; it only loses the quote. The same holds for an item another source closed,
+  updated or replaced, when the source that first said it no longer does. The change API leaves alone every field the user
   changed last.
 - **Pages.** Every change marks for rewriting (`stale_since`) the pages of the projects
   and people it touches, and so do the trash, restore and purge for the people a source
@@ -907,14 +966,51 @@ source and a `reason`, so the history says which source caused it, and can be un
 
 - **Job kinds**: `curate` (on a source: it processes the current sealed version, which
   the [curation](#curation) records), `write_page` (on a page, so `target_id` is a page
-  id) and `maintain` (the periodic pass that looks for duplicates and conflicts, with no
-  target, so `target_id` is empty). Since the target is no longer always a source,
+  id) and `maintain` (the periodic pass that looks for people and projects created twice,
+  with no target, so `target_id` is empty). Since the target is no longer always a source,
   `target_id` has no foreign key: deleting a source or a page removes its jobs with a
   trigger.
 - **Tasks**: `extraction` and `page_writing` ([AI providers](providers.md)).
-- **Review thresholds** are part of the core, per model id and item kind, from the
+- **Review thresholds** are part of the core, per model id and kind of change, from the
   calibration runs ([ADR 0009](../adr/0009-curator-pipeline.md#what-it-may-do-on-its-own)).
-  There is no setting for them in phase 2.
+  There is no setting for them in phase 2. Since 0.2.3 the curator asks only about
+  people and projects ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.md),
+  #212), and the thresholds decide:
+  - **items** (decisions, actions, requirements, open questions) that pass the filter and
+    the checks: none. They are recorded whatever their confidence, with that confidence
+    and their quote, and nothing is asked about them;
+  - **links** (closing a known action, updating one, replacing a known decision): made
+    at or above the threshold. Below it the link is not made, nothing that exists
+    changes, and the new item is recorded next to the old one;
+  - **assignments** to a known project: applied at or above the threshold, a doubt below
+    it. A new project is always a doubt, and so are people or projects that may be the
+    same, as before. A new person is created on its own; only a name like a known
+    person's raises a `same_person` doubt;
+  - **rewording** an item of an earlier run whose quote the new version no longer has:
+    only an item that is the curator's alone (the user did not create, accept, edit or
+    otherwise act on it, and no other source closed, updated or replaced it), at or above
+    the threshold. Otherwise nothing that exists
+    changes: the old item is kept as it is, and the new wording is recorded as a new item
+    next to it.
+- <a id="confident-items"></a>**Confident items** (#213). One rule, in the core
+  (`curator::confidence`), read by the pages, the lists, Home and search: an item is
+  confident when the user wrote it or changed what it says, or when the curator created
+  it at or above the threshold of the model that ran the curation (`change.model`, copied
+  from the run, so a purge that removes the run changes nothing; an unknown or lost model
+  gets the uncalibrated threshold, the conservative one, so an item never becomes
+  confident because its run is gone).
+  - The user's: a creation by the user (accepting a doubt that proposed the item counts,
+    since the user chose it), or an edit of its text, kind, owner, due date or state
+    (closing an action by hand is an edit) that is in force. An undone edit no longer
+    counts.
+  - Not the user's: moving the item to a project, merging, removing it or writing a
+    curator note about it. They do not say the item is right.
+  - A curator item whose creation has no confidence counts as confident: there is no
+    number to doubt it by. Items made before 0.2.3 were applied only at or above the
+    threshold, or accepted by the user, so they read as confident.
+  The item read models carry the rule as a boolean (`confident`). The counts (open
+  actions, decisions, the timeline, Home) read only confident items; the others stay in
+  the lists, folded under the confident ones.
 - **Phase 1 sources** are queued for curation, oldest first (`occurred_at`), once
   `curator.backlog_ready` is set: a library upgraded from 0.1.0 (sources, no name for the
   user, no `extraction` model) shows a "What's new" sheet once, which asks for the name
@@ -987,26 +1083,21 @@ never changes anything on its own: everything it finds becomes a doubt with an e
     role, and ruled out when both appear in the same source. Proposing the merge keeps
     `is_me`, then the person with more sources;
   - **projects created twice** (`same_project`): names or aliases that match, helped by
-    shared people. Options: `project:<id>` merges the other project into it, `no`;
-  - **decisions that may contradict each other** (`replace_decision`): two decisions in
-    force of the same project, from different sources, with words in common. "Yes"
-    marks the older one replaced by the newer one;
-  - **actions nobody mentions** (`close_action`): open for at least 30 days since the last
-    quote or change by the user, not due later, while newer sources of the same project
-    (or of the library, for an action without a project) say nothing of it. It asks
-    whether the action is still open, with the options `open` (it stays open, and the
-    count starts again), `done` (the proposal) and `dropped`; the confidence is 0.5.
-- **Limits per pass**: 8 pairs of people, 4 of projects, 6 of decisions and 10 actions,
-  the strongest first. A pair the model already found different, with what it would read
-  now, takes no place: the next one does (#178). A pair of people or projects that is nearly certain (the same
-  name, or a close name backed by shared projects or people and the same role) is asked
-  without the model.
-- **Without an extraction model** only those certain pairs and the actions nobody
-  mentions are asked; the rest waits for a model, without an error.
-- **What it never asks again**: a merge or replacement the user refused (answered "no",
-  skipped, or undone), a merge already asked, and a pair the model found different until
-  one of the two records changes. The open doubts of an earlier pass whose records changed
-  become `obsolete`.
+    shared people. Options: `project:<id>` merges the other project into it, `no`.
+
+  Up to 0.2.2 it also asked about decisions that may contradict each other
+  (`replace_decision`) and actions nobody mentions any more (`close_action`). Since 0.2.3
+  it does not (ADR 0010): items are recorded with their confidence.
+- **Limits per pass**: 8 pairs of people and 4 of projects, the strongest first. A pair
+  the model already found different, with what it would read now, takes no place: the
+  next one does (#178). A pair that is nearly certain (the same name, or a close name
+  backed by shared projects or people and the same role) is asked without the model.
+- **Without an extraction model** only those certain pairs are asked; the rest waits for
+  a model, without an error.
+- **What it never asks again**: a merge the user refused (answered "no", skipped, or
+  undone), a merge already asked, and a pair the model found different until one of the
+  two records changes. The open doubts of an earlier pass whose records changed become
+  `obsolete`.
 
 **Maintenance check**: `subject` (the check and the two sorted ids, for example
 `same_person <id> <id>`), `basis` (a hash of the model, the prompt version and what the
@@ -1016,3 +1107,47 @@ different, so it is not sent again while nothing changed.
 Because derived data points to versions, the curator can process a phase 1 source
 again (after a new transcription, or with a better model) and compare its results with
 the previous ones.
+
+### Diagnostic logs
+
+The bundled app shows stderr nowhere, so what the core and the shell used to print
+goes to one daily text log outside the library (#195, `trama_core::diagnostics`): what
+Trama did (routine lines such as a maintenance pass's counts) and what went wrong.
+
+- **Where.** `~/Library/Logs/Trama/trama-YYYY-MM-DD.log` for the installed app;
+  `~/Library/Logs/Trama Dev` for the development build (`Trama Dev`), so a development
+  run never writes into the installed app's log. `TRAMA_LOGS` overrides the folder: tests
+  and scripted runs point it at a scratch folder. Without the app and without
+  `TRAMA_LOGS` (the core's tests, the evaluation tools) nothing is written to disk and
+  lines go to stderr; a debug build also echoes every line to stderr. Off macOS, where
+  the app is not shipped but the core builds, the folder is
+  `$XDG_STATE_HOME/Trama/logs` (or `~/.local/state/Trama/logs`).
+- **How long.** One file per UTC date. The files dated before the last seven dates are
+  removed at start and again whenever the date of the line written changes, so an app
+  that runs for days keeps seven dates too. Only files named `trama-YYYY-MM-DD.log` are
+  touched.
+- **A line.** `2026-12-01T10:25:53.921Z WARN trama_core::jobs: job <id> (curate) failed:
+  bad_request`: the UTC time, the level (`INFO`, `WARN`, `ERROR`), the Rust module and
+  the event. One event is one line. A panic in the app logs where it happened in
+  Trama's source code (the source file and line, a path inside the code, not one on the
+  user's Mac) and the thread, not its message.
+- **What a line may hold.** Operation names, ids (sources, meetings, jobs, pages,
+  curations), kinds, counts and error codes: a job's error code, a provider error's
+  code, `StorageError::code` (its kind, SQLite's result code or the I/O error kind),
+  a capture code such as `format_changed` or `stream_rate_mismatch` with the meeting id.
+- **What it never holds.** The text of a source, a quote, a title or a name, a key, a
+  provider's reply body, a device name, file paths and file names, and the `Display`
+  text of an error (it can hold any of these). The one exception: after a failed
+  *Delete the library* whose new library could not be created and whose old library
+  could not be put back, the line gives the path of the old library in the Trash,
+  because it is how the user finds it again. When the
+  library folder holds files that are not the library's, the log gives how many, not
+  their names.
+
+A test reads the log of a curator run through the runner (two meetings, then a
+provider that fails and echoes what it was sent) and checks, word by word, that no word
+of four or more letters from the fixtures (sources, titles, project and person names,
+quotes), the key or the reply reached it, apart from a short allowlist of words the log
+uses itself (`curator_job.rs`); the maintenance pass has the same check
+(`maintenance.rs`). Settings › Data and privacy › Diagnostic logs shows
+the folder, with *Show in Finder*.
