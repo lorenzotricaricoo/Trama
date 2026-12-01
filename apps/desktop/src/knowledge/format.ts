@@ -11,20 +11,18 @@ export function calendarDate(date: string): number {
   return new Date(year, month - 1, day).getTime();
 }
 
-const localDay = () => new Date().toDateString();
-
 /**
- * Today in the local calendar, as a key that changes at local midnight. Labels that depend
- * on today ("yesterday", the weekday, the year) are memoised on it, so a window left open
- * past midnight does not keep yesterday's. The timer may fire late after the Mac slept, so
- * the day is also read again when the window is shown or focused.
+ * Today's local midnight; it changes at the next one. Labels that depend on today
+ * ("yesterday", the weekday, the year) are computed from it, so a window left open past
+ * midnight does not keep yesterday's. The timer may fire late after the Mac slept, so
+ * today is also read again when the window is shown or focused.
  */
-export function useLocalDay(): string {
-  const [day, setDay] = useState(localDay);
+export function useLocalDay(): number {
+  const [today, setToday] = useState(() => localMidnight(Date.now()));
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const update = () => {
-      setDay(localDay());
+      setToday(localMidnight(Date.now()));
       schedule();
     };
     const schedule = () => {
@@ -40,7 +38,7 @@ export function useLocalDay(): string {
       document.removeEventListener('visibilitychange', update);
     };
   }, []);
-  return day;
+  return today;
 }
 
 /** Midnight of the local day `days` from the one of `at`: calendar days, so 23 or 25 hours
@@ -64,13 +62,12 @@ export function useDay() {
     [locale],
   );
   return useCallback(
-    (at: number | string, now = Date.now()) => {
+    (at: number | string, now?: number) => {
       const time = typeof at === 'string' ? calendarDate(at) : at;
-      return new Date(time).getFullYear() === new Date(now).getFullYear()
+      return new Date(time).getFullYear() === new Date(now ?? today).getFullYear()
         ? formats.short.format(time)
         : formats.long.format(time);
     },
-    // A new function on a new day, so what is memoised on it is computed again.
     [formats, today],
   );
 }

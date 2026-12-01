@@ -63,11 +63,12 @@ export function useSourceFormat() {
   // Calendar days, not 24 hours: right across a change of daylight saving time. A new
   // function on a new day, so lists that keep their rows (`dependencies`) show it.
   const when = useCallback(
-    (at: number, now = Date.now()) => {
-      if (at >= localMidnight(now)) return formats.time.format(at);
-      if (at >= localMidnight(now, -1)) return formats.relative.format(-1, 'day');
-      if (at >= localMidnight(now, -6)) return formats.weekday.format(at);
-      return new Date(at).getFullYear() === new Date(now).getFullYear()
+    (at: number, now?: number) => {
+      const start = now === undefined ? today : localMidnight(now);
+      if (at >= start) return formats.time.format(at);
+      if (at >= localMidnight(start, -1)) return formats.relative.format(-1, 'day');
+      if (at >= localMidnight(start, -6)) return formats.weekday.format(at);
+      return new Date(at).getFullYear() === new Date(start).getFullYear()
         ? formats.dayMonth.format(at)
         : formats.date.format(at);
     },
