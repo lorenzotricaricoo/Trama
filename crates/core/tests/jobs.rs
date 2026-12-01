@@ -549,8 +549,8 @@ fn stopping_a_recording_writes_its_status_and_its_transcription_together() {
     );
 
     // When the job cannot be queued (here the audio is gone, which a recording cannot
-    // be), the status is not written either: the meeting stays as it was, and the
-    // shell marks it failed.
+    // be), the status is not written either: the meeting stays as it was, for the shell
+    // to mark failed (`finish` in `src-tauri/src/recording.rs`, tested there).
     let refused = meeting(&mut lock(&library));
     lock(&library).mark_audio_deleted(refused).unwrap();
     assert!(runner.finish_recording(refused, 61_000).is_err());

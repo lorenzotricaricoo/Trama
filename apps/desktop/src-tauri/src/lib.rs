@@ -442,6 +442,7 @@ pub fn run() {
             recording::show_recording_panel,
             recording::set_recording_panel_compact,
             recording::close_recording_panel,
+            recording::recording_failure,
             recording::add_recording_note,
             recording::update_recording_note,
             recording::delete_recording_note,

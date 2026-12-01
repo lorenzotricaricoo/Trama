@@ -16,6 +16,7 @@ import {
   RECORDING_FAILED_EVENT,
   RECORDING_LEVEL_EVENT,
   RECORDING_NOTICE_EVENT,
+  recordingFailure,
   recordingNotes,
   setPanelCompact,
   stopRecording,
@@ -75,6 +76,18 @@ export function RecordingPanel() {
   const list = useRef<HTMLOListElement>(null);
   const meetingId = status?.meetingId;
 
+  // A new recording in the same panel (it stays open after a failure): nothing of the last
+  // one is carried over. A draft not added is dropped, never added to the new meeting.
+  const [shownMeeting, setShownMeeting] = useState(meetingId);
+  if (meetingId && meetingId !== shownMeeting) {
+    setShownMeeting(meetingId);
+    setDraft('');
+    setWarnings({});
+    setNoteFailed(false);
+    if (failure && failure.meetingId !== meetingId) setFailure(null);
+  }
+  const failed = failure && failure.meetingId !== meetingId ? failure : null;
+
   // The panel shows above a transparent window: no page background.
   useEffect(() => {
     document.documentElement.classList.add('rec-window');
@@ -114,8 +127,8 @@ export function RecordingPanel() {
       });
     });
     // The recording stopped by itself: the panel says so until it is closed.
-    const failed = listen<RecordingFailure>(RECORDING_FAILED_EVENT, (event) => {
-      setFailure(event.payload);
+    const showFailure = (payload: RecordingFailure) => {
+      setFailure(payload);
       setStopping(false);
       setCompact((current) => {
         if (current) {
@@ -125,9 +138,23 @@ export function RecordingPanel() {
         }
         return false;
       });
+    };
+    let told = false;
+    const failures = listen<RecordingFailure>(RECORDING_FAILED_EVENT, (event) => {
+      told = true;
+      showFailure(event.payload);
     });
+    // Sent while this window was still loading: the core keeps it until the panel closes.
+    void failures
+      .then(() => recordingFailure())
+      .then((payload) => {
+        if (payload && !told) showFailure(payload);
+      })
+      .catch((error: unknown) => {
+        console.error('Cannot read the recording failure', error);
+      });
     return () => {
-      for (const unlisten of [levels, notices, failed]) {
+      for (const unlisten of [levels, notices, failures]) {
         void unlisten.then((stop) => {
           stop();
         });
@@ -154,7 +181,8 @@ export function RecordingPanel() {
 
   useShortcuts(
     {
-      record: stop,
+      // Stopped already: nothing to stop.
+      record: failed ? noop : stop,
       commandBar: noop,
       toggleSidebar: noop,
       settings: noop,
@@ -194,15 +222,13 @@ export function RecordingPanel() {
     }
   };
 
-  // A new recording in the same panel leaves the last failure behind.
-  if (failure && status && status.meetingId !== failure.meetingId) setFailure(null);
-  if (failure && failure.meetingId !== status?.meetingId) {
+  if (failed) {
     const close = () => {
       closeRecordingPanel().catch((error: unknown) => {
         console.error('Cannot close the recording panel', error);
       });
     };
-    return <RecordingFailed failure={failure} onClose={close} />;
+    return <RecordingFailed failure={failed} onClose={close} />;
   }
 
   const clock = formatClock(elapsed);

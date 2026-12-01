@@ -72,6 +72,9 @@ export const recordingStatus = () => invoke<RecordingStatus | null>('recording_s
 /** Shows the recording panel again after it was closed. */
 export const showRecordingPanel = () => invoke<void>('show_recording_panel');
 
+/** The recording that stopped by itself, while its panel is open: for a panel that loads after. */
+export const recordingFailure = () => invoke<RecordingFailure | null>('recording_failure');
+
 /** Closes the panel left open by a recording that stopped by itself. */
 export const closeRecordingPanel = () => invoke<void>('close_recording_panel');
 

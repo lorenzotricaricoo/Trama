@@ -5,7 +5,7 @@ import { App } from '../App';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
 import type { Meeting } from '../meetings/api';
-import type { RecordingNote, RecordingState, RecordingStatus } from './api';
+import type { RecordingFailure, RecordingNote, RecordingState, RecordingStatus } from './api';
 import { formatClock, meterFill } from './format';
 import { RecordingPanel } from './RecordingPanel';
 
@@ -18,6 +18,8 @@ const core = vi.hoisted(() => ({
   startError: null as string | null,
   meeting: null as Meeting | null,
   notes: [] as RecordingNote[],
+  /** The failure the core keeps for a panel that loads after it (`recording_failure`). */
+  failure: null as RecordingFailure | null,
 }));
 
 const MEETING_ID = 'meeting-1';
@@ -55,6 +57,8 @@ vi.mock('@tauri-apps/api/core', () => ({
         return Promise.resolve(null);
       case 'recording_notes':
         return Promise.resolve([...core.notes]);
+      case 'recording_failure':
+        return Promise.resolve(core.failure);
       case 'add_recording_note': {
         const note = {
           id: `n${core.notes.length + 1}`,
@@ -128,6 +132,7 @@ beforeEach(() => {
   core.startError = null;
   core.meeting = null;
   core.notes = [];
+  core.failure = null;
   localStorage.clear();
 });
 
@@ -279,8 +284,45 @@ describe('Recording panel', () => {
     expect(commands('set_recording_panel_compact').at(-1)?.args).toEqual({ compact: false });
     expect(screen.queryByRole('button', { name: 'Stop recording' })).not.toBeInTheDocument();
 
+    // Stopped already: the record shortcut has nothing to stop.
+    await user.keyboard('{Meta>}{Alt>}r{/Alt}{/Meta}');
+    expect(commands('stop_recording')).toHaveLength(0);
+
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(commands('close_recording_panel')).toHaveLength(1);
+  });
+
+  it('says why the recording stopped when the panel opens after it was told', async () => {
+    // The recording failed as it started, while this window was still loading.
+    core.status = null;
+    core.failure = {
+      meetingId: MEETING_ID,
+      code: 'capture_failed',
+      elapsedMs: 2_000,
+      transcribing: true,
+    };
+    renderWith(<RecordingPanel />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Something went wrong while saving the audio, so the recording stopped at 00:02.',
+    );
+  });
+
+  it('carries nothing of the stopped recording into the next one', async () => {
+    const user = renderWith(<RecordingPanel />);
+    await waitFor(() => expect(core.handlers.has('recording-failed')).toBe(true));
+    emit('recording-notice', { source: 'microphone', kind: 'problem', code: 'microphone_silent' });
+    await user.type(screen.getByRole('textbox', { name: 'Note' }), 'Half a thought');
+    stopsByItself(true);
+    await screen.findByRole('alert');
+
+    emit('recording-state', {
+      recording: { meetingId: 'meeting-2', startedAt: 0, elapsedMs: 0 },
+      stoppedMeetingId: null,
+    });
+    // The draft is dropped, not added to the new meeting; the warning was the old track's.
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toHaveValue('');
+    expect(screen.queryByText(/No sound from the microphone/)).not.toBeInTheDocument();
+    expect(commands('add_recording_note')).toHaveLength(0);
   });
 
   it('points to the meeting page when the stopped recording could not be saved', async () => {

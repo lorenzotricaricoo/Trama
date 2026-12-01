@@ -60,6 +60,7 @@ record-error-write-failed = Cannot write the audio: the disk may be full.
 record-error-track-size-limit = The recording went past the longest length of a track.
 record-error-storage-failed = Cannot save the meeting in the library.
 record-error-already-recording = A recording is already running.
+record-error-capture-failed = The recording stopped as soon as it started: the recording window says what was saved.
 record-error-generic = The recording failed ({ $code }).
 
 ## Top bar and notices

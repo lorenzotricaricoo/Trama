@@ -60,6 +60,7 @@ record-error-write-failed = Non riesco a scrivere l'audio: il disco potrebbe ess
 record-error-track-size-limit = La registrazione ha superato la durata massima di una traccia.
 record-error-storage-failed = Non riesco a salvare il meeting nella libreria.
 record-error-already-recording = Una registrazione è già in corso.
+record-error-capture-failed = La registrazione si è fermata appena avviata: la finestra di registrazione dice cosa è stato salvato.
 record-error-generic = La registrazione non è riuscita ({ $code }).
 
 ## Barra in alto e avvisi

@@ -16,6 +16,7 @@ const START_ERRORS: Record<string, string> = {
   track_size_limit: 'record-error-track-size-limit',
   storage_failed: 'record-error-storage-failed',
   already_recording: 'record-error-already-recording',
+  capture_failed: 'record-error-capture-failed',
 };
 
 /** The message id for an error of start or stop. */
