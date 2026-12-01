@@ -211,7 +211,11 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
           if (!(skipped && last && samePlace(last, route))) history.push(route);
           skipped = false;
         }
-        if (!removed(current)) {
+        // People opened from the sidebar has no id: it shows the first person of the list,
+        // who may be the one merged away. The target takes its place there too.
+        const onMerged =
+          removed(current) || (current.screen === screen && current.id === undefined);
+        if (!onMerged) {
           // The merge ended after the user went to another page: it stays on screen, and
           // Back does not show it twice in a row.
           const last = history.at(-1);
@@ -219,10 +223,10 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
           return { ...current, history };
         }
         // The page on screen is the one merged away: the target takes its place, and Back
-        // does not show the target again right behind it.
+        // does not show the target again right behind it, at any of its items.
         const target: Route = { screen, id: targetId, entry: nextEntry() };
         const last = history.at(-1);
-        if (last && samePlace(last, target)) history.pop();
+        if (last?.screen === screen && last.id === targetId) history.pop();
         return { ...target, history, direction: towards(current.screen, screen) };
       });
     },

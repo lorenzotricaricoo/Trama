@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { Navigation } from '../shell/navigation';
+import { useNavigation, type Navigation } from '../shell/navigation';
 import { Screen } from './screens';
 
 // The pages as they answer a merge: the page kept, and the one merged into it.
@@ -56,7 +56,32 @@ function show(id: 'project' | 'people', navigation: Navigation) {
   );
 }
 
+/** The app's navigation and screen, with the person shown written out. */
+function App() {
+  const navigation = useNavigation('people');
+  return (
+    <>
+      <output aria-label="person">{navigation.personId ?? 'first'}</output>
+      <Screen
+        id={navigation.screen}
+        nav={navigation}
+        jobs={[]}
+        onNotice={vi.fn()}
+        projects={{ list: [], failed: false, retry: vi.fn() }}
+      />
+    </>
+  );
+}
+
 describe('Screen: a merge leaves the page merged away', () => {
+  it('shows the person merged into, from People opened on its first person', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(screen.getByRole('status', { name: 'person' })).toHaveTextContent('first');
+    await user.click(await screen.findByRole('button', { name: 'Merge Marco into Giulia' }));
+    expect(screen.getByRole('status', { name: 'person' })).toHaveTextContent('giulia');
+  });
+
   it('from a project page', async () => {
     const user = userEvent.setup();
     const navigation = nav({ screen: 'project', projectId: 'atlas' });
@@ -68,9 +93,12 @@ describe('Screen: a merge leaves the page merged away', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('project', 'hosting');
   });
 
-  it('from a person page', async () => {
+  it.each([
+    ['a person page', 'marco'],
+    ['People opened from the sidebar (the first person)', undefined],
+  ])('from %s', async (_, personId) => {
     const user = userEvent.setup();
-    const navigation = nav({ screen: 'people', personId: 'marco' });
+    const navigation = nav({ screen: 'people', personId });
     show('people', navigation);
     await user.click(await screen.findByRole('button', { name: 'Merge Marco into Giulia' }));
     expect(navigation.mergeTo).toHaveBeenCalledWith('people', 'marco', 'giulia');

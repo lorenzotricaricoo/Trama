@@ -52,6 +52,27 @@ describe('navigation after a merge', () => {
     expect(result.current.screen).toBe('home');
   });
 
+  it('opens the target after merging the first person of People opened from the sidebar', () => {
+    // People with no id shows the first person of the list: the one merged away here.
+    const { result } = renderHook(() => useNavigation());
+    act(() => result.current.navigate('people'));
+    act(() => result.current.mergeTo('people', 'marco', 'giulia'));
+    expect(result.current.screen).toBe('people');
+    expect(result.current.personId).toBe('giulia');
+    act(() => result.current.back());
+    expect(result.current.screen).toBe('home');
+  });
+
+  it('does not go Back to the target at one of its items either', () => {
+    const { result } = renderHook(() => useNavigation());
+    act(() => result.current.navigate('project', 'hosting', { itemId: 'i1' }));
+    act(() => result.current.navigate('project', 'atlas'));
+    act(() => result.current.mergeTo('project', 'atlas', 'hosting'));
+    expect(result.current.projectId).toBe('hosting');
+    act(() => result.current.back());
+    expect(result.current.screen).toBe('home');
+  });
+
   it('keeps two moments of a meeting, and the same page at two places, as two steps', () => {
     const { result } = renderHook(() => useNavigation());
     act(() => result.current.navigate('meeting', 'm1', 10_000));
