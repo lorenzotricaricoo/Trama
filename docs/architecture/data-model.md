@@ -270,7 +270,14 @@ are the user's annotations rather than part of the recording, so they stay **edi
 after the meeting; they are not versioned. While recording, the recording window changes
 the text of a note of that meeting (never its `at_ms`) or deletes it; the note deleted
 last is kept in memory and can be put back with the same row (#201) until the recording
-stops. The curator reads the notes as they are when it runs, after the transcription.
+stops, and is forgotten when a change finds another meeting recording. Each change locks
+the library first and then reads which meeting is recording, in the same order as
+*Start over*: a change and a stop never hold the two locks the other way round, and a
+change either lands before the stop finishes the meeting or fails with nothing written.
+The window's own *Stop* saves a note being edited first and doesn't stop if that save
+fails; the global shortcut stops at once. Another recording in the same window starts with
+none of the previous one's notes, edit or *Undo*. The curator reads the notes as they are
+when it runs, after the transcription.
 
 | Field | Meaning |
 |-------|---------|

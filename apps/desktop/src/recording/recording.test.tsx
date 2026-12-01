@@ -23,6 +23,12 @@ const core = vi.hoisted(() => ({
   failChange: false,
   /** Holds the read of the notes back, with the notes as they were when it was asked. */
   notesRead: null as Promise<void> | null,
+  /** What the held read returns instead, as a read made long before would. */
+  notesPayload: null as RecordingNote[] | null,
+  /** Holds the note commands back while set. */
+  hold: null as Promise<void> | null,
+  /** The stop never ends while set: the window stays in the middle of it. */
+  stopHangs: false,
 }));
 
 const MEETING_ID = 'meeting-1';
@@ -48,6 +54,7 @@ vi.mock('@tauri-apps/api/core', () => ({
         return Promise.resolve(core.status);
       }
       case 'stop_recording': {
+        if (core.stopHangs) return new Promise(() => {});
         core.status = null;
         const state: RecordingState = { recording: null, stoppedMeetingId: MEETING_ID };
         // The event reaches every window, as the shell sends it.
@@ -59,42 +66,31 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'source_summary':
         return Promise.resolve(null);
       case 'recording_notes': {
-        const notes = [...core.notes];
-        return core.notesRead ? core.notesRead.then(() => notes) : Promise.resolve(notes);
+        const notes = core.notes.filter((note) => note.meetingId === args.meetingId);
+        return core.notesRead
+          ? core.notesRead.then(() => core.notesPayload ?? notes)
+          : Promise.resolve(notes);
       }
       case 'add_recording_note': {
         const note = {
           id: `n${core.notes.length + 1}`,
-          meetingId: MEETING_ID,
-          atMs: 65_000,
+          meetingId: core.status?.meetingId ?? MEETING_ID,
+          // A minute apart: 01:05, 02:05…
+          atMs: 65_000 + core.notes.length * 60_000,
           text: String(args.text),
         };
         core.notes.push(note);
         return Promise.resolve(note);
       }
-      case 'update_recording_note': {
-        if (core.failChange) return Promise.reject('storage_failed');
-        const note = core.notes.find((value) => value.id === args.id);
-        if (!note) return Promise.reject('storage_failed');
-        note.text = String(args.text);
-        return Promise.resolve({ ...note });
-      }
-      case 'delete_recording_note': {
-        if (core.failChange) return Promise.reject('storage_failed');
-        const index = core.notes.findIndex((note) => note.id === args.id);
-        if (index < 0) return Promise.reject('storage_failed');
-        core.deleted = core.notes.splice(index, 1)[0] ?? null;
-        return Promise.resolve(null);
-      }
-      case 'undo_delete_recording_note': {
-        const restored = core.deleted;
-        if (core.failChange || !restored || restored.id !== args.id) {
-          return Promise.reject('storage_failed');
+      case 'update_recording_note':
+      case 'delete_recording_note':
+      case 'undo_delete_recording_note':
+        if (core.hold) {
+          const held = core.hold;
+          core.hold = null;
+          return held.then(() => noteCommand(cmd, args));
         }
-        core.notes = [...core.notes, restored].sort((x, y) => x.atMs - y.atMs);
-        core.deleted = null;
-        return Promise.resolve({ ...restored });
-      }
+        return noteCommand(cmd, args);
       case 'set_recording_panel_compact':
       case 'show_recording_panel':
         return Promise.resolve(null);
@@ -103,6 +99,37 @@ vi.mock('@tauri-apps/api/core', () => ({
     }
   }),
 }));
+
+/** The note commands of the core in memory. */
+function noteCommand(cmd: string, args: Record<string, unknown>): Promise<unknown> {
+  switch (cmd) {
+    case 'update_recording_note': {
+      if (core.failChange) return Promise.reject('storage_failed');
+      const note = core.notes.find((value) => value.id === args.id);
+      if (!note) return Promise.reject('storage_failed');
+      note.text = String(args.text);
+      return Promise.resolve({ ...note });
+    }
+    case 'delete_recording_note': {
+      if (core.failChange) return Promise.reject('storage_failed');
+      const index = core.notes.findIndex((note) => note.id === args.id);
+      if (index < 0) return Promise.reject('storage_failed');
+      core.deleted = core.notes.splice(index, 1)[0] ?? null;
+      return Promise.resolve(null);
+    }
+    case 'undo_delete_recording_note': {
+      const restored = core.deleted;
+      if (core.failChange || !restored || restored.id !== args.id) {
+        return Promise.reject('storage_failed');
+      }
+      core.notes = [...core.notes, restored].sort((x, y) => x.atMs - y.atMs);
+      core.deleted = null;
+      return Promise.resolve({ ...restored });
+    }
+    default:
+      return Promise.reject(new Error(`unexpected command ${cmd}`));
+  }
+}
 
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
@@ -160,6 +187,9 @@ beforeEach(() => {
   core.deleted = null;
   core.failChange = false;
   core.notesRead = null;
+  core.notesPayload = null;
+  core.hold = null;
+  core.stopHangs = false;
   localStorage.clear();
 });
 
@@ -402,20 +432,149 @@ describe('Recording panel', () => {
       const composer = screen.getByRole('textbox', { name: 'Note' });
       await user.type(composer, 'Hire Sam{Enter}');
       await user.click(await screen.findByRole('button', { name: 'Edit the note at 01:05' }));
-      await user.keyboard(' in March');
-      // A note taken meanwhile, then the read asked when the window opened, before it.
+      await user.keyboard(' in March{Enter}');
+      await waitFor(() => expect(rows()).toEqual(['01:05Hire Sam in March']));
       await user.click(composer);
       await user.keyboard('Pricing{Enter}');
+      await user.click(await button('Delete the note at 02:05'));
+      await screen.findByText('Note at 02:05 deleted');
+      // A note opened for editing, then the read asked when the window opened comes in: it
+      // has the old text of the first note, and the note deleted here.
+      await user.click(await button('Edit the note at 01:05'));
+      await user.keyboard(' in April');
+      core.notesPayload = [
+        { id: 'n1', meetingId: MEETING_ID, atMs: 65_000, text: 'Hire Sam' },
+        { id: 'n2', meetingId: MEETING_ID, atMs: 125_000, text: 'Pricing' },
+      ];
       await act(async () => {
         read();
         await core.notesRead;
       });
-      await waitFor(() => expect(rows()).toHaveLength(2));
+      await waitFor(() => expect(rows()).toHaveLength(1));
+      expect(screen.queryByText('Pricing')).not.toBeInTheDocument();
       const field = screen.getByRole('textbox', { name: 'Note at 01:05' });
-      expect(field).toHaveValue('Hire Sam in March');
-      await user.click(field);
+      expect(field).toHaveValue('Hire Sam in March in April');
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(rows()).toEqual(['01:05Hire Sam in March']));
+    });
+
+    it('keeps the text and the focus while a change is saved', async () => {
+      let release = () => {};
+      const hold = () => {
+        core.hold = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      };
+      const user = renderWith(<RecordingPanel />);
+      await user.click(await screen.findByRole('button', { name: 'Edit the note at 00:01' }));
+      const field = screen.getByRole('textbox', { name: 'Note at 00:01' });
+      hold();
+      core.failChange = true;
+      await user.keyboard(' approved{Enter}');
+      // Read-only, not disabled: the focus stays, and Escape can't drop the text meanwhile.
+      await waitFor(() => expect(field).toHaveAttribute('readonly'));
+      expect(field).not.toBeDisabled();
+      expect(field).toHaveFocus();
+      await user.keyboard('{Escape}');
+      expect(field).toBeInTheDocument();
+      const save = screen.getByRole('button', { name: 'Save the change' });
+      expect(save).not.toBeDisabled();
+      expect(save).toHaveAttribute('data-pending');
+      await act(async () => release());
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Change not saved: your text is still here, try again.',
+      );
+      expect(field).toHaveValue('Draft approved');
+      expect(field).not.toHaveAttribute('readonly');
+      expect(field).toHaveFocus();
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(rows()[0]).toBe('00:01Draft'));
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Note' })).toHaveFocus());
+
+      // Delete and Undo stay pressable, pending, so a failure leaves the focus on them.
+      hold();
+      const remove = await button('Delete the note at 00:04');
+      await user.click(remove);
+      await waitFor(() => expect(remove).toHaveAttribute('data-pending'));
+      expect(remove).not.toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Delete the note at 00:08' })).toBeDisabled();
+      await act(async () => release());
+      await screen.findByText('Note not deleted, try again.');
+      expect(remove).toHaveFocus();
+      core.failChange = false;
       await user.keyboard('{Enter}');
-      await waitFor(() => expect(rows()[0]).toBe('01:05Hire Sam in March'));
+      await screen.findByText('Note at 00:04 deleted');
+      core.failChange = true;
+      hold();
+      const undo = await button('Undo');
+      await user.click(undo);
+      await waitFor(() => expect(undo).toHaveAttribute('data-pending'));
+      expect(undo).not.toBeDisabled();
+      await act(async () => release());
+      await screen.findByText('Note not restored, try again.');
+      expect(undo).toHaveFocus();
+    });
+
+    it('gives the focus back to a note being edited after Undo', async () => {
+      const user = renderWith(<RecordingPanel />);
+      await user.click(await screen.findByRole('button', { name: 'Delete the note at 00:04' }));
+      await screen.findByText('Note at 00:04 deleted');
+      await user.click(await button('Edit the note at 00:01'));
+      await user.keyboard(' approved');
+      await user.click(await button('Undo'));
+      await screen.findByText('Duplicate');
+      const field = screen.getByRole('textbox', { name: 'Note at 00:01' });
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(field).toHaveValue('Draft approved');
+    });
+
+    it('says the first deletion out loud: the status is there before it', async () => {
+      const user = renderWith(<RecordingPanel />);
+      const status = await screen.findByRole('status');
+      expect(status).toBeEmptyDOMElement();
+      await user.click(await screen.findByRole('button', { name: 'Delete the note at 00:04' }));
+      await waitFor(() => expect(status).toHaveTextContent('Note at 00:04 deleted'));
+      expect(screen.getByRole('status')).toBe(status);
+    });
+
+    it('starts afresh for another recording in the same window', async () => {
+      core.notes.push({ id: 'm1', meetingId: 'meeting-2', atMs: 2_000, text: 'Kickoff' });
+      const user = renderWith(<RecordingPanel />);
+      await user.click(await screen.findByRole('button', { name: 'Delete the note at 00:04' }));
+      await screen.findByText('Note at 00:04 deleted');
+      await user.click(await button('Edit the note at 00:01'));
+      await user.keyboard(' approved');
+      emit('recording-state', {
+        recording: { meetingId: 'meeting-2', startedAt: 0, elapsedMs: 0 },
+        stoppedMeetingId: null,
+      });
+      await waitFor(() => expect(rows()).toEqual(['00:02Kickoff']));
+      expect(screen.queryByRole('textbox', { name: 'Note at 00:01' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      await user.click(await button('Edit the note at 00:02'));
+      expect(screen.getByRole('textbox', { name: 'Note at 00:02' })).toHaveValue('Kickoff');
+    });
+
+    it('saves a note being edited before its own Stop, and stops only once it is saved', async () => {
+      const user = renderWith(<RecordingPanel />);
+      await user.click(await screen.findByRole('button', { name: 'Edit the note at 00:01' }));
+      await user.keyboard(' approved');
+      core.failChange = true;
+      await user.click(await button('Stop'));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Change not saved: your text is still here, try again.',
+      );
+      expect(commands('stop_recording')).toHaveLength(0);
+      expect(screen.getByRole('textbox', { name: 'Note at 00:01' })).toHaveValue('Draft approved');
+      core.failChange = false;
+      await user.click(await button('Stop'));
+      await waitFor(() => expect(commands('stop_recording')).toHaveLength(1));
+      const order = core.calls
+        .map((call) => call.cmd)
+        .filter((cmd) => cmd.endsWith('_recording') || cmd.endsWith('_note'));
+      expect(order.slice(-2)).toEqual(['update_recording_note', 'stop_recording']);
+      expect(core.notes[0]?.text).toBe('Draft approved');
     });
 
     it('cannot change once the recording stops', async () => {
@@ -423,9 +582,26 @@ describe('Recording panel', () => {
       await user.click(await screen.findByRole('button', { name: 'Delete the note at 00:04' }));
       await screen.findByRole('button', { name: 'Undo' });
       await user.click(await button('Stop'));
-      expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled());
       expect(screen.getByRole('button', { name: 'Edit the note at 00:01' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Delete the note at 00:01' })).toBeDisabled();
+    });
+
+    it('sends no change once it stops: it could only fail', async () => {
+      const user = renderWith(<RecordingPanel />);
+      await user.click(await screen.findByRole('button', { name: 'Edit the note at 00:01' }));
+      // Emptied: nothing to save, so the stop goes on with the field still open.
+      const field = screen.getByRole('textbox', { name: 'Note at 00:01' });
+      await user.clear(field);
+      core.stopHangs = true;
+      await user.click(await button('Stop'));
+      await waitFor(() => expect(commands('stop_recording')).toHaveLength(1));
+      await screen.findByRole('button', { name: 'Stopping…' });
+      await user.click(field);
+      await user.keyboard('Late{Enter}');
+      expect(field).toHaveValue('Late');
+      expect(commands('update_recording_note')).toHaveLength(0);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('is right on the meeting page once the recording stops', async () => {

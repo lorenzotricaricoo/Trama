@@ -22,7 +22,7 @@ import {
 import { recordingNoticeMessage } from './errors';
 import { formatClock, meterFill } from './format';
 import { NoteRow } from './NoteRow';
-import { useRecordingNotes } from './useRecordingNotes';
+import { editFieldId, useRecordingNotes } from './useRecordingNotes';
 import { useElapsed, useRecordingState } from './useRecordingState';
 
 const noop = () => undefined;
@@ -75,12 +75,21 @@ export function RecordingPanel() {
     return () => document.documentElement.classList.remove('rec-window');
   }, []);
 
-  // After a note is edited, deleted or back, the field for a new note has the focus again:
-  // taking notes is what the window is for.
-  const focusComposer = () => requestAnimationFrame(() => composer.current?.focus());
+  // After a note is edited, deleted or back, the focus goes back to the note still being
+  // edited, else to the field for a new note: taking notes is what the window is for.
+  // In an effect of the same commit as the change, not a frame later: a press the user makes
+  // meanwhile keeps its focus.
+  const [focusTo, setFocusTo] = useState<{ editing: string | null } | null>(null);
+  const settled = (editing: string | null) => setFocusTo({ editing });
+  useEffect(() => {
+    if (!focusTo) return;
+    const field = focusTo.editing ? document.getElementById(editFieldId(focusTo.editing)) : null;
+    (field ?? composer.current)?.focus();
+  }, [focusTo]);
   // Notes already taken, when the panel opens again during the recording: read once per
   // meeting (a transcript written meanwhile doesn't read them again).
-  const notes = useRecordingNotes(meetingId, focusComposer);
+  const notes = useRecordingNotes(meetingId, stopping, settled);
+  const stopAsked = useRef(false);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -110,12 +119,22 @@ export function RecordingPanel() {
   }, []);
 
   const stop = () => {
-    if (stopping) return;
-    setStopping(true);
-    // The core closes this window once the files are finished.
-    stopRecording().catch((error: unknown) => {
-      console.error('Cannot stop the recording', error);
-      setStopping(false);
+    if (stopping || stopAsked.current) return;
+    stopAsked.current = true;
+    // A note being edited is saved first, so the change isn't lost; when that fails, the
+    // recording goes on and the note says why.
+    void notes.saveBeforeStop().then((go) => {
+      if (!go) {
+        stopAsked.current = false;
+        return;
+      }
+      setStopping(true);
+      // The core closes this window once the files are finished.
+      stopRecording().catch((error: unknown) => {
+        console.error('Cannot stop the recording', error);
+        stopAsked.current = false;
+        setStopping(false);
+      });
     });
   };
 
@@ -171,9 +190,8 @@ export function RecordingPanel() {
   const clock = formatClock(elapsed);
   const shownWarnings = Object.values(warnings);
   const fade = { duration: duration.d2, ease: ease.out };
-  const { editing, deleted, problem } = notes;
-  // Nothing changes while a change is saved, or once the recording stops.
-  const locked = notes.busy || stopping;
+  const { editing, deleted, problem, pending, locked } = notes;
+  const busy = pending !== null;
 
   if (compact) {
     return (
@@ -272,20 +290,29 @@ export function RecordingPanel() {
           </p>
         )}
         {/* Right after the field, so Tab reaches Undo first; gone at the stop, with the
-            window: the deletion is then final. */}
-        {deleted && (
-          <div className="rec-undo">
-            <span role="status">{t('record-note-deleted', { at: formatClock(deleted.atMs) })}</span>
-            {problem?.kind === 'undo' && (
-              <span className="rec-warn" role="alert">
-                {t('record-note-undo-failed')}
-              </span>
-            )}
-            <Button className="rec-undo-btn" isDisabled={locked} onPress={notes.undo}>
+            window: the deletion is then final. Always there, hidden while empty, so that a
+            screen reader hears the first deletion too. */}
+        <div className={deleted ? 'rec-undo' : 'visually-hidden'}>
+          <span role="status">
+            {deleted ? t('record-note-deleted', { at: formatClock(deleted.atMs) }) : ''}
+          </span>
+          {deleted && problem?.kind === 'undo' && (
+            <span className="rec-warn" role="alert">
+              {t('record-note-undo-failed')}
+            </span>
+          )}
+          {deleted && (
+            <Button
+              className="rec-undo-btn"
+              // Pending, not disabled, while it runs: a press leaves the focus here.
+              isDisabled={pending?.kind !== 'undo' && locked}
+              isPending={pending?.kind === 'undo'}
+              onPress={notes.undo}
+            >
               {t('record-note-undo')}
             </Button>
-          </div>
-        )}
+          )}
+        </div>
         <ol className="rec-notes" ref={list} aria-label={t('record-notes-label')}>
           {notes.notes.map((note) => (
             <NoteRow
@@ -295,7 +322,8 @@ export function RecordingPanel() {
               problem={problem?.id === note.id ? problem.kind : null}
               // One note changes at a time.
               locked={locked || (editing !== null && editing.id !== note.id)}
-              busy={notes.busy}
+              busy={busy}
+              pending={pending?.id === note.id ? pending.kind : null}
               actions={notes}
             />
           ))}

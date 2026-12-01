@@ -6,12 +6,12 @@ import { duration, ease } from '../motion';
 import { CheckIcon, PencilSimpleIcon, TrashIcon, XIcon } from '../ui/icons';
 import type { RecordingNote } from './api';
 import { formatClock } from './format';
-import type { NoteProblem } from './useRecordingNotes';
+import { editFieldId, type NoteChange } from './useRecordingNotes';
 
 /** Longest note the core keeps (`MAX_NOTE_CHARS` in `recording.rs`). */
 const MAX_NOTE_CHARS = 2000;
 
-const FAILED: Partial<Record<NoteProblem['kind'], string>> = {
+const FAILED: Partial<Record<NoteChange['kind'], string>> = {
   edit: 'record-note-edit-failed',
   delete: 'record-note-delete-failed',
 };
@@ -21,7 +21,7 @@ interface NoteActions {
   edit: (note: RecordingNote) => void;
   type: (text: string) => void;
   cancel: () => void;
-  save: () => void;
+  save: () => unknown;
   remove: (note: RecordingNote) => void;
 }
 
@@ -36,17 +36,20 @@ export function NoteRow({
   problem,
   locked,
   busy,
+  pending,
   actions,
 }: {
   note: RecordingNote;
   /** The text being typed, while this note is edited. */
   editing: string | null;
   /** The change of this note that failed last. */
-  problem: NoteProblem['kind'] | null;
+  problem: NoteChange['kind'] | null;
   /** No change can start: another one is saved, another note is edited, or it stops. */
   locked: boolean;
   /** A change is being saved. */
   busy: boolean;
+  /** The change of this note being saved: its button keeps the focus meanwhile. */
+  pending: NoteChange['kind'] | null;
   actions: NoteActions;
 }) {
   const { t } = useI18n();
@@ -82,7 +85,7 @@ export function NoteRow({
     if (event.nativeEvent.isComposing) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      actions.save();
+      void actions.save();
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -104,6 +107,7 @@ export function NoteRow({
         <>
           <textarea
             ref={field}
+            id={editFieldId(note.id)}
             className="rec-edit"
             rows={1}
             value={editing}
@@ -123,8 +127,10 @@ export function NoteRow({
             <Button
               className="rec-note-act"
               aria-label={t('record-note-save')}
-              isDisabled={locked || !editing.trim()}
-              onPress={actions.save}
+              // Pending, not disabled, while saved: a press leaves the focus here.
+              isDisabled={pending !== 'edit' && (locked || !editing.trim())}
+              isPending={pending === 'edit'}
+              onPress={() => void actions.save()}
             >
               <CheckIcon aria-hidden />
             </Button>
@@ -154,7 +160,8 @@ export function NoteRow({
               className="rec-note-act"
               aria-label={t('record-note-delete', { at })}
               aria-describedby={failed ? problemId : undefined}
-              isDisabled={locked}
+              isDisabled={pending !== 'delete' && locked}
+              isPending={pending === 'delete'}
               onPress={() => actions.remove(note)}
             >
               <TrashIcon aria-hidden />

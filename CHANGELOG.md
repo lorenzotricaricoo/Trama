@@ -52,7 +52,8 @@ release ([releasing](docs/development/releasing.md)).
   ([#201](https://github.com/lorenzotricaricoo/Trama/issues/201)), with the mouse or the
   keyboard: Enter saves, Escape cancels, and the note keeps the minute it was taken at.
   A deleted note comes back in its place with *Undo* until the recording stops. If a
-  change can't be saved, the window says so and keeps what you typed. The meeting page
+  change can't be saved, the window says so and keeps what you typed. The window's *Stop*
+  saves a note being edited first. The meeting page
   and the curator read the notes as they are at the end.
 
 ### Start again
