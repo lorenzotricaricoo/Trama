@@ -46,7 +46,53 @@ jobs:
 
   rust:
     name: Rust
-    # Apple Silicon: the core uses macOS audio APIs (ADR 0005).
+    # Linux, so a macOS runner that is not available cannot block a merge. It builds
+    # and tests the workspace without the macOS-only code (audio capture, Keychain, the
+    # system Trash) and without the ScreenCaptureKit fallback: `Rust (macOS)` below
+    # covers them.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # What Tauri (WebKitGTK, GTK, tray icon), the audio crates and the bundled C/C++
+      # libraries need to compile and link.
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libxdo-dev libasound2-dev \
+            pkg-config build-essential cmake clang
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+
+      # The desktop crate embeds the frontend build at compile time; an empty page is
+      # enough to check and test it (the frontend job builds the real one).
+      - name: Placeholder frontend build
+        run: mkdir -p apps/desktop/dist && echo '<!doctype html>' > apps/desktop/dist/index.html
+
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  # Apple Silicon: the core uses macOS audio APIs (ADR 0005). Not a required check: a
+  # macOS runner is not always assigned, and the job then waits and is cancelled.
+  rust-macos:
+    name: Rust (macOS)
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
