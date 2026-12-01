@@ -3,13 +3,17 @@ import { GridList, GridListItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { duration, ease } from '../motion';
 import { FoldersIcon } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
 import type { ProjectRow } from './api';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import './knowledge.css';
 
 interface ProjectsScreenProps {
-  /** Null while the first read runs. */
+  /** Null while the first read runs, and while it failed. */
   projects: readonly ProjectRow[] | null;
+  /** The list could not be read: it shows as failed, never as empty (FE-08). */
+  failed?: boolean;
+  onRetry?: () => void;
   onOpenProject: (id: string) => void;
 }
 
@@ -20,7 +24,12 @@ const rise: Variants = {
 };
 
 /** Projects (flow F6): a card for each confirmed project, with its counts. */
-export function ProjectsScreen({ projects, onOpenProject }: ProjectsScreenProps) {
+export function ProjectsScreen({
+  projects,
+  failed = false,
+  onRetry = () => undefined,
+  onOpenProject,
+}: ProjectsScreenProps) {
   const { t } = useI18n();
   return (
     <motion.div className="screen" variants={list} initial="hide" animate="show">
@@ -28,7 +37,16 @@ export function ProjectsScreen({ projects, onOpenProject }: ProjectsScreenProps)
         <h1 className="screen-title">{t('projects-title')}</h1>
         <p className="screen-desc">{t('projects-desc')}</p>
       </motion.header>
-      {projects !== null &&
+      {failed && (
+        <ReadFailed
+          variant="screen"
+          icon={<FoldersIcon />}
+          title={t('projects-load-failed')}
+          onRetry={onRetry}
+        />
+      )}
+      {!failed &&
+        projects !== null &&
         (projects.length === 0 ? (
           <motion.section className="empty" variants={rise} aria-label={t('projects-empty-title')}>
             <span className="empty-ic" aria-hidden>

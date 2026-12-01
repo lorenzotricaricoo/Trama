@@ -44,7 +44,6 @@ export function CuratorNotes({
   notes,
   items,
   onNotice,
-  onChanged,
 }: {
   ref?: Ref<CuratorNotesHandle>;
   page: { kind: 'project' | 'person'; id: string; name: string };
@@ -52,11 +51,10 @@ export function CuratorNotes({
   /** The page's items, to name the item a note is about. */
   items: readonly Item[];
   onNotice: ShowNotice;
-  onChanged: () => void;
 }) {
   const { t } = useI18n();
   const day = useDay();
-  const announce = useChangeNotice(onNotice, onChanged);
+  const announce = useChangeNotice(onNotice);
   const [composer, setComposer] = useState<Composer | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const tile = useRef<HTMLDivElement>(null);

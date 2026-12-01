@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { useCoreQuery } from '../knowledge/useCoreQuery';
+import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { cleanProfile, profileApi, profileOf, sameProfile, type Profile } from '../profile/api';
 import { ProfileFields } from '../profile/ProfileFields';
 import { CheckIcon, InfoIcon } from '../ui/icons';
 import { errorCode } from './api';
 import { ErrorText, Group } from './ui';
+
+/** The profile is the person with `isMe`. */
+const PROFILE: readonly KnowledgeKind[] = ['people'];
 
 /**
  * Profile: who the user is. It is the person with `isMe`, listed on the People page like
@@ -20,30 +25,29 @@ export function ProfileSection() {
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    profileApi
-      .get()
-      .then((person) => {
-        if (!active) return;
-        setSaved(profileOf(person));
-        setDraft(profileOf(person));
-      })
-      .catch((err: unknown) => {
-        if (active) setError(errorCode(err));
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  // The user is a person: a rename or a merge on the People page reads the profile again.
+  const query = useCoreQuery(() => profileApi.get(), [], { kinds: PROFILE });
+  const [read, setRead] = useState<unknown>(undefined);
+  if (query.data !== undefined && query.data !== read) {
+    setRead(query.data);
+    const next = profileOf(query.data);
+    // A draft being typed is kept; an unchanged one follows what was read.
+    if (draft === null || saved === null || sameProfile(draft, saved)) setDraft(next);
+    setSaved(next);
+  }
 
   if (draft === null || saved === null) {
-    return error === null ? (
+    return query.status === 'failed' ? (
+      <div className="set-load">
+        <ErrorText code={errorCode(query.error)} />
+        <Button className="set-btn" onPress={query.retry}>
+          {t('read-retry')}
+        </Button>
+      </div>
+    ) : (
       <p className="set-load" role="status">
         {t('settings-loading')}
       </p>
-    ) : (
-      <ErrorText code={error} />
     );
   }
 

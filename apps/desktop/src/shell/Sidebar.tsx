@@ -7,7 +7,7 @@ import { ProjectStylePicker } from '../knowledge/ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import { spring } from '../motion';
 import { Hint } from '../ui/Hint';
-import { MagnifyingGlassIcon, SidebarSimpleIcon } from '../ui/icons';
+import { MagnifyingGlassIcon, SidebarSimpleIcon, WarningIcon } from '../ui/icons';
 import { NAV_ITEMS, type NavItem } from './navigation';
 import { SHORTCUTS } from './shortcuts';
 
@@ -21,6 +21,9 @@ interface SidebarProps {
   onNavigate: (screen: NavItem['id']) => void;
   /** Confirmed projects that are not archived, listed below the main items. */
   projects?: readonly Project[];
+  /** The projects could not be read: a row says so, and reads them again. */
+  projectsFailed?: boolean;
+  onRetryProjects?: () => void;
   onOpenProject?: (id: string) => void;
   /** A new icon or colour picked for a project. */
   onProjectStyle?: (id: string, changes: { icon?: string; color?: ProjectColor }) => void;
@@ -56,6 +59,8 @@ export function Sidebar({
   counts = {},
   onNavigate,
   projects = [],
+  projectsFailed = false,
+  onRetryProjects,
   onOpenProject,
   onProjectStyle,
   onToggle,
@@ -198,6 +203,20 @@ export function Sidebar({
                   </div>
                 );
               })}
+            </>
+          )}
+          {projectsFailed && (
+            // The projects could not be read: say so rather than list none (FE-08).
+            <>
+              <div className="side-slabel" aria-hidden>
+                {t('nav-projects')}
+              </div>
+              <Hint label={t('nav-projects-failed')} isDisabled={!collapsed}>
+                <Button className="side-item side-failed" onPress={onRetryProjects}>
+                  <WarningIcon className="side-ic" aria-hidden />
+                  <span className="side-label">{t('nav-projects-failed')}</span>
+                </Button>
+              </Hint>
             </>
           )}
           <div className="side-grow" />

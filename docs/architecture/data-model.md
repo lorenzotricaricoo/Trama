@@ -81,10 +81,41 @@ empty list or as the old data, and nothing of the old data shows while it is tri
 again. One read is in flight at a time, with one queued after it: the changes that come
 meanwhile are read once, when it returns, so a burst of events costs at most two reads,
 and the later one is shown; a change of `deps` reads at once and drops the old reads.
-`useKnowledgeRevision(kinds?)` is for what must react to a change without reading
-(the project page's history drawer). The project page (`projects`, `items`, `people`,
-`sources`, `pages`) and the trash list (`trash`) use them; the other screens move to them
-in #198.
+`useKnowledgeRevision(kinds?)` is for what must react to a change without reading.
+
+Every read of the knowledge goes through them (#198); each says which kinds it shows:
+
+| Read | `kinds` |
+|------|---------|
+| Project and person pages (`useKnowledgePage`) | `projects`, `items`, `people`, `sources`, `pages` |
+| People list | `people` |
+| Projects (sidebar and list) | `projects`, `items`, `trash` |
+| History drawer | `projects`, `people`, `items`, `sources` |
+| Versions of an overview | `pages` (one version, once) |
+| Home: latest meetings and notes | `sources` |
+| Home: counts, curator's changes, projects, people | `sources`, `items`, `people`, `projects` |
+| Doubts (queue, Home tile) | `doubts`, `people`, `projects`, `sources`, `items` |
+| Doubts counter in the sidebar | `doubts` |
+| Sources list and search | `sources`; the counts also `trash` |
+| Trash list | `trash` |
+| Meeting page | `sources` |
+| What the curator extracted from a source (meeting and note) | `items`, `projects`, `people`, and when the curator's job on it starts or ends (the meeting) or the note is saved after the curator read it |
+| Command bar search | `sources`, `projects`, `people`, `items` |
+| Curator's backlog progress (top bar) | `sources`, and when a `curate` job starts or ends |
+| Settings › Profile | `people` |
+| Settings › Data: audio held | `sources` |
+
+What no knowledge change touches reads once, and again on *Try again* (`READ_ONCE`): the
+note's text (the editor owns it), the notes in the recording window, the settings, providers, budget, the login item, startup notices, the transcription model
+(whose progress comes from its own event), and the first launch. Two hooks stay stores
+of their own events, read once when they start listening: the jobs (`job` events over
+`active_jobs`) and the recording (`recording-state` over `recording_status`); they show
+no knowledge.
+
+A read again never takes the place of what the user is writing: the note's text and
+title, the open doubt card (an answer being edited keeps its card), a Settings form that
+has changes not saved (Profile), and a summary draft on the meeting page. A fold open on a
+page stays open across reads (#215).
 
 **The daily purge** of the trash runs from the job runner's idle sweep, not from a
 thread of its own: at the first moment the runner has nothing to do, then once a day of

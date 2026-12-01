@@ -31,6 +31,14 @@ release ([releasing](docs/development/releasing.md)).
   ([#197](https://github.com/lorenzotricaricoo/Trama/issues/197)). When a project can't
   be read, its page now offers *Try again*. The trash is purged when the app is first
   idle and then once a day, counting the time the Mac sleeps.
+- Every screen now follows the knowledge as it changes, the same way
+  ([#198](https://github.com/lorenzotricaricoo/Trama/issues/198)): a person page, Home,
+  Sources, the doubts, a meeting's and a note's curator column, the sidebar and Settings
+  update when the curator finishes, without losing what you are typing or the card you
+  are answering. A read that fails says so with *Try again*, never as an empty list:
+  Sources and its search, Home, the note's curator column, the projects, the providers,
+  the startup notices and the curator's progress. An open doubt card refreshes when what
+  it asks about changes, and a new icon or colour for a project offers *Undo*.
 
 ### Start again
 

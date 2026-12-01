@@ -224,7 +224,6 @@ function overview(overrides: Partial<Overview> = {}): Overview {
 function renderProject(props: Partial<Parameters<typeof ProjectScreen>[0]> = {}) {
   const handlers = {
     onNotice: vi.fn(),
-    onChanged: vi.fn(),
     onOpenCitation: vi.fn(),
     onOpenSource: vi.fn(),
     onOpenProject: vi.fn(),
@@ -234,7 +233,6 @@ function renderProject(props: Partial<Parameters<typeof ProjectScreen>[0]> = {})
     <I18nProvider locale="en">
       <ProjectScreen
         projectId="atlas"
-        revision={0}
         projects={[{ ...ATLAS, decisions: 1, openActions: 1, sources: 2 }, HOSTING]}
         {...handlers}
         {...props}
@@ -276,6 +274,21 @@ describe('Projects list', () => {
       </I18nProvider>,
     );
     expect(screen.getByRole('heading', { name: 'Ancora nessun progetto' })).toBeInTheDocument();
+  });
+
+  it('says the projects could not be read, never that there are none (FE-08)', async () => {
+    const onRetry = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <I18nProvider locale="en">
+        <ProjectsScreen projects={null} failed onRetry={onRetry} onOpenProject={vi.fn()} />
+      </I18nProvider>,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t read the projects.');
+    expect(screen.queryByRole('heading', { name: 'No projects yet' })).toBeNull();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -380,7 +393,7 @@ describe('Project page', () => {
   });
 
   it('renames the project with an Undo in the notice', async () => {
-    const { user, onNotice, onChanged } = renderProject();
+    const { user, onNotice } = renderProject();
     await user.click(await screen.findByRole('button', { name: 'Atlas' }));
     const field = screen.getByRole('textbox', { name: 'Project name' });
     await user.clear(field);
@@ -392,7 +405,6 @@ describe('Project page', () => {
       icon: null,
       color: null,
     });
-    expect(onChanged).toHaveBeenCalled();
     const [text, action] = onNotice.mock.calls[0] as [string, { label: string; run: () => void }];
     expect(text).toBe('Project renamed “Atlas portal”');
     expect(action.label).toBe('Undo');
@@ -433,19 +445,24 @@ describe('Project page', () => {
     expect(onOpenPerson).toHaveBeenCalledTimes(2);
   });
 
-  it('changes the icon and colour from the big icon', async () => {
-    const { user, onChanged } = renderProject();
+  it('changes the icon and colour from the big icon, with an Undo in the notice (FE-11)', async () => {
+    const { user, onNotice } = renderProject();
     await user.click(
       await screen.findByRole('button', { name: 'Change the icon and colour of Atlas' }),
     );
     await user.click(screen.getByRole('radio', { name: 'Amber' }));
-    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    await waitFor(() => expect(onNotice).toHaveBeenCalled());
     expect(commands('update_project_details')[0]?.args).toEqual({
       id: 'atlas',
       name: null,
       icon: null,
       color: 'pc5',
     });
+    const [text, action] = onNotice.mock.calls[0] as [string, { label: string; run: () => void }];
+    expect(text).toBe('Icon and colour of “Atlas” changed');
+    expect(action.label).toBe('Undo');
+    action.run();
+    await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'change-1' }));
   });
 
   it('copies a brief with the citations', async () => {
@@ -602,10 +619,8 @@ describe('Project page', () => {
       <I18nProvider locale="it">
         <ProjectScreen
           projectId="atlas"
-          revision={0}
           projects={[]}
           onNotice={vi.fn()}
-          onChanged={vi.fn()}
           onOpenCitation={vi.fn()}
           onOpenSource={vi.fn()}
           onOpenProject={vi.fn()}
@@ -886,5 +901,31 @@ describe('Projects in the sidebar', () => {
     expect(within(picker).getByRole('radio', { name: 'Cloud' })).toBeChecked();
     await user.click(within(picker).getByRole('radio', { name: 'Rocket' }));
     expect(onProjectStyle).toHaveBeenCalledWith('hosting', { icon: 'rocket-launch' });
+  });
+
+  it('says the projects could not be read, with Retry, instead of none (FE-08)', async () => {
+    const onRetryProjects = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <I18nProvider locale="en">
+        <Sidebar
+          active="home"
+          collapsed={false}
+          onNavigate={vi.fn()}
+          onToggle={vi.fn()}
+          onRecord={vi.fn()}
+          onCommandBar={vi.fn()}
+          projects={[]}
+          projectsFailed
+          onRetryProjects={onRetryProjects}
+          onOpenProject={vi.fn()}
+          onProjectStyle={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    await user.click(
+      screen.getByRole('button', { name: /Couldn’t read the projects\. Try again/ }),
+    );
+    expect(onRetryProjects).toHaveBeenCalledTimes(1);
   });
 });

@@ -14,6 +14,9 @@ const core = vi.hoisted(() => ({
   knowledge: null as SourceKnowledge | null,
   /** What the curator says once the note is saved again: an edit after it read it. */
   afterSave: null as SourceKnowledge | null,
+  /** The note cannot be read. */
+  noteFails: false,
+  handlers: new Map<string, (event: { payload: unknown }) => void>(),
 }));
 
 const NOTE_ID = 'note-1';
@@ -32,6 +35,7 @@ vi.mock('@tauri-apps/api/core', () => ({
     core.calls.push({ cmd, args });
     switch (cmd) {
       case 'get_note':
+        if (core.noteFails) return Promise.reject(new Error('disk busy'));
         return Promise.resolve({
           id: NOTE_ID,
           title: 'Roles',
@@ -57,6 +61,20 @@ vi.mock('@tauri-apps/api/core', () => ({
     }
   }),
 }));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
+    core.handlers.set(name, handler);
+    return Promise.resolve(() => {});
+  }),
+}));
+
+/** Announces a change of the knowledge, as the core does after a write. */
+let revision = 0;
+function changed(kinds: string[]) {
+  revision += 1;
+  act(() => core.handlers.get('knowledge')?.({ payload: { revision, kinds } }));
+}
 
 const ATLAS: Project = {
   id: 'p1',
@@ -116,7 +134,6 @@ function show() {
     onCreated: vi.fn(),
     onOpenProject: vi.fn(),
     onOpenPerson: vi.fn(),
-    onProjectsChanged: vi.fn(),
   };
   render(
     <I18nProvider locale="en">
@@ -149,6 +166,7 @@ beforeEach(() => {
   core.body = BODY;
   core.knowledge = null;
   core.afterSave = null;
+  core.noteFails = false;
   localStorage.clear();
 });
 
@@ -220,7 +238,7 @@ describe('Note page: the curator (phase 2)', () => {
 
   it('shows the projects under the title, and links the note to another', async () => {
     core.knowledge = knowledge();
-    const { user, onOpenProject, onNotice, onProjectsChanged } = show();
+    const { user, onOpenProject, onNotice } = show();
     const column = await aside();
     const chips = screen.getAllByRole('button', { name: 'Atlas' });
     // One under the title, one in the column.
@@ -240,7 +258,77 @@ describe('Note page: the curator (phase 2)', () => {
     await waitFor(() =>
       expect(onNotice).toHaveBeenCalledWith('Added to Hosting.', expect.anything()),
     );
-    expect(onProjectsChanged).toHaveBeenCalled();
+  });
+
+  it('reads the column once after a save, not after every autosave (FE-19)', async () => {
+    core.knowledge = knowledge();
+    core.afterSave = knowledge({ curator: 'stale' });
+    show();
+    await aside();
+    expect(commands('get_source_knowledge')).toHaveLength(1);
+    const view = await editorView();
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nMore.' } }));
+    await waitFor(() => expect(commands('save_note')).toHaveLength(1));
+    await waitFor(() => expect(commands('get_source_knowledge')).toHaveLength(2));
+
+    // The column now says it belongs to an earlier version: more saves don't read it again.
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nAgain.' } }));
+    await waitFor(() => expect(commands('save_note')).toHaveLength(2));
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nOnce more.' } }));
+    await waitFor(() => expect(commands('save_note')).toHaveLength(3));
+    expect(commands('get_source_knowledge')).toHaveLength(2);
+  });
+
+  it('says when the curator column cannot be read, never that it is empty (FE-08)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.knowledge = null;
+    const { user } = show();
+    const column = await aside();
+    const alert = await within(column).findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t read what the curator extracted.');
+    expect(within(column).queryByText('Nobody mentioned.')).not.toBeInTheDocument();
+
+    core.knowledge = knowledge();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(
+      await within(await aside()).findByText(/Sign-in only through the company SSO/),
+    ).toBeInTheDocument();
+  });
+
+  it('refreshes the column when the curator finishes, leaving the text being written alone', async () => {
+    core.knowledge = knowledge({ curator: 'none', items: [], projects: [], people: [] });
+    const { user } = show();
+    const column = await aside();
+    await user.click(screen.getByRole('radio', { name: 'Write' }));
+    const view = await editorView();
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nTyping' } }));
+
+    core.knowledge = knowledge();
+    changed(['items', 'sources']);
+    expect(
+      await within(column).findByText(/Sign-in only through the company SSO/),
+    ).toBeInTheDocument();
+    expect(view.state.doc.toString()).toBe(`${BODY}\nTyping`);
+    // The note itself is not read again: its text belongs to the editor.
+    expect(commands('get_note')).toHaveLength(1);
+  });
+
+  it('says the note could not be read, never an empty note (FE-08)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.noteFails = true;
+    core.knowledge = knowledge();
+    const { user } = show();
+    const title = await screen.findByRole('heading', {
+      level: 1,
+      name: /This note can.t be opened/,
+    });
+    const alert = title.closest<HTMLElement>('[role="alert"]')!;
+    expect(alert).toHaveTextContent('It could not be read just now.');
+    expect(screen.queryByRole('textbox', { name: 'Note text', hidden: true })).toBeNull();
+
+    core.noteFails = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: /Roles/ })).toBeInTheDocument();
   });
 
   it('closes the column for the editor, and remembers it', async () => {

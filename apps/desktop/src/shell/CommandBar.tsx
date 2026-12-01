@@ -20,6 +20,8 @@ import { useI18n } from '../i18n/I18nProvider';
 import type { ItemKind } from '../knowledge/api';
 import { personName } from '../knowledge/format';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
+import { useCoreQuery, useKeptWhileLoading } from '../knowledge/useCoreQuery';
+import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease, spring } from '../motion';
 import { searchSources, type SearchResult, type SourceRow } from '../notes/api';
 import { formatClock } from '../recording/format';
@@ -111,6 +113,9 @@ interface Found {
 
 const NOTHING: Found = { sources: [], knowledge: { projects: [], people: [], items: [] } };
 
+/** What the search finds: sources, projects, people (by any of their names) and items. */
+const SEARCHED: readonly KnowledgeKind[] = ['sources', 'projects', 'people', 'items'];
+
 /**
  * Sources, projects, people and items that contain what is typed, read after a short
  * pause. A search that fails leaves the other's results.
@@ -118,35 +123,39 @@ const NOTHING: Found = { sources: [], knowledge: { projects: [], people: [], ite
 function useSearch(input: string): Found {
   const words = input.trim();
   const searchable = words.length >= MIN_QUERY && isTauri();
-  // The results of the last search done; kept while the next one runs.
-  const [found, setFound] = useState<Found>(NOTHING);
+  // What is searched for, a short pause after typing.
+  const [typed, setTyped] = useState('');
+  if (!searchable && typed) setTyped('');
   useEffect(() => {
     if (!searchable) return;
-    let active = true;
-    const timer = window.setTimeout(() => {
-      void Promise.allSettled([
-        searchSources(words, { limit: MAX_HITS }),
-        searchKnowledge(words, { limit: MAX_KNOWLEDGE_HITS }),
-      ]).then(([sources, knowledge]) => {
-        if (sources.status === 'rejected') {
-          console.error('Cannot search the sources', sources.reason);
-        }
-        if (knowledge.status === 'rejected') {
-          console.error('Cannot search the projects and people', knowledge.reason);
-        }
-        if (!active) return;
-        setFound({
-          sources: sources.status === 'fulfilled' ? sources.value : [],
-          knowledge: knowledge.status === 'fulfilled' ? knowledge.value : NOTHING.knowledge,
-        });
-      });
-    }, SEARCH_DELAY_MS);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
+    const timer = window.setTimeout(() => setTyped(words), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
   }, [words, searchable]);
-  return searchable ? found : NOTHING;
+  const term = searchable ? typed : '';
+  const query = useCoreQuery(
+    async (): Promise<Found> => {
+      if (!term) return NOTHING;
+      const [sources, knowledge] = await Promise.allSettled([
+        searchSources(term, { limit: MAX_HITS }),
+        searchKnowledge(term, { limit: MAX_KNOWLEDGE_HITS }),
+      ]);
+      if (sources.status === 'rejected') {
+        console.error('Cannot search the sources', sources.reason);
+      }
+      if (knowledge.status === 'rejected') {
+        console.error('Cannot search the projects and people', knowledge.reason);
+      }
+      return {
+        sources: sources.status === 'fulfilled' ? sources.value : [],
+        knowledge: knowledge.status === 'fulfilled' ? knowledge.value : NOTHING.knowledge,
+      };
+    },
+    [term],
+    { kinds: SEARCHED },
+  );
+  // The results of the last search done; kept while the next one runs.
+  const found = useKeptWhileLoading(query);
+  return searchable ? (found ?? NOTHING) : NOTHING;
 }
 
 interface CommandBarProps {

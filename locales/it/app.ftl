@@ -69,6 +69,8 @@ job-queued = In attesa
 job-waiting-curator-model = Scegli un modello per il curatore
 # Il curatore legge le fonti registrate prima di lui, dalla più vecchia (lette o abbandonate, sul totale).
 job-backlog = Lettura delle fonti precedenti: { $done } di { $total }
+# Non è stato possibile leggere i progressi sulle fonti precedenti; un pulsante li rilegge.
+job-backlog-failed = Non riesco a leggere i progressi del curatore
 # Lo stesso, in pausa fino al mese prossimo o finché il budget non viene alzato (Impostazioni › Provider e modelli › Consumi e budget).
 job-backlog-paused-budget = Budget raggiunto: fonti precedenti in pausa a { $done } di { $total }
 # Altre elaborazioni in corso oltre a quella mostrata.
@@ -105,6 +107,10 @@ key-escape = esc
 
 welcome-title = Benvenuto in { -brand }
 home-empty-title = La tua panoramica parte da qui
+home-load-failed = Non riesco a leggere la libreria
+home-load-failed-body = I tuoi meeting e le tue note sono ancora lì. Riprova tra poco.
+home-sources-failed = Non riesco a leggere le ultime fonti.
+home-curator-failed = Non riesco a leggere cosa ha fatto il curatore.
 home-empty-body = Qui compariranno gli ultimi meeting e le note recenti. Inizia registrando un meeting o scrivendo una nota.
 sources-description = Meeting, note e documenti, tenuti così come li hai portati.
 sources-empty-title = Qui arriva tutto quello che porti in { -brand }
@@ -202,6 +208,8 @@ sources-column-projects = PROGETTI
 sources-column-when = QUANDO
 sources-column-length = DURATA
 sources-none-of-kind = Ancora niente di questo tipo.
+sources-load-failed = Non riesco a leggere le fonti.
+sources-search-failed = Non riesco a cercare nelle fonti.
 sources-none-without-project = Ogni fonte appartiene a un progetto.
 sources-none-in-project = Niente di questo tipo in questo progetto.
 # Nella colonna dei progetti, per una fonte che non ne ha.
@@ -259,6 +267,9 @@ note-front-matter = Proprietà
 note-link-failed = Impossibile aprire questo collegamento.
 note-load-failed-title = Impossibile aprire questa nota
 note-load-failed-body = Potrebbe essere stata spostata nel cestino.
+note-load-failed-error = Non è stato possibile leggerla adesso.
+# Il pulsante di una lettura non riuscita: legge di nuovo.
+read-retry = Riprova
 sources-list-label = Fonti
 # Shown when quitting is cancelled because a note could not be saved.
 quit-unsaved = Una nota non è ancora salvata, quindi { -brand } è rimasta aperta. Esci di nuovo entro 30 secondi per uscire comunque.

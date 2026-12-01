@@ -161,7 +161,6 @@ const HISTORY: HistoryEntry[] = [
 function renderProject() {
   const handlers = {
     onNotice: vi.fn(),
-    onChanged: vi.fn(),
     onOpenCitation: vi.fn(),
     onOpenSource: vi.fn(),
     onOpenProject: vi.fn(),
@@ -169,7 +168,7 @@ function renderProject() {
   const user = userEvent.setup();
   render(
     <I18nProvider locale="en">
-      <ProjectScreen projectId="atlas" revision={0} projects={[]} {...handlers} />
+      <ProjectScreen projectId="atlas" projects={[]} {...handlers} />
     </I18nProvider>,
   );
   return { user, ...handlers };
@@ -228,14 +227,14 @@ describe('History drawer', () => {
   });
 
   it('undoes and redoes a change from its row, with a notice that offers the opposite', async () => {
-    const { user, onNotice, onChanged } = renderProject();
+    const { user, onNotice } = renderProject();
     await user.click(await screen.findByRole('button', { name: /History/ }));
     const drawer = await screen.findByRole('dialog', { name: 'History' });
     await user.click(
       within(drawer).getByRole('button', { name: 'Undo: Action closed · Send the test keys' }),
     );
     await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'c3' }));
-    expect(onChanged).toHaveBeenCalled();
+    await waitFor(() => expect(onNotice).toHaveBeenCalled());
     const [text, action] = onNotice.mock.lastCall as [string, { label: string; run: () => void }];
     expect(text).toBe('Change undone');
     expect(action.label).toBe('Redo');

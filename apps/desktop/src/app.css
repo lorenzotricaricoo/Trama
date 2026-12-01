@@ -546,6 +546,15 @@ button {
   white-space: nowrap;
 }
 
+/* The curator's progress could not be read: said, with Try again. */
+.job-failed {
+  margin: 0;
+}
+
+.job-failed svg {
+  color: var(--acc-t);
+}
+
 .job-pulse {
   width: 8px;
   height: 8px;
@@ -1177,6 +1186,53 @@ button {
   padding: 32px 28px;
   color: var(--mute);
   text-align: center;
+}
+
+/* A read from the core that failed, with Try again (FE-08). Inside a tile it takes less room. */
+.mt-tile .read-failed,
+.pp-detail .read-failed {
+  padding: 16px 12px;
+}
+
+.read-failed-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--acc-soft);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.read-failed-line svg {
+  flex: none;
+  color: var(--acc-t);
+  font-size: 14px;
+}
+
+.read-failed-line .home-link {
+  margin-left: auto;
+}
+
+/* The sidebar's projects that could not be read: a row that reads them again. */
+.side-failed {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+}
+
+.side-failed .side-ic {
+  color: var(--acc-t);
+}
+
+/* Open, the sidebar says it in full, on two lines; closed, the icon and its hint. */
+.app:not([data-collapsed]) .side-failed {
+  align-items: flex-start;
+  white-space: normal;
 }
 
 .src-more {

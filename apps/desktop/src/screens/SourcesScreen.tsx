@@ -1,6 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Button,
   GridList,
@@ -20,6 +20,8 @@ import { useI18n } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
 import type { Project } from '../knowledge/api';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
+import { useCoreQuery, useKeptWhileLoading } from '../knowledge/useCoreQuery';
+import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease } from '../motion';
 import {
   listSources,
@@ -47,12 +49,12 @@ import {
   WaveformIcon,
   XIcon,
 } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
 import { Highlighted, plainExcerpt, useSourceFormat } from './sources';
 
 interface SourcesScreenProps {
+  /** The jobs at work: the progress bar of a meeting being transcribed. */
   jobs: readonly Job[];
-  /** Changes when sources arrive from outside the screen (an import): read them again. */
-  revision?: number;
   onOpenNote: (noteId: string) => void;
   /** Opens a meeting, at a moment when a search hit points to one. */
   onOpenMeeting: (meetingId: string, atMs?: number) => void;
@@ -61,10 +63,25 @@ interface SourcesScreenProps {
   projects?: readonly Project[] | null;
   /** Moves a source to the trash, with *Undo* (context menu and ⌫ on a row). */
   onTrash?: MoveToTrash;
-  /** The trash changed here (restore, delete for good): the lists read again. */
-  onSourcesChanged?: () => void;
   onNotice?: ShowNotice;
 }
+
+/** A read of the list: the pages shown, and where the next one starts. */
+interface SourcePage {
+  rows: SourceRow[];
+  next: SourceCursor | null;
+}
+
+/**
+ * What the list and the search show: the sources, their states, titles, texts and
+ * projects (an assignment counts as a source change). A job's progress is not a knowledge
+ * change: the bar follows the jobs, and the meeting's status follows its own write.
+ */
+const LISTED: readonly KnowledgeKind[] = ['sources'];
+/** The counts of the filters, the trash's among them. */
+const COUNTED: readonly KnowledgeKind[] = ['sources', 'trash'];
+/** A search that found nothing, or failed. */
+const NO_RESULTS: readonly SearchResult[] = [];
 
 /** The segments: every source, one kind, the sources without a project, or the trash. */
 type Filter = 'all' | SourceRow['kind'] | 'without' | 'trash';
@@ -165,13 +182,11 @@ export function ProjectChips({
  */
 export function SourcesScreen({
   jobs,
-  revision = 0,
   onOpenNote,
   onOpenMeeting,
   onNewNote,
   projects = null,
   onTrash,
-  onSourcesChanged,
   onNotice,
 }: SourcesScreenProps) {
   const { t } = useI18n();
@@ -180,23 +195,21 @@ export function SourcesScreen({
   // The project picked; null for every project.
   const [pickedProject, setProjectId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [counts, setCounts] = useState<SourceCounts | null>(null);
-  // Outside the app (a plain browser) there is no core to ask.
-  const [rows, setRows] = useState<SourceRow[] | null>(() => (isTauri() ? null : []));
-  const [next, setNext] = useState<SourceCursor | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  // The last search done, with what it searched for; kept while the next one runs.
-  const [found, setFound] = useState<{ words: string; results: SearchResult[] } | null>(null);
   const [menu, setMenu] = useState<ContextMenuAt | null>(null);
   const trash = filter === 'trash';
   // The search finds sources out of the trash: the Trash filter lists them all.
   const words = trash ? '' : query.trim();
-  // The list stays until the first results arrive, so typing does not blank the table.
-  const searching = words.length > 0 && found !== null;
-  const results = searching ? found.results : null;
+  // What was searched for, a pause after typing; clearing the field applies at once.
+  const [typed, setTyped] = useState('');
+  // A cleared field forgets the words, so the next ones don't search the old ones first.
+  if (!words && typed) setTyped('');
+  useEffect(() => {
+    if (!words) return;
+    const timer = window.setTimeout(() => setTyped(words), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [words]);
+  const term = words ? typed : '';
 
-  // A job that starts or ends changes a meeting's status: read the list again.
-  const jobsKey = jobs.map((job) => `${job.id}:${job.state}`).join(',');
   const kind = filter === 'meeting' || filter === 'note' ? filter : undefined;
   const without = filter === 'without';
   const projectMap = useMemo(
@@ -214,70 +227,67 @@ export function SourcesScreen({
       ? { project: projectId }
       : undefined;
 
-  useEffect(() => {
-    if (!isTauri() || trash) return;
-    let active = true;
-    const project = without ? 'without' : projectId !== null ? { project: projectId } : undefined;
-    Promise.all([listSources({ kind, project, limit: PAGE }), sourceCounts(projectId ?? undefined)])
-      .then(([page, total]) => {
-        if (!active) return;
-        setRows(page.sources);
-        setNext(page.next);
-        setCounts(total);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot list the sources', error);
-        if (active) setRows([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [kind, without, projectId, jobsKey, revision, trash]);
-
-  // The Trash filter counts what is in the trash.
-  useEffect(() => {
-    if (!isTauri() || !trash) return;
-    let active = true;
-    sourceCounts(projectId ?? undefined)
-      .then((total) => {
-        if (active) setCounts(total);
-      })
-      .catch((error: unknown) => console.error('Cannot count the sources', error));
-    return () => {
-      active = false;
-    };
-  }, [trash, projectId, revision]);
-
-  // The search reads every kind: the filter and its counts work on the results.
-  useEffect(() => {
-    if (!words || !isTauri()) return;
-    let active = true;
-    const timer = window.setTimeout(() => {
-      searchSources(words)
-        .then((results) => {
-          if (active) setFound({ words, results });
-        })
-        .catch((error: unknown) => {
-          console.error('Cannot search the sources', error);
-          if (active) setFound({ words, results: [] });
+  // The pages of the list shown, for this filter: a read again reads them all, so a
+  // change does not shrink the list back to its first page. A ref, so *Show more* reads
+  // again without dropping what is shown.
+  const filterKey = `${kind ?? ''}|${without}|${projectId ?? ''}`;
+  const pages = useRef({ of: filterKey, count: 1 });
+  const listQuery = useCoreQuery<SourcePage | null>(
+    async () => {
+      if (trash) return null;
+      if (!isTauri()) return { rows: [], next: null };
+      if (pages.current.of !== filterKey) pages.current = { of: filterKey, count: 1 };
+      const rows: SourceRow[] = [];
+      let next: SourceCursor | null = null;
+      for (let n = 0; n < pages.current.count; n += 1) {
+        const got = await listSources({
+          kind,
+          project: byProject,
+          before: next ?? undefined,
+          limit: PAGE,
         });
-    }, SEARCH_DELAY_MS);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [words, jobsKey, revision]);
+        rows.push(...got.sources);
+        next = got.next;
+        if (!next) break;
+      }
+      return { rows, next };
+    },
+    [filterKey, trash],
+    { kinds: LISTED },
+  );
+  // The counts of the filters, the trash's too.
+  const countsQuery = useCoreQuery(
+    () => (isTauri() ? sourceCounts(projectId ?? undefined) : Promise.resolve(null)),
+    [projectId],
+    { kinds: COUNTED },
+  );
+  // The search reads every kind: the filter and its counts work on the results.
+  const searchQuery = useCoreQuery(
+    async () => (term && isTauri() ? { words: term, results: await searchSources(term) } : null),
+    [term],
+    { kinds: LISTED },
+  );
+  // Another filter or other words keep the table until their first read arrives, so
+  // typing or picking does not blank it.
+  const page = useKeptWhileLoading(listQuery);
+  const counts = useKeptWhileLoading(countsQuery) ?? null;
+  const found = useKeptWhileLoading(searchQuery);
+  const rows = page?.rows ?? null;
+  const next = page?.next ?? null;
+  const listFailed = listQuery.status === 'failed' || countsQuery.status === 'failed';
+  const searchFailed = words.length > 0 && searchQuery.status === 'failed';
+  const searching = words.length > 0 && (found != null || searchFailed);
+  const results = searching ? (found?.results ?? NO_RESULTS) : null;
+  const loadingMore = listQuery.status === 'loading' && page !== undefined;
+  const retryList = () => {
+    listQuery.retry();
+    countsQuery.retry();
+  };
 
   const loadMore = () => {
     if (!next || loadingMore) return;
-    setLoadingMore(true);
-    listSources({ kind, project: byProject, before: next, limit: PAGE })
-      .then((page) => {
-        setRows((current) => [...(current ?? []), ...page.sources]);
-        setNext(page.next);
-      })
-      .catch((error: unknown) => console.error('Cannot list more sources', error))
-      .finally(() => setLoadingMore(false));
+    pages.current = { of: filterKey, count: pages.current.count + 1 };
+    listQuery.retry();
   };
 
   // Search results are filtered here, by kind and by project.
@@ -321,16 +331,18 @@ export function SourcesScreen({
   const visible = results ? shown.length : (rows?.length ?? null);
   const total = trash
     ? (tally?.trash ?? null)
-    : searching
-      ? visible
-      : tally &&
-        (without
-          ? tally.withoutProject
-          : kind === 'meeting'
-            ? tally.meetings
-            : kind === 'note'
-              ? tally.notes
-              : tally.meetings + tally.notes);
+    : searchFailed || (!searching && listFailed)
+      ? null
+      : searching
+        ? visible
+        : tally &&
+          (without
+            ? tally.withoutProject
+            : kind === 'meeting'
+              ? tally.meetings
+              : kind === 'note'
+                ? tally.notes
+                : tally.meetings + tally.notes);
 
   const pickFilter = (next: Filter) => {
     setFilter(next);
@@ -497,11 +509,7 @@ export function SourcesScreen({
 
           {trash ? (
             <div className="src-table">
-              <TrashList
-                revision={revision}
-                onNotice={onNotice ?? (() => undefined)}
-                onChanged={() => onSourcesChanged?.()}
-              />
+              <TrashList onNotice={onNotice ?? (() => undefined)} />
             </div>
           ) : (
             <div
@@ -521,7 +529,13 @@ export function SourcesScreen({
                 <span>{t('sources-column-when')}</span>
                 <span className="src-r">{t('sources-column-length')}</span>
               </div>
-              {results ? (
+              {searchFailed ? (
+                <ReadFailed
+                  icon={<MagnifyingGlassIcon />}
+                  title={t('sources-search-failed')}
+                  onRetry={searchQuery.retry}
+                />
+              ) : results ? (
                 <GridList
                   className="src-list"
                   aria-label={t('sources-results-label')}
@@ -601,6 +615,12 @@ export function SourcesScreen({
                     );
                   }}
                 </GridList>
+              ) : listFailed ? (
+                <ReadFailed
+                  icon={<StackIcon />}
+                  title={t('sources-load-failed')}
+                  onRetry={retryList}
+                />
               ) : (
                 rows !== null && (
                   <GridList
@@ -669,7 +689,7 @@ export function SourcesScreen({
               )}
             </div>
           )}
-          {!trash && !searching && next && (
+          {!trash && !searching && !listFailed && next && (
             <div className="src-more">
               <Button className="btn" isDisabled={loadingMore} onPress={loadMore}>
                 {t('sources-more')}

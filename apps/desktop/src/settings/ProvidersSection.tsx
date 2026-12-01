@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   Button,
   Checkbox,
@@ -15,6 +15,8 @@ import {
   TextField,
 } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
+import { ReadFailed } from '../ui/ReadFailed';
 import {
   CaretDownIcon,
   CheckIcon,
@@ -48,6 +50,7 @@ export const CURRENCIES = ['USD', 'EUR', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD'] as c
 /** Separates provider and model in the key of a task's model choice. */
 const KEY_SEPARATOR = '\n';
 const NO_MODEL = '';
+const NO_MODELS: readonly RecommendedModel[] = [];
 
 /** Whether a provider runs on this Mac (Ollama, LM Studio), for its icon. */
 function isLocal(baseUrl: string): boolean {
@@ -82,24 +85,21 @@ interface Props {
 export function useProviders() {
   const [providers, setProviders] = useState<Provider[] | null>(null);
   const [tasks, setTasks] = useState<TaskModel[]>([]);
-  const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
-    try {
-      const [list, choices] = await Promise.all([api.listProviders(), api.taskModels()]);
-      setProviders(list);
-      setTasks(choices);
-      setError(null);
-    } catch (err) {
-      setError(errorCode(err));
-    }
-  }, []);
-
-  useEffect(() => {
-    // Loading from the core, which answers asynchronously.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload();
-  }, [reload]);
+  // Read once, and again after a provider is removed or on *Try again*: in between, what
+  // the user adds, edits and chooses is kept here, and no read goes over it.
+  const query = useCoreQuery(() => Promise.all([api.listProviders(), api.taskModels()]), [], {
+    kinds: READ_ONCE,
+  });
+  const [read, setRead] = useState<[Provider[], TaskModel[]]>();
+  if (query.data !== undefined && query.data !== read) {
+    setRead(query.data);
+    setProviders(query.data[0]);
+    setTasks(query.data[1]);
+  }
+  // A failed read shows as failed, with *Try again*, never as no provider (FE-08).
+  const error = query.status === 'failed' ? errorCode(query.error) : null;
+  const reload = query.retry;
 
   return { providers, setProviders, tasks, setTasks, error, reload };
 }
@@ -107,21 +107,11 @@ export function useProviders() {
 export type ProvidersState = ReturnType<typeof useProviders>;
 
 export function ProvidersSection({ library, onLibrary }: Props) {
+  const { t } = useI18n();
   const state = useProviders();
-  const [budget, setBudget] = useState<Budget | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    api
-      .budgetStatus()
-      .then((status) => {
-        if (active) setBudget(status);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+  // What was spent this month: read again after the budget changes here.
+  const budgetRead = useCoreQuery(() => api.budgetStatus(), [], { kinds: READ_ONCE });
+  const budget: Budget | null = budgetRead.data ?? null;
 
   return (
     <>
@@ -133,10 +123,13 @@ export function ProvidersSection({ library, onLibrary }: Props) {
         unpriced={unpricedTaskModels(state.providers ?? [], state.tasks)}
         onLibrary={async (change) => {
           const code = await onLibrary(change);
-          if (code === null) setBudget(await api.budgetStatus().catch(() => budget));
+          if (code === null) budgetRead.retry();
           return code;
         }}
       />
+      {budgetRead.status === 'failed' && (
+        <ReadFailed variant="line" title={t('settings-budget-failed')} onRetry={budgetRead.retry} />
+      )}
     </>
   );
 }
@@ -164,8 +157,12 @@ export function ProvidersGroup({
       title={t('settings-group-providers')}
       description={description ?? t('settings-providers-desc')}
     >
-      <ErrorText code={error} />
-      {providers?.length === 0 && <p className="set-empty">{t('settings-providers-empty')}</p>}
+      {error !== null && (
+        <ReadFailed variant="line" title={t('settings-providers-failed')} onRetry={reload} />
+      )}
+      {error === null && providers?.length === 0 && (
+        <p className="set-empty">{t('settings-providers-empty')}</p>
+      )}
       {providers?.map((provider) => (
         <ProviderCard
           key={provider.id}
@@ -204,18 +201,10 @@ export function TasksGroup({ state }: { state: ProvidersState }) {
   const { t } = useI18n();
   const { providers, tasks, setTasks } = state;
   const [taskError, setTaskError] = useState<string | null>(null);
-  // The recommended models, from the core; named once they are known.
-  const [recommendations, setRecommendations] = useState<readonly RecommendedModel[]>([]);
-  useEffect(() => {
-    let current = true;
-    api.recommendedModels().then(
-      (models) => current && setRecommendations(models),
-      () => {},
-    );
-    return () => {
-      current = false;
-    };
-  }, []);
+  // The recommended models, from the core; named once they are known. Without them a
+  // task shows no recommendation, which is what it shows for a model the core doesn't list.
+  const recommendations: readonly RecommendedModel[] =
+    useCoreQuery(() => api.recommendedModels(), [], { kinds: READ_ONCE }).data ?? NO_MODELS;
 
   const modelOptions = [
     { id: NO_MODEL, label: t('settings-task-no-model') },

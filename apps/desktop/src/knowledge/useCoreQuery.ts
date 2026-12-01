@@ -15,6 +15,12 @@ import {
 
 type Result<T> = { status: 'ready'; data: T } | { status: 'failed'; error: unknown };
 
+/**
+ * The `kinds` of a read that no knowledge change touches (a setting, the login item): it
+ * reads once, and again on `retry`.
+ */
+export const READ_ONCE: readonly KnowledgeKind[] = [];
+
 export interface CoreQueryOptions {
   /** The read models the query shows: it reads again when one of them changes. All by default. */
   kinds?: readonly KnowledgeKind[];
@@ -132,4 +138,48 @@ export function useCoreQuery<T>(
     error: current?.status === 'failed' ? current.error : undefined,
     retry,
   };
+}
+
+/**
+ * Reads `query` again when `key` changes, keeping what it shows meanwhile: for a trigger
+ * that is not a change of the knowledge (a job on the source that starts or ends), which
+ * would blank the screen as a change of `deps` does.
+ */
+export function useReadAgainOn(query: Pick<CoreQuery<unknown>, 'retry'>, key: string) {
+  const { retry } = query;
+  const seen = useRef(key);
+  useEffect(() => {
+    if (seen.current === key) return;
+    seen.current = key;
+    retry();
+  }, [key, retry]);
+}
+
+/**
+ * What `query` last read for `key`, kept while a later read of the same key fails or is
+ * tried again: for a screen holding something in progress (text being typed, audio that
+ * plays) that a failed read must not take away. The failure still shows in `status`.
+ * Nothing read for another key is returned.
+ */
+export function useLastRead<T>(query: CoreQuery<T>, key: string): T | undefined {
+  const [last, setLast] = useState<{ key: string; data: T }>();
+  if (query.data !== undefined && (last?.key !== key || last.data !== query.data)) {
+    setLast({ key, data: query.data });
+  }
+  if (query.data !== undefined) return query.data;
+  return last?.key === key ? last.data : undefined;
+}
+
+/**
+ * The data of `query`, or while it reads for new `deps`, what it read for the last ones:
+ * for a search as you type, whose results stay until the next ones are in. Nothing is
+ * kept past a failed read.
+ */
+export function useKeptWhileLoading<T>(query: CoreQuery<T>): T | undefined {
+  const [last, setLast] = useState<T>();
+  const failed = query.status === 'failed';
+  if (query.data !== undefined && query.data !== last) setLast(query.data);
+  if (failed && last !== undefined) setLast(undefined);
+  if (failed) return undefined;
+  return query.data ?? last;
 }

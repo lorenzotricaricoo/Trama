@@ -69,6 +69,8 @@ job-queued = Waiting
 job-waiting-curator-model = Choose a model for the curator
 # The curator reads the sources recorded before it, oldest first (read or given up on, of all).
 job-backlog = Reading earlier sources: { $done } of { $total }
+# The progress of the earlier sources could not be read; a button reads it again.
+job-backlog-failed = Couldn’t read the curator’s progress
 # The same, paused until next month or until the budget is raised (Settings › Providers and models › Usage and budget).
 job-backlog-paused-budget = Budget reached: earlier sources paused at { $done } of { $total }
 # Further background jobs after the one shown.
@@ -105,6 +107,10 @@ key-escape = esc
 
 welcome-title = Welcome to { -brand }
 home-empty-title = Your overview starts here
+home-load-failed = Couldn’t read the library
+home-load-failed-body = Your meetings and notes are still there. Try again in a moment.
+home-sources-failed = Couldn’t read the latest sources.
+home-curator-failed = Couldn’t read what the curator did.
 home-empty-body = Your latest meetings and recent notes will appear here. Start by recording a meeting or writing a note.
 sources-description = Meetings, notes and documents, kept as you brought them.
 sources-empty-title = Everything you bring into { -brand } lands here
@@ -190,6 +196,8 @@ sources-column-projects = PROJECTS
 sources-column-when = WHEN
 sources-column-length = LENGTH
 sources-none-of-kind = Nothing of this kind yet.
+sources-load-failed = Couldn’t read the sources.
+sources-search-failed = Couldn’t search the sources.
 sources-none-without-project = Every source belongs to a project.
 sources-none-in-project = Nothing of this kind in this project.
 # In the projects column, for a source that belongs to none.
@@ -247,6 +255,9 @@ note-front-matter = Properties
 note-link-failed = This link can't be opened.
 note-load-failed-title = This note can't be opened
 note-load-failed-body = It may have been moved to the trash.
+note-load-failed-error = It could not be read just now.
+# The button of a read that failed: reads again.
+read-retry = Try again
 sources-list-label = Sources
 # Shown when quitting is cancelled because a note could not be saved.
 quit-unsaved = A note is not saved yet, so { -brand } stayed open. Quit again within 30 seconds to quit anyway.

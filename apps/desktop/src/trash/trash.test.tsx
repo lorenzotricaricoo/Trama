@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useCallback, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { createBundle, createTranslate } from '../i18n/catalogs';
@@ -37,7 +36,9 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: async (name: string, handler: (event: unknown) => void) => {
     let revision = 0;
     if (name === 'knowledge')
-      core.notifyTrash = () => handler({ payload: { revision: ++revision, kinds: ['trash'] } });
+      // A source in or out of the trash changes both, as `knowledge_events.rs` says.
+      core.notifyTrash = () =>
+        handler({ payload: { revision: ++revision, kinds: ['sources', 'trash'] } });
     return () => {};
   },
 }));
@@ -63,6 +64,7 @@ vi.mock('@tauri-apps/api/core', () => ({
         if (!row) return Promise.reject('storage');
         core.rows = core.rows.filter((candidate) => candidate.id !== id);
         core.trash = [{ ...row, deletedAt: NOW, expiresAt: NOW + 30 * DAY }, ...core.trash];
+        core.notifyTrash();
         return Promise.resolve();
       }
       case 'restore_source': {
@@ -132,29 +134,20 @@ beforeEach(() => {
 /** Sources with the notice and the trash wired as in the app. */
 function Harness() {
   const notice = useNotice();
-  const [revision, setRevision] = useStateRevision();
-  const moveToTrash = useMoveToTrash(notice.show, setRevision);
+  const moveToTrash = useMoveToTrash(notice.show);
   return (
     <>
       <SourcesScreen
         jobs={[]}
-        revision={revision}
         onOpenMeeting={vi.fn()}
         onOpenNote={vi.fn()}
         onNewNote={vi.fn()}
         onTrash={moveToTrash}
-        onSourcesChanged={setRevision}
         onNotice={notice.show}
       />
       <Notice notice={notice.notice} onDismiss={notice.dismiss} />
     </>
   );
-}
-
-function useStateRevision(): [number, () => void] {
-  const [revision, setRevision] = useState(0);
-  const bump = useCallback(() => setRevision((current) => current + 1), []);
-  return [revision, bump];
 }
 
 function showSources() {
@@ -253,10 +246,13 @@ describe('The Trash filter', () => {
     // The project filter and the search don't apply to the trash.
     expect(screen.queryByRole('button', { name: /All projects/ })).toBeNull();
 
+    const listed = commands('list_trash').length;
     await user.click(within(list).getByRole('button', { name: 'Restore “Kickoff”' }));
     await waitFor(() => expect(commands('restore_source')[0]?.args).toEqual({ id: 'm9' }));
     await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(1));
     expect(screen.getByRole('status')).toHaveTextContent('“Kickoff” is back in Sources');
+    // One read of the trash per restore, from the change the core announces (FE-19).
+    expect(commands('list_trash')).toHaveLength(listed + 1);
   });
 
   it('deletes for good only after a confirmation that says it cannot be undone', async () => {
@@ -273,10 +269,12 @@ describe('The Trash filter', () => {
 
     await user.click(within(list).getByRole('button', { name: 'Delete “Old plan” for good' }));
     dialog = await screen.findByRole('alertdialog');
+    const listed = commands('list_trash').length;
     await user.click(within(dialog).getByRole('button', { name: 'Delete for good' }));
     await waitFor(() => expect(commands('delete_source_for_good')[0]?.args).toEqual({ id: 'n9' }));
     await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(1));
     expect(screen.getByRole('status')).toHaveTextContent('“Old plan” deleted for good');
+    expect(commands('list_trash')).toHaveLength(listed + 1);
   });
 
   it('keeps each row disabled until its own request settles', async () => {

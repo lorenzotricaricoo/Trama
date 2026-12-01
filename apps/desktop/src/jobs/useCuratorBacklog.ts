@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { useEffect, useState } from 'react';
+import { useCoreQuery, useReadAgainOn } from '../knowledge/useCoreQuery';
+import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import type { Job } from './useJobs';
 
 /**
@@ -43,29 +44,30 @@ function curateKey(jobs: readonly Job[]): string {
     .join(',');
 }
 
+/** The backlog as last read, and whether that read failed. */
+export interface BacklogRead {
+  /** `null` until read, and outside the app. */
+  backlog: CuratorBacklog | null;
+  /** The last read failed: the indicator says so, with *Try again* (FE-08). */
+  failed: boolean;
+  retry: () => void;
+}
+
+/** What the curator read counts as source changes (a curation, a source in the trash). */
+const BACKLOG: readonly KnowledgeKind[] = ['sources'];
+
 /**
  * The curator's backlog, read again whenever a `curate` job of `jobs` (from `useJobs`)
- * changes state, starts or ends. Outside the app (a plain browser, tests without Tauri)
- * it stays `null`.
+ * changes state, starts or ends, and when the sources change. Outside the app (a plain
+ * browser, tests without Tauri) it stays `null`.
  */
-export function useCuratorBacklog(jobs: readonly Job[]): CuratorBacklog | null {
-  const [backlog, setBacklog] = useState<CuratorBacklog | null>(null);
-  const key = curateKey(jobs);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    invoke<CuratorBacklog>('curator_backlog_progress')
-      .then((next) => {
-        if (active) setBacklog(next);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot load the curator backlog', error);
-      });
-    return () => {
-      active = false;
-    };
-  }, [key]);
-
-  return backlog;
+export function useCuratorBacklog(jobs: readonly Job[]): BacklogRead {
+  const query = useCoreQuery(
+    () => (isTauri() ? invoke<CuratorBacklog>('curator_backlog_progress') : Promise.resolve(null)),
+    [],
+    { kinds: BACKLOG },
+  );
+  // A job's state is not knowledge: it reads again without dropping what is shown.
+  useReadAgainOn(query, curateKey(jobs));
+  return { backlog: query.data ?? null, failed: query.status === 'failed', retry: query.retry };
 }

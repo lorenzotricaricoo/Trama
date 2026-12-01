@@ -3,6 +3,7 @@
 
 settings-sections = Sezioni delle impostazioni
 settings-loading = Caricamento delle impostazioni…
+settings-notices-failed = Non riesco a leggere gli avvisi dell’avvio.
 settings-section-general = Generali
 settings-section-providers = Provider e modelli
 settings-section-transcription = Trascrizione
@@ -57,6 +58,9 @@ settings-reduce-motion-system = Attivo perché Riduci movimento è attivo in mac
 settings-group-providers = Provider
 settings-providers-desc = Qualsiasi servizio compatibile con OpenAI, gateway aziendale o server locale. Le chiavi API restano nel Portachiavi di macOS e non vengono più mostrate.
 settings-providers-empty = Nessun provider. Aggiungine uno per generare i riassunti.
+settings-providers-failed = Non riesco a leggere i provider.
+settings-budget-failed = Non riesco a leggere quanto è stato speso questo mese.
+settings-held-failed = Non riesco a leggere l’audio conservato da prima.
 settings-provider-add = Aggiungi provider
 settings-provider-add-confirm = Aggiungi
 settings-provider-test = Prova la connessione

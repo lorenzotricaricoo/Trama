@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -14,12 +14,16 @@ const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   rows: [] as SourceRow[],
   results: [] as SearchResult[],
+  /** The reads that fail. */
+  fails: new Set<string>(),
+  handlers: new Map<string, (event: { payload: unknown }) => void>(),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
   invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
     core.calls.push({ cmd, args });
+    if (core.fails.has(cmd)) return Promise.reject(new Error(`${cmd} failed`));
     switch (cmd) {
       case 'list_sources': {
         const kind = args.kind as string | null;
@@ -50,11 +54,37 @@ vi.mock('@tauri-apps/api/core', () => ({
         return Promise.resolve(core.results.slice(0, Number(args.limit ?? 100)));
       case 'search_knowledge':
         return Promise.resolve({ projects: [], people: [], items: [] });
+      case 'get_home':
+        return Promise.resolve({
+          meetingsThisWeek: 0,
+          openActions: 0,
+          changes: [],
+          uncertainChanges: [],
+          uncertainCount: 0,
+          projects: [],
+          people: [],
+        });
+      case 'list_doubts':
+        return Promise.resolve([]);
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));
     }
   }),
 }));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
+    core.handlers.set(name, handler);
+    return Promise.resolve(() => {});
+  }),
+}));
+
+/** Announces a change of the knowledge, as the core does after a write. */
+let revision = 0;
+function changed(kinds: string[]) {
+  revision += 1;
+  act(() => core.handlers.get('knowledge')?.({ payload: { revision, kinds } }));
+}
 
 const NOW = Date.now();
 
@@ -80,6 +110,7 @@ beforeEach(() => {
   core.calls.length = 0;
   core.rows = [SYNC, BUSY, NOTE];
   core.results = [];
+  core.fails.clear();
 });
 
 function project(id: string, name: string, color: Project['color']): Project {
@@ -316,17 +347,75 @@ describe('Sources', () => {
       await screen.findByRole('heading', { name: 'Everything you bring into Trama lands here' }),
     ).toBeInTheDocument();
   });
+
+  it('says the list could not be read, never that the library is empty (FE-08)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.fails.add('list_sources');
+    const { user } = showSources();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t read the sources.');
+    expect(screen.queryByRole('heading', { name: /lands here/ })).toBeNull();
+    expect(screen.queryByText(/^\d+ sources?$/)).toBeNull();
+
+    core.fails.clear();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    const list = await screen.findByRole('grid', { name: 'Sources' });
+    expect(within(list).getAllByRole('row')).toHaveLength(3);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says the search failed, never that nothing was found (FE-08)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.results = [
+      { source: NOTE, hits: [{ kind: 'note', excerpt: 'the \u0002launch\u0003', atMs: null }] },
+    ];
+    const { user } = showSources();
+    await screen.findByRole('grid', { name: 'Sources' });
+    core.fails.add('search_sources');
+    await user.type(screen.getByRole('searchbox', { name: 'Search sources' }), 'launch');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t search the sources.');
+    expect(screen.queryByText(/Nothing found/)).toBeNull();
+
+    core.fails.clear();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    const results = await screen.findByRole('grid', { name: 'Search results' });
+    expect(within(results).getAllByRole('row')).toHaveLength(1);
+  });
+
+  it('reads the list again when the sources change, keeping the rows meanwhile', async () => {
+    showSources();
+    const list = await screen.findByRole('grid', { name: 'Sources' });
+    expect(within(list).getAllByRole('row')).toHaveLength(3);
+    const listed = commands('list_sources').length;
+    core.rows = [...core.rows, row({ id: 'n2', kind: 'note', preview: 'A new idea' })];
+    // A change of the items only does not concern the list.
+    changed(['items']);
+    expect(commands('list_sources')).toHaveLength(listed);
+    // A burst: the rows stay while the list is read again, once in flight and once queued.
+    changed(['sources']);
+    changed(['sources', 'trash']);
+    changed(['sources']);
+    expect(within(screen.getByRole('grid', { name: 'Sources' })).getAllByRole('row')).toHaveLength(
+      3,
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('grid', { name: 'Sources' })).getAllByRole('row'),
+      ).toHaveLength(4),
+    );
+    expect(commands('list_sources').length - listed).toBeLessThanOrEqual(2);
+  });
 });
 
 describe('Home', () => {
-  function showHome(jobs: Job[] = []) {
+  function showHome() {
     const user = userEvent.setup();
     const onOpenMeeting = vi.fn();
     const onSources = vi.fn();
     render(
       <I18nProvider locale="en">
         <HomeScreen
-          jobs={jobs}
           onOpenMeeting={onOpenMeeting}
           onOpenNote={vi.fn()}
           onSources={onSources}

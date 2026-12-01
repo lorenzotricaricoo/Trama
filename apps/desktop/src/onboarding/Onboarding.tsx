@@ -1,8 +1,9 @@
 import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useAppearance } from '../appearance';
 import { useI18n } from '../i18n/I18nProvider';
+import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { duration, ease } from '../motion';
 import { useFlushBeforeQuit } from '../notes/flush';
 import {
@@ -115,7 +116,6 @@ export function Onboarding({
   const [furthest, setFurthest] = useState(stepIndex(initialStep));
   const [app, setApp] = useState<AppSettings | null>(null);
   const [library, setLibrary] = useState<LibrarySettings | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<Permissions>({
     microphone: null,
     systemAudio: null,
@@ -127,35 +127,40 @@ export function Onboarding({
   const [profile, setProfile] = useState<Profile>(EMPTY_PROFILE);
   const savedProfile = useRef<Profile>(EMPTY_PROFILE);
 
-  useEffect(() => {
-    let active = true;
-    profileApi
-      .get()
-      .then((person) => {
-        if (!active) return;
-        savedProfile.current = profileOf(person);
-        setProfile(profileOf(person));
-      })
-      .catch((error: unknown) => console.error('Cannot read the profile', error));
-    Promise.all([api.appSettings(), api.librarySettings()])
-      .then(([appSettings, librarySettings]) => {
-        if (!active) return;
-        setApp(appSettings);
-        setLibrary(librarySettings);
-      })
-      .catch((error: unknown) => {
-        if (active) setLoadError(errorCode(error));
-      });
-    onboardingApi
-      .microphone()
-      .then((microphone) => {
-        if (active) setPermissions((current) => ({ ...current, microphone }));
-      })
-      .catch((error: unknown) => console.error('Cannot read the microphone permission', error));
-    return () => {
-      active = false;
-    };
-  }, []);
+  // Each read once: from then on the steps hold what the user types and chooses, and no
+  // read goes over it. What is saved of the profile is known as soon as it is read.
+  const profileRead = useCoreQuery(
+    async () => {
+      const person = await profileApi.get();
+      savedProfile.current = profileOf(person);
+      return person;
+    },
+    [],
+    { kinds: READ_ONCE },
+  );
+  const settings = useCoreQuery(() => Promise.all([api.appSettings(), api.librarySettings()]), [], {
+    kinds: READ_ONCE,
+  });
+  const microphone = useCoreQuery(() => onboardingApi.microphone(), [], { kinds: READ_ONCE });
+  const [read, setRead] = useState<readonly unknown[]>([]);
+  if (profileRead.data !== undefined && profileRead.data !== read[0]) {
+    setProfile(profileOf(profileRead.data));
+  }
+  if (settings.data !== undefined && settings.data !== read[1]) {
+    setApp(settings.data[0]);
+    setLibrary(settings.data[1]);
+  }
+  if (microphone.data !== undefined && microphone.data !== read[2]) {
+    const granted = microphone.data;
+    setPermissions((current) => ({ ...current, microphone: granted }));
+  }
+  if (profileRead.data !== read[0] || settings.data !== read[1] || microphone.data !== read[2]) {
+    setRead([profileRead.data, settings.data, microphone.data]);
+  }
+  const loadError =
+    settings.status === 'failed' && (app === null || library === null)
+      ? errorCode(settings.error)
+      : null;
 
   const updateLibrary: UpdateLibrary = useCallback(
     async (change) => {
@@ -237,6 +242,9 @@ export function Onboarding({
     content = (
       <div className="onb-load">
         <ErrorText code={loadError} />
+        <Button className="set-btn" onPress={settings.retry}>
+          {t('read-retry')}
+        </Button>
       </div>
     );
   } else if (app === null || library === null) {

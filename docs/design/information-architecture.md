@@ -83,6 +83,32 @@ Always available:
 | **Doubts** | One question at a time: the source, the evidence quoted with timestamps, the options with the curator's proposal, "skip for now". A new project can be accepted with another name, icon or colour | 2 |
 | **Chat** | Conversation list, answers with numbered citations and their sources, scope of the question | 3 |
 
+### Reading, reading again, failing
+
+Screens follow the knowledge as it changes: a page open when the curator finishes shows
+what it found, with no navigation (see *Knowledge change events* in the data model).
+
+- **While it reads again**, a screen keeps what it shows: no blank, no spinner in place
+  of the list, and the scroll stays where it was. Moving to another project, person,
+  filter or search shows nothing of the previous one.
+- **What the user is writing stays**: the note being typed, the doubt card open (an
+  answer being edited, or the card on screen when the queue is read again), a Settings
+  form with changes not saved. A fold opened by the user stays open.
+- **A failed read says so, with *Try again*, never as empty.** Where it stands:
+  - in place of the screen, when there is nothing else to show: project and person
+    pages, a note, a meeting, the Projects list, the doubts, Home when nothing could be
+    read;
+  - in place of the tile or the list: Sources and its search, the trash, each tile of
+    Home (latest meetings, recent notes, the doubt, the curator's changes, people), the
+    People list, what the curator extracted from a meeting or a note;
+  - as one line above what is still shown: the doubts read again after a change (the
+    cards may be out of date), the startup notices, the providers, the budget and the
+    audio held in Settings;
+  - in the chrome: a row in the sidebar where the projects go, and a pill in the top bar
+    where the curator's progress goes.
+- **A change made with *Undo*** says so in a notice, wherever it is made: the icon and
+  colour of a project, from its page or the sidebar, like a rename.
+
 ## Main flows
 
 | # | Flow | Phase | Steps |
