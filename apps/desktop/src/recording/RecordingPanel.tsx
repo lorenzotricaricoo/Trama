@@ -5,28 +5,24 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button } from 'react-aria-components';
 import { useAppearance } from '../appearance';
 import { useI18n } from '../i18n/I18nProvider';
-import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { duration, ease } from '../motion';
 import { SHORTCUTS, useShortcuts } from '../shell/shortcuts';
-import { ArrowsOutSimpleIcon, CheckIcon, PencilSimpleIcon, TrashIcon, XIcon } from '../ui/icons';
+import { ArrowsOutSimpleIcon } from '../ui/icons';
 import { useThemeClasses } from '../useThemeClasses';
 import {
   addRecordingNote,
-  deleteRecordingNote,
-  undoDeleteRecordingNote,
-  updateRecordingNote,
   RECORDING_LEVEL_EVENT,
   RECORDING_NOTICE_EVENT,
-  recordingNotes,
   setPanelCompact,
   stopRecording,
-  type RecordingNote,
   type RecordingNotice,
   type TrackLevel,
   type TrackSource,
 } from './api';
 import { recordingNoticeMessage } from './errors';
 import { formatClock, meterFill } from './format';
+import { NoteRow } from './NoteRow';
+import { useRecordingNotes } from './useRecordingNotes';
 import { useElapsed, useRecordingState } from './useRecordingState';
 
 const noop = () => undefined;
@@ -66,20 +62,12 @@ export function RecordingPanel() {
   const [compact, setCompact] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [draft, setDraft] = useState('');
-  const [notes, setNotes] = useState<RecordingNote[]>([]);
   const [warnings, setWarnings] = useState<Warnings>({});
   const [noteFailed, setNoteFailed] = useState(false);
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const [deleted, setDeleted] = useState<string | null>(null);
-  const [changing, setChanging] = useState(false);
-  const [changeFailed, setChangeFailed] = useState(false);
   const meters = useRef<Partial<Record<TrackSource, HTMLDivElement | null>>>({});
   const list = useRef<HTMLOListElement>(null);
+  const composer = useRef<HTMLInputElement>(null);
   const meetingId = status?.meetingId;
-
-  useEffect(() => {
-    if (deleted) requestAnimationFrame(() => document.getElementById(`rec-undo-${deleted}`)?.focus());
-  }, [deleted]);
 
   // The panel shows above a transparent window: no page background.
   useEffect(() => {
@@ -87,19 +75,12 @@ export function RecordingPanel() {
     return () => document.documentElement.classList.remove('rec-window');
   }, []);
 
-  // Notes already taken, when the panel opens again during the recording. Read once per
-  // meeting: the notes taken here are added as they are saved, and a transcript written
-  // meanwhile doesn't read them again.
-  const stored = useCoreQuery(
-    () => (meetingId ? recordingNotes(meetingId) : Promise.resolve(null)),
-    [meetingId],
-    { kinds: READ_ONCE },
-  ).data;
-  const [seen, setSeen] = useState<RecordingNote[] | null>(null);
-  if (stored && stored !== seen) {
-    setSeen(stored);
-    setNotes(stored);
-  }
+  // After a note is edited, deleted or back, the field for a new note has the focus again:
+  // taking notes is what the window is for.
+  const focusComposer = () => requestAnimationFrame(() => composer.current?.focus());
+  // Notes already taken, when the panel opens again during the recording: read once per
+  // meeting (a transcript written meanwhile doesn't read them again).
+  const notes = useRecordingNotes(meetingId, focusComposer);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -165,7 +146,7 @@ export function RecordingPanel() {
     setNoteFailed(false);
     addRecordingNote(text)
       .then((note) => {
-        setNotes((current) => [...current, note]);
+        notes.added(note);
         // The newest note in view.
         requestAnimationFrame(() => {
           const element = list.current;
@@ -187,59 +168,12 @@ export function RecordingPanel() {
     }
   };
 
-  const focusEdit = (id: string) =>
-    requestAnimationFrame(() => document.getElementById(`edit-${id}`)?.focus());
-
-  const closeEditor = (id: string) => {
-    setEditing(null);
-    focusEdit(id);
-  };
-
-  const changeNote = async (change: () => Promise<void>) => {
-    if (changing || stopping) return;
-    setChanging(true);
-    setChangeFailed(false);
-    try {
-      await change();
-    } catch {
-      setChangeFailed(true);
-    } finally {
-      setChanging(false);
-    }
-  };
-
-  const save = () => {
-    if (!editing?.text.trim()) return;
-    void changeNote(async () => {
-      const saved = await updateRecordingNote(editing.id, editing.text.trim());
-      setNotes((current) => current.map((note) => (note.id === saved.id ? saved : note)));
-      closeEditor(saved.id);
-    });
-  };
-
-  const remove = (id: string) => {
-    void changeNote(async () => {
-      await deleteRecordingNote(id);
-      setNotes((current) => current.filter((note) => note.id !== id));
-      setDeleted(id);
-    });
-  };
-
-  const undo = () => {
-    if (!deleted) return;
-    void changeNote(async () => {
-      const restored = await undoDeleteRecordingNote(deleted);
-      setNotes((current) =>
-        [...current, restored].sort((a, b) => a.atMs - b.atMs || a.id.localeCompare(b.id)),
-      );
-      setDeleted(null);
-      focusEdit(restored.id);
-    });
-  };
-
   const clock = formatClock(elapsed);
   const shownWarnings = Object.values(warnings);
   const fade = { duration: duration.d2, ease: ease.out };
+  const { editing, deleted, problem } = notes;
+  // Nothing changes while a change is saved, or once the recording stops.
+  const locked = notes.busy || stopping;
 
   if (compact) {
     return (
@@ -317,6 +251,7 @@ export function RecordingPanel() {
         </AnimatePresence>
         <label className="rec-input" data-failed={noteFailed || undefined}>
           <input
+            ref={composer}
             type="text"
             value={draft}
             placeholder={t('record-note-placeholder')}
@@ -336,86 +271,35 @@ export function RecordingPanel() {
             {t('record-note-failed')}
           </p>
         )}
-        <ol className="rec-notes" ref={list} aria-label={t('record-notes-label')}>
-          {notes.map((note) => (
-            <motion.li
-              key={note.id}
-              className="rec-note"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={fade}
-            >
-              <span className="rec-note-at">{formatClock(note.atMs)}</span>
-              {editing?.id === note.id ? (
-                <>
-                  <input
-                    autoFocus
-                    className="rec-edit-input"
-                    aria-label={t('record-note-editing')}
-                    value={editing.text}
-                    onChange={(event) => setEditing({ id: note.id, text: event.target.value })}
-                    disabled={changing || stopping}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing) return;
-                      if (event.key === 'Enter') save();
-                      if (event.key === 'Escape') closeEditor(note.id);
-                    }}
-                  />
-                  <Button
-                    className="rec-note-action"
-                    aria-label={t('note-save-edit')}
-                    isDisabled={!editing.text.trim() || changing || stopping}
-                    onPress={save}
-                  >
-                    <CheckIcon aria-hidden />
-                  </Button>
-                  <Button
-                    className="rec-note-action"
-                    aria-label={t('note-cancel')}
-                    isDisabled={changing || stopping}
-                    onPress={() => closeEditor(note.id)}
-                  >
-                    <XIcon aria-hidden />
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <span className="rec-note-text">{note.text}</span>
-                  <Button
-                    id={`edit-${note.id}`}
-                    className="rec-note-action"
-                    aria-label={t('note-edit-label', { text: note.text })}
-                    isDisabled={changing || stopping || editing !== null}
-                    onPress={() => setEditing({ id: note.id, text: note.text })}
-                  >
-                    <PencilSimpleIcon aria-hidden />
-                  </Button>
-                  <Button
-                    className="rec-note-action"
-                    aria-label={t('note-remove-label', { text: note.text })}
-                    isDisabled={changing || stopping || editing !== null}
-                    onPress={() => remove(note.id)}
-                  >
-                    <TrashIcon aria-hidden />
-                  </Button>
-                </>
-              )}
-            </motion.li>
-          ))}
-        </ol>
-        {changeFailed && (
-          <p className="rec-warn" role="alert">
-            {t('record-change-failed')}
-          </p>
-        )}
+        {/* Right after the field, so Tab reaches Undo first; gone at the stop, with the
+            window: the deletion is then final. */}
         {deleted && (
           <div className="rec-undo">
-            <span role="status">{t('record-note-deleted')}</span>
-            <Button id={`rec-undo-${deleted}`} key={deleted} autoFocus className="btn" isDisabled={changing || stopping} onPress={undo}>
-              {t('trash-undo')}
+            <span role="status">{t('record-note-deleted', { at: formatClock(deleted.atMs) })}</span>
+            {problem?.kind === 'undo' && (
+              <span className="rec-warn" role="alert">
+                {t('record-note-undo-failed')}
+              </span>
+            )}
+            <Button className="rec-undo-btn" isDisabled={locked} onPress={notes.undo}>
+              {t('record-note-undo')}
             </Button>
           </div>
         )}
+        <ol className="rec-notes" ref={list} aria-label={t('record-notes-label')}>
+          {notes.notes.map((note) => (
+            <NoteRow
+              key={note.id}
+              note={note}
+              editing={editing?.id === note.id ? editing.text : null}
+              problem={problem?.id === note.id ? problem.kind : null}
+              // One note changes at a time.
+              locked={locked || (editing !== null && editing.id !== note.id)}
+              busy={notes.busy}
+              actions={notes}
+            />
+          ))}
+        </ol>
         <div className="rec-acts">
           <Button className="btn" onPress={() => resize(true)}>
             {t('record-reduce')}

@@ -29,9 +29,20 @@ record-note-placeholder = Type a note: it sticks to the minute
 record-note-label = Note
 record-notes-label = Notes
 record-note-failed = Note not saved: the text is back in the field, try again.
-record-note-editing = Edit recording note
-record-note-deleted = Note deleted
-record-change-failed = Could not change the note. Try again.
+# A note already taken. $at is its moment in the recording, as the clock shows it (01:05).
+record-note-edit = Edit the note at { $at }
+record-note-delete = Delete the note at { $at }
+record-note-edit-field = Note at { $at }
+# In the field of a note being edited, once it is empty: an empty note is not saved.
+record-note-edit-empty = Esc keeps the old text
+record-note-save = Save the change
+record-note-cancel = Cancel the change
+record-note-edit-failed = Change not saved: your text is still here, try again.
+record-note-delete-failed = Note not deleted, try again.
+# Until the recording stops.
+record-note-deleted = Note at { $at } deleted
+record-note-undo = Undo
+record-note-undo-failed = Note not restored, try again.
 record-reduce = Reduce
 record-expand = Expand
 record-stop = Stop

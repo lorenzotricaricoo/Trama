@@ -120,7 +120,9 @@ A read again never takes the place of what the user is writing: the note's text 
 title, the note to the curator being written on a project or person page (it is kept
 above the page, so a failed read and *Try again* find it there), the open doubt card (an
 answer being edited keeps its card), a Settings form that has changes not saved
-(Profile), and a summary draft on the meeting page. A fold open on a page stays open
+(Profile), a summary draft on the meeting page, and a note being edited in the recording
+window (the notes read when it opens go under those added, changed or deleted there
+meanwhile). A fold open on a page stays open
 across reads (#215). A list read again that fails keeps what it showed, with a line that
 says so: the people, the projects, the doubts, and the pages of Sources already shown
 when *Show more* fails. A project or person page read again that fails is replaced by
@@ -265,7 +267,10 @@ A stretch of speech in a transcription version.
 
 A note the user types while recording, pinned to a minute of the meeting. These notes
 are the user's annotations rather than part of the recording, so they stay **editable**
-after the meeting; they are not versioned.
+after the meeting; they are not versioned. While recording, the recording window changes
+the text of a note of that meeting (never its `at_ms`) or deletes it; the note deleted
+last is kept in memory and can be put back with the same row (#201) until the recording
+stops. The curator reads the notes as they are when it runs, after the transcription.
 
 | Field | Meaning |
 |-------|---------|

@@ -271,29 +271,17 @@ impl Library {
         self.recording_note(id)
     }
 
-    /// Changes the text of a note typed while recording.
-    pub fn update_recording_note(&mut self, id: Id, text: &str) -> Result<RecordingNote> {
-        let now = self.now();
-        let changed = self.conn.execute(
-            "UPDATE recording_note SET text = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id.to_string(), text, now],
-        )?;
-        if changed == 0 {
-            return Err(StorageError::not_found("recording note", id));
-        }
-        self.recording_note(id)
-    }
-
-    /// Changes a note only when it belongs to the active meeting.
-    pub fn update_recording_note_for_meeting(
+    /// Changes the text of a note of `meeting_id`; its moment stays.
+    pub fn update_recording_note(
         &mut self,
-        id: Id,
         meeting_id: Id,
+        id: Id,
         text: &str,
     ) -> Result<RecordingNote> {
         let now = self.now();
         let changed = self.conn.execute(
-            "UPDATE recording_note SET text = ?3, updated_at = ?4 WHERE id = ?1 AND meeting_id = ?2",
+            "UPDATE recording_note SET text = ?3, updated_at = ?4
+             WHERE id = ?1 AND meeting_id = ?2",
             params![id.to_string(), meeting_id.to_string(), text, now],
         )?;
         if changed == 0 {
@@ -302,38 +290,24 @@ impl Library {
         self.recording_note(id)
     }
 
-    /// Deletes a note typed while recording.
-    pub fn delete_recording_note(&mut self, id: Id) -> Result<()> {
-        self.take_recording_note(id).map(drop)
-    }
-
-    /// Removes a note and returns the exact row for the recording panel's Undo.
-    pub fn take_recording_note(&mut self, id: Id) -> Result<RecordingNote> {
+    /// Deletes a note of `meeting_id` and returns it as it was, for
+    /// [`Library::restore_recording_note`].
+    pub fn delete_recording_note(&mut self, meeting_id: Id, id: Id) -> Result<RecordingNote> {
         self.conn
             .query_row(
                 &format!(
-                    "DELETE FROM recording_note WHERE id = ?1 RETURNING {RECORDING_NOTE_COLUMNS}"
+                    "DELETE FROM recording_note WHERE id = ?1 AND meeting_id = ?2
+                     RETURNING {RECORDING_NOTE_COLUMNS}"
                 ),
-                [id.to_string()],
+                params![id.to_string(), meeting_id.to_string()],
                 recording_note_row,
             )
             .optional()?
             .ok_or_else(|| StorageError::not_found("recording note", id))
     }
 
-    /// Removes a note only when it belongs to the active meeting.
-    pub fn take_recording_note_for_meeting(
-        &mut self,
-        id: Id,
-        meeting_id: Id,
-    ) -> Result<RecordingNote> {
-        self.conn.query_row(
-            &format!("DELETE FROM recording_note WHERE id = ?1 AND meeting_id = ?2 RETURNING {RECORDING_NOTE_COLUMNS}"),
-            params![id.to_string(), meeting_id.to_string()], recording_note_row,
-        ).optional()?.ok_or_else(|| StorageError::not_found("recording note", id))
-    }
-
-    /// Restores a deleted recording note at its original position and with its original id.
+    /// Puts back a note returned by [`Library::delete_recording_note`]: same id, moment,
+    /// text and dates, so it takes its place again. Fails when the note is there already.
     pub fn restore_recording_note(&mut self, note: &RecordingNote) -> Result<()> {
         live_source(&self.conn, note.meeting_id, SourceKind::Meeting)?;
         self.conn.execute(

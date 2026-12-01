@@ -46,6 +46,15 @@ release ([releasing](docs/development/releasing.md)).
   doubt card refreshes when what it asks about changes, and a new icon or
   colour for a project offers *Undo*.
 
+### Added
+
+- A note taken while recording can be corrected or deleted in the recording window
+  ([#201](https://github.com/lorenzotricaricoo/Trama/issues/201)), with the mouse or the
+  keyboard: Enter saves, Escape cancels, and the note keeps the minute it was taken at.
+  A deleted note comes back in its place with *Undo* until the recording stops. If a
+  change can't be saved, the window says so and keeps what you typed. The meeting page
+  and the curator read the notes as they are at the end.
+
 ### Start again
 
 A library used with 0.2.0, 0.2.1 or 0.2.2 holds what the curator asked about then, and
