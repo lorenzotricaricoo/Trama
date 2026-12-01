@@ -209,6 +209,20 @@ impl Setup {
 /// A line some meetings add, which the fake model reads as an unsure decision.
 const DEMO: &str = "forse spostiamo la demo a giugno";
 
+/// The decisions the fake model reads in [`DEMO`].
+fn demo_decisions(library: &Library) -> Vec<Id> {
+    library
+        .items(&ItemFilter {
+            kind: Some(ItemKind::Decision),
+            ..ItemFilter::default()
+        })
+        .unwrap()
+        .into_iter()
+        .filter(|i| i.item.text == "Spostare la demo a giugno")
+        .map(|i| i.item.id)
+        .collect()
+}
+
 /// The report numbered `n`, as the meetings name it.
 fn report(n: usize) -> String {
     format!("R{n:02}")
@@ -356,7 +370,7 @@ fn series(request: &Recorded) -> Reply {
                     format!("il rapporto {} è pronto", report(n - 1)),
                 ));
             }
-            // An unsure decision, which becomes a doubt.
+            // An unsure decision, recorded without asking (ADR 0010).
             let decisions = if user(request).contains(DEMO) {
                 vec![
                     json!({"text": "Spostare la demo a giugno", "date": null, "reason": null,
@@ -842,15 +856,17 @@ fn an_action_closed_in_a_meeting_recorded_during_the_backlog_is_closed_once_it_i
     runner.enqueue(JobKind::Curate, today).unwrap();
     // It goes before the rest of the backlog.
     assert_eq!(events.curations_done(2), vec![meetings[1], today]);
-    let doubt = {
+    let demo = {
         let library = setup.lib();
         // Report 3 is not known yet.
         let actions = library.items(&ItemFilter::default()).unwrap();
         let report_3 = format!("Preparare il rapporto {}", report(3));
         assert!(actions.iter().all(|a| a.item.text != report_3));
-        let doubts = library.open_doubts().unwrap();
-        assert_eq!(doubts.len(), 1, "{doubts:#?}");
-        doubts[0].id
+        // The unsure decision is recorded, and nothing is asked.
+        assert!(library.open_doubts().unwrap().is_empty());
+        let demo = demo_decisions(&library);
+        assert_eq!(demo.len(), 1, "{demo:#?}");
+        demo[0]
     };
 
     // While meeting 3 is read, the user renames report 4's action.
@@ -899,14 +915,10 @@ fn an_action_closed_in_a_meeting_recorded_during_the_backlog_is_closed_once_it_i
             .filter(|p| p.name == "Paola Neri")
             .count();
         assert_eq!(paola, 1);
-        // The doubt the first reading asked is still there, as it was.
-        let doubts: Vec<Id> = library
-            .open_doubts()
-            .unwrap()
-            .into_iter()
-            .map(|d| d.id)
-            .collect();
-        assert_eq!(doubts, vec![doubt]);
+        // The decision the first reading recorded is the only one, and still nothing is
+        // asked.
+        assert_eq!(demo_decisions(&library), vec![demo]);
+        assert!(library.open_doubts().unwrap().is_empty());
         // The second reading is a run of its own, on the same version.
         let runs = library.curations(version(&library, today)).unwrap();
         assert_eq!(runs.len(), 2);
@@ -1289,4 +1301,32 @@ fn the_runner_reads_again_a_source_restored_by_0_2_0_after_a_cut_short_read() {
         .map(|r| r.state)
         .collect();
     assert_eq!(states, vec![CurationState::Failed, CurationState::Done]);
+}
+
+#[test]
+fn unreadable_reread_marker_does_not_start_another_pass() {
+    let server = MockServer::start();
+    let (setup, meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
+    let mut library = setup.lib();
+    let recent = series_meeting(&mut library, 2, ManualClock::START + 2 * DAY);
+    curate_by_hand(&mut library, recent);
+    library.set_curator_backlog_ready().unwrap();
+    curate_by_hand(&mut library, meetings[0]);
+    library
+        .set_setting(
+            setting_key::CURATOR_BACKLOG_REREAD,
+            "private-corrupt-marker",
+        )
+        .unwrap();
+    // Unreadable means done, before and after the pass looks at it (CU-20).
+    assert!(!library.needs_backlog_reread(recent).unwrap());
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+    assert!(!library.needs_backlog_reread(recent).unwrap());
+    assert_eq!(
+        library
+            .setting(setting_key::CURATOR_BACKLOG_REREAD)
+            .unwrap()
+            .as_deref(),
+        Some(Id::nil().to_string().as_str())
+    );
 }

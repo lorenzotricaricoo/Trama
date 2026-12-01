@@ -58,20 +58,29 @@ impl JobPayload {
     }
 }
 
+/// Name of the event sent to every window when the knowledge changes.
+pub const KNOWLEDGE_EVENT: &str = "knowledge";
+
+/// The payload of [`KNOWLEDGE_EVENT`]: the revision, which only grows while the app
+/// runs, and the read models that changed.
 #[derive(Clone, Serialize)]
 struct KnowledgeEvent {
     revision: u64,
     kinds: Vec<KnowledgeKind>,
 }
 
-/// The only producer of the window event, for commands and workers alike.
+/// The only producer of [`KNOWLEDGE_EVENT`], for commands, jobs, the purge and starting
+/// over alike: the core reports every commit that changed the knowledge.
 pub fn observe_knowledge<R: Runtime>(
     library: &mut Library,
     app: AppHandle<R>,
 ) -> trama_core::storage::Result<()> {
     library.observe_knowledge(move |revision, kinds| {
-        if let Err(err) = app.emit("knowledge", KnowledgeEvent { revision, kinds }) {
-            eprintln!("trama: cannot send a knowledge event: {err}");
+        if app
+            .emit(KNOWLEDGE_EVENT, KnowledgeEvent { revision, kinds })
+            .is_err()
+        {
+            trama_core::diagnostic!("WARN", "cannot send a knowledge event to the frontend");
         }
     })
 }
@@ -81,8 +90,11 @@ struct DesktopEvents<R: Runtime>(AppHandle<R>);
 impl<R: Runtime> trama_core::jobs::EventSink for DesktopEvents<R> {
     fn send(&self, event: JobEvent) {
         let app = &self.0;
-        if let Err(err) = app.emit(JOB_EVENT, JobPayload::new(&event.job, event.progress)) {
-            eprintln!("trama: cannot send a job event to the frontend: {err}");
+        if app
+            .emit(JOB_EVENT, JobPayload::new(&event.job, event.progress))
+            .is_err()
+        {
+            trama_core::diagnostic!("WARN", "cannot send a job event to the frontend");
         }
         crate::recording::on_job(app, &event.job);
         crate::activity::on_job(app, &event.job, event.progress);

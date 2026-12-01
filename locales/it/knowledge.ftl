@@ -99,6 +99,27 @@ project-timeline-created = progetto creato
 project-load-failed-title = Non riesco ad aprire questo progetto
 project-load-failed-body = Forse è stato rimosso. Le sue fonti sono ancora in Fonti.
 
+## Elementi meno certi (ADR 0010): quello che il curatore ha registrato sotto la sua
+## soglia, piegato sotto gli elementi certi di una lista.
+
+# La riga piegata sotto gli elementi certi di una lista.
+less-certain-more = { $count ->
+    [one] Un altro, meno certo
+   *[other] Altri { $count }, meno certi
+}
+# La riga piegata di una lista senza elementi certi.
+less-certain-only = { $count ->
+    [one] 1 meno certo
+   *[other] { $count } meno certi
+}
+# La riga una volta aperta, sopra gli elementi meno certi.
+less-certain-open = { $count ->
+    [one] Meno certo · 1
+   *[other] Meno certi · { $count }
+}
+# Accanto a un risultato della ricerca meno certo.
+less-certain-hint = meno certo
+
 ## Modificare un progetto
 
 project-style-title = Icona e colore · { $name }
@@ -355,6 +376,8 @@ brief-aliases = Chiamato anche: { $aliases }
 brief-due = entro il { $date }
 brief-meeting = meeting
 brief-note = nota
+# La sezione del brief con gli elementi meno certi.
+brief-less-certain = Meno certi (citati, non confermati)
 
 ## Dubbi: la coda di revisione, una carta alla volta
 

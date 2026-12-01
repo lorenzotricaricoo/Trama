@@ -26,6 +26,7 @@ mod search;
 mod settings;
 mod shortcut;
 mod source_knowledge;
+mod start_over;
 mod summary;
 mod trash;
 mod tray;
@@ -171,26 +172,20 @@ struct LibraryOpening<T> {
 /// library is opened instead when `may_fall_back`, and the user is told; the chosen
 /// location stays saved, so it is tried again at the next start. Never fails: without
 /// any library the app still starts and says so.
-fn open_with_fallback<T, E: std::fmt::Display>(
+fn open_with_fallback<T, E>(
     wanted: &Path,
     default: &Path,
     may_fall_back: bool,
     mut open: impl FnMut(&Path) -> Result<T, E>,
 ) -> LibraryOpening<T> {
-    let err = match open(wanted) {
-        Ok(core) => {
-            return LibraryOpening {
-                core: Some(core),
-                dir: wanted.to_path_buf(),
-                notice: None,
-            };
-        }
-        Err(err) => err,
-    };
-    eprintln!(
-        "trama: cannot open the library in {}: {err}",
-        wanted.display()
-    );
+    if let Ok(core) = open(wanted) {
+        return LibraryOpening {
+            core: Some(core),
+            dir: wanted.to_path_buf(),
+            notice: None,
+        };
+    }
+    trama_core::diagnostic!("WARN", "cannot open the configured library");
     let failed = |dir: &Path| LibraryOpening {
         core: None,
         dir: dir.to_path_buf(),
@@ -211,11 +206,8 @@ fn open_with_fallback<T, E: std::fmt::Display>(
                 Some(wanted),
             )),
         },
-        Err(err) => {
-            eprintln!(
-                "trama: cannot open the default library in {} either: {err}",
-                default.display()
-            );
+        Err(_) => {
+            trama_core::diagnostic!("WARN", "cannot open the default library");
             failed(default)
         }
     }
@@ -266,14 +258,20 @@ fn start_core<R: Runtime>(
         .allow_directory(library.root().join(trama_core::storage::AUDIO_DIR), true)?;
     let recovery = library.recovery();
     if !recovery.is_empty() {
-        eprintln!("trama: recovered after an unclean stop: {recovery:?}");
+        trama_core::diagnostic!(
+            "INFO",
+            "recovered: {} jobs requeued, {} jobs failed, {} recordings interrupted",
+            recovery.requeued_jobs.len(),
+            recovery.failed_jobs.len(),
+            recovery.interrupted_recordings.len()
+        );
     }
     // A recording cut short by the stop: its headers count only up to the last
     // checkpoint, so the page would play, and a new transcription read, less than the
     // files hold.
     for &id in &recovery.interrupted_recordings {
-        if let Err(err) = trama_core::capture::repair_meeting_audio(library.root(), id) {
-            eprintln!("trama: cannot repair the audio of meeting {id}: {err}");
+        if trama_core::capture::repair_meeting_audio(library.root(), id).is_err() {
+            trama_core::diagnostic!("WARN", "cannot repair the audio of meeting {id}");
         }
     }
     let library = Arc::new(Mutex::new(library));
@@ -320,6 +318,10 @@ fn recording_texts(l10n: &Localizer) -> recording::Texts {
 /// Starts the desktop app.
 pub fn run() {
     let context = tauri::generate_context!();
+    // First, before anything is logged: the development build (`Trama Dev`) keeps its own
+    // log folder, as it keeps its own library.
+    trama_core::diagnostics::initialize(context.config().identifier.ends_with(".dev"));
+    trama_core::diagnostics::log_panics();
     let login_item = background::login_item_name(&context.config().identifier);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -358,6 +360,10 @@ pub fn run() {
             settings::choose_library_folder,
             settings::set_library_location,
             settings::reveal_library,
+            settings::reveal_logs,
+            start_over::start_over_state,
+            start_over::clear_curator_knowledge,
+            start_over::delete_library,
             settings::library_settings,
             settings::set_library_settings,
             settings::audio_retention_impact,
@@ -466,8 +472,8 @@ pub fn run() {
                 if window.label() == recording::RECORDING_WINDOW {
                     // Closing the panel only hides it: the recording goes on, and the
                     // main window can show the panel again.
-                    if let Err(err) = window.hide() {
-                        eprintln!("trama: cannot hide the recording panel: {err}");
+                    if window.hide().is_err() {
+                        trama_core::diagnostic!("WARN", "cannot hide the recording panel");
                     }
                 } else {
                     // Closing the main window keeps Trama in the menu bar, with recording
@@ -498,7 +504,13 @@ pub fn run() {
             if let Some(core) = opening.core {
                 match trama_core::jobs::lock(&core.library).active_jobs() {
                     Ok(jobs) => activity::seed(app.handle(), &jobs),
-                    Err(err) => eprintln!("trama: cannot read the queued jobs: {err}"),
+                    Err(err) => {
+                        trama_core::diagnostic!(
+                            "WARN",
+                            "cannot read the queued jobs: {}",
+                            err.code()
+                        );
+                    }
                 }
                 app.manage(core);
             }

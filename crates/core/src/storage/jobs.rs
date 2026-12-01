@@ -50,8 +50,8 @@ text_enum! {
         DeleteAudio = "delete_audio",
         /// Run the curator on a source's current sealed version (phase 2).
         Curate = "curate",
-        /// The curator's periodic pass over the whole knowledge (duplicates, conflicts,
-        /// stale actions); it has no target.
+        /// The curator's periodic pass over the whole knowledge (people and projects
+        /// created twice); it has no target.
         Maintain = "maintain",
         /// Write a new version of a stale project or person page (phase 2); the target is
         /// a page.
@@ -245,7 +245,11 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
     tx.commit()?;
     // Housekeeping, after the repairs: it never stops the library from opening.
     if let Err(err) = super::replies::forget_unused(conn, now) {
-        eprintln!("trama: cannot forget the curator replies no job will use: {err}");
+        crate::diagnostic!(
+            "WARN",
+            "cannot forget the curator replies no job will use: {}",
+            err.code()
+        );
     }
     Ok(recovery)
 }

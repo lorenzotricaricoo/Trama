@@ -36,7 +36,7 @@ from .runner import ModelState
 from .text import approx_tokens
 
 TASK = "page_writing"
-PROMPT_VERSION = "pages-v2"
+PROMPT_VERSION = "pages-v3"
 FORMAT_HINT = "\nRespond with the JSON object only."
 DEFAULT_MAX_TOKENS = 4096
 SECTIONS = {"project": ["goal", "state"], "person": ["role", "work", "actions"]}

@@ -8,12 +8,17 @@
 //!
 //! Facts are listed oldest first, at most [`MAX_FACTS`] per section (the most recent), with
 //! at most [`MAX_QUOTES`] quotes each. Quotes from sources in the trash are left out.
+//!
+//! An item that is not confident ([`crate::curator::confidence`]) is a fact marked
+//! `uncertain`: the writer may say it only as something that was mentioned (ADR 0010).
+//! When a section has more facts than it holds, its confident facts are kept first, and
+//! the less certain ones fill the room left.
 
 use std::collections::HashMap;
 
 use super::{Fact, PageHeader, PageInput, Quote, SectionInput};
-use crate::curator::labels;
 use crate::curator::prompt::one_line;
+use crate::curator::{confidence, labels};
 use crate::storage::{
     Evidence, Id, Item, ItemFilter, ItemKind, ItemState, ItemWithEvidence, Library, Page,
     PageCitation, PageSubject, Result, TargetKind, Timestamp, date_of,
@@ -91,6 +96,33 @@ fn latest<T>(mut list: Vec<T>, max: usize) -> Vec<T> {
         list.drain(..list.len() - max);
     }
     list
+}
+
+/// At most `max` facts of a list kept oldest first: the most recent confident ones, then
+/// the most recent less certain ones in the room left, still oldest first.
+fn confident_first(facts: Vec<Fact>, max: usize) -> Vec<Fact> {
+    if facts.len() <= max {
+        return facts;
+    }
+    let confident = facts.iter().filter(|f| !f.uncertain).count();
+    let mut sure_room = confident.min(max);
+    let mut unsure_room = max - sure_room;
+    let mut kept: Vec<Fact> = facts
+        .into_iter()
+        .rev()
+        .filter(|fact| {
+            let room = if fact.uncertain {
+                &mut unsure_room
+            } else {
+                &mut sure_room
+            };
+            let keep = *room > 0;
+            *room = room.saturating_sub(1);
+            keep
+        })
+        .collect();
+    kept.reverse();
+    kept
 }
 
 impl Reader<'_> {
@@ -198,6 +230,7 @@ impl Reader<'_> {
             project,
             source: String::new(),
             quotes,
+            uncertain: !confidence::item_is_confident(self.library, item)?,
         }))
     }
 
@@ -213,7 +246,7 @@ impl Reader<'_> {
                 facts.push(fact);
             }
         }
-        Ok(latest(facts, max))
+        Ok(confident_first(facts, max))
     }
 
     fn mentions(&mut self, evidence: &[Evidence], max: usize) -> Result<Vec<Fact>> {
@@ -260,9 +293,14 @@ impl Reader<'_> {
         goal.extend(of(ItemKind::Decision, ItemState::Active));
         goal.sort_by_key(|e| (e.item.created_at, e.item.id));
 
-        let mut done = of(ItemKind::Action, ItemState::Done);
-        done.sort_by_key(|e| (e.item.updated_at, e.item.id));
-        let done = latest(done, RECENTLY_DONE);
+        // The latest closed actions, the confident ones first (#213), like every section.
+        let mut done = Vec::new();
+        for entry in of(ItemKind::Action, ItemState::Done) {
+            let confident = confidence::item_is_confident(self.library, &entry.item)?;
+            done.push((confident, entry));
+        }
+        done.sort_by_key(|(confident, e)| (*confident, e.item.updated_at, e.item.id));
+        let done = latest(done, RECENTLY_DONE).into_iter().map(|(_, e)| e);
         let mut state: Vec<&ItemWithEvidence> = of(ItemKind::Decision, ItemState::Active);
         state.extend(of(ItemKind::Action, ItemState::Open));
         state.extend(done);

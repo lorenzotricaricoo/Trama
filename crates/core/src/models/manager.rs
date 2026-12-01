@@ -99,7 +99,7 @@ impl Shared {
     /// Like [`Self::emit`], for the worker, which has no caller to return an error to.
     fn emit_or_log(&self, inner: &Inner) {
         if let Err(err) = self.emit(inner) {
-            eprintln!("trama: cannot read the model status: {err}");
+            crate::diagnostic!("WARN", "cannot read the model status: {}", err.code());
         }
     }
 
@@ -261,12 +261,12 @@ fn work(shared: &Shared, id: u64, task: Task, cancel: &AtomicBool) {
         Ok(Ok(())) | Ok(Err(ModelError::Cancelled)) => None,
         Ok(Err(err)) => {
             // Surfaced to the interface through the status, and logged (A4).
-            eprintln!("trama: model {task:?} failed: {err}");
+            crate::diagnostic!("WARN", "model {task:?} failed: {}", err.code());
             Some(err.code())
         }
         Err(_) => {
-            // The panic message is already on stderr.
-            eprintln!("trama: model {task:?} panicked");
+            // Where it panicked is logged by the panic hook, when the app set it.
+            crate::diagnostic!("ERROR", "model {task:?} panicked");
             Some(PANICKED)
         }
     };

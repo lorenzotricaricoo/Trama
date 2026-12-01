@@ -454,13 +454,16 @@ function ItemResult({ hit }: { hit: ItemHit }) {
   const { t } = useI18n();
   const kind = ITEM_KINDS[hit.item.kind];
   const KindIcon = kind.icon;
-  const meta = [t(kind.label), hit.project?.name].filter(Boolean).join(' · ');
+  // A less certain item says so, quietly, as its row does in the lists (ADR 0010).
+  const unsure = hit.item.confident ? null : t('less-certain-hint');
+  const meta = [t(kind.label), hit.project?.name, unsure].filter(Boolean).join(' · ');
   return (
     <MenuItem
       id={`${KEY.item}${hit.item.id}`}
       className="cmd-item cmd-hit"
+      data-unsure={unsure !== null || undefined}
       textValue={`${t(kind.label)}: ${hit.item.text}`}
-      aria-label={[`${t(kind.label)}: ${hit.item.text}`, hit.project?.name]
+      aria-label={[`${t(kind.label)}: ${hit.item.text}`, hit.project?.name, unsure]
         .filter(Boolean)
         .join(', ')}
     >

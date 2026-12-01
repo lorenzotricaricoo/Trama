@@ -1882,6 +1882,11 @@ button {
   white-space: nowrap;
 }
 
+/* A less certain item (ADR 0010): its text in the secondary colour until it is focused. */
+.cmd-hit[data-unsure]:not([data-focused]) .cmd-item-text {
+  color: var(--mute);
+}
+
 /* An item found by the command bar, highlighted on its page for a moment. */
 [data-item] {
   transition:
@@ -2960,6 +2965,23 @@ button {
 .home-crow:hover + .home-crow,
 .home-crow:focus-within + .home-crow {
   border-top-color: transparent;
+}
+
+/* A change about a less certain item (ADR 0010), folded under the others. */
+.home-crow[data-unsure] .home-name {
+  color: var(--mute);
+}
+
+/* Under them, when only the latest are listed: a quiet line, not a row to act on. */
+.home-crow.home-listed {
+  display: block;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.home-crow.home-listed:hover {
+  border-top-color: var(--line);
+  background: none;
 }
 
 .home-tag {

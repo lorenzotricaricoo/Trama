@@ -51,7 +51,10 @@ use crate::storage::PageCitation;
 /// - `pages-v1`: goal and state of a project; role, work and open actions of a person.
 /// - `pages-v2`: a section with nothing to cite is left out, instead of every section
 ///   listed being written.
-pub const PAGE_PROMPT_VERSION: &str = "pages-v2";
+/// - `pages-v3`: a fact that is not confident is marked `uncertain`, and the page says it
+///   only as something that was mentioned (ADR 0010). Pages written with `pages-v2` are
+///   not written again for it: a section is rewritten when its facts change.
+pub const PAGE_PROMPT_VERSION: &str = "pages-v3";
 
 pub(crate) const PAGE_PROMPT: &str = include_str!("../prompts/page_writing.txt");
 pub(crate) const PAGE_SCHEMA: &str = include_str!("../schemas/page_writing.schema.json");
@@ -129,6 +132,11 @@ pub struct Fact {
     pub source: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quotes: Vec<Quote>,
+    /// An item that is not confident ([`crate::curator::confidence`]): the page may say
+    /// it only as something that was mentioned. Left out when false, so a confident fact
+    /// reads, and fingerprints, as it did before the field existed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uncertain: bool,
 }
 
 /// The facts of one section.
@@ -362,7 +370,8 @@ fn check(value: &Value, input: &PageInput, labels: &Labels) -> Result<(), Provid
     ))
 }
 
-/// Drops the oldest facts of the largest sections until the request fits the model.
+/// Drops the oldest facts of the largest sections until the request fits the model: the
+/// less certain ones first, while the section has any.
 fn fit(input: &PageInput, room: u32) -> PageInput {
     let mut input = input.clone();
     loop {
@@ -379,7 +388,8 @@ fn fit(input: &PageInput, room: u32) -> PageInput {
             return input;
         };
         // Facts are listed oldest first.
-        largest.facts.remove(0);
+        let oldest = largest.facts.iter().position(|f| f.uncertain).unwrap_or(0);
+        largest.facts.remove(oldest);
     }
 }
 
@@ -814,6 +824,34 @@ mod tests {
         assert!(system_prompt("en").contains("Write in English."));
         assert!(!system_prompt("en").contains("Italian"));
         assert!(system_prompt("it").ends_with("Respond with the JSON object only.\n"));
+    }
+
+    /// A request too large for the model loses its less certain facts before the
+    /// confident ones, even when those are older.
+    #[test]
+    fn a_request_too_large_drops_the_less_certain_facts_first() {
+        let fact = |id: &str, uncertain: bool| Fact {
+            id: id.to_owned(),
+            kind: "decision".to_owned(),
+            text: format!("Una decisione abbastanza lunga da contare, numero {id}"),
+            uncertain,
+            ..Fact::default()
+        };
+        let input = PageInput {
+            page: PageHeader::default(),
+            sections: vec![SectionInput {
+                key: "state".to_owned(),
+                facts: vec![fact("a", false), fact("b", true), fact("c", false)],
+            }],
+        };
+        let room = estimate_tokens(&user_message(&input)) - 1;
+        let fitted = fit(&input, room);
+        let ids: Vec<&str> = fitted.sections[0]
+            .facts
+            .iter()
+            .map(|f| f.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["a", "c"]);
     }
 
     #[test]

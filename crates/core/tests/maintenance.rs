@@ -10,11 +10,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::http::{MockServer, Recorded, Reply};
-use common::{DAY, MINUTE, ManualClock, library};
+use common::{DAY, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Maintain;
-use trama_core::curator::maintain::{self, MAINTAIN_AFTER_CURATIONS, STALE_ACTION_DAYS};
+use trama_core::curator::maintain::{self, MAINTAIN_AFTER_CURATIONS};
 use trama_core::jobs::{EventSink, JobEvent, Runner, SharedLibrary, lock};
 use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
 use trama_core::storage::*;
@@ -47,20 +47,27 @@ impl Events {
         (Arc::new(sink), Self(rx))
     }
 
-    /// Waits until the maintenance pass `id` finishes, and returns it. Other passes are
-    /// skipped: the runner's first sweep may queue and finish one of its own first.
+    /// Waits until the maintenance pass `id` finishes, or is paused by the budget, and
+    /// returns it. Other passes are skipped: the runner's first sweep may queue and finish
+    /// one of its own first.
     #[track_caller]
     fn pass_settles(&self, id: Id) -> Job {
         let deadline = Instant::now() + PATIENCE;
         let mut seen = Vec::new();
+        // A pass resumed after a pause is queued with the pause's code until it runs.
+        let mut ran = false;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             let Ok(event) = self.0.recv_timeout(left) else {
                 panic!("the pass did not finish; seen: {seen:#?}");
             };
+            ran |= event.job.id == id && event.job.state == JobState::Running;
+            let paused = ran
+                && event.job.state == JobState::Queued
+                && event.job.error_code.as_deref() == Some(JOB_ERROR_BUDGET_EXCEEDED);
             let done = event.job.id == id
                 && event.progress.is_none()
-                && matches!(event.job.state, JobState::Done | JobState::Failed);
+                && (paused || matches!(event.job.state, JobState::Done | JobState::Failed));
             if done {
                 return event.job;
             }
@@ -129,11 +136,6 @@ impl Setup {
     /// Runs one maintenance pass and returns the job.
     fn pass(&self) -> Job {
         self.pass_with(Maintain::new(self.secrets.clone(), config()))
-    }
-
-    /// Runs one maintenance pass in a time zone `utc_offset` minutes from UTC.
-    fn pass_in(&self, utc_offset: fn(Timestamp) -> i32) -> Job {
-        self.pass_with(Maintain::new(self.secrets.clone(), config()).with_utc_offset(utc_offset))
     }
 
     fn pass_with(&self, handler: Maintain) -> Job {
@@ -520,8 +522,10 @@ fn without_a_model_only_what_needs_none_is_asked() {
     assert_eq!(merge.after["merged_into_id"], json!(sara.to_string()));
 }
 
+/// Two projects that may be the same are asked about; two decisions that may conflict
+/// are not, and the model is not asked about them (ADR 0010).
 #[test]
-fn duplicate_projects_and_conflicting_decisions_become_doubts() {
+fn duplicate_projects_become_doubts_and_conflicting_decisions_do_not() {
     let server = MockServer::start_with(judge);
     let setup = Setup::new(&server, true);
     let (orsa, orsa_app, old, new) = {
@@ -575,14 +579,10 @@ fn duplicate_projects_and_conflicting_decisions_become_doubts() {
     let kinds: Vec<DoubtKind> = doubts.iter().map(|d| d.kind).collect();
     assert_eq!(
         kinds,
-        [
-            DoubtKind::SameProject,
-            DoubtKind::SameProject,
-            DoubtKind::ReplaceDecision
-        ],
+        [DoubtKind::SameProject, DoubtKind::SameProject],
         "{doubts:#?}"
     );
-    let merged: Vec<(Option<Id>, Value)> = doubts[..2]
+    let merged: Vec<(Option<Id>, Value)> = doubts
         .iter()
         .map(|d| {
             let change = &d.question.options[0].changes[0];
@@ -594,23 +594,26 @@ fn duplicate_projects_and_conflicting_decisions_become_doubts() {
         merged.contains(&(Some(orsa_app), json!(orsa.to_string()))),
         "{merged:?}"
     );
-    let replace = &doubts[2].question.options[0].changes[0];
-    assert_eq!(replace.target_id, Some(old));
-    assert_eq!(replace.after["replaced_by_id"], json!(new.to_string()));
-    assert_eq!(replace.after["state"], json!("replaced"));
-    // Saying yes replaces the old decision.
-    drop(library);
-    setup
-        .lib()
-        .answer_doubt(doubts[2].id, DoubtAnswer::choose("yes"))
-        .unwrap();
-    let old = setup.lib().item(old).unwrap().item;
-    assert_eq!(old.state, ItemState::Replaced);
-    assert_eq!(old.replaced_by_id, Some(new));
+    // The decisions were not sent to the model, and nothing changed them.
+    let checks: Vec<Value> = server
+        .requests()
+        .iter()
+        .flat_map(candidates)
+        .map(|c| c["check"].clone())
+        .collect();
+    assert_eq!(checks, [json!("same_project")], "{checks:?}");
+    for decision in [old, new] {
+        assert_eq!(
+            library.item(decision).unwrap().item.state,
+            ItemState::Active
+        );
+    }
 }
 
+/// An action nobody mentions any more, while its project goes on, is not asked about:
+/// its state is the curator's to keep, from what sources say (ADR 0010).
 #[test]
-fn an_action_never_mentioned_again_is_asked_about_after_thirty_days() {
+fn an_action_never_mentioned_again_is_not_asked_about() {
     let server = MockServer::start_with(deny);
     let setup = Setup::new(&server, true);
     let action = {
@@ -631,110 +634,19 @@ fn an_action_never_mentioned_again_is_asked_about_after_thirty_days() {
             "Preparo io il piano di comunicazione",
         )
     };
-    // Thirty days of silence, but nothing new in the project either: nothing to ask.
-    setup.clock.advance((STALE_ACTION_DAYS + 1) * DAY);
-    setup.pass();
-    assert!(setup.lib().open_doubts().unwrap().is_empty());
-
-    // The project goes on without mentioning it.
+    // Two months of silence about it, while the project goes on.
+    setup.clock.advance(60 * DAY);
     {
         let mut library = setup.lib();
         let orsa = library.projects().unwrap()[0].id;
         let now = setup.clock.now();
         meeting(&mut library, now, "Parliamo del budget.", Some(orsa));
     }
-    setup.pass();
-    let doubts = setup.lib().open_doubts().unwrap();
-    assert_eq!(doubts.len(), 1, "{doubts:#?}");
-    assert_eq!(doubts[0].kind, DoubtKind::CloseAction);
-    assert_eq!(doubts[0].question.confidence, Some(0.5));
-    let question = &doubts[0].question;
-    let keys: Vec<&str> = question.options.iter().map(|o| o.key.as_str()).collect();
-    assert_eq!(keys, ["open", "done", "dropped"]);
-    assert_eq!(question.proposal, "done");
-    assert!(question.options[0].changes.is_empty());
-    let close = &question.options[1].changes[0];
-    assert_eq!(close.operation, Operation::Close);
-    assert_eq!(close.target_id, Some(action));
-    assert_eq!(close.after["state"], "done");
-    assert_eq!(question.options[2].changes[0].after["state"], "dropped");
-    assert_eq!(
-        doubts[0].evidence[0].quote,
-        "Preparo io il piano di comunicazione"
-    );
-
-    // "Still open": not asked again for another thirty days.
-    setup
-        .lib()
-        .answer_doubt(doubts[0].id, DoubtAnswer::choose("open"))
-        .unwrap();
-    setup.clock.advance(2 * DAY);
-    setup.pass();
-    assert!(setup.lib().open_doubts().unwrap().is_empty());
-    setup.clock.advance(STALE_ACTION_DAYS * DAY);
-    {
-        let mut library = setup.lib();
-        let orsa = library.projects().unwrap()[0].id;
-        let now = setup.clock.now();
-        meeting(&mut library, now, "Ancora budget.", Some(orsa));
-    }
-    setup.pass();
-    assert_eq!(setup.lib().open_doubts().unwrap().len(), 1);
-}
-
-#[test]
-fn an_action_due_today_is_not_stale_late_in_the_evening() {
-    // B15: the deadline is a date of the user's time zone (the header of the source gives
-    // the model the local date), so "today" must be too. In New York (UTC-5) at 23:30 it
-    // is already the next day in UTC.
-    const NEW_YORK: fn(Timestamp) -> i32 = |_| -5 * 60;
-    let server = MockServer::start_with(deny);
-    let setup = Setup::new(&server, true);
-    {
-        let mut library = setup.lib();
-        let orsa = project(&mut library, "Orsa", &[]);
-        let first = meeting(
-            &mut library,
-            ManualClock::START,
-            "Preparo io il piano entro il 19 febbraio.",
-            Some(orsa),
-        );
-        let action = item(
-            &mut library,
-            ItemKind::Action,
-            "Preparare il piano",
-            orsa,
-            &first,
-            "Preparo io il piano entro il 19 febbraio",
-        );
-        library
-            .apply_change(NewChange::update(
-                Actor::User,
-                TargetKind::Item,
-                action,
-                fields(json!({"due_on": "2027-02-19"})),
-            ))
-            .unwrap();
-    }
-    // START is 2027-01-15 08:00 UTC; now 2027-02-20 04:30 UTC, 2027-02-19 23:30 in New
-    // York: the action has had no news for over thirty days, and the project went on.
-    setup.clock.advance(36 * DAY - 210 * MINUTE);
-    {
-        let mut library = setup.lib();
-        let orsa = library.projects().unwrap()[0].id;
-        let now = setup.clock.now();
-        meeting(&mut library, now, "Parliamo del budget.", Some(orsa));
-    }
-    setup.pass_in(NEW_YORK);
-    let doubts = setup.lib().open_doubts().unwrap();
-    assert!(doubts.is_empty(), "due today, not stale: {doubts:#?}");
-
-    // One hour later it is the 20th in New York too: the deadline has passed.
-    setup.clock.advance(60 * MINUTE);
-    setup.pass_in(NEW_YORK);
-    let doubts = setup.lib().open_doubts().unwrap();
-    assert_eq!(doubts.len(), 1, "{doubts:#?}");
-    assert_eq!(doubts[0].kind, DoubtKind::CloseAction);
+    assert_eq!(setup.pass().state, JobState::Done);
+    let library = setup.lib();
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert!(server.requests().is_empty());
+    assert_eq!(library.item(action).unwrap().item.state, ItemState::Open);
 }
 
 #[test]
@@ -917,4 +829,187 @@ fn a_maintenance_reply_still_cut_is_asked_again_in_halves() {
         .map(|d| d.kind)
         .collect();
     assert_eq!(kinds, [DoubtKind::SamePerson, DoubtKind::SameProject]);
+}
+
+#[test]
+fn a_missing_key_is_reported_by_the_maintenance_job() {
+    let server = MockServer::start();
+    let setup = Setup::new(&server, true);
+    let job = setup.pass_with(Maintain::new(Arc::new(MemorySecrets::new()), config()));
+    assert_eq!(job.error_code.as_deref(), Some("missing_key"));
+}
+
+/// The Espositos, who need the model, and Marea, a project that is another's alias: an
+/// exact duplicate that needs none.
+fn duplicates_with_and_without_a_model(library: &mut Library) {
+    two_espositos(library);
+    project(library, "Marea", &[]);
+    project(library, "Data warehouse", &["Marea"]);
+}
+
+/// The kinds of the open doubts, sorted.
+fn open_kinds(library: &Library) -> Vec<String> {
+    let mut kinds: Vec<String> = library
+        .open_doubts()
+        .unwrap()
+        .iter()
+        .map(|d| format!("{:?}", d.kind))
+        .collect();
+    kinds.sort();
+    kinds
+}
+
+/// Without the key the pass still asks what needs no model, then fails with
+/// `missing_key`; its retries and later passes do not ask it again (CU-15).
+#[test]
+fn without_the_key_what_needs_no_model_is_asked_once_and_the_pass_fails() {
+    let server = MockServer::start_with(judge);
+    let setup = Setup::new(&server, true);
+    duplicates_with_and_without_a_model(&mut setup.lib());
+    let no_key = || Maintain::new(Arc::new(MemorySecrets::new()), config());
+
+    let job = setup.pass_with(no_key());
+    assert_eq!(job.state, JobState::Failed);
+    assert_eq!(job.error_code.as_deref(), Some("missing_key"));
+    assert!(server.requests().is_empty());
+    assert_eq!(open_kinds(&setup.lib()), ["SameProject"]);
+
+    // Again without the key: the same doubt, not a second one.
+    assert_eq!(
+        setup.pass_with(no_key()).error_code.as_deref(),
+        Some("missing_key")
+    );
+    assert_eq!(open_kinds(&setup.lib()), ["SameProject"]);
+
+    // With the key, the model is asked about the Espositos only.
+    assert_eq!(setup.pass().state, JobState::Done);
+    assert!(!server.requests().is_empty());
+    assert_eq!(open_kinds(&setup.lib()), ["SamePerson", "SameProject"]);
+}
+
+/// Over the budget the pass still asks what needs no model, then waits for the budget
+/// without calling the model; once the budget allows it, the same pass goes on without
+/// asking it again (CU-15).
+#[test]
+fn over_the_budget_what_needs_no_model_is_asked_and_the_pass_waits() {
+    let server = MockServer::start_with(judge);
+    let setup = Setup::new(&server, true);
+    {
+        let mut library = setup.lib();
+        duplicates_with_and_without_a_model(&mut library);
+        let provider = library.providers().unwrap()[0].id;
+        library
+            .set_model_prices(
+                provider,
+                MODEL,
+                ModelPrices {
+                    input_micros: Some(1_000_000),
+                    output_micros: Some(1_000_000),
+                },
+            )
+            .unwrap();
+        // A million tokens cost 1, over a budget of 0.5.
+        library
+            .record_usage(&UsageRecord {
+                provider_id: provider,
+                model_id: MODEL.into(),
+                task: Some(ModelTask::Extraction),
+                input_tokens: 1_000_000,
+                output_tokens: 0,
+            })
+            .unwrap();
+        let mut settings = library.library_settings().unwrap();
+        settings.usage.monthly_budget_micros = Some(500_000);
+        settings.usage.enforce_budget = true;
+        library.set_library_settings(&settings).unwrap();
+    }
+
+    let paused = setup.pass();
+    assert_eq!(paused.state, JobState::Queued);
+    assert_eq!(
+        paused.error_code.as_deref(),
+        Some(JOB_ERROR_BUDGET_EXCEEDED)
+    );
+    assert!(server.requests().is_empty(), "no call over the budget");
+    assert_eq!(open_kinds(&setup.lib()), ["SameProject"]);
+
+    // Raising the budget lets the same pass run again.
+    {
+        let mut library = setup.lib();
+        let mut settings = library.library_settings().unwrap();
+        settings.usage.monthly_budget_micros = Some(50_000_000);
+        library.set_library_settings(&settings).unwrap();
+    }
+    let resumed = setup.pass();
+    assert_eq!(resumed.id, paused.id);
+    assert_eq!(resumed.state, JobState::Done);
+    assert!(!server.requests().is_empty());
+    assert_eq!(open_kinds(&setup.lib()), ["SamePerson", "SameProject"]);
+}
+
+#[test]
+fn diagnostics_do_not_contain_provider_or_source_data() {
+    const TEST: &str = "diagnostics_do_not_contain_provider_or_source_data";
+    const CHILD: &str = "TRAMA_TEST_DIAGNOSTICS_CHILD";
+    const SOURCE: &str = "private-source-body-for-diagnostics";
+    const QUOTE: &str = "private-evidence-quote-for-diagnostics";
+    const RESPONSE: &str = "private-provider-response-for-diagnostics";
+
+    if std::env::var_os(CHILD).is_some() {
+        let server = MockServer::start_with(|_: &Recorded| {
+            Reply::json(400, json!({"error": {"message": RESPONSE}}).to_string())
+        });
+        let setup = Setup::new(&server, true);
+        {
+            let mut library = setup.lib();
+            let project = project(&mut library, "Diagnostics", &[]);
+            let first = meeting(&mut library, ManualClock::START, SOURCE, Some(project));
+            let second = meeting(
+                &mut library,
+                ManualClock::START + DAY,
+                SOURCE,
+                Some(project),
+            );
+            person(&mut library, "Roberto Esposito", "", &first, QUOTE);
+            person(&mut library, "Bob Esposito", "", &second, QUOTE);
+        }
+        let job = setup.pass();
+        assert_eq!(job.state, JobState::Failed);
+        assert!(!server.requests().is_empty());
+        return;
+    }
+
+    // The logger resolves the override once per process.
+    let logs = tempfile::tempdir().unwrap();
+    let result = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", TEST])
+        .env("TRAMA_LOGS", logs.path())
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+    let contents = std::fs::read_dir(logs.path())
+        .unwrap()
+        .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(contents.contains("(maintain) failed:"), "{contents}");
+    common::assert_no_fixture_words(
+        &contents,
+        &[
+            SOURCE,
+            QUOTE,
+            KEY,
+            RESPONSE,
+            "Diagnostics",
+            "Roberto Esposito",
+            "Bob Esposito",
+        ],
+        // The key's word that the log uses on its own, in the pass's report line.
+        &["maintenance"],
+    );
 }

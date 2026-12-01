@@ -97,6 +97,8 @@ function overview(overrides: Partial<HomeOverview> = {}): HomeOverview {
         fromDoubt: false,
       },
     ],
+    uncertainChanges: [],
+    uncertainCount: 0,
     projects: [{ ...ATLAS, lastActivity: NOW - 60_000, news: 2 }],
     people: [
       {
@@ -236,6 +238,47 @@ describe('Home (phase 2)', () => {
     );
     await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'c1' }));
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith('Change undone', expect.anything()));
+  });
+
+  it('folds the changes about less certain items under the others (ADR 0010)', async () => {
+    const [decision] = overview().changes;
+    const unsure = (id: string, subject: string) => ({
+      ...decision!,
+      id,
+      subject,
+      itemKind: 'action' as const,
+    });
+    core.overview = overview({
+      uncertainChanges: [unsure('c2', 'Maybe call the vendor'), unsure('c3', 'Maybe book a room')],
+      uncertainCount: 2,
+    });
+    const { user } = showHome();
+    const changes = await screen.findByRole('region', { name: /Curator.s changes/ });
+    expect(within(changes).getByText('OAuth for the SSO')).toBeInTheDocument();
+    expect(within(changes).queryByText('Maybe call the vendor')).not.toBeInTheDocument();
+    await user.click(within(changes).getByRole('button', { name: '2 more, less certain' }));
+    const row = within(changes).getByText('Maybe call the vendor').closest('li')!;
+    expect(row).toHaveAttribute('data-unsure');
+    // Still a change of the curator's, with its Undo.
+    expect(
+      within(row).getByRole('button', { name: /Undo: New action · Maybe call the vendor/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('counts every less certain change and says when only the latest are listed', async () => {
+    // #213 review: a long meeting records more than Home lists; the count stays true.
+    const [decision] = overview().changes;
+    core.overview = overview({
+      uncertainChanges: [
+        { ...decision!, id: 'c2', subject: 'Maybe call the vendor', itemKind: 'action' },
+      ],
+      uncertainCount: 120,
+    });
+    const { user } = showHome();
+    const changes = await screen.findByRole('region', { name: /Curator.s changes/ });
+    await user.click(within(changes).getByRole('button', { name: '120 more, less certain' }));
+    expect(within(changes).getByRole('button', { name: 'Less certain · 120' })).toBeInTheDocument();
+    expect(within(changes).getByText('Showing the latest 1')).toBeInTheDocument();
   });
 
   it('keeps each change busy until its own undo ends', async () => {

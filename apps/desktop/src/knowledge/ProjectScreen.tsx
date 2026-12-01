@@ -1,7 +1,7 @@
 import { useCoreQuery } from './useCoreQuery';
 import { useKnowledgeRevision } from './useKnowledgeRevision';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle';
@@ -32,6 +32,7 @@ import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes, type CuratorNotesHandle } from './CuratorNotes';
 import { inForce, useDay } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
+import { LessCertainRow, splitByConfidence, useFolds } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
 import { Overview } from './Overview';
 import { PersonLine } from './PersonLine';
@@ -101,6 +102,20 @@ export default function ProjectScreen({
     sources: page?.sources ?? [],
     onOpenCitation,
   });
+  // Each list: its confident items, and the less certain ones folded under them (ADR 0010).
+  const items = page?.items ?? [];
+  const lists = {
+    decisions: splitByConfidence(inForce(items, 'decision')),
+    requirements: splitByConfidence(inForce(items, 'requirement')),
+    actions: splitByConfidence(inForce(items, 'action')),
+    questions: splitByConfidence(inForce(items, 'openQuestion')),
+  };
+  const folds = useFolds(focusItemId, {
+    decisions: lists.decisions.unsure,
+    requirements: lists.requirements.unsure,
+    actions: lists.actions.unsure,
+    questions: lists.questions.unsure,
+  });
 
   if (query.status === 'failed') {
     return (
@@ -167,11 +182,6 @@ export default function ProjectScreen({
       });
   };
 
-  const decisions = inForce(page.items, 'decision');
-  const requirements = inForce(page.items, 'requirement');
-  const actions = inForce(page.items, 'action');
-  const questions = inForce(page.items, 'openQuestion');
-  const open = actions.filter((action) => action.state === 'open').length;
   const noted = new Set(
     page.notes.filter((note) => note.targetKind === 'item').map((note) => note.targetId),
   );
@@ -179,6 +189,84 @@ export default function ProjectScreen({
     <Citations citations={item.citations} sources={sources} onOpen={onOpenCitation} />
   );
 
+  const decisions = lists.decisions.sure;
+  const requirements = lists.requirements.sure;
+  const actions = lists.actions.sure;
+  const questions = lists.questions.sure;
+  const open = actions.filter((action) => action.state === 'open').length;
+  type ListKey = keyof typeof lists;
+  /** The folded row of a list, and its less certain items once open. */
+  const folded = (key: ListKey, row: (item: Item) => ReactNode, check = false) => {
+    const { sure, unsure } = lists[key];
+    return (
+      <>
+        <LessCertainRow
+          count={unsure.length}
+          alone={sure.length === 0}
+          open={folds.isOpen(key)}
+          onToggle={() => folds.toggle(key)}
+          check={check}
+        />
+        {folds.isOpen(key) && unsure.map(row)}
+      </>
+    );
+  };
+  /** Nothing to show, not even folded. */
+  const none = (key: ListKey) => lists[key].sure.length === 0 && lists[key].unsure.length === 0;
+  const decisionRow = (item: Item) => (
+    <li
+      key={item.id}
+      className="pj-row pj-dec"
+      data-item={item.id}
+      data-unsure={!item.confident || undefined}
+    >
+      <span className="pj-text pj-strong">
+        {item.text}
+        {cites(item)}
+      </span>
+      <span className="pj-meta">{day(item.decidedOn ?? item.createdAt)}</span>
+    </li>
+  );
+  const requirementRow = (item: Item) => (
+    <li
+      key={item.id}
+      className="pj-row pj-dec"
+      data-item={item.id}
+      data-unsure={!item.confident || undefined}
+    >
+      <span className="pj-text">
+        {item.text}
+        {cites(item)}
+      </span>
+      <span className="pj-meta">{day(item.createdAt)}</span>
+    </li>
+  );
+  const actionRow = (item: Item) => (
+    <ActionRow
+      key={item.id}
+      item={item}
+      owner={item.ownerId ? people.get(item.ownerId) : undefined}
+      cites={cites(item)}
+      onOpenPerson={onOpenPerson}
+      hasNote={noted.has(item.id)}
+      handlers={handlers}
+      unsure={!item.confident}
+    />
+  );
+  const questionRow = (item: Item) => (
+    <li
+      key={item.id}
+      className="pj-row pj-dec"
+      data-item={item.id}
+      data-unsure={!item.confident || undefined}
+    >
+      <span className="pj-text">
+        {item.text}
+        {cites(item)}
+      </span>
+      <span className="pj-meta">{t('project-question-since', { date: day(item.createdAt) })}</span>
+    </li>
+  );
   // The timeline: decisions as they were taken, and the project's creation.
   const timeline = [
     ...decisions.map((item) => ({
@@ -275,36 +363,22 @@ export default function ProjectScreen({
         <div className="pj-grid">
           <div className="pj-col">
             <Tile title={t('project-decisions')} count={String(decisions.length)}>
-              {decisions.length === 0 ? (
+              {none('decisions') ? (
                 <p className="pj-none">{t('project-no-decisions')}</p>
               ) : (
                 <ul className="pj-rows">
-                  {decisions.map((item) => (
-                    <li key={item.id} className="pj-row pj-dec" data-item={item.id}>
-                      <span className="pj-text pj-strong">
-                        {item.text}
-                        {cites(item)}
-                      </span>
-                      <span className="pj-meta">{day(item.decidedOn ?? item.createdAt)}</span>
-                    </li>
-                  ))}
+                  {decisions.map(decisionRow)}
+                  {folded('decisions', decisionRow)}
                 </ul>
               )}
             </Tile>
             <Tile title={t('project-requirements')} count={String(requirements.length)}>
-              {requirements.length === 0 ? (
+              {none('requirements') ? (
                 <p className="pj-none">{t('project-no-requirements')}</p>
               ) : (
                 <ul className="pj-rows">
-                  {requirements.map((item) => (
-                    <li key={item.id} className="pj-row pj-dec" data-item={item.id}>
-                      <span className="pj-text">
-                        {item.text}
-                        {cites(item)}
-                      </span>
-                      <span className="pj-meta">{day(item.createdAt)}</span>
-                    </li>
-                  ))}
+                  {requirements.map(requirementRow)}
+                  {folded('requirements', requirementRow)}
                 </ul>
               )}
             </Tile>
@@ -312,38 +386,20 @@ export default function ProjectScreen({
               title={t('project-actions')}
               count={t('project-actions-count', { open, closed: actions.length - open })}
             >
-              {actions.length === 0 ? (
+              {none('actions') ? (
                 <p className="pj-none">{t('project-no-actions')}</p>
               ) : (
                 <ul className="pj-rows">
-                  {actions.map((item) => (
-                    <ActionRow
-                      key={item.id}
-                      item={item}
-                      owner={item.ownerId ? people.get(item.ownerId) : undefined}
-                      cites={cites(item)}
-                      onOpenPerson={onOpenPerson}
-                      hasNote={noted.has(item.id)}
-                      handlers={handlers}
-                    />
-                  ))}
+                  {actions.map(actionRow)}
+                  {folded('actions', actionRow, true)}
                 </ul>
               )}
             </Tile>
-            {questions.length > 0 && (
+            {!none('questions') && (
               <Tile title={t('project-questions')} count={String(questions.length)}>
                 <ul className="pj-rows">
-                  {questions.map((item) => (
-                    <li key={item.id} className="pj-row pj-dec" data-item={item.id}>
-                      <span className="pj-text">
-                        {item.text}
-                        {cites(item)}
-                      </span>
-                      <span className="pj-meta">
-                        {t('project-question-since', { date: day(item.createdAt) })}
-                      </span>
-                    </li>
-                  ))}
+                  {questions.map(questionRow)}
+                  {folded('questions', questionRow)}
                 </ul>
               </Tile>
             )}
