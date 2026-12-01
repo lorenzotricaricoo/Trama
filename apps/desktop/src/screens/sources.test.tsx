@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
 import type { Project } from '../knowledge/api';
@@ -700,5 +700,24 @@ describe('Command bar search', () => {
     act(() => release());
     expect(await screen.findByRole('menuitem', { name: /Roadmap sync/ })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('Day labels', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('shows “yesterday” on a row when the window stays open past midnight', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 10, 30, 23, 59, 30));
+    core.rows = [{ ...SYNC, occurredAt: new Date(2026, 10, 30, 10).getTime() }];
+    showSources();
+    const list = await screen.findByRole('grid', { name: 'Sources' });
+    expect(within(list).getByRole('row', { name: 'Roadmap sync' })).not.toHaveTextContent(
+      'yesterday',
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(within(list).getByRole('row', { name: 'Roadmap sync' })).toHaveTextContent('yesterday');
   });
 });

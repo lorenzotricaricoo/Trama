@@ -109,7 +109,7 @@ export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
           className="src-list"
           aria-label={t('sources-trash-label')}
           items={rows}
-          dependencies={[busy]}
+          dependencies={[busy, format.when]}
           renderEmptyState={() => (
             <div className="src-empty">
               <span className="empty-ic" aria-hidden>

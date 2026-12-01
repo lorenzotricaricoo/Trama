@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
-import { useLocalDay } from '../knowledge/format';
+import { localMidnight, useLocalDay } from '../knowledge/format';
 import type { SourceRow } from '../notes/api';
 
 /** Marks around a match in a search excerpt (see `HitPayload` in `src-tauri/src/notes.rs`). */
@@ -38,7 +38,7 @@ export const plainExcerpt = (text: string) =>
  */
 export function useSourceFormat() {
   const { t, locale } = useI18n();
-  useLocalDay();
+  const today = useLocalDay();
   const formats = useMemo(
     () => ({
       date: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }),
@@ -60,22 +60,18 @@ export function useSourceFormat() {
     [t, formats],
   );
 
+  // Calendar days, not 24 hours: right across a change of daylight saving time. A new
+  // function on a new day, so lists that keep their rows (`dependencies`) show it.
   const when = useCallback(
     (at: number, now = Date.now()) => {
-      const startOfToday = new Date(now);
-      startOfToday.setHours(0, 0, 0, 0);
-      if (at >= startOfToday.getTime()) return formats.time.format(at);
-      const startOfYesterday = new Date(startOfToday);
-      startOfYesterday.setDate(startOfYesterday.getDate() - 1);
-      if (at >= startOfYesterday.getTime()) return formats.relative.format(-1, 'day');
-      const startOfWeek = new Date(startOfToday);
-      startOfWeek.setDate(startOfWeek.getDate() - 6);
-      if (at >= startOfWeek.getTime()) return formats.weekday.format(at);
+      if (at >= localMidnight(now)) return formats.time.format(at);
+      if (at >= localMidnight(now, -1)) return formats.relative.format(-1, 'day');
+      if (at >= localMidnight(now, -6)) return formats.weekday.format(at);
       return new Date(at).getFullYear() === new Date(now).getFullYear()
         ? formats.dayMonth.format(at)
         : formats.date.format(at);
     },
-    [formats],
+    [formats, today],
   );
 
   /** "48 min", or nothing while the length is unknown. */

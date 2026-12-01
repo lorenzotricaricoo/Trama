@@ -23,7 +23,7 @@ import {
   type ProjectColor,
 } from './api';
 import type { OpenCitation } from './Citations';
-import { initials, useDay } from './format';
+import { initials, localMidnight, useDay } from './format';
 import './history.css';
 import { COLOR_LABELS, PROJECT_ICONS } from './projectIcons';
 import { useBusyRows } from './useBusyRows';
@@ -183,15 +183,12 @@ function HistoryRows({
 }) {
   const { t, locale } = useI18n();
   const day = useDay();
+  // `day` changes at midnight, so today and yesterday are computed again then.
   const label = useMemo(() => {
-    const todayDate = new Date();
-    todayDate.setHours(0, 0, 0, 0);
-    const today = todayDate.getTime();
-    const yesterdayDate = new Date(todayDate);
-    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-    const yesterday = yesterdayDate.getTime();
+    const today = localMidnight(Date.now());
+    const yesterday = localMidnight(Date.now(), -1);
     return (at: number) => {
-      const start = new Date(at).setHours(0, 0, 0, 0);
+      const start = localMidnight(at);
       if (start === today) return t('history-today');
       if (start === yesterday) return t('history-yesterday');
       return day(at);

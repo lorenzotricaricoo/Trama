@@ -11,29 +11,51 @@ export function calendarDate(date: string): number {
   return new Date(year, month - 1, day).getTime();
 }
 
-/** Re-render date labels when the local calendar day changes. */
-export function useLocalDay() {
-  const [day, setDay] = useState(() => new Date().toDateString());
+const localDay = () => new Date().toDateString();
+
+/**
+ * Today in the local calendar, as a key that changes at local midnight. Labels that depend
+ * on today ("yesterday", the weekday, the year) are memoised on it, so a window left open
+ * past midnight does not keep yesterday's. The timer may fire late after the Mac slept, so
+ * the day is also read again when the window is shown or focused.
+ */
+export function useLocalDay(): string {
+  const [day, setDay] = useState(localDay);
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const update = () => {
-      setDay(new Date().toDateString());
-      const next = new Date();
-      next.setHours(24, 0, 0, 0);
-      timer = setTimeout(update, Math.max(1, next.getTime() - Date.now()));
+      setDay(localDay());
+      schedule();
     };
-    const next = new Date();
-    next.setHours(24, 0, 0, 0);
-    timer = setTimeout(update, Math.max(1, next.getTime() - Date.now()));
-    return () => clearTimeout(timer);
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(update, Math.max(1, localMidnight(Date.now(), 1) - Date.now()));
+    };
+    schedule();
+    window.addEventListener('focus', update);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', update);
+      document.removeEventListener('visibilitychange', update);
+    };
   }, []);
   return day;
+}
+
+/** Midnight of the local day `days` from the one of `at`: calendar days, so 23 or 25 hours
+ * across a change of daylight saving time. */
+export function localMidnight(at: number, days = 0): number {
+  const date = new Date(at);
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() + days);
+  return date.getTime();
 }
 
 /** Dates of the knowledge pages: "12 Nov", with the year when it is not this one. */
 export function useDay() {
   const { locale } = useI18n();
-  useLocalDay();
+  const today = useLocalDay();
   const formats = useMemo(
     () => ({
       short: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }),
@@ -48,7 +70,8 @@ export function useDay() {
         ? formats.short.format(time)
         : formats.long.format(time);
     },
-    [formats],
+    // A new function on a new day, so what is memoised on it is computed again.
+    [formats, today],
   );
 }
 

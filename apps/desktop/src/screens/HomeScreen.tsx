@@ -282,6 +282,7 @@ export function HomeScreen({
                   className="home-list"
                   aria-labelledby="home-meetings"
                   items={meetings}
+                  dependencies={[format.when]}
                   onAction={(key) => onOpenMeeting(String(key))}
                 >
                   {(row) => (
@@ -353,6 +354,7 @@ export function HomeScreen({
                     className="home-list"
                     aria-labelledby="home-projects"
                     items={overview.projects}
+                    dependencies={[format.when]}
                     onAction={(key) => onOpenProject(String(key))}
                   >
                     {(project) => (
@@ -404,6 +406,7 @@ export function HomeScreen({
                     className="home-list"
                     aria-labelledby="home-notes"
                     items={notes}
+                    dependencies={[format.when]}
                     onAction={(key) => onOpenNote(String(key))}
                   >
                     {(row) => (
