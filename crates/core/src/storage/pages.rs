@@ -235,7 +235,8 @@ pub(super) fn touch_page(
                 ],
             )?;
         }
-        // Waiting for more changes: wait a little longer. A paused or retrying job keeps its own deadline.
+        // Waiting for more changes: wait a little longer. A paused or retrying job keeps its
+        // own deadline.
         Some((id, state, None)) if state == "queued" => {
             conn.execute(
                 "UPDATE job SET run_after = ?2, updated_at = ?3 WHERE id = ?1",

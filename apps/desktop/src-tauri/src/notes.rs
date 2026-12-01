@@ -497,7 +497,7 @@ pub async fn import_notes(
             crate::settings::INTERNAL_ERROR.to_owned()
         })?
         .map_err(|err| {
-            trama_core::diagnostic!("WARN", "cannot import notes");
+            trama_core::diagnostic!("WARN", "cannot import notes: {}", err.code());
             err.to_string()
         })?;
     // Imported notes are sealed: the curator reads them right away (ADR 0009).

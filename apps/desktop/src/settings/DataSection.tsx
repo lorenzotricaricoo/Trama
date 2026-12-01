@@ -172,6 +172,17 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
         <ErrorText code={retentionError} />
       </Group>
 
+      <Group title={t('settings-group-leaves')} description={t('settings-leaves-desc')}>
+        <dl className="set-table">
+          {LEAVES_ITEMS.map((item) => (
+            <div key={item} className="set-table-row">
+              <dt>{t(`settings-leaves-${item}`)}</dt>
+              <dd>{t(`settings-leaves-${item}-desc`)}</dd>
+            </div>
+          ))}
+        </dl>
+      </Group>
+
       <Group title={t('settings-group-logs')} description={t('settings-logs-desc')}>
         {app.logDirectory && (
           <div className="set-pathbox">
@@ -186,17 +197,6 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
         )}
         {/* No folder: the app found no home folder, and logs go nowhere. */}
         <ErrorText code={app.logDirectory ? logError : 'internal'} />
-      </Group>
-
-      <Group title={t('settings-group-leaves')} description={t('settings-leaves-desc')}>
-        <dl className="set-table">
-          {LEAVES_ITEMS.map((item) => (
-            <div key={item} className="set-table-row">
-              <dt>{t(`settings-leaves-${item}`)}</dt>
-              <dd>{t(`settings-leaves-${item}-desc`)}</dd>
-            </div>
-          ))}
-        </dl>
       </Group>
 
       <Group title={t('settings-group-library')} description={t('settings-library-desc')}>

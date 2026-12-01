@@ -2936,25 +2936,44 @@ fn the_diagnostic_log_of_a_run_holds_no_source_text() {
     // What happened is there…
     assert!(log.contains("curated source"), "{log}");
     assert!(log.contains("(curate) "), "{log}");
-    // …and nothing the user or the provider wrote.
-    for private in [
-        PLAN,
-        DATE,
-        FARO,
-        PLAN_DONE,
-        NEW_DATE,
-        NOTE,
-        "Paola Neri",
-        "Giulia Ferri",
-        "piano di comunicazione",
-        "Lancio del nuovo prodotto",
-        "Il team fa il punto",
-        KEY,
-        REPLY,
-    ] {
-        assert!(
-            !log.contains(private),
-            "{private:?} reached the log:\n{log}"
-        );
-    }
+    // …and no word of what the user or the provider wrote: the sources, titles, project
+    // and person names, quotes, item texts and reasons, the key and the reply.
+    common::assert_no_fixture_words(
+        &log,
+        &[
+            PLAN,
+            DATE,
+            FARO,
+            PLAN_DONE,
+            NEW_DATE,
+            NOTE,
+            "Appunti",
+            "Orsa",
+            "Faro",
+            "Lancio del nuovo prodotto Orsa.",
+            "Portale web self-service.",
+            "Riunione",
+            "Il team fa il punto sul lavoro della settimana e sulle prossime scadenze.",
+            "Punto della situazione.",
+            "Paola Neri",
+            "Sono Paola Neri",
+            "Il lancio di Orsa è il 12 maggio",
+            "fissato al 12 maggio",
+            "Il portale Faro usa Postgres",
+            "decidiamo di usare Postgres",
+            "Preparare il piano di comunicazione di Orsa",
+            "preparo io il piano di comunicazione di Orsa entro venerdì",
+            "Il lancio di Orsa slitta al 19 maggio",
+            "slitta al 19 maggio",
+            "Il piano di comunicazione di Orsa è stato inviato",
+            "il piano di comunicazione di Orsa è pronto",
+            "Impegno chiaro con un responsabile.",
+            "Il progetto è citato in modo esplicito.",
+            "È la stessa attività.",
+            KEY,
+            REPLY,
+        ],
+        // The key's words that the log uses on its own: its module paths.
+        &["curator"],
+    );
 }

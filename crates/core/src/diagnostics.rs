@@ -1,6 +1,7 @@
 //! The diagnostic log (#195): one text file a day, `trama-YYYY-MM-DD.log` (UTC dates),
-//! kept for [`KEPT_DAYS`] dates. The bundled app shows stderr nowhere, so what went wrong
-//! is written here to be read after the fact.
+//! kept for [`KEPT_DAYS`] dates: older files are removed at start and whenever the date
+//! of the line written changes. The bundled app shows stderr nowhere, so what it did and
+//! what went wrong is written here to be read after the fact.
 //!
 //! Where it goes:
 //! - [`LOGS_ENV`] (`TRAMA_LOGS`), when set, wins: tests and scripted runs point it at a
@@ -11,14 +12,15 @@
 //! - Without either (the core's tests, the evaluation tools) nothing is written to disk:
 //!   lines go to stderr, as before.
 //!
-//! A debug build also echoes every line to stderr, for `tauri dev`.
+//! A debug build also echoes every line to stderr, for `tauri dev`. A panic in the app
+//! logs where it happened in Trama's source code (file and line), never its message.
 //!
 //! What a line may hold: operation names, ids, kinds, counts and error codes. Never the
 //! text of a source, a quote, a key, a provider's reply body or a file path: raw errors
 //! (`{err}`) can carry any of them, so call sites log a code instead
 //! ([`crate::storage::StorageError::code`], `ProviderError::code`…). The one exception is
-//! the path of the old library in the Trash after a failed *Delete the library*: it is
-//! how the user finds it again.
+//! the path of the old library in the Trash after a failed *Delete the library* that
+//! could not put it back: it is how the user finds it again.
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -35,8 +37,9 @@ pub const KEPT_DAYS: i64 = 7;
 static APP_DIRECTORY: OnceLock<Option<PathBuf>> = OnceLock::new();
 /// [`LOGS_ENV`], read once per process.
 static OVERRIDE: OnceLock<Option<PathBuf>> = OnceLock::new();
-/// One line at a time, so lines from different threads do not mix.
-static WRITER: Mutex<()> = Mutex::new(());
+/// One line at a time, so lines from different threads do not mix; with the UTC date of
+/// the last line written ([`append_keeping`]).
+static WRITER: Mutex<Option<String>> = Mutex::new(None);
 
 /// The log folder the app uses when [`LOGS_ENV`] is not set; `dev` for the development
 /// build. `None` without a home folder.
@@ -70,8 +73,9 @@ fn override_directory() -> Option<&'static Path> {
 }
 
 /// Chooses the app's log folder ([`LOGS_ENV`], or [`default_directory`]) and removes the
-/// files older than [`KEPT_DAYS`] from it. Called once, before anything is logged; later
-/// calls return the folder chosen by the first. `None` when there is nowhere to write.
+/// files older than [`KEPT_DAYS`] from it; [`write`] removes them again whenever the date
+/// changes. Called once, before anything is logged; later calls return the folder chosen
+/// by the first. `None` when there is nowhere to write.
 pub fn initialize(dev: bool) -> Option<&'static Path> {
     APP_DIRECTORY
         .get_or_init(|| {
@@ -156,7 +160,38 @@ fn append(dir: &Path, at: Timestamp, line: &str) -> io::Result<()> {
         options.mode(0o600);
     }
     let mut file = options.open(dir.join(format!("trama-{}.log", date_of(at, 0))))?;
-    writeln!(file, "{line}")
+    // The line and its newline in one write: lines of two processes never mix.
+    file.write_all(format!("{line}\n").as_bytes())
+}
+
+/// Appends `line` to the file of its date in `dir`. When that date is not the one of the
+/// last line written (`last_date`), the files older than [`KEPT_DAYS`] are removed first:
+/// an app that runs for days keeps seven dates, not only one that restarts.
+fn append_keeping(
+    dir: &Path,
+    at: Timestamp,
+    line: &str,
+    last_date: &mut Option<String>,
+) -> io::Result<()> {
+    let date = date_of(at, 0);
+    if last_date.as_deref() != Some(date.as_str()) {
+        let _ = prune(dir, at);
+        *last_date = Some(date);
+    }
+    append(dir, at, line)
+}
+
+/// The only place that writes to stderr: when there is no log file, and in the app's
+/// debug builds (`tauri dev`). In the app, and while panicking, a stderr that can't be
+/// written to is ignored: logging never panics. Elsewhere (tests, tools) the line goes
+/// through `eprint!`, so the test harness captures it.
+fn to_stderr(line: &str) {
+    let text = format!("trama: {line}\n");
+    if APP_DIRECTORY.get().is_some() || std::thread::panicking() {
+        let _ = io::stderr().write_all(text.as_bytes());
+    } else {
+        eprint!("{text}");
+    }
 }
 
 /// Writes one line; see [`diagnostic!`](crate::diagnostic).
@@ -165,15 +200,13 @@ pub fn write(level: &'static str, module: &'static str, message: std::fmt::Argum
     let now = SystemClock.now();
     let line = line(now, level, module, message);
     let written = directory().is_some_and(|dir| {
-        let _guard = WRITER
+        let mut last_date = WRITER
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        append(dir, now, &line).is_ok()
+        append_keeping(dir, now, &line, &mut last_date).is_ok()
     });
     if !written || cfg!(debug_assertions) {
-        // The only place that writes to stderr: when there is no log file to write to,
-        // and in debug builds.
-        eprintln!("trama: {line}");
+        to_stderr(&line);
     }
 }
 
@@ -260,6 +293,34 @@ mod tests {
             fs::read_to_string(dir.path().join("trama-1970-01-02.log")).unwrap(),
             "1970-01-02T00:00:01.234Z INFO test: day 1\n"
         );
+    }
+
+    #[test]
+    fn a_running_app_removes_old_files_when_the_date_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut last_date = None;
+        let mut write_at = |at: Timestamp| {
+            let text = line(at, "INFO", "test", format_args!("at {at}"));
+            append_keeping(dir.path(), at, &text, &mut last_date).unwrap();
+        };
+        // One process, never restarted: ten days of lines, a few a day.
+        for day in 0..10 {
+            for hour in [1, 12, 23] {
+                write_at(day * DAY_MS + hour * 3_600_000);
+            }
+        }
+        let mut names: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        // Days 3 to 9 (dates 01-04 to 01-10): the last seven, without a restart.
+        let kept: Vec<String> = (4..=10)
+            .map(|day| format!("trama-1970-01-{day:02}.log"))
+            .collect();
+        assert_eq!(names, kept);
+        let today = fs::read_to_string(dir.path().join("trama-1970-01-10.log")).unwrap();
+        assert_eq!(today.lines().count(), 3);
     }
 
     #[test]

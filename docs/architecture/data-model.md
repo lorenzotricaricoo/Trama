@@ -1056,7 +1056,8 @@ the previous ones.
 ### Diagnostic logs
 
 The bundled app shows stderr nowhere, so what the core and the shell used to print
-goes to one daily text log outside the library (#195, `trama_core::diagnostics`):
+goes to one daily text log outside the library (#195, `trama_core::diagnostics`): what
+Trama did (routine lines such as a maintenance pass's counts) and what went wrong.
 
 - **Where.** `~/Library/Logs/Trama/trama-YYYY-MM-DD.log` for the installed app;
   `~/Library/Logs/Trama Dev` for the development build (`Trama Dev`), so a development
@@ -1066,12 +1067,15 @@ goes to one daily text log outside the library (#195, `trama_core::diagnostics`)
   lines go to stderr; a debug build also echoes every line to stderr. Off macOS, where
   the app is not shipped but the core builds, the folder is
   `$XDG_STATE_HOME/Trama/logs` (or `~/.local/state/Trama/logs`).
-- **How long.** One file per UTC date; at start the files dated before the last seven
-  dates are removed. Only files named `trama-YYYY-MM-DD.log` are touched.
+- **How long.** One file per UTC date. The files dated before the last seven dates are
+  removed at start and again whenever the date of the line written changes, so an app
+  that runs for days keeps seven dates too. Only files named `trama-YYYY-MM-DD.log` are
+  touched.
 - **A line.** `2026-12-01T10:25:53.921Z WARN trama_core::jobs: job <id> (curate) failed:
   bad_request`: the UTC time, the level (`INFO`, `WARN`, `ERROR`), the Rust module and
-  the event. One event is one line. A panic in the app logs where it happened (file,
-  line, thread), not its message.
+  the event. One event is one line. A panic in the app logs where it happened in
+  Trama's source code (the source file and line, a path inside the code, not one on the
+  user's Mac) and the thread, not its message.
 - **What a line may hold.** Operation names, ids (sources, meetings, jobs, pages,
   curations), kinds, counts and error codes: a job's error code, a provider error's
   code, `StorageError::code` (its kind, SQLite's result code or the I/O error kind),
@@ -1079,13 +1083,16 @@ goes to one daily text log outside the library (#195, `trama_core::diagnostics`)
 - **What it never holds.** The text of a source, a quote, a title or a name, a key, a
   provider's reply body, a device name, file paths and file names, and the `Display`
   text of an error (it can hold any of these). The one exception: after a failed
-  *Delete the library* whose new library could not be created, the line gives the path
-  of the old library in the Trash, because it is how the user finds it again. When the
+  *Delete the library* whose new library could not be created and whose old library
+  could not be put back, the line gives the path of the old library in the Trash,
+  because it is how the user finds it again. When the
   library folder holds files that are not the library's, the log gives how many, not
   their names.
 
 A test reads the log of a curator run through the runner (two meetings, then a
-provider that fails and echoes what it was sent) and checks that no text of the
-fixtures, the key or the reply reached it (`curator_job.rs`); the maintenance pass has
-the same check (`maintenance.rs`). Settings › Data and privacy › Diagnostic logs shows
+provider that fails and echoes what it was sent) and checks, word by word, that no word
+of four or more letters from the fixtures (sources, titles, project and person names,
+quotes), the key or the reply reached it, apart from a short allowlist of words the log
+uses itself (`curator_job.rs`); the maintenance pass has the same check
+(`maintenance.rs`). Settings › Data and privacy › Diagnostic logs shows
 the folder, with *Show in Finder*.
