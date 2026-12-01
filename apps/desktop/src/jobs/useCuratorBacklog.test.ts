@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -15,6 +15,7 @@ const tauri = vi.hoisted(() => ({
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: tauri.invoke, isTauri: tauri.isTauri }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
 
 function backlog(change: Partial<CuratorBacklog> = {}): CuratorBacklog {
   return {
@@ -69,7 +70,7 @@ describe('useCuratorBacklog', () => {
       initialProps: { jobs: [job({})] },
     });
     await waitFor(() => {
-      expect(result.current?.done).toBe(33);
+      expect(result.current.backlog?.done).toBe(33);
     });
     expect(tauri.invoke).toHaveBeenCalledWith('curator_backlog_progress');
 
@@ -81,15 +82,33 @@ describe('useCuratorBacklog', () => {
     tauri.invoke.mockResolvedValueOnce(backlog({ done: 34, remaining: 85, jobId: 'job-3' }));
     rerender({ jobs: [job({ id: 'job-3', state: 'queued' })] });
     await waitFor(() => {
-      expect(result.current?.done).toBe(34);
+      expect(result.current.backlog?.done).toBe(34);
     });
     expect(tauri.invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('says when the progress cannot be read, and reads it again on retry (FE-08)', async () => {
+    tauri.invoke.mockRejectedValueOnce(new Error('storage'));
+    const { result } = renderHook(() => useCuratorBacklog([]));
+    await waitFor(() => {
+      expect(result.current.failed).toBe(true);
+    });
+    expect(result.current.backlog).toBeNull();
+
+    tauri.invoke.mockResolvedValueOnce(backlog());
+    act(() => {
+      result.current.retry();
+    });
+    await waitFor(() => {
+      expect(result.current.backlog?.done).toBe(33);
+    });
+    expect(result.current.failed).toBe(false);
   });
 
   it('stays empty outside the app', () => {
     tauri.isTauri.mockReturnValue(false);
     const { result } = renderHook(() => useCuratorBacklog([]));
-    expect(result.current).toBeNull();
+    expect(result.current.backlog).toBeNull();
     expect(tauri.invoke).not.toHaveBeenCalled();
   });
 });

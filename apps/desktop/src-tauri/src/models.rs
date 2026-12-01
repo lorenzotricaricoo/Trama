@@ -64,8 +64,8 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Models> {
     let store = ModelStore::new(models_dir(app)?, trama_core::models::transcription_model());
     let app = app.clone();
     let events: Arc<dyn ModelEventSink> = Arc::new(move |status: ModelStatus| {
-        if let Err(err) = app.emit(MODEL_EVENT, ModelPayload::from(&status)) {
-            eprintln!("trama: cannot send a model event to the frontend: {err}");
+        if app.emit(MODEL_EVENT, ModelPayload::from(&status)).is_err() {
+            trama_core::diagnostic!("WARN", "cannot send a model event to the frontend");
         }
     });
     Ok(Models {
@@ -85,13 +85,13 @@ async fn on_manager(
         call(&models.transcription)
             .map(|status| ModelPayload::from(&status))
             .map_err(|err| {
-                eprintln!("trama: model operation failed: {err}");
+                trama_core::diagnostic!("WARN", "model operation failed: {}", err.code());
                 err.code().to_owned()
             })
     })
     .await
-    .map_err(|err| {
-        eprintln!("trama: model operation did not finish: {err}");
+    .map_err(|_| {
+        trama_core::diagnostic!("WARN", "model operation did not finish");
         PANICKED.to_owned()
     })?
 }

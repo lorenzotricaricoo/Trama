@@ -88,10 +88,18 @@ vi.mock('@tauri-apps/api/core', () => ({
       }
       case 'source_counts':
         return Promise.resolve({ meetings: 0, notes: core.notes.size });
+      // Nothing the curator did yet: no backlog, no knowledge of the note.
       case 'quit_ready':
       case 'quit_cancelled':
       case 'recording_status':
+      case 'curator_backlog_progress':
+      case 'get_source_knowledge':
         return Promise.resolve(null);
+      case 'list_projects':
+      case 'list_doubts':
+        return Promise.resolve([]);
+      case 'doubt_count':
+        return Promise.resolve(0);
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));
     }
@@ -138,7 +146,7 @@ beforeAll(async () => {
 beforeEach(() => {
   core.notes.clear();
   core.calls.length = 0;
-  core.handlers.clear();
+  for (const name of core.handlers.keys()) if (name !== 'knowledge') core.handlers.delete(name);
   core.failingWrites = 0;
   core.createGate = null;
   localStorage.clear();

@@ -11,19 +11,27 @@ import { SourcesScreen } from './SourcesScreen';
 
 /** A core in memory, behind the same commands as `notes.rs`. */
 const core = vi.hoisted(() => ({
-  page: null as Promise<{ sources: SourceRow[]; next: null }> | null,
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   rows: [] as SourceRow[],
   results: [] as SearchResult[],
+  /** The reads that fail. */
+  fails: new Set<string>(),
+  /** The rows of a page of `list_sources`, when set (else the limit asked). */
+  pageSize: 0,
+  /** `list_sources` waits for this, when set. */
+  hold: null as Promise<void> | null,
+  /** A page after the first fails while set. */
+  failMore: false,
+  handlers: new Map<string, (event: { payload: unknown }) => void>(),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
   invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
     core.calls.push({ cmd, args });
+    if (core.fails.has(cmd)) return Promise.reject(new Error(`${cmd} failed`));
     switch (cmd) {
       case 'list_sources': {
-        if (args.before && core.page) return core.page;
         const kind = args.kind as string | null;
         const project = args.project as string | null;
         const rows = core.rows.filter(
@@ -32,10 +40,15 @@ vi.mock('@tauri-apps/api/core', () => ({
             (!project || (row.projectIds ?? []).includes(project)) &&
             (!args.withoutProject || (row.projectIds ?? []).length === 0),
         );
-        return Promise.resolve({
-          sources: rows.slice(0, Number(args.limit ?? 100)),
-          next: core.page && !kind ? { id: 'cursor', occurredAt: NOW } : null,
-        });
+        const size = core.pageSize || Number(args.limit ?? 100);
+        const before = args.before as { id: string } | null;
+        const from = before ? rows.findIndex((row) => row.id === before.id) + 1 : 0;
+        const sources = rows.slice(from, from + size);
+        const last = sources.at(-1);
+        const next =
+          last && from + size < rows.length ? { occurredAt: last.occurredAt, id: last.id } : null;
+        if (before && core.failMore) return Promise.reject(new Error('list_sources failed'));
+        return (core.hold ?? Promise.resolve()).then(() => ({ sources, next }));
       }
       case 'source_counts': {
         const project = args.project as string | null;
@@ -49,14 +62,42 @@ vi.mock('@tauri-apps/api/core', () => ({
         });
       }
       case 'search_sources':
-        return Promise.resolve(core.results.slice(0, Number(args.limit ?? 100)));
+        return (core.hold ?? Promise.resolve()).then(() =>
+          core.results.slice(0, Number(args.limit ?? 100)),
+        );
       case 'search_knowledge':
         return Promise.resolve({ projects: [], people: [], items: [] });
+      case 'get_home':
+        return Promise.resolve({
+          meetingsThisWeek: 0,
+          openActions: 0,
+          changes: [],
+          uncertainChanges: [],
+          uncertainCount: 0,
+          projects: [],
+          people: [],
+        });
+      case 'list_doubts':
+        return Promise.resolve([]);
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));
     }
   }),
 }));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
+    core.handlers.set(name, handler);
+    return Promise.resolve(() => {});
+  }),
+}));
+
+/** Announces a change of the knowledge, as the core does after a write. */
+let revision = 0;
+function changed(kinds: string[]) {
+  revision += 1;
+  act(() => core.handlers.get('knowledge')?.({ payload: { revision, kinds } }));
+}
 
 const NOW = Date.now();
 
@@ -79,10 +120,13 @@ const NOTE = row({ id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
 const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
 
 beforeEach(() => {
-  core.page = null;
   core.calls.length = 0;
   core.rows = [SYNC, BUSY, NOTE];
   core.results = [];
+  core.fails.clear();
+  core.pageSize = 0;
+  core.hold = null;
+  core.failMore = false;
 });
 
 function project(id: string, name: string, color: Project['color']): Project {
@@ -319,17 +363,190 @@ describe('Sources', () => {
       await screen.findByRole('heading', { name: 'Everything you bring into Trama lands here' }),
     ).toBeInTheDocument();
   });
+
+  it('says the list could not be read, never that the library is empty (FE-08)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.fails.add('list_sources');
+    const { user } = showSources();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t read the sources.');
+    expect(screen.queryByRole('heading', { name: /lands here/ })).toBeNull();
+    expect(screen.queryByText(/^\d+ sources?$/)).toBeNull();
+
+    core.fails.clear();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    const list = await screen.findByRole('grid', { name: 'Sources' });
+    expect(within(list).getAllByRole('row')).toHaveLength(3);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says the search failed, never that nothing was found (FE-08)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.results = [
+      { source: NOTE, hits: [{ kind: 'note', excerpt: 'the \u0002launch\u0003', atMs: null }] },
+    ];
+    const { user } = showSources();
+    await screen.findByRole('grid', { name: 'Sources' });
+    core.fails.add('search_sources');
+    await user.type(screen.getByRole('searchbox', { name: 'Search sources' }), 'launch');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t search the sources.');
+    expect(screen.queryByText(/Nothing found/)).toBeNull();
+
+    core.fails.clear();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    const results = await screen.findByRole('grid', { name: 'Search results' });
+    expect(within(results).getAllByRole('row')).toHaveLength(1);
+  });
+
+  it('reads the list again when the sources change, keeping the rows meanwhile', async () => {
+    showSources();
+    const list = await screen.findByRole('grid', { name: 'Sources' });
+    expect(within(list).getAllByRole('row')).toHaveLength(3);
+    const listed = commands('list_sources').length;
+    core.rows = [...core.rows, row({ id: 'n2', kind: 'note', preview: 'A new idea' })];
+    // A change of the items only does not concern the list.
+    changed(['items']);
+    expect(commands('list_sources')).toHaveLength(listed);
+    // A burst: the rows stay while the list is read again, once in flight and once queued.
+    changed(['sources']);
+    changed(['sources', 'trash']);
+    changed(['sources']);
+    expect(within(screen.getByRole('grid', { name: 'Sources' })).getAllByRole('row')).toHaveLength(
+      3,
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('grid', { name: 'Sources' })).getAllByRole('row'),
+      ).toHaveLength(4),
+    );
+    expect(commands('list_sources').length - listed).toBeLessThanOrEqual(2);
+  });
+
+  it('shows no counts on the filters when the search failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { user } = showSources();
+    await screen.findByRole('grid', { name: 'Sources' });
+    expect(screen.getByRole('radio', { name: /^Meetings\s*2$/ })).toBeInTheDocument();
+    core.fails.add('search_sources');
+    await user.type(screen.getByRole('searchbox', { name: 'Search sources' }), 'launch');
+    await screen.findByRole('alert');
+    for (const name of ['All', 'Meetings', 'Notes', 'Without project']) {
+      expect(screen.getByRole('radio', { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/^\d+ (sources?|results?)$/)).toBeNull();
+  });
+});
+
+describe('Sources: Show more', () => {
+  const MORE = [
+    SYNC,
+    BUSY,
+    NOTE,
+    row({ id: 'n2', kind: 'note', preview: 'A second idea' }),
+    row({ id: 'm3', kind: 'meeting', title: 'Retro' }),
+    row({ id: 'n3', kind: 'note', preview: 'A third idea' }),
+  ];
+  const listed = () =>
+    within(screen.getByRole('grid', { name: 'Sources' }))
+      .getAllByRole('row')
+      .map((r) => r.getAttribute('aria-label') ?? r.textContent);
+
+  beforeEach(() => {
+    core.rows = MORE;
+    core.pageSize = 2;
+  });
+
+  it('keeps the pages shown when the next one fails, and reads it with Try again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { user } = showSources();
+    await screen.findByRole('grid', { name: 'Sources' });
+    expect(listed()).toHaveLength(2);
+
+    core.failMore = true;
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t read more sources.');
+    expect(listed()).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+
+    core.failMore = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(listed()).toHaveLength(4));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+  });
+
+  it('keeps the pages shown while it reads again after Show more failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { user } = showSources();
+    await screen.findByRole('grid', { name: 'Sources' });
+    core.failMore = true;
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    const alert = await screen.findByRole('alert');
+
+    // Through Try again: the read waits, the rows stay.
+    let release = () => {};
+    core.hold = new Promise<void>((resolve) => (release = resolve));
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await act(async () => {});
+    expect(listed()).toHaveLength(2);
+    core.hold = null;
+    act(() => release());
+    // It fails again: the failure line is back, under the same rows.
+    expect(await screen.findByText('Couldn’t read more sources.')).toBeInTheDocument();
+    expect(listed()).toHaveLength(2);
+
+    // Through a change of the sources: the same.
+    core.failMore = false;
+    core.hold = new Promise<void>((resolve) => (release = resolve));
+    const reads = commands('list_sources').length;
+    changed(['sources']);
+    await waitFor(() => expect(commands('list_sources').length).toBeGreaterThan(reads));
+    expect(listed()).toHaveLength(2);
+    core.hold = null;
+    act(() => release());
+    await waitFor(() => expect(listed()).toHaveLength(4));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('leaves Show more pressable while the list is read again for a change', async () => {
+    showSources();
+    await screen.findByRole('grid', { name: 'Sources' });
+    let release = () => {};
+    core.hold = new Promise<void>((resolve) => (release = resolve));
+    const reads = commands('list_sources').length;
+    changed(['sources']);
+    await waitFor(() => expect(commands('list_sources').length).toBeGreaterThan(reads));
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+    act(() => release());
+    await act(async () => {});
+  });
+
+  it('never appends a page of the filter left to the one picked (X-12)', async () => {
+    const { user } = showSources();
+    await screen.findByRole('grid', { name: 'Sources' });
+    let release = () => {};
+    core.hold = new Promise<void>((resolve) => (release = resolve));
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await user.click(screen.getByRole('radio', { name: /^Notes/ }));
+    core.hold = null;
+    act(() => release());
+    await waitFor(() => expect(listed()).toEqual(['Ideas for the launch', 'A second idea']));
+    await act(async () => {});
+    expect(listed()).toEqual(['Ideas for the launch', 'A second idea']);
+    expect(commands('list_sources').at(-1)?.args).toMatchObject({ kind: 'note', before: null });
+  });
 });
 
 describe('Home', () => {
-  function showHome(jobs: Job[] = []) {
+  function showHome() {
     const user = userEvent.setup();
     const onOpenMeeting = vi.fn();
     const onSources = vi.fn();
     render(
       <I18nProvider locale="en">
         <HomeScreen
-          jobs={jobs}
           onOpenMeeting={onOpenMeeting}
           onOpenNote={vi.fn()}
           onSources={onSources}
@@ -406,17 +623,82 @@ describe('Command bar search', () => {
     expect(onOpenSource).toHaveBeenCalledWith(SYNC, 65_000);
     expect(bar.close).toHaveBeenCalled();
   });
-});
 
-it('discards a late page from the previous filter', async () => {
-  let resolvePage!: (page: { sources: SourceRow[]; next: null }) => void;
-  core.page = new Promise((resolve) => {
-    resolvePage = resolve;
+  it('says a failed search failed, never that nothing was found, and searches again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.results = [
+      {
+        source: SYNC,
+        hits: [{ kind: 'transcript', excerpt: 'the \u0002budget\u0003 is approved', atMs: 65_000 }],
+      },
+    ];
+    core.fails.add('search_sources');
+    const user = userEvent.setup();
+    const bar: CommandBarState = {
+      state: 'open',
+      isOpen: true,
+      open: vi.fn(),
+      close: vi.fn(),
+      toggle: vi.fn(),
+      closed: vi.fn(),
+    };
+    render(
+      <I18nProvider locale="en">
+        <CommandBar bar={bar} commands={[]} onOpenSource={vi.fn()} />
+      </I18nProvider>,
+    );
+    await user.type(screen.getByRole('textbox', { name: 'Search or type a command' }), 'budget');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t search everything: some results may be missing.');
+    expect(screen.queryByText('No results')).toBeNull();
+
+    core.fails.clear();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('menuitem', { name: /Roadmap sync/ })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
-  const { user } = showSources();
-  await user.click(await screen.findByRole('button', { name: /show more/i }));
-  await user.click(screen.getByRole('radio', { name: /^Meetings/ }));
-  await waitFor(() => expect(screen.queryByText('Ideas for the launch')).toBeNull());
-  await act(async () => resolvePage({ sources: [NOTE], next: null }));
-  expect(screen.queryByText('Ideas for the launch')).toBeNull();
+
+  it('says it could not search when every search failed, and not for the next words', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.results = [
+      {
+        source: SYNC,
+        hits: [{ kind: 'transcript', excerpt: 'the \u0002budget\u0003 plan', atMs: 65_000 }],
+      },
+    ];
+    core.fails.add('search_sources');
+    core.fails.add('search_knowledge');
+    const user = userEvent.setup();
+    const bar: CommandBarState = {
+      state: 'open',
+      isOpen: true,
+      open: vi.fn(),
+      close: vi.fn(),
+      toggle: vi.fn(),
+      closed: vi.fn(),
+    };
+    render(
+      <I18nProvider locale="en">
+        <CommandBar bar={bar} commands={[]} onOpenSource={vi.fn()} />
+      </I18nProvider>,
+    );
+    const field = screen.getByRole('textbox', { name: 'Search or type a command' });
+    await user.type(field, 'budget');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/^Couldn’t search\.Try again$/);
+    expect(screen.queryByText('No results')).toBeNull();
+
+    // Other words: the failure of the last ones is not said while they are searched.
+    core.fails.clear();
+    let release = () => {};
+    core.hold = new Promise<void>((resolve) => (release = resolve));
+    await user.type(field, ' plan');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(commands('search_sources').at(-1)?.args.query).toBe('budget plan'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    core.hold = null;
+    act(() => release());
+    expect(await screen.findByRole('menuitem', { name: /Roadmap sync/ })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

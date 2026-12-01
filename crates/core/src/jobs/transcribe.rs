@@ -151,11 +151,19 @@ impl Transcribe {
         // it again, so a summary that cannot be queued is logged instead (the user can
         // still ask for it, `summary::regenerate`).
         if let Err(err) = crate::summary::enqueue_after_transcription(ctx, id) {
-            eprintln!("trama: cannot queue the summary of meeting {id}: {err}");
+            crate::diagnostic!(
+                "WARN",
+                "cannot queue the summary of meeting {id}: {}",
+                err.code()
+            );
         }
         // Same for the audio: the runner's next sweep queues its deletion anyway.
         if let Err(err) = super::delete_audio::enqueue_if_due(ctx, id) {
-            eprintln!("trama: cannot queue the audio deletion of meeting {id}: {err}");
+            crate::diagnostic!(
+                "WARN",
+                "cannot queue the audio deletion of meeting {id}: {}",
+                err.code()
+            );
         }
         ctx.progress(1.0);
         Ok(TranscriptionReport {
@@ -208,7 +216,7 @@ fn repair_interrupted(path: &Path) {
         return;
     }
     if let Err(err) = wav::repair_wav(path) {
-        eprintln!("trama: cannot repair the audio {}: {err}", path.display());
+        crate::diagnostic!("WARN", "cannot repair an audio track: {}", err.code);
     }
 }
 
@@ -249,8 +257,9 @@ fn log_report(meeting: Id, report: &TranscriptionReport) {
         .map_or("unknown".to_owned(), |bytes| {
             format!("{:.2} GB", bytes as f64 / 1e9)
         });
-    eprintln!(
-        "trama: transcribed meeting {meeting}: {} segments, {:.0} s of audio in {elapsed:.0} s ({speed:.1}x real time), peak memory {memory}",
+    crate::diagnostic!(
+        "INFO",
+        "transcribed meeting {meeting}: {} segments, {:.0} s of audio in {elapsed:.0} s ({speed:.1}x real time), peak memory {memory}",
         report.segments,
         report.audio.as_secs_f64(),
     );

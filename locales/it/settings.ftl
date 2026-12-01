@@ -3,6 +3,7 @@
 
 settings-sections = Sezioni delle impostazioni
 settings-loading = Caricamento delle impostazioni…
+settings-notices-failed = Non riesco a leggere gli avvisi all’avvio.
 settings-section-general = Generali
 settings-section-providers = Provider e modelli
 settings-section-transcription = Trascrizione
@@ -57,6 +58,11 @@ settings-reduce-motion-system = Attivo perché Riduci movimento è attivo in mac
 settings-group-providers = Provider
 settings-providers-desc = Qualsiasi servizio compatibile con OpenAI, gateway aziendale o server locale. Le chiavi API restano nel Portachiavi di macOS e non vengono più mostrate.
 settings-providers-empty = Nessun provider. Aggiungine uno per generare i riassunti.
+settings-providers-failed = Non riesco a leggere i provider e i modelli scelti per ogni attività.
+settings-profile-failed = Non riesco a leggere il tuo profilo.
+settings-profile-reload-failed = Non riesco a rileggere il tuo profilo: quello che scrivi qui resta.
+settings-budget-failed = Non riesco a leggere quanto è stato speso questo mese.
+settings-held-failed = Non riesco a leggere l’audio ancora conservato.
 settings-provider-add = Aggiungi provider
 settings-provider-add-confirm = Aggiungi
 settings-provider-test = Prova la connessione
@@ -268,6 +274,8 @@ settings-leaves-index = Dati e indici
 settings-leaves-index-desc = Sempre sul Mac.
 settings-group-library = Libreria
 settings-library-desc = Le tue riunioni, le note e il loro audio, in una cartella su questo Mac.
+settings-group-logs = Log di diagnostica
+settings-logs-desc = Cosa ha fatto Trama e cosa non ha funzionato, con id, conteggi e codici: mai quello che dicono riunioni e note. Un file al giorno, tenuto per sette giorni su questo Mac.
 settings-library-reveal = Mostra nel Finder
 settings-library-change = Cambia…
 settings-library-default = Usa la posizione predefinita
@@ -278,6 +286,72 @@ settings-library-confirm-body = Trama apre qui la libreria al prossimo avvio. Ni
 settings-library-confirm = Usa questa cartella
 settings-warning-library-maybe-synced = Questa cartella potrebbe essere sincronizzata da iCloud Drive, che può danneggiare una libreria aperta. Una cartella fuori da Documenti e Scrivania è più sicura.
 settings-warning-library-exists = Questa cartella contiene già una libreria di Trama: verrà aperta così com'è.
+
+## Ricominciare (Impostazioni › Dati e privacy › Libreria)
+
+settings-start-over-reread = Rileggere tutto
+settings-start-over-reread-desc = Tiene le tue riunioni e note e cancella ciò che il curatore ne ha ricavato: progetti, persone, dubbi, la cronologia. Poi rilegge ogni fonte.
+settings-start-over-clear = Cancella ciò che sa il curatore…
+settings-start-over-fresh = Ricominciare da zero
+settings-start-over-fresh-desc = Sposta la libreria nel Cestino e ne crea una vuota. Le impostazioni, le chiavi dei provider e il modello di trascrizione restano.
+settings-start-over-delete = Elimina la libreria…
+settings-start-over-library-recording = Non mentre si registra una riunione: prima ferma la registrazione.
+settings-start-over-library-transcribing = Non mentre si trascrive una riunione: aspetta che finisca, o annullala.
+settings-start-over-goes = Va via
+settings-start-over-stays = Resta
+settings-clear-confirm-title = Cancellare ciò che sa il curatore?
+settings-clear-confirm-goes = { $projects ->
+    [one] 1 progetto
+   *[other] { $projects } progetti
+}, { $people ->
+    [one] 1 persona
+   *[other] { $people } persone
+} e { $doubts ->
+    [one] 1 dubbio
+   *[other] { $doubts } dubbi
+}, con ogni decisione, azione, requisito e domanda aperta, la cronologia, le note al curatore e le pagine.
+settings-clear-confirm-stays = { $sources ->
+    [one] 1 fonte
+   *[other] { $sources } fonti
+} con il loro audio e i riassunti{ $trash ->
+    [0] {""}
+    [one] {" "}(e 1 nel cestino)
+   *[other] {" "}(e { $trash } nel cestino)
+}; il tuo profilo; le impostazioni.
+settings-clear-confirm-reread = { $sources ->
+    [0] Non ci sono fonti da rileggere.
+    [one] Poi il curatore rilegge la fonte. Servono più chiamate al provider, tutte contate nella spesa del mese.
+   *[other] Poi il curatore rilegge le { $sources } fonti, una alla volta, dalla più vecchia; quelle nel cestino non vengono rilette. Ogni fonte richiede più chiamate al provider, tutte contate nella spesa del mese; se il budget è raggiunto, aspetta il mese dopo. In cima alla finestra si vede a che punto è.
+}
+settings-clear-confirm = Cancella e rileggi
+settings-delete-confirm-title = Eliminare la libreria?
+settings-delete-confirm-body = La cartella della libreria va nel Cestino e al suo posto c'è una libreria vuota. Finché il Cestino non viene svuotato, si può ripristinare dal Finder.
+settings-delete-confirm-goes = { $sources ->
+    [one] 1 fonte
+   *[other] { $sources } fonti
+} con il loro audio{ $trash ->
+    [0] {""}
+    [one] {" "}(e 1 nel cestino)
+   *[other] {" "}(e { $trash } nel cestino)
+}, { $projects ->
+    [one] 1 progetto
+   *[other] { $projects } progetti
+}, { $people ->
+    [one] 1 persona
+   *[other] { $people } persone
+}, { $doubts ->
+    [one] 1 dubbio
+   *[other] { $doubts } dubbi
+}: tutto ciò che c'è nella libreria.
+settings-delete-confirm-stays = Il tuo profilo, le impostazioni, i provider con le loro chiavi, la spesa del mese e il modello di trascrizione.
+settings-delete-confirm = Sposta nel Cestino
+# Mostrato quando la finestra torna sulla Home.
+settings-cleared-notice = { $sources ->
+    [0] Ciò che sapeva il curatore è cancellato.
+    [one] Ciò che sapeva il curatore è cancellato: sta rileggendo la tua fonte.
+   *[other] Ciò che sapeva il curatore è cancellato: sta rileggendo le tue { $sources } fonti.
+}
+settings-deleted-notice = La vecchia libreria è nel Cestino. Questa è nuova.
 
 ## Errori, per codice
 
@@ -301,6 +375,15 @@ settings-error-library-not-a-folder = Questa non è una cartella.
 settings-error-library-folder-not-empty = Questa cartella contiene altri file. Scegli una cartella vuota o una che contiene già una libreria di Trama.
 settings-error-library-synced = Questa cartella è sincronizzata da iCloud Drive o da un altro servizio cloud, che può danneggiare una libreria aperta. Scegline una fuori.
 settings-error-library-not-writable = Trama non può scrivere in questa cartella. Scegline una che hai il permesso di modificare.
+settings-error-library-recording = Si sta registrando una riunione: ferma la registrazione, poi riprova.
+settings-error-library-transcribing = Si sta trascrivendo una riunione: aspetta che finisca o annullala, poi riprova.
+settings-error-library-other-files = La cartella della libreria contiene anche altri file, che finirebbero nel Cestino con lei. Spostali altrove, poi riprova.
+settings-error-trash-failed = Non è stato possibile spostare la libreria nel Cestino. Non è stato cancellato niente.
+settings-error-trash-failed-closed = Non è stato possibile spostare la libreria nel Cestino, e non è stato cancellato niente, ma non è stato possibile riaprirla. Esci da Trama e riaprilo.
+settings-error-library-is-link = La cartella della libreria è un collegamento a un'altra cartella: nel Cestino finirebbe solo il collegamento, e la libreria resterebbe dov'è. Scegli la cartella vera con Cambia…, poi riprova.
+settings-error-library-put-back = Non è stato possibile creare una libreria nuova, quindi la vecchia è stata rimessa al suo posto. Non è stato cancellato niente.
+settings-error-library-put-back-closed = Non è stato possibile creare una libreria nuova, quindi la vecchia è stata rimessa al suo posto, e non è stato cancellato niente, ma non è stato possibile riaprirla. Esci da Trama e riaprilo.
+settings-error-library-not-recreated = La libreria è nel Cestino, ma non è stato possibile crearne una nuova. Esci da Trama; per tenere la vecchia libreria, ripristinala dal Cestino prima di riaprire Trama.
 settings-error-model-not-enough-space = Non c'è abbastanza spazio libero sul disco per il modello.
 settings-error-model-network = Il download si è interrotto. Controlla la connessione e riprendilo.
 settings-error-model-http-status = Il server del download ha rifiutato la richiesta. Riprova più tardi.

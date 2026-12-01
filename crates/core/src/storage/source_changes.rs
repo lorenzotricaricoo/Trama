@@ -89,6 +89,13 @@ fn has_evidence(conn: &Connection, item_id: Id) -> Result<bool> {
 /// Whether the user acted on an item: created it (also by answering a doubt), changed
 /// one of its fields (moving it to a project by answering a doubt does not count),
 /// undid one of the curator's changes to it, or wrote a note to the curator about it.
+///
+/// A sibling of [`ItemOrigin::by_user`](super::ItemOrigin) (read by
+/// `curator::confidence`), on purpose wider. This rule protects the item: anything the
+/// user did to it, even undone, even a note, means a source must not take it away. That
+/// one says the item is right: only a creation or an edit of what it says, still in
+/// place, counts; an undo, a note, a move or removing it do not. So an item can be the
+/// user's here and still be less certain there.
 pub(super) fn user_owned_item(conn: &Connection, item_id: Id) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (
@@ -102,6 +109,25 @@ pub(super) fn user_owned_item(conn: &Connection, item_id: Id) -> Result<bool> {
              WHERE n.target_kind = 'item' AND n.target_id = ?1 AND n.removed_at IS NULL
          )",
         [item_id.to_string()],
+        |row| row.get(0),
+    )?)
+}
+
+/// Whether a source other than `source_id` acted on an item: one of its changes to the
+/// item (closing, updating or replacing it, with its quote) is in place.
+pub(super) fn item_held_by_other_source(
+    conn: &Connection,
+    item_id: Id,
+    source_id: Id,
+) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (
+             SELECT 1 FROM change c
+             WHERE c.target_kind = 'item' AND c.target_id = ?1
+               AND c.source_id IS NOT NULL AND c.source_id <> ?2
+               AND c.state = 'applied' AND c.undoes_id IS NULL
+         )",
+        params![item_id.to_string(), source_id.to_string()],
         |row| row.get(0),
     )?)
 }

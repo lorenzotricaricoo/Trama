@@ -319,8 +319,8 @@ pub fn open_link(url: String) -> Result<(), String> {
         Err(std::io::Error::other("not supported on this platform yet"));
     match opened {
         Ok(status) if status.success() => Ok(()),
-        other => {
-            eprintln!("trama: cannot open a link: {other:?}");
+        _ => {
+            trama_core::diagnostic!("WARN", "cannot open a link");
             Err("link_not_opened".to_owned())
         }
     }
@@ -492,21 +492,18 @@ pub async fn import_notes(
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let report = tauri::async_runtime::spawn_blocking(move || import_files(&paths, &library))
         .await
-        .map_err(|err| {
-            eprintln!("trama: the import did not finish: {err}");
+        .map_err(|_| {
+            trama_core::diagnostic!("WARN", "the import did not finish");
             crate::settings::INTERNAL_ERROR.to_owned()
         })?
         .map_err(|err| {
-            eprintln!("trama: cannot import notes: {err}");
+            trama_core::diagnostic!("WARN", "cannot import notes: {}", err.code());
             err.to_string()
         })?;
     // Imported notes are sealed: the curator reads them right away (ADR 0009).
     for note in &report.imported {
-        if let Err(err) = trama_core::curator::job::enqueue(&core.runner, note.id) {
-            eprintln!(
-                "trama: cannot queue the curation of note {}: {err}",
-                note.id
-            );
+        if trama_core::curator::job::enqueue(&core.runner, note.id).is_err() {
+            trama_core::diagnostic!("WARN", "cannot queue the curation of note {}", note.id);
         }
     }
     Ok(import_payload(&report))

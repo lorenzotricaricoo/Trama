@@ -1,30 +1,15 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Button,
-  ListBox,
-  ListBoxItem,
-  Menu,
-  MenuItem,
-  MenuTrigger,
-  Popover,
-} from 'react-aria-components';
+import { useRef, useState } from 'react';
+import { Button, ListBox, ListBoxItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle';
+import { errorCode } from '../recording/errors';
 import { formatClock } from '../recording/format';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
-import { Hint } from '../ui/Hint';
-import {
-  ArrowsMergeIcon,
-  ChatTeardropTextIcon,
-  ClockCounterClockwiseIcon,
-  DotsThreeIcon,
-  PencilSimpleIcon,
-  TagIcon,
-  UsersIcon,
-} from '../ui/icons';
+import { ArrowsMergeIcon, PencilSimpleIcon, TagIcon, UsersIcon } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
 import {
   addPersonAlias,
   getPersonPage,
@@ -32,23 +17,29 @@ import {
   mergePeople,
   renamePerson,
   type Item,
-  type PersonPage,
   type PersonRow,
   type Project,
 } from './api';
 import { ActionRow, useActionHandlers } from './ActionRow';
 import { AliasDialog } from './AliasDialog';
 import { Citations, type OpenCitation } from './Citations';
-import { CuratorNotes, type CuratorNotesHandle } from './CuratorNotes';
+import { CuratorNotes } from './CuratorNotes';
 import { initials, personName, quoteText, useDay } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
+import { LessCertainRow, splitByConfidence, useFolds } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
 import { Overview } from './Overview';
+import { PageActions } from './PageActions';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise, Tile } from './Tile';
-import { useChangeNotice, useUndoRedo } from './useChangeNotice';
+import { useCoreQuery, useLastRead } from './useCoreQuery';
 import { useItemFocus } from './useItemFocus';
+import { useKnowledgePage } from './useKnowledgePage';
+import type { KnowledgeKind } from './useKnowledgeRevision';
 import './knowledge.css';
+
+/** The list shows the people: their names, roles and who is "you". */
+const PEOPLE: readonly KnowledgeKind[] = ['people'];
 
 interface PeopleScreenProps {
   /** The person picked; the first of the list when undefined. */
@@ -76,25 +67,14 @@ export default function PeopleScreen({
   focusItemId,
 }: PeopleScreenProps) {
   const { t } = useI18n();
-  const [rows, setRows] = useState<PersonRow[] | null>(null);
-  const [revision, setRevision] = useState(0);
-  const reload = useCallback(() => setRevision((n) => n + 1), []);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    listPeople()
-      .then((people) => {
-        if (active) setRows(people);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read the people', error);
-        if (active) setRows([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [revision]);
+  // Outside the app (a plain browser) there is no core to ask.
+  const query = useCoreQuery(() => (isTauri() ? listPeople() : Promise.resolve(null)), [], {
+    kinds: PEOPLE,
+  });
+  // A failed read again keeps the list and the person open (with what is being written
+  // on their page): the failure shows above them.
+  const rows = useLastRead(query, 'people') ?? null;
+  const failed = query.status === 'failed';
 
   const selected = personId ?? rows?.[0]?.id;
 
@@ -104,6 +84,17 @@ export default function PeopleScreen({
         <h1 className="screen-title">{t('people-title')}</h1>
         <p className="screen-desc">{t('people-desc')}</p>
       </motion.header>
+      {failed && rows === null && (
+        <ReadFailed
+          variant="screen"
+          icon={<UsersIcon />}
+          title={t('people-load-failed')}
+          onRetry={query.retry}
+        />
+      )}
+      {failed && rows !== null && (
+        <ReadFailed variant="line" title={t('people-reload-failed')} onRetry={query.retry} />
+      )}
       {rows !== null &&
         (rows.length === 0 ? (
           <motion.section className="empty" variants={rise} aria-label={t('people-empty-title')}>
@@ -150,9 +141,7 @@ export default function PeopleScreen({
               <PersonDetail
                 key={selected}
                 personId={selected}
-                revision={revision}
                 people={rows}
-                onChanged={reload}
                 onNotice={onNotice}
                 onOpenPerson={onOpenPerson}
                 onOpenProject={onOpenProject}
@@ -166,13 +155,13 @@ export default function PeopleScreen({
   );
 }
 
-type Loaded = { state: 'loading' } | { state: 'ready'; page: PersonPage } | { state: 'failed' };
-
+/**
+ * A person's page: read again when what it shows changes, the curator's work included,
+ * so an open page follows a run of the curator. Its "less certain" fold stays open.
+ */
 function PersonDetail({
   personId,
-  revision,
   people,
-  onChanged,
   onNotice,
   onOpenPerson,
   onOpenProject,
@@ -180,9 +169,7 @@ function PersonDetail({
   focusItemId,
 }: {
   personId: string;
-  revision: number;
   people: readonly PersonRow[];
-  onChanged: () => void;
   onNotice: ShowNotice;
   onOpenPerson: (personId: string, mergedId?: string) => void;
   onOpenProject: (projectId: string) => void;
@@ -192,62 +179,72 @@ function PersonDetail({
   const { t } = useI18n();
   const format = useSourceFormat();
   const day = useDay();
-  const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
+  const {
+    query,
+    notes: notesRef,
+    draft,
+    history,
+    setHistory,
+    announce,
+    undo,
+    redo,
+    noteOn,
+  } = useKnowledgePage(getPersonPage, personId, onNotice);
+  const page = query.data;
   const [dialog, setDialog] = useState<'alias' | 'merge' | null>(null);
-  const [history, setHistory] = useState(false);
   const title = useRef<EditableTitleHandle>(null);
-  const notesRef = useRef<CuratorNotesHandle>(null);
-  const announce = useChangeNotice(onNotice, onChanged);
-  useItemFocus(focusItemId, loaded.state === 'ready');
-  const { undo, redo } = useUndoRedo(onNotice, onChanged);
-  const noteOn = useCallback((item: Item) => {
-    notesRef.current?.write({ kind: 'item', id: item.id, text: item.text, itemKind: item.kind });
-  }, []);
+  useItemFocus(focusItemId, page !== undefined);
   const handlers = useActionHandlers({
     onNotice,
-    onChanged,
     onNote: noteOn,
-    sources: loaded.state === 'ready' ? loaded.page.sources : [],
+    sources: page?.sources ?? [],
     onOpenCitation,
   });
+  // Their confident actions, and the less certain ones folded under them (ADR 0010).
+  const actions = splitByConfidence(page?.actions ?? []);
+  const folds = useFolds(focusItemId, { actions: actions.unsure });
 
-  useEffect(() => {
-    let active = true;
-    getPersonPage(personId)
-      .then((page) => {
-        if (active) setLoaded({ state: 'ready', page });
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot open the person', error);
-        if (active) setLoaded({ state: 'failed' });
-      });
-    return () => {
-      active = false;
-    };
-  }, [personId, revision]);
-
-  if (loaded.state === 'loading') return <div className="pp-detail" />;
-  if (loaded.state === 'failed') {
+  if (query.status === 'failed') {
     return (
-      <section className="pp-detail empty" role="alert">
-        <span className="empty-ic" aria-hidden>
-          <UsersIcon />
-        </span>
-        <h2 className="empty-title">{t('person-load-failed-title')}</h2>
-        <p className="empty-body">{t('person-load-failed-body')}</p>
-      </section>
+      <ReadFailed
+        variant="screen"
+        className="pp-detail"
+        icon={<UsersIcon />}
+        title={t('person-load-failed-title')}
+        body={
+          errorCode(query.error) === 'person_not_found'
+            ? t('person-load-failed-body')
+            : t('person-load-failed-error')
+        }
+        onRetry={query.retry}
+      />
     );
   }
+  if (!page) return <div className="pp-detail" />;
 
-  const { page } = loaded;
   const { person, sources } = page;
   const name = personName(t, person);
   const others = people.filter((other) => other.id !== person.id);
-  const open = page.actions.filter((action) => action.state === 'open').length;
+  const open = actions.sure.filter((action) => action.state === 'open').length;
   const sourceOf = new Map(sources.map((source) => [source.id, source]));
   const noted = new Set(
     page.notes.filter((note) => note.targetKind === 'item').map((note) => note.targetId),
   );
+
+  const actionRow = (item: Item) => {
+    const project = page.projects.find((p) => p.id === item.projectId);
+    return (
+      <ActionRow
+        key={item.id}
+        item={item}
+        cites={<Citations citations={item.citations} sources={sources} onOpen={onOpenCitation} />}
+        extra={project && <ProjectChip project={project} onOpen={onOpenProject} />}
+        hasNote={noted.has(item.id)}
+        handlers={handlers}
+        unsure={!item.confident}
+      />
+    );
+  };
 
   const fail = (what: string) => (error: unknown) => {
     console.error(what, error);
@@ -329,51 +326,22 @@ function PersonDetail({
             ))
           )}
         </div>
-        <div className="pj-acts">
-          <Button className="btn" onPress={() => notesRef.current?.write()}>
-            <ChatTeardropTextIcon aria-hidden />
-            {t('note-write')}
-          </Button>
-          <Button className="btn" onPress={() => setHistory(true)}>
-            <ClockCounterClockwiseIcon aria-hidden />
-            {t('project-history')}
-            <span className="pj-count">{page.history}</span>
-          </Button>
-          <MenuTrigger>
-            <Hint label={t('project-more')} placement="bottom">
-              <Button className="icon-btn pj-more" aria-label={t('project-more')}>
-                <DotsThreeIcon aria-hidden />
-              </Button>
-            </Hint>
-            <Popover className="set-popover pj-menu-pop" placement="bottom end">
-              <Menu
-                className="set-listbox"
-                onAction={(key) => {
-                  if (key === 'rename') title.current?.edit();
-                  if (key === 'alias') setDialog('alias');
-                  if (key === 'merge') setDialog('merge');
-                }}
-                disabledKeys={[
-                  ...(person.isMe ? ['merge'] : []),
-                  ...(others.length === 0 ? ['merge'] : []),
-                ]}
-              >
-                <MenuItem id="rename" className="set-option pj-menu-item">
-                  <PencilSimpleIcon aria-hidden />
-                  {t('person-rename')}
-                </MenuItem>
-                <MenuItem id="alias" className="set-option pj-menu-item">
-                  <TagIcon aria-hidden />
-                  {t('person-add-alias')}
-                </MenuItem>
-                <MenuItem id="merge" className="set-option pj-menu-item">
-                  <ArrowsMergeIcon aria-hidden />
-                  {t('person-merge')}
-                </MenuItem>
-              </Menu>
-            </Popover>
-          </MenuTrigger>
-        </div>
+        <PageActions
+          history={page.history}
+          onWrite={() => notesRef.current?.write()}
+          onHistory={() => setHistory(true)}
+          menu={[
+            { id: 'rename', icon: PencilSimpleIcon, label: t('person-rename') },
+            { id: 'alias', icon: TagIcon, label: t('person-add-alias') },
+            { id: 'merge', icon: ArrowsMergeIcon, label: t('person-merge') },
+          ]}
+          disabled={person.isMe || others.length === 0 ? ['merge'] : []}
+          onMenu={(key) => {
+            if (key === 'rename') title.current?.edit();
+            if (key === 'alias') setDialog('alias');
+            if (key === 'merge') setDialog('merge');
+          }}
+        />
       </motion.div>
 
       {!person.isMe && (
@@ -396,25 +364,15 @@ function PersonDetail({
           <p className="pj-none">{t('person-no-actions')}</p>
         ) : (
           <ul className="pj-rows">
-            {page.actions.map((item) => {
-              const project = page.projects.find((p) => p.id === item.projectId);
-              return (
-                <ActionRow
-                  key={item.id}
-                  item={item}
-                  cites={
-                    <Citations
-                      citations={item.citations}
-                      sources={sources}
-                      onOpen={onOpenCitation}
-                    />
-                  }
-                  extra={project && <ProjectChip project={project} onOpen={onOpenProject} />}
-                  hasNote={noted.has(item.id)}
-                  handlers={handlers}
-                />
-              );
-            })}
+            {actions.sure.map(actionRow)}
+            <LessCertainRow
+              count={actions.unsure.length}
+              alone={actions.sure.length === 0}
+              open={folds.isOpen('actions')}
+              onToggle={() => folds.toggle('actions')}
+              check
+            />
+            {folds.isOpen('actions') && actions.unsure.map(actionRow)}
           </ul>
         )}
       </Tile>
@@ -460,9 +418,9 @@ function PersonDetail({
         ref={notesRef}
         page={{ kind: 'person', id: person.id, name }}
         notes={page.notes}
+        draft={draft}
         items={page.actions}
         onNotice={onNotice}
-        onChanged={onChanged}
       />
 
       <AliasDialog
@@ -489,7 +447,6 @@ function PersonDetail({
             {initials(name)}
           </span>
         }
-        revision={revision}
         onUndo={undo}
         onRedo={redo}
         onOpenCitation={(citation, source) => {

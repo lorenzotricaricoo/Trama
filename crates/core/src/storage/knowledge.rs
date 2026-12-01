@@ -255,6 +255,24 @@ pub struct Item {
     pub updated_at: Timestamp,
 }
 
+/// What vouches for an item ([`Library::item_origin`]); the rule that reads it is
+/// [`crate::curator::confidence`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemOrigin {
+    /// The user wrote the item (also by answering a doubt) or changed one of its fields,
+    /// and that change is in place: an undone edit no longer counts. Moving the item to a
+    /// project, merging it and removing it are not edits of what it says.
+    ///
+    /// Narrower than `source_changes::user_owned_item`, the rule that keeps a source from
+    /// taking an item away: there any act of the user counts (an undo, a note, even
+    /// undone), since the item must be protected; here only what says the item is right.
+    pub by_user: bool,
+    /// The confidence the curator recorded the item with, and the model of that run as
+    /// kept on the change (empty when it is not known); `None` when no confidence was
+    /// recorded.
+    pub curator: Option<(f64, String)>,
+}
+
 /// A quote from a source version backing an item or a person.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Evidence {
@@ -1715,6 +1733,49 @@ impl Library {
     /// curator never removes such an item because of what happened to a source.
     pub fn item_is_users(&self, item_id: Id) -> Result<bool> {
         source_changes::user_owned_item(&self.conn, item_id)
+    }
+
+    /// What vouches for an item, for [`crate::curator::confidence`]: the user's own hand,
+    /// or the confidence the curator recorded it with and the model of that run.
+    pub fn item_origin(&self, item_id: Id) -> Result<ItemOrigin> {
+        let by_user: bool = self.conn.query_row(
+            "SELECT EXISTS (
+                 SELECT 1 FROM change c
+                 WHERE c.target_kind = 'item' AND c.target_id = ?1 AND c.actor = 'user'
+                   AND c.state = 'applied' AND c.undoes_id IS NULL
+                   AND (c.before IS NULL
+                        OR EXISTS (SELECT 1 FROM json_each(c.after) j
+                                   WHERE j.key NOT IN ('project_id', 'merged_into_id',
+                                                       'removed_at')))
+             )",
+            [item_id.to_string()],
+            |row| row.get(0),
+        )?;
+        let recorded: Option<(Option<f64>, Option<String>)> = self
+            .conn
+            .query_row(
+                // The model is kept on the change: purging the source removes the run.
+                "SELECT c.confidence, c.model FROM change c
+                 WHERE c.target_kind = 'item' AND c.target_id = ?1 AND c.actor = 'curator'
+                   AND c.operation = 'create' AND c.undoes_id IS NULL
+                 ORDER BY c.rowid LIMIT 1",
+                [item_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(ItemOrigin {
+            by_user,
+            curator: recorded.and_then(|(confidence, model)| {
+                confidence.map(|confidence| (confidence, model.unwrap_or_default()))
+            }),
+        })
+    }
+
+    /// Whether a source other than `source_id` acted on an item: closed, updated or
+    /// replaced it, adding its quote, and that change is in place. A source that stops
+    /// saying such an item does not take it back: the other source still backs it.
+    pub fn item_is_held_by_other_source(&self, item_id: Id, source_id: Id) -> Result<bool> {
+        source_changes::item_held_by_other_source(&self.conn, item_id, source_id)
     }
 
     /// The curator's changes from earlier runs on a source to items first said in another

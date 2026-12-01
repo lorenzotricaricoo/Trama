@@ -73,47 +73,32 @@ export function Screen({
   nav,
   jobs,
   onNotice,
-  revision = 0,
   onSetup,
   projects,
-  onDoubtsChanged,
-  doubtCount = 0,
   onTrash,
-  onSourcesChanged,
 }: {
   id: ScreenId;
   nav: Navigation;
   jobs: readonly Job[];
   onNotice: ShowNotice;
-  /** The projects, shared with the sidebar. */
+  /** The projects, shared with the sidebar. Each screen reads what it shows again on the
+   * `knowledge` event (`useCoreQuery`): nothing here reloads it. */
   projects: Projects;
-  /** Changes when sources arrive from outside the screen (an import): lists read again. */
-  revision?: number;
   onSetup?: (step: Step) => void;
-  /** An answer to a doubt: the sidebar counts them again, the projects may change. */
-  onDoubtsChanged?: () => void;
-  /** Doubts waiting, as the sidebar counts them. */
-  doubtCount?: number;
   /** Moves a source to the trash, with *Undo*. */
   onTrash?: MoveToTrash;
-  /** Sources changed on a screen (the trash): the other lists read again. */
-  onSourcesChanged?: () => void;
 }) {
   const fromPage = onTrash ? trashFromPage(nav, onTrash) : undefined;
   switch (id) {
     case 'home':
       return (
         <HomeScreen
-          jobs={jobs}
-          revision={revision}
           onOpenNote={(noteId) => nav.navigate('note', noteId)}
           onOpenMeeting={(meetingId) => nav.navigate('meeting', meetingId)}
           onSources={() => nav.navigate('sources')}
           onNewNote={() => nav.navigate('note')}
           onSetup={onSetup}
           projects={projects.list}
-          projectsRevision={projects.revision}
-          doubtCount={doubtCount}
           onNotice={onNotice}
           onOpenProject={(projectId) => nav.navigate('project', projectId)}
           onOpenPerson={(personId) => nav.navigate('people', personId)}
@@ -121,23 +106,17 @@ export function Screen({
           onProjects={() => nav.navigate('projects')}
           onPeople={() => nav.navigate('people')}
           onDoubts={() => nav.navigate('doubts')}
-          onKnowledgeChanged={() => {
-            onDoubtsChanged?.();
-            projects.reload();
-          }}
         />
       );
     case 'sources':
       return (
         <SourcesScreen
           jobs={jobs}
-          revision={revision}
           onOpenNote={(noteId) => nav.navigate('note', noteId)}
           onOpenMeeting={(meetingId, atMs) => nav.navigate('meeting', meetingId, atMs)}
           onNewNote={() => nav.navigate('note')}
           projects={projects.list}
           onTrash={onTrash}
-          onSourcesChanged={onSourcesChanged}
           onNotice={onNotice}
         />
       );
@@ -145,6 +124,8 @@ export function Screen({
       return (
         <ProjectsScreen
           projects={projects.list}
+          failed={projects.failed}
+          onRetry={projects.retry}
           onOpenProject={(projectId) => nav.navigate('project', projectId)}
         />
       );
@@ -153,10 +134,8 @@ export function Screen({
         <Suspense fallback={null}>
           <ProjectScreen
             projectId={nav.projectId}
-            revision={projects.revision}
             projects={projects.list ?? []}
             onNotice={onNotice}
-            onChanged={projects.reload}
             onOpenCitation={citationOpener(nav)}
             onOpenSource={(source) => openSource(nav, source)}
             onOpenProject={(projectId, mergedId) =>
@@ -191,10 +170,6 @@ export function Screen({
         <Suspense fallback={null}>
           <DoubtsScreen
             onNotice={onNotice}
-            onCountChange={() => {
-              onDoubtsChanged?.();
-              projects.reload();
-            }}
             onOpenSource={(source) => openSource(nav, source)}
             onOpenCitation={citationOpener(nav)}
           />
@@ -213,7 +188,6 @@ export function Screen({
             onNotice={onNotice}
             jobs={jobs}
             projects={projects.list ?? []}
-            onProjectsChanged={projects.reload}
             onOpenProject={(projectId) => nav.navigate('project', projectId)}
             onOpenPerson={(personId) => nav.navigate('people', personId)}
             onTrash={fromPage}
@@ -229,7 +203,6 @@ export function Screen({
             jobs={jobs}
             onNotice={onNotice}
             projects={projects.list ?? []}
-            onProjectsChanged={projects.reload}
             onOpenProject={(projectId) => nav.navigate('project', projectId)}
             onOpenPerson={(personId) => nav.navigate('people', personId)}
             onTrash={fromPage}

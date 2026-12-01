@@ -15,11 +15,30 @@ const core = vi.hoisted(() => ({
   summary: null as Summary | null,
   notes: [] as RecordingNote[],
   knowledge: null as SourceKnowledge | null,
+  /** `get_source_knowledge` fails while set. */
+  knowledgeFails: false,
   /** What `get_meeting` rejects with, when it fails. */
   meetingError: null as string | null,
+  /** The `knowledge` listener: once for the whole window, so it outlives each test. */
+  listener: undefined as
+    ((event: { payload: { revision: number; kinds: string[] } }) => void) | undefined,
+  revision: 0,
 }));
 
 const MEETING_ID = 'meeting-1';
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn((event: string, handler: NonNullable<typeof core.listener>) => {
+    if (event === 'knowledge') core.listener = handler;
+    return Promise.resolve(() => {});
+  }),
+}));
+
+/** The core commits a change of `kinds`, as a job or the curator does. */
+const changed = async (...kinds: string[]) => {
+  await waitFor(() => expect(core.listener).toBeDefined());
+  act(() => core.listener?.({ payload: { revision: ++core.revision, kinds } }));
+};
 
 vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
@@ -56,9 +75,9 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'retry_job':
         return Promise.resolve({ id: 'job-2' });
       case 'get_source_knowledge':
-        return core.knowledge
-          ? Promise.resolve(core.knowledge)
-          : Promise.reject(new Error('no knowledge'));
+        return core.knowledgeFails
+          ? Promise.reject(new Error('storage'))
+          : Promise.resolve(core.knowledge);
       case 'assign_source_project':
       case 'unassign_source_project':
         return Promise.resolve('change-1');
@@ -120,6 +139,7 @@ beforeEach(() => {
   core.summary = SUMMARY;
   core.notes = [];
   core.knowledge = null;
+  core.knowledgeFails = false;
   core.meetingError = null;
   HTMLMediaElement.prototype.play = vi.fn(() => Promise.resolve());
   HTMLMediaElement.prototype.pause = vi.fn();
@@ -336,6 +356,7 @@ function knowledge(overrides: Partial<SourceKnowledge> = {}): SourceKnowledge {
         dueOn: null,
         decidedOn: null,
         closedBy: null,
+        confident: true,
         createdAt: 0,
         citations: [
           {
@@ -359,7 +380,6 @@ function showLinked() {
     onNotice: vi.fn(),
     onOpenProject: vi.fn(),
     onOpenPerson: vi.fn(),
-    onProjectsChanged: vi.fn(),
   };
   render(
     <I18nProvider locale="en">
@@ -421,12 +441,12 @@ describe('Meeting page: when it cannot be read', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('keeps the page when a reload after a job change fails, with a notice to try again', async () => {
-    const { onNotice, rerender } = showWithJobs([transcribing('running')]);
+  it('keeps the page when a read after a change fails, with a notice to try again', async () => {
+    const { onNotice } = showWithJobs([transcribing('running')]);
     await screen.findByRole('heading', { level: 1, name: 'Roadmap sync' });
 
     core.meetingError = 'database is locked';
-    rerender([transcribing('done')]);
+    await changed('sources');
     await waitFor(() =>
       expect(onNotice).toHaveBeenLastCalledWith('Cannot read the meeting again.', {
         label: 'Try again',
@@ -445,16 +465,52 @@ describe('Meeting page: when it cannot be read', () => {
     ).toBeInTheDocument();
   });
 
-  it('goes back to the meeting when a reload finds it again after it was missing', async () => {
+  it('goes back to the meeting when a read finds it again after it was missing', async () => {
     core.meetingError = `source ${MEETING_ID} not found`;
-    const { rerender } = showWithJobs([transcribing('queued')]);
+    showWithJobs([transcribing('queued')]);
     await screen.findByRole('heading', { level: 1, name: 'Meeting not found' });
 
+    // Restored from the trash elsewhere.
     core.meetingError = null;
-    rerender([transcribing('running')]);
+    await changed('sources', 'trash');
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Roadmap sync' }),
     ).toBeInTheDocument();
+  });
+
+  it('reads the meeting again when its transcript or summary changes, not on other kinds', async () => {
+    show();
+    await screen.findByRole('heading', { level: 1, name: 'Roadmap sync' });
+    const reads = commands('get_meeting').length;
+    await changed('people', 'doubts');
+    await changed('sources');
+    await waitFor(() => expect(commands('get_meeting')).toHaveLength(reads + 1));
+  });
+
+  it('keeps the summary being edited when the meeting is read again', async () => {
+    const { user } = show();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const body = screen.getByRole('textbox', { name: 'Summary text' });
+    await user.clear(body);
+    await user.type(body, 'Half typed');
+
+    core.summary = { ...SUMMARY, body: 'Written again by the model.' };
+    await changed('sources');
+    await waitFor(() => expect(commands('source_summary').length).toBeGreaterThan(1));
+    expect(screen.getByRole('textbox', { name: 'Summary text' })).toHaveValue('Half typed');
+  });
+
+  it('says when what the curator extracted cannot be read, with Try again (FE-08)', async () => {
+    core.knowledgeFails = true;
+    const { user } = showLinked();
+    const aside = await screen.findByRole('complementary', { name: /curator.s work/ });
+    const alert = await within(aside).findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t read what the curator extracted.');
+
+    core.knowledgeFails = false;
+    core.knowledge = knowledge();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await within(aside).findByText(/Send the test keys by Friday/)).toBeInTheDocument();
   });
 });
 
@@ -480,7 +536,7 @@ describe('Meeting page: the curator (phase 2)', () => {
 
   it('opens a project and a person, and adds or removes a project with Undo', async () => {
     core.knowledge = knowledge();
-    const { user, onOpenProject, onOpenPerson, onNotice, onProjectsChanged } = showLinked();
+    const { user, onOpenProject, onOpenPerson, onNotice } = showLinked();
     const links = await screen.findByRole('region', { name: 'Linked to' });
     await user.click(within(links).getByRole('button', { name: 'Atlas' }));
     expect(onOpenProject).toHaveBeenCalledWith('p1');
@@ -498,7 +554,6 @@ describe('Meeting page: the curator (phase 2)', () => {
     await waitFor(() =>
       expect(onNotice).toHaveBeenCalledWith('Added to Hosting.', expect.anything()),
     );
-    expect(onProjectsChanged).toHaveBeenCalled();
     const [, action] = onNotice.mock.calls[0] as [string, { run: () => void }];
     action.run();
     await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'change-1' }));

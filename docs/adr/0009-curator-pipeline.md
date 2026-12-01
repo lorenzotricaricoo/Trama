@@ -1,6 +1,6 @@
 # 0009. The curator pipeline
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [ADR 0010](0010-curator-asks-only-about-people-and-projects.md)
 - **Date:** 2026-11-28
 
 ## Context
@@ -143,6 +143,8 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
 
 ### What it may do on its own
 
+> Amended by [ADR 0010](0010-curator-asks-only-about-people-and-projects.md): the curator asks only about projects and people. Items are recorded without asking, a link below the threshold is not made, and the threshold decides what is read as fact, not what the user is asked.
+
 | Change | Applied on its own | Becomes a doubt |
 |---|---|---|
 | New project | Never | Always, with the proposed name and the evidence. The user can accept it as it is, accept it with another name, icon or colour, or reject it |
@@ -180,6 +182,8 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   asked again.
 
 ### What the user can do
+
+> Amended by [ADR 0010](0010-curator-asks-only-about-people-and-projects.md): there are no doubts about items to answer; the user corrects an item where they read it.
 
 The curator is the main operator of items: it opens, updates and closes them from the
 sources. The user can still act on them:
@@ -312,6 +316,8 @@ items sent to review.
   this step calls for, at under two cents per page.
 
 ## Consequences
+
+> Amended by [ADR 0010](0010-curator-asks-only-about-people-and-projects.md): the doubts queue is no longer where the user does most of the organizing, and its size no longer depends on the threshold.
 
 - Projects stay clean, because they are created only after the user confirms them.
   Everything else fills in on its own.

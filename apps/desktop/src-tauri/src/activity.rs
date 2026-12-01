@@ -140,12 +140,12 @@ impl Activity {
                     .spawn()
                 {
                     Ok(child) => *awake = Some(child),
-                    Err(err) => eprintln!("trama: cannot keep the Mac awake: {err}"),
+                    Err(_) => trama_core::diagnostic!("WARN", "cannot keep the Mac awake"),
                 }
             }
             (false, Some(child)) => {
-                if let Err(err) = child.kill() {
-                    eprintln!("trama: cannot let the Mac sleep again: {err}");
+                if child.kill().is_err() {
+                    trama_core::diagnostic!("WARN", "cannot let the Mac sleep again");
                 }
                 let _ = child.wait();
                 *awake = None;
