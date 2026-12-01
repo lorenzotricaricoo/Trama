@@ -39,19 +39,43 @@ Library/
 
 ## Knowledge change events
 
-The desktop shell emits one `knowledge` event when SQLite reports a write to a tracked
-read model. Its payload is `{ revision, kinds }`: `revision` is monotonic for the lifetime
-of the open library connection, and `kinds` lists the
-affected collections (`sources`, `items`, `people`, `projects`, `pages`, `doubts`, or
-`trash`). The core observes database writes, so the same event covers user commands,
-background jobs, maintenance and trash purges. Failed library transactions discard their
-pending invalidation before SQLite's rollback callback runs; readers always reload the
-committed database state.
+When the knowledge changes, the desktop shell sends every window one `knowledge` event
+(#197). Its payload is `{ revision, kinds }`: `revision` only grows while the app runs,
+and `kinds` lists the read models that changed (`sources`, `items`, `people`,
+`projects`, `pages`, `doubts`, `trash`).
 
-Screens subscribe through the shared `useKnowledgeRevision(kinds?)` hook and load data
-through `useCoreQuery(fn, deps)`. A screen must not define its own knowledge event
-listener or reload rule. The query hook keeps its last result while a reload is pending,
-surfaces read failures, and provides a retry action.
+**One place emits it.** The core watches the library's database connection
+(`Library::observe_knowledge`): SQLite's update hook notes which tables a write touched,
+and its write-ahead-log hook publishes them once the transaction commits. The shell
+registers the only observer when it opens the library (`jobs::observe_knowledge`), and
+no command or job sends the event itself. So the same event follows, with nothing more
+to write:
+
+- every change the user makes (an edit, an undo, an answer to a doubt, the trash);
+- a curator run, the maintenance pass and the page writer, each commit as it lands;
+- the daily purge of the trash;
+- starting over (#153). *Clear what the curator knows* says it changed every kind, with
+  its commit; *Delete the library* says it after the database is replaced, whatever came
+  of it, and the observer goes on with the new connection.
+
+A transaction that is rolled back sends nothing; a nested one that is rolled back drops
+only what it wrote. A write that SQLite's update hook would not see (a `DELETE` without a
+`WHERE` on a table no foreign key or trigger involves) says what it changed with
+`Library::knowledge_changed`. The callback runs inside the commit, with the library
+locked: it must not lock the library.
+
+**No screen has its own reload rule.** A screen listens through the shared
+`useKnowledgeRevision(kinds?)` hook and reads through `useCoreQuery(fn, deps)`, with the
+revision among the deps. The query is `loading`, `ready` or `failed`, keeps the last data
+while it reads again, and has a `retry`; a failed read shows as failed, never as an empty
+list. The first read waits for the listener, so no commit falls between them. The project
+page and the trash list use them; the other screens move to them in #198.
+
+**The daily purge** of the trash runs from the job runner's idle sweep, not from a
+thread of its own: at the first moment the runner has nothing to do, then once a day of
+library time, which goes on while the Mac sleeps (TA-18). The rows go under the library
+lock; the audio folders are deleted after it is released. A purge that fails is tried
+again after the runner's idle wait.
 
 ## Principles of the model
 
