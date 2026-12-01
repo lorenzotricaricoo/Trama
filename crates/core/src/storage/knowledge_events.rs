@@ -7,7 +7,7 @@
 //! itself (starting over, #153), says what it changed with
 //! [`Library::knowledge_changed`].
 
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rusqlite::Connection;
@@ -22,20 +22,20 @@ type Changed = dyn FnMut(u64, Vec<KnowledgeKind>) + Send;
 /// replaces the database, #153).
 #[derive(Clone)]
 pub(super) struct KnowledgeTracking {
-    pending: Arc<AtomicU8>,
+    pending: Arc<AtomicU16>,
     suppress: Arc<AtomicBool>,
     revision: Arc<AtomicU64>,
     changed: Arc<Mutex<Box<Changed>>>,
 }
 
 impl KnowledgeTracking {
-    pub(super) fn snapshot(&self) -> u8 {
+    pub(super) fn snapshot(&self) -> u16 {
         self.pending.load(Ordering::Relaxed)
     }
 
     /// Prevents a rollback's WAL callback from publishing rolled-back writes. Restore
     /// only the pending writes that predated the savepoint being rolled back.
-    pub(super) fn rollback(&self, snapshot: u8, rollback: impl FnOnce()) {
+    pub(super) fn rollback(&self, snapshot: u16, rollback: impl FnOnce()) {
         let suppressed = self.suppress.swap(true, Ordering::Relaxed);
         rollback();
         self.pending.store(snapshot, Ordering::Relaxed);
@@ -116,12 +116,12 @@ impl KnowledgeKind {
         Self::Trash,
     ];
 
-    fn bit(self) -> u8 {
-        1 << self as u8
+    fn bit(self) -> u16 {
+        1 << self as u16
     }
 }
 
-fn affected(table: &str) -> u8 {
+fn affected(table: &str) -> u16 {
     use KnowledgeKind::*;
     match table {
         // The same source row holds its title and trash state.
@@ -141,9 +141,16 @@ fn affected(table: &str) -> u8 {
 }
 
 impl Library {
-    /// Reports conservative invalidations after successful WAL commits. The callback must
-    /// not acquire the library lock. Savepoint rollbacks may over-invalidate on the next
-    /// commit, but readers only see committed data. A full rollback discards the batch.
+    /// Reports conservative invalidations after successful WAL commits.
+    ///
+    /// The callback runs inside the commit, on the thread that writes, with the library
+    /// locked: it must never block nor lock anything (the library above all). Queue what
+    /// it receives and act on it elsewhere, as the desktop shell does.
+    ///
+    /// A rolled-back [`Library::transaction`] reports nothing, and a nested one drops
+    /// only its own writes. Other failed writes (a rusqlite savepoint rolled back as the
+    /// outermost transaction) may add their kinds to the next report, with nothing
+    /// changed in them: an extra read, never stale data.
     ///
     /// The observer stays when starting over opens the database again (#153).
     pub fn observe_knowledge(
@@ -151,7 +158,7 @@ impl Library {
         changed: impl FnMut(u64, Vec<KnowledgeKind>) + Send + 'static,
     ) -> Result<()> {
         let tracking = KnowledgeTracking {
-            pending: Arc::new(AtomicU8::new(0)),
+            pending: Arc::new(AtomicU16::new(0)),
             suppress: Arc::new(AtomicBool::new(false)),
             revision: Arc::new(AtomicU64::new(0)),
             changed: Arc::new(Mutex::new(Box::new(changed))),

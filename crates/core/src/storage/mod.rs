@@ -347,7 +347,7 @@ impl Library {
     }
 
     /// Undoes the innermost [`Library::transaction`] and closes it.
-    fn roll_back_transaction(&self, knowledge_snapshot: Option<u8>) {
+    fn roll_back_transaction(&self, knowledge_snapshot: Option<u16>) {
         let rollback = || {
             self.conn.execute_batch(&format!(
                 "ROLLBACK TO {TRANSACTION_SAVEPOINT}; RELEASE {TRANSACTION_SAVEPOINT}"
