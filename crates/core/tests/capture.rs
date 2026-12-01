@@ -1596,8 +1596,19 @@ impl Setup {
             assert!(Instant::now() < deadline, "a stream is still open");
             std::thread::sleep(Duration::from_millis(2));
         }
-        // Time for the writer still alive to drain what came before.
-        std::thread::sleep(Duration::from_millis(50));
+        // Until both writers drained what came before: neither file grows any more over
+        // several writer passes.
+        let mut last = self.frames_on_disk();
+        let mut steady_since = Instant::now();
+        while steady_since.elapsed() < Duration::from_millis(100) {
+            assert!(Instant::now() < deadline, "a file keeps growing: {last:?}");
+            std::thread::sleep(Duration::from_millis(5));
+            let now = self.frames_on_disk();
+            if now != last {
+                last = now;
+                steady_since = Instant::now();
+            }
+        }
     }
 
     /// Frames on disk in each track.
@@ -1618,6 +1629,7 @@ fn a_writer_that_fails_stops_the_recording_and_keeps_what_it_wrote() {
         Recording::start(s.backend.clone(), s.options.clone(), sabotage.clone()).unwrap();
     s.run_for(2_000);
     s.wait_for_file(&s.audio_dir().join("me.wav"), 96_000);
+    s.wait_for_file(&s.audio_dir().join("others.wav"), 96_000);
     sabotage.armed.store(true, Ordering::Release);
     s.run_for(100);
     s.wait_for_failure(&recording);
@@ -1663,6 +1675,9 @@ fn a_supervisor_that_fails_stops_the_recording() {
     let recording =
         Recording::start(s.backend.clone(), s.options.clone(), sabotage.clone()).unwrap();
     s.run_for(1_000);
+    // Both files hold their second of audio before the failure.
+    s.wait_for_file(&s.audio_dir().join("me.wav"), 48_000);
+    s.wait_for_file(&s.audio_dir().join("others.wav"), 48_000);
     s.backend
         .set_default(Source::Microphone, FakeDevice::new("headset", 16_000, 1));
     s.wait_for_failure(&recording);
