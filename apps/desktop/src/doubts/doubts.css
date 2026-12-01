@@ -672,24 +672,36 @@
   animation: ds-rise var(--d4) var(--e-out) 0.24s both;
 }
 
-/* Keep the question, choices and footer in view in a compact desktop window. */
+/* The smallest window (800×560): the card, its choices and the buttons under it fit
+   under the title without scrolling. The quotes give way first: they are clipped rather
+   than pushing the choices out of the card. */
 @media (max-height: 600px) {
   .ds-wrap {
-    padding-block: 8px 12px;
+    padding-block: 4px 8px;
   }
 
   .ds-root {
-    --ds-h: 310px;
-    gap: 8px;
+    --ds-h: 326px;
+    gap: 6px;
   }
 
   .ds-face {
-    gap: 8px;
+    gap: 7px;
     padding: 14px 18px;
+    overflow: hidden;
   }
 
   .ds-q {
     font-size: 19px;
+  }
+
+  .ds-np {
+    padding-block: 6px;
+  }
+
+  .ds-ev {
+    min-height: 0;
+    overflow: hidden;
   }
 
   .ds-quote {
@@ -697,19 +709,21 @@
     font-size: 12.5px;
   }
 
-  .ds-opt {
-    height: 32px;
+  .ds-opts {
+    flex: none;
+    gap: 4px;
   }
 
-  .ds-opts {
-    gap: 4px;
+  .ds-opt {
+    height: 32px;
   }
 
   .ds-acts {
     gap: 6px;
   }
 
+  /* No room for the hint: its place keeps Accept at the right end. */
   .ds-acts > .ds-hint {
-    display: none;
+    visibility: hidden;
   }
 }
