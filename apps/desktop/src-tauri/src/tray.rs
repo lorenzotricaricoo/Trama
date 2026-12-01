@@ -670,25 +670,29 @@ mod tests {
 
     #[test]
     fn a_summary_paused_by_the_budget_is_waiting() {
-        // Paused at its first attempt (which `pause_job` does not count).
-        let job = trama_core::storage::Job {
-            id: Id::now_v7(),
-            kind: JobKind::Summarize,
-            target_id: Some(Id::now_v7()),
-            state: trama_core::storage::JobState::Queued,
-            attempts: 0,
-            max_attempts: 5,
-            run_after: 100,
-            error_code: Some(trama_core::storage::JOB_ERROR_BUDGET_EXCEEDED.into()),
-            error_detail: None,
-            created_at: 0,
-            updated_at: 0,
-            finished_at: None,
-        };
-        let mut state = crate::activity::State::default();
-        state.apply_job(&job, None);
-        let shown = state.jobs[&job.id];
-        assert_eq!(status_text(&l10n("en"), &shown), "Waiting");
+        // Paused at its first attempt (which `pause_job` does not count), and paused after
+        // one that failed: both wait for the budget, neither is about to try again.
+        for attempts in [0, 1] {
+            let job = trama_core::storage::Job {
+                id: Id::now_v7(),
+                kind: JobKind::Summarize,
+                target_id: Some(Id::now_v7()),
+                state: trama_core::storage::JobState::Queued,
+                attempts,
+                max_attempts: 5,
+                run_after: 100,
+                error_code: Some(trama_core::storage::JOB_ERROR_BUDGET_EXCEEDED.into()),
+                error_detail: None,
+                created_at: 0,
+                updated_at: 0,
+                finished_at: None,
+            };
+            let mut state = crate::activity::State::default();
+            state.apply_job(&job, None);
+            let shown = state.jobs[&job.id];
+            assert_eq!(status_text(&l10n("en"), &shown), "Waiting", "{attempts}");
+            assert_eq!(state.busy(), None, "{attempts}");
+        }
     }
 
     #[test]

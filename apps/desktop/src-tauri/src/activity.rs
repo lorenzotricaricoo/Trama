@@ -67,13 +67,16 @@ impl State {
             };
         }
         let running = job.state == JobState::Running;
+        let paused = job.state == JobState::Queued
+            && job.error_code.as_deref() == Some(JOB_ERROR_BUDGET_EXCEEDED);
         let next = Processing {
             kind: job.kind,
             target_id,
             running,
-            retrying: job.state == JobState::Queued && job.attempts > 0,
-            paused: job.state == JobState::Queued
-                && job.error_code.as_deref() == Some(JOB_ERROR_BUDGET_EXCEEDED),
+            // A pause outranks an earlier failure: a job that failed once, ran again and
+            // was then paused by the budget waits for the month, it is not about to retry.
+            retrying: job.state == JobState::Queued && job.attempts > 0 && !paused,
+            paused,
             progress: if running { progress } else { None },
         };
         match self.jobs.insert(job.id, next) {
