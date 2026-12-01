@@ -53,7 +53,8 @@ release ([releasing](docs/development/releasing.md)).
   keyboard: Enter saves, Escape cancels, and the note keeps the minute it was taken at.
   A deleted note comes back in its place with *Undo* until the recording stops. If a
   change can't be saved, the window says so and keeps what you typed. The window's *Stop*
-  saves a note being edited first. The meeting page
+  tries to save a note being edited first; if that fails or is slow, the recording stops
+  anyway and the change is lost. The meeting page
   and the curator read the notes as they are at the end.
 
 ### Start again

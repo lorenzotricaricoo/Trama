@@ -27,6 +27,9 @@ import { useElapsed, useRecordingState } from './useRecordingState';
 
 const noop = () => undefined;
 
+/** How long Stop waits for a note being edited to be saved before it stops anyway. */
+const STOP_SAVE_WAIT_MS = 1500;
+
 /** A level meter of one track, updated outside React at the pace of the levels. */
 function Meter({
   label,
@@ -89,7 +92,11 @@ export function RecordingPanel() {
   // Notes already taken, when the panel opens again during the recording: read once per
   // meeting (a transcript written meanwhile doesn't read them again).
   const notes = useRecordingNotes(meetingId, stopping, settled);
-  const stopAsked = useRef(false);
+  /** The stop was sent (and hasn't failed): nothing sends it again. */
+  const stopSent = useRef(false);
+  /** Stop waits for the save of a note being edited; a second press doesn't. */
+  const [saving, setSaving] = useState(false);
+  const wait = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -118,25 +125,40 @@ export function RecordingPanel() {
     };
   }, []);
 
-  const stop = () => {
-    if (stopping || stopAsked.current) return;
-    stopAsked.current = true;
-    // A note being edited is saved first, so the change isn't lost; when that fails, the
-    // recording goes on and the note says why.
-    void notes.saveBeforeStop().then((go) => {
-      if (!go) {
-        stopAsked.current = false;
-        return;
-      }
-      setStopping(true);
-      // The core closes this window once the files are finished.
-      stopRecording().catch((error: unknown) => {
-        console.error('Cannot stop the recording', error);
-        stopAsked.current = false;
-        setStopping(false);
-      });
+  /** Stops the recording, now: whatever a save of a note still does is then ignored. */
+  const sendStop = () => {
+    window.clearTimeout(wait.current);
+    wait.current = undefined;
+    setSaving(false);
+    if (stopSent.current) return;
+    stopSent.current = true;
+    setStopping(true);
+    // The core closes this window once the files are finished.
+    stopRecording().catch((error: unknown) => {
+      console.error('Cannot stop the recording', error);
+      stopSent.current = false;
+      setStopping(false);
     });
   };
+
+  /**
+   * Stop always stops, on the first press. A note being edited is saved first if that
+   * takes at most `STOP_SAVE_WAIT_MS`; a save that fails or takes longer is lost, as a note
+   * half typed in the field for a new note is. A second press doesn't wait.
+   */
+  const stop = () => {
+    if (stopSent.current) return;
+    if (wait.current !== undefined) {
+      sendStop();
+      return;
+    }
+    setSaving(true);
+    wait.current = window.setTimeout(sendStop, STOP_SAVE_WAIT_MS);
+    void notes.saveBeforeStop().then(sendStop, sendStop);
+  };
+
+  // Gone with the window: no stop is left waiting.
+  useEffect(() => () => window.clearTimeout(wait.current), []);
 
   const resize = (next: boolean) => {
     setCompact(next);
@@ -332,9 +354,15 @@ export function RecordingPanel() {
           <Button className="btn" onPress={() => resize(true)}>
             {t('record-reduce')}
           </Button>
-          <Button className="btn rec-stop" isDisabled={stopping} onPress={stop}>
+          <Button
+            className="btn rec-stop"
+            isDisabled={stopping}
+            // "Stopping…" while a note is saved, yet pressable: a second press stops at once.
+            data-waiting={saving || undefined}
+            onPress={stop}
+          >
             <span className="rec-stopsq" aria-hidden />
-            {stopping ? t('record-stopping') : t('record-stop')}
+            {stopping || saving ? t('record-stopping') : t('record-stop')}
           </Button>
         </div>
       </section>

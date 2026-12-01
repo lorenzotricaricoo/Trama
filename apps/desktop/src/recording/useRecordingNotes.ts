@@ -95,9 +95,12 @@ export function useRecordingNotes(
   const running = useRef(false);
   /** The meeting of the window now, for the changes that end after another one started. */
   const current = useRef(meetingId);
+  /** The recording stops: a change that ends now is of no use, the window is closing. */
+  const closing = useRef(stopping);
   useEffect(() => {
     current.current = meetingId;
-  }, [meetingId]);
+    closing.current = stopping;
+  }, [meetingId, stopping]);
 
   // Another meeting: nothing of the previous one stays. A stop (no meeting) keeps what is
   // shown, with no change possible.
@@ -114,12 +117,13 @@ export function useRecordingNotes(
   /**
    * Runs one change of a note; resolves to whether it went through. Nothing runs while
    * another change does, or once the recording stops: a write that can only fail is not
-   * sent.
+   * sent. A `quiet` change doesn't say it failed (the window is about to close).
    */
   const change = (
     what: NoteChange,
     run: () => Promise<(now: State) => Partial<State>>,
     focus: string | null = null,
+    quiet = false,
   ): Promise<boolean> => {
     if (running.current || locked) return Promise.resolve(false);
     const meeting = meetingId;
@@ -129,6 +133,7 @@ export function useRecordingNotes(
     return run()
       .then(
         (apply) => {
+          if (closing.current) return false;
           update(meeting, apply);
           if (current.current === meeting) settled(focus);
           return true;
@@ -136,7 +141,7 @@ export function useRecordingNotes(
         (error: unknown) => {
           // A code only: the text of a note never goes to the log.
           console.error('Cannot change a recording note', errorCode(error));
-          update(meeting, () => ({ problem: what }));
+          if (!quiet && !closing.current) update(meeting, () => ({ problem: what }));
           return false;
         },
       )
@@ -173,7 +178,7 @@ export function useRecordingNotes(
    * is refused (the note has its own *Delete*, with *Undo*): the field stays open. The same
    * text closes it with no write.
    */
-  const save = (): Promise<boolean> => {
+  const save = (quiet = false): Promise<boolean> => {
     if (!editing || locked) return Promise.resolve(!editing);
     const text = editing.text.trim();
     if (!text) return Promise.resolve(false);
@@ -181,22 +186,27 @@ export function useRecordingNotes(
       cancel();
       return Promise.resolve(true);
     }
-    return change({ kind: 'edit', id: editing.id }, async () => {
-      const saved = await updateRecordingNote(editing.id, text);
-      return (now) => ({
-        notes: now.notes.map((note) => (note.id === saved.id ? saved : note)),
-        editing: null,
-      });
-    });
+    return change(
+      { kind: 'edit', id: editing.id },
+      async () => {
+        const saved = await updateRecordingNote(editing.id, text);
+        return (now) => ({
+          notes: now.notes.map((note) => (note.id === saved.id ? saved : note)),
+          editing: null,
+        });
+      },
+      null,
+      quiet,
+    );
   };
 
   /**
-   * Before the window's own Stop: saves a note being edited, so the change isn't lost.
-   * Resolves to whether the stop can go on: not when that save failed (it says why). An
-   * empty text, or a change already running, doesn't hold the stop.
+   * Before the window's own Stop: tries to save a note being edited, so the change isn't
+   * lost; resolves when that is over, either way. An empty text, or a change already
+   * running, has nothing to wait for. The stop goes on whatever this does.
    */
   const saveBeforeStop = (): Promise<boolean> =>
-    !editing?.text.trim() || running.current ? Promise.resolve(true) : save();
+    !editing?.text.trim() || running.current ? Promise.resolve(true) : save(true);
 
   const remove = (note: RecordingNote) =>
     void change({ kind: 'delete', id: note.id }, async () => {

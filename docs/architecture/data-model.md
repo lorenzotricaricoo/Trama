@@ -274,8 +274,9 @@ stops, and is forgotten when a change finds another meeting recording. Each chan
 the library first and then reads which meeting is recording, in the same order as
 *Start over*: a change and a stop never hold the two locks the other way round, and a
 change either lands before the stop finishes the meeting or fails with nothing written.
-The window's own *Stop* saves a note being edited first and doesn't stop if that save
-fails; the global shortcut stops at once. Another recording in the same window starts with
+The window's own *Stop* tries to save a note being edited first, waiting for it at most
+about 1.5 s (a second press doesn't wait); a save that fails or takes longer is lost, and
+one that comes back after the stop is ignored. The global shortcut stops at once. Another recording in the same window starts with
 none of the previous one's notes, edit or *Undo*. The curator reads the notes as they are
 when it runs, after the transcription.
 

@@ -556,18 +556,10 @@ describe('Recording panel', () => {
       expect(screen.getByRole('textbox', { name: 'Note at 00:02' })).toHaveValue('Kickoff');
     });
 
-    it('saves a note being edited before its own Stop, and stops only once it is saved', async () => {
+    it('saves a note being edited, then stops', async () => {
       const user = renderWith(<RecordingPanel />);
       await user.click(await screen.findByRole('button', { name: 'Edit the note at 00:01' }));
       await user.keyboard(' approved');
-      core.failChange = true;
-      await user.click(await button('Stop'));
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Change not saved: your text is still here, try again.',
-      );
-      expect(commands('stop_recording')).toHaveLength(0);
-      expect(screen.getByRole('textbox', { name: 'Note at 00:01' })).toHaveValue('Draft approved');
-      core.failChange = false;
       await user.click(await button('Stop'));
       await waitFor(() => expect(commands('stop_recording')).toHaveLength(1));
       const order = core.calls
@@ -575,6 +567,93 @@ describe('Recording panel', () => {
         .filter((cmd) => cmd.endsWith('_recording') || cmd.endsWith('_note'));
       expect(order.slice(-2)).toEqual(['update_recording_note', 'stop_recording']);
       expect(core.notes[0]?.text).toBe('Draft approved');
+    });
+
+    it('stops once even when the save of a note being edited fails', async () => {
+      const user = renderWith(<RecordingPanel />);
+      await user.click(await screen.findByRole('button', { name: 'Edit the note at 00:01' }));
+      await user.keyboard(' approved');
+      core.failChange = true;
+      await user.click(await button('Stop'));
+      await waitFor(() => expect(commands('stop_recording')).toHaveLength(1));
+      expect(commands('update_recording_note')).toHaveLength(1);
+      // The window is closing: no "try again".
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(commands('stop_recording')).toHaveLength(1);
+    });
+
+    it('stops after a short wait when the save never returns, and ignores it later', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        let release = () => {};
+        const user = renderWith(<RecordingPanel />);
+        await user.click(await screen.findByRole('button', { name: 'Edit the note at 00:01' }));
+        await user.keyboard(' approved');
+        core.hold = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        core.stopHangs = true;
+        await user.click(await button('Stop'));
+        const pending = await screen.findByRole('button', { name: 'Stopping…' });
+        expect(pending).toHaveAttribute('data-waiting');
+        expect(commands('stop_recording')).toHaveLength(0);
+        act(() => {
+          vi.advanceTimersByTime(1_500);
+        });
+        await waitFor(() => expect(commands('stop_recording')).toHaveLength(1));
+        // The save returns at last, failed: the stop already went, so nothing shows.
+        core.failChange = true;
+        await act(async () => release());
+        await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(commands('stop_recording')).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('stops at once on a second press while the save waits', async () => {
+      let release = () => {};
+      const user = renderWith(<RecordingPanel />);
+      await user.click(await screen.findByRole('button', { name: 'Edit the note at 00:01' }));
+      await user.keyboard(' approved');
+      core.hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      core.stopHangs = true;
+      await user.click(await button('Stop'));
+      const pending = await screen.findByRole('button', { name: 'Stopping…' });
+      expect(commands('stop_recording')).toHaveLength(0);
+      await user.click(pending);
+      // Well before the wait is over (waitFor gives up after 1 s).
+      await waitFor(() => expect(commands('stop_recording')).toHaveLength(1));
+      // The save that comes back afterwards is ignored: the field stays as it was.
+      await act(async () => release());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.getByRole('textbox', { name: 'Note at 00:01' })).toHaveValue('Draft approved');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(commands('stop_recording')).toHaveLength(1);
+    });
+
+    it('ignores a change that ends after another recording started', async () => {
+      let release = () => {};
+      core.notes.push({ id: 'm1', meetingId: 'meeting-2', atMs: 2_000, text: 'Kickoff' });
+      const user = renderWith(<RecordingPanel />);
+      core.hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await user.click(await screen.findByRole('button', { name: 'Delete the note at 00:04' }));
+      emit('recording-state', {
+        recording: { meetingId: 'meeting-2', startedAt: 0, elapsedMs: 0 },
+        stoppedMeetingId: null,
+      });
+      await waitFor(() => expect(rows()).toEqual(['00:02Kickoff']));
+      await act(async () => release());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(rows()).toEqual(['00:02Kickoff']);
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 
     it('cannot change once the recording stops', async () => {
