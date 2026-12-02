@@ -24,6 +24,11 @@ pub enum StorageError {
     #[error("invalid operation: {0}")]
     Invalid(&'static str),
 
+    /// The meeting's audio was deleted (audio retention), so it can't be transcribed again;
+    /// its transcript stays as it is.
+    #[error("the meeting's audio was deleted")]
+    MeetingAudioDeleted,
+
     /// The meeting's audio is in use, so it can't go to the trash now.
     #[error("the meeting is busy: {0}")]
     SourceBusy(SourceBusy),
@@ -97,6 +102,7 @@ impl StorageError {
             Self::NewerSchema { .. } => "newer_schema".into(),
             Self::NotFound { kind, .. } => format!("not_found:{kind}"),
             Self::Invalid(_) => "invalid".into(),
+            Self::MeetingAudioDeleted => "audio_deleted".into(),
             Self::SourceBusy(_) => "source_busy".into(),
             Self::LibraryBusy(_) => "library_busy".into(),
             Self::OtherFiles { .. } => "other_files".into(),

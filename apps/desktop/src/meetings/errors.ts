@@ -10,10 +10,16 @@ const MEETING_ERRORS: Record<string, string> = {
   transcription_cancelled: 'meeting-error-cancelled',
   recording_interrupted: 'meeting-error-recording-interrupted',
   write_failed: 'meeting-error-write-failed',
+  storage_failed: 'meeting-error-storage-failed',
 };
 
-/** The message id for why a meeting failed. */
-export function meetingErrorMessage(code: string | null): string {
+/**
+ * The message id for why a meeting failed. `retryable`: the page offers to transcribe it
+ * again; a recording that could not be saved promises its audio only then (one whose
+ * tracks were never registered has none to offer).
+ */
+export function meetingErrorMessage(code: string | null, retryable = true): string {
+  if (code === 'storage_failed' && !retryable) return 'meeting-error-storage-failed-no-audio';
   return (code && MEETING_ERRORS[code]) ?? 'meeting-error-generic';
 }
 

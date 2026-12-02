@@ -817,12 +817,115 @@ fn a_retryable_failure_keeps_the_meeting_processing() {
     );
 }
 
+/// A meeting transcribed, whose audio retention then deleted: `ready`, with a transcript.
+fn transcribed_without_audio(library: &mut Library) -> (Id, Id) {
+    let id = recorded_meeting(library, "it");
+    let version = library
+        .complete_transcription(
+            id,
+            "test",
+            &[NewSegment {
+                role: Role::Me,
+                start_ms: 500,
+                end_ms: 1_500,
+                text: "uno".into(),
+            }],
+        )
+        .unwrap();
+    library.mark_audio_deleted(id).unwrap();
+    (id, version.id)
+}
+
+#[track_caller]
+fn assert_keeps_its_transcript(library: &SharedLibrary, id: Id, version: Id) {
+    let db = lock(library);
+    let meeting = db.meeting(id).unwrap();
+    assert_eq!(
+        (meeting.status, meeting.error_code.as_deref()),
+        (MeetingStatus::Ready, None)
+    );
+    assert_eq!(db.current_version(id).unwrap().unwrap().id, version);
+    assert_eq!(db.segments(version).unwrap().len(), 1);
+}
+
+#[test]
+fn transcribing_again_without_the_audio_is_refused_and_keeps_the_transcript() {
+    // #199, B13: queued anyway, the job failed on the missing audio and marked the
+    // meeting failed, hiding a transcript that was fine.
+    let (_dir, library, runner, _) = start(FakeLoader::default());
+    let (id, version) = transcribed_without_audio(&mut lock(&library));
+    let err = runner.enqueue(JobKind::Transcribe, id).unwrap_err();
+    assert!(matches!(err, StorageError::MeetingAudioDeleted), "{err}");
+    assert_eq!(err.code(), "audio_deleted");
+    assert_keeps_its_transcript(&library, id, version);
+    assert!(lock(&library).active_jobs().unwrap().is_empty());
+
+    // Nor can an old failed transcription of it be retried. Claimed and failed under
+    // the lock, so the runner never sees it queued.
+    let (other, other_version, failed) = {
+        let mut db = lock(&library);
+        let other = recorded_meeting(&mut db, "it");
+        let job = db.enqueue_job(JobKind::Transcribe, other).unwrap();
+        db.claim_job(&[JobKind::Transcribe]).unwrap().unwrap();
+        db.fail_job(job.id, error_code::MODEL_MISSING, "", false)
+            .unwrap();
+        let version = db.complete_transcription(other, "test", &[]).unwrap();
+        db.mark_audio_deleted(other).unwrap();
+        (other, version.id, job.id)
+    };
+    let err = runner.retry(failed).unwrap_err();
+    assert!(matches!(err, StorageError::MeetingAudioDeleted), "{err}");
+    assert_eq!(lock(&library).job(failed).unwrap().state, JobState::Failed);
+    let db = lock(&library);
+    assert_eq!(db.meeting(other).unwrap().status, MeetingStatus::Ready);
+    assert_eq!(
+        db.current_version(other).unwrap().unwrap().id,
+        other_version
+    );
+}
+
+#[test]
+fn a_transcription_queued_before_the_audio_was_deleted_keeps_the_transcript() {
+    // The refusal cannot cover a job queued before retention deleted the audio: it fails
+    // when it runs, and the meeting keeps the transcript it has.
+    let (_dir, library, runner, events) = start(FakeLoader::default());
+    let (id, version, job) = {
+        let mut db = lock(&library);
+        let id = recorded_meeting(&mut db, "it");
+        let version = db.complete_transcription(id, "test", &[]).unwrap();
+        let job = db.enqueue_job(JobKind::Transcribe, id).unwrap();
+        db.mark_audio_deleted(id).unwrap();
+        (id, version.id, job.id)
+    };
+    runner.notify();
+    let last = events.wait_for(finished).pop().unwrap();
+    assert_eq!(last.job.id, job);
+    assert_eq!(last.job.state, JobState::Failed);
+    assert_eq!(
+        last.job.error_code.as_deref(),
+        Some(error_code::AUDIO_MISSING)
+    );
+    let db = lock(&library);
+    let meeting = db.meeting(id).unwrap();
+    assert_eq!(
+        (meeting.status, meeting.error_code.as_deref()),
+        (MeetingStatus::Ready, None)
+    );
+    assert_eq!(db.current_version(id).unwrap().unwrap().id, version);
+}
+
 #[test]
 fn deleted_audio_and_unknown_languages_fail_the_meeting() {
     let (_dir, library, runner, events) = start(FakeLoader::default());
     let deleted = recorded_meeting(&mut lock(&library), "it");
-    lock(&library).mark_audio_deleted(deleted).unwrap();
-    runner.enqueue(JobKind::Transcribe, deleted).unwrap();
+    // A meeting not transcribed yet whose audio is gone (queued first: the queue now
+    // refuses it) fails with the code.
+    {
+        let mut db = lock(&library);
+        db.enqueue_job(JobKind::Transcribe, deleted).unwrap();
+        db.mark_audio_deleted(deleted).unwrap();
+    }
+    runner.notify();
     let last = events.wait_for(finished).pop().unwrap();
     assert_eq!(
         last.job.error_code.as_deref(),

@@ -53,6 +53,14 @@ record-notice-interrupted = Audio device lost: reconnecting, the recording goes 
 record-notice-frames-dropped = The Mac is under load: a few moments of audio may be missing.
 record-notice-write-failed = Cannot write the audio: the disk may be full.
 record-notice-track-size-limit = The recording reached the longest length of a track.
+# The panel after the recording stopped by itself. $clock is the time recorded, as 12:34.
+record-failed-title = Recording stopped
+record-failed-capture = Something went wrong while saving the audio, so the recording stopped at { $clock }.
+record-failed-generic = Something went wrong ({ $code }), so the recording stopped at { $clock }.
+record-failed-saved = Everything recorded until then is saved, and the meeting is being transcribed.
+record-failed-kept = Everything recorded until then is kept: you can transcribe it from the meeting's page.
+record-failed-again = To go on, start a new recording.
+record-close = Close
 
 ## Recording errors
 
@@ -66,6 +74,8 @@ record-error-write-failed = Cannot write the audio: the disk may be full.
 record-error-track-size-limit = The recording went past the longest length of a track.
 record-error-storage-failed = Cannot save the meeting in the library.
 record-error-already-recording = A recording is already running.
+record-error-capture-failed = The recording could not start. Try again.
+record-error-stopped-at-start = The recording stopped as soon as it started: the recording window says what was saved.
 record-error-generic = The recording failed ({ $code }).
 
 ## Top bar and notices
@@ -378,4 +388,6 @@ meeting-error-language-unsupported = The model does not support the meeting's la
 meeting-error-cancelled = Transcription cancelled.
 meeting-error-recording-interrupted = The app closed while recording: the audio may be incomplete.
 meeting-error-write-failed = The recording was not saved in full: the disk may be full.
+meeting-error-storage-failed = The recording could not be saved in the library. Its audio is kept: try again.
+meeting-error-storage-failed-no-audio = The recording could not be saved in the library.
 meeting-error-generic = The transcription failed ({ $code }).

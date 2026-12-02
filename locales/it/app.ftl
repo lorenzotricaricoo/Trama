@@ -53,6 +53,14 @@ record-notice-interrupted = Dispositivo audio perso: riprovo a collegarlo, la re
 record-notice-frames-dropped = Il Mac è sotto sforzo: qualche istante di audio potrebbe mancare.
 record-notice-write-failed = Non riesco a scrivere l'audio: il disco potrebbe essere pieno.
 record-notice-track-size-limit = La registrazione ha raggiunto la durata massima di una traccia.
+# Il pannello dopo che la registrazione si è fermata da sola. $clock è il tempo registrato, come 12:34.
+record-failed-title = Registrazione interrotta
+record-failed-capture = Qualcosa è andato storto nel salvare l'audio, quindi la registrazione si è fermata a { $clock }.
+record-failed-generic = Qualcosa è andato storto ({ $code }), quindi la registrazione si è fermata a { $clock }.
+record-failed-saved = Tutto quello che è stato registrato fino a quel momento è salvato, e il meeting è in trascrizione.
+record-failed-kept = Tutto quello che è stato registrato fino a quel momento è conservato: puoi trascriverlo dalla pagina del meeting.
+record-failed-again = Per continuare, avvia una nuova registrazione.
+record-close = Chiudi
 
 ## Errori della registrazione
 
@@ -66,6 +74,8 @@ record-error-write-failed = Non riesco a scrivere l'audio: il disco potrebbe ess
 record-error-track-size-limit = La registrazione ha superato la durata massima di una traccia.
 record-error-storage-failed = Non riesco a salvare il meeting nella libreria.
 record-error-already-recording = Una registrazione è già in corso.
+record-error-capture-failed = Non è stato possibile avviare la registrazione. Riprova.
+record-error-stopped-at-start = La registrazione si è fermata appena avviata: la finestra di registrazione dice cosa è stato salvato.
 record-error-generic = La registrazione non è riuscita ({ $code }).
 
 ## Barra in alto e avvisi
@@ -390,4 +400,6 @@ meeting-error-language-unsupported = La lingua del meeting non è supportata dal
 meeting-error-cancelled = Trascrizione annullata.
 meeting-error-recording-interrupted = L'app si è chiusa durante la registrazione: l'audio potrebbe essere incompleto.
 meeting-error-write-failed = La registrazione non è stata salvata per intero: il disco potrebbe essere pieno.
+meeting-error-storage-failed = Non è stato possibile salvare la registrazione nella libreria. Il suo audio è conservato: riprova.
+meeting-error-storage-failed-no-audio = Non è stato possibile salvare la registrazione nella libreria.
 meeting-error-generic = La trascrizione non è riuscita ({ $code }).

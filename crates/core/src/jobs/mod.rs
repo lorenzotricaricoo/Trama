@@ -361,6 +361,24 @@ impl Runner {
         Ok(job)
     }
 
+    /// A recording stopped: marks its meeting `processing`, with its duration, and queues
+    /// its transcription, in one transaction, then wakes the worker. Written in two steps,
+    /// a crash between them left the meeting `processing` with no job (#199, B21). If the
+    /// job cannot be queued, the status is not written either.
+    pub fn finish_recording(&self, id: Id, duration_ms: i64) -> Result<Job> {
+        let job = lock(&self.shared.library).transaction(|library| {
+            library.set_meeting_status(
+                id,
+                crate::storage::MeetingStatus::Processing,
+                Some(duration_ms),
+            )?;
+            library.enqueue_job(JobKind::Transcribe, id)
+        })?;
+        self.shared.emit(job.clone(), None);
+        self.shared.notify();
+        Ok(job)
+    }
+
     /// Queues a pass with no target (or returns the one already queued) and wakes the
     /// worker.
     pub fn enqueue_pass(&self, kind: JobKind) -> Result<Job> {

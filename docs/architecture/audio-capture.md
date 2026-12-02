@@ -92,7 +92,7 @@ JSON Lines, one object per line, tagged by `t`:
 | `start` | `version`, `source`, `sample_rate`, `channels`, `recording_start_ns`, `unix_ms` | First line: the track's format and the recording's time origin |
 | `segment` | `frame`, `device_id`, `device_name`, `backend`, `sample_rate`, `channels` | A stream was opened; its audio starts at `frame`. Also written mid-stream when the stream turns out to deliver at another rate than it declared: `sample_rate` is the real rate from `frame` on |
 | `anchor` | `frame`, `host_ns` | File frame `frame` was captured at host time `host_ns`; about once a second, and on both sides of every discontinuity |
-| `pad` | `frame`, `frames`, `reason` | Silence written at `frame`: `start`, `gap`, `dropped`, `end`, or `rate` (time lost by audio written at a wrong rate before the real one was found; its two anchors have the same host time) |
+| `pad` | `frame`, `frames`, `reason` | Silence written at `frame`: `start`, `gap`, `dropped`, `end`, or `rate` (time lost by audio written at a wrong rate before the real one was found or its stream closed; its two anchors have the same host time) |
 | `interrupted` | `host_ns`, `code` | The stream was lost |
 | `stop` | `frame`, `host_ns`, `unix_ms` | Last line of a track that stopped normally; `host_ns` is the host time of the end of the file |
 
@@ -120,13 +120,14 @@ with a 4 s offset: realigned within 0.1 ms over an hour, against 252 ms played n
 | **Headset on a separate clock** | Anchors capture the drift; `Timeline::drift_ppm` measures it and `Timeline` removes it |
 | **Default device changes** (headphones connected, AirPods selected) | The supervisor polls the default device every 500 ms and reopens the stream on the new one (`DeviceChanged`). For system audio, the tap is rebuilt on the new output device. A pinned microphone (`microphone_device`) is not switched |
 | **Device with another format** (Bluetooth HFP at 16 kHz) | The track keeps its format; the writer converts channels and resamples linearly |
-| **Same device, new sample rate** (AirPods used as microphone switch to the headset profile: their output drops from 48 to 24 kHz under the running tap) | The supervisor polls the stream's current format with the default device; when it differs, the stream is reopened at the new rate (`format_changed`) and resampled to the track's; a new stream that still declares the old format is not reopened again (the writer follows its buffers, below). `cpal` reports a microphone rate change as a stream error, which reopens it too |
-| **Stream delivering at another rate than it declares** (nothing reported the change) | The writer counts frames per second of host time over 500 ms windows (dropouts and gaps left out). Two windows in a row at another standard rate switch the conversion to the real rate, pad the time lost since the last good window (`pad` `rate`), write a `segment` line with the real rate and report `stream_rate_mismatch`. At most about 1.5 s of audio plays at the wrong speed |
+| **Same device, new sample rate** (AirPods used as microphone switch to the headset profile: their output drops from 48 to 24 kHz under the running tap) | The supervisor polls the stream's current format with the default device; when it differs, the stream is reopened at the new rate (`format_changed`) and resampled to the track's. The audio taken before the poll saw it (up to 500 ms) was written at the old rate; when the stream closes, the time it lost since its rate was last measured right is padded (`pad` `rate`), so the file stays on the time line. A new stream of the same device that still declares the old format is not reopened again (the writer follows its buffers, below); a stream of another device is watched as usual, even after a reopen that failed. `cpal` reports a microphone rate change as a stream error, which reopens it too |
+| **Stream delivering at another rate than it declares** (nothing reported the change) | The writer counts frames per second of host time over 500 ms windows (dropouts and gaps left out). Two windows in a row at another standard rate switch the conversion to the real rate, pad the time lost since the last good window (`pad` `rate`), write a `segment` line with the real rate and report `stream_rate_mismatch`. At most about 1.5 s of audio plays at the wrong speed. A stream faster than it declares leaves the file ahead instead (about 1 s for 24 kHz declared, 48 kHz delivered): silence cannot make up for that, and undoing it would mean rewriting audio already on disk, so it stays. Inside that window the audio plays slow and its words can be mis-transcribed; outside it the timing is right, as the anchors place every frame. Playing the two tracks together is off by as much from there on. After the pad of a slower rate, the watch counts from the end of the pad, so a second slow-down soon after is made up for too |
 | **Device removed, stream error** | The stream is closed (`TrackInterrupted`), reopened at once and then every second until it works; the gap is padded |
 | **Stream stops delivering** (the aggregate device lost its clock) | After 3 s without buffers, once it has started, the stream is reopened (`stream_stalled`) |
 | **Default device cannot be read** | After three failed checks in a row, `device_watch_failed` is reported once per streak; the current stream keeps recording and changes are followed again when the check works |
 | **Disk too slow** | The ring holds about 20 s; beyond that the audio is lost, padded on the time line and reported as `frames_dropped` |
 | **Disk full, write error** | The track stops writing, keeps what was written readable and reports `write_failed`; the other track goes on |
+| **A capture thread fails** (the writer or the supervisor of a track panics: a bug) | The recording cannot go on: both streams are closed, nothing more is written, and the observer gets `Failed` (`capture_failed`) once; `Recording::failed` says the same. The audio written until then stays: a writer that failed leaves its sidecar flushed and its WAV is repaired at the stop, the other track is padded to the stop. The app stops the recording by itself like a stop (the meeting is saved and transcribed) and the panel says what happened and what was saved until it is closed. A thread that fails while starting fails `start` and leaves nothing behind: `internal` when the track being started fails, `capture_failed` when a track already started fails while the next one starts. If one fails after `start` returned but before the app told its windows the recording runs, the app finishes it the same way and the start reports `stopped_at_start`. A panic in the realtime audio callback is not caught here: it aborts the process (the files are then recovered as after a crash) |
 
 ## Permissions
 
@@ -152,8 +153,9 @@ While recording, a `CaptureObserver` receives:
 
 - **levels**: peak and RMS of each track, about 20 a second while audio flows;
 - **events**: `DeviceOpened`, `TrackStarted`, `DeviceChanged`, `TrackInterrupted`,
-  `TrackProblem` (silence since the start, dropped frames, write errors, size limit).
+  `TrackProblem` (silence since the start, dropped frames, write errors, size limit),
+  `Failed` (a capture thread failed: the recording stopped by itself).
 
 No problem is silent (principle A4): each is an event during the recording, and the
-problems of the files (silence, dropped frames, write errors, size limit) are also codes in
-the `RecordingSummary` at the end.
+problems of the files (silence, dropped frames, write errors, size limit, a failed capture
+thread) are also codes in the `RecordingSummary` at the end.

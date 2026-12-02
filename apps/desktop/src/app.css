@@ -2408,6 +2408,35 @@ button {
   background: oklch(0.99 0 0);
 }
 
+/* Stopped by itself: the time it stopped at, and what happened. */
+.rec-halted {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--danger);
+}
+
+.rec-clock[data-halted] {
+  color: var(--fmute);
+}
+
+.rec-failed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.45;
+  user-select: text;
+}
+
+.rec-failed p {
+  margin: 0;
+}
+
 /* Reduced: a pill with the timer, to keep out of the way during screen sharing. */
 .rec-pill {
   display: flex;
