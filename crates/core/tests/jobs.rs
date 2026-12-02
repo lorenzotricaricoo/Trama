@@ -347,6 +347,29 @@ fn retryable_failures_back_off_then_give_up() {
     assert_eq!((retried.state, retried.attempts), (JobState::Queued, 0));
 }
 
+/// A job that waits for its source in the trash (#171) can be cancelled: the cancel
+/// (#222) stores only the job, and restoring the source leaves the job cancelled.
+#[test]
+fn a_job_waiting_for_its_source_in_the_trash_can_be_cancelled() {
+    let (_dir, _, mut library) = library();
+    let note = library.create_note("Note", "Some words").unwrap().id;
+    let job = library.enqueue_job(JobKind::Curate, note).unwrap();
+    library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+    library.trash(note).unwrap();
+    let now = library.now();
+    let paused = library
+        .pause_job(job.id, now, JOB_ERROR_SOURCE_IN_TRASH, "")
+        .unwrap();
+    assert_eq!(paused.state, JobState::Queued);
+
+    let cancelled = library.cancel_job(job.id).unwrap();
+    assert_eq!(cancelled.state, JobState::Cancelled);
+    assert!(library.active_jobs_outside_the_trash().unwrap().is_empty());
+    library.restore(note).unwrap();
+    assert_eq!(library.job(job.id).unwrap().state, JobState::Cancelled);
+    assert!(library.active_jobs().unwrap().is_empty());
+}
+
 #[test]
 fn permanent_failures_and_cancellation_stop_at_once() {
     let (_dir, _, mut library) = library();

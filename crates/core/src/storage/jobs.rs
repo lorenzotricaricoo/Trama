@@ -613,19 +613,46 @@ impl Library {
     }
 
     /// Cancels a queued or running job. A running job is told to stop by the runner.
+    ///
+    /// A cancelled transcription marks its meeting, if it is `processing` and not in the
+    /// trash, `failed` with [`crate::transcription::error_code::CANCELLED`], in the same
+    /// transaction: the job may never reach its handler (cancelled in the queue, or as
+    /// the runner starts it), and the meeting would stay `processing` for good (#222).
+    /// This is the only place that marks a cancelled transcription: its handler sets
+    /// `processing` only while the job is still `running`, and records no failure once it
+    /// is not ([`crate::jobs::Transcribe`]).
     pub fn cancel_job(&mut self, id: Id) -> Result<Job> {
         let now = self.now();
-        let job = load_job(&self.conn, id)?;
+        let tx = self.conn.savepoint()?;
+        let job = load_job(&tx, id)?;
         if !job.is_active() {
             return Err(StorageError::Invalid(
                 "only queued or running jobs can be cancelled",
             ));
         }
-        self.conn.execute(
+        tx.execute(
             "UPDATE job SET state = 'cancelled', updated_at = ?2, finished_at = ?2 WHERE id = ?1",
             params![id.to_string(), now],
         )?;
-        load_job(&self.conn, id)
+        if job.kind == JobKind::Transcribe
+            && let Some(meeting) = job.target_id
+        {
+            let marked = tx.execute(
+                "UPDATE meeting SET status = 'failed', error_code = ?2
+                 WHERE source_id = ?1 AND status = 'processing'
+                   AND EXISTS (SELECT 1 FROM source s WHERE s.id = ?1 AND s.deleted_at IS NULL)",
+                params![
+                    meeting.to_string(),
+                    crate::transcription::error_code::CANCELLED
+                ],
+            )?;
+            if marked > 0 {
+                super::sources::touch_source(&tx, meeting, now)?;
+            }
+        }
+        let job = load_job(&tx, id)?;
+        tx.commit()?;
+        Ok(job)
     }
 
     /// Queues a failed or cancelled job again, with all its attempts. Like
