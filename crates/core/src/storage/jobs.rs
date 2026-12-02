@@ -36,6 +36,11 @@ pub const JOB_ERROR_BUDGET_EXCEEDED: &str = "budget_exceeded";
 /// ([`Library::set_task_model`]).
 pub const JOB_ERROR_NO_MODEL: &str = "no_model_for_task";
 
+/// Error code of a job put back in the queue because its source went to the trash after
+/// the job was claimed, before it did anything (#171). Like a job queued on a source in
+/// the trash, it is not claimed again until the source is restored.
+pub const JOB_ERROR_SOURCE_IN_TRASH: &str = "source_in_trash";
+
 /// `run_after` of a job that waits for something the user does, not for a time.
 pub const JOB_WAITS_FOR_USER: Timestamp = Timestamp::MAX;
 

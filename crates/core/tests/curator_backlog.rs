@@ -5,8 +5,9 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::http::{MockServer, Recorded, Reply};
@@ -48,26 +49,6 @@ impl Events {
             let _ = tx.lock().unwrap().send(event);
         };
         (Arc::new(sink), Self(rx))
-    }
-
-    fn gated_sink() -> (Arc<dyn EventSink>, Self, Arc<(Mutex<bool>, Condvar)>) {
-        let (tx, rx) = channel();
-        let gate = Arc::new((Mutex::new(false), Condvar::new()));
-        let block = Arc::clone(&gate);
-        let sink = move |event: JobEvent| {
-            let is_claimed_curate = event.job.kind == JobKind::Curate
-                && event.progress == Some(0.0)
-                && event.job.state == JobState::Running;
-            let _ = tx.send(event);
-            if is_claimed_curate {
-                let (released, wake) = &*block;
-                let mut released = released.lock().unwrap();
-                while !*released {
-                    released = wake.wait(released).unwrap();
-                }
-            }
-        };
-        (Arc::new(sink), Self(rx), gate)
     }
 
     #[track_caller]
@@ -184,17 +165,7 @@ impl Setup {
         for task in [ModelTask::Summary, ModelTask::Extraction] {
             library.set_task_model(task, provider.id, MODEL).unwrap();
         }
-        // A project the user accepted.
-        library
-            .apply_change(NewChange::create(
-                Actor::User,
-                TargetKind::Project,
-                json!({"name": "Orsa", "description": "Lancio del nuovo prodotto Orsa."})
-                    .as_object()
-                    .unwrap()
-                    .clone(),
-            ))
-            .unwrap();
+        add_orsa(&mut library);
         let setup = Self {
             _dir: dir,
             clock,
@@ -205,27 +176,43 @@ impl Setup {
         (setup, sources)
     }
 
-    fn start(&self) -> (Runner, Events) {
-        let (sink, events) = Events::sink();
-        let handlers: Vec<Arc<dyn JobHandler>> = vec![
+    fn handlers(&self) -> Vec<Arc<dyn JobHandler>> {
+        vec![
             Arc::new(Summarize::new(self.secrets.clone(), config())),
             Arc::new(Curate::new(self.secrets.clone(), config()).with_utc_offset(|_| 60)),
-        ];
-        let runner = Runner::start(Arc::clone(&self.library), handlers, sink);
+        ]
+    }
+
+    fn start(&self) -> (Runner, Events) {
+        let (sink, events) = Events::sink();
+        let runner = Runner::start(Arc::clone(&self.library), self.handlers(), sink);
         (runner, events)
     }
 
-    fn start_gated(&self) -> (Runner, Events, Arc<(Mutex<bool>, Condvar)>) {
-        let (sink, events, gate) = Events::gated_sink();
-        let handlers: Vec<Arc<dyn JobHandler>> = vec![
-            Arc::new(Summarize::new(self.secrets.clone(), config())),
-            Arc::new(Curate::new(self.secrets.clone(), config()).with_utc_offset(|_| 60)),
-        ];
-        (
-            Runner::start(Arc::clone(&self.library), handlers, sink),
-            events,
-            gate,
-        )
+    /// [`Setup::start`], with `source` moved to the trash once the runner claimed its
+    /// first `curate` job, before the job reads anything: the runner announces a job it
+    /// claimed (progress 0) without the library lock, before it calls the handler.
+    fn start_trashing_when_claimed(&self, source: Id) -> (Runner, Events) {
+        let (sink, events) = Events::sink();
+        let library = Arc::clone(&self.library);
+        let once = AtomicBool::new(false);
+        let trashing = move |event: JobEvent| {
+            if event.job.kind == JobKind::Curate
+                && event.job.target_id == Some(source)
+                && event.job.state == JobState::Running
+                && event.progress == Some(0.0)
+                && !once.swap(true, Ordering::SeqCst)
+            {
+                lock(&library).trash(source).unwrap();
+            }
+            sink.send(event);
+        };
+        let runner = Runner::start(
+            Arc::clone(&self.library),
+            self.handlers(),
+            Arc::new(trashing),
+        );
+        (runner, events)
     }
 
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
@@ -237,6 +224,20 @@ impl Setup {
         self.lib().set_curator_backlog_ready().unwrap();
         runner.request_sweep();
     }
+}
+
+/// A project the user accepted, which the series meetings belong to.
+fn add_orsa(library: &mut Library) {
+    library
+        .apply_change(NewChange::create(
+            Actor::User,
+            TargetKind::Project,
+            json!({"name": "Orsa", "description": "Lancio del nuovo prodotto Orsa."})
+                .as_object()
+                .unwrap()
+                .clone(),
+        ))
+        .unwrap();
 }
 
 /// A line some meetings add, which the fake model reads as an unsure decision.
@@ -1185,97 +1186,6 @@ fn a_source_whose_read_the_trash_cut_short_is_read_again_once_restored() {
     assert!(curations_queued(&library, new[3]).is_empty());
 }
 
-/// A claimed curate job can be trashed before its handler starts reading. This must
-/// remain identifiable without inventing a failed curation row.
-#[test]
-fn trash_after_claim_before_read_queues_one_retry_without_a_curation() {
-    let server = MockServer::start();
-    let (setup, _meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
-    let mut library = setup.lib();
-    let source = library
-        .create_note("Pre-read", "A note to curate.")
-        .unwrap()
-        .id;
-    library.enqueue_job(JobKind::Curate, source).unwrap();
-    let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
-    assert_eq!(claimed.target_id, Some(source));
-    library.trash(source).unwrap();
-    library.restore(source).unwrap();
-    assert!(curations_queued(&library, source).is_empty());
-    library.finish_job(claimed.id).unwrap();
-    let version = library.current_version(source).unwrap().unwrap().id;
-    assert!(library.curations(version).unwrap().is_empty());
-    assert_eq!(library.next_cut_short_source().unwrap(), Some(source));
-    drop(library);
-
-    // The marker survives a reopen. Idle recovery can still find this restored source.
-    let Setup {
-        _dir: directory,
-        clock,
-        library: shared,
-        ..
-    } = setup;
-    drop(shared);
-    let reopened = Library::open_with_clock(directory.path(), Box::new(clock)).unwrap();
-    assert_eq!(reopened.next_cut_short_source().unwrap(), Some(source));
-    assert_eq!(curations_queued(&reopened, source).len(), 0);
-}
-
-#[test]
-fn curate_claimed_then_trashed_before_prepare_writes_nothing_and_is_retried() {
-    let server = MockServer::start();
-    let (setup, _meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
-    let source = setup
-        .lib()
-        .create_note("Pre-read", "A note to curate.")
-        .unwrap()
-        .id;
-    let (runner, events, gate) = setup.start_gated();
-    runner.enqueue(JobKind::Curate, source).unwrap();
-    events.wait_for(|event| {
-        event.job.kind == JobKind::Curate
-            && event.job.state == JobState::Running
-            && event.progress == Some(0.0)
-    });
-    setup.lib().trash(source).unwrap();
-    let (released, wake) = &*gate;
-    *released.lock().unwrap() = true;
-    wake.notify_all();
-    let finished = events.wait_for(|event| {
-        event.job.kind == JobKind::Curate
-            && event.job.state == JobState::Done
-            && event.progress.is_none()
-    });
-    runner.stop();
-    assert!(server.requests().is_empty(), "the provider was not read");
-
-    let mut library = setup.lib();
-    assert!(
-        library
-            .curations(library.current_version(source).unwrap().unwrap().id)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(finished.job.state, JobState::Done);
-    library.restore(source).unwrap();
-    assert_eq!(curations_queued(&library, source).len(), 1);
-}
-
-#[test]
-fn a_completed_noop_curate_job_is_not_requeued_after_trash() {
-    let server = MockServer::start();
-    let (setup, _meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
-    let mut library = setup.lib();
-    let source = library.create_note("Still writing", "Draft.").unwrap().id;
-    library.enqueue_job(JobKind::Curate, source).unwrap();
-    let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
-    library.finish_job(claimed.id).unwrap();
-    library.trash(source).unwrap();
-    library.restore(source).unwrap();
-    assert_eq!(library.next_cut_short_source().unwrap(), None);
-    assert!(curations_queued(&library, source).is_empty());
-}
-
 /// X-01 of #154, in the pass after the backlog: a source read again only in part is read
 /// again once restored.
 #[test]
@@ -1453,4 +1363,253 @@ fn unreadable_reread_marker_does_not_start_another_pass() {
             .as_deref(),
         Some(Id::nil().to_string().as_str())
     );
+}
+
+/// The `curate` job of `source` once it has run and stops running: done, failed, or back
+/// in the queue.
+#[track_caller]
+fn curation_settles(events: &Events, source: Id) -> Job {
+    wait_until_running(events, source);
+    events
+        .wait_for(|e| {
+            e.job.kind == JobKind::Curate
+                && e.job.target_id == Some(source)
+                && e.progress.is_none()
+                && e.job.state != JobState::Running
+        })
+        .job
+}
+
+/// Where a source of the series comes from.
+#[derive(Debug, Clone, Copy)]
+enum Kind {
+    Meeting,
+    Note,
+}
+
+/// Meeting or note `n` of the series, recorded after the upgrade. A note is left alone
+/// long enough for the curator to read it.
+fn series_source(setup: &Setup, kind: Kind, n: usize) -> Id {
+    let id = {
+        let mut library = setup.lib();
+        match kind {
+            Kind::Meeting => {
+                series_meeting(&mut library, n, ManualClock::START + n as i64 * DAY)
+            }
+            Kind::Note => {
+                let body = format!(
+                    "Sono Paola Neri, per Orsa preparo io il rapporto {} entro venerdì.",
+                    report(n)
+                );
+                library.create_note("Rapporti", &body).unwrap().id
+            }
+        }
+    };
+    setup.clock.advance(NOTE_VERSION_PAUSE_MS + MINUTE);
+    id
+}
+
+/// The `curate` jobs of `source` queued or running.
+fn curations_active(library: &Library, source: Id) -> Vec<Id> {
+    library
+        .jobs_for(source)
+        .unwrap()
+        .into_iter()
+        .filter(|j| j.kind == JobKind::Curate && j.is_active())
+        .map(|j| j.id)
+        .collect()
+}
+
+/// The states of the curations of the current version of `source`.
+fn curation_states(library: &Library, source: Id) -> Vec<CurationState> {
+    library
+        .curations(version(library, source))
+        .unwrap()
+        .iter()
+        .map(|r| r.state)
+        .collect()
+}
+
+/// #171: a source trashed after the runner claimed its `curate` job, before the job read
+/// anything, is read once it is restored, exactly once: the job waits with the source in
+/// the trash, as one still in the queue does. Nothing is asked of the provider while it
+/// is there. A meeting and a note; in a library upgraded from 0.1.0 with no backlog (no
+/// pass after it), and in one whose curator knowledge was cleared (the pass recorded as
+/// done, with the nil id).
+#[test]
+fn a_source_trashed_once_its_job_is_claimed_is_read_once_restored() {
+    for kind in [Kind::Meeting, Kind::Note] {
+        for cleared in [false, true] {
+            let case = format!("{kind:?}, cleared: {cleared}");
+            let server = MockServer::start_with(series);
+            let (setup, _) = Setup::phase_1(&server, |_| Vec::new());
+            if cleared {
+                let mut library = setup.lib();
+                library.clear_curator_knowledge().unwrap();
+                add_orsa(&mut library);
+                drop(library);
+                setup.clock.advance(MINUTE);
+            }
+            let source = series_source(&setup, kind, 1);
+            let (runner, events) = setup.start_trashing_when_claimed(source);
+            runner.enqueue(JobKind::Curate, source).unwrap();
+            let job = curation_settles(&events, source);
+            assert!(server.requests().is_empty(), "{case}");
+            {
+                let mut library = setup.lib();
+                assert!(
+                    library.source(source).unwrap().deleted_at.is_some(),
+                    "{case}"
+                );
+                assert!(curation_states(&library, source).is_empty(), "{case}");
+                library.restore(source).unwrap();
+                assert_eq!(
+                    curations_active(&library, source),
+                    vec![job.id],
+                    "{case}: {:#?}",
+                    library.jobs_for(source).unwrap()
+                );
+                // Restored twice: still that one job.
+                trash_and_restore(&mut library, source);
+                assert_eq!(curations_active(&library, source), vec![job.id], "{case}");
+            }
+            runner.notify();
+            assert_eq!(events.curations_done(1), vec![source], "{case}");
+            runner.stop();
+
+            assert_eq!(extraction_order(&server), vec![1], "{case}");
+            let mut library = setup.lib();
+            assert_eq!(
+                curation_states(&library, source),
+                vec![CurationState::Done],
+                "{case}"
+            );
+            assert!(curations_active(&library, source).is_empty(), "{case}");
+            assert_eq!(library.next_cut_short_source().unwrap(), None, "{case}");
+            assert_eq!(library.next_backlog_reread().unwrap(), None, "{case}");
+            // Read to the end: trashed and restored again, it is not read again.
+            trash_and_restore(&mut library, source);
+            assert!(curations_active(&library, source).is_empty(), "{case}");
+        }
+    }
+}
+
+/// #171, in the pass after the backlog (#117): a source trashed once the pass claimed it
+/// is read again once restored, once.
+#[test]
+fn a_source_trashed_once_the_pass_after_the_backlog_claimed_it_is_read_again_once_restored() {
+    let server = MockServer::start_with(series);
+    let (setup, meetings) = Setup::phase_1(&server, |library| record_series(library, 1));
+    let new = {
+        let mut library = setup.lib();
+        let new = series_meeting(&mut library, 2, ManualClock::START + 2 * DAY);
+        curate_by_hand(&mut library, new);
+        library.set_curator_backlog_ready().unwrap();
+        curate_by_hand(&mut library, meetings[0]);
+        new
+    };
+    // The runner starts the pass when idle, and claims `new`.
+    let (runner, events) = setup.start_trashing_when_claimed(new);
+    let job = curation_settles(&events, new);
+    assert!(server.requests().is_empty());
+    {
+        let mut library = setup.lib();
+        assert!(library.source(new).unwrap().deleted_at.is_some());
+        library.restore(new).unwrap();
+        assert_eq!(
+            curations_active(&library, new),
+            vec![job.id],
+            "{:#?}",
+            library.jobs_for(new).unwrap()
+        );
+    }
+    runner.notify();
+    assert_eq!(events.curations_done(1), vec![new]);
+    runner.stop();
+
+    assert_eq!(extraction_order(&server), vec![2]);
+    let mut library = setup.lib();
+    assert_eq!(
+        curation_states(&library, new),
+        vec![CurationState::Done, CurationState::Done]
+    );
+    assert!(!library.needs_backlog_reread(new).unwrap());
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+    assert_eq!(library.next_cut_short_source().unwrap(), None);
+}
+
+/// #171 with #153: a source trashed once its job is claimed, then the curator's knowledge
+/// cleared, then the source restored, is read once, by the backlog the clear made.
+#[test]
+fn a_source_trashed_once_its_job_is_claimed_is_read_once_restored_after_a_clear() {
+    let server = MockServer::start_with(series);
+    let (setup, _) = Setup::phase_1(&server, |_| Vec::new());
+    let source = series_source(&setup, Kind::Meeting, 1);
+    let (runner, events) = setup.start_trashing_when_claimed(source);
+    runner.enqueue(JobKind::Curate, source).unwrap();
+    curation_settles(&events, source);
+    {
+        let mut library = setup.lib();
+        assert_eq!(library.clear_curator_knowledge().unwrap(), 0);
+        add_orsa(&mut library);
+        library.restore(source).unwrap();
+    }
+    runner.notify();
+    assert_eq!(events.curations_done(1), vec![source]);
+    runner.stop();
+
+    assert_eq!(extraction_order(&server), vec![1]);
+    let mut library = setup.lib();
+    assert_eq!(curation_states(&library, source), vec![CurationState::Done]);
+    assert!(library.curator_backlog().unwrap().is_finished());
+    assert!(curations_active(&library, source).is_empty());
+    assert_eq!(library.next_backlog_source().unwrap(), None);
+    assert_eq!(library.next_cut_short_source().unwrap(), None);
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+}
+
+/// #171: a `curate` job that waits in the queue (due, paused by the budget, waiting for a
+/// model, or to retry) waits with its source in the trash, and stays the only one once
+/// the source is restored, once or twice: restoring queues nothing more.
+#[test]
+fn a_curate_job_waiting_in_the_queue_waits_with_its_source_in_the_trash() {
+    let server = MockServer::start();
+    let (setup, _) = Setup::phase_1(&server, |_| Vec::new());
+    let mut library = setup.lib();
+    for (n, wait) in ["due", "budget", "model", "retry"].into_iter().enumerate() {
+        let source = series_meeting(&mut library, n + 1, ManualClock::START + DAY);
+        let job = library.enqueue_job(JobKind::Curate, source).unwrap();
+        if wait != "due" {
+            let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+            assert_eq!(claimed.id, job.id, "{wait}");
+            let now = library.now();
+            match wait {
+                "budget" => {
+                    library.pause_job(job.id, next_month(now), JOB_ERROR_BUDGET_EXCEEDED, "")
+                }
+                "model" => library.pause_job(job.id, JOB_WAITS_FOR_USER, JOB_ERROR_NO_MODEL, ""),
+                _ => library.fail_job(job.id, "network", "", true),
+            }
+            .unwrap();
+        }
+        let before = library.job(job.id).unwrap();
+        assert_eq!(before.state, JobState::Queued, "{wait}");
+        // In the trash, it is not claimed.
+        library.trash(source).unwrap();
+        assert!(
+            library
+                .claim_job(&[JobKind::Curate])
+                .unwrap()
+                .is_none_or(|claimed| claimed.target_id != Some(source)),
+            "{wait}"
+        );
+        library.restore(source).unwrap();
+        trash_and_restore(&mut library, source);
+        assert_eq!(curations_active(&library, source), vec![job.id], "{wait}");
+        assert_eq!(library.job(job.id).unwrap(), before, "{wait}");
+        if wait == "due" {
+            // Out of the way of the next ones.
+            library.cancel_job(job.id).unwrap();
+        }
+    }
 }

@@ -128,9 +128,7 @@ fn cut_short_source() -> String {
              SELECT 1 FROM job j
              WHERE j.id = (SELECT MAX(id) FROM job WHERE kind = 'curate' AND target_id = s.id)
                AND j.state = 'done'
-               AND (j.interrupted_by_trash = 1 OR
-                    EXISTS (SELECT 1 FROM curation c
-                            WHERE c.job_id = j.id AND c.state = 'failed'))
+               AND EXISTS (SELECT 1 FROM curation c WHERE c.job_id = j.id)
                AND NOT EXISTS (SELECT 1 FROM curation c
                                WHERE c.job_id = j.id AND c.state = 'done')
                AND (NOT EXISTS (SELECT 1 FROM curation c

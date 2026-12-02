@@ -634,11 +634,6 @@ impl Library {
             load_source(&tx, id)?;
             return Ok(());
         }
-        tx.execute(
-            "UPDATE job SET interrupted_by_trash = 1
-             WHERE target_id = ?1 AND kind = 'curate' AND state = 'running'",
-            [id.to_string()],
-        )?;
         source_changes::hide(&tx, now, id)?;
         tx.commit()?;
         Ok(())

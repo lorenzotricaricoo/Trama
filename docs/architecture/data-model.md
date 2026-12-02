@@ -803,10 +803,7 @@ What the curator may not do (the user's decisions win, [ADR 0009](../adr/0009-cu
   refused: people have no doubt kind, and bringing back a removed person is the worse
   error. Said elsewhere in the source, a shorter form may be someone else,
   and is a new name like any other (a new person, with a `same_person` doubt when it
-  looks like a known one). The removal applies only to the source that created the
-  person. Another source that gives the same name with a different role may create
-  the person directly. This follows the ordinary matching rules, without a separate
-  `new_person` doubt (#171);
+  looks like a known one). Another source that names the person creates them again;
 - change a field the user changed last. The other fields of the same change are still
   applied.
 
@@ -1092,11 +1089,14 @@ source and a `reason`, so the history says which source caused it, and can be un
     queued them; after that an edited note is curated again as usual.
   - Sources in the trash are left out, and their jobs do not hold the backlog; restored,
     they join it again.
-  - A source that goes to the trash while its `curate` job runs gets nothing from that
-    run. If reading had started, its curation is `failed`; if trash wins before reading,
-    no curation is recorded. In either case a private job marker preserves the
-    interruption after the job is `done`. Restoring it queues a `curate` job again, in
-    the same transaction, when its last job ended that way and its current
+  - A `curate` job waits while its source is in the trash: one queued (also one paused
+    by the budget, waiting for a model or to retry) is not started, and one the runner
+    started before the job read anything (no curation yet) goes back to the queue,
+    without counting the attempt and without asking the provider anything (#171).
+    Restored, the source is read by that job, once.
+  - A source that goes to the trash while its `curate` job reads it gets nothing from
+    that run: the curation is `failed` and the job `done`. Restoring it queues a `curate` job
+    again, in the same transaction, when its last job ended that way and its current
     version has no finished curation, or the pass below was reading it again. A source whose
     last job finished a curation, read nothing, failed for good or was cancelled, or that
     never had one, gets nothing queued. A source in that state that 0.2.0 already
@@ -1115,10 +1115,9 @@ source and a `reason`, so the history says which source caused it, and can be un
     - oldest first, one at a time, when no other job is due. A job of the pass that
       waits (the monthly budget reached, no `extraction` model) holds the rest, as in
       the backlog;
-    - the pass keeps its original start marker even when backlog sources are trashed,
-      deleted or restored. A backlog source restored after the start is read on its
-      own. Reopening the pass would read every source recorded since the upgrade
-      again, so the pass keeps its original scope (#171);
+    - once started, it goes on when the backlog sources are trashed or deleted. A
+      backlog source restored after it started is read, but nothing is read again for
+      it (that would mean reading again every source recorded since the upgrade);
     - the run reads the version already read and is compared with the earlier runs, as
       for a [source processed again](#sources-that-change): items found again are left
       as they are, the user's changes stay, and a doubt it asks again stays the same
