@@ -105,8 +105,13 @@ impl EventSink for FailingIdle {
     fn send(&self, _event: JobEvent) {}
 
     fn idle_day(&self, library: &SharedLibrary) -> bool {
+        // Whether it works is decided before saying it ran: a test that sets `works` once
+        // it hears of a run changes the next run, never this one. Read after the send, a
+        // test that set it at once could turn this failed run into a success, and the
+        // next run would then be a day away instead of an hour.
+        let works = self.works.load(Ordering::SeqCst);
         let _ = self.ran.send(lock(library).now());
-        self.works.load(Ordering::SeqCst)
+        works
     }
 }
 
