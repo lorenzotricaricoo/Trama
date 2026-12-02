@@ -150,9 +150,11 @@ pub fn trash_list(library: &Library) -> Result<Vec<TrashedSourcePayload>, String
         .collect()
 }
 
-/// Tells the menu bar item, which lists the latest meetings, that the sources changed.
+/// Tells the menu bar item, which lists the latest meetings, that the sources changed,
+/// and the frontend that the jobs waiting with them in the trash may have changed.
 fn sources_changed<R: Runtime>(app: &AppHandle<R>) {
     crate::tray::refresh(app);
+    crate::jobs::jobs_changed(app);
 }
 
 /// Moves a meeting or a note to the trash. Refused with [`SOURCE_RECORDING`] or

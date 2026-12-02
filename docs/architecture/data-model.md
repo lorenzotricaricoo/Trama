@@ -1089,8 +1089,13 @@ source and a `reason`, so the history says which source caused it, and can be un
     queued them; after that an edited note is curated again as usual.
   - Sources in the trash are left out, and their jobs do not hold the backlog; restored,
     they join it again.
-  - A source that goes to the trash while its `curate` job runs gets nothing from that
-    run: the curation is `failed` and the job `done`. Restoring it queues a `curate` job
+  - A `curate` job waits while its source is in the trash: one queued (also one paused
+    by the budget, waiting for a model or to retry) is not started, and one the runner
+    started before the job read anything (no curation yet) goes back to the queue,
+    without counting the attempt and without asking the provider anything (#171).
+    Restored, the source is read by that job, once.
+  - A source that goes to the trash while its `curate` job reads it gets nothing from
+    that run: the curation is `failed` and the job `done`. Restoring it queues a `curate` job
     again, in the same transaction, when its last job ended that way and its current
     version has no finished curation, or the pass below was reading it again. A source whose
     last job finished a curation, read nothing, failed for good or was cancelled, or that

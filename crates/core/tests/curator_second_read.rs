@@ -4779,3 +4779,30 @@ fn a_refusal_asked_with_the_items_own_text_is_retired_by_a_later_one() {
         library.open_doubts().unwrap()
     );
 }
+
+#[test]
+fn another_source_can_create_a_person_with_a_name_previously_removed() {
+    let server = MockServer::start_with(people_by_read(vec![
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Grafica",
+            "Giulia Ferri della grafica"
+        )]),
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Contabile",
+            "Giulia Ferri presenta le fatture"
+        )]),
+    ]));
+    let setup = Setup::new(&server);
+    let ids = meetings(&mut setup.lib(), 2);
+    setup.read(ids[0], &[GIULIA]);
+    remove_person(&setup, "Giulia Ferri");
+    setup.read(ids[1], &["Giulia Ferri presenta le fatture."]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let people = others(&library);
+    assert_eq!(named(&people, "Giulia Ferri").len(), 1);
+    assert_eq!(named(&people, "Giulia Ferri")[0].role, "Contabile");
+    assert!(library.open_doubts().unwrap().is_empty());
+}

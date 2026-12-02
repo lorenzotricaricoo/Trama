@@ -30,9 +30,37 @@ export interface Job {
 /** Event the core sends for every job change. */
 export const JOB_EVENT = 'job';
 
-/** Jobs kept in the list: active ones, and failed ones until retried. */
+/**
+ * Event the core sends when the active jobs must be read again: a source went to the
+ * trash or came back, and the jobs that wait for it there are hidden or shown.
+ */
+export const JOBS_CHANGED_EVENT = 'jobs-changed';
+
+/** Code of a job that went back to the queue to wait for its source in the trash. */
+export const SOURCE_IN_TRASH = 'source_in_trash';
+
+/** Jobs kept in the list: active ones, and failed ones until retried. A job waiting for its source in the trash is not work to do. */
 function isShown(job: Job): boolean {
+  if (job.state === 'queued' && job.errorCode === SOURCE_IN_TRASH) return false;
   return job.state === 'queued' || job.state === 'running' || job.state === 'failed';
+}
+
+/**
+ * The list after the active jobs were read again (`active`): queued and running jobs are
+ * those read, failed ones stay until retried, and a job changed by an event since the
+ * read started (`updated`) keeps what the event said.
+ */
+export function reloadJobs(
+  jobs: readonly Job[],
+  active: readonly Job[],
+  updated: ReadonlySet<string>,
+): Job[] {
+  const kept = jobs.filter(
+    (job) => job.state === 'failed' || updated.has(job.id) || active.some((a) => a.id === job.id),
+  );
+  return active
+    .filter((job) => !updated.has(job.id))
+    .reduce((list, job) => applyJob(list, job), kept);
 }
 
 /** Applies a job change to the list, keeping the last known progress of a running job. */
@@ -56,30 +84,54 @@ export function useJobs(): Job[] {
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
-    const updated = new Set<string>();
+    // The jobs changed by an event during each read of the active jobs still running.
+    const reads = new Set<Set<string>>();
+    // The first read counts every event from the moment the hook listens.
+    const first = new Set<string>();
+    reads.add(first);
     const unlisten = listen<Job>(JOB_EVENT, (event) => {
-      updated.add(event.payload.id);
+      for (const updated of reads) updated.add(event.payload.id);
       setJobs((current) => applyJob(current, event.payload));
     });
-    // Listen first, then load: an event that arrives meanwhile is newer than the list.
-    void unlisten
-      .then(() => invoke<Job[]>('active_jobs'))
-      .then((initial) => {
-        if (!active) return;
-        setJobs((current) =>
-          initial
-            .filter((job) => !updated.has(job.id))
-            .reduce((list, job) => applyJob(list, job), current),
-        );
-      })
+    // An event that arrives while the list is read is newer than the list.
+    const load = (
+      merge: (current: Job[], read: Job[], updated: Set<string>) => Job[],
+      updated = new Set<string>(),
+    ) => {
+      reads.add(updated);
+      return invoke<Job[]>('active_jobs')
+        .then((read) => {
+          if (!active) return;
+          setJobs((current) => merge(current, read, updated));
+        })
+        .finally(() => reads.delete(updated));
+    };
+    const unlistenChanged = listen(JOBS_CHANGED_EVENT, () => {
+      load(reloadJobs).catch((error: unknown) => {
+        console.error('Cannot reload the background jobs', error);
+      });
+    });
+    // Listen first, then load.
+    void Promise.all([unlisten, unlistenChanged])
+      .then(() =>
+        load(
+          (current, initial, updated) =>
+            initial
+              .filter((job) => !updated.has(job.id))
+              .reduce((list, job) => applyJob(list, job), current),
+          first,
+        ),
+      )
       .catch((error: unknown) => {
         console.error('Cannot load the background jobs', error);
       });
     return () => {
       active = false;
-      void unlisten.then((stop) => {
-        stop();
-      });
+      for (const stopping of [unlisten, unlistenChanged]) {
+        void stopping.then((stop) => {
+          stop();
+        });
+      }
     };
   }, []);
 
