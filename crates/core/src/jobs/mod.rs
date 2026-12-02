@@ -637,11 +637,12 @@ pub fn next_month(at: Timestamp) -> Timestamp {
 /// and records the outcome.
 fn run(shared: &Shared, job: Job, cancelled: Arc<AtomicBool>) {
     // Cancelled or interrupted since it was claimed: it is not run, and nothing is sent
-    // or stored for it (a cancel stored and announced itself, with what its target needs,
-    // `Library::cancel_job`; an interrupted job's row is gone). Read under the library lock, which a start over holds while it interrupts:
-    // a job it interrupts is seen here. A user's cancel sets the flag after releasing
-    // the lock, so one that lands just after this read is caught by the check before the
-    // handler, or by the handler itself.
+    // or stored for it (a cancel stored and announced itself, with what its target
+    // needs, `Library::cancel_job`; an interrupted job's row is gone). Read under the
+    // library lock, which a start over holds while it interrupts: a job it interrupts is
+    // seen here. A user's cancel sets the flag after releasing the lock, so one that
+    // lands just after this read is caught by the check before the handler, or by the
+    // handler itself.
     let skipped = {
         let _library = lock(&shared.library);
         cancelled.load(Ordering::SeqCst)

@@ -203,6 +203,12 @@ impl Transcribe {
         }
         let code = err.code;
         let mut library = ctx.library();
+        // Cancelled during this attempt: the cancel marked the meeting, and a failure
+        // after it must not replace that. Or the app is stopping: the job goes back in the
+        // queue, and the meeting waits for it. Checked under the lock of the write.
+        if !ctx.still_running(&library)? {
+            return Ok(());
+        }
         // A transcription queued before retention deleted the audio (the queue refuses
         // one after, #199): nothing can be transcribed again, and the transcript the
         // meeting has stays readable. Only the job says it failed.

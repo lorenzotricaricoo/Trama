@@ -1045,6 +1045,67 @@ fn a_transcription_cancelled_as_it_starts_marks_the_meeting() {
     assert!(library.current_version(id).unwrap().is_none());
 }
 
+/// Runs a transcription of a meeting in `language` whose cancel is stored as the runner
+/// says it started, without raising the runner's flag: the handler runs, and only the
+/// stored state tells it the job was cancelled (a user's cancel commits before its flag
+/// is raised). Returns the library, the meeting, the job and the model loads, once the
+/// runner stored the job's outcome.
+fn cancel_stored_as_it_starts(language: &str) -> (tempfile::TempDir, SharedLibrary, Id, Job, u64) {
+    let (dir, _clock, library) = library();
+    let library = Arc::new(Mutex::new(library));
+    let id = recorded_meeting(&mut lock(&library), language);
+    let loads = Arc::new(AtomicU64::new(0));
+    let (done_tx, done) = channel();
+    let sink = {
+        let library = Arc::clone(&library);
+        let done_tx = Mutex::new(done_tx);
+        move |event: JobEvent| {
+            if event.job.state == JobState::Running && event.progress == Some(0.0) {
+                lock(&library).cancel_job(event.job.id).unwrap();
+            } else if !event.job.is_active() && event.progress.is_none() {
+                let _ = done_tx.lock().unwrap().send(event.job.id);
+            }
+        }
+    };
+    let runner = Runner::start(
+        Arc::clone(&library),
+        vec![Arc::new(Transcribe::new(CountedLoader(Arc::clone(&loads))))],
+        Arc::new(sink),
+    );
+    let job = runner.enqueue(JobKind::Transcribe, id).unwrap();
+    assert_eq!(done.recv_timeout(PATIENCE), Ok(job.id));
+    runner.stop();
+    let loads = loads.load(Ordering::SeqCst);
+    (dir, library, id, job, loads)
+}
+
+/// #222: the handler does not put a meeting whose cancel is already stored back to
+/// `processing`, and does not load the model for it.
+#[test]
+fn a_transcription_cancelled_before_its_handler_reads_it_does_not_run() {
+    let (_dir, library, id, job, loads) = cancel_stored_as_it_starts("it");
+    assert_eq!(loads, 0, "the model was loaded");
+    let library = lock(&library);
+    assert_eq!(library.job(job.id).unwrap().state, JobState::Cancelled);
+    let meeting = library.meeting(id).unwrap();
+    assert_eq!(meeting.status, MeetingStatus::Failed);
+    assert_eq!(meeting.error_code.as_deref(), Some(error_code::CANCELLED));
+    assert!(library.current_version(id).unwrap().is_none());
+}
+
+/// #222: a cancelled transcription that then fails for good on the same attempt keeps
+/// its meeting marked cancelled; the job keeps its state.
+#[test]
+fn a_cancelled_transcription_that_fails_keeps_the_meeting_cancelled() {
+    let (_dir, library, id, job, loads) = cancel_stored_as_it_starts("ja");
+    assert_eq!(loads, 0, "the model was loaded");
+    let library = lock(&library);
+    assert_eq!(library.job(job.id).unwrap().state, JobState::Cancelled);
+    let meeting = library.meeting(id).unwrap();
+    assert_eq!(meeting.status, MeetingStatus::Failed);
+    assert_eq!(meeting.error_code.as_deref(), Some(error_code::CANCELLED));
+}
+
 /// #222: a transcription cancelled while it waits in the queue marks its meeting as a
 /// cancelled one would be; a meeting not waiting for it is left as it is.
 #[test]

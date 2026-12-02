@@ -601,7 +601,9 @@ impl Library {
     /// trash, `failed` with [`crate::transcription::error_code::CANCELLED`], in the same
     /// transaction: the job may never reach its handler (cancelled in the queue, or as
     /// the runner starts it), and the meeting would stay `processing` for good (#222).
-    /// The handler marks it the same way if it set `processing` itself after this.
+    /// This is the only place that marks a cancelled transcription: its handler sets
+    /// `processing` only while the job is still `running`, and records no failure once it
+    /// is not ([`crate::jobs::Transcribe`]).
     pub fn cancel_job(&mut self, id: Id) -> Result<Job> {
         let now = self.now();
         let tx = self.conn.savepoint()?;
