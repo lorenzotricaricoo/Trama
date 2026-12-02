@@ -1393,9 +1393,7 @@ fn series_source(setup: &Setup, kind: Kind, n: usize) -> Id {
     let id = {
         let mut library = setup.lib();
         match kind {
-            Kind::Meeting => {
-                series_meeting(&mut library, n, ManualClock::START + n as i64 * DAY)
-            }
+            Kind::Meeting => series_meeting(&mut library, n, ManualClock::START + n as i64 * DAY),
             Kind::Note => {
                 let body = format!(
                     "Sono Paola Neri, per Orsa preparo io il rapporto {} entro venerdì.",

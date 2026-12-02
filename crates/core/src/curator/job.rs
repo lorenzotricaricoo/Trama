@@ -46,9 +46,8 @@ use crate::jobs::{self, JobContext, JobError, JobHandler};
 use crate::providers::{self, ClientConfig, ProviderError, SecretStore, TaskModelClient};
 use crate::storage::{
     CurationState, Id, ItemFilter, ItemKind, ItemState, JOB_ERROR_NO_MODEL,
-    JOB_ERROR_SOURCE_IN_TRASH, JOB_WAITS_FOR_USER,
-    Job, JobKind, KeptReply, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind,
-    StorageError, TargetKind, Timestamp, date_of,
+    JOB_ERROR_SOURCE_IN_TRASH, JOB_WAITS_FOR_USER, Job, JobKind, KeptReply, Library, ModelTask,
+    NOTE_VERSION_PAUSE_MS, Result, SourceKind, StorageError, TargetKind, Timestamp, date_of,
 };
 
 /// Share of the progress bar taken by assignment, extraction and filter; linking and
