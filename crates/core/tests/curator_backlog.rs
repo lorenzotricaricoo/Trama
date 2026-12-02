@@ -1608,7 +1608,13 @@ fn a_job_waiting_for_its_source_in_the_trash_is_due_again_once_restored() {
                 .map(|j| j.id)
                 .collect();
             assert!(!shown.contains(&job.id));
-            assert!(library.active_jobs().unwrap().iter().any(|j| j.id == job.id));
+            assert!(
+                library
+                    .active_jobs()
+                    .unwrap()
+                    .iter()
+                    .any(|j| j.id == job.id)
+            );
             assert!(library.claim_job(&[JobKind::Curate]).unwrap().is_none());
             library.restore(source).unwrap();
             let due = library.job(job.id).unwrap();
