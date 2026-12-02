@@ -2219,9 +2219,147 @@ button {
 }
 
 .rec-note {
+  position: relative;
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
-  gap: 8px;
+  align-items: start;
+  column-gap: 8px;
+  line-height: 1.4;
+}
+
+.rec-note[data-editing] {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+
+/* Edit and Delete show on hover and on focus, over the end of the first line: at rest the
+   text has the whole width, and nothing moves when they show. */
+.rec-note-acts {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  gap: 2px;
+  padding-left: 16px;
+  /* Twice: --pop is slightly translucent, and the text below must not show through. */
+  background:
+    linear-gradient(to right, transparent, var(--pop) 16px),
+    linear-gradient(to right, transparent, var(--pop) 16px);
+  opacity: 0;
+  transition: opacity var(--d1);
+}
+
+.rec-note:hover .rec-note-acts,
+.rec-note:focus-within .rec-note-acts {
+  opacity: 1;
+}
+
+.rec-note[data-editing] .rec-note-acts {
+  position: static;
+  padding-left: 0;
+  background: none;
+  opacity: 1;
+}
+
+/* As tall as a line of text: the list keeps its pace. */
+.rec-note-act {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: -2.5px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--fmute);
+  font-size: 13px;
+}
+
+.rec-note-act[data-hovered],
+.rec-note-act[data-focus-visible] {
+  background: var(--fhover);
+  color: var(--fink);
+}
+
+.rec-note-act[data-disabled] {
+  opacity: 0.35;
+}
+
+.rec-edit {
+  box-sizing: border-box;
+  min-width: 0;
+  max-height: 6.5em;
+  margin: -3px 0;
+  padding: 2px 6px;
+  border: 1px solid var(--acc);
+  border-radius: 6px;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--acc-soft);
+  background: var(--fhover);
+  color: var(--fink);
+  font: inherit;
+  line-height: 1.4;
+  overflow-y: auto;
+  resize: none;
+  user-select: text;
+}
+
+.rec-edit::placeholder {
+  color: var(--fmute);
+}
+
+.rec-edit[data-failed] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--danger) 22%, transparent);
+}
+
+.rec-note-problem {
+  grid-column: 2 / -1;
+  margin-top: 5px;
+}
+
+/* After a deletion, until the recording stops. */
+.rec-undo {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 28px;
+  padding: 0 4px 0 10px;
+  border-radius: 8px;
+  background: var(--fhover);
+  font-size: 12px;
+}
+
+.rec-undo > [role='status'] {
+  flex: 1;
+}
+
+.rec-undo .rec-warn {
+  flex-basis: 100%;
+  order: 2;
+  padding-bottom: 4px;
+}
+
+.rec-undo-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--acc-t);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rec-undo-btn[data-hovered],
+.rec-undo-btn[data-focus-visible] {
+  background: var(--acc-soft);
+}
+
+.rec-undo-btn[data-disabled] {
+  opacity: 0.5;
 }
 
 .rec-note-at {

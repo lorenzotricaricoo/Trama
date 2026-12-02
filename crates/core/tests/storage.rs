@@ -431,9 +431,12 @@ fn recording_notes_stay_editable() {
 
     clock.advance(DAY);
     let edited = library
-        .update_recording_note(early.id, "decisione sul calendario")
+        .update_recording_note(meeting.id, early.id, "decisione sul calendario")
         .unwrap();
     assert_eq!(edited.updated_at, clock.now());
+    // The moment it was taken at stays.
+    assert_eq!(edited.at_ms, early.at_ms);
+    assert_eq!(edited.created_at, early.created_at);
     assert!(library.search("budget", 10).unwrap().is_empty());
     let hits = library.search("calendario", 10).unwrap();
     assert_eq!(hits.len(), 1);
@@ -442,12 +445,35 @@ fn recording_notes_stay_editable() {
         HitTarget::RecordingNote { note_id: early.id }
     );
 
-    library.delete_recording_note(early.id).unwrap();
-    assert!(library.search("calendario", 10).unwrap().is_empty());
+    // A note is changed or deleted only through its own meeting.
+    let other = library.create_meeting("it", clock.now()).unwrap();
     assert!(matches!(
-        library.delete_recording_note(early.id),
+        library.update_recording_note(other.id, early.id, "altrove"),
         Err(StorageError::NotFound { .. })
     ));
+    assert!(matches!(
+        library.delete_recording_note(other.id, early.id),
+        Err(StorageError::NotFound { .. })
+    ));
+
+    let deleted = library.delete_recording_note(meeting.id, early.id).unwrap();
+    assert_eq!(deleted, edited);
+    assert_eq!(
+        library.recording_notes(meeting.id).unwrap(),
+        std::slice::from_ref(&late)
+    );
+    assert!(library.search("calendario", 10).unwrap().is_empty());
+    assert!(matches!(
+        library.delete_recording_note(meeting.id, early.id),
+        Err(StorageError::NotFound { .. })
+    ));
+
+    // Restored: the same note in the same place, once, and found again.
+    library.restore_recording_note(&deleted).unwrap();
+    assert_eq!(library.recording_notes(meeting.id).unwrap(), [edited, late]);
+    assert_eq!(library.search("calendario", 10).unwrap().len(), 1);
+    assert!(library.restore_recording_note(&deleted).is_err());
+    assert_eq!(library.recording_notes(meeting.id).unwrap().len(), 2);
 }
 
 #[test]

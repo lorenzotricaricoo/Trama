@@ -68,3 +68,14 @@ export const addRecordingNote = (text: string) =>
 /** The notes of a meeting, in order of time. */
 export const recordingNotes = (meetingId: string) =>
   invoke<RecordingNote[]>('recording_notes', { meetingId });
+
+/** Changes the text of a note of the running recording; its moment stays. */
+export const updateRecordingNote = (id: string, text: string) =>
+  invoke<RecordingNote>('update_recording_note', { id, text });
+
+/** Deletes a note of the running recording; it can come back until the recording stops. */
+export const deleteRecordingNote = (id: string) => invoke<void>('delete_recording_note', { id });
+
+/** Brings back the note deleted last, with its id, moment and text. */
+export const undoDeleteRecordingNote = (id: string) =>
+  invoke<RecordingNote>('undo_delete_recording_note', { id });

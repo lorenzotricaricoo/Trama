@@ -271,12 +271,18 @@ impl Library {
         self.recording_note(id)
     }
 
-    /// Changes the text of a note typed while recording.
-    pub fn update_recording_note(&mut self, id: Id, text: &str) -> Result<RecordingNote> {
+    /// Changes the text of a note of `meeting_id`; its moment stays.
+    pub fn update_recording_note(
+        &mut self,
+        meeting_id: Id,
+        id: Id,
+        text: &str,
+    ) -> Result<RecordingNote> {
         let now = self.now();
         let changed = self.conn.execute(
-            "UPDATE recording_note SET text = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id.to_string(), text, now],
+            "UPDATE recording_note SET text = ?3, updated_at = ?4
+             WHERE id = ?1 AND meeting_id = ?2",
+            params![id.to_string(), meeting_id.to_string(), text, now],
         )?;
         if changed == 0 {
             return Err(StorageError::not_found("recording note", id));
@@ -284,14 +290,38 @@ impl Library {
         self.recording_note(id)
     }
 
-    /// Deletes a note typed while recording.
-    pub fn delete_recording_note(&mut self, id: Id) -> Result<()> {
-        let changed = self
-            .conn
-            .execute("DELETE FROM recording_note WHERE id = ?1", [id.to_string()])?;
-        if changed == 0 {
-            return Err(StorageError::not_found("recording note", id));
-        }
+    /// Deletes a note of `meeting_id` and returns it as it was, for
+    /// [`Library::restore_recording_note`].
+    pub fn delete_recording_note(&mut self, meeting_id: Id, id: Id) -> Result<RecordingNote> {
+        self.conn
+            .query_row(
+                &format!(
+                    "DELETE FROM recording_note WHERE id = ?1 AND meeting_id = ?2
+                     RETURNING {RECORDING_NOTE_COLUMNS}"
+                ),
+                params![id.to_string(), meeting_id.to_string()],
+                recording_note_row,
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::not_found("recording note", id))
+    }
+
+    /// Puts back a note returned by [`Library::delete_recording_note`]: same id, moment,
+    /// text and dates, so it takes its place again. Fails when the note is there already.
+    pub fn restore_recording_note(&mut self, note: &RecordingNote) -> Result<()> {
+        live_source(&self.conn, note.meeting_id, SourceKind::Meeting)?;
+        self.conn.execute(
+            "INSERT INTO recording_note (id, meeting_id, at_ms, text, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                note.id.to_string(),
+                note.meeting_id.to_string(),
+                note.at_ms,
+                note.text,
+                note.created_at,
+                note.updated_at
+            ],
+        )?;
         Ok(())
     }
 

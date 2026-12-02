@@ -29,6 +29,20 @@ record-note-placeholder = Scrivi un appunto: si aggancia al minuto
 record-note-label = Appunto
 record-notes-label = Appunti
 record-note-failed = Appunto non salvato: il testo è tornato nel campo, riprova.
+# Un appunto già preso. $at è il suo momento nella registrazione, come lo mostra il timer (01:05).
+record-note-edit = Modifica l'appunto al minuto { $at }
+record-note-delete = Elimina l'appunto al minuto { $at }
+record-note-edit-field = Appunto al minuto { $at }
+# Nel campo di un appunto in modifica, quando è vuoto: un appunto vuoto non si salva.
+record-note-edit-empty = Esc lascia il testo com'era
+record-note-save = Salva la modifica
+record-note-cancel = Annulla la modifica
+record-note-edit-failed = Modifica non salvata: il testo è ancora qui, riprova.
+record-note-delete-failed = Appunto non eliminato, riprova.
+# Fino allo stop della registrazione.
+record-note-deleted = Appunto al minuto { $at } eliminato
+record-note-undo = Annulla
+record-note-undo-failed = Appunto non ripristinato, riprova.
 record-reduce = Riduci
 record-expand = Espandi
 record-stop = Stop
