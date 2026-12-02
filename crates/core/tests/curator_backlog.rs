@@ -1452,6 +1452,12 @@ fn a_source_trashed_once_its_job_is_claimed_is_read_once_restored() {
             let (runner, events) = setup.start_trashing_when_claimed(source);
             runner.enqueue(JobKind::Curate, source).unwrap();
             let job = curation_settles(&events, source);
+            assert_eq!(job.state, JobState::Queued, "{case}");
+            assert_eq!(
+                job.error_code.as_deref(),
+                Some(JOB_ERROR_SOURCE_IN_TRASH),
+                "{case}"
+            );
             assert!(server.requests().is_empty(), "{case}");
             {
                 let mut library = setup.lib();
@@ -1564,6 +1570,64 @@ fn a_source_trashed_once_its_job_is_claimed_is_read_once_restored_after_a_clear(
     assert_eq!(library.next_backlog_source().unwrap(), None);
     assert_eq!(library.next_cut_short_source().unwrap(), None);
     assert_eq!(library.next_backlog_reread().unwrap(), None);
+}
+
+/// #171: what the runner stores for a job whose source went to the trash after the claim
+/// (back in the queue, `source_in_trash`), and what restoring the source does with it:
+/// the code goes, and the job is the one claimed next. Also when the restore lands before
+/// the runner stored that outcome (the handler saw the trash, the user restored the
+/// source at once): the job is due on a live source and is claimed. The interface does
+/// not list jobs that wait for a source in the trash.
+#[test]
+fn a_job_waiting_for_its_source_in_the_trash_is_due_again_once_restored() {
+    let server = MockServer::start();
+    let (setup, _) = Setup::phase_1(&server, |_| Vec::new());
+    let mut library = setup.lib();
+    for restored_first in [false, true] {
+        let source = series_meeting(&mut library, 1, ManualClock::START + DAY);
+        let job = library.enqueue_job(JobKind::Curate, source).unwrap();
+        assert_eq!(
+            library.claim_job(&[JobKind::Curate]).unwrap().unwrap().id,
+            job.id
+        );
+        library.trash(source).unwrap();
+        if restored_first {
+            library.restore(source).unwrap();
+        }
+        let now = library.now();
+        let waiting = library
+            .pause_job(job.id, now, JOB_ERROR_SOURCE_IN_TRASH, "")
+            .unwrap();
+        assert_eq!(waiting.state, JobState::Queued);
+        assert_eq!(waiting.attempts, 0);
+        if !restored_first {
+            let shown: Vec<Id> = library
+                .active_jobs_outside_the_trash()
+                .unwrap()
+                .iter()
+                .map(|j| j.id)
+                .collect();
+            assert!(!shown.contains(&job.id));
+            assert!(library.active_jobs().unwrap().iter().any(|j| j.id == job.id));
+            assert!(library.claim_job(&[JobKind::Curate]).unwrap().is_none());
+            library.restore(source).unwrap();
+            let due = library.job(job.id).unwrap();
+            assert_eq!(due.error_code, None);
+            assert_eq!(due.state, JobState::Queued);
+        }
+        assert!(
+            library
+                .active_jobs_outside_the_trash()
+                .unwrap()
+                .iter()
+                .any(|j| j.id == job.id),
+            "restored first: {restored_first}"
+        );
+        assert_eq!(curations_active(&library, source), vec![job.id]);
+        let claimed = library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+        assert_eq!(claimed.id, job.id, "restored first: {restored_first}");
+        library.finish_job(job.id).unwrap();
+    }
 }
 
 /// #171: a `curate` job that waits in the queue (due, paused by the budget, waiting for a

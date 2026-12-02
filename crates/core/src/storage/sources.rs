@@ -649,7 +649,9 @@ impl Library {
     ///
     /// What trashing it hid comes back ([`super::source_changes`]). A source that went to
     /// the trash while the curator read it is queued for the curator again
-    /// ([`super::backlog::queue_cut_short_curation`]); the caller wakes the runner.
+    /// ([`super::backlog::queue_cut_short_curation`]); the caller wakes the runner. A job
+    /// that waited for it in the queue ([`super::JOB_ERROR_SOURCE_IN_TRASH`]) loses that
+    /// code.
     pub fn restore(&mut self, id: Id) -> Result<()> {
         let now = self.now();
         let since = self.curator_since()?;
@@ -662,6 +664,13 @@ impl Library {
         )?;
         if was_trashed {
             source_changes::bring_back(&tx, now, id)?;
+            // A job put back in the queue because the source went to the trash no longer
+            // waits for anything: it is due, as it was (#171).
+            tx.execute(
+                "UPDATE job SET error_code = NULL, error_detail = NULL, updated_at = ?3
+                 WHERE target_id = ?1 AND state = 'queued' AND error_code = ?2",
+                params![id.to_string(), super::JOB_ERROR_SOURCE_IN_TRASH, now],
+            )?;
             super::backlog::queue_cut_short_curation(&tx, now, id, since, mark)?;
         }
         tx.execute(

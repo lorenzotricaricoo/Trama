@@ -22,6 +22,10 @@ pub(crate) fn job_storage_error(err: trama_core::storage::StorageError) -> Strin
 /// Name of the event sent to the frontend for every job change.
 pub const JOB_EVENT: &str = "job";
 
+/// Name of the event that asks the frontend to read the active jobs again
+/// ([`jobs_changed`]).
+pub const JOBS_CHANGED_EVENT: &str = "jobs-changed";
+
 /// The library and the job runner, owned by the app for its whole life.
 pub struct Core {
     pub library: SharedLibrary,
@@ -149,11 +153,21 @@ fn parse_id(id: &str) -> Result<Id, String> {
     Id::parse_str(id).map_err(|_| format!("invalid job id {id:?}"))
 }
 
-/// Queued and running jobs, to show progress after the window opens.
+/// Tells the frontend to read [`active_jobs`] again: a source went to the trash or came
+/// back, and the jobs that wait for it with it are shown or hidden (#171). No job event
+/// says so, since the jobs themselves did not change.
+pub fn jobs_changed<R: Runtime>(app: &AppHandle<R>) {
+    if app.emit(JOBS_CHANGED_EVENT, ()).is_err() {
+        trama_core::diagnostic!("WARN", "cannot send a jobs-changed event to the frontend");
+    }
+}
+
+/// Queued and running jobs, to show progress after the window opens. Jobs that wait
+/// for their source in the trash are left out.
 #[tauri::command]
 pub fn active_jobs(core: State<'_, Core>) -> Result<Vec<JobPayload>, String> {
     let jobs = lock(&core.library)
-        .active_jobs()
+        .active_jobs_outside_the_trash()
         .map_err(|err| err.to_string())?;
     Ok(jobs.iter().map(|job| JobPayload::new(job, None)).collect())
 }

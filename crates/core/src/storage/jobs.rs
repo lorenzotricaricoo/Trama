@@ -433,6 +433,18 @@ impl Library {
         query_jobs(&self.conn, "state IN ('queued', 'running')", None)
     }
 
+    /// [`Library::active_jobs`] without those on a source in the trash, which wait for
+    /// it and are not shown as work to do (#171). Jobs on a page, and a job with no
+    /// target, are kept.
+    pub fn active_jobs_outside_the_trash(&self) -> Result<Vec<Job>> {
+        query_jobs(
+            &self.conn,
+            "state IN ('queued', 'running') AND NOT EXISTS (
+                 SELECT 1 FROM source s WHERE s.id = job.target_id AND s.deleted_at IS NOT NULL)",
+            None,
+        )
+    }
+
     /// Every job of a source, oldest first.
     pub fn jobs_for(&self, target_id: Id) -> Result<Vec<Job>> {
         query_jobs(&self.conn, "target_id = ?1", Some(target_id.to_string()))

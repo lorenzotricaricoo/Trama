@@ -33,7 +33,7 @@ pub use delete_audio::DeleteAudio;
 pub use transcribe::Transcribe;
 
 use crate::storage::{
-    DAY_MS, Id, JOB_ERROR_BUDGET_EXCEEDED, Job, JobKind, JobState, Library, Result, StorageError,
+    DAY_MS, Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_SOURCE_IN_TRASH, Job, JobKind, JobState, Library, Result, StorageError,
     Timestamp, month_start,
 };
 
@@ -711,7 +711,15 @@ fn run(shared: &Shared, job: Job, cancelled: Arc<AtomicBool>) {
     };
     match stored {
         Ok(job) => {
-            if let Some(code) = &job.error_code {
+            // A job that waits for its source in the trash is not a fault (#171).
+            if job.error_code.as_deref() == Some(JOB_ERROR_SOURCE_IN_TRASH) {
+                crate::diagnostic!(
+                    "INFO",
+                    "job {} ({}) waits for its source in the trash",
+                    job.id,
+                    job.kind.as_str()
+                );
+            } else if let Some(code) = &job.error_code {
                 crate::diagnostic!(
                     "WARN",
                     "job {} ({}) {}: {code}",
