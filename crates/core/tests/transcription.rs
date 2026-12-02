@@ -11,7 +11,7 @@ mod common;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use common::{ManualClock, library};
@@ -999,6 +999,87 @@ fn cancelling_a_running_transcription_marks_the_meeting() {
         JobState::Cancelled
     );
     assert!(lock(&library).current_version(id).unwrap().is_none());
+}
+
+/// #222: a transcription cancelled as the runner says it started (its progress-0 event)
+/// is not run, and its meeting is still marked cancelled. The cancel is made from the
+/// event sink, on the worker thread, so it always lands in that window.
+#[test]
+fn a_transcription_cancelled_as_it_starts_marks_the_meeting() {
+    let (_dir, _clock, library) = library();
+    let library = Arc::new(Mutex::new(library));
+    let id = recorded_meeting(&mut lock(&library), "it");
+    let loads = Arc::new(AtomicU64::new(0));
+    let runner: Arc<OnceLock<Weak<Runner>>> = Arc::new(OnceLock::new());
+    let (cancelled_tx, cancelled) = channel();
+    let sink = {
+        let runner = Arc::clone(&runner);
+        let cancelled_tx = Mutex::new(cancelled_tx);
+        move |event: JobEvent| {
+            if event.job.state == JobState::Running
+                && event.progress == Some(0.0)
+                && let Some(runner) = runner.get().and_then(Weak::upgrade)
+            {
+                runner.cancel(event.job.id).unwrap();
+                let _ = cancelled_tx.lock().unwrap().send(event.job.id);
+            }
+        }
+    };
+    let started = Arc::new(Runner::start(
+        Arc::clone(&library),
+        vec![Arc::new(Transcribe::new(CountedLoader(Arc::clone(&loads))))],
+        Arc::new(sink),
+    ));
+    runner.set(Arc::downgrade(&started)).unwrap();
+    let job = started.enqueue(JobKind::Transcribe, id).unwrap();
+    assert_eq!(cancelled.recv_timeout(PATIENCE), Ok(job.id));
+    // Waits for the worker to be done with the job.
+    started.stop();
+
+    assert_eq!(loads.load(Ordering::SeqCst), 0, "the model was loaded");
+    let library = lock(&library);
+    assert_eq!(library.job(job.id).unwrap().state, JobState::Cancelled);
+    let meeting = library.meeting(id).unwrap();
+    assert_eq!(meeting.status, MeetingStatus::Failed);
+    assert_eq!(meeting.error_code.as_deref(), Some(error_code::CANCELLED));
+    assert!(library.current_version(id).unwrap().is_none());
+}
+
+/// #222: a transcription cancelled while it waits in the queue marks its meeting as a
+/// cancelled one would be; a meeting not waiting for it is left as it is.
+#[test]
+fn a_transcription_cancelled_in_the_queue_marks_the_meeting() {
+    let (_dir, _clock, mut library) = library();
+    let waiting = recorded_meeting(&mut library, "it");
+    let job = library.enqueue_job(JobKind::Transcribe, waiting).unwrap();
+    assert_eq!(
+        library.cancel_job(job.id).unwrap().state,
+        JobState::Cancelled
+    );
+    let meeting = library.meeting(waiting).unwrap();
+    assert_eq!(meeting.status, MeetingStatus::Failed);
+    assert_eq!(meeting.error_code.as_deref(), Some(error_code::CANCELLED));
+    // It can be transcribed again.
+    assert_eq!(library.retry_job(job.id).unwrap().state, JobState::Queued);
+
+    // Still recording: the job would have waited for it.
+    let recording = library.create_meeting("it", ManualClock::START).unwrap().id;
+    let job = library.enqueue_job(JobKind::Transcribe, recording).unwrap();
+    library.cancel_job(job.id).unwrap();
+    assert_eq!(
+        library.meeting(recording).unwrap().status,
+        MeetingStatus::Recording
+    );
+}
+
+/// Counts the model loads; the engine never gets that far in the tests that use it.
+struct CountedLoader(Arc<AtomicU64>);
+
+impl EngineLoader for CountedLoader {
+    fn load(&self) -> trama_core::transcription::Result<Box<dyn Engine>> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(fake_engine()))
+    }
 }
 
 /// Puts a meeting in the trash back to `processing` behind the library's back: the core
