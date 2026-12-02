@@ -11,10 +11,14 @@ import { ArrowsOutSimpleIcon } from '../ui/icons';
 import { useThemeClasses } from '../useThemeClasses';
 import {
   addRecordingNote,
+  closeRecordingPanel,
+  RECORDING_FAILED_EVENT,
   RECORDING_LEVEL_EVENT,
   RECORDING_NOTICE_EVENT,
+  recordingFailure,
   setPanelCompact,
   stopRecording,
+  type RecordingFailure,
   type RecordingNotice,
   type TrackLevel,
   type TrackSource,
@@ -22,6 +26,7 @@ import {
 import { recordingNoticeMessage } from './errors';
 import { formatClock, meterFill } from './format';
 import { NoteRow } from './NoteRow';
+import { RecordingFailed } from './RecordingFailed';
 import { editFieldId, useRecordingNotes } from './useRecordingNotes';
 import { useElapsed, useRecordingState } from './useRecordingState';
 
@@ -67,10 +72,28 @@ export function RecordingPanel() {
   const [draft, setDraft] = useState('');
   const [warnings, setWarnings] = useState<Warnings>({});
   const [noteFailed, setNoteFailed] = useState(false);
+  /** Stop waits for the save of a note being edited; a second press doesn't. */
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<RecordingFailure | null>(null);
   const meters = useRef<Partial<Record<TrackSource, HTMLDivElement | null>>>({});
   const list = useRef<HTMLOListElement>(null);
   const composer = useRef<HTMLInputElement>(null);
   const meetingId = status?.meetingId;
+
+  // A new recording in the same panel (it stays open after a failure): nothing of the last
+  // one is carried over. A draft not added is dropped, never added to the new meeting.
+  const [shownMeeting, setShownMeeting] = useState(meetingId);
+  if (meetingId && meetingId !== shownMeeting) {
+    setShownMeeting(meetingId);
+    setDraft('');
+    setWarnings({});
+    setNoteFailed(false);
+    setSaving(false);
+  }
+  // A failure of another recording than the one running (the last one's, or one read
+  // late) is dropped; one is shown only while nothing runs.
+  if (failure && meetingId && failure.meetingId !== meetingId) setFailure(null);
+  const failed = failure && !status ? failure : null;
 
   // The panel shows above a transparent window: no page background.
   useEffect(() => {
@@ -94,9 +117,20 @@ export function RecordingPanel() {
   const notes = useRecordingNotes(meetingId, stopping, settled);
   /** The stop was sent (and hasn't failed): nothing sends it again. */
   const stopSent = useRef(false);
-  /** Stop waits for the save of a note being edited; a second press doesn't. */
-  const [saving, setSaving] = useState(false);
   const wait = useRef<number | undefined>(undefined);
+  /**
+   * Counts the stops given up: a stop still waiting for a save when the recording ended
+   * by itself, or when another one started, never goes out (it would stop the next one).
+   */
+  const stopRound = useRef(0);
+
+  // Another recording, or none: a stop of the last one left waiting is given up.
+  useEffect(() => {
+    stopRound.current += 1;
+    window.clearTimeout(wait.current);
+    wait.current = undefined;
+    stopSent.current = false;
+  }, [meetingId]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -116,8 +150,41 @@ export function RecordingPanel() {
         return message ? { ...current, [source]: message } : current;
       });
     });
+    // The recording stopped by itself: the panel says so until it is closed.
+    const showFailure = (payload: RecordingFailure) => {
+      // A stop waiting for the save of a note is given up: there is nothing left to stop.
+      stopRound.current += 1;
+      window.clearTimeout(wait.current);
+      wait.current = undefined;
+      stopSent.current = false;
+      setSaving(false);
+      setFailure(payload);
+      setStopping(false);
+      setCompact((current) => {
+        if (current) {
+          setPanelCompact(false).catch((error: unknown) => {
+            console.error('Cannot resize the recording panel', error);
+          });
+        }
+        return false;
+      });
+    };
+    let told = false;
+    const failures = listen<RecordingFailure>(RECORDING_FAILED_EVENT, (event) => {
+      told = true;
+      showFailure(event.payload);
+    });
+    // Sent while this window was still loading: the core keeps it until the panel closes.
+    void failures
+      .then(() => recordingFailure())
+      .then((payload) => {
+        if (payload && !told) showFailure(payload);
+      })
+      .catch((error: unknown) => {
+        console.error('Cannot read the recording failure', error);
+      });
     return () => {
-      for (const unlisten of [levels, notices]) {
+      for (const unlisten of [levels, notices, failures]) {
         void unlisten.then((stop) => {
           stop();
         });
@@ -153,8 +220,12 @@ export function RecordingPanel() {
       return;
     }
     setSaving(true);
-    wait.current = window.setTimeout(sendStop, STOP_SAVE_WAIT_MS);
-    void notes.saveBeforeStop().then(sendStop, sendStop);
+    const round = stopRound.current;
+    const send = () => {
+      if (stopRound.current === round) sendStop();
+    };
+    wait.current = window.setTimeout(send, STOP_SAVE_WAIT_MS);
+    void notes.saveBeforeStop().then(send, send);
   };
 
   // Gone with the window: no stop is left waiting.
@@ -169,7 +240,8 @@ export function RecordingPanel() {
 
   useShortcuts(
     {
-      record: stop,
+      // Stopped already: nothing to stop.
+      record: failed ? noop : stop,
       commandBar: noop,
       toggleSidebar: noop,
       settings: noop,
@@ -208,6 +280,15 @@ export function RecordingPanel() {
       addNote();
     }
   };
+
+  if (failed) {
+    const close = () => {
+      closeRecordingPanel().catch((error: unknown) => {
+        console.error('Cannot close the recording panel', error);
+      });
+    };
+    return <RecordingFailed failure={failed} onClose={close} />;
+  }
 
   const clock = formatClock(elapsed);
   const shownWarnings = Object.values(warnings);

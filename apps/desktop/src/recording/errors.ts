@@ -16,6 +16,8 @@ const START_ERRORS: Record<string, string> = {
   track_size_limit: 'record-error-track-size-limit',
   storage_failed: 'record-error-storage-failed',
   already_recording: 'record-error-already-recording',
+  capture_failed: 'record-error-capture-failed',
+  stopped_at_start: 'record-error-stopped-at-start',
 };
 
 /** The message id for an error of start or stop. */
@@ -44,6 +46,19 @@ const NOTICES: Record<string, string> = {
 /** The message id for a warning during the recording; undefined for codes not shown. */
 export function recordingNoticeMessage(code: string | null): string | undefined {
   return code === null ? undefined : NOTICES[code];
+}
+
+/**
+ * Why the recording stopped by itself, by capture code (the panel's `recording-failed`
+ * event). Codes not listed get the generic message, with the code.
+ */
+const FAILURES: Record<string, string> = {
+  capture_failed: 'record-failed-capture',
+};
+
+/** The message id for why the recording stopped by itself. */
+export function recordingFailureMessage(code: string): string {
+  return FAILURES[code] ?? 'record-failed-generic';
 }
 
 /** An error as a code: commands reject with a string, anything else is unexpected. */

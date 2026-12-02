@@ -102,8 +102,9 @@ struct FakeDevice {
     /// The rate the device really delivers at, if not 0 and not the one in `format`.
     /// Shared by every copy, so a test can change it under a running stream.
     actual_rate: Arc<AtomicU32>,
-    /// Whether its streams report `actual_rate` as their current format.
-    reports_rate: bool,
+    /// Whether its streams report `actual_rate` as their current format. Shared like
+    /// `actual_rate`, so a test can choose when a running stream starts reporting it.
+    reports_rate: Arc<AtomicBool>,
 }
 
 impl FakeDevice {
@@ -122,7 +123,7 @@ impl FakeDevice {
             first_sound_after: Duration::ZERO,
             stall_after: None,
             actual_rate: Arc::new(AtomicU32::new(0)),
-            reports_rate: false,
+            reports_rate: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -242,7 +243,8 @@ impl ActiveStream for FakeStream {
         self.device.format
     }
     fn current_format(&self) -> Option<StreamFormat> {
-        self.device.reports_rate.then(|| StreamFormat {
+        let reports = self.device.reports_rate.load(Ordering::Acquire);
+        reports.then(|| StreamFormat {
             sample_rate: self.device.rate(),
             channels: self.device.format.channels,
         })
@@ -864,7 +866,7 @@ fn reopens_the_stream_when_the_device_reports_a_new_sample_rate() {
     s.set_system(|d| {
         d.signal = Signal::ToneAndClicks;
         d.actual_rate = rate.clone();
-        d.reports_rate = true;
+        d.reports_rate.store(true, Ordering::Release);
     });
     let recording = s.start().unwrap();
     s.run_for(1_500);
@@ -903,7 +905,7 @@ fn does_not_reopen_in_a_loop_a_stream_that_comes_back_in_the_old_format() {
     s.set_system(|d| {
         d.signal = Signal::ToneAndClicks;
         d.actual_rate = rate.clone();
-        d.reports_rate = true;
+        d.reports_rate.store(true, Ordering::Release);
     });
     let recording = s.start().unwrap();
     s.run_for(1_500);
@@ -977,6 +979,255 @@ fn follows_the_real_rate_of_a_stream_wrong_from_its_first_buffer() {
         &clicks_ms(&s, system),
         &expected_clicks_from(&start, 2_900.0, end),
         1.0,
+    );
+}
+
+/// The `pad` lines of a track's sidecar with this reason: their frame counts.
+fn pads(setup: &Setup, track: &TrackSummary, why: &str) -> Vec<u64> {
+    Timeline::load(&setup.path(&track.timing_path))
+        .unwrap()
+        .lines()
+        .iter()
+        .filter_map(|l| match l {
+            TimingLine::Pad { reason, frames, .. } if reason == why => Some(*frames),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The `interrupted` events of system audio with this code.
+fn interruptions(setup: &Setup, code: &str) -> usize {
+    setup
+        .observer
+        .events()
+        .iter()
+        .filter(|e| {
+            matches!(e, CaptureEvent::TrackInterrupted { source: Source::System, code: c, .. } if *c == code)
+        })
+        .count()
+}
+
+#[test]
+fn makes_up_for_the_audio_taken_at_the_old_rate_before_the_format_check() {
+    // #199, X-11: the device drops to 24 kHz and the stream keeps declaring 48 kHz until
+    // the supervisor's next format check, up to 500 ms later on a real device. Here the
+    // check sees it only after 300 ms at the new rate, too short for the rate watch (two
+    // windows of 500 ms): that audio was written as 48 kHz, half the frames for the time
+    // it took, and the file fell behind the time line for the rest of the recording.
+    let s = setup();
+    let rate = Arc::new(AtomicU32::new(0));
+    let reports = Arc::new(AtomicBool::new(false));
+    s.set_system(|d| {
+        d.signal = Signal::ToneAndClicks;
+        d.actual_rate = rate.clone();
+        d.reports_rate = reports.clone();
+    });
+    let recording = s.start().unwrap();
+    s.run_for(1_500);
+    s.set_system(|d| d.format.sample_rate = 24_000);
+    rate.store(24_000, Ordering::Release);
+    s.run_for(300);
+    // The check comes while the clock stands still.
+    reports.store(true, Ordering::Release);
+    s.observer.wait_for("format change", |e| {
+        matches!(
+            e,
+            CaptureEvent::TrackInterrupted {
+                source: Source::System,
+                code: error_code::FORMAT_CHANGED,
+                ..
+            }
+        )
+    });
+    s.wait_for_streams(Source::System, 2);
+    s.run_for(3_000);
+    let (start, summary) = recording_stop(&s, recording);
+
+    let system = &summary.tracks[1];
+    assert_eq!(system.interruptions, 1, "{system:?}");
+    assert_eq!(segment_rates(&s, system), [48_000, 24_000]);
+    // 300 ms written as 150 ms: about 150 ms of silence to make up for it.
+    let made_up = pads(&s, system, "rate");
+    assert_eq!(made_up.len(), 1, "{made_up:?}");
+    assert!(
+        (48 * 130..48 * 170).contains(&made_up[0]),
+        "{} ms made up",
+        made_up[0] / 48
+    );
+    assert_system_track_survived_the_drop(&s, &start, &summary, 2_000.0);
+    // The microphone, at its rate all along, needed nothing.
+    assert!(pads(&s, &summary.tracks[0], "rate").is_empty());
+}
+
+#[test]
+fn a_stream_faster_than_declared_leaves_the_file_ahead_but_on_its_time_line() {
+    // #199, X-11, the other way: the device goes back from 24 to 48 kHz under a stream
+    // that keeps declaring 24 kHz, and nothing tells the backend. Until the rate watch
+    // finds the real rate, the audio is written as 24 kHz: twice the frames for the time
+    // it took. Silence cannot make up for audio written ahead of time; undoing it would
+    // mean rewriting audio already on disk, so it stays, and is bounded by the time the
+    // watch takes. Through its anchors every frame still lands where it was captured.
+    let s = setup();
+    let rate = Arc::new(AtomicU32::new(0));
+    s.set_system(|d| {
+        d.signal = Signal::ToneAndClicks;
+        d.format.sample_rate = 24_000;
+        d.actual_rate = rate.clone();
+    });
+    let recording = s.start().unwrap();
+    s.run_for(1_500);
+    rate.store(48_000, Ordering::Release);
+    s.run_for(3_500);
+    let (start, summary) = recording_stop(&s, recording);
+
+    let system = &summary.tracks[1];
+    assert_eq!(system.problems, [error_code::STREAM_RATE_MISMATCH]);
+    assert_eq!(segment_rates(&s, system), [24_000, 48_000]);
+    assert!(pads(&s, system, "rate").is_empty());
+    let ahead = system.duration_ms as i64 - summary.duration_ms as i64;
+    assert!(
+        (0..=1_600).contains(&ahead),
+        "{ahead} ms ahead: more than the watch takes to find the rate"
+    );
+    // Before the change, and once the rate is found (two windows of 500 ms at most after
+    // the first that saw it). In between, a click lies between two anchors on either side
+    // of the change, where the mapping is a straight line through a bend.
+    let clicks = clicks_ms(&s, system);
+    let end = summary.duration_ms as f64 - 100.0;
+    for (from, to) in [(0.0, 1_400.0), (3_100.0, end)] {
+        assert_clicks(
+            "system",
+            &clicks,
+            &expected_clicks_from(&start, from, to),
+            1.0,
+        );
+    }
+}
+
+#[test]
+fn makes_up_for_a_second_slow_down_soon_after_the_rate_was_found() {
+    // #199, X-11: once the rate watch finds a slower rate it pads the time lost; the file
+    // position it then counts from must include that pad. Otherwise a second slow-down
+    // before the next window measures the new rate, cut short by a format check, counts
+    // the pad as audio and is not made up for.
+    let s = setup();
+    let rate = Arc::new(AtomicU32::new(0));
+    let reports = Arc::new(AtomicBool::new(false));
+    s.set_system(|d| {
+        d.signal = Signal::ToneAndClicks;
+        d.actual_rate = rate.clone();
+        d.reports_rate = reports.clone();
+    });
+    let recording = s.start().unwrap();
+    s.run_for(1_500);
+    rate.store(24_000, Ordering::Release);
+    // Until the watch finds 24 kHz, and no further.
+    let deadline = Instant::now() + PATIENCE;
+    while !s
+        .observer
+        .problems(Source::System)
+        .contains(&error_code::STREAM_RATE_MISMATCH)
+    {
+        assert!(Instant::now() < deadline, "the rate was never found");
+        s.run_for(20);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // At once down again, to 12 kHz, seen by the format check 300 ms later.
+    s.set_system(|d| d.format.sample_rate = 12_000);
+    rate.store(12_000, Ordering::Release);
+    s.run_for(300);
+    reports.store(true, Ordering::Release);
+    s.observer.wait_for("format change", |e| {
+        matches!(
+            e,
+            CaptureEvent::TrackInterrupted {
+                source: Source::System,
+                code: error_code::FORMAT_CHANGED,
+                ..
+            }
+        )
+    });
+    s.wait_for_streams(Source::System, 2);
+    s.run_for(2_000);
+    let (start, summary) = recording_stop(&s, recording);
+
+    let system = &summary.tracks[1];
+    assert_eq!(segment_rates(&s, system), [48_000, 24_000, 12_000]);
+    // 300 ms written as 150 ms: made up for, after the pad of the first slow-down.
+    let made_up = pads(&s, system, "rate");
+    assert_eq!(made_up.len(), 2, "{made_up:?}");
+    assert!(
+        (48 * 130..48 * 170).contains(&made_up[1]),
+        "{} ms made up",
+        made_up[1] / 48
+    );
+    let diff = system.duration_ms as i64 - summary.duration_ms as i64;
+    assert!(diff.abs() < 80, "{system:?} vs {} ms", summary.duration_ms);
+    let end = summary.duration_ms as f64 - 100.0;
+    assert_clicks(
+        "system",
+        &clicks_ms(&s, system),
+        &expected_clicks_from(&start, end - 1_500.0, end),
+        1.0,
+    );
+}
+
+#[test]
+fn watches_the_format_of_another_device_opened_after_a_failed_reopen() {
+    // #199, X-11: a stream reopened in the format its device just left is not watched
+    // (the backend can't follow that device). That memory outlived a reopen that failed,
+    // and turned the check off for the next device opened in that format.
+    let s = setup();
+    let rate = Arc::new(AtomicU32::new(0));
+    s.set_system(|d| {
+        d.actual_rate = rate.clone();
+        d.reports_rate.store(true, Ordering::Release);
+    });
+    let recording = s.start().unwrap();
+    s.run_for(500);
+    // The speakers drop to 24 kHz, and cannot be opened again.
+    s.backend
+        .state()
+        .fail_open
+        .insert(Source::System, error_code::DEVICE_OPEN_FAILED);
+    rate.store(24_000, Ordering::Release);
+    s.observer.wait_for("failed reopen", |e| {
+        matches!(
+            e,
+            CaptureEvent::TrackInterrupted {
+                source: Source::System,
+                code: error_code::DEVICE_OPEN_FAILED,
+                ..
+            }
+        )
+    });
+    // USB speakers become the output, at 48 kHz: the format the others left.
+    let mut usb = FakeDevice::new("usb-speakers", 48_000, 2);
+    let usb_rate = Arc::new(AtomicU32::new(0));
+    usb.actual_rate = usb_rate.clone();
+    usb.reports_rate.store(true, Ordering::Release);
+    s.backend.set_default(Source::System, usb);
+    s.backend.state().fail_open.remove(&Source::System);
+    s.wait_for_streams(Source::System, 2);
+    s.run_for(500);
+    // They change format too: their stream is reopened to follow.
+    s.set_system(|d| d.format.sample_rate = 44_100);
+    usb_rate.store(44_100, Ordering::Release);
+    let deadline = Instant::now() + PATIENCE;
+    while interruptions(&s, error_code::FORMAT_CHANGED) < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "the USB speakers' new format was not followed: {:?}",
+            s.observer.events()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    s.wait_for_streams(Source::System, 3);
+    s.run_for(500);
+    let (_, summary) = recording_stop(&s, recording);
+    assert_eq!(
+        segment_rates(&s, &summary.tracks[1]),
+        [48_000, 48_000, 44_100]
     );
 }
 
@@ -1258,6 +1509,200 @@ fn registers_the_tracks_in_the_library() {
     for track in &tracks {
         assert!(s.dir.path().join(&track.audio_path).exists());
     }
+}
+
+/// Where [`Sabotage`] makes a microphone thread panic.
+#[derive(Clone, Copy, PartialEq)]
+enum Injected {
+    /// At its next level, in its writer.
+    Level,
+    /// When its stream opens, in its supervisor, before `start` returns.
+    DeviceOpened,
+    /// When its default device changes, in its supervisor.
+    DeviceChanged,
+}
+
+/// Forwards everything to the setup's collector, but once armed makes a capture thread of
+/// the microphone panic, as a bug would.
+struct Sabotage {
+    inner: Arc<Collector>,
+    at: Injected,
+    armed: AtomicBool,
+}
+
+impl Sabotage {
+    fn new(s: &Setup, at: Injected, armed: bool) -> Arc<Self> {
+        Arc::new(Self {
+            inner: s.observer.clone(),
+            at,
+            armed: AtomicBool::new(armed),
+        })
+    }
+
+    fn fire(&self, at: Injected) {
+        if self.at == at && self.armed.swap(false, Ordering::AcqRel) {
+            panic!("injected failure");
+        }
+    }
+}
+
+impl CaptureObserver for Sabotage {
+    fn level(&self, level: Level) {
+        if level.source == Source::Microphone {
+            self.fire(Injected::Level);
+        }
+        self.inner.level(level);
+    }
+
+    fn event(&self, event: CaptureEvent) {
+        match &event {
+            CaptureEvent::DeviceOpened {
+                source: Source::Microphone,
+                ..
+            } => self.fire(Injected::DeviceOpened),
+            CaptureEvent::DeviceChanged {
+                source: Source::Microphone,
+                ..
+            } => self.fire(Injected::DeviceChanged),
+            _ => {}
+        }
+        self.inner.event(event);
+    }
+}
+
+impl Setup {
+    /// Waits for the failure of a microphone thread, then until both streams are closed.
+    fn wait_for_failure(&self, recording: &Recording) {
+        self.observer.wait_for("failure", |e| {
+            matches!(
+                e,
+                CaptureEvent::Failed {
+                    source: Source::Microphone,
+                    code: error_code::CAPTURE_FAILED,
+                    ..
+                }
+            )
+        });
+        assert!(recording.failed());
+        let deadline = Instant::now() + PATIENCE;
+        while self
+            .backend
+            .streams
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.next_end_ns.load(Ordering::Acquire) != u64::MAX)
+        {
+            assert!(Instant::now() < deadline, "a stream is still open");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        // Until both writers drained what came before: neither file grows any more over
+        // several writer passes.
+        let mut last = self.frames_on_disk();
+        let mut steady_since = Instant::now();
+        while steady_since.elapsed() < Duration::from_millis(100) {
+            assert!(Instant::now() < deadline, "a file keeps growing: {last:?}");
+            std::thread::sleep(Duration::from_millis(5));
+            let now = self.frames_on_disk();
+            if now != last {
+                last = now;
+                steady_since = Instant::now();
+            }
+        }
+    }
+
+    /// Frames on disk in each track.
+    fn frames_on_disk(&self) -> [u64; 2] {
+        ["me.wav", "others.wav"].map(|name| {
+            wav::inspect(&self.audio_dir().join(name)).map_or(0, |info| info.file_frames)
+        })
+    }
+}
+
+#[test]
+fn a_writer_that_fails_stops_the_recording_and_keeps_what_it_wrote() {
+    // #199, B23: a writer thread that panicked went unnoticed: the recording seemed to go
+    // on and nothing more was written to its track, and the stop failed the meeting.
+    let s = setup();
+    let sabotage = Sabotage::new(&s, Injected::Level, false);
+    let recording =
+        Recording::start(s.backend.clone(), s.options.clone(), sabotage.clone()).unwrap();
+    s.run_for(2_000);
+    s.wait_for_file(&s.audio_dir().join("me.wav"), 96_000);
+    s.wait_for_file(&s.audio_dir().join("others.wav"), 96_000);
+    sabotage.armed.store(true, Ordering::Release);
+    s.run_for(100);
+    s.wait_for_failure(&recording);
+
+    // Stopped: nothing more reaches either track, though the clock goes on.
+    let at_failure = s.frames_on_disk();
+    s.run_for(500);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(s.frames_on_disk(), at_failure);
+    assert!(
+        s.observer
+            .events()
+            .iter()
+            .filter(|e| matches!(e, CaptureEvent::Failed { .. }))
+            .count()
+            == 1
+    );
+
+    // The stop keeps everything: the dead writer's file repaired to its last frame, the
+    // other track finished as usual.
+    let (start, summary) = recording_stop(&s, recording);
+    let [mic, system] = &summary.tracks[..] else {
+        panic!("two tracks expected: {summary:?}");
+    };
+    assert_eq!(mic.problems, [error_code::CAPTURE_FAILED]);
+    assert_eq!(mic.frames, at_failure[0]);
+    assert!(mic.frames >= 96_000, "{mic:?}");
+    assert!(system.problems.is_empty(), "{system:?}");
+    assert!(system.frames >= at_failure[1]);
+    // The sidecar was flushed on the way out: the clicks written are still placed.
+    assert_clicks(
+        "mic",
+        &clicks_ms(&s, mic),
+        &expected_clicks_from(&start, 0.0, 1_900.0),
+        1.0,
+    );
+}
+
+#[test]
+fn a_supervisor_that_fails_stops_the_recording() {
+    let s = setup();
+    let sabotage = Sabotage::new(&s, Injected::DeviceChanged, true);
+    let recording =
+        Recording::start(s.backend.clone(), s.options.clone(), sabotage.clone()).unwrap();
+    s.run_for(1_000);
+    // Both files hold their second of audio before the failure.
+    s.wait_for_file(&s.audio_dir().join("me.wav"), 48_000);
+    s.wait_for_file(&s.audio_dir().join("others.wav"), 48_000);
+    s.backend
+        .set_default(Source::Microphone, FakeDevice::new("headset", 16_000, 1));
+    s.wait_for_failure(&recording);
+    let at_failure = s.frames_on_disk();
+    s.run_for(500);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(s.frames_on_disk(), at_failure);
+
+    let (_, summary) = recording_stop(&s, recording);
+    assert_eq!(summary.tracks[0].problems, [error_code::CAPTURE_FAILED]);
+    assert!(summary.tracks[1].problems.is_empty());
+    // Both files cover the recording up to the stop.
+    for track in &summary.tracks {
+        let diff = track.duration_ms as i64 - summary.duration_ms as i64;
+        assert!(diff.abs() < 80, "{track:?} vs {} ms", summary.duration_ms);
+    }
+}
+
+#[test]
+fn a_capture_thread_that_fails_while_starting_leaves_nothing_behind() {
+    let s = setup();
+    let sabotage = Sabotage::new(&s, Injected::DeviceOpened, true);
+    let err = Recording::start(s.backend.clone(), s.options.clone(), sabotage.clone()).unwrap_err();
+    assert_eq!(err.code, error_code::INTERNAL, "{err}");
+    assert!(!s.audio_dir().exists());
 }
 
 /// What a crash leaves on disk: the files as they are mid-recording, without a final

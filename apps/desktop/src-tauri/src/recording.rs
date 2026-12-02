@@ -6,7 +6,9 @@
 //!   time) and opens the panel. If the capture cannot start, the empty meeting is removed
 //!   and the error code goes back to the interface.
 //! - While recording: levels go to the panel (`recording-level`), warnings and lost devices
-//!   to every window (`recording-notice`).
+//!   to every window (`recording-notice`). If a capture thread fails, the recording stops
+//!   by itself like a stop, and the panel stays open on what happened and what was saved
+//!   (`recording-failed`) until the user closes it.
 //! - Stop: finishes the files, marks the meeting as processing and queues its
 //!   transcription; the summary follows (see `trama_core::summary`). When the summary is
 //!   done, or the transcription fails for good, a system notification says so.
@@ -50,6 +52,9 @@ pub const RECORDING_NOTICE_EVENT: &str = "recording-notice";
 /// shortcut failed. The payload is the error code.
 pub const RECORDING_ERROR_EVENT: &str = "recording-error";
 
+/// Sent to the panel when the recording stopped by itself (see [`stop_after_failure`]).
+pub const RECORDING_FAILED_EVENT: &str = "recording-failed";
+
 /// Error codes of this module, on top of the capture codes
 /// (`trama_core::capture::error_code`). The interface translates them.
 pub mod error_code {
@@ -64,6 +69,9 @@ pub mod error_code {
     pub const UNSUPPORTED: &str = "recording_unsupported";
     /// A note without text.
     pub const EMPTY_NOTE: &str = "empty_note";
+    /// The recording started, then a capture thread failed before the windows were told:
+    /// it was finished at once, and the panel says what was saved.
+    pub const STOPPED_AT_START: &str = "stopped_at_start";
 }
 
 /// Size of the panel, in logical pixels.
@@ -88,14 +96,113 @@ pub struct Texts {
     pub failed_body: String,
 }
 
-/// Where the recording stands.
-enum Phase {
+/// Where the recording stands. Generic only so the decisions on it can be tested with a
+/// stand-in for the running recording (see [`Running`]).
+enum Phase<A = Box<Active>> {
     Idle,
     /// Opening the streams, possibly waiting for the microphone prompt.
     Starting,
-    Recording(Box<Active>),
+    /// Running. Until `start_recording` has opened the panel and told the windows
+    /// ([`Active::announced`]) only `start_recording` may take it.
+    Recording(A),
     /// Finishing the files.
     Stopping,
+}
+
+/// What the decisions on the [`Phase`] need of a running recording.
+trait Running {
+    fn meeting_id(&self) -> Id;
+    /// The windows were told it runs ([`Active::announced`]).
+    fn announced(&self) -> bool;
+    fn set_announced(&mut self);
+    /// A capture thread failed ([`Recording::failed`]).
+    fn failed(&self) -> bool;
+}
+
+impl Running for Box<Active> {
+    fn meeting_id(&self) -> Id {
+        self.meeting_id
+    }
+
+    fn announced(&self) -> bool {
+        self.announced
+    }
+
+    fn set_announced(&mut self) {
+        self.announced = true;
+    }
+
+    fn failed(&self) -> bool {
+        self.recording.failed()
+    }
+}
+
+/// [`announce`] on the phase, under its lock.
+fn announce_in<A: Running>(phase: &mut Phase<A>, meeting_id: Id) -> Option<A> {
+    match std::mem::replace(phase, Phase::Stopping) {
+        Phase::Recording(active) if active.meeting_id() == meeting_id && active.failed() => {
+            Some(active)
+        }
+        Phase::Recording(mut active) if active.meeting_id() == meeting_id => {
+            active.set_announced();
+            *phase = Phase::Recording(active);
+            None
+        }
+        // Taken meanwhile by quitting the app.
+        other => {
+            *phase = other;
+            None
+        }
+    }
+}
+
+/// [`take_active`] on the phase, under its lock.
+fn take_in<A: Running>(phase: &mut Phase<A>, any: bool) -> Option<A> {
+    match std::mem::replace(phase, Phase::Stopping) {
+        Phase::Recording(active) if active.announced() || any => Some(active),
+        other => {
+            *phase = other;
+            None
+        }
+    }
+}
+
+/// What a failure of the recording of `meeting_id` finds in the phase, under its lock:
+/// the recording, taken (the recorder left stopping), or who else finishes it (see
+/// [`stop_after_failure`]).
+fn claim_failure<A: Running>(phase: &mut Phase<A>, meeting_id: Id) -> Result<A, &'static str> {
+    match std::mem::replace(phase, Phase::Stopping) {
+        Phase::Recording(active) if active.meeting_id() == meeting_id && active.announced() => {
+            Ok(active)
+        }
+        other => {
+            let left_to = match &other {
+                Phase::Starting => "the start",
+                Phase::Recording(active) if active.meeting_id() == meeting_id => "the start",
+                Phase::Stopping => "the stop",
+                Phase::Idle | Phase::Recording(_) => "no one",
+            };
+            *phase = other;
+            Err(left_to)
+        }
+    }
+}
+
+/// What the menu bar item or the shortcut does: start (`false`), stop (`true`), or
+/// nothing while a recording starts, is not announced yet, or stops.
+fn toggle_stops<A: Running>(phase: &Phase<A>) -> Option<bool> {
+    match phase {
+        Phase::Idle => Some(false),
+        Phase::Recording(active) if active.announced() => Some(true),
+        Phase::Starting | Phase::Recording(_) | Phase::Stopping => None,
+    }
+}
+
+/// Leaves `Starting` for `Idle`; any other phase is left as it is.
+fn leave_starting<A>(phase: &mut Phase<A>) {
+    if matches!(phase, Phase::Starting) {
+        *phase = Phase::Idle;
+    }
 }
 
 struct Active {
@@ -103,6 +210,10 @@ struct Active {
     backend: Arc<dyn CaptureBackend>,
     meeting_id: Id,
     started_at: Timestamp,
+    /// The windows were told it runs (see [`announce`]). Before that, a stop or a failure
+    /// that took it could tell them it stopped before they hear it started: they would
+    /// then show a recording that is over (#199).
+    announced: bool,
 }
 
 impl Active {
@@ -125,12 +236,22 @@ impl Active {
 }
 
 /// The recording and the meetings waiting for their notification.
+///
+/// Lock order: the library (`Core::library`) first, then `phase`, then `failure`;
+/// `deleted_note` only after the library or alone. No path locks the library while it
+/// holds `phase`, `failure` or `deleted_note`, nor `phase` while it holds `failure` or
+/// `deleted_note`: the note commands lock the library and then read the phase; the
+/// start, the stop and a failure take the phase and release it before `finish` locks
+/// the library.
 pub struct Recorder {
     phase: Mutex<Phase>,
     /// Meetings stopped while the app was open whose notification is still due.
     awaiting: Mutex<HashSet<Id>>,
     /// In the interface language, which can change while the app runs.
     texts: Mutex<Texts>,
+    /// The last recording that stopped by itself, until the panel is closed or another
+    /// recording starts: for a panel that was still loading when it was told.
+    failure: Mutex<Option<FailedPayload>>,
     /// The last note deleted in the recording window, for its *Undo*. Only a note of the
     /// meeting being recorded comes back: the stop makes the deletion final.
     deleted_note: Mutex<Option<RecordingNote>>,
@@ -142,6 +263,7 @@ impl Default for Recorder {
             phase: Mutex::new(Phase::Idle),
             awaiting: Mutex::new(HashSet::new()),
             texts: Mutex::new(Texts::default()),
+            failure: Mutex::new(None),
             deleted_note: Mutex::new(None),
         }
     }
@@ -173,10 +295,63 @@ impl Recorder {
         self.awaiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn failure(&self) -> MutexGuard<'_, Option<FailedPayload>> {
+        self.failure.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn deleted_note(&self) -> MutexGuard<'_, Option<RecordingNote>> {
         self.deleted_note
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Leaves `Starting` for `Idle` when `start_recording` ends without a recording, on every
+/// path, a panic included: the recorder never stays starting, and a failure never waits
+/// for a start that will not come.
+struct LeaveStarting<'a>(&'a Recorder);
+
+impl Drop for LeaveStarting<'_> {
+    fn drop(&mut self) {
+        leave_starting(&mut self.0.phase());
+    }
+}
+
+/// Announces the recording of `start_recording` ([`announce`]) even when it leaves before
+/// doing so, by a panic in `open_panel` or `emit_state`: otherwise nothing could stop the
+/// recording until the app quits. If a capture thread failed, the recording is finished
+/// as after a failure.
+struct Announcing<R: Runtime> {
+    app: AppHandle<R>,
+    /// Taken once announced.
+    meeting_id: Option<Id>,
+}
+
+impl<R: Runtime> Announcing<R> {
+    /// Announces it now: the recording, taken, if a capture thread already failed.
+    fn now(mut self) -> Option<Box<Active>> {
+        let meeting_id = self.meeting_id.take()?;
+        announce(&self.app.state::<Recorder>(), meeting_id)
+    }
+}
+
+impl<R: Runtime> Drop for Announcing<R> {
+    fn drop(&mut self) {
+        let Some(meeting_id) = self.meeting_id.take() else {
+            return;
+        };
+        trama_core::diagnostic!("WARN", "meeting {meeting_id}: announced on the way out");
+        if let Some(active) = announce(&self.app.state::<Recorder>(), meeting_id) {
+            let app = self.app.clone();
+            tauri::async_runtime::spawn(async move {
+                end_after_failure(
+                    &app,
+                    active,
+                    trama_core::capture::error_code::CAPTURE_FAILED,
+                )
+                .await;
+            });
+        }
     }
 }
 
@@ -221,6 +396,20 @@ pub struct NoticePayload {
     pub code: Option<&'static str>,
 }
 
+/// Payload of [`RECORDING_FAILED_EVENT`].
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedPayload {
+    pub meeting_id: String,
+    /// Why it stopped: a capture code (`capture_failed`).
+    pub code: &'static str,
+    /// Time recorded when it stopped.
+    pub elapsed_ms: u64,
+    /// The meeting was saved and its transcription queued, as after a stop. Otherwise
+    /// its audio is kept and the meeting page offers to transcribe it.
+    pub transcribing: bool,
+}
+
 /// A note taken while recording.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -252,6 +441,8 @@ impl NoticePayload {
                 (source, "interrupted", Some(*code))
             }
             CaptureEvent::TrackProblem { source, code, .. } => (source, "problem", Some(*code)),
+            // Not a warning: the recording stops, see `stop_after_failure`.
+            CaptureEvent::Failed { .. } => return None,
         };
         Some(Self {
             source: source.as_str(),
@@ -283,7 +474,8 @@ impl<R: Runtime> CaptureObserver for Forwarder<R> {
 
     fn event(&self, event: CaptureEvent) {
         if let CaptureEvent::TrackInterrupted { source, code, .. }
-        | CaptureEvent::TrackProblem { source, code, .. } = &event
+        | CaptureEvent::TrackProblem { source, code, .. }
+        | CaptureEvent::Failed { source, code, .. } = &event
         {
             trama_core::diagnostic!(
                 "WARN",
@@ -291,6 +483,9 @@ impl<R: Runtime> CaptureObserver for Forwarder<R> {
                 self.meeting_id,
                 source.as_str()
             );
+        }
+        if let CaptureEvent::Failed { code, .. } = &event {
+            stop_after_failure(&self.app, self.meeting_id, code);
         }
         if let Some(payload) = NoticePayload::from_event(&event)
             && self.app.emit(RECORDING_NOTICE_EVENT, payload).is_err()
@@ -382,40 +577,68 @@ fn emit_state<R: Runtime>(app: &AppHandle<R>, payload: RecordingStatePayload) {
 
 /// Starts recording a new meeting and opens the panel. Returns once both tracks are
 /// recording; the first time it waits for the user to answer the microphone prompt.
+///
+/// If a capture thread failed before the windows were told the recording runs, it is
+/// finished here as [`stop_after_failure`] would, and the start fails with
+/// `stopped_at_start`: the panel says what was saved. A failure inside
+/// `Recording::start` fails the start like any other start error (nothing is kept).
 #[tauri::command]
 pub async fn start_recording<R: Runtime>(app: AppHandle<R>) -> Result<RecordingStatus, String> {
+    let recorder = app.state::<Recorder>();
     {
-        let recorder = app.state::<Recorder>();
         let mut phase = recorder.phase();
         if !matches!(*phase, Phase::Idle) {
             return Err(error_code::ALREADY_RECORDING.to_owned());
         }
         *phase = Phase::Starting;
+        // The panel no longer reports the last recording's failure.
+        *recorder.failure() = None;
     }
-    let result = start(&app).await;
-    let recorder = app.state::<Recorder>();
-    match result {
-        Ok(active) => {
-            let status = active.status();
-            *recorder.phase() = Phase::Recording(Box::new(active));
-            if open_panel(&app).is_err() {
-                // The recording goes on; the main window still shows it and can stop it.
-                trama_core::diagnostic!("WARN", "cannot open the recording panel");
-            }
-            emit_state(
-                &app,
-                RecordingStatePayload {
-                    recording: Some(status.clone()),
-                    stopped_meeting_id: None,
-                },
-            );
-            Ok(status)
-        }
-        Err(code) => {
-            *recorder.phase() = Phase::Idle;
-            Err(code)
-        }
+    let _starting = LeaveStarting(recorder.inner());
+    let active = start(&app).await?;
+    let status = active.status();
+    let meeting_id = active.meeting_id;
+    // In place for `recording_status` (the panel opening below asks for it), but neither a
+    // stop nor a failure takes it before it is announced.
+    *recorder.phase() = Phase::Recording(Box::new(active));
+    let announcing = Announcing {
+        app: app.clone(),
+        meeting_id: Some(meeting_id),
+    };
+    if open_panel(&app).is_err() {
+        // The recording goes on; the main window still shows it and can stop it.
+        trama_core::diagnostic!("WARN", "cannot open the recording panel");
     }
+    emit_state(
+        &app,
+        RecordingStatePayload {
+            recording: Some(status.clone()),
+            stopped_meeting_id: None,
+        },
+    );
+    if let Some(active) = announcing.now() {
+        end_after_failure(
+            &app,
+            active,
+            trama_core::capture::error_code::CAPTURE_FAILED,
+        )
+        .await;
+        return Err(error_code::STOPPED_AT_START.to_owned());
+    }
+    Ok(status)
+}
+
+/// Marks the recording of `meeting_id` announced: from now on a stop or a failure may take
+/// it. If a capture thread already failed, takes it instead, leaving the recorder
+/// stopping, for the caller to finish.
+///
+/// No failure is lost: the failed flag is set before [`CaptureEvent::Failed`] is sent, and
+/// both this check and [`stop_after_failure`] look at the phase under its lock. A failure
+/// whose `stop_after_failure` found the recording not announced yet (or still starting)
+/// had set the flag before that look, so before this one, which sees it; one that looks
+/// after this one finds the recording announced and takes it.
+fn announce(recorder: &Recorder, meeting_id: Id) -> Option<Box<Active>> {
+    announce_in(&mut recorder.phase(), meeting_id)
 }
 
 async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
@@ -478,32 +701,43 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
         backend,
         meeting_id,
         started_at,
+        announced: false,
     })
 }
 
-/// Takes the running recording, leaving the recorder stopping.
-fn take_active(recorder: &Recorder) -> Result<Box<Active>, String> {
-    let mut phase = recorder.phase();
-    match std::mem::replace(&mut *phase, Phase::Stopping) {
-        Phase::Recording(active) => Ok(active),
-        other => {
-            *phase = other;
-            Err(error_code::NOT_RECORDING.to_owned())
-        }
-    }
+/// Takes the running recording, leaving the recorder stopping. One not announced yet
+/// (see [`announce`]) is taken only when the app quits (`any`).
+fn take_active(recorder: &Recorder, any: bool) -> Result<Box<Active>, String> {
+    take_in(&mut recorder.phase(), any).ok_or_else(|| error_code::NOT_RECORDING.to_owned())
 }
 
-/// Stores the outcome of a stopped recording and queues its transcription.
+/// Stores the outcome of a stopped recording and queues its transcription. If that cannot
+/// be stored, the meeting is marked failed, with its duration, so it is not left
+/// `recording` with no recording: it keeps its audio, which its page offers to transcribe
+/// again.
 fn finish(core: &Core, meeting_id: Id, stopped: Result<u64, CaptureError>) -> Result<(), String> {
     match stopped {
         Ok(duration_ms) => {
             let duration = i64::try_from(duration_ms).unwrap_or(i64::MAX);
-            lock(&core.library)
-                .set_meeting_status(meeting_id, MeetingStatus::Processing, Some(duration))
-                .map_err(storage_error)?;
-            core.runner
-                .enqueue(JobKind::Transcribe, meeting_id)
-                .map_err(storage_error)?;
+            if let Err(err) = core.runner.finish_recording(meeting_id, duration) {
+                let code = storage_error(err);
+                let failed = lock(&core.library).transaction(|library| {
+                    library.set_meeting_status(
+                        meeting_id,
+                        MeetingStatus::Failed,
+                        Some(duration),
+                    )?;
+                    library.set_meeting_failed(meeting_id, &code)
+                });
+                if let Err(err) = failed {
+                    trama_core::diagnostic!(
+                        "WARN",
+                        "cannot mark meeting {meeting_id} as failed: {}",
+                        err.code()
+                    );
+                }
+                return Err(code);
+            }
             Ok(())
         }
         Err(err) => {
@@ -520,7 +754,7 @@ fn finish(core: &Core, meeting_id: Id, stopped: Result<u64, CaptureError>) -> Re
 /// the meeting, to open its page.
 #[tauri::command]
 pub async fn stop_recording<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
-    let active = take_active(&app.state::<Recorder>())?;
+    let active = take_active(&app.state::<Recorder>(), false)?;
     let meeting_id = active.meeting_id;
     let stopped = tauri::async_runtime::spawn_blocking(move || {
         active.recording.stop().map(|summary| summary.duration_ms)
@@ -549,14 +783,110 @@ pub async fn stop_recording<R: Runtime>(app: AppHandle<R>) -> Result<String, Str
     result.map(|()| meeting_id.to_string())
 }
 
+/// The recording stopped by itself: a capture thread failed ([`CaptureEvent::Failed`]),
+/// both streams are closed and nothing more is written (#199, B23). Takes the recording
+/// and finishes it ([`end_after_failure`]).
+///
+/// Called from a capture thread; does not wait. Leaves the recording where someone else
+/// finishes it, with a diagnostic line: not announced yet (or still starting), to
+/// `start_recording` (see [`announce`]); already stopping, to that stop, which keeps the
+/// audio the same way; idle or another recording, to no one, as it already ended.
+fn stop_after_failure<R: Runtime>(app: &AppHandle<R>, meeting_id: Id, code: &'static str) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let taken = claim_failure(&mut app.state::<Recorder>().phase(), meeting_id);
+        match taken {
+            Ok(active) => end_after_failure(&app, active, code).await,
+            Err(left_to) => {
+                trama_core::diagnostic!("INFO", "meeting {meeting_id}: {code} left to {left_to}")
+            }
+        }
+    });
+}
+
+/// Finishes a recording that stopped by itself, taken from the recorder (left stopping),
+/// as a stop does: the files are completed, the meeting saved and its transcription
+/// queued, with the audio written until then; if that cannot be stored the meeting is
+/// marked failed and keeps its audio ([`finish`]). The panel stays open, shown again if
+/// hidden, and says what happened and what was saved, until the user closes it
+/// ([`close_recording_panel`]); a panel still loading reads it ([`recording_failure`]).
+async fn end_after_failure<R: Runtime>(
+    app: &AppHandle<R>,
+    active: Box<Active>,
+    code: &'static str,
+) {
+    let meeting_id = active.meeting_id;
+    let elapsed_ms = active.elapsed_ms();
+    let stopped = tauri::async_runtime::spawn_blocking(move || {
+        active.recording.stop().map(|summary| summary.duration_ms)
+    })
+    .await
+    .unwrap_or_else(|_| {
+        Err(CaptureError::new(
+            trama_core::capture::error_code::INTERNAL,
+            "the stop panicked",
+        ))
+    });
+    let result = finish(&app.state::<Core>(), meeting_id, stopped);
+    let payload = FailedPayload {
+        meeting_id: meeting_id.to_string(),
+        code,
+        elapsed_ms,
+        transcribing: result.is_ok(),
+    };
+    let recorder = app.state::<Recorder>();
+    *recorder.failure() = Some(payload.clone());
+    *recorder.phase() = Phase::Idle;
+    if result.is_ok() {
+        recorder.awaiting().insert(meeting_id);
+    }
+    if open_panel(app).is_err() {
+        trama_core::diagnostic!("WARN", "cannot show the recording panel");
+    }
+    // Before the state, which the panel would otherwise show as a recording at zero.
+    if app
+        .emit_to(RECORDING_WINDOW, RECORDING_FAILED_EVENT, payload)
+        .is_err()
+    {
+        trama_core::diagnostic!("WARN", "cannot send the recording failure");
+    }
+    emit_state(
+        app,
+        RecordingStatePayload {
+            recording: None,
+            stopped_meeting_id: Some(meeting_id.to_string()),
+        },
+    );
+}
+
+/// The last recording that stopped by itself, while its panel is open: for a panel that
+/// was still loading when [`RECORDING_FAILED_EVENT`] was sent.
+#[tauri::command]
+pub fn recording_failure(recorder: State<'_, Recorder>) -> Option<FailedPayload> {
+    recorder.failure().clone()
+}
+
+/// Closes the panel left open by a recording that stopped by itself. Refused while a
+/// recording starts, runs or stops.
+#[tauri::command]
+pub fn close_recording_panel<R: Runtime>(
+    app: AppHandle<R>,
+    recorder: State<'_, Recorder>,
+) -> Result<(), String> {
+    if !recorder.is_idle() {
+        return Err(error_code::ALREADY_RECORDING.to_owned());
+    }
+    *recorder.failure() = None;
+    close_panel(&app);
+    Ok(())
+}
+
 /// Starts or stops recording from the menu bar item or the global shortcut, with or
 /// without the main window. A failure brings the main window up, which explains it; a
 /// press while the recording is starting or stopping does nothing.
 pub fn toggle<R: Runtime>(app: &AppHandle<R>) {
-    let recording = match &*app.state::<Recorder>().phase() {
-        Phase::Idle => false,
-        Phase::Recording(_) => true,
-        Phase::Starting | Phase::Stopping => return,
+    let Some(recording) = toggle_stops(&*app.state::<Recorder>().phase()) else {
+        return;
     };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -590,7 +920,7 @@ pub fn stop_on_exit<R: Runtime>(app: &AppHandle<R>) {
     else {
         return;
     };
-    let Ok(active) = take_active(&recorder) else {
+    let Ok(active) = take_active(&recorder, true) else {
         return;
     };
     let meeting_id = active.meeting_id;
@@ -681,7 +1011,13 @@ pub fn add_recording_note(
 /// The meeting being recorded. The note commands call it with the library already locked,
 /// so their write lands before the stop marks the meeting as processing (`finish` waits for
 /// the library). The lock order is library, then phase, as in `start_over`: no path holds
-/// the phase while it locks the library.
+/// the phase while it locks the library (see [`Recorder`]).
+///
+/// A recording not announced yet ([`announce`]) takes notes too: it is in place with its
+/// meeting, and the panel may already show it (`recording_status`). A note typed in its
+/// first moments is filed to that meeting, which keeps it whether the recording goes on
+/// or is finished after a failure; once the recording is taken to stop, notes are refused
+/// and the panel keeps the text.
 fn recording_meeting(recorder: &Recorder) -> Result<Id, String> {
     match &*recorder.phase() {
         Phase::Recording(active) => Ok(active.meeting_id),
@@ -920,6 +1256,187 @@ mod tests {
         .unwrap();
         assert_eq!(started.kind, "started");
         assert_eq!(started.code, None);
+    }
+
+    /// A stand-in for a running recording.
+    #[derive(Debug, PartialEq)]
+    struct Fake {
+        meeting_id: Id,
+        announced: bool,
+        failed: bool,
+    }
+
+    impl Running for Fake {
+        fn meeting_id(&self) -> Id {
+            self.meeting_id
+        }
+        fn announced(&self) -> bool {
+            self.announced
+        }
+        fn set_announced(&mut self) {
+            self.announced = true;
+        }
+        fn failed(&self) -> bool {
+            self.failed
+        }
+    }
+
+    fn running(meeting_id: Id, announced: bool, failed: bool) -> Phase<Fake> {
+        Phase::Recording(Fake {
+            meeting_id,
+            announced,
+            failed,
+        })
+    }
+
+    fn is<A>(phase: &Phase<A>, what: &str) -> bool {
+        let name = match phase {
+            Phase::Idle => "idle",
+            Phase::Starting => "starting",
+            Phase::Recording(_) => "recording",
+            Phase::Stopping => "stopping",
+        };
+        name == what
+    }
+
+    #[test]
+    fn a_failure_before_the_announcement_is_left_to_the_start_which_finishes_it() {
+        let a = Id::now_v7();
+        // While starting, and once in place but not announced: left to the start.
+        let mut phase: Phase<Fake> = Phase::Starting;
+        assert_eq!(claim_failure(&mut phase, a), Err("the start"));
+        assert!(is(&phase, "starting"));
+        let mut phase = running(a, false, true);
+        assert_eq!(claim_failure(&mut phase, a), Err("the start"));
+        assert!(matches!(&phase, Phase::Recording(f) if !f.announced));
+        // The start sees the failure and takes it: no one else can take it now.
+        let taken = announce_in(&mut phase, a).unwrap();
+        assert!(taken.failed && !taken.announced);
+        assert!(is(&phase, "stopping"));
+        assert_eq!(claim_failure(&mut phase, a), Err("the stop"));
+        assert!(take_in(&mut phase, true).is_none());
+    }
+
+    #[test]
+    fn a_failure_after_the_announcement_takes_the_recording_once() {
+        let a = Id::now_v7();
+        let mut phase = running(a, false, false);
+        assert!(announce_in(&mut phase, a).is_none());
+        assert!(matches!(&phase, Phase::Recording(f) if f.announced));
+        // Two failures (both tracks): the first takes it, the second finds it stopping.
+        let taken = claim_failure(&mut phase, a).unwrap();
+        assert_eq!(taken.meeting_id, a);
+        assert!(is(&phase, "stopping"));
+        assert_eq!(claim_failure(&mut phase, a), Err("the stop"));
+        // Nor can the user's stop take it again.
+        assert!(take_in(&mut phase, false).is_none());
+        assert!(is(&phase, "stopping"));
+    }
+
+    #[test]
+    fn quitting_before_the_announcement_takes_the_recording() {
+        let a = Id::now_v7();
+        let mut phase = running(a, false, false);
+        let taken = take_in(&mut phase, true).unwrap();
+        assert!(!taken.announced);
+        // The start then finds it gone and leaves the phase alone.
+        assert!(announce_in(&mut phase, a).is_none());
+        assert!(is(&phase, "stopping"));
+    }
+
+    #[test]
+    fn a_stop_is_refused_until_the_recording_is_announced() {
+        let a = Id::now_v7();
+        let mut phase = running(a, false, false);
+        assert!(take_in(&mut phase, false).is_none());
+        assert_eq!(toggle_stops(&phase), None);
+        assert!(matches!(&phase, Phase::Recording(f) if !f.announced));
+        assert!(announce_in(&mut phase, a).is_none());
+        assert_eq!(toggle_stops(&phase), Some(true));
+        assert!(take_in(&mut phase, false).is_some());
+        assert!(is(&phase, "stopping"));
+        assert_eq!(toggle_stops(&phase), None);
+        assert_eq!(toggle_stops(&Phase::<Fake>::Starting), None);
+        assert_eq!(toggle_stops(&Phase::<Fake>::Idle), Some(false));
+    }
+
+    #[test]
+    fn a_stale_failure_leaves_the_next_recording_alone() {
+        let (a, b) = (Id::now_v7(), Id::now_v7());
+        // Recording A ended; B is starting, then running: A's late failure is no one's.
+        let mut phase: Phase<Fake> = Phase::Idle;
+        assert_eq!(claim_failure(&mut phase, a), Err("no one"));
+        assert!(is(&phase, "idle"));
+        let mut phase = running(b, true, false);
+        assert_eq!(claim_failure(&mut phase, a), Err("no one"));
+        assert!(matches!(&phase, Phase::Recording(f) if f.meeting_id == b && f.announced));
+        // Nor does announcing A touch B.
+        let mut phase = running(b, false, true);
+        assert!(announce_in(&mut phase, a).is_none());
+        assert!(matches!(&phase, Phase::Recording(f) if f.meeting_id == b && !f.announced));
+    }
+
+    #[test]
+    fn starting_always_ends_and_nothing_else_is_touched() {
+        let a = Id::now_v7();
+        let mut phase: Phase<Fake> = Phase::Starting;
+        leave_starting(&mut phase);
+        assert!(is(&phase, "idle"));
+        let mut phase = running(a, false, false);
+        leave_starting(&mut phase);
+        assert!(is(&phase, "recording"));
+        let mut phase: Phase<Fake> = Phase::Stopping;
+        leave_starting(&mut phase);
+        assert!(is(&phase, "stopping"));
+    }
+
+    #[test]
+    fn a_stop_that_cannot_be_stored_fails_the_meeting_and_keeps_its_audio() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Arc::new(Mutex::new(
+            trama_core::storage::Library::open(dir.path()).unwrap(),
+        ));
+        let sink: Arc<dyn trama_core::jobs::EventSink> =
+            Arc::new(|_: trama_core::jobs::JobEvent| {});
+        let runner = trama_core::jobs::Runner::start(Arc::clone(&library), vec![], sink);
+        let core = Core { library, runner };
+        let meeting = lock(&core.library).create_meeting("en", 1_000).unwrap().id;
+        // The transcription cannot be queued (here its audio is gone): nothing of the stop
+        // is stored.
+        lock(&core.library).mark_audio_deleted(meeting).unwrap();
+
+        let err = finish(&core, meeting, Ok(61_000)).unwrap_err();
+        assert_eq!(err, error_code::STORAGE_FAILED);
+        // Not left `recording` with no recording: failed, with its code.
+        let stored = lock(&core.library).meeting(meeting).unwrap();
+        assert_eq!(stored.status, MeetingStatus::Failed);
+        assert_eq!(
+            stored.error_code.as_deref(),
+            Some(error_code::STORAGE_FAILED)
+        );
+        assert_eq!(stored.duration_ms, Some(61_000));
+        core.runner.stop();
+    }
+
+    #[test]
+    fn a_failure_is_not_a_notice_and_carries_its_code() {
+        let failed = CaptureEvent::Failed {
+            source: Source::Microphone,
+            code: trama_core::capture::error_code::CAPTURE_FAILED,
+            detail: "the writer thread panicked".into(),
+        };
+        assert_eq!(NoticePayload::from_event(&failed), None);
+        let json = serde_json::to_value(FailedPayload {
+            meeting_id: "m".into(),
+            code: trama_core::capture::error_code::CAPTURE_FAILED,
+            elapsed_ms: 754_000,
+            transcribing: true,
+        })
+        .unwrap();
+        assert_eq!(json["meetingId"], "m");
+        assert_eq!(json["code"], "capture_failed");
+        assert_eq!(json["elapsedMs"], 754_000);
+        assert_eq!(json["transcribing"], true);
     }
 
     #[test]
