@@ -1,7 +1,15 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { applyJob, JOB_EVENT, useJobs, type Job } from './useJobs';
+import {
+  applyJob,
+  JOB_EVENT,
+  JOBS_CHANGED_EVENT,
+  reloadJobs,
+  SOURCE_IN_TRASH,
+  useJobs,
+  type Job,
+} from './useJobs';
 
 type Handler = (event: { payload: Job }) => void;
 
@@ -59,6 +67,26 @@ describe('applyJob', () => {
     expect(applyJob(list, job({ state: 'cancelled' }))).toEqual([]);
     expect(applyJob(list, job({ state: 'failed', errorCode: 'model_missing' }))).toHaveLength(1);
   });
+
+  it('drops a job that waits for its source in the trash', () => {
+    expect(applyJob([job()], job({ errorCode: SOURCE_IN_TRASH }))).toEqual([]);
+  });
+});
+
+describe('reloadJobs', () => {
+  it('takes the active jobs read, keeps failed ones and what events said since', () => {
+    const failed = job({ id: 'failed', state: 'failed', errorCode: 'model_missing' });
+    const gone = job({ id: 'gone' });
+    const running = job({ id: 'running', state: 'running', attempts: 1, progress: 0.4 });
+    const changed = job({ id: 'changed', state: 'running', attempts: 1, progress: 0.1 });
+    const back = job({ id: 'back' });
+    const list = reloadJobs(
+      [failed, gone, running, changed],
+      [{ ...running, progress: null }, { ...changed, state: 'queued' }, back],
+      new Set(['changed']),
+    );
+    expect(list).toEqual([failed, changed, running, back]);
+  });
 });
 
 describe('useJobs', () => {
@@ -100,6 +128,40 @@ describe('useJobs', () => {
       await Promise.resolve();
     });
     expect(result.current).toEqual([]);
+  });
+
+  it('hides a job that waits for its source in the trash, and shows it once restored', async () => {
+    const curate = job({ id: 'job-2', kind: 'curate', targetId: 'note-1' });
+    tauri.invoke.mockResolvedValueOnce([job(), curate]);
+    const { result } = renderHook(() => useJobs());
+    await waitFor(() => {
+      expect(result.current).toHaveLength(2);
+    });
+
+    // Claimed, then trashed before it read anything: back in the queue, waiting.
+    emit({ ...curate, state: 'running', attempts: 1, progress: 0 });
+    emit({ ...curate, errorCode: SOURCE_IN_TRASH });
+    expect(result.current.map((j) => j.id)).toEqual(['job-1']);
+
+    // Another source goes to the trash with its queued job: read again, it is gone.
+    tauri.invoke.mockResolvedValueOnce([]);
+    await act(async () => {
+      tauri.handlers.get(JOBS_CHANGED_EVENT)?.({ payload: null });
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(result.current).toEqual([]);
+    });
+
+    // Restored: the core clears the code, and the read shows the job again.
+    tauri.invoke.mockResolvedValueOnce([curate]);
+    await act(async () => {
+      tauri.handlers.get(JOBS_CHANGED_EVENT)?.({ payload: null });
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(result.current).toEqual([curate]);
+    });
   });
 
   it('stays empty outside the app', () => {

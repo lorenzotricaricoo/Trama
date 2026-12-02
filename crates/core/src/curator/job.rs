@@ -16,6 +16,9 @@
 //! - once that backlog is over, a source the curator read **before the backlog was
 //!   over**, again, once ([`Library::backlog_reread_source`]): it may now close actions
 //!   and update items of the older sources read after it;
+//! - a source **restored from the trash**: a job queued, or claimed but not started
+//!   reading, when the source went there waits with it and runs once it is restored
+//!   (#171);
 //! - a source **restored from the trash** that went there while the job read it, again
 //!   ([`Library::restore`]; one restored by 0.2.0 when nothing else is due,
 //!   [`Library::next_cut_short_source`]).
@@ -42,9 +45,9 @@ use super::{
 use crate::jobs::{self, JobContext, JobError, JobHandler};
 use crate::providers::{self, ClientConfig, ProviderError, SecretStore, TaskModelClient};
 use crate::storage::{
-    CurationState, Id, ItemFilter, ItemKind, ItemState, JOB_ERROR_NO_MODEL, JOB_WAITS_FOR_USER,
-    Job, JobKind, KeptReply, Library, ModelTask, NOTE_VERSION_PAUSE_MS, Result, SourceKind,
-    StorageError, TargetKind, Timestamp, date_of,
+    CurationState, Id, ItemFilter, ItemKind, ItemState, JOB_ERROR_NO_MODEL,
+    JOB_ERROR_SOURCE_IN_TRASH, JOB_WAITS_FOR_USER, Job, JobKind, KeptReply, Library, ModelTask,
+    NOTE_VERSION_PAUSE_MS, Result, SourceKind, StorageError, TargetKind, Timestamp, date_of,
 };
 
 /// Share of the progress bar taken by assignment, extraction and filter; linking and
@@ -139,7 +142,13 @@ impl Curate {
         let source_id = job.target()?;
         let source = library.source(source_id)?;
         if source.deleted_at.is_some() {
-            return Ok(None);
+            // Trashed after the runner claimed the job, before it read anything (#171):
+            // the job goes back in the queue, without counting the attempt, and waits
+            // there with the source, as one still queued does ([`Library::claim_job`]).
+            // Restored, the source is read by it, once; nothing is asked meanwhile.
+            return Err(
+                JobError::retryable(JOB_ERROR_SOURCE_IN_TRASH, "").paused_until(library.now())
+            );
         }
         if source.kind == SourceKind::Note {
             let Some(version) = library.current_version(source_id)? else {

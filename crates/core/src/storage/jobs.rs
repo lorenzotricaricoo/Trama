@@ -36,6 +36,11 @@ pub const JOB_ERROR_BUDGET_EXCEEDED: &str = "budget_exceeded";
 /// ([`Library::set_task_model`]).
 pub const JOB_ERROR_NO_MODEL: &str = "no_model_for_task";
 
+/// Error code of a job put back in the queue because its source went to the trash after
+/// the job was claimed, before it did anything (#171). Like a job queued on a source in
+/// the trash, it is not claimed again until the source is restored.
+pub const JOB_ERROR_SOURCE_IN_TRASH: &str = "source_in_trash";
+
 /// `run_after` of a job that waits for something the user does, not for a time.
 pub const JOB_WAITS_FOR_USER: Timestamp = Timestamp::MAX;
 
@@ -426,6 +431,18 @@ impl Library {
     /// Queued and running jobs, oldest first.
     pub fn active_jobs(&self) -> Result<Vec<Job>> {
         query_jobs(&self.conn, "state IN ('queued', 'running')", None)
+    }
+
+    /// [`Library::active_jobs`] without those on a source in the trash, which wait for
+    /// it and are not shown as work to do (#171). Jobs on a page, and a job with no
+    /// target, are kept.
+    pub fn active_jobs_outside_the_trash(&self) -> Result<Vec<Job>> {
+        query_jobs(
+            &self.conn,
+            "state IN ('queued', 'running') AND NOT EXISTS (
+                 SELECT 1 FROM source s WHERE s.id = job.target_id AND s.deleted_at IS NOT NULL)",
+            None,
+        )
     }
 
     /// Every job of a source, oldest first.
