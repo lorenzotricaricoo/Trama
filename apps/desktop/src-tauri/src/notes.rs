@@ -11,7 +11,7 @@ use trama_core::import::{ImportReport, MARKDOWN_EXTENSIONS, import_files};
 use trama_core::jobs::lock;
 use trama_core::storage::{
     HitTarget, Id, Library, ProjectFilter, SearchHit, Source, SourceCursor, SourceKind,
-    SourceListItem, SourceResult, Timestamp, TitleOrigin, Version,
+    SourceListItem, SourceResult, Timestamp, TitleOrigin, Version, title_line,
 };
 
 use crate::jobs::Core;
@@ -27,9 +27,6 @@ const MAX_RESULTS: u32 = 100;
 
 /// Longest search accepted, in characters; longer input is cut.
 const MAX_QUERY_CHARS: usize = 200;
-
-/// Longest title a note keeps, in characters.
-const MAX_TITLE_CHARS: usize = 200;
 
 /// A note as the editor sees it: its current text.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -239,13 +236,6 @@ fn parse_id(id: &str) -> Result<Id, String> {
     Id::parse_str(id).map_err(|_| format!("invalid note id {id:?}"))
 }
 
-/// A title as the user typed it, on one line, without surrounding spaces and at most
-/// [`MAX_TITLE_CHARS`] long.
-pub fn clean_title(title: &str) -> String {
-    let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    line.chars().take(MAX_TITLE_CHARS).collect()
-}
-
 /// Creates a note with its first title and text, typed before the note existed. An empty
 /// title is left to the summary.
 #[tauri::command]
@@ -255,7 +245,7 @@ pub fn create_note(
     body: String,
 ) -> Result<NotePayload, String> {
     let mut library = lock(&core.library);
-    let title = clean_title(title.as_deref().unwrap_or_default());
+    let title = title_line(title.as_deref().unwrap_or_default());
     let source = library
         .create_note(&title, &body)
         .map_err(|err| err.to_string())?;
@@ -283,7 +273,7 @@ pub fn rename_note(library: &mut Library, id: Id, title: &str) -> Result<Source,
     if source.kind != SourceKind::Note || source.deleted_at.is_some() {
         return Err(format!("note {id} not found"));
     }
-    let title = clean_title(title);
+    let title = title_line(title);
     let renamed = if title.is_empty() {
         library.reset_title(id)
     } else {
@@ -319,8 +309,8 @@ pub fn open_link(url: String) -> Result<(), String> {
         Err(std::io::Error::other("not supported on this platform yet"));
     match opened {
         Ok(status) if status.success() => Ok(()),
-        other => {
-            eprintln!("trama: cannot open a link: {other:?}");
+        _ => {
+            trama_core::diagnostic!("WARN", "cannot open a link");
             Err("link_not_opened".to_owned())
         }
     }
@@ -492,21 +482,18 @@ pub async fn import_notes(
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let report = tauri::async_runtime::spawn_blocking(move || import_files(&paths, &library))
         .await
-        .map_err(|err| {
-            eprintln!("trama: the import did not finish: {err}");
+        .map_err(|_| {
+            trama_core::diagnostic!("WARN", "the import did not finish");
             crate::settings::INTERNAL_ERROR.to_owned()
         })?
         .map_err(|err| {
-            eprintln!("trama: cannot import notes: {err}");
+            trama_core::diagnostic!("WARN", "cannot import notes: {}", err.code());
             err.to_string()
         })?;
     // Imported notes are sealed: the curator reads them right away (ADR 0009).
     for note in &report.imported {
-        if let Err(err) = trama_core::curator::job::enqueue(&core.runner, note.id) {
-            eprintln!(
-                "trama: cannot queue the curation of note {}: {err}",
-                note.id
-            );
+        if trama_core::curator::job::enqueue(&core.runner, note.id).is_err() {
+            trama_core::diagnostic!("WARN", "cannot queue the curation of note {}", note.id);
         }
     }
     Ok(import_payload(&report))
@@ -617,16 +604,6 @@ mod tests {
         );
         assert!(project_filter(Some(atlas.to_string()), Some(true)).is_err());
         assert!(project_filter(Some("nope".into()), None).is_err());
-    }
-
-    #[test]
-    fn titles_are_kept_on_one_short_line() {
-        assert_eq!(clean_title("  Weekly\n sync\t "), "Weekly sync");
-        assert_eq!(clean_title("   "), "");
-        assert_eq!(
-            clean_title(&"è".repeat(300)).chars().count(),
-            MAX_TITLE_CHARS
-        );
     }
 
     #[test]

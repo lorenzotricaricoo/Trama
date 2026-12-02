@@ -546,6 +546,15 @@ button {
   white-space: nowrap;
 }
 
+/* The curator's progress could not be read: said, with Try again. */
+.job-failed {
+  margin: 0;
+}
+
+.job-failed svg {
+  color: var(--acc-t);
+}
+
 .job-pulse {
   width: 8px;
   height: 8px;
@@ -1177,6 +1186,63 @@ button {
   padding: 32px 28px;
   color: var(--mute);
   text-align: center;
+}
+
+/* A read from the core that failed, with Try again (FE-08). Inside a tile it takes less room. */
+.mt-tile .read-failed,
+.pp-detail .read-failed {
+  padding: 16px 12px;
+}
+
+.read-failed-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--acc-soft);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.read-failed-line svg {
+  flex: none;
+  color: var(--acc-t);
+  font-size: 14px;
+}
+
+.read-failed-line .home-link {
+  margin-left: auto;
+}
+
+/* Right under a screen's title, as wide as the content below it. */
+.screen > .read-failed-line {
+  margin: 14px 28px 0;
+}
+
+/* In the command bar, between the field and the list. */
+.read-failed-line.cmd-failed {
+  margin: 8px 10px 0;
+}
+
+/* The sidebar's projects that could not be read: a row that reads them again. */
+.side-failed {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+}
+
+.side-failed .side-ic {
+  color: var(--acc-t);
+}
+
+/* Open, the sidebar says it in full, on two lines; closed, the icon and its hint. */
+.app:not([data-collapsed]) .side-failed {
+  align-items: flex-start;
+  white-space: normal;
 }
 
 .src-more {
@@ -1882,6 +1948,11 @@ button {
   white-space: nowrap;
 }
 
+/* A less certain item (ADR 0010): its text in the secondary colour until it is focused. */
+.cmd-hit[data-unsure]:not([data-focused]) .cmd-item-text {
+  color: var(--mute);
+}
+
 /* An item found by the command bar, highlighted on its page for a moment. */
 [data-item] {
   transition:
@@ -2148,9 +2219,147 @@ button {
 }
 
 .rec-note {
+  position: relative;
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
-  gap: 8px;
+  align-items: start;
+  column-gap: 8px;
+  line-height: 1.4;
+}
+
+.rec-note[data-editing] {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+
+/* Edit and Delete show on hover and on focus, over the end of the first line: at rest the
+   text has the whole width, and nothing moves when they show. */
+.rec-note-acts {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  gap: 2px;
+  padding-left: 16px;
+  /* Twice: --pop is slightly translucent, and the text below must not show through. */
+  background:
+    linear-gradient(to right, transparent, var(--pop) 16px),
+    linear-gradient(to right, transparent, var(--pop) 16px);
+  opacity: 0;
+  transition: opacity var(--d1);
+}
+
+.rec-note:hover .rec-note-acts,
+.rec-note:focus-within .rec-note-acts {
+  opacity: 1;
+}
+
+.rec-note[data-editing] .rec-note-acts {
+  position: static;
+  padding-left: 0;
+  background: none;
+  opacity: 1;
+}
+
+/* As tall as a line of text: the list keeps its pace. */
+.rec-note-act {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: -2.5px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--fmute);
+  font-size: 13px;
+}
+
+.rec-note-act[data-hovered],
+.rec-note-act[data-focus-visible] {
+  background: var(--fhover);
+  color: var(--fink);
+}
+
+.rec-note-act[data-disabled] {
+  opacity: 0.35;
+}
+
+.rec-edit {
+  box-sizing: border-box;
+  min-width: 0;
+  max-height: 6.5em;
+  margin: -3px 0;
+  padding: 2px 6px;
+  border: 1px solid var(--acc);
+  border-radius: 6px;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--acc-soft);
+  background: var(--fhover);
+  color: var(--fink);
+  font: inherit;
+  line-height: 1.4;
+  overflow-y: auto;
+  resize: none;
+  user-select: text;
+}
+
+.rec-edit::placeholder {
+  color: var(--fmute);
+}
+
+.rec-edit[data-failed] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--danger) 22%, transparent);
+}
+
+.rec-note-problem {
+  grid-column: 2 / -1;
+  margin-top: 5px;
+}
+
+/* After a deletion, until the recording stops. */
+.rec-undo {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 28px;
+  padding: 0 4px 0 10px;
+  border-radius: 8px;
+  background: var(--fhover);
+  font-size: 12px;
+}
+
+.rec-undo > [role='status'] {
+  flex: 1;
+}
+
+.rec-undo .rec-warn {
+  flex-basis: 100%;
+  order: 2;
+  padding-bottom: 4px;
+}
+
+.rec-undo-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--acc-t);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rec-undo-btn[data-hovered],
+.rec-undo-btn[data-focus-visible] {
+  background: var(--acc-soft);
+}
+
+.rec-undo-btn[data-disabled] {
+  opacity: 0.5;
 }
 
 .rec-note-at {
@@ -2960,6 +3169,23 @@ button {
 .home-crow:hover + .home-crow,
 .home-crow:focus-within + .home-crow {
   border-top-color: transparent;
+}
+
+/* A change about a less certain item (ADR 0010), folded under the others. */
+.home-crow[data-unsure] .home-name {
+  color: var(--mute);
+}
+
+/* Under them, when only the latest are listed: a quiet line, not a row to act on. */
+.home-crow.home-listed {
+  display: block;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.home-crow.home-listed:hover {
+  border-top-color: var(--line);
+  background: none;
 }
 
 .home-tag {

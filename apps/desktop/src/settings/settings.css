@@ -1097,6 +1097,49 @@
   cursor: text;
 }
 
+/* Starting over: two rows under the library's folder, and what goes and what stays */
+
+.set-start-over {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.set-tally {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.set-tally-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 12px;
+  line-height: 1.45;
+}
+
+.set-tally-row + .set-tally-row {
+  border-top: 1px solid var(--line);
+}
+
+.set-tally dt {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.set-tally dd {
+  margin: 0;
+  color: var(--mute);
+}
+
 /* Transcription model card and facts */
 
 .set-engine-head {

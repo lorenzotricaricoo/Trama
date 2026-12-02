@@ -28,7 +28,9 @@ use trama_core::capture::{
     CaptureBackend, CaptureError, CaptureEvent, CaptureObserver, Level, Recording, RecordingOptions,
 };
 use trama_core::jobs::lock;
-use trama_core::storage::{Id, Job, JobKind, JobState, MeetingStatus, RecordingNote, Timestamp};
+use trama_core::storage::{
+    Id, Job, JobKind, JobState, MeetingStatus, RecordingNote, StorageError, Timestamp,
+};
 
 use crate::jobs::Core;
 
@@ -129,6 +131,9 @@ pub struct Recorder {
     awaiting: Mutex<HashSet<Id>>,
     /// In the interface language, which can change while the app runs.
     texts: Mutex<Texts>,
+    /// The last note deleted in the recording window, for its *Undo*. Only a note of the
+    /// meeting being recorded comes back: the stop makes the deletion final.
+    deleted_note: Mutex<Option<RecordingNote>>,
 }
 
 impl Default for Recorder {
@@ -137,6 +142,7 @@ impl Default for Recorder {
             phase: Mutex::new(Phase::Idle),
             awaiting: Mutex::new(HashSet::new()),
             texts: Mutex::new(Texts::default()),
+            deleted_note: Mutex::new(None),
         }
     }
 }
@@ -145,6 +151,11 @@ impl Recorder {
     /// Sets the texts in the interface language.
     pub fn set_texts(&self, texts: Texts) {
         *self.texts.lock().unwrap_or_else(PoisonError::into_inner) = texts;
+    }
+
+    /// No recording is starting, running or stopping.
+    pub fn is_idle(&self) -> bool {
+        matches!(*self.phase(), Phase::Idle)
     }
 
     fn texts(&self) -> Texts {
@@ -160,6 +171,12 @@ impl Recorder {
 
     fn awaiting(&self) -> MutexGuard<'_, HashSet<Id>> {
         self.awaiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn deleted_note(&self) -> MutexGuard<'_, Option<RecordingNote>> {
+        self.deleted_note
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -247,6 +264,7 @@ impl NoticePayload {
 /// Forwards levels and events to the windows. Called from the capture threads: emitting
 /// only queues a message for the webview.
 struct Forwarder<R: Runtime> {
+    meeting_id: Id,
     app: AppHandle<R>,
 }
 
@@ -264,26 +282,31 @@ impl<R: Runtime> CaptureObserver for Forwarder<R> {
     }
 
     fn event(&self, event: CaptureEvent) {
-        if let CaptureEvent::TrackInterrupted { detail, .. }
-        | CaptureEvent::TrackProblem { detail, .. } = &event
+        if let CaptureEvent::TrackInterrupted { source, code, .. }
+        | CaptureEvent::TrackProblem { source, code, .. } = &event
         {
-            eprintln!("trama: recording: {event:?} ({detail})");
+            trama_core::diagnostic!(
+                "WARN",
+                "meeting {} track {}: {code}",
+                self.meeting_id,
+                source.as_str()
+            );
         }
         if let Some(payload) = NoticePayload::from_event(&event)
-            && let Err(err) = self.app.emit(RECORDING_NOTICE_EVENT, payload)
+            && self.app.emit(RECORDING_NOTICE_EVENT, payload).is_err()
         {
-            eprintln!("trama: cannot send a recording notice: {err}");
+            trama_core::diagnostic!("WARN", "cannot send a recording notice");
         }
     }
 }
 
-fn storage_error(err: impl std::fmt::Display) -> String {
-    eprintln!("trama: recording: storage error: {err}");
+fn storage_error(err: StorageError) -> String {
+    trama_core::diagnostic!("WARN", "recording: storage error: {}", err.code());
     error_code::STORAGE_FAILED.to_owned()
 }
 
 fn capture_error(err: &CaptureError) -> String {
-    eprintln!("trama: recording: {err}");
+    trama_core::diagnostic!("WARN", "capture failed: {}", err.code);
     err.code.to_owned()
 }
 
@@ -344,16 +367,16 @@ fn open_panel<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 /// Closes the panel without asking (it only hides when the user closes it).
 fn close_panel<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(RECORDING_WINDOW)
-        && let Err(err) = window.destroy()
+        && window.destroy().is_err()
     {
-        eprintln!("trama: cannot close the recording panel: {err}");
+        trama_core::diagnostic!("WARN", "cannot close the recording panel");
     }
 }
 
 fn emit_state<R: Runtime>(app: &AppHandle<R>, payload: RecordingStatePayload) {
     crate::activity::set_recording(app, payload.recording.is_some());
-    if let Err(err) = app.emit(RECORDING_STATE_EVENT, payload) {
-        eprintln!("trama: cannot send the recording state: {err}");
+    if app.emit(RECORDING_STATE_EVENT, payload).is_err() {
+        trama_core::diagnostic!("WARN", "cannot send the recording state");
     }
 }
 
@@ -375,9 +398,9 @@ pub async fn start_recording<R: Runtime>(app: AppHandle<R>) -> Result<RecordingS
         Ok(active) => {
             let status = active.status();
             *recorder.phase() = Phase::Recording(Box::new(active));
-            if let Err(err) = open_panel(&app) {
+            if open_panel(&app).is_err() {
                 // The recording goes on; the main window still shows it and can stop it.
-                eprintln!("trama: cannot open the recording panel: {err}");
+                trama_core::diagnostic!("WARN", "cannot open the recording panel");
             }
             emit_state(
                 &app,
@@ -410,7 +433,10 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
             .map_err(storage_error)?;
         (meeting.id, started_at, library.root().to_path_buf())
     };
-    let observer = Arc::new(Forwarder { app: app.clone() });
+    let observer = Arc::new(Forwarder {
+        app: app.clone(),
+        meeting_id,
+    });
     let options = RecordingOptions::new(root, meeting_id);
     let opened = {
         let backend = Arc::clone(&backend);
@@ -422,7 +448,11 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
         failed => {
             // Nothing was recorded: leave no empty meeting behind.
             if let Err(err) = lock(&core.library).discard_meeting(meeting_id) {
-                eprintln!("trama: cannot remove the meeting that did not record: {err}");
+                trama_core::diagnostic!(
+                    "WARN",
+                    "cannot remove the meeting that did not record: {}",
+                    err.code()
+                );
             }
             return Err(match failed {
                 Ok(Err(err)) => capture_error(&err),
@@ -435,7 +465,11 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
         let code = storage_error(err);
         let _ = recording.stop();
         if let Err(err) = lock(&core.library).set_meeting_failed(meeting_id, &code) {
-            eprintln!("trama: cannot mark the meeting as failed: {err}");
+            trama_core::diagnostic!(
+                "WARN",
+                "cannot mark meeting {meeting_id} as failed: {}",
+                err.code()
+            );
         }
         return Err(code);
     }
@@ -538,10 +572,11 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>) {
                 if code == error_code::ALREADY_RECORDING || code == error_code::NOT_RECORDING => {}
             Err(code) => {
                 crate::background::show_main(&app);
-                if let Err(err) =
-                    app.emit_to(crate::background::MAIN_WINDOW, RECORDING_ERROR_EVENT, code)
+                if app
+                    .emit_to(crate::background::MAIN_WINDOW, RECORDING_ERROR_EVENT, code)
+                    .is_err()
                 {
-                    eprintln!("trama: cannot report the recording error: {err}");
+                    trama_core::diagnostic!("WARN", "cannot report the recording error");
                 }
             }
         }
@@ -561,7 +596,7 @@ pub fn stop_on_exit<R: Runtime>(app: &AppHandle<R>) {
     let meeting_id = active.meeting_id;
     let stopped = active.recording.stop().map(|summary| summary.duration_ms);
     if let Err(code) = finish(&core, meeting_id, stopped) {
-        eprintln!("trama: the recording stopped by quitting failed: {code}");
+        trama_core::diagnostic!("WARN", "the recording stopped by quitting failed: {code}");
     }
     *recorder.phase() = Phase::Idle;
 }
@@ -643,26 +678,118 @@ pub fn add_recording_note(
     Ok((&note).into())
 }
 
-/// Changes the text of a note; its moment stays.
+/// The meeting being recorded. The note commands call it with the library already locked,
+/// so their write lands before the stop marks the meeting as processing (`finish` waits for
+/// the library). The lock order is library, then phase, as in `start_over`: no path holds
+/// the phase while it locks the library.
+fn recording_meeting(recorder: &Recorder) -> Result<Id, String> {
+    match &*recorder.phase() {
+        Phase::Recording(active) => Ok(active.meeting_id),
+        _ => Err(error_code::NOT_RECORDING.to_owned()),
+    }
+}
+
+/// Changes the text of a note of the meeting being recorded; its moment stays.
 #[tauri::command]
 pub fn update_recording_note(
     core: State<'_, Core>,
+    recorder: State<'_, Recorder>,
     id: String,
     text: String,
 ) -> Result<RecordingNotePayload, String> {
-    let text = clean_note(&text)?;
-    let note = lock(&core.library)
-        .update_recording_note(parse_id(&id)?, &text)
+    let mut library = lock(&core.library);
+    let meeting_id = recording_meeting(&recorder)?;
+    edit_note(&mut library, meeting_id, &id, &text)
+}
+
+fn edit_note(
+    library: &mut trama_core::storage::Library,
+    meeting_id: Id,
+    id: &str,
+    text: &str,
+) -> Result<RecordingNotePayload, String> {
+    let text = clean_note(text)?;
+    let note = library
+        .update_recording_note(meeting_id, parse_id(id)?, &text)
         .map_err(storage_error)?;
     Ok((&note).into())
 }
 
-/// Deletes a note.
+/// Deletes a note of the meeting being recorded. [`undo_delete_recording_note`] brings it
+/// back until the recording stops.
 #[tauri::command]
-pub fn delete_recording_note(core: State<'_, Core>, id: String) -> Result<(), String> {
-    lock(&core.library)
-        .delete_recording_note(parse_id(&id)?)
-        .map_err(storage_error)
+pub fn delete_recording_note(
+    core: State<'_, Core>,
+    recorder: State<'_, Recorder>,
+    id: String,
+) -> Result<(), String> {
+    let mut library = lock(&core.library);
+    let meeting_id = recording_meeting(&recorder)?;
+    delete_note(&mut library, &recorder, meeting_id, &id)
+}
+
+fn delete_note(
+    library: &mut trama_core::storage::Library,
+    recorder: &Recorder,
+    meeting_id: Id,
+    id: &str,
+) -> Result<(), String> {
+    let id = parse_id(id)?;
+    forget_other_meeting(recorder, meeting_id);
+    let note = library
+        .delete_recording_note(meeting_id, id)
+        .map_err(storage_error)?;
+    *recorder.deleted_note() = Some(note);
+    Ok(())
+}
+
+/// Brings back the note deleted last, with its id, moment and text, while its meeting is
+/// still recording.
+#[tauri::command]
+pub fn undo_delete_recording_note(
+    core: State<'_, Core>,
+    recorder: State<'_, Recorder>,
+    id: String,
+) -> Result<RecordingNotePayload, String> {
+    let mut library = lock(&core.library);
+    let meeting_id = recording_meeting(&recorder)?;
+    undo_delete(&mut library, &recorder, meeting_id, &id)
+}
+
+/// A note deleted in another recording can never come back: it is let go.
+fn forget_other_meeting(recorder: &Recorder, meeting_id: Id) {
+    let mut deleted = recorder.deleted_note();
+    if deleted
+        .as_ref()
+        .is_some_and(|note| note.meeting_id != meeting_id)
+    {
+        *deleted = None;
+    }
+}
+
+fn undo_delete(
+    library: &mut trama_core::storage::Library,
+    recorder: &Recorder,
+    meeting_id: Id,
+    id: &str,
+) -> Result<RecordingNotePayload, String> {
+    let id = parse_id(id)?;
+    forget_other_meeting(recorder, meeting_id);
+    let mut deleted = recorder.deleted_note();
+    let Some(note) = deleted
+        .as_ref()
+        .filter(|note| note.id == id && note.meeting_id == meeting_id)
+    else {
+        trama_core::diagnostic!("WARN", "recording: no deleted note {id} to bring back");
+        return Err(error_code::STORAGE_FAILED.to_owned());
+    };
+    library
+        .restore_recording_note(note)
+        .map_err(storage_error)?;
+    let payload = note.into();
+    // Back once: a second Undo finds nothing.
+    *deleted = None;
+    Ok(payload)
 }
 
 /// The notes of a meeting, in order of time.
@@ -730,8 +857,15 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
             }
             _ => (texts.failed_title.clone(), texts.failed_body.clone()),
         };
-        if let Err(err) = app.notification().builder().title(title).body(body).show() {
-            eprintln!("trama: cannot show the meeting notification: {err}");
+        if app
+            .notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .is_err()
+        {
+            trama_core::diagnostic!("WARN", "cannot show the meeting notification");
         }
     });
 }
@@ -740,6 +874,7 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
 mod tests {
     use super::*;
     use trama_core::capture::Source;
+    use trama_core::storage::Library;
 
     #[test]
     fn payloads_use_the_frontend_names() {
@@ -798,6 +933,138 @@ mod tests {
                 .count(),
             MAX_NOTE_CHARS
         );
+    }
+
+    fn texts(library: &Library, meeting_id: Id) -> Vec<(i64, String)> {
+        library
+            .recording_notes(meeting_id)
+            .unwrap()
+            .into_iter()
+            .map(|note| (note.at_ms, note.text))
+            .collect()
+    }
+
+    #[test]
+    fn a_note_edited_while_recording_keeps_its_moment() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let meeting = library.create_meeting("it", 0).unwrap();
+        let id = library
+            .add_recording_note(meeting.id, 65_000, "bozza")
+            .unwrap()
+            .id
+            .to_string();
+
+        let edited = edit_note(&mut library, meeting.id, &id, "  approvato \n").unwrap();
+        assert_eq!((edited.at_ms, edited.text.as_str()), (65_000, "approvato"));
+        let long = edit_note(
+            &mut library,
+            meeting.id,
+            &id,
+            &"a".repeat(MAX_NOTE_CHARS + 5),
+        );
+        assert_eq!(long.unwrap().text.chars().count(), MAX_NOTE_CHARS);
+        edit_note(&mut library, meeting.id, &id, "approvato").unwrap();
+
+        // An empty text is refused, and the note stays as it was.
+        let empty = edit_note(&mut library, meeting.id, &id, " \n ");
+        assert_eq!(empty.unwrap_err(), error_code::EMPTY_NOTE);
+        // So is a note of another meeting, or one that is not there.
+        let other = library.create_meeting("it", 0).unwrap();
+        let elsewhere = edit_note(&mut library, other.id, &id, "altrove");
+        assert_eq!(elsewhere.unwrap_err(), error_code::STORAGE_FAILED);
+        let missing = edit_note(&mut library, meeting.id, &Id::now_v7().to_string(), "x");
+        assert_eq!(missing.unwrap_err(), error_code::STORAGE_FAILED);
+        assert_eq!(
+            texts(&library, meeting.id),
+            [(65_000, "approvato".to_owned())]
+        );
+        // Without a recording there is nothing to edit.
+        assert_eq!(
+            recording_meeting(&Recorder::default()).unwrap_err(),
+            error_code::NOT_RECORDING
+        );
+    }
+
+    #[test]
+    fn a_deleted_note_comes_back_once_in_its_place() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let recorder = Recorder::default();
+        let meeting = library.create_meeting("it", 0).unwrap();
+        let mut add = |at_ms, text| {
+            library
+                .add_recording_note(meeting.id, at_ms, text)
+                .unwrap()
+                .id
+                .to_string()
+        };
+        let first = add(5_000, "uno");
+        let second = add(30_000, "due");
+        let third = add(90_000, "tre");
+        let all = texts(&library, meeting.id);
+
+        delete_note(&mut library, &recorder, meeting.id, &second).unwrap();
+        assert_eq!(
+            texts(&library, meeting.id),
+            [all[0].clone(), all[2].clone()]
+        );
+        let back = undo_delete(&mut library, &recorder, meeting.id, &second).unwrap();
+        assert_eq!((back.id.as_str(), back.at_ms), (second.as_str(), 30_000));
+        assert_eq!(texts(&library, meeting.id), all);
+        // Once: a second Undo finds nothing and adds nothing.
+        let again = undo_delete(&mut library, &recorder, meeting.id, &second);
+        assert_eq!(again.unwrap_err(), error_code::STORAGE_FAILED);
+        assert_eq!(texts(&library, meeting.id), all);
+
+        // Only the note deleted last comes back.
+        delete_note(&mut library, &recorder, meeting.id, &first).unwrap();
+        delete_note(&mut library, &recorder, meeting.id, &third).unwrap();
+        assert!(undo_delete(&mut library, &recorder, meeting.id, &first).is_err());
+        undo_delete(&mut library, &recorder, meeting.id, &third).unwrap();
+        assert_eq!(
+            texts(&library, meeting.id),
+            [all[1].clone(), all[2].clone()]
+        );
+
+        // A note of another meeting is neither deleted nor brought back through it: once
+        // the recording stopped, the next one can't undo its deletion.
+        let other = library.create_meeting("it", 0).unwrap();
+        let elsewhere = delete_note(&mut library, &recorder, other.id, &second);
+        assert_eq!(elsewhere.unwrap_err(), error_code::STORAGE_FAILED);
+        delete_note(&mut library, &recorder, meeting.id, &second).unwrap();
+        assert!(undo_delete(&mut library, &recorder, other.id, &second).is_err());
+        assert_eq!(texts(&library, meeting.id), [all[2].clone()]);
+        assert!(texts(&library, other.id).is_empty());
+        // ...and it is let go: the deletion of the stopped recording is gone for good.
+        assert!(recorder.deleted_note().is_none());
+    }
+
+    #[test]
+    fn a_failed_undo_can_be_tried_again() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let recorder = Recorder::default();
+        let meeting = library.create_meeting("it", 0).unwrap();
+        let note = library
+            .add_recording_note(meeting.id, 5_000, "uno")
+            .unwrap();
+        let id = note.id.to_string();
+        delete_note(&mut library, &recorder, meeting.id, &id).unwrap();
+
+        // The id is taken again (as by a write that slipped in): the restore fails.
+        let kept = recorder.deleted_note().clone().unwrap();
+        library.restore_recording_note(&kept).unwrap();
+        let failed = undo_delete(&mut library, &recorder, meeting.id, &id);
+        assert_eq!(failed.unwrap_err(), error_code::STORAGE_FAILED);
+        assert_eq!(recorder.deleted_note().as_ref(), Some(&kept));
+
+        // Once the id is free again, the same Undo works.
+        library.delete_recording_note(meeting.id, note.id).unwrap();
+        let back = undo_delete(&mut library, &recorder, meeting.id, &id).unwrap();
+        assert_eq!((back.id, back.at_ms), (id, 5_000));
+        assert_eq!(library.recording_notes(meeting.id).unwrap(), [note]);
+        assert!(recorder.deleted_note().is_none());
     }
 
     fn job(kind: JobKind, state: JobState) -> Job {

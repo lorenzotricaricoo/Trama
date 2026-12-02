@@ -523,6 +523,17 @@ fn may_ask(job: &Job) -> bool {
         && matches!(job.state, JobState::Done | JobState::Failed)
 }
 
+/// Sends the count of doubts waiting once it is read; a read that failed sends nothing,
+/// so whoever shows the count keeps the last one rather than saying there are none.
+fn publish_count(waiting: trama_core::storage::Result<u32>, send: impl FnOnce(u32)) {
+    match waiting {
+        Ok(count) => send(count),
+        Err(err) => {
+            trama_core::diagnostic!("WARN", "cannot read the doubt count: {}", err.code());
+        }
+    }
+}
+
 /// Called for every job change: when a run of the curator or a maintenance pass ends,
 /// tells the frontend how many doubts are waiting and, if a run asked new ones while the
 /// window is in the background, shows a notification (unless turned off in Settings).
@@ -540,7 +551,7 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
         };
         let (waiting, new, title) = {
             let library = lock(&core.library);
-            let waiting = library.pending_doubt_count().unwrap_or(0);
+            let waiting = library.pending_doubt_count();
             let new = library.open_doubts_of_job(job_id).unwrap_or(0);
             let title = source_id
                 .and_then(|id| library.source(id).ok())
@@ -548,9 +559,11 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
                 .filter(|title| !title.is_empty());
             (waiting, new, title)
         };
-        if let Err(err) = app.emit(DOUBTS_EVENT, waiting) {
-            eprintln!("trama: cannot send the doubt count to the frontend: {err}");
-        }
+        publish_count(waiting, |count| {
+            if app.emit(DOUBTS_EVENT, count).is_err() {
+                trama_core::diagnostic!("WARN", "cannot send the doubt count to the frontend");
+            }
+        });
         let enabled = app
             .try_state::<Settings>()
             .is_some_and(|settings| settings.config().notify_doubts);
@@ -565,14 +578,15 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
             return;
         };
         let (heading, body) = notification_text(&l10n, new, title);
-        if let Err(err) = app
+        if app
             .notification()
             .builder()
             .title(heading)
             .body(body)
             .show()
+            .is_err()
         {
-            eprintln!("trama: cannot show the doubts notification: {err}");
+            trama_core::diagnostic!("WARN", "cannot show the doubts notification");
         }
     });
 }
@@ -590,6 +604,16 @@ mod tests {
             Value::Object(map) => map,
             _ => panic!("fields are an object"),
         }
+    }
+
+    #[test]
+    fn a_failed_read_preserves_the_last_published_doubt_count() {
+        let mut shown = 3;
+        let failed = Err(trama_core::storage::StorageError::Invalid("test error"));
+        publish_count(failed, |n| shown = n);
+        assert_eq!(shown, 3);
+        publish_count(Ok(0), |n| shown = n);
+        assert_eq!(shown, 0);
     }
 
     fn open() -> (tempfile::TempDir, Library) {

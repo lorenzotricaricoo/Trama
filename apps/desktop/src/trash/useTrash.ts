@@ -52,10 +52,10 @@ export type MoveToTrash = (
 
 /**
  * Moves a source to the trash and says so, with *Undo* (= restore). Pending edits are
- * saved first, so a note goes with its last words. `onChanged` runs after the move and
- * after an undo, so lists read again.
+ * saved first, so a note goes with its last words. The lists read again on the
+ * `knowledge` event the move and the undo send.
  */
-export function useMoveToTrash(show: ShowNotice, onChanged: () => void): MoveToTrash {
+export function useMoveToTrash(show: ShowNotice): MoveToTrash {
   const { t } = useI18n();
   return useCallback(
     async (target, options): Promise<boolean> => {
@@ -69,11 +69,9 @@ export function useMoveToTrash(show: ShowNotice, onChanged: () => void): MoveToT
         show(t(REFUSED[code] ?? 'trash-failed', { code }));
         return false;
       }
-      onChanged();
       const undo = () => {
         restoreSource(target.id)
           .then(() => {
-            onChanged();
             options?.onRestored?.();
             show(t('trash-restored', args));
           })
@@ -85,6 +83,6 @@ export function useMoveToTrash(show: ShowNotice, onChanged: () => void): MoveToT
       show(t('trash-moved', args), { label: t('trash-undo'), run: undo });
       return true;
     },
-    [show, onChanged, t],
+    [show, t],
   );
 }

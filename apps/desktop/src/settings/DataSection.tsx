@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { useCoreQuery } from '../knowledge/useCoreQuery';
+import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { HardDrivesIcon, InfoIcon } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
 import {
   api,
   errorCode,
@@ -15,6 +18,7 @@ import {
   type RetentionImpact,
 } from './api';
 import type { UpdateLibrary } from './SettingsScreen';
+import { StartOver } from './StartOver';
 import { ConfirmDialog, ErrorText, Group, Segmented } from './ui';
 
 interface Props {
@@ -31,32 +35,27 @@ type PendingDeletion =
 
 const deletes = (impact: RetentionImpact) => impact.deleteNow + impact.deleteLater > 0;
 
-/** Data and privacy: how long audio is kept, and where the library is. */
+/** The audio held is the meetings' (a source change). */
+const HELD: readonly KnowledgeKind[] = ['sources'];
+
+/**
+ * Data and privacy: how long audio is kept, what leaves the Mac, where the diagnostic log
+ * is, where the library is, and starting over.
+ */
 export function DataSection({ app, onApp, library, onLibrary }: Props) {
   const { t } = useI18n();
   const [retentionError, setRetentionError] = useState<string | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [logError, setLogError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<ChosenFolder | null>(null);
   const [pending, setPending] = useState<PendingDeletion | null>(null);
-  const [held, setHeld] = useState<HeldAudio | null>(null);
   const location = app.library;
   const retention = library.audioRetention;
 
-  // Audio recorded before retention existed: what the current setting would do to it.
-  useEffect(() => {
-    let active = true;
-    api
-      .heldAudio()
-      .then((found) => {
-        if (active) setHeld(found);
-      })
-      .catch((err: unknown) => {
-        if (active) setRetentionError(errorCode(err));
-      });
-    return () => {
-      active = false;
-    };
-  }, [retention]);
+  // Audio recorded before retention existed: what the current setting would do to it. A
+  // new meeting, or one moved to the trash, changes it.
+  const heldRead = useCoreQuery(() => api.heldAudio(), [retention], { kinds: HELD });
+  const held: HeldAudio | null = heldRead.data ?? null;
 
   // Choosing a setting that would delete audio the user already has asks first.
   const chooseRetention = async (next: Retention) => {
@@ -85,7 +84,8 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
       return;
     }
     try {
-      setHeld(await api.applyRetentionToHeldAudio());
+      await api.applyRetentionToHeldAudio();
+      heldRead.retry();
     } catch (err) {
       setRetentionError(errorCode(err));
     }
@@ -119,6 +119,15 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
       await api.revealLibrary();
     } catch (err) {
       setLocationError(errorCode(err));
+    }
+  };
+
+  const revealLogs = async () => {
+    setLogError(null);
+    try {
+      await api.revealLogs();
+    } catch (err) {
+      setLogError(errorCode(err));
     }
   };
 
@@ -156,6 +165,9 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
           </div>
         )}
         <ErrorText code={retentionError} />
+        {heldRead.status === 'failed' && (
+          <ReadFailed variant="line" title={t('settings-held-failed')} onRetry={heldRead.retry} />
+        )}
       </Group>
 
       <Group title={t('settings-group-leaves')} description={t('settings-leaves-desc')}>
@@ -167,6 +179,22 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
             </div>
           ))}
         </dl>
+      </Group>
+
+      <Group title={t('settings-group-logs')} description={t('settings-logs-desc')}>
+        {app.logDirectory && (
+          <div className="set-pathbox">
+            <HardDrivesIcon aria-hidden />
+            <span className="set-mono set-pathbox-path" title={app.logDirectory}>
+              {app.logDirectory}
+            </span>
+            <Button className="set-btn" data-variant="quiet" onPress={() => void revealLogs()}>
+              {t('settings-library-reveal')}
+            </Button>
+          </div>
+        )}
+        {/* No folder: the app found no home folder, and logs go nowhere. */}
+        <ErrorText code={app.logDirectory ? logError : 'internal'} />
       </Group>
 
       <Group title={t('settings-group-library')} description={t('settings-library-desc')}>
@@ -199,6 +227,7 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
           </Button>
         )}
         <ErrorText code={locationError} />
+        <StartOver />
       </Group>
 
       <ConfirmDialog
