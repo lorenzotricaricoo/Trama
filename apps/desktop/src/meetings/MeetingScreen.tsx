@@ -446,7 +446,13 @@ export default function MeetingScreen({
         return (
           <div className="mt-status" data-failed>
             <span className="mt-status-text" role="alert">
-              {t(meetingErrorMessage(meeting.errorCode), { code: meeting.errorCode ?? '' })}
+              {t(
+                meetingErrorMessage(
+                  meeting.errorCode,
+                  failedTranscription !== undefined || canTranscribeAgain,
+                ),
+                { code: meeting.errorCode ?? '' },
+              )}
             </span>
             {failedTranscription && (
               <Button className="btn" onPress={() => retry(failedTranscription)}>

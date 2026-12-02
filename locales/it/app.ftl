@@ -401,4 +401,5 @@ meeting-error-cancelled = Trascrizione annullata.
 meeting-error-recording-interrupted = L'app si è chiusa durante la registrazione: l'audio potrebbe essere incompleto.
 meeting-error-write-failed = La registrazione non è stata salvata per intero: il disco potrebbe essere pieno.
 meeting-error-storage-failed = Non è stato possibile salvare la registrazione nella libreria. Il suo audio è conservato: riprova.
+meeting-error-storage-failed-no-audio = Non è stato possibile salvare la registrazione nella libreria.
 meeting-error-generic = La trascrizione non è riuscita ({ $code }).

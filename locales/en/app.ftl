@@ -389,4 +389,5 @@ meeting-error-cancelled = Transcription cancelled.
 meeting-error-recording-interrupted = The app closed while recording: the audio may be incomplete.
 meeting-error-write-failed = The recording was not saved in full: the disk may be full.
 meeting-error-storage-failed = The recording could not be saved in the library. Its audio is kept: try again.
+meeting-error-storage-failed-no-audio = The recording could not be saved in the library.
 meeting-error-generic = The transcription failed ({ $code }).

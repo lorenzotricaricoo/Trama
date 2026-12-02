@@ -296,6 +296,17 @@ describe('Meeting page (flow F4)', () => {
     expect(commands('retranscribe')).toEqual([{ cmd: 'retranscribe', args: { id: MEETING_ID } }]);
   });
 
+  it('promises no audio for a recording that could not be saved without any', async () => {
+    // Its tracks were never registered (the start failed on the library): nothing to retry.
+    core.summary = null;
+    core.meeting = meeting({ status: 'failed', errorCode: 'storage_failed', segments: [] });
+    show();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The recording could not be saved in the library.');
+    expect(alert).not.toHaveTextContent('audio is kept');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   it('retries the failed job when there is one, and nothing without audio', async () => {
     core.summary = null;
     core.meeting = meeting({ status: 'failed', errorCode: 'model_missing', segments: [] });
