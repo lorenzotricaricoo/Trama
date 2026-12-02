@@ -446,6 +446,7 @@ pub fn run() {
             recording::add_recording_note,
             recording::update_recording_note,
             recording::delete_recording_note,
+            recording::undo_delete_recording_note,
             recording::recording_notes,
             menu::set_menu_state,
             background::open_at_login,

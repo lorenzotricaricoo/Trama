@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button } from 'react-aria-components';
 import { useAppearance } from '../appearance';
 import { useI18n } from '../i18n/I18nProvider';
-import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { duration, ease } from '../motion';
 import { SHORTCUTS, useShortcuts } from '../shell/shortcuts';
 import { ArrowsOutSimpleIcon } from '../ui/icons';
@@ -17,21 +16,24 @@ import {
   RECORDING_LEVEL_EVENT,
   RECORDING_NOTICE_EVENT,
   recordingFailure,
-  recordingNotes,
   setPanelCompact,
   stopRecording,
   type RecordingFailure,
-  type RecordingNote,
   type RecordingNotice,
   type TrackLevel,
   type TrackSource,
 } from './api';
 import { recordingNoticeMessage } from './errors';
 import { formatClock, meterFill } from './format';
+import { NoteRow } from './NoteRow';
 import { RecordingFailed } from './RecordingFailed';
+import { editFieldId, useRecordingNotes } from './useRecordingNotes';
 import { useElapsed, useRecordingState } from './useRecordingState';
 
 const noop = () => undefined;
+
+/** How long Stop waits for a note being edited to be saved before it stops anyway. */
+const STOP_SAVE_WAIT_MS = 1500;
 
 /** A level meter of one track, updated outside React at the pace of the levels. */
 function Meter({
@@ -68,12 +70,14 @@ export function RecordingPanel() {
   const [compact, setCompact] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [draft, setDraft] = useState('');
-  const [notes, setNotes] = useState<RecordingNote[]>([]);
   const [warnings, setWarnings] = useState<Warnings>({});
   const [noteFailed, setNoteFailed] = useState(false);
+  /** Stop waits for the save of a note being edited; a second press doesn't. */
+  const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<RecordingFailure | null>(null);
   const meters = useRef<Partial<Record<TrackSource, HTMLDivElement | null>>>({});
   const list = useRef<HTMLOListElement>(null);
+  const composer = useRef<HTMLInputElement>(null);
   const meetingId = status?.meetingId;
 
   // A new recording in the same panel (it stays open after a failure): nothing of the last
@@ -84,6 +88,7 @@ export function RecordingPanel() {
     setDraft('');
     setWarnings({});
     setNoteFailed(false);
+    setSaving(false);
   }
   // A failure of another recording than the one running (the last one's, or one read
   // late) is dropped; one is shown only while nothing runs.
@@ -96,19 +101,36 @@ export function RecordingPanel() {
     return () => document.documentElement.classList.remove('rec-window');
   }, []);
 
-  // Notes already taken, when the panel opens again during the recording. Read once per
-  // meeting: the notes taken here are added as they are saved, and a transcript written
-  // meanwhile doesn't read them again.
-  const stored = useCoreQuery(
-    () => (meetingId ? recordingNotes(meetingId) : Promise.resolve(null)),
-    [meetingId],
-    { kinds: READ_ONCE },
-  ).data;
-  const [seen, setSeen] = useState<RecordingNote[] | null>(null);
-  if (stored && stored !== seen) {
-    setSeen(stored);
-    setNotes(stored);
-  }
+  // After a note is edited, deleted or back, the focus goes back to the note still being
+  // edited, else to the field for a new note: taking notes is what the window is for.
+  // In an effect of the same commit as the change, not a frame later: a press the user makes
+  // meanwhile keeps its focus.
+  const [focusTo, setFocusTo] = useState<{ editing: string | null } | null>(null);
+  const settled = (editing: string | null) => setFocusTo({ editing });
+  useEffect(() => {
+    if (!focusTo) return;
+    const field = focusTo.editing ? document.getElementById(editFieldId(focusTo.editing)) : null;
+    (field ?? composer.current)?.focus();
+  }, [focusTo]);
+  // Notes already taken, when the panel opens again during the recording: read once per
+  // meeting (a transcript written meanwhile doesn't read them again).
+  const notes = useRecordingNotes(meetingId, stopping, settled);
+  /** The stop was sent (and hasn't failed): nothing sends it again. */
+  const stopSent = useRef(false);
+  const wait = useRef<number | undefined>(undefined);
+  /**
+   * Counts the stops given up: a stop still waiting for a save when the recording ended
+   * by itself, or when another one started, never goes out (it would stop the next one).
+   */
+  const stopRound = useRef(0);
+
+  // Another recording, or none: a stop of the last one left waiting is given up.
+  useEffect(() => {
+    stopRound.current += 1;
+    window.clearTimeout(wait.current);
+    wait.current = undefined;
+    stopSent.current = false;
+  }, [meetingId]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -130,6 +152,12 @@ export function RecordingPanel() {
     });
     // The recording stopped by itself: the panel says so until it is closed.
     const showFailure = (payload: RecordingFailure) => {
+      // A stop waiting for the save of a note is given up: there is nothing left to stop.
+      stopRound.current += 1;
+      window.clearTimeout(wait.current);
+      wait.current = undefined;
+      stopSent.current = false;
+      setSaving(false);
       setFailure(payload);
       setStopping(false);
       setCompact((current) => {
@@ -164,15 +192,44 @@ export function RecordingPanel() {
     };
   }, []);
 
-  const stop = () => {
-    if (stopping) return;
+  /** Stops the recording, now: whatever a save of a note still does is then ignored. */
+  const sendStop = () => {
+    window.clearTimeout(wait.current);
+    wait.current = undefined;
+    setSaving(false);
+    if (stopSent.current) return;
+    stopSent.current = true;
     setStopping(true);
     // The core closes this window once the files are finished.
     stopRecording().catch((error: unknown) => {
       console.error('Cannot stop the recording', error);
+      stopSent.current = false;
       setStopping(false);
     });
   };
+
+  /**
+   * Stop always stops, on the first press. A note being edited is saved first if that
+   * takes at most `STOP_SAVE_WAIT_MS`; a save that fails or takes longer is lost, as a note
+   * half typed in the field for a new note is. A second press doesn't wait.
+   */
+  const stop = () => {
+    if (stopSent.current) return;
+    if (wait.current !== undefined) {
+      sendStop();
+      return;
+    }
+    setSaving(true);
+    const round = stopRound.current;
+    const send = () => {
+      if (stopRound.current === round) sendStop();
+    };
+    wait.current = window.setTimeout(send, STOP_SAVE_WAIT_MS);
+    void notes.saveBeforeStop().then(send, send);
+  };
+
+  // Gone with the window: no stop is left waiting.
+  useEffect(() => () => window.clearTimeout(wait.current), []);
 
   const resize = (next: boolean) => {
     setCompact(next);
@@ -202,7 +259,7 @@ export function RecordingPanel() {
     setNoteFailed(false);
     addRecordingNote(text)
       .then((note) => {
-        setNotes((current) => [...current, note]);
+        notes.added(note);
         // The newest note in view.
         requestAnimationFrame(() => {
           const element = list.current;
@@ -236,6 +293,8 @@ export function RecordingPanel() {
   const clock = formatClock(elapsed);
   const shownWarnings = Object.values(warnings);
   const fade = { duration: duration.d2, ease: ease.out };
+  const { editing, deleted, problem, pending, locked } = notes;
+  const busy = pending !== null;
 
   if (compact) {
     return (
@@ -313,6 +372,7 @@ export function RecordingPanel() {
         </AnimatePresence>
         <label className="rec-input" data-failed={noteFailed || undefined}>
           <input
+            ref={composer}
             type="text"
             value={draft}
             placeholder={t('record-note-placeholder')}
@@ -332,27 +392,58 @@ export function RecordingPanel() {
             {t('record-note-failed')}
           </p>
         )}
-        <ol className="rec-notes" ref={list} aria-label={t('record-notes-label')}>
-          {notes.map((note) => (
-            <motion.li
-              key={note.id}
-              className="rec-note"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={fade}
+        {/* Right after the field, so Tab reaches Undo first; gone at the stop, with the
+            window: the deletion is then final. Always there, hidden while empty, so that a
+            screen reader hears the first deletion too. */}
+        <div className={deleted ? 'rec-undo' : 'visually-hidden'}>
+          <span role="status">
+            {deleted ? t('record-note-deleted', { at: formatClock(deleted.atMs) }) : ''}
+          </span>
+          {deleted && problem?.kind === 'undo' && (
+            <span className="rec-warn" role="alert">
+              {t('record-note-undo-failed')}
+            </span>
+          )}
+          {deleted && (
+            <Button
+              className="rec-undo-btn"
+              // Pending, not disabled, while it runs: a press leaves the focus here.
+              isDisabled={pending?.kind !== 'undo' && locked}
+              isPending={pending?.kind === 'undo'}
+              onPress={notes.undo}
             >
-              <span className="rec-note-at">{formatClock(note.atMs)}</span>
-              <span className="rec-note-text">{note.text}</span>
-            </motion.li>
+              {t('record-note-undo')}
+            </Button>
+          )}
+        </div>
+        <ol className="rec-notes" ref={list} aria-label={t('record-notes-label')}>
+          {notes.notes.map((note) => (
+            <NoteRow
+              key={note.id}
+              note={note}
+              editing={editing?.id === note.id ? editing.text : null}
+              problem={problem?.id === note.id ? problem.kind : null}
+              // One note changes at a time.
+              locked={locked || (editing !== null && editing.id !== note.id)}
+              busy={busy}
+              pending={pending?.id === note.id ? pending.kind : null}
+              actions={notes}
+            />
           ))}
         </ol>
         <div className="rec-acts">
           <Button className="btn" onPress={() => resize(true)}>
             {t('record-reduce')}
           </Button>
-          <Button className="btn rec-stop" isDisabled={stopping} onPress={stop}>
+          <Button
+            className="btn rec-stop"
+            isDisabled={stopping}
+            // "Stopping…" while a note is saved, yet pressable: a second press stops at once.
+            data-waiting={saving || undefined}
+            onPress={stop}
+          >
             <span className="rec-stopsq" aria-hidden />
-            {stopping ? t('record-stopping') : t('record-stop')}
+            {stopping || saving ? t('record-stopping') : t('record-stop')}
           </Button>
         </div>
       </section>

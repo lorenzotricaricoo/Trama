@@ -74,7 +74,7 @@ Always available:
 | **Sources** | Table: title, type, date, duration, projects, status (for example "transcribing 62%"). Each row has a context menu (open, move to trash), and ⌫ moves the focused row to the trash. The **Trash** filter lists the sources in the trash, when each was moved and when it goes for good, with *Restore* and *Delete for good*. See *Trash* below | 1 |
 | **Meeting** | A "…" menu with *Move to trash*. Title (generated, editable), summary and key points with timestamps, transcript with the two tracks (me / others) and the notes taken while recording. Audio player only if audio is kept. From phase 2: linked projects and people, and what the curator extracted | 1 |
 | **Note** | Markdown editor with automatic saving, and a "…" menu with *Move to trash* | 1 |
-| **Recording window** | Small floating window: timer, levels of the two tracks, a field for notes pinned to the current minute, stop | 1 |
+| **Recording window** | Small floating window: timer, levels of the two tracks, a field for notes pinned to the current minute, stop. A note taken can be edited in place (Enter saves, Escape cancels, an empty text is not saved; its minute stays) or deleted, with *Undo* until the stop. The window's *Stop* tries to save a note being edited first, for at most about 1.5 s, then stops anyway | 1 |
 | **Menu bar** | See *Navigation* | 1 |
 | **First launch** | Meeting language, microphone and system audio permissions, provider, transcription model download, menu bar and shortcut. See *First launch* below | 1 |
 | **Settings** | Providers and models, transcription, recording, data and privacy, Claude (MCP), general | 1 |
@@ -94,7 +94,8 @@ what it found, with no navigation (see *Knowledge change events* in the data mod
 - **What the user is writing stays**: the note being typed, a note to the curator being
   written on a project or person page (also across a failed read and *Try again*), the
   doubt card open (an answer being edited, or the card on screen when the queue is read
-  again), a Settings form with changes not saved. A fold opened by the user stays open.
+  again), a Settings form with changes not saved, a note being edited in the recording
+  window (also when its change fails). A fold opened by the user stays open.
   One case does not: when a read again of a project or person page fails, the failure
   takes the page's place, and a name or detail being edited on it is lost, like the
   name typed in *Add another name* or the choice in *Merge into another…*: that dialog
