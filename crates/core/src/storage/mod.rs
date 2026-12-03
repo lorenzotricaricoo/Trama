@@ -23,6 +23,7 @@ mod meetings;
 mod migrations;
 mod pages;
 mod providers;
+mod reads;
 mod replies;
 mod retention;
 mod search;
@@ -52,6 +53,7 @@ pub use model::*;
 pub use names::compare_names;
 pub use pages::*;
 pub use providers::*;
+pub use reads::AssignedSource;
 pub use replies::KeptReply;
 pub use retention::*;
 pub use search::{HITS_PER_SOURCE, KnowledgeMatch, KnowledgeResults, MatchedField};
@@ -451,6 +453,49 @@ where
 /// A new identifier.
 pub(crate) fn new_id() -> Id {
     Id::now_v7()
+}
+
+/// Ids as a JSON list, for `IN (SELECT value FROM json_each(?n))`: one statement reads
+/// many records (#230).
+pub(super) fn id_list<'a>(ids: impl IntoIterator<Item = &'a Id>) -> String {
+    let ids: Vec<String> = ids.into_iter().map(Id::to_string).collect();
+    serde_json::Value::from(ids).to_string()
+}
+
+#[cfg(test)]
+impl Library {
+    /// Runs `read` and counts the statements it ran: a read model runs the same number
+    /// whatever the size of the library (#230).
+    pub(crate) fn count_statements<T>(&mut self, read: impl FnOnce(&Self) -> T) -> (T, usize) {
+        use rusqlite::trace::{TraceEvent, TraceEventCodes};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&count);
+        self.conn
+            .trace_v2(
+                TraceEventCodes::SQLITE_TRACE_PROFILE,
+                Some(move |event: TraceEvent<'_>| {
+                    // The statements full-text search runs on its own tables, one per
+                    // row it ranks, are SQLite's, not the library's: they are left out.
+                    if let TraceEvent::Profile(stmt, _) = &event
+                        && !stmt.sql().contains("'main'.'")
+                    {
+                        if std::env::var_os("TRAMA_TRACE_SQL").is_some() {
+                            eprintln!("SQL: {}", stmt.sql());
+                        }
+                        seen.fetch_add(1, Ordering::SeqCst);
+                    }
+                }),
+            )
+            .expect("tracing starts");
+        let out = read(self);
+        self.conn
+            .trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)
+            .expect("tracing stops");
+        (out, count.load(Ordering::SeqCst))
+    }
 }
 
 #[cfg(test)]

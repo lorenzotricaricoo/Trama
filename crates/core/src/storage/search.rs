@@ -376,30 +376,61 @@ impl Library {
             });
         }
 
+        // The records found, read in bulk (#230): every project and person, and the items
+        // found with those they were merged into.
+        let projects: HashMap<Id, Project> = self
+            .all_projects()?
+            .into_iter()
+            .map(|project| (project.id, project))
+            .collect();
+        let people: HashMap<Id, Person> = self
+            .all_people()?
+            .into_iter()
+            .map(|person| (person.id, person))
+            .collect();
+        let mut items: HashMap<Id, Item> = HashMap::new();
+        let mut missing: Vec<Id> = Vec::new();
+        for entry in entries.iter().filter(|entry| entry.kind == "item") {
+            missing.push(parse_id(&entry.reference)?);
+        }
+        for _ in 0..=MAX_MERGE_DEPTH {
+            if missing.is_empty() {
+                break;
+            }
+            let read = self.items_by_ids(&missing)?;
+            missing = read
+                .iter()
+                .filter_map(|item| item.merged_into_id)
+                .filter(|into| !items.contains_key(into))
+                .collect();
+            items.extend(read.into_iter().map(|item| (item.id, item)));
+        }
+
         let limit = limit as usize;
         for entry in entries {
             let id = parse_id(&entry.reference)?;
             match entry.kind.as_str() {
                 "project" => {
-                    if let Some(project) = self.live(id, Library::project, |p: &Project| {
+                    if let Some(project) = live(&projects, id, |p: &Project| {
                         (p.removed_at.is_some(), p.merged_into_id)
-                    })? {
-                        keep(&mut results.projects, project, &entry, limit, |p| p.id);
+                    }) {
+                        keep(&mut results.projects, project.clone(), &entry, limit, |p| {
+                            p.id
+                        });
                     }
                 }
                 "person" => {
-                    if let Some(person) = self.live(id, Library::person, |p: &Person| {
+                    if let Some(person) = live(&people, id, |p: &Person| {
                         (p.removed_at.is_some(), p.merged_into_id)
-                    })? {
-                        keep(&mut results.people, person, &entry, limit, |p| p.id);
+                    }) {
+                        keep(&mut results.people, person.clone(), &entry, limit, |p| p.id);
                     }
                 }
                 "item" => {
-                    let item = |library: &Library, id: Id| library.item(id).map(|i| i.item);
-                    if let Some(item) = self.live(id, item, |i: &Item| {
+                    if let Some(item) = live(&items, id, |i: &Item| {
                         (i.removed_at.is_some(), i.merged_into_id)
-                    })? {
-                        keep(&mut results.items, item, &entry, limit, |i| i.id);
+                    }) {
+                        keep(&mut results.items, item.clone(), &entry, limit, |i| i.id);
                     }
                 }
                 other => {
@@ -411,29 +442,24 @@ impl Library {
         }
         Ok(results)
     }
+}
 
-    /// The record `id` now is, following merges, or `None` if it was removed (or is
-    /// missing). `state` gives whether a record is removed, and what it was merged into.
-    fn live<T>(
-        &self,
-        id: Id,
-        load: impl Fn(&Library, Id) -> Result<T>,
-        state: impl Fn(&T) -> (bool, Option<Id>),
-    ) -> Result<Option<T>> {
-        let mut record = match load(self, id) {
-            Ok(record) => record,
-            Err(StorageError::NotFound { .. }) => return Ok(None),
-            Err(err) => return Err(err),
-        };
-        for _ in 0..MAX_MERGE_DEPTH {
-            match state(&record) {
-                (true, _) => return Ok(None),
-                (false, None) => return Ok(Some(record)),
-                (false, Some(into)) => record = load(self, into)?,
-            }
+/// The record `id` now is, following merges, or `None` if it was removed (or is
+/// missing). `state` gives whether a record is removed, and what it was merged into.
+fn live<T>(
+    records: &HashMap<Id, T>,
+    id: Id,
+    state: impl Fn(&T) -> (bool, Option<Id>),
+) -> Option<&T> {
+    let mut record = records.get(&id)?;
+    for _ in 0..MAX_MERGE_DEPTH {
+        match state(record) {
+            (true, _) => return None,
+            (false, None) => return Some(record),
+            (false, Some(into)) => record = records.get(&into)?,
         }
-        Ok(None)
     }
+    None
 }
 
 /// Adds a record found by the knowledge search, once: a record already found keeps its

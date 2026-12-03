@@ -13,7 +13,7 @@ use super::{
     VersionOrigin, enum_column, id_column, new_id, parse_id,
 };
 
-const SOURCE_COLUMNS: &str =
+pub(super) const SOURCE_COLUMNS: &str =
     "id, kind, title, title_origin, language, occurred_at, created_at, updated_at, deleted_at";
 
 const VERSION_COLUMNS: &str =
@@ -24,7 +24,8 @@ const SUMMARY_COLUMNS: &str =
 
 /// The start of the queries for list items: the source, the start of its current text
 /// (`?5` characters) and, for a meeting, its status and length.
-const ITEM_SELECT: &str = "SELECT s.id, s.kind, s.title, s.title_origin, s.language, s.occurred_at,
+pub(super) const ITEM_SELECT: &str =
+    "SELECT s.id, s.kind, s.title, s.title_origin, s.language, s.occurred_at,
         s.created_at, s.updated_at, s.deleted_at, substr(v.body, 1, ?5), m.status, m.duration_ms
      FROM source s
      LEFT JOIN source_version v ON v.source_id = s.id
@@ -60,7 +61,7 @@ fn project_params(filter: ProjectFilter) -> (&'static str, Option<String>) {
     }
 }
 
-fn item_row(row: &Row<'_>) -> rusqlite::Result<SourceListItem> {
+pub(super) fn item_row(row: &Row<'_>) -> rusqlite::Result<SourceListItem> {
     let text_start: Option<String> = row.get(9)?;
     let status: Option<String> = row.get(10)?;
     let meeting = match status {
@@ -318,23 +319,24 @@ impl Library {
     /// The list items of these sources, in the same order; sources in the trash or
     /// missing are left out.
     pub fn source_items(&self, ids: &[Id]) -> Result<Vec<SourceListItem>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        // One statement for them all (#230).
         let mut stmt = self.conn.prepare_cached(&format!(
             "{ITEM_SELECT}
-             WHERE s.id = ?1 AND s.deleted_at IS NULL"
+             WHERE s.id IN (SELECT value FROM json_each(?1)) AND s.deleted_at IS NULL"
         ))?;
-        let mut items = Vec::with_capacity(ids.len());
-        for id in ids {
-            // The shared query reads the text length from ?5; ?2–?4 are unused here.
-            let unused: Option<i64> = None;
-            let item = stmt
-                .query_row(
-                    params![id.to_string(), unused, unused, unused, LIST_TEXT_CHARS],
-                    item_row,
-                )
-                .optional()?;
-            items.extend(item);
-        }
-        Ok(items)
+        // The shared query reads the text length from ?5; ?2–?4 are unused here.
+        let unused: Option<i64> = None;
+        let found: HashMap<Id, SourceListItem> = stmt
+            .query_map(
+                params![super::id_list(ids), unused, unused, unused, LIST_TEXT_CHARS],
+                item_row,
+            )?
+            .map(|row| row.map(|item| (item.source.id, item)))
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids.iter().filter_map(|id| found.get(id).cloned()).collect())
     }
 
     /// How many meetings and notes are not in the trash.
@@ -709,6 +711,32 @@ impl Library {
         ))?;
         let rows = stmt.query_map([], source_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The sources in the trash as list items, most recently trashed first: one
+    /// statement for the Trash filter of Sources (#230).
+    pub fn trashed_source_items(&self) -> Result<Vec<SourceListItem>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "{ITEM_SELECT}
+             WHERE s.deleted_at IS NOT NULL
+             ORDER BY s.deleted_at DESC, s.id DESC"
+        ))?;
+        // The shared query reads the text length from ?5; ?1–?4 are unused here.
+        let unused: Option<i64> = None;
+        let rows = stmt.query_map(
+            params![unused, unused, unused, unused, LIST_TEXT_CHARS],
+            item_row,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// How many sources are in the trash.
+    pub fn trash_count(&self) -> Result<u32> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM source WHERE deleted_at IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )?)
     }
 
     /// Removes for good the sources trashed before `cutoff`, with everything that belongs

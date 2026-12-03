@@ -58,6 +58,7 @@ workspace = true
 [dev-dependencies]
 flate2 = "1"
 fluent-syntax = "0.12"
+rusqlite = { version = "0.43", features = ["trace"] }
 tar = "0.4"
 tempfile = "3"
 unicode-normalization = "0.1"

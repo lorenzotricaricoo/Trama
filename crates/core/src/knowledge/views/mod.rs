@@ -1,0 +1,501 @@
+//! The read models (#230): what the knowledge screens show, built from the library in a
+//! fixed number of statements whatever its size (principle A1). The desktop shell, and
+//! later the CLI and the MCP server, serialise them as they are: their fields are the
+//! JSON the frontend reads.
+//!
+//! - [`lists`]: the Projects list and the People list.
+//! - [`pages`]: the page of a project or a person, with its cited overview and versions.
+//! - [`history`]: the history drawer of a page.
+//! - [`home`]: the knowledge tiles of Home.
+//! - [`source`]: what the curator made of one source.
+//! - [`search`]: what the command bar finds in the knowledge.
+//! - [`trash`]: the sources in the trash, and the counts of the Sources filters.
+//!
+//! Each view reads its records in bulk ([`crate::storage`]'s `*_by_ids`, `items_evidence`,
+//! `mentions`, …) and then builds the payload in memory with a [`Directory`] of every
+//! project and person and the [`Citations`] of the quotes it shows.
+
+
+use std::collections::{HashMap, HashSet};
+
+use serde::Serialize;
+
+use crate::curator::confidence;
+use crate::storage::{
+    Actor, CuratorNote, Evidence, Id, Item, ItemKind, Library, MAX_MERGE_DEPTH, Person, Project,
+    ProjectColor, Result, SourceListItem, StorageError, Timestamp,
+};
+
+/// Why a view can't be read. The text of each variant is the code the interface
+/// translates; a storage error keeps its own text.
+#[derive(Debug, thiserror::Error)]
+pub enum ViewError {
+    /// The project is removed, or unknown to the page that reads it.
+    #[error("project_not_found")]
+    ProjectNotFound,
+    /// The person is removed.
+    #[error("person_not_found")]
+    PersonNotFound,
+    /// The source is unknown or in the trash.
+    #[error("source_not_found")]
+    SourceNotFound,
+    /// The version of a page is unknown.
+    #[error("page_version_not_found")]
+    PageVersionNotFound,
+    #[error(transparent)]
+    Storage(#[from] StorageError),
+}
+
+/// What a view returns.
+pub type ViewResult<T> = std::result::Result<T, ViewError>;
+
+/// Longest preview shown for a source without a title, in characters.
+pub const PREVIEW_CHARS: usize = 120;
+
+/// The first line with text, without the Markdown marks that open it (`#`, `>`, `-`, …),
+/// shortened to [`PREVIEW_CHARS`]. `None` for an empty text.
+pub fn preview(body: &str) -> Option<String> {
+    let line = body
+        .lines()
+        .map(|line| {
+            line.trim_start_matches(|c: char| c.is_whitespace() || "#>-*+".contains(c))
+                .trim()
+        })
+        .find(|line| !line.is_empty())?;
+    let mut text: String = line.chars().take(PREVIEW_CHARS).collect();
+    if line.chars().count() > PREVIEW_CHARS {
+        text.push('…');
+    }
+    Some(text)
+}
+
+/// A project as the sidebar and the pages show it.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectView {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// A Phosphor icon name, for example `globe-hemisphere-west`.
+    pub icon: Option<String>,
+    /// `pc1` … `pc6`.
+    pub color: Option<&'static str>,
+    pub aliases: Vec<String>,
+    pub archived: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+impl From<&Project> for ProjectView {
+    fn from(project: &Project) -> Self {
+        Self {
+            id: project.id.to_string(),
+            name: project.name.clone(),
+            description: project.description.clone(),
+            icon: project.icon.clone(),
+            color: project.color.map(ProjectColor::as_str),
+            aliases: project.aliases.clone(),
+            archived: project.archived_at.is_some(),
+            created_at: project.created_at,
+            updated_at: project.updated_at,
+        }
+    }
+}
+
+/// A person, as lists show them.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonView {
+    pub id: String,
+    /// Empty only for the user before they give a name.
+    pub name: String,
+    pub role: String,
+    pub is_me: bool,
+    pub aliases: Vec<String>,
+}
+
+impl From<&Person> for PersonView {
+    fn from(person: &Person) -> Self {
+        Self {
+            id: person.id.to_string(),
+            name: person.name.clone(),
+            role: person.role.clone(),
+            is_me: person.is_me,
+            aliases: person.aliases.clone(),
+        }
+    }
+}
+
+/// Where a statement was said: a quote, with the moment of a meeting or the passage of a
+/// note.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CitationView {
+    pub source_id: String,
+    /// `opened`, `updated`, `closed` or `mentioned`.
+    pub role: &'static str,
+    /// For a meeting: where the quote is, from the start.
+    pub at_ms: Option<i64>,
+    pub quote: String,
+    /// For a note: the stretch quoted, in characters of the version quoted.
+    pub char_start: Option<u32>,
+    pub char_end: Option<u32>,
+}
+
+/// A decision, an action, a requirement or an open question.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemView {
+    pub id: String,
+    /// `decision`, `action`, `requirement` or `openQuestion`.
+    pub kind: &'static str,
+    pub text: String,
+    pub state: &'static str,
+    pub project_id: Option<String>,
+    /// For an action: who committed to it (merges followed).
+    pub owner_id: Option<String>,
+    pub due_on: Option<String>,
+    pub decided_on: Option<String>,
+    /// For a closed action: `curator` or `user`.
+    pub closed_by: Option<&'static str>,
+    pub created_at: Timestamp,
+    /// Quotes from sources that are not in the trash, oldest first.
+    pub citations: Vec<CitationView>,
+    /// Whether the item is confident ([`crate::curator::confidence`]): lists show the
+    /// others folded, as less certain.
+    pub confident: bool,
+}
+
+/// A note the user wrote to the curator.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CuratorNoteView {
+    pub id: String,
+    /// What the note is about: `project`, `person` or `item`.
+    pub target_kind: &'static str,
+    pub target_id: String,
+    pub text: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+impl From<&CuratorNote> for CuratorNoteView {
+    fn from(note: &CuratorNote) -> Self {
+        Self {
+            id: note.id.to_string(),
+            target_kind: note.target_kind.as_str(),
+            target_id: note.target_id.to_string(),
+            text: note.text.clone(),
+            created_at: note.created_at,
+            updated_at: note.updated_at,
+        }
+    }
+}
+
+/// A row of the Sources list.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceRow {
+    pub id: String,
+    /// `meeting` or `note`.
+    pub kind: &'static str,
+    /// Empty until a summary or the user gives one.
+    pub title: String,
+    pub occurred_at: Timestamp,
+    pub updated_at: Timestamp,
+    /// For a note: the first line of its text, shown while it has no title.
+    pub preview: Option<String>,
+    /// For a meeting: `recording`, `processing`, `ready` or `failed`.
+    pub status: Option<&'static str>,
+    /// For a meeting: its length, once known.
+    pub duration_ms: Option<i64>,
+    /// The projects the source belongs to, by name; only in the Sources list and its
+    /// search results.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_ids: Option<Vec<String>>,
+}
+
+impl From<&SourceListItem> for SourceRow {
+    fn from(item: &SourceListItem) -> Self {
+        let source = &item.source;
+        Self {
+            id: source.id.to_string(),
+            kind: source.kind.as_str(),
+            title: source.title.clone(),
+            occurred_at: source.occurred_at,
+            updated_at: source.updated_at,
+            preview: item.text_start.as_deref().and_then(preview),
+            status: item.meeting.map(|meeting| meeting.status.as_str()),
+            duration_ms: item.meeting.and_then(|meeting| meeting.duration_ms),
+            project_ids: None,
+        }
+    }
+}
+
+/// The name of an item's kind in the payloads.
+pub const fn kind_str(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Decision => "decision",
+        ItemKind::Action => "action",
+        ItemKind::Requirement => "requirement",
+        ItemKind::OpenQuestion => "openQuestion",
+    }
+}
+
+/// Every project and every person, whatever their state, read in four statements: where
+/// a merged one lives now, and the names of those a history mentions.
+pub struct Directory {
+    projects: HashMap<Id, Project>,
+    people: HashMap<Id, Person>,
+}
+
+impl Directory {
+    pub fn read(library: &Library) -> Result<Self> {
+        Ok(Self {
+            projects: library
+                .all_projects()?
+                .into_iter()
+                .map(|project| (project.id, project))
+                .collect(),
+            people: library
+                .all_people()?
+                .into_iter()
+                .map(|person| (person.id, person))
+                .collect(),
+        })
+    }
+
+    /// A project, whatever its state.
+    pub fn project(&self, id: Id) -> Option<&Project> {
+        self.projects.get(&id)
+    }
+
+    /// A person, whatever their state.
+    pub fn person(&self, id: Id) -> Option<&Person> {
+        self.people.get(&id)
+    }
+
+    /// The project a merged one now lives in, as [`super::live_project`]: `None` when it,
+    /// or the one it went into, was removed, or when it is unknown.
+    pub fn live_project(&self, id: Id) -> Option<&Project> {
+        live(&self.projects, id, |p| {
+            (p.removed_at.is_some(), p.merged_into_id)
+        })
+    }
+
+    /// The person a merged one now is, as [`super::live_person`].
+    pub fn live_person(&self, id: Id) -> Option<&Person> {
+        live(&self.people, id, |p| {
+            (p.removed_at.is_some(), p.merged_into_id)
+        })
+    }
+
+    /// The project at the end of the merges of `id`, removed or not: a project is in the
+    /// family of the one its merges end in, as the storage's `merged_family` reads it.
+    pub fn project_root(&self, id: Id) -> Id {
+        root(&self.projects, id, |p| p.merged_into_id)
+    }
+
+    /// The person at the end of the merges of `id`.
+    pub fn person_root(&self, id: Id) -> Id {
+        root(&self.people, id, |p| p.merged_into_id)
+    }
+}
+
+fn live<T>(
+    records: &HashMap<Id, T>,
+    id: Id,
+    state: impl Fn(&T) -> (bool, Option<Id>),
+) -> Option<&T> {
+    let mut record = records.get(&id)?;
+    for _ in 0..MAX_MERGE_DEPTH {
+        match state(record) {
+            (true, _) => return None,
+            (false, Some(into)) => record = records.get(&into)?,
+            (false, None) => return Some(record),
+        }
+    }
+    None
+}
+
+fn root<T>(records: &HashMap<Id, T>, mut id: Id, merged_into: impl Fn(&T) -> Option<Id>) -> Id {
+    for _ in 0..MAX_MERGE_DEPTH {
+        match records.get(&id).and_then(&merged_into) {
+            Some(into) => id = into,
+            None => return id,
+        }
+    }
+    id
+}
+
+/// Turns quotes into citations: the source of each quote, the moment of a meeting's
+/// segment or recording note. [`Citations::read`] reads what a set of quotes needs in
+/// three statements; a quote not read first has no citation.
+#[derive(Debug, Default)]
+pub struct Citations {
+    /// Version → its source.
+    sources: HashMap<Id, Id>,
+    /// Segment → its version and start.
+    segments: HashMap<i64, (Id, i64)>,
+    /// Recording note → its meeting and moment.
+    notes: HashMap<Id, (Id, i64)>,
+}
+
+impl Citations {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Reads the sources and the moments these quotes need, but those already read.
+    pub fn read<'e>(
+        &mut self,
+        library: &Library,
+        quotes: impl IntoIterator<Item = &'e Evidence>,
+    ) -> Result<()> {
+        let mut versions = HashSet::new();
+        let mut segments = HashSet::new();
+        let mut notes = HashSet::new();
+        for quote in quotes {
+            if !self.sources.contains_key(&quote.version_id) {
+                versions.insert(quote.version_id);
+            }
+            if let Some(segment) = quote.segment_id
+                && !self.segments.contains_key(&segment)
+            {
+                segments.insert(segment);
+            }
+            if let Some(note) = quote.recording_note_id
+                && !self.notes.contains_key(&note)
+            {
+                notes.insert(note);
+            }
+        }
+        self.read_versions(library, versions)?;
+        let segments: Vec<i64> = segments.into_iter().collect();
+        self.segments.extend(library.segment_starts(&segments)?);
+        let notes: Vec<Id> = notes.into_iter().collect();
+        self.notes.extend(library.recording_note_moments(&notes)?);
+        Ok(())
+    }
+
+    /// Reads the sources of these versions, but those already read.
+    pub fn read_versions(
+        &mut self,
+        library: &Library,
+        versions: impl IntoIterator<Item = Id>,
+    ) -> Result<()> {
+        let missing: Vec<Id> = versions
+            .into_iter()
+            .filter(|version| !self.sources.contains_key(version))
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        self.sources.extend(library.version_sources(&missing)?);
+        Ok(())
+    }
+
+    /// The source a version belongs to.
+    pub fn source_of(&self, version_id: Id) -> Option<Id> {
+        self.sources.get(&version_id).copied()
+    }
+
+    /// A quote as a citation, or `None` when its version is gone.
+    pub fn citation(&self, evidence: &Evidence) -> Option<CitationView> {
+        let source_id = self.source_of(evidence.version_id)?;
+        let at_ms = if let Some(segment) = evidence.segment_id {
+            self.segments
+                .get(&segment)
+                .filter(|(version, _)| *version == evidence.version_id)
+                .map(|(_, start)| *start)
+        } else if let Some(note) = evidence.recording_note_id {
+            self.notes
+                .get(&note)
+                .filter(|(meeting, _)| *meeting == source_id)
+                .map(|(_, at)| *at)
+        } else {
+            None
+        };
+        Some(CitationView {
+            source_id: source_id.to_string(),
+            role: evidence.role.as_str(),
+            at_ms,
+            quote: evidence.quote.clone(),
+            char_start: evidence.char_start,
+            char_end: evidence.char_end,
+        })
+    }
+}
+
+/// Which of these items are confident ([`confidence::is_confident`]), read in two
+/// statements.
+pub fn confident_items<'i>(
+    library: &Library,
+    items: impl IntoIterator<Item = &'i Item>,
+) -> Result<HashSet<Id>> {
+    let items: Vec<&Item> = items.into_iter().collect();
+    let ids: Vec<Id> = items.iter().map(|item| item.id).collect();
+    let origins = library.item_origins(&ids)?;
+    Ok(items
+        .into_iter()
+        .filter(|item| {
+            origins
+                .get(&item.id)
+                .is_none_or(|origin| confidence::is_confident(origin, item.kind))
+        })
+        .map(|item| item.id)
+        .collect())
+}
+
+/// An item as the pages show it, with the citations of `evidence` (read first) and the
+/// owner and project it has now (merges followed).
+pub fn item_view(
+    directory: &Directory,
+    citations: &Citations,
+    confident: &HashSet<Id>,
+    item: &Item,
+    evidence: &[Evidence],
+) -> ItemView {
+    ItemView {
+        id: item.id.to_string(),
+        kind: kind_str(item.kind),
+        text: item.text.clone(),
+        state: item.state.as_str(),
+        project_id: item
+            .project_id
+            .and_then(|id| directory.live_project(id))
+            .map(|project| project.id.to_string()),
+        owner_id: item
+            .owner_id
+            .and_then(|id| directory.live_person(id))
+            .map(|person| person.id.to_string()),
+        due_on: item.due_on.clone(),
+        decided_on: item.decided_on.clone(),
+        closed_by: item.closed_by.map(Actor::as_str),
+        created_at: item.created_at,
+        citations: evidence
+            .iter()
+            .filter_map(|quote| citations.citation(quote))
+            .collect(),
+        confident: confident.contains(&item.id),
+    }
+}
+
+/// Adds `record` to `list` unless a record with its id is there.
+fn push_once<'a, T>(list: &mut Vec<&'a T>, record: &'a T, id: impl Fn(&T) -> Id) {
+    if !list.iter().any(|known| id(known) == id(record)) {
+        list.push(record);
+    }
+}
+
+/// The sources among `ids` that are not in the trash, oldest first, as list rows: one
+/// statement.
+pub fn sources_oldest_first(library: &Library, ids: &[Id]) -> Result<Vec<SourceRow>> {
+    let mut rows: Vec<SourceRow> = library
+        .source_items(ids)?
+        .iter()
+        .map(SourceRow::from)
+        .collect();
+    rows.sort_by(|a, b| a.occurred_at.cmp(&b.occurred_at).then(a.id.cmp(&b.id)));
+    Ok(rows)
+}
+

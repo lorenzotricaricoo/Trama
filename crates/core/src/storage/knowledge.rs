@@ -780,10 +780,10 @@ pub(super) fn to_json<T: Serialize>(value: &T) -> Result<String> {
     serde_json::to_string(value).map_err(|err| StorageError::Corrupt(err.to_string()))
 }
 
-const PROJECT_COLUMNS: &str = "id, name, description, icon, color, merged_into_id, archived_at, \
+pub(super) const PROJECT_COLUMNS: &str = "id, name, description, icon, color, merged_into_id, archived_at, \
      removed_at, created_at, updated_at";
 
-fn project_row(row: &Row<'_>) -> rusqlite::Result<Project> {
+pub(super) fn project_row(row: &Row<'_>) -> rusqlite::Result<Project> {
     Ok(Project {
         id: id_column(row, 0)?,
         name: row.get(1)?,
@@ -799,10 +799,10 @@ fn project_row(row: &Row<'_>) -> rusqlite::Result<Project> {
     })
 }
 
-const PERSON_COLUMNS: &str =
+pub(super) const PERSON_COLUMNS: &str =
     "id, name, role, is_me, merged_into_id, removed_at, created_at, updated_at";
 
-fn person_row(row: &Row<'_>) -> rusqlite::Result<Person> {
+pub(super) fn person_row(row: &Row<'_>) -> rusqlite::Result<Person> {
     Ok(Person {
         id: id_column(row, 0)?,
         name: row.get(1)?,
@@ -816,10 +816,10 @@ fn person_row(row: &Row<'_>) -> rusqlite::Result<Person> {
     })
 }
 
-const ASSIGNMENT_COLUMNS: &str =
+pub(super) const ASSIGNMENT_COLUMNS: &str =
     "id, source_id, project_id, confidence, removed_at, created_at, updated_at";
 
-fn assignment_row(row: &Row<'_>) -> rusqlite::Result<Assignment> {
+pub(super) fn assignment_row(row: &Row<'_>) -> rusqlite::Result<Assignment> {
     Ok(Assignment {
         id: id_column(row, 0)?,
         source_id: id_column(row, 1)?,
@@ -831,10 +831,10 @@ fn assignment_row(row: &Row<'_>) -> rusqlite::Result<Assignment> {
     })
 }
 
-const ITEM_COLUMNS: &str = "id, kind, text, project_id, state, owner_id, due_on, decided_on, \
+pub(super) const ITEM_COLUMNS: &str = "id, kind, text, project_id, state, owner_id, due_on, decided_on, \
      replaced_by_id, closed_by, merged_into_id, removed_at, created_at, updated_at";
 
-fn item_row(row: &Row<'_>) -> rusqlite::Result<Item> {
+pub(super) fn item_row(row: &Row<'_>) -> rusqlite::Result<Item> {
     Ok(Item {
         id: id_column(row, 0)?,
         kind: enum_column(row, 1)?,
@@ -873,10 +873,10 @@ pub(super) fn evidence_row(row: &Row<'_>) -> rusqlite::Result<Evidence> {
     })
 }
 
-const CURATION_COLUMNS: &str =
+pub(super) const CURATION_COLUMNS: &str =
     "id, version_id, job_id, model, prompt_version, state, started_at, finished_at";
 
-fn curation_row(row: &Row<'_>) -> rusqlite::Result<Curation> {
+pub(super) fn curation_row(row: &Row<'_>) -> rusqlite::Result<Curation> {
     Ok(Curation {
         id: id_column(row, 0)?,
         version_id: id_column(row, 1)?,
@@ -894,30 +894,36 @@ pub(super) const CHANGE_COLUMNS: &str = "id, at, actor, operation, target_kind, 
      source_id, reason";
 
 pub(super) fn change_row(row: &Row<'_>) -> rusqlite::Result<Change> {
+    change_row_at(row, 0)
+}
+
+/// A change read from [`CHANGE_COLUMNS`] starting at column `at`.
+pub(super) fn change_row_at(row: &Row<'_>, at: usize) -> rusqlite::Result<Change> {
     Ok(Change {
-        id: id_column(row, 0)?,
-        at: row.get(1)?,
-        actor: enum_column(row, 2)?,
-        operation: enum_column(row, 3)?,
-        target_kind: enum_column(row, 4)?,
-        target_id: id_column(row, 5)?,
-        before: opt_json_column(row, 6)?,
-        after: json_column(row, 7)?,
-        curation_id: opt_id(row, 8)?,
-        confidence: row.get(9)?,
-        doubt_id: opt_id(row, 10)?,
-        depends_on_id: opt_id(row, 11)?,
-        undoes_id: opt_id(row, 12)?,
-        state: enum_column(row, 13)?,
-        fingerprint: row.get(14)?,
-        source_id: opt_id(row, 15)?,
-        reason: opt_enum(row, 16)?,
+        id: id_column(row, at)?,
+        at: row.get(at + 1)?,
+        actor: enum_column(row, at + 2)?,
+        operation: enum_column(row, at + 3)?,
+        target_kind: enum_column(row, at + 4)?,
+        target_id: id_column(row, at + 5)?,
+        before: opt_json_column(row, at + 6)?,
+        after: json_column(row, at + 7)?,
+        curation_id: opt_id(row, at + 8)?,
+        confidence: row.get(at + 9)?,
+        doubt_id: opt_id(row, at + 10)?,
+        depends_on_id: opt_id(row, at + 11)?,
+        undoes_id: opt_id(row, at + 12)?,
+        state: enum_column(row, at + 13)?,
+        fingerprint: row.get(at + 14)?,
+        source_id: opt_id(row, at + 15)?,
+        reason: opt_enum(row, at + 16)?,
     })
 }
 
-const NOTE_COLUMNS: &str = "id, target_kind, target_id, text, removed_at, created_at, updated_at";
+pub(super) const NOTE_COLUMNS: &str =
+    "id, target_kind, target_id, text, removed_at, created_at, updated_at";
 
-fn note_row(row: &Row<'_>) -> rusqlite::Result<CuratorNote> {
+pub(super) fn note_row(row: &Row<'_>) -> rusqlite::Result<CuratorNote> {
     Ok(CuratorNote {
         id: id_column(row, 0)?,
         target_kind: enum_column(row, 1)?,
@@ -1045,7 +1051,7 @@ pub(super) fn ensure_me(conn: &Connection, now: Timestamp) -> Result<()> {
 }
 
 /// The columns of a list, each with a table alias.
-fn prefixed(columns: &str, alias: &str) -> String {
+pub(super) fn prefixed(columns: &str, alias: &str) -> String {
     columns
         .split(", ")
         .map(|c| format!("{alias}.{c}"))
@@ -1198,10 +1204,14 @@ impl Library {
         let projects = stmt
             .query_map([], project_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        projects
+        let mut aliases = super::reads::all_aliases(&self.conn, "project_alias", "project_id")?;
+        Ok(projects
             .into_iter()
-            .map(|project| with_project_aliases(&self.conn, project))
-            .collect()
+            .map(|mut project| {
+                project.aliases = aliases.remove(&project.id).unwrap_or_default();
+                project
+            })
+            .collect())
     }
 
     /// A project by id, whatever its state.
@@ -1219,10 +1229,14 @@ impl Library {
         let people = stmt
             .query_map([], person_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        people
+        let mut aliases = super::reads::all_aliases(&self.conn, "person_alias", "person_id")?;
+        Ok(people
             .into_iter()
-            .map(|person| with_person_aliases(&self.conn, person))
-            .collect()
+            .map(|mut person| {
+                person.aliases = aliases.remove(&person.id).unwrap_or_default();
+                person
+            })
+            .collect())
     }
 
     /// A person by id, whatever their state.
@@ -1314,13 +1328,16 @@ impl Library {
         let items = stmt
             .query_map(rusqlite::params_from_iter(args), item_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        items
+        // Their quotes in one statement (#230).
+        let ids: Vec<Id> = items.iter().map(|item| item.id).collect();
+        let mut evidence = self.items_evidence(&ids)?;
+        Ok(items
             .into_iter()
-            .map(|item| {
-                let evidence = visible_evidence(&self.conn, "item_id", item.id)?;
-                Ok(ItemWithEvidence { item, evidence })
+            .map(|item| ItemWithEvidence {
+                evidence: evidence.remove(&item.id).unwrap_or_default(),
+                item,
             })
-            .collect()
+            .collect())
     }
 
     /// An item by id, whatever its state, with its evidence.
@@ -1778,37 +1795,13 @@ impl Library {
     /// What vouches for an item, for [`crate::curator::confidence`]: the user's own hand,
     /// or the confidence the curator recorded it with and the model of that run.
     pub fn item_origin(&self, item_id: Id) -> Result<ItemOrigin> {
-        let by_user: bool = self.conn.query_row(
-            "SELECT EXISTS (
-                 SELECT 1 FROM change c
-                 WHERE c.target_kind = 'item' AND c.target_id = ?1 AND c.actor = 'user'
-                   AND c.state = 'applied' AND c.undoes_id IS NULL
-                   AND (c.before IS NULL
-                        OR EXISTS (SELECT 1 FROM json_each(c.after) j
-                                   WHERE j.key NOT IN ('project_id', 'merged_into_id',
-                                                       'removed_at')))
-             )",
-            [item_id.to_string()],
-            |row| row.get(0),
-        )?;
-        let recorded: Option<(Option<f64>, Option<String>)> = self
-            .conn
-            .query_row(
-                // The model is kept on the change: purging the source removes the run.
-                "SELECT c.confidence, c.model FROM change c
-                 WHERE c.target_kind = 'item' AND c.target_id = ?1 AND c.actor = 'curator'
-                   AND c.operation = 'create' AND c.undoes_id IS NULL
-                 ORDER BY c.rowid LIMIT 1",
-                [item_id.to_string()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        Ok(ItemOrigin {
-            by_user,
-            curator: recorded.and_then(|(confidence, model)| {
-                confidence.map(|confidence| (confidence, model.unwrap_or_default()))
-            }),
-        })
+        Ok(self
+            .item_origins(&[item_id])?
+            .remove(&item_id)
+            .unwrap_or(ItemOrigin {
+                by_user: false,
+                curator: None,
+            }))
     }
 
     /// Whether a source other than `source_id` acted on an item: closed, updated or
