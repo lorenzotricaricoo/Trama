@@ -6,11 +6,13 @@
 
 use rusqlite::params;
 
+use std::collections::HashMap;
+
 use super::knowledge::{
     Actor, CHANGE_COLUMNS, Change, ChangeState, EVIDENCE_COLUMNS, Evidence, change_row,
-    evidence_row,
+    change_row_at, evidence_row,
 };
-use super::{Id, Library, Result};
+use super::{Id, Library, Result, Timestamp, id_column};
 
 /// The changes of a project page: the project and the projects merged into it, its items
 /// (also those moved in or out, and removed ones), its sources and the notes about them.
@@ -64,6 +66,39 @@ const PERSON_HISTORY: &str = "
     )
     ORDER BY rowid DESC";
 
+/// The changes of every project page at once, as [`PROJECT_HISTORY`] reads one:
+/// `page (root, rowid)`, `root` the project at the end of the merges (#230).
+const PAGES_OF_PROJECTS: &str = "
+    WITH RECURSIVE family (root, id) AS (
+        SELECT id, id FROM project WHERE merged_into_id IS NULL
+        UNION SELECT f.root, p.id FROM project p JOIN family f ON p.merged_into_id = f.id
+    ),
+    items (root, id) AS (
+        SELECT f.root, i.id FROM item i JOIN family f ON i.project_id = f.id
+    ),
+    notes (root, id) AS (
+        SELECT f.root, n.id FROM curator_note n
+        JOIN family f ON n.target_kind = 'project' AND n.target_id = f.id
+        UNION SELECT it.root, n.id FROM curator_note n
+        JOIN items it ON n.target_kind = 'item' AND n.target_id = it.id
+    ),
+    page (root, rowid) AS (
+        SELECT f.root, c.rowid FROM change c JOIN family f
+            ON c.target_kind = 'project'
+           AND (c.target_id = f.id OR json_extract(c.after, '$.merged_into_id') = f.id)
+        UNION SELECT it.root, c.rowid FROM change c
+            JOIN items it ON c.target_kind = 'item' AND c.target_id = it.id
+        UNION SELECT f.root, c.rowid FROM change c JOIN family f
+            ON c.target_kind = 'item'
+           AND (json_extract(c.after, '$.project_id') = f.id
+                OR json_extract(c.before, '$.project_id') = f.id)
+        UNION SELECT f.root, c.rowid FROM change c
+            JOIN assignment a ON c.target_kind = 'assignment' AND c.target_id = a.id
+            JOIN family f ON f.id = a.project_id
+        UNION SELECT nt.root, c.rowid FROM change c
+            JOIN notes nt ON c.target_kind = 'curator_note' AND c.target_id = nt.id
+    )";
+
 impl Library {
     /// The history of a project page, newest first: original changes only, each with its
     /// state (an undone change can be redone).
@@ -106,6 +141,49 @@ impl Library {
         let rows = stmt.query_map(
             params![actor.as_str(), ChangeState::Applied.as_str(), limit, offset],
             change_row,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// For every project that is not merged: when the latest change of its page history
+    /// was made (the first of [`Library::project_history`]). One statement (#230).
+    pub fn projects_latest_change(&self) -> Result<HashMap<Id, Timestamp>> {
+        // SQLite reads the bare `c.at` from the row of the MAX.
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "{PAGES_OF_PROJECTS}
+             SELECT p.root, MAX(c.rowid), c.at FROM page p JOIN change c ON c.rowid = p.rowid
+             WHERE c.undoes_id IS NULL
+             GROUP BY p.root"
+        ))?;
+        let rows = stmt.query_map([], |row| Ok((id_column(row, 0)?, row.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The changes by `actor` in place made since `since` to the page of every project
+    /// that is not merged, newest first, with the project: what
+    /// [`Library::project_history`] lists of them for each. One statement (#230).
+    pub fn projects_changes_since(
+        &self,
+        actor: Actor,
+        since: Timestamp,
+    ) -> Result<Vec<(Id, Change)>> {
+        let columns = CHANGE_COLUMNS
+            .split(", ")
+            .map(|column| format!("c.{column}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "{PAGES_OF_PROJECTS}
+             SELECT p.root, {columns} FROM page p JOIN change c ON c.rowid = p.rowid
+             WHERE c.undoes_id IS NULL AND c.actor = ?1 AND c.state = ?2 AND c.at >= ?3
+             ORDER BY c.rowid DESC"
+        ))?;
+        let rows = stmt.query_map(
+            params![actor.as_str(), ChangeState::Applied.as_str(), since],
+            |row| {
+                // The change's columns follow the project's.
+                Ok((id_column(row, 0)?, change_row_at(row, 1)?))
+            },
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

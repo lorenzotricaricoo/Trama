@@ -4,318 +4,24 @@
 //! (`trama_core::knowledge::edits`). Every action is a change, so it shows in the history
 //! and can be undone.
 
-use serde::Serialize;
-use serde_json::Value;
 use tauri::State;
 use trama_core::jobs::lock;
 use trama_core::knowledge::edits;
-use trama_core::storage::{Change, ChangeReason, ChangeState, Id, Library, Operation, TargetKind};
+use trama_core::knowledge::views::history::{self, HistoryEntry};
+use trama_core::storage::{Id, Library, TargetKind};
 
 use crate::jobs::Core;
-use crate::knowledge::{
-    CitationPayload, Citations, change_id, edit_error, kind_str, live_person, live_project,
-    parse_id, storage_error, undo_id,
-};
-use crate::notes::{SourcePayload, source_payload};
+use crate::knowledge::{change_id, edit_error, parse_id, storage_error, undo_id, view_error};
 
-/// One field a change changed, with its values as the drawer shows them: ids are read
-/// as names, lists are joined.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct HistoryFieldPayload {
-    /// `text`, `state`, `owner`, `project`, `dueOn`, `decidedOn`, `name`, `role`, `icon`,
-    /// `color`, `aliases`, `mergedInto`, `replacedBy` or `closedBy`.
-    pub key: &'static str,
-    pub before: Option<String>,
-    pub after: Option<String>,
+/// The history of a project page, newest first: the core's read model
+/// (`trama_core::knowledge::views::history`).
+pub fn project_history(library: &Library, id: Id) -> Result<Vec<HistoryEntry>, String> {
+    history::project_history(library, id).map_err(view_error)
 }
 
-/// A row of the history.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct HistoryEntryPayload {
-    /// The change: undo it while `applied`, redo it once `undone`.
-    pub id: String,
-    pub at: i64,
-    /// `curator` or `user`.
-    pub actor: &'static str,
-    /// `create`, `update`, `remove`, `merge`, `assign`, `unassign`, `close` or `note`.
-    pub operation: &'static str,
-    /// `project`, `person`, `item`, `assignment` or `curatorNote`.
-    pub target_kind: &'static str,
-    pub target_id: String,
-    /// `applied` or `undone`.
-    pub state: &'static str,
-    /// What changed: the item's text, the project's or person's name, the note's text,
-    /// or the title of the source assigned.
-    pub subject: String,
-    /// For an item, or a note about an item: the item's kind.
-    pub item_kind: Option<&'static str>,
-    /// For a note about an item: the item's text.
-    pub about: Option<String>,
-    pub fields: Vec<HistoryFieldPayload>,
-    /// Where the curator read it: the first quote the change added.
-    pub citation: Option<CitationPayload>,
-    /// The source of that quote, of the curator's run, or of the assignment.
-    pub source: Option<SourcePayload>,
-    /// Applied by answering a doubt.
-    pub from_doubt: bool,
-    /// Why the curator made it when the source changed state, not by reading it:
-    /// `sourceTrashed`, `sourceRestored`, `sourcePurged` or `sourceEdited`.
-    pub reason: Option<&'static str>,
-    /// For a change with a reason: the title of the source that caused it (or the start
-    /// of its text), also while it is in the trash; `None` once it is deleted for good.
-    pub reason_source: Option<String>,
-}
-
-const fn target_kind_str(kind: TargetKind) -> &'static str {
-    match kind {
-        TargetKind::Project => "project",
-        TargetKind::Person => "person",
-        TargetKind::Item => "item",
-        TargetKind::Assignment => "assignment",
-        TargetKind::CuratorNote => "curatorNote",
-    }
-}
-
-const fn reason_str(reason: ChangeReason) -> &'static str {
-    match reason {
-        ChangeReason::SourceTrashed => "sourceTrashed",
-        ChangeReason::SourceRestored => "sourceRestored",
-        ChangeReason::SourcePurged => "sourcePurged",
-        ChangeReason::SourceEdited => "sourceEdited",
-    }
-}
-
-/// The name of the source that caused a change with a reason, read even in the trash:
-/// its title, else the start of its current text.
-fn reason_source(library: &Library, change: &Change) -> Option<String> {
-    change.reason?;
-    let source = library.source(change.source_id?).ok()?;
-    if !source.title.is_empty() {
-        return Some(source.title);
-    }
-    let body = library.current_version(source.id).ok()??.body?;
-    crate::notes::preview(&body)
-}
-
-/// Reads ids as names for the drawer.
-struct Names<'a> {
-    library: &'a Library,
-}
-
-impl Names<'_> {
-    fn project(&self, id: &str) -> Option<String> {
-        let id = Id::parse_str(id).ok()?;
-        let project = self.library.project(id).ok()?;
-        Some(project.name)
-    }
-
-    fn person(&self, id: &str) -> Option<String> {
-        let id = Id::parse_str(id).ok()?;
-        let person = self.library.person(id).ok()?;
-        Some(person.name)
-    }
-
-    fn item(&self, id: &str) -> Option<String> {
-        let id = Id::parse_str(id).ok()?;
-        Some(self.library.item(id).ok()?.item.text)
-    }
-
-    /// A field value as text, or `None` when empty.
-    fn value(&self, kind: TargetKind, key: &str, value: Option<&Value>) -> Option<String> {
-        let value = value?;
-        match value {
-            Value::Null => None,
-            Value::String(text) => match (kind, key) {
-                (_, "owner_id") => self.person(text),
-                (_, "project_id") => self.project(text),
-                (TargetKind::Project, "merged_into_id") => self.project(text),
-                (TargetKind::Person, "merged_into_id") => self.person(text),
-                (_, "merged_into_id" | "replaced_by_id") => self.item(text),
-                _ if text.is_empty() => None,
-                _ => Some(text.clone()),
-            },
-            Value::Array(values) => {
-                let names: Vec<&str> = values.iter().filter_map(Value::as_str).collect();
-                (!names.is_empty()).then(|| names.join(", "))
-            }
-            other => Some(other.to_string()),
-        }
-    }
-}
-
-/// The drawer's name for a stored field, or `None` for those it does not show.
-fn field_key(key: &str) -> Option<&'static str> {
-    Some(match key {
-        "text" => "text",
-        "state" => "state",
-        "owner_id" => "owner",
-        "project_id" => "project",
-        "due_on" => "dueOn",
-        "decided_on" => "decidedOn",
-        "name" => "name",
-        "role" => "role",
-        "description" => "description",
-        "icon" => "icon",
-        "color" => "color",
-        "aliases" => "aliases",
-        "merged_into_id" => "mergedInto",
-        "replaced_by_id" => "replacedBy",
-        "closed_by" => "closedBy",
-        _ => return None,
-    })
-}
-
-fn fields_of(names: &Names<'_>, change: &Change) -> Vec<HistoryFieldPayload> {
-    // A creation or a new note reads "added": the subject says what.
-    if change.before.is_none() || change.operation == Operation::Note {
-        return Vec::new();
-    }
-    let before = change.before.clone().unwrap_or_default();
-    change
-        .after
-        .iter()
-        .filter_map(|(key, after)| {
-            let shown = field_key(key)?;
-            Some(HistoryFieldPayload {
-                key: shown,
-                before: names.value(change.target_kind, key, before.get(key)),
-                after: names.value(change.target_kind, key, Some(after)),
-            })
-        })
-        .collect()
-}
-
-/// One row of the history.
-fn entry(
-    library: &Library,
-    citations: &mut Citations<'_>,
-    change: &Change,
-) -> Result<HistoryEntryPayload, String> {
-    let names = Names { library };
-    let mut item_kind = None;
-    let mut about = None;
-    let mut source_id: Option<Id> = None;
-    let subject = match change.target_kind {
-        TargetKind::Project => library
-            .project(change.target_id)
-            .map(|project| project.name)
-            .unwrap_or_default(),
-        TargetKind::Person => library
-            .person(change.target_id)
-            .map(|person| person.name)
-            .unwrap_or_default(),
-        TargetKind::Item => match library.item(change.target_id) {
-            Ok(entry) => {
-                item_kind = Some(kind_str(entry.item.kind));
-                entry.item.text
-            }
-            Err(_) => String::new(),
-        },
-        TargetKind::Assignment => match library.assignment(change.target_id) {
-            Ok(assignment) => {
-                source_id = Some(assignment.source_id);
-                String::new()
-            }
-            Err(_) => String::new(),
-        },
-        TargetKind::CuratorNote => match library.curator_note(change.target_id) {
-            Ok(note) => {
-                if note.target_kind == TargetKind::Item
-                    && let Ok(entry) = library.item(note.target_id)
-                {
-                    item_kind = Some(kind_str(entry.item.kind));
-                    about = Some(entry.item.text);
-                }
-                // An edit or a removal shows the text it changed; a new note, its text.
-                change
-                    .after
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .map_or(note.text, str::to_owned)
-            }
-            Err(_) => String::new(),
-        },
-    };
-
-    let quotes = library.change_evidence(change.id).map_err(storage_error)?;
-    let citation = quotes.iter().find_map(|quote| citations.citation(quote));
-    if let Some(citation) = &citation {
-        source_id = parse_id(&citation.source_id).ok();
-    } else if source_id.is_none()
-        && let Some(curation) = change.curation_id
-        && let Ok(curation) = library.curation(curation)
-    {
-        source_id = citations.source_of(curation.version_id);
-    }
-    let source = match source_id {
-        Some(id) => library
-            .source_items(&[id])
-            .map_err(storage_error)?
-            .first()
-            .map(source_payload),
-        None => None,
-    };
-    let subject = match (&source, change.target_kind) {
-        (Some(source), TargetKind::Assignment) => {
-            if source.title.is_empty() {
-                source.preview.clone().unwrap_or_default()
-            } else {
-                source.title.clone()
-            }
-        }
-        _ => subject,
-    };
-
-    Ok(HistoryEntryPayload {
-        id: change.id.to_string(),
-        at: change.at,
-        actor: change.actor.as_str(),
-        operation: change.operation.as_str(),
-        target_kind: target_kind_str(change.target_kind),
-        target_id: change.target_id.to_string(),
-        state: match change.state {
-            ChangeState::Applied => "applied",
-            ChangeState::Undone => "undone",
-        },
-        subject,
-        item_kind,
-        about,
-        fields: fields_of(&names, change),
-        // A citation to a source in the trash is not shown.
-        citation: citation.filter(|_| source.is_some()),
-        source,
-        from_doubt: change.doubt_id.is_some(),
-        reason: change.reason.map(reason_str),
-        reason_source: reason_source(library, change),
-    })
-}
-
-pub(crate) fn entries(
-    library: &Library,
-    changes: &[Change],
-) -> Result<Vec<HistoryEntryPayload>, String> {
-    let mut citations = Citations::new(library);
-    changes
-        .iter()
-        .map(|change| entry(library, &mut citations, change))
-        .collect()
-}
-
-/// The history of a project page, newest first. A merged project reads as the one it
-/// went into.
-pub fn project_history(library: &Library, id: Id) -> Result<Vec<HistoryEntryPayload>, String> {
-    let project = live_project(library, id)?.ok_or_else(|| "project_not_found".to_owned())?;
-    let changes = library.project_history(project.id).map_err(storage_error)?;
-    entries(library, &changes)
-}
-
-/// The history of a person page, newest first.
-pub fn person_history(library: &Library, id: Id) -> Result<Vec<HistoryEntryPayload>, String> {
-    let person = live_person(library, id)?.ok_or_else(|| "person_not_found".to_owned())?;
-    let changes = library.person_history(person.id).map_err(storage_error)?;
-    entries(library, &changes)
+/// The history of a person page.
+pub fn person_history(library: &Library, id: Id) -> Result<Vec<HistoryEntry>, String> {
+    history::person_history(library, id).map_err(view_error)
 }
 
 /// What a note is about, as the frontend names it.
@@ -330,19 +36,13 @@ fn note_target(kind: &str) -> Result<TargetKind, String> {
 
 /// The history of a project page.
 #[tauri::command]
-pub fn get_project_history(
-    core: State<'_, Core>,
-    id: String,
-) -> Result<Vec<HistoryEntryPayload>, String> {
+pub fn get_project_history(core: State<'_, Core>, id: String) -> Result<Vec<HistoryEntry>, String> {
     project_history(&lock(&core.library), parse_id(&id)?)
 }
 
 /// The history of a person page.
 #[tauri::command]
-pub fn get_person_history(
-    core: State<'_, Core>,
-    id: String,
-) -> Result<Vec<HistoryEntryPayload>, String> {
+pub fn get_person_history(core: State<'_, Core>, id: String) -> Result<Vec<HistoryEntry>, String> {
     person_history(&lock(&core.library), parse_id(&id)?)
 }
 
@@ -407,278 +107,49 @@ pub fn remove_curator_note(core: State<'_, Core>, id: String) -> Result<String, 
 
 #[cfg(test)]
 mod tests {
+    //! The view itself is tested in the core (`crates/core/tests/views*.rs`); here, that
+    //! the command returns the core's view, and its error codes.
     use super::*;
-    use crate::knowledge::{person_page, project_page};
     use serde_json::json;
-    use trama_core::storage::{Actor, EvidenceRole, Fields, NewChange, NewEvidence};
+    use trama_core::storage::{Actor, NewChange};
 
-    fn fields(value: Value) -> Fields {
-        match value {
-            Value::Object(map) => map,
-            _ => panic!("fields are an object"),
-        }
-    }
-
-    fn create(library: &mut Library, actor: Actor, kind: TargetKind, values: Value) -> Id {
-        library
-            .apply_change(NewChange::create(actor, kind, fields(values)))
-            .unwrap()
-            .applied()
-            .unwrap()
-            .target_id
-    }
-
-    fn open() -> (tempfile::TempDir, Library) {
+    #[test]
+    fn the_commands_return_the_core_views() {
         let dir = tempfile::TempDir::new().unwrap();
-        let library = Library::open(dir.path()).unwrap();
-        (dir, library)
-    }
-
-    #[test]
-    fn closing_an_action_by_hand_shows_in_the_history_and_can_be_undone() {
-        let (_dir, mut library) = open();
-        let atlas = create(
-            &mut library,
-            Actor::User,
-            TargetKind::Project,
-            json!({"name": "Atlas"}),
-        );
-        let action = create(
-            &mut library,
-            Actor::Curator,
-            TargetKind::Item,
-            json!({"kind": "action", "text": "Send the keys", "project_id": atlas.to_string()}),
-        );
-
-        let change = edits::close_action(&mut library, action, true)
-            .unwrap()
-            .unwrap()
-            .id
-            .to_string();
-        let page = project_page(&library, atlas).unwrap();
-        assert_eq!(page.items[0].state, "done");
-        assert_eq!(page.items[0].closed_by, Some("user"));
-        // Already closed: nothing to do.
-        assert!(
-            edits::close_action(&mut library, action, true)
+        let mut library = Library::open(dir.path()).unwrap();
+        let create = |library: &mut Library, kind, name: &str| {
+            let fields = json!({ "name": name }).as_object().unwrap().clone();
+            library
+                .apply_change(NewChange::create(Actor::User, kind, fields))
                 .unwrap()
-                .is_none()
-        );
-
-        let history = project_history(&library, atlas).unwrap();
-        assert_eq!(page.history as usize, history.len());
-        let row = &history[0];
-        assert_eq!(row.id, change);
-        assert_eq!(row.actor, "user");
-        assert_eq!(row.operation, "close");
-        assert_eq!(row.subject, "Send the keys");
-        assert_eq!(row.item_kind, Some("action"));
-        assert_eq!(history[1].actor, "curator");
-        assert_eq!(history[1].operation, "create");
-
-        library.undo_change(parse_id(&change).unwrap()).unwrap();
-        let history = project_history(&library, atlas).unwrap();
-        assert_eq!(history[0].state, "undone");
+                .applied()
+                .unwrap()
+                .target_id
+        };
+        let atlas = create(&mut library, TargetKind::Project, "Atlas");
+        let giulia = create(&mut library, TargetKind::Person, "Giulia");
         assert_eq!(
-            project_page(&library, atlas).unwrap().items[0].state,
-            "open"
+            project_history(&library, atlas).unwrap(),
+            history::project_history(&library, atlas).unwrap()
         );
-
-        library.redo_change(parse_id(&change).unwrap()).unwrap();
         assert_eq!(
-            project_page(&library, atlas).unwrap().items[0].state,
-            "done"
+            person_history(&library, giulia).unwrap(),
+            history::person_history(&library, giulia).unwrap()
         );
-    }
-
-    /// The rules of the notes are the core's (`crates/core/tests/edits.rs`); here, how
-    /// the page and the history show them.
-    #[test]
-    fn notes_for_the_curator_show_on_the_page_and_in_the_history() {
-        let (_dir, mut library) = open();
-        let giulia = create(
-            &mut library,
-            Actor::Curator,
-            TargetKind::Person,
-            json!({"name": "Giulia"}),
-        );
-        let action = create(
-            &mut library,
-            Actor::Curator,
-            TargetKind::Item,
-            json!({"kind": "action", "text": "Send the keys", "owner_id": giulia.to_string()}),
-        );
-        edits::add_note(&mut library, TargetKind::Person, giulia, "  Works at Acme ").unwrap();
-        edits::add_note(
-            &mut library,
-            TargetKind::Item,
-            action,
-            "Due after the audit",
-        )
-        .unwrap();
-
-        let page = person_page(&library, giulia).unwrap();
-        assert_eq!(page.notes.len(), 2);
-        assert_eq!(page.notes[0].text, "Works at Acme");
-        assert_eq!(page.notes[0].target_kind, "person");
-        assert_eq!(page.notes[1].target_kind, "item");
-        assert_eq!(page.notes[1].target_id, action.to_string());
-
-        let note = parse_id(&page.notes[0].id).unwrap();
-        let edit = edits::edit_note(&mut library, note, "Works at Acme, Milan")
-            .unwrap()
-            .unwrap()
-            .id
-            .to_string();
-        let history = person_history(&library, giulia).unwrap();
-        let row = history.iter().find(|row| row.id == edit).unwrap();
-        assert_eq!(row.target_kind, "curatorNote");
-        assert_eq!(row.fields[0].key, "text");
-        assert_eq!(row.fields[0].before.as_deref(), Some("Works at Acme"));
-        assert_eq!(row.fields[0].after.as_deref(), Some("Works at Acme, Milan"));
-        let on_item = history
-            .iter()
-            .find(|row| row.operation == "note" && row.about.is_some())
-            .unwrap();
-        assert_eq!(on_item.about.as_deref(), Some("Send the keys"));
-        assert_eq!(on_item.subject, "Due after the audit");
-
-        let removal = edits::remove_note(&mut library, note).unwrap();
-        assert_eq!(person_page(&library, giulia).unwrap().notes.len(), 1);
-        library.undo_change(removal.id).unwrap();
-        assert_eq!(person_page(&library, giulia).unwrap().notes.len(), 2);
-    }
-
-    #[test]
-    fn a_change_by_the_curator_cites_where_it_read_it() {
-        let (_dir, mut library) = open();
-        let source = library
-            .create_note("Weekly", "Giulia sends the keys")
-            .unwrap();
-        let version = library.current_version(source.id).unwrap().unwrap();
-        let atlas = create(
-            &mut library,
-            Actor::User,
-            TargetKind::Project,
-            json!({"name": "Atlas"}),
-        );
-        library
-            .apply_change(
-                NewChange::create(
-                    Actor::Curator,
-                    TargetKind::Item,
-                    fields(json!({"kind": "action", "text": "Send the keys",
-                                  "project_id": atlas.to_string()})),
-                )
-                .with_evidence(vec![NewEvidence {
-                    role: EvidenceRole::Opened,
-                    version_id: version.id,
-                    segment_id: None,
-                    recording_note_id: None,
-                    char_start: Some(0),
-                    char_end: Some(21),
-                    quote: "Giulia sends the keys".into(),
-                }]),
-            )
-            .unwrap();
-        let history = project_history(&library, atlas).unwrap();
-        let row = &history[0];
-        assert_eq!(row.actor, "curator");
-        let citation = row.citation.as_ref().unwrap();
-        assert_eq!(citation.source_id, source.id.to_string());
-        assert_eq!(citation.char_start, Some(0));
-        assert_eq!(row.source.as_ref().unwrap().title, "Weekly");
-        assert_eq!(row.reason, None);
-        assert_eq!(row.reason_source, None);
-    }
-
-    #[test]
-    fn the_trash_shows_in_the_history_with_its_reason() {
-        let (_dir, mut library) = open();
-        let source = library.create_note("", "Giulia sends the keys").unwrap();
-        let version = library.current_version(source.id).unwrap().unwrap();
-        let atlas = create(
-            &mut library,
-            Actor::User,
-            TargetKind::Project,
-            json!({"name": "Atlas"}),
-        );
-        library
-            .apply_change(
-                NewChange::create(
-                    Actor::Curator,
-                    TargetKind::Item,
-                    fields(json!({"kind": "action", "text": "Send the keys",
-                                  "project_id": atlas.to_string()})),
-                )
-                .with_evidence(vec![NewEvidence {
-                    role: EvidenceRole::Opened,
-                    version_id: version.id,
-                    segment_id: None,
-                    recording_note_id: None,
-                    char_start: Some(0),
-                    char_end: Some(21),
-                    quote: "Giulia sends the keys".into(),
-                }]),
-            )
-            .unwrap();
-
-        crate::trash::move_to_trash(&mut library, source.id).unwrap();
-        let history = project_history(&library, atlas).unwrap();
-        let hidden = &history[0];
-        assert_eq!(hidden.actor, "curator");
-        assert_eq!(hidden.operation, "remove");
-        assert_eq!(hidden.subject, "Send the keys");
-        assert_eq!(hidden.reason, Some("sourceTrashed"));
-        // Named while in the trash, by the start of its text since it has no title.
+        // The codes the interface translates.
+        for (kind, id) in [(TargetKind::Project, atlas), (TargetKind::Person, giulia)] {
+            library
+                .apply_change(NewChange::remove(Actor::User, kind, id))
+                .unwrap();
+        }
         assert_eq!(
-            hidden.reason_source.as_deref(),
-            Some("Giulia sends the keys")
+            project_history(&library, atlas),
+            Err("project_not_found".to_owned())
         );
-        // A source in the trash is not linked, nor its quote shown.
-        assert!(hidden.source.is_none() && hidden.citation.is_none());
-        let json = serde_json::to_value(hidden).unwrap();
-        assert_eq!(json["reason"], "sourceTrashed");
-        assert_eq!(json["reasonSource"], "Giulia sends the keys");
-
-        // Restored: the curator undoes the hiding, and the row reads undone.
-        library.restore(source.id).unwrap();
-        let history = project_history(&library, atlas).unwrap();
-        assert_eq!(history[0].id, hidden.id);
-        assert_eq!(history[0].state, "undone");
-        assert_eq!(history[0].reason, Some("sourceTrashed"));
-
-        crate::trash::move_to_trash(&mut library, source.id).unwrap();
-        crate::trash::delete_for_good(&mut library, source.id).unwrap();
-        let history = project_history(&library, atlas).unwrap();
-        let trashed = history
-            .iter()
-            .find(|row| row.reason == Some("sourceTrashed"))
-            .unwrap();
-        // Deleted for good: the reason stays, the name is gone.
-        assert_eq!(trashed.reason_source, None);
-    }
-
-    #[test]
-    fn renaming_shows_the_name_before_and_after() {
-        let (_dir, mut library) = open();
-        let atlas = create(
-            &mut library,
-            Actor::User,
-            TargetKind::Project,
-            json!({"name": "Atlas"}),
-        );
-        edits::update_project(&mut library, atlas, Some("Atlas SSO"), None, None).unwrap();
-        let history = project_history(&library, atlas).unwrap();
-        assert_eq!(history[0].operation, "update");
-        assert_eq!(history[0].subject, "Atlas SSO");
         assert_eq!(
-            history[0].fields,
-            vec![HistoryFieldPayload {
-                key: "name",
-                before: Some("Atlas".into()),
-                after: Some("Atlas SSO".into()),
-            }]
+            person_history(&library, giulia),
+            Err("person_not_found".to_owned())
         );
+        assert_eq!(note_target("source"), Err("invalid_target".to_owned()));
     }
 }

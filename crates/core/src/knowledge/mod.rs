@@ -6,6 +6,7 @@
 //! shell, and later the CLI and the MCP server, only translate (principle A1).
 
 pub mod edits;
+pub mod views;
 
 use crate::storage::{Id, Library, Person, Project, Result, StorageError};
 

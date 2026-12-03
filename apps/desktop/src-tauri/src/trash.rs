@@ -8,34 +8,18 @@
 //! command maps that to [`SOURCE_RECORDING`] or [`SOURCE_TRANSCRIBING`]; stopping the
 //! recording, or cancelling the transcription, makes it possible.
 
-use serde::Serialize;
 use tauri::{AppHandle, Runtime, State};
 use trama_core::jobs::{SharedLibrary, lock};
-use trama_core::storage::{
-    Id, Library, MeetingBrief, SourceBusy, SourceKind, SourceListItem, StorageError, Timestamp,
-    trash_expires_at,
-};
+use trama_core::knowledge::views::trash::{self, TrashedSource};
+use trama_core::storage::{Id, Library, SourceBusy, StorageError};
 
 use crate::jobs::Core;
 use crate::knowledge::storage_error;
-use crate::notes::{SourcePayload, source_payload};
 
 /// Code of a meeting that can't go to the trash while it records.
 pub const SOURCE_RECORDING: &str = "source_recording";
 /// Code of a meeting that can't go to the trash while it is transcribed.
 pub const SOURCE_TRANSCRIBING: &str = "source_transcribing";
-
-/// A source in the trash, as the Trash filter of Sources lists it.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct TrashedSourcePayload {
-    #[serde(flatten)]
-    pub source: SourcePayload,
-    /// When it was moved to the trash.
-    pub deleted_at: Timestamp,
-    /// When it goes for good, unless restored first.
-    pub expires_at: Timestamp,
-}
 
 fn parse_id(id: &str) -> Result<Id, String> {
     Id::parse_str(id).map_err(|_| format!("invalid source id {id:?}"))
@@ -105,39 +89,10 @@ pub fn purge_expired(library: &mut Library) -> Result<usize, StorageError> {
     Ok(purged.sources.len())
 }
 
-/// The sources in the trash, most recently trashed first.
-pub fn trash_list(library: &Library) -> Result<Vec<TrashedSourcePayload>, String> {
-    let sources = library.list_trash().map_err(storage_error)?;
-    sources
-        .into_iter()
-        .map(|source| {
-            let (text_start, meeting) = match source.kind {
-                SourceKind::Note => {
-                    let version = library.current_version(source.id).map_err(storage_error)?;
-                    (version.and_then(|version| version.body), None)
-                }
-                SourceKind::Meeting => {
-                    let meeting = library.meeting(source.id).map_err(storage_error)?;
-                    let brief = MeetingBrief {
-                        status: meeting.status,
-                        duration_ms: meeting.duration_ms,
-                    };
-                    (None, Some(brief))
-                }
-            };
-            let deleted_at = source.deleted_at.unwrap_or_default();
-            let item = SourceListItem {
-                source,
-                text_start,
-                meeting,
-            };
-            Ok(TrashedSourcePayload {
-                source: source_payload(&item),
-                deleted_at,
-                expires_at: trash_expires_at(deleted_at),
-            })
-        })
-        .collect()
+/// The sources in the trash, most recently trashed first: the core's read model
+/// (`trama_core::knowledge::views::trash`).
+pub fn trash_list(library: &Library) -> Result<Vec<TrashedSource>, String> {
+    trash::trash_list(library).map_err(storage_error)
 }
 
 /// Tells the menu bar item, which lists the latest meetings, that the sources changed,
@@ -183,7 +138,7 @@ pub fn delete_source_for_good(
 
 /// The sources in the trash, for the Trash filter of Sources.
 #[tauri::command]
-pub fn list_trash(core: State<'_, Core>) -> Result<Vec<TrashedSourcePayload>, String> {
+pub fn list_trash(core: State<'_, Core>) -> Result<Vec<TrashedSource>, String> {
     trash_list(&lock(&core.library))
 }
 
@@ -220,7 +175,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use trama_core::storage::{Clock, DAY_MS, MeetingStatus, TRASH_RETENTION_DAYS};
+    use trama_core::storage::{Clock, DAY_MS, MeetingStatus, TRASH_RETENTION_DAYS, Timestamp};
 
     /// A clock the test moves by hand.
     #[derive(Clone)]

@@ -45,7 +45,27 @@ release ([releasing](docs/development/releasing.md)).
   merged projects, the model chosen without the sources from 0.1.0 queued for the
   curator, or the new retention without the audio on hold released.
 
+### Changed
+
+- Names that differ only in letters beyond ASCII sort together, whatever their case
+  ([#230](https://github.com/lorenzotricaricoo/Trama/issues/230)). In the Projects and
+  People lists, the sidebar, the people of a page, other names and the projects of a
+  source, `élodie` now comes before `Émile` and `öberg` before `Örn` (before, an accented
+  capital letter sorted before every lowercase accented letter, so `Émile` came first).
+  The lists of projects, people and other names the curator reads in its prompts follow
+  the same order. Only names whose first difference is a letter beyond ASCII move; which
+  other names count as the same name is unchanged (still regardless of ASCII case).
+
 ### For developers
+
+- What the knowledge screens show is read by the core
+  ([#230](https://github.com/lorenzotricaricoo/Trama/issues/230)):
+  `trama_core::knowledge::views` gives the Projects and People lists, the pages of a
+  project or a person with their overview and past versions, the history drawer, the
+  Home tiles, what the curator made of a source, the command bar's knowledge results,
+  the Trash filter and the counts of the Sources filters. Each view reads in bulk, a
+  fixed number of statements whatever the size of the library; the desktop commands
+  return it as it is. The payloads stay the same, pinned by a golden-file test.
 
 - The rules of the user's edits (projects, people, actions, notes for the curator,
   links to projects, the profile), the choice of a task's model and the check that a

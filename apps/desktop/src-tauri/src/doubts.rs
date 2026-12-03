@@ -10,15 +10,14 @@ use tauri_plugin_notification::NotificationExt;
 use trama_core::i18n::Localizer;
 use trama_core::jobs::lock;
 use trama_core::knowledge::edits::{clean_name, valid_icon};
+use trama_core::knowledge::views::{CitationView as CitationPayload, Citations, kind_str};
 use trama_core::storage::{
     Doubt, DoubtAnswer, DoubtKind, DoubtOption, DoubtState, Evidence, Id, Job, JobKind, JobState,
     Library, Operation, OtherAnswer, ProjectColor, ProjectOverrides, ProposedChange, StorageError,
 };
 
 use crate::jobs::Core;
-use crate::knowledge::{
-    CitationPayload, Citations, kind_str, live_person, live_project, parse_id, storage_error,
-};
+use crate::knowledge::{live_person, live_project, parse_id, storage_error};
 use crate::notes::{SourcePayload, source_payload};
 use crate::settings::Settings;
 
@@ -397,26 +396,29 @@ fn option_payload(library: &Library, option: &DoubtOption) -> DoubtOptionPayload
 }
 
 fn card(library: &Library, doubt: &Doubt) -> Result<DoubtCardPayload, String> {
-    let mut citations = Citations::new(library);
-    let quotes: Vec<CitationPayload> = doubt
+    let evidence: Vec<Evidence> = doubt
         .evidence
         .iter()
-        .filter_map(|quote| {
-            citations.citation(&Evidence {
-                id: Id::nil(),
-                item_id: None,
-                person_id: None,
-                change_id: None,
-                role: quote.role,
-                version_id: quote.version_id,
-                segment_id: quote.segment_id,
-                recording_note_id: quote.recording_note_id,
-                char_start: quote.char_start,
-                char_end: quote.char_end,
-                quote: quote.quote.clone(),
-                created_at: doubt.created_at,
-            })
+        .map(|quote| Evidence {
+            id: Id::nil(),
+            item_id: None,
+            person_id: None,
+            change_id: None,
+            role: quote.role,
+            version_id: quote.version_id,
+            segment_id: quote.segment_id,
+            recording_note_id: quote.recording_note_id,
+            char_start: quote.char_start,
+            char_end: quote.char_end,
+            quote: quote.quote.clone(),
+            created_at: doubt.created_at,
         })
+        .collect();
+    let mut citations = Citations::new();
+    citations.read(library, &evidence).map_err(storage_error)?;
+    let quotes: Vec<CitationPayload> = evidence
+        .iter()
+        .filter_map(|quote| citations.citation(quote))
         .collect();
     let source = match library.doubt_source(doubt).map_err(storage_error)? {
         Some(id) => library
