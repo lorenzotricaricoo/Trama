@@ -526,6 +526,10 @@ doubts-pick-assign = { $count ->
 }
 doubts-pick-is = È { $name }
 doubts-pick-merge-into = Unisci a «{ $name }»
+doubts-pick-name-taken = «{ $name }» è già un nome nella libreria: sceglilo dall’elenco.
+doubts-pick-archived = «{ $name }» è un progetto archiviato: per sceglierlo, toglilo prima dall’archivio.
+doubts-pick-create-instead = Al posto di «{ $name }»: si crea un solo nuovo progetto per volta.
+doubts-changed = Nel frattempo questo dubbio è cambiato: l’ho riletto.
 
 ## Il lavoro del curatore su una fonte (pagine del meeting e della nota)
 

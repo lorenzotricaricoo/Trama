@@ -28,7 +28,9 @@ import { spring } from '../motion';
 import { ArrowCounterClockwiseIcon, CheckIcon, SealQuestionIcon } from '../ui/icons';
 import { ReadFailed } from '../ui/ReadFailed';
 import {
+  DOUBT_CHANGED,
   DOUBT_KINDS,
+  NAME_TAKEN,
   answerDoubt,
   listDoubts,
   reopenDoubt,
@@ -36,6 +38,7 @@ import {
   unanswerDoubt,
   type DoubtCard,
   type OtherAnswer,
+  type PickRetry,
   type ProjectOverrides,
 } from './api';
 import {
@@ -124,7 +127,7 @@ interface StackCardProps {
   /** The top card shows the editor of a new project, or the picker of another answer. */
   editing: Mode | null;
   /** For the picker: the choice of an answer that could not be saved. */
-  retry: OtherAnswer | null;
+  retry: PickRetry | null;
   flow: Flow;
   /** How far the top card is dragged, from 0 to 1: the cards below rise with it. */
   lift: MotionValue<number>;
@@ -324,7 +327,7 @@ export default function DoubtsScreen({
   const [session, setSession] = useState<string[]>([]);
   const [editing, setEditing] = useState<Editing | null>(null);
   /** The choices of answers naming other records that could not be saved, by doubt. */
-  const [retries, setRetries] = useState<ReadonlyMap<string, OtherAnswer>>(new Map());
+  const [retries, setRetries] = useState<ReadonlyMap<string, PickRetry>>(new Map());
   const [flow, setFlow] = useState<Flow>({ direction: 1, undo: false, reduced });
   const [status, setStatus] = useState('');
   const lift = useMotionValue(0);
@@ -406,17 +409,28 @@ export default function DoubtsScreen({
   const loadFailed = query.status === 'failed' && cards === null;
   const relistFailed = query.status === 'failed' && cards !== null;
 
-  /** Sends a step to the core after the others; on failure, `undo` puts it back. */
+  const relist = query.retry;
+  /**
+   * Sends a step to the core after the others; on failure, `undo` puts it back, told why.
+   * A card out of date (the doubt changed meanwhile) is read again rather than tried again;
+   * a name someone has is said in the picker, which comes back.
+   */
   const run = useCallback(
-    (ids: readonly string[], work: () => Promise<void>, undo: () => void) => {
+    (ids: readonly string[], work: () => Promise<void>, undo: (code: string | null) => void) => {
       const held = pending.current;
       for (const id of ids) held.set(id, (held.get(id) ?? 0) + 1);
       chain.current = chain.current
         .then(work)
         .catch((error: unknown) => {
           console.error('Cannot save the answer to a doubt', error);
-          undo();
-          onNotice(t('doubts-failed'));
+          const code = typeof error === 'string' ? error : null;
+          undo(code);
+          if (code === DOUBT_CHANGED) {
+            onNotice(t('doubts-changed'));
+            relist();
+          } else if (code !== NAME_TAKEN) {
+            onNotice(t('doubts-failed'));
+          }
         })
         .finally(() => {
           for (const id of ids) {
@@ -426,7 +440,7 @@ export default function DoubtsScreen({
           }
         });
     },
-    [onNotice, t],
+    [onNotice, relist, t],
   );
 
   const headId = queue[0];
@@ -495,16 +509,18 @@ export default function DoubtsScreen({
     run(
       [id, ...together],
       () => answerDoubt(id, choice.option, overrides, other?.answer),
-      () => {
+      (code) => {
         const back = new Set([id, ...together]);
         setQueue((current) => [id, ...wasQueued, ...current.filter((other) => !back.has(other))]);
         setSkipped((current) => [...current.filter((other) => !back.has(other)), ...wasSkipped]);
         setLog((current) =>
           [...current.filter((other) => other.seq !== step.seq), ...dropped].sort(bySeq),
         );
-        // The card comes back with the picker open on the same choice.
-        if (other) {
-          setRetries((current) => new Map(current).set(id, other.answer));
+        // The card comes back with the picker open on the same choice; out of date, it
+        // comes back as the core has it now.
+        if (other && code !== DOUBT_CHANGED) {
+          const reason = code === NAME_TAKEN ? 'nameTaken' : 'failed';
+          setRetries((current) => new Map(current).set(id, { answer: other.answer, reason }));
           setEditing((current) => current ?? { id, mode: 'pick' });
         }
       },
@@ -739,6 +755,8 @@ export default function DoubtsScreen({
                     onEdit={(on) => {
                       const was = editing?.mode;
                       setEditing(on ? { id: card.id, mode: 'edit' } : null);
+                      // Back from the picker: the choice that failed is let go.
+                      if (!on) setRetries((current) => without(current, card.id));
                       if (!on) refocus(was === 'pick' ? '[data-top] [data-pick]' : undefined);
                     }}
                     onConfirmEdit={(overrides) => {

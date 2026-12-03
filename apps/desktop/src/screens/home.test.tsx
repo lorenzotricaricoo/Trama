@@ -162,6 +162,7 @@ const DOUBT: DoubtCard = {
     stale: false,
     quietSince: null,
     excluded: [],
+    preselected: [],
   },
 };
 

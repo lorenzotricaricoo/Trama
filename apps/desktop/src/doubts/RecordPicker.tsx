@@ -17,7 +17,7 @@ import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import { useCoreQuery } from '../knowledge/useCoreQuery';
 import { MagnifyingGlassIcon, PlusIcon, WarningIcon, XIcon } from '../ui/icons';
 import { ReadFailed } from '../ui/ReadFailed';
-import type { DoubtCard, OtherAnswer } from './api';
+import type { DoubtCard, OtherAnswer, PickRetry } from './api';
 import { folded, type PickKind } from './choices';
 
 /** The row that creates a record with the name typed. */
@@ -35,6 +35,7 @@ interface PickRecord {
   /** For a project. */
   icon: string | null;
   color: ProjectColor | null;
+  archived: boolean;
 }
 
 /** The records to choose among, as the core lists them. */
@@ -48,27 +49,26 @@ async function readRecords(kind: PickKind['records']): Promise<PickRecord[]> {
       isMe: person.isMe,
       icon: null,
       color: null,
+      archived: false,
     }));
   }
-  // An archived project is not offered: the curator no longer assigns sources to it.
-  return (await listProjects())
-    .filter((project) => !project.archived)
-    .map((project) => ({
-      id: project.id,
-      name: project.name,
-      detail: project.description,
-      aliases: project.aliases,
-      isMe: false,
-      icon: project.icon,
-      color: project.color,
-    }));
+  return (await listProjects()).map((project) => ({
+    id: project.id,
+    name: project.name,
+    detail: project.description,
+    aliases: project.aliases,
+    isMe: false,
+    icon: project.icon,
+    color: project.color,
+    archived: project.archived,
+  }));
 }
 
 interface RecordPickerProps {
   card: DoubtCard;
   kind: PickKind;
   /** The choice of an answer that could not be saved, to give again. */
-  initial: OtherAnswer | null;
+  initial: PickRetry | null;
   onBack: () => void;
   /** Answers with the records chosen; `label` says what was chosen. */
   onConfirm: (answer: OtherAnswer, label: string) => void;
@@ -88,26 +88,44 @@ export function RecordPicker({ card, kind, initial, onBack, onConfirm }: RecordP
     kinds: [people ? 'people' : 'projects'],
   });
   const [input, setInput] = useState('');
-  const [ids, setIds] = useState<string[]>(initial?.ids ?? []);
-  const [newName, setNewName] = useState<string | null>(initial?.newName ?? null);
+  // An assignment starts with its proposed project ticked: "both" is one more tick.
+  const [ids, setIds] = useState<string[]>(
+    initial?.answer.ids ?? (kind.multiple ? card.subject.preselected : []),
+  );
+  const [newName, setNewName] = useState<string | null>(initial?.answer.newName ?? null);
 
   const all = useMemo(() => query.data ?? [], [query.data]);
   const excluded = useMemo(() => new Set(card.subject.excluded), [card.subject.excluded]);
-  const offered = useMemo(() => all.filter((record) => !excluded.has(record.id)), [all, excluded]);
+  // An archived project is not offered: the curator no longer assigns sources to it.
+  const offered = useMemo(
+    () => all.filter((record) => !excluded.has(record.id) && !record.archived),
+    [all, excluded],
+  );
   const byId = useMemo(() => new Map(all.map((record) => [record.id, record])), [all]);
   const nameOf = (record: PickRecord) => (people ? personName(t, record) : record.name);
 
   const typed = input.trim().replace(/\s+/g, ' ');
-  // A name typed that nobody has can be created; one somebody has is that record.
-  const taken =
-    typed === '' ||
-    all.some(
-      (record) =>
-        folded(record.name) === folded(typed) ||
-        record.aliases.some((alias) => folded(alias) === folded(typed)),
-    );
-  const createRow = !taken && query.status === 'ready';
+  // A name typed that nobody has can be created; one somebody has is that record, and an
+  // archived project's name says so rather than make a second one.
+  const owner =
+    typed === ''
+      ? undefined
+      : all.find(
+          (record) =>
+            folded(record.name) === folded(typed) ||
+            record.aliases.some((alias) => folded(alias) === folded(typed)),
+        );
+  const createRow = typed !== '' && owner === undefined && query.status === 'ready';
+  const archivedOwner = owner?.archived ? owner : undefined;
   const newSelected = newName !== null && folded(newName) === folded(typed);
+  // One new project at a time: another name typed takes the place of the one ticked.
+  const replacing = kind.multiple && newName !== null && !newSelected ? newName : null;
+  const notice =
+    initial === null
+      ? null
+      : initial.reason === 'nameTaken'
+        ? t('doubts-pick-name-taken', { name: initial.answer.newName ?? '' })
+        : t('doubts-pick-answer-failed');
 
   // What is chosen, each with how to take it out again.
   const chosen = [
@@ -156,7 +174,11 @@ export function RecordPicker({ card, kind, initial, onBack, onConfirm }: RecordP
     const next = new Set<Key>(keys);
     if (!kind.multiple) {
       const [key] = [...next];
-      if (key === undefined) return;
+      // ↵ on the row already chosen (after an answer that failed) gives it again.
+      if (key === undefined) {
+        confirmChosen();
+        return;
+      }
       const answer =
         key === NEW_KEY ? { ids: [], newName: typed } : { ids: [String(key)], newName: null };
       setIds(answer.ids);
@@ -214,10 +236,10 @@ export function RecordPicker({ card, kind, initial, onBack, onConfirm }: RecordP
     >
       <h2 className="ds-q">{title}</h2>
       <p className="ds-pick-note">{note}</p>
-      {initial && (
+      {notice && (
         <p className="ds-pick-failed" role="alert">
           <WarningIcon aria-hidden />
-          {t('doubts-pick-answer-failed')}
+          {notice}
         </p>
       )}
       {query.status === 'failed' ? (
@@ -260,6 +282,11 @@ export function RecordPicker({ card, kind, initial, onBack, onConfirm }: RecordP
               ))}
             </div>
           )}
+          {archivedOwner && (
+            <p className="ds-pick-note ds-pick-archived" role="status">
+              {t('doubts-pick-archived', { name: archivedOwner.name })}
+            </p>
+          )}
           <ListBox
             className="ds-pick-list"
             aria-label={t(people ? 'doubts-pick-list-people' : 'doubts-pick-list-projects')}
@@ -268,7 +295,7 @@ export function RecordPicker({ card, kind, initial, onBack, onConfirm }: RecordP
             selectedKeys={selectedKeys}
             onSelectionChange={onSelectionChange}
             renderEmptyState={() =>
-              query.status === 'ready' ? (
+              query.status === 'ready' && !archivedOwner ? (
                 <div className="ds-pick-empty">
                   {typed === ''
                     ? t(people ? 'doubts-pick-empty-people' : 'doubts-pick-empty-projects')
@@ -325,6 +352,11 @@ export function RecordPicker({ card, kind, initial, onBack, onConfirm }: RecordP
                       name: typed,
                     })}
                   </span>
+                  {replacing !== null && (
+                    <span className="ds-pick-detail">
+                      {t('doubts-pick-create-instead', { name: replacing })}
+                    </span>
+                  )}
                 </span>
               </ListBoxItem>
             )}

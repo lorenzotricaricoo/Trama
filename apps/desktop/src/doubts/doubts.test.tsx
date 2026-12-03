@@ -21,6 +21,8 @@ const core = vi.hoisted(() => ({
   revision: 0,
   /** Commands that fail, as `cmd` or `cmd:id`. */
   failing: new Set<string>(),
+  /** Commands that fail once with an error code, as the core says it. */
+  codes: new Map<string, string>(),
   /** Answers that wait until the test lets them reach the core. */
   holding: false,
   held: [] as (() => void)[],
@@ -35,6 +37,11 @@ vi.mock('@tauri-apps/api/core', () => ({
     core.calls.push({ cmd, args });
     if (core.failing.has(cmd) || core.failing.has(`${cmd}:${String(args.id)}`)) {
       return Promise.reject(new Error(`${cmd} failed`));
+    }
+    const code = core.codes.get(cmd);
+    if (code !== undefined) {
+      core.codes.delete(cmd);
+      return Promise.reject(code);
     }
     switch (cmd) {
       case 'list_doubts':
@@ -107,6 +114,7 @@ const SUBJECT: DoubtCard['subject'] = {
   stale: false,
   quietSince: null,
   excluded: [],
+  preselected: [],
 };
 
 function doubt(overrides: Partial<DoubtCard> & Pick<DoubtCard, 'id' | 'kind'>): DoubtCard {
@@ -306,6 +314,7 @@ beforeEach(() => {
   core.held = [];
   core.people = PEOPLE;
   core.projects = PROJECTS;
+  core.codes = new Map();
 });
 
 describe('Doubts (flow F5)', () => {
@@ -1120,5 +1129,140 @@ describe('Another person or project (#148)', () => {
     expect(await heading('All clear')).toBeInTheDocument();
     await waitFor(() => expect(commands('answer_doubt')).toHaveLength(2));
     expect(commands('answer_doubt')[1]?.args.other).toEqual({ ids: ['luca'], newName: null });
+  });
+
+  it('gives the chosen person again with ↵ after an answer that failed', async () => {
+    core.doubts = [SOMEONE];
+    core.failing.add('answer_doubt');
+    const { user } = renderScreen();
+    await heading(/Marco B./);
+    await user.keyboard('3');
+    await picker('Who is “Marco B.”?');
+    await user.keyboard('luca{Enter}');
+    const group = await picker('Who is “Marco B.”?');
+    await within(group).findByRole('alert');
+    core.failing.delete('answer_doubt');
+    // The row chosen before is still chosen: ↵ on it answers, it does not let it go.
+    await user.clear(within(group).getByLabelText('Search people'));
+    await user.keyboard('luca{Enter}');
+    expect(await heading('All clear')).toBeInTheDocument();
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(2));
+    expect(commands('answer_doubt')[1]?.args.other).toEqual({ ids: ['luca'], newName: null });
+  });
+
+  it('lets the failed choice go when the picker is left with Esc', async () => {
+    core.doubts = [SOMEONE];
+    core.failing.add('answer_doubt');
+    const { user } = renderScreen();
+    await heading(/Marco B./);
+    await user.keyboard('3');
+    let group = await picker('Who is “Marco B.”?');
+    await user.click(await within(group).findByRole('option', { name: /Luca Verdi/ }));
+    group = await picker('Who is “Marco B.”?');
+    expect(await within(group).findByRole('alert')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: /It's someone else/ }));
+    group = await picker('Who is “Marco B.”?');
+    expect(within(group).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('starts an assignment with its proposed project ticked, so both can be chosen', async () => {
+    const assignment = doubt({
+      id: 'd6',
+      kind: 'assignment',
+      subject: {
+        ...SUBJECT,
+        project: { name: 'Orsa', description: '', icon: 'cube', color: 'pc5' },
+        preselected: ['orsa'],
+      },
+    });
+    core.doubts = [assignment];
+    const { user } = renderScreen();
+    await heading('Does this source belong to “Orsa”?');
+    await user.click(screen.getByRole('button', { name: /Another project/ }));
+    const group = await picker('Which projects does this source belong to?');
+    const list = within(group).getByRole('listbox', { name: 'Projects' });
+    expect(await within(list).findByRole('option', { name: /^Orsa/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await user.click(within(list).getByRole('option', { name: /Website/ }));
+    await user.click(within(group).getByRole('button', { name: /Assign to 2 projects/ }));
+    await waitFor(() =>
+      expect(commands('answer_doubt')[0]?.args.other).toEqual({
+        ids: ['orsa', 'website'],
+        newName: null,
+      }),
+    );
+  });
+
+  it('says a name belongs to an archived project rather than make it again', async () => {
+    core.doubts = [NEW_PROJECT];
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('4');
+    const group = await picker('Which projects does this source belong to?');
+    await within(group).findByRole('option', { name: /Website/ });
+    await user.keyboard('old intranet');
+    expect(
+      await within(group).findByText(
+        '“Old intranet” is an archived project. Take it out of the archive to choose it.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(group).queryByRole('option', { name: /Create the project/ })).toBeNull();
+  });
+
+  it('says that a second new project takes the place of the first', async () => {
+    core.doubts = [NEW_PROJECT];
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('4');
+    const group = await picker('Which projects does this source belong to?');
+    const list = within(group).getByRole('listbox', { name: 'Projects' });
+    await within(list).findByRole('option', { name: /Website/ });
+    await user.keyboard('Alpha');
+    await user.click(
+      await within(list).findByRole('option', { name: /Create the project “Alpha”/ }),
+    );
+    await user.clear(within(group).getByLabelText(/^Search/));
+    await user.keyboard('Beta');
+    expect(
+      await within(list).findByRole('option', {
+        name: /Create the project “Beta”.*Instead of “Alpha”: one new project at a time\./,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('reads the doubts again when one changed meanwhile, instead of asking to try again', async () => {
+    core.doubts = [SOMEONE];
+    core.codes.set('answer_doubt', 'doubt_changed');
+    const { user, onNotice } = renderScreen();
+    await heading(/Marco B./);
+    await user.keyboard('3');
+    const group = await picker('Who is “Marco B.”?');
+    await user.click(await within(group).findByRole('option', { name: /Luca Verdi/ }));
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith('This doubt changed meanwhile, so I read it again.'),
+    );
+    expect(onNotice).not.toHaveBeenCalledWith("Couldn't save the answer. Try again.");
+    await waitFor(() => expect(commands('list_doubts').length).toBeGreaterThan(1));
+    expect(screen.queryByRole('group', { name: 'Who is “Marco B.”?' })).not.toBeInTheDocument();
+  });
+
+  it('says in the picker that the new name is someone’s', async () => {
+    core.doubts = [SOMEONE];
+    core.codes.set('answer_doubt', 'name_taken');
+    const { user, onNotice } = renderScreen();
+    await heading(/Marco B./);
+    await user.keyboard('3');
+    let group = await picker('Who is “Marco B.”?');
+    await within(group).findByRole('option', { name: /Luca Verdi/ });
+    await user.keyboard('Giulia Neri');
+    await user.click(await within(group).findByRole('option', { name: /Giulia Neri/ }));
+    group = await picker('Who is “Marco B.”?');
+    expect(await within(group).findByRole('alert')).toHaveTextContent(
+      '“Giulia Neri” is already a name in the library: choose it from the list.',
+    );
+    expect(onNotice).not.toHaveBeenCalled();
   });
 });
