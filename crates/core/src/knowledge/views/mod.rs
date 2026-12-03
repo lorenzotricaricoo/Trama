@@ -19,6 +19,7 @@ pub mod history;
 pub mod home;
 pub mod lists;
 pub mod pages;
+pub mod search;
 pub mod source;
 
 use std::collections::{HashMap, HashSet};
