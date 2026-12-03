@@ -62,9 +62,11 @@ only by the Rust curator, on S21, S22, S23 and S25 (see [below](#running-the-rus
 Python runner sends every source whole.
 
 The thresholds of [ADR 0009](../adr/0009-curator-pipeline.md#calibration-record) were
-measured on 1–4 minute sources sent whole, in **Italian only**, and the two long meetings
-failed in that run (#140). What is still to measure is in
-[the checklist](#to-measure-split-sources-and-english-177).
+measured on 1–4 minute sources sent whole, in Italian, and the two long meetings failed
+in that run (#140). The run of 3 December 2026 (#177) measured the long meetings read in
+parts, and S24 in English: the record has its numbers, and what is still to measure is in
+[the checklist](#to-measure-split-sources-and-english-177). Linking is not measured on
+split sources: the Rust `curator_eval` example does not run it.
 
 ## Layout
 
@@ -118,11 +120,15 @@ by a model.
   right), people named by first name only, two people with similar names (Marina
   Rossetti and Martina Rosati, each misheard once), a recap that repeats earlier items,
   and three actions of S20 closed next to look-alike new ones. Its ground truth: 10
-  people, 7 decisions, 27 actions, 7 requirements and 3 open questions, plus 16 optional
+  people, 7 decisions, 27 actions, 7 requirements and 3 open questions, plus 24 optional
   items for what is said only in passing or as a plan (who updates the intranet, the
   remote hires staying until the Friday of the next week, Sara's reminder to Nadia about
   the badges...). A test checks that these do not take the scored items they sit next
   to.
+- The optional items of S21, S22 and S25 include 33 added after the run of #177: things
+  the transcripts do say (a parked idea, a side commitment, a rule said again) that the
+  models recorded and the truth had left out. They were checked against the scored items:
+  the right items of that run stayed the same.
 - English: S24, a 2-minute meeting with deadlines such as "by Monday" and "by the end of
   the month".
 
@@ -182,8 +188,13 @@ of one cheap model costs a few cents (see `estimate`).
    it never reaches the shell history:
 
    ```sh
-   security add-generic-password -U -a "$USER" -s <keychain-service> -w
+   security add-generic-password -U -a api-key -s <keychain-service> -w
    ```
+
+   Use the account `api-key`, as the app does (`KEY_ACCOUNT` in
+   `crates/core/src/providers/secrets.rs`). `evaluate.py` finds the item by its service
+   only, but the Rust `curator_eval` example looks it up by service **and** account, so an
+   item created with `-a "$USER"` works for the first and is not found by the second.
 
 2. **Point the evaluation at the provider** with two variables, in the shell only. Never
    write the URL or the key in a file of the repository:
@@ -336,8 +347,9 @@ versioned as `curator-v4`, and writes `calls.jsonl` in the format above with
 
 ## Languages
 
-The curator has been measured **in Italian only**: the 22 sources of the calibration
-record are Italian, and so is every prompt example. The app sends the prompts in the
+The curator has been measured in Italian, and on one English source (S24, in the run of
+3 December 2026): the 22 sources of the first calibration record are Italian, and so is
+every prompt example. The app sends the prompts in the
 language of the source (they say "Italian" where they mean it, and `curator::prompt`
 swaps the name), and the thresholds are the same for every language, so they hold for
 another one only if the confidence of the models behaves the same there. That is not
@@ -349,8 +361,9 @@ runners now send it in English (#177). They take the language of each case from 
 source: the Rust eval (`CaseSource::language`) and the Python pipeline (`language_of`
 in `curator_eval/prompts.py`) swap "Italian" for the language in the prompts and schemas,
 as the app does. The prompts and schemas of an Italian source are unchanged byte for
-byte, so the calibration holds for them. S24 has not been measured yet: its numbers come
-with the paid run below.
+byte, so the calibration holds for them. S24 was measured with `claude-haiku-5-5` on 3
+December 2026: every item right and at or above 0.8, every deadline right (see the
+[calibration record](../adr/0009-curator-pipeline.md#calibration-record)).
 
 Read S24's numbers with care: it measures English **output** with an Italian
 **structure**. The labels and header lines of the meeting ("Io", "Altri", "Tracce:",
@@ -371,9 +384,10 @@ new measurement.
 
 The thresholds of `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5` (0.8)
 come from sources sent whole, and the long meetings failed in that run. Since #142 the
-app reads a long meeting in parts and keeps each item at its highest confidence, which
-nobody has measured. The run is paid and started by the maintainer; it changes nothing
-in the repository until its numbers are in.
+app reads a long meeting in parts and keeps each item at its highest confidence. The run
+of 3 December 2026 measured it (the numbers and what they mean are in the
+[calibration record](../adr/0009-curator-pipeline.md#calibration-record)); the commands
+below repeat it. It is paid and started by the maintainer.
 
 Before starting:
 
@@ -403,28 +417,34 @@ and under **Recorded items** the numbers of the model: repeats, recorded, right,
 above, right at or above, right below, borderline. The log line and the `parts` field
 of `calls.jsonl` must say 3 parts for S21, 4 for S22, 2 for S23 and 5 for S25.
 
-- [ ] **S21** at 0.8, `claude-haiku-5-5`, 3 repeats
-- [ ] **S22** at 0.8, same
-- [ ] **S23**, the source read in two parts, at 0.8, same. Also check that the items
-  recapped in its second part are not doubled (the actions of the extraction in
-  `calls.jsonl` against the 14 of its ground truth) and that the action it closes (S19)
-  is linked
-- [ ] **S25**, the long source with recognition errors, at 0.8, same. Its recap near the
-  end repeats items said in earlier parts: check they are not doubled (27 actions in its
-  ground truth, 7 more optional), and that the three actions of S20 it closes are linked
-- [ ] The same four for `claude-sonnet-5-5` (1 repeat is enough, as in the record), with
+- [x] **S21** at 0.8, `claude-haiku-5-5`, 3 repeats (3 December 2026)
+- [x] **S22** at 0.8, same
+- [x] **S23**, the source read in two parts, at 0.8, same. Its recap is not doubled:
+  17.7 actions kept per repeat against 12 scored and 2 optional, and about one recap copy
+  per run; 96% of its items at or above 0.8 are right
+- [ ] **S23**: the action it closes (S19) is linked. Not measured: the Rust example does
+  not run linking
+- [x] **S25**, the long source with recognition errors, at 0.8, same. Its recap **is**
+  doubled: 47 actions kept per repeat (Sonnet 51) against 27 scored and 8 optional, and
+  recap copies are the largest class of its wrong items
+- [ ] **S25**: the three actions of S20 it closes are linked. Not measured, as for S23
+- [x] The same four for `claude-sonnet-5-5` (1 repeat), with
   `--model claude-sonnet-5-5 --label claude-sonnet-5-5 --price-in 2.20 --price-out 11.00`
-- [ ] Compare with the [calibration record](../adr/0009-curator-pipeline.md#calibration-record),
+- [x] Compare with the [calibration record](../adr/0009-curator-pipeline.md#calibration-record),
   measured when the items below the threshold were asked about: `claude-haiku-5-5` at 0.8
-  had 71% of the items at or above it, and 77% of the errors of the items below it.
-  Change a threshold only if the split sources ask for it, and say why in the pull
-  request
-- [ ] Update the calibration record in ADR 0009: the split sources, the date, the prompt,
-  and the languages measured (Italian, and English for S24). If a
-  threshold changes, change `thresholds.json` and `thresholds.rs` together; if the prompt
-  changes, `prompt` in `thresholds.json` must follow (a test checks it)
-- [ ] S24, English (the runners now send it in English, see [Languages](#languages)):
+  had 71% of the items at or above it, and 77% of the errors of the items below it. On
+  S21, S22 and S25: 43% and 72%. The thresholds do not change: most errors are copies of
+  right items, which no threshold removes
+- [x] Update the calibration record in ADR 0009: the split sources, the date, the prompt,
+  and the languages measured (Italian, and English for S24)
+- [x] S24, English (the runners now send it in English, see [Languages](#languages)):
   `--sources S24 --repeats 3`, same command, folder `split-haiku-S24`
+- [ ] Measure the links on split sources: the Rust example would need a linking step, or
+  the linking cases of S23 and S25 run through `evaluate.py run --tasks linking`
+- [ ] Measure again after copies across parts and kinds are merged (recaps, a fact
+  recorded as a decision and as a requirement): the precision at or above 0.8 should
+  approach the ~90% of the items left after removing the copies by hand
+- [ ] `claude-opus-5-5` on the split sources: not run
 
 ## Page writing
 
