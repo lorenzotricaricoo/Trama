@@ -10,11 +10,13 @@
 //! - [`source`]: what the curator made of one source.
 //! - [`search`]: what the command bar finds in the knowledge.
 //! - [`trash`]: the sources in the trash, and the counts of the Sources filters.
+//! - [`doubts`]: the cards of the Doubts screen.
 //!
 //! Each view reads its records in bulk ([`crate::storage`]'s `*_by_ids`, `items_evidence`,
 //! `mentions`, …) and then builds the payload in memory with a [`Directory`] of every
 //! project and person and the [`Citations`] of the quotes it shows.
 
+pub mod doubts;
 pub mod history;
 pub mod home;
 pub mod lists;

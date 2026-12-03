@@ -1,0 +1,1338 @@
+{
+  "d_assignment": {
+    "confidence": 0.6,
+    "createdAt": 1800002460000,
+    "id": "d_assignment",
+    "kind": "assignment",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "project:elan",
+        "person": null,
+        "project": "Élan"
+      },
+      {
+        "key": "project:gone",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": null,
+        "charEnd": 22,
+        "charStart": 18,
+        "quote": "Lyra",
+        "role": "mentioned",
+        "sourceId": "roadmap"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "roadmap",
+      "kind": "note",
+      "occurredAt": 1800001260000,
+      "preview": "Roadmap",
+      "status": null,
+      "title": "",
+      "updatedAt": 1800001260000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "roadmap",
+        "kind": "note",
+        "occurredAt": 1800001260000,
+        "preview": "Roadmap",
+        "status": null,
+        "title": "",
+        "updatedAt": 1800001260000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "vega",
+        "elan",
+        "gone"
+      ],
+      "itemKind": null,
+      "other": null,
+      "preselected": [
+        "lyra"
+      ],
+      "project": {
+        "color": null,
+        "description": "",
+        "icon": null,
+        "name": "Lyra"
+      },
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    }
+  },
+  "d_assignment_gone": {
+    "confidence": 0.6,
+    "createdAt": 1800002580000,
+    "id": "d_assignment_gone",
+    "kind": "assignment",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800001080000
+    },
+    "sources": [],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "lyra"
+      ],
+      "itemKind": null,
+      "other": null,
+      "preselected": [
+        "gone"
+      ],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    }
+  },
+  "d_assignment_merged": {
+    "confidence": 0.6,
+    "createdAt": 1800002520000,
+    "id": "d_assignment_merged",
+    "kind": "assignment",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": 60000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "We start Nova with the client",
+        "role": "mentioned",
+        "sourceId": "kickoff"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800001080000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800001080000
+      }
+    ],
+    "state": "skipped",
+    "subject": {
+      "excluded": [
+        "lyra"
+      ],
+      "itemKind": null,
+      "other": null,
+      "preselected": [
+        "vega"
+      ],
+      "project": {
+        "color": "pc2",
+        "description": "The client portal",
+        "icon": "rocket",
+        "name": "Vega"
+      },
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    }
+  },
+  "d_close_action": {
+    "confidence": 0.6,
+    "createdAt": 1800003120000,
+    "id": "d_close_action",
+    "kind": "closeAction",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": 120000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Marco sends the keys",
+        "role": "closed",
+        "sourceId": "kickoff"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800001080000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800001080000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [],
+      "itemKind": "action",
+      "other": "Marco resends the keys",
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": "Marco sends the keys",
+      "updates": false
+    }
+  },
+  "d_close_action_stale": {
+    "confidence": 0.6,
+    "createdAt": 1800003180000,
+    "id": "d_close_action_stale",
+    "kind": "closeAction",
+    "options": [
+      {
+        "key": "done",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "open",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "dropped",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "done",
+    "quotes": [
+      {
+        "atMs": 120000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Marco sends the keys",
+        "role": "opened",
+        "sourceId": "kickoff"
+      },
+      {
+        "atMs": null,
+        "charEnd": 8,
+        "charStart": 0,
+        "quote": "We start",
+        "role": "mentioned",
+        "sourceId": "weekly"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800001080000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800001080000
+      },
+      {
+        "durationMs": null,
+        "id": "weekly",
+        "kind": "note",
+        "occurredAt": 1800001140000,
+        "preview": "We start Nova with the client in January.",
+        "status": null,
+        "title": "Weekly",
+        "updatedAt": 1800001140000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [],
+      "itemKind": "action",
+      "other": null,
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": 1800003600000,
+      "stale": true,
+      "text": "Marco sends the keys",
+      "updates": false
+    }
+  },
+  "d_item_new": {
+    "confidence": 0.6,
+    "createdAt": 1800002880000,
+    "id": "d_item_new",
+    "kind": "item",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": 180000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "The portal goes live",
+        "role": "opened",
+        "sourceId": "kickoff"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800001080000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800001080000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [],
+      "itemKind": "openQuestion",
+      "other": null,
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": "When does the portal go live?",
+      "updates": false
+    }
+  },
+  "d_item_update": {
+    "confidence": 0.6,
+    "createdAt": 1800002940000,
+    "id": "d_item_update",
+    "kind": "item",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": 180000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "The portal goes live",
+        "role": "updated",
+        "sourceId": "kickoff"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800001080000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800001080000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [],
+      "itemKind": "decision",
+      "other": "The portal goes live in March",
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": "The portal goes live in May",
+      "updates": true
+    }
+  },
+  "d_item_update_bare": {
+    "confidence": 0.6,
+    "createdAt": 1800003060000,
+    "id": "d_item_update_bare",
+    "kind": "item",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": null,
+        "charEnd": 8,
+        "charStart": 0,
+        "quote": "We start",
+        "role": "mentioned",
+        "sourceId": "weekly"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "weekly",
+      "kind": "note",
+      "occurredAt": 1800001140000,
+      "preview": "We start Nova with the client in January.",
+      "status": null,
+      "title": "Weekly",
+      "updatedAt": 1800001140000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "weekly",
+        "kind": "note",
+        "occurredAt": 1800001140000,
+        "preview": "We start Nova with the client in January.",
+        "status": null,
+        "title": "Weekly",
+        "updatedAt": 1800001140000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [],
+      "itemKind": "openQuestion",
+      "other": "Which budget?",
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": "We start",
+      "updates": true
+    }
+  },
+  "d_item_update_removed": {
+    "confidence": 0.6,
+    "createdAt": 1800003000000,
+    "id": "d_item_update_removed",
+    "kind": "item",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": null,
+        "charEnd": 40,
+        "charStart": 9,
+        "quote": "Nova and Lyra share the login.",
+        "role": "mentioned",
+        "sourceId": "roadmap"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "roadmap",
+      "kind": "note",
+      "occurredAt": 1800001260000,
+      "preview": "Roadmap",
+      "status": null,
+      "title": "",
+      "updatedAt": 1800001260000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "roadmap",
+        "kind": "note",
+        "occurredAt": 1800001260000,
+        "preview": "Roadmap",
+        "status": null,
+        "title": "",
+        "updatedAt": 1800001260000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [],
+      "itemKind": "requirement",
+      "other": "Only SSO",
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": "Shared login",
+      "updates": true
+    }
+  },
+  "d_new_project": {
+    "confidence": 0.6,
+    "createdAt": 1800002220000,
+    "id": "d_new_project",
+    "kind": "newProject",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": null,
+        "charEnd": 13,
+        "charStart": 9,
+        "quote": "Nova",
+        "role": "mentioned",
+        "sourceId": "weekly"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "weekly",
+      "kind": "note",
+      "occurredAt": 1800001140000,
+      "preview": "We start Nova with the client in January.",
+      "status": null,
+      "title": "Weekly",
+      "updatedAt": 1800001140000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "weekly",
+        "kind": "note",
+        "occurredAt": 1800001140000,
+        "preview": "We start Nova with the client in January.",
+        "status": null,
+        "title": "Weekly",
+        "updatedAt": 1800001140000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "vega"
+      ],
+      "itemKind": null,
+      "other": null,
+      "preselected": [],
+      "project": {
+        "color": null,
+        "description": "The new client",
+        "icon": null,
+        "name": "Nova"
+      },
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    }
+  },
+  "d_new_project_roadmap": {
+    "confidence": 0.6,
+    "createdAt": 1800002280000,
+    "id": "d_new_project_roadmap",
+    "kind": "newProject",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": null,
+        "charEnd": 13,
+        "charStart": 9,
+        "quote": "Nova",
+        "role": "mentioned",
+        "sourceId": "roadmap"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "roadmap",
+      "kind": "note",
+      "occurredAt": 1800001260000,
+      "preview": "Roadmap",
+      "status": null,
+      "title": "",
+      "updatedAt": 1800001260000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "roadmap",
+        "kind": "note",
+        "occurredAt": 1800001260000,
+        "preview": "Roadmap",
+        "status": null,
+        "title": "",
+        "updatedAt": 1800001260000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "vega",
+        "elan",
+        "gone"
+      ],
+      "itemKind": null,
+      "other": null,
+      "preselected": [],
+      "project": {
+        "color": "pc5",
+        "description": "The new client",
+        "icon": "star",
+        "name": "Nova"
+      },
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    }
+  },
+  "d_new_project_run": {
+    "confidence": 0.6,
+    "createdAt": 1800002400000,
+    "id": "d_new_project_run",
+    "kind": "newProject",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800001080000
+    },
+    "sources": [],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "lyra"
+      ],
+      "itemKind": null,
+      "other": null,
+      "preselected": [],
+      "project": {
+        "color": null,
+        "description": "The new client",
+        "icon": null,
+        "name": "Nova"
+      },
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    }
+  },
+  "d_new_project_trashed": {
+    "confidence": 0.6,
+    "createdAt": 1800002340000,
+    "id": "d_new_project_trashed",
+    "kind": "newProject",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": null,
+        "charEnd": 4,
+        "charStart": 0,
+        "quote": "Nova",
+        "role": "mentioned",
+        "sourceId": "trashed"
+      }
+    ],
+    "source": null,
+    "sources": [],
+    "state": "open",
+    "subject": {
+      "excluded": [],
+      "itemKind": null,
+      "other": null,
+      "preselected": [],
+      "project": {
+        "color": null,
+        "description": "The new client",
+        "icon": null,
+        "name": "Nova"
+      },
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    }
+  },
+  "d_no_proposal": {
+    "confidence": 0.6,
+    "createdAt": 1800003360000,
+    "id": "d_no_proposal",
+    "kind": "item",
+    "options": [
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "no",
+    "quotes": [],
+    "source": null,
+    "sources": [],
+    "state": "open",
+    "subject": {
+      "excluded": [],
+      "itemKind": null,
+      "other": null,
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    }
+  },
+  "d_replace": {
+    "confidence": 0.6,
+    "createdAt": 1800003240000,
+    "id": "d_replace",
+    "kind": "replaceDecision",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": 180000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "The portal goes live",
+        "role": "updated",
+        "sourceId": "kickoff"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800001080000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800001080000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [],
+      "itemKind": "decision",
+      "other": "The portal goes live in March",
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": "The portal goes live in April",
+      "updates": false
+    }
+  },
+  "d_replace_new": {
+    "confidence": 0.6,
+    "createdAt": 1800003300000,
+    "id": "d_replace_new",
+    "kind": "replaceDecision",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": 180000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "The portal goes live",
+        "role": "updated",
+        "sourceId": "kickoff"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800001080000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800001080000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [],
+      "itemKind": "decision",
+      "other": "The portal goes live in March",
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": "The portal goes live",
+      "updates": false
+    }
+  },
+  "d_same_person": {
+    "confidence": 0.6,
+    "createdAt": 1800002640000,
+    "id": "d_same_person",
+    "kind": "samePerson",
+    "options": [
+      {
+        "key": "person:marco",
+        "person": "Marco Bassi",
+        "project": null
+      },
+      {
+        "key": "person:g_rossi",
+        "person": "Giulia Rossi",
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "person:marco",
+    "quotes": [
+      {
+        "atMs": 120000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Marco sends the keys",
+        "role": "mentioned",
+        "sourceId": "kickoff"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800001080000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800001080000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "marco_b",
+        "marco",
+        "giulia"
+      ],
+      "itemKind": null,
+      "other": "Marco Bassi",
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": "Marco B.",
+      "updates": false
+    }
+  },
+  "d_same_person_gone": {
+    "confidence": 0.6,
+    "createdAt": 1800002700000,
+    "id": "d_same_person_gone",
+    "kind": "samePerson",
+    "options": [
+      {
+        "key": "person:ex",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "person:unknown",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "person:ex",
+    "quotes": [],
+    "source": null,
+    "sources": [],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "ex"
+      ],
+      "itemKind": null,
+      "other": null,
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    }
+  },
+  "d_same_project": {
+    "confidence": 0.6,
+    "createdAt": 1800002760000,
+    "id": "d_same_project",
+    "kind": "sameProject",
+    "options": [
+      {
+        "key": "project:vega",
+        "person": null,
+        "project": "Vega"
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "project:vega",
+    "quotes": [
+      {
+        "atMs": 180000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "The portal goes live",
+        "role": "mentioned",
+        "sourceId": "kickoff"
+      },
+      {
+        "atMs": null,
+        "charEnd": 8,
+        "charStart": 0,
+        "quote": "We start",
+        "role": "mentioned",
+        "sourceId": "weekly"
+      },
+      {
+        "atMs": null,
+        "charEnd": 7,
+        "charStart": 0,
+        "quote": "Roadmap",
+        "role": "mentioned",
+        "sourceId": "roadmap"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800001080000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800001080000
+      },
+      {
+        "durationMs": null,
+        "id": "weekly",
+        "kind": "note",
+        "occurredAt": 1800001140000,
+        "preview": "We start Nova with the client in January.",
+        "status": null,
+        "title": "Weekly",
+        "updatedAt": 1800001140000
+      },
+      {
+        "durationMs": null,
+        "id": "roadmap",
+        "kind": "note",
+        "occurredAt": 1800001260000,
+        "preview": "Roadmap",
+        "status": null,
+        "title": "",
+        "updatedAt": 1800001260000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "lyra",
+        "vega"
+      ],
+      "itemKind": null,
+      "other": "Vega",
+      "preselected": [],
+      "project": null,
+      "projects": [
+        {
+          "color": null,
+          "description": "",
+          "icon": null,
+          "id": "lyra",
+          "name": "Lyra",
+          "quotes": [
+            {
+              "atMs": 180000,
+              "charEnd": null,
+              "charStart": null,
+              "quote": "The portal goes live",
+              "role": "mentioned",
+              "sourceId": "kickoff"
+            }
+          ]
+        },
+        {
+          "color": "pc2",
+          "description": "The client portal",
+          "icon": "rocket",
+          "id": "vega",
+          "name": "Vega",
+          "quotes": [
+            {
+              "atMs": null,
+              "charEnd": 8,
+              "charStart": 0,
+              "quote": "We start",
+              "role": "mentioned",
+              "sourceId": "weekly"
+            },
+            {
+              "atMs": null,
+              "charEnd": 7,
+              "charStart": 0,
+              "quote": "Roadmap",
+              "role": "mentioned",
+              "sourceId": "roadmap"
+            }
+          ]
+        }
+      ],
+      "quietSince": null,
+      "stale": false,
+      "text": "Lyra",
+      "updates": false
+    }
+  },
+  "d_same_project_gone": {
+    "confidence": 0.6,
+    "createdAt": 1800002820000,
+    "id": "d_same_project_gone",
+    "kind": "sameProject",
+    "options": [
+      {
+        "key": "project:gone",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "project:gone",
+    "quotes": [],
+    "source": null,
+    "sources": [],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "vega",
+        "gone"
+      ],
+      "itemKind": null,
+      "other": null,
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    }
+  },
+  "order": [
+    "d_new_project",
+    "d_new_project_roadmap",
+    "d_new_project_trashed",
+    "d_new_project_run",
+    "d_assignment",
+    "d_assignment_merged",
+    "d_assignment_gone",
+    "d_same_person",
+    "d_same_person_gone",
+    "d_same_project",
+    "d_same_project_gone",
+    "d_item_new",
+    "d_item_update",
+    "d_item_update_removed",
+    "d_item_update_bare",
+    "d_close_action",
+    "d_close_action_stale",
+    "d_replace",
+    "d_replace_new",
+    "d_no_proposal"
+  ]
+}
