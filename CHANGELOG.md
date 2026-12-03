@@ -5,6 +5,14 @@ All notable changes to Trama are listed here. Versions follow
 [Conventional Commits](https://www.conventionalcommits.org/) merged since the previous
 release ([releasing](docs/development/releasing.md)).
 
+## [Unreleased]
+
+### Fixed
+
+- A job that started, or finished, as soon as it was queued could stay listed as waiting
+  ([#225](https://github.com/lorenzotricaricoo/Trama/issues/225)). The news that it was
+  queued could reach the window after the news that it ran; it now always comes first.
+
 ## [0.2.3] - 2026-12-03
 
 A patch release that changes how the curator works: it asks only about people and

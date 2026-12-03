@@ -182,6 +182,13 @@ pub struct JobEvent {
 pub trait EventSink: Send + Sync {
     /// Must not block: it is called for every change of a job, from the thread that runs
     /// it, between steps of the job.
+    ///
+    /// An event that reports a change stored in the library (queued, cancelled, done,
+    /// failed, paused…) is sent before the library is unlocked, so the events of a job
+    /// arrive in the order its changes were stored: a job queued and claimed at once is
+    /// never said to be queued after it was said to run (#225). So it must not lock the
+    /// library itself. Only the event that a job started (progress 0) and its progress
+    /// are sent with the library unlocked.
     fn send(&self, event: JobEvent);
     /// Daily maintenance (the purge of the trash), when no job is due. Called on the
     /// worker thread, so no job runs meanwhile, and without the library lock, which it may
@@ -244,11 +251,13 @@ impl JobContext {
     /// interface; for example the summary after a transcription. The worker picks it up
     /// once the current job is over.
     pub fn enqueue(&self, kind: JobKind, target_id: Id) -> Result<Job> {
-        let job = self.library().enqueue_job(kind, target_id)?;
+        let mut library = self.library();
+        let job = library.enqueue_job(kind, target_id)?;
         self.events.send(JobEvent {
             job: job.clone(),
             progress: None,
         });
+        drop(library);
         Ok(job)
     }
 
@@ -289,6 +298,18 @@ impl Shared {
 
     fn emit(&self, job: Job, progress: Option<f32>) {
         self.events.send(JobEvent { job, progress });
+    }
+
+    /// Stores a change of a job with `change` and announces it before the library is
+    /// unlocked (see [`EventSink::send`]), then wakes the worker. The event sent after the
+    /// unlock, the worker could claim the job and say it runs first (#225).
+    fn store_and_emit(&self, change: impl FnOnce(&mut Library) -> Result<Job>) -> Result<Job> {
+        let mut library = lock(&self.library);
+        let job = change(&mut library)?;
+        self.emit(job.clone(), None);
+        drop(library);
+        self.notify();
+        Ok(job)
     }
 
     fn notify(&self) {
@@ -355,10 +376,8 @@ impl Runner {
 
     /// Queues a job (or returns the same one already queued) and wakes the worker.
     pub fn enqueue(&self, kind: JobKind, target_id: Id) -> Result<Job> {
-        let job = lock(&self.shared.library).enqueue_job(kind, target_id)?;
-        self.shared.emit(job.clone(), None);
-        self.shared.notify();
-        Ok(job)
+        self.shared
+            .store_and_emit(|library| library.enqueue_job(kind, target_id))
     }
 
     /// A recording stopped: marks its meeting `processing`, with its duration, and queues
@@ -366,39 +385,34 @@ impl Runner {
     /// a crash between them left the meeting `processing` with no job (#199, B21). If the
     /// job cannot be queued, the status is not written either.
     pub fn finish_recording(&self, id: Id, duration_ms: i64) -> Result<Job> {
-        let job = lock(&self.shared.library).transaction(|library| {
-            library.set_meeting_status(
-                id,
-                crate::storage::MeetingStatus::Processing,
-                Some(duration_ms),
-            )?;
-            library.enqueue_job(JobKind::Transcribe, id)
-        })?;
-        self.shared.emit(job.clone(), None);
-        self.shared.notify();
-        Ok(job)
+        self.shared.store_and_emit(|library| {
+            library.transaction(|library| {
+                library.set_meeting_status(
+                    id,
+                    crate::storage::MeetingStatus::Processing,
+                    Some(duration_ms),
+                )?;
+                library.enqueue_job(JobKind::Transcribe, id)
+            })
+        })
     }
 
     /// Queues a pass with no target (or returns the one already queued) and wakes the
     /// worker.
     pub fn enqueue_pass(&self, kind: JobKind) -> Result<Job> {
-        let job = lock(&self.shared.library).enqueue_pass(kind)?;
-        self.shared.emit(job.clone(), None);
-        self.shared.notify();
-        Ok(job)
+        self.shared
+            .store_and_emit(|library| library.enqueue_pass(kind))
     }
 
     /// Queues a failed or cancelled job again.
     pub fn retry(&self, id: Id) -> Result<Job> {
-        let job = lock(&self.shared.library).retry_job(id)?;
-        self.shared.emit(job.clone(), None);
-        self.shared.notify();
-        Ok(job)
+        self.shared.store_and_emit(|library| library.retry_job(id))
     }
 
     /// Cancels a job; if it is running, its handler is told to stop.
     pub fn cancel(&self, id: Id) -> Result<Job> {
-        let job = lock(&self.shared.library).cancel_job(id)?;
+        let library = &mut lock(&self.shared.library);
+        let job = library.cancel_job(id)?;
         if let Some((running, flag)) = &*self
             .shared
             .current
@@ -548,8 +562,8 @@ fn sweep(shared: &Shared) {
             }
         };
         for target in due {
-            let queued = lock(&shared.library).enqueue_job(kind, target);
-            match queued {
+            let mut library = lock(&shared.library);
+            match library.enqueue_job(kind, target) {
                 Ok(job) => {
                     crate::diagnostic!("INFO", "queued {name} job {} for source {target}", job.id);
                     shared.emit(job, None);
@@ -564,13 +578,11 @@ fn sweep(shared: &Shared) {
         if kind.has_target() {
             continue;
         }
-        let queued = {
-            let mut library = lock(&shared.library);
-            match handler.pass_due(&library) {
-                Ok(true) => Some(library.enqueue_pass(kind)),
-                Ok(false) => None,
-                Err(err) => Some(Err(err)),
-            }
+        let mut library = lock(&shared.library);
+        let queued = match handler.pass_due(&library) {
+            Ok(true) => Some(library.enqueue_pass(kind)),
+            Ok(false) => None,
+            Err(err) => Some(Err(err)),
         };
         match queued {
             Some(Ok(job)) => {
@@ -604,13 +616,11 @@ fn fill_idle_queue(shared: &Shared) -> bool {
                 continue;
             }
         };
-        let queued = {
-            let mut library = lock(&shared.library);
-            let now = library.now();
-            library
-                .enqueue_job(kind, target)
-                .map(|job| (job.state == JobState::Queued && job.run_after <= now, job))
-        };
+        let mut library = lock(&shared.library);
+        let now = library.now();
+        let queued = library
+            .enqueue_job(kind, target)
+            .map(|job| (job.state == JobState::Queued && job.run_after <= now, job));
         match queued {
             Ok((due, job)) => {
                 shared.emit(job, None);
@@ -640,9 +650,9 @@ fn run(shared: &Shared, job: Job, cancelled: Arc<AtomicBool>) {
     // or stored for it (a cancel stored and announced itself, with what its target
     // needs, `Library::cancel_job`; an interrupted job's row is gone). Read under the
     // library lock, which a start over holds while it interrupts: a job it interrupts is
-    // seen here. A user's cancel sets the flag after releasing the lock, so one that
-    // lands just after this read is caught by the check before the handler, or by the
-    // handler itself.
+    // seen here. A user's cancel raises the flag under that lock too, so one that lands
+    // just after this read is caught by the check before the handler, or by the handler
+    // itself.
     let skipped = {
         let _library = lock(&shared.library);
         cancelled.load(Ordering::SeqCst)
@@ -687,29 +697,29 @@ fn run(shared: &Shared, job: Job, cancelled: Arc<AtomicBool>) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = None;
 
-    let stored = {
-        let mut library = lock(&shared.library);
-        if cancelled.load(Ordering::SeqCst) {
-            // Cancelled by the user: already stored and announced.
-            return;
+    // The outcome is announced before the library is unlocked: a retry made right after
+    // it is then said to be queued after the failure, not before (#225).
+    let mut library = lock(&shared.library);
+    if cancelled.load(Ordering::SeqCst) {
+        // Cancelled by the user: already stored and announced.
+        return;
+    }
+    let stored = match outcome {
+        Ok(()) => library.finish_job(job.id),
+        Err(_) if shared.stop.load(Ordering::SeqCst) => library.release_job(job.id),
+        Err(JobError {
+            code,
+            detail,
+            resume_at: Some(at),
+            ..
+        }) => library.pause_job(job.id, at, &code, &detail),
+        // A call refused by the monthly budget: the job waits for the next month, or
+        // for the budget to change (ADR 0009, "Models").
+        Err(err) if err.code == JOB_ERROR_BUDGET_EXCEEDED => {
+            let until = next_month(library.now());
+            library.pause_job(job.id, until, &err.code, &err.detail)
         }
-        match outcome {
-            Ok(()) => library.finish_job(job.id),
-            Err(_) if shared.stop.load(Ordering::SeqCst) => library.release_job(job.id),
-            Err(JobError {
-                code,
-                detail,
-                resume_at: Some(at),
-                ..
-            }) => library.pause_job(job.id, at, &code, &detail),
-            // A call refused by the monthly budget: the job waits for the next month, or
-            // for the budget to change (ADR 0009, "Models").
-            Err(err) if err.code == JOB_ERROR_BUDGET_EXCEEDED => {
-                let until = next_month(library.now());
-                library.pause_job(job.id, until, &err.code, &err.detail)
-            }
-            Err(err) => library.fail_job(job.id, &err.code, &err.detail, err.retryable),
-        }
+        Err(err) => library.fail_job(job.id, &err.code, &err.detail, err.retryable),
     };
     match stored {
         Ok(job) => {
