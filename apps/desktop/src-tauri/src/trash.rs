@@ -52,16 +52,6 @@ pub fn move_to_trash(library: &mut Library, id: Id) -> Result<(), String> {
     })
 }
 
-/// Fails with "<kind> <id> not found" for a source in the trash, like the note commands do
-/// for a note: the page of a source in the trash must not open as a live one.
-pub fn ensure_not_trashed(library: &Library, id: Id) -> Result<(), String> {
-    let source = library.source(id).map_err(storage_error)?;
-    if source.deleted_at.is_some() {
-        return Err(format!("{} {id} not found", source.kind.as_str()));
-    }
-    Ok(())
-}
-
 /// Deletes the audio of purged meetings that is still on disk, and keeps what could not
 /// be deleted for the next pass. The library is locked only to read and to write the list
 /// of pending paths, not while the files are deleted.
@@ -308,30 +298,6 @@ mod tests {
         assert_eq!(trash[0].source.kind, "meeting");
         assert_eq!(trash[0].source.status, Some("failed"));
         assert_eq!(trash[0].source.duration_ms, Some(60_000));
-    }
-
-    #[test]
-    fn a_source_in_the_trash_is_not_found_like_a_missing_one() {
-        let (_dir, _clock, mut library) = open();
-        let note = library.create_note("Kickoff", "x").unwrap();
-        let meeting = library.create_meeting("it", 1_000).unwrap();
-        library
-            .set_meeting_status(meeting.id, MeetingStatus::Failed, Some(1_000))
-            .unwrap();
-        assert!(ensure_not_trashed(&library, note.id).is_ok());
-        assert!(ensure_not_trashed(&library, meeting.id).is_ok());
-
-        move_to_trash(&mut library, note.id).unwrap();
-        move_to_trash(&mut library, meeting.id).unwrap();
-        // The frontend recognises these by the ending " not found".
-        assert_eq!(
-            ensure_not_trashed(&library, note.id),
-            Err(format!("note {} not found", note.id))
-        );
-        assert_eq!(
-            ensure_not_trashed(&library, meeting.id),
-            Err(format!("meeting {} not found", meeting.id))
-        );
     }
 
     #[test]

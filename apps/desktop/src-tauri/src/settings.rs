@@ -578,7 +578,8 @@ pub async fn set_library_settings(
 }
 
 /// Stores the library settings, applying the audio retention rules above. Returns the
-/// settings as stored, and whether the retention changed.
+/// settings as stored, and whether the retention changed. The settings and the release of
+/// the audio on hold are one transaction (B14): both are written, or neither.
 fn store_library_settings(
     library: &mut Library,
     settings: &LibrarySettings,
@@ -598,11 +599,18 @@ fn store_library_settings(
     {
         return Err(AUDIO_DELETION_UNCONFIRMED.to_owned());
     }
-    let stored = library
-        .set_library_settings(settings)
+    let (stored, released) = library
+        .transaction(|library| {
+            let stored = library.set_library_settings(settings)?;
+            let released = if changed {
+                library.release_audio_holds()?
+            } else {
+                0
+            };
+            Ok::<_, StorageError>((stored, released))
+        })
         .map_err(storage_code)?;
     if changed {
-        let released = library.release_audio_holds().map_err(storage_code)?;
         trama_core::diagnostic!(
             "INFO",
             "audio retention changed from {} to {}{}",

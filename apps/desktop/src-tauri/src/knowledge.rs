@@ -1,35 +1,28 @@
 //! Bridge between the core's knowledge (projects, people, items and their evidence) and
-//! the frontend: the reads of the project pages, and the user's edits as changes that can
-//! be undone (see `docs/architecture/data-model.md`, Phase 2: knowledge).
+//! the frontend: the reads of the project pages, and the commands of the user's edits
+//! (see `docs/architecture/data-model.md`, Phase 2: knowledge). The rules of the edits
+//! are the core's (`trama_core::knowledge::edits`).
 //!
 //! Every edit returns the id of the change it made, so the interface can offer *Undo*.
 
 use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
-use serde_json::{Value, json};
 use tauri::State;
 use trama_core::curator::confidence;
 use trama_core::jobs::lock;
+use trama_core::knowledge::{
+    self,
+    edits::{self, EditError},
+};
 use trama_core::storage::{
-    Actor, ChangeOutcome, CuratorNote, Evidence, Fields, Id, Item, ItemFilter, ItemKind, ItemState,
-    ItemWithEvidence, Library, NewChange, PageSubject, Person, Project, ProjectColor, TargetKind,
-    Timestamp,
+    Actor, Change, CuratorNote, Evidence, Id, Item, ItemFilter, ItemKind, ItemState,
+    ItemWithEvidence, Library, PageSubject, Person, Project, ProjectColor, TargetKind, Timestamp,
 };
 
 use crate::jobs::Core;
 use crate::notes::{SourcePayload, source_payload};
 use crate::pages::{OverviewPayload, OverviewVersionsPayload, keep_sources, overview_status};
-
-/// Longest project or person name kept, in characters.
-const MAX_NAME_CHARS: usize = 80;
-
-/// Longest Phosphor icon name accepted.
-const MAX_ICON_CHARS: usize = 48;
-
-/// How far a chain of merges is followed before giving up (a cycle is not possible, but
-/// a corrupt library should not hang the interface).
-const MAX_MERGE_DEPTH: usize = 32;
 
 /// A project as the sidebar and the pages show it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -238,62 +231,30 @@ pub(crate) fn storage_error(err: impl std::fmt::Display) -> String {
     err.to_string()
 }
 
-/// A name as the user typed it, on one line, without surrounding spaces, at most
-/// [`MAX_NAME_CHARS`] long.
-pub fn clean_name(name: &str) -> String {
-    let line = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    line.chars().take(MAX_NAME_CHARS).collect()
+/// An edit the core refused, as the code the interface translates (see
+/// `trama_core::knowledge::edits::EditError`).
+pub(crate) fn edit_error(err: EditError) -> String {
+    err.to_string()
 }
 
-/// A Phosphor icon name: lowercase words joined by hyphens.
-pub(crate) fn valid_icon(icon: &str) -> bool {
-    !icon.is_empty()
-        && icon.len() <= MAX_ICON_CHARS
-        && icon.split('-').all(|word| {
-            !word.is_empty()
-                && word
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-        })
+/// The change an edit made, the one *Undo* undoes.
+pub(crate) fn change_id(change: Change) -> String {
+    change.id.to_string()
+}
+
+/// The change an edit made, or `None` when the values were already in place.
+pub(crate) fn undo_id(change: Option<Change>) -> Option<String> {
+    change.map(change_id)
 }
 
 /// The project a merged one now lives in, or `None` if it was removed.
 pub(crate) fn live_project(library: &Library, id: Id) -> Result<Option<Project>, String> {
-    let mut project = library.project(id).map_err(storage_error)?;
-    for _ in 0..MAX_MERGE_DEPTH {
-        if project.removed_at.is_some() {
-            return Ok(None);
-        }
-        match project.merged_into_id {
-            Some(into) => project = library.project(into).map_err(storage_error)?,
-            None => return Ok(Some(project)),
-        }
-    }
-    Ok(None)
+    knowledge::live_project(library, id).map_err(storage_error)
 }
 
 /// The person a merged one now is, or `None` if they were removed.
 pub(crate) fn live_person(library: &Library, id: Id) -> Result<Option<Person>, String> {
-    let mut person = library.person(id).map_err(storage_error)?;
-    for _ in 0..MAX_MERGE_DEPTH {
-        if person.removed_at.is_some() {
-            return Ok(None);
-        }
-        match person.merged_into_id {
-            Some(into) => person = library.person(into).map_err(storage_error)?,
-            None => return Ok(Some(person)),
-        }
-    }
-    Ok(None)
-}
-
-/// A project the user can still edit: neither removed nor merged.
-fn editable_project(library: &Library, id: Id) -> Result<Project, String> {
-    let project = library.project(id).map_err(storage_error)?;
-    if project.removed_at.is_some() || project.merged_into_id.is_some() {
-        return Err("project_not_found".to_owned());
-    }
-    Ok(project)
+    knowledge::live_person(library, id).map_err(storage_error)
 }
 
 /// Turns the evidence of the core into citations, reading each source, segment and
@@ -577,108 +538,6 @@ fn page_notes(
     Ok(notes)
 }
 
-/// The id of the change applied, or `None` when nothing changed.
-pub(crate) fn applied_id(outcome: ChangeOutcome) -> Option<String> {
-    outcome.applied().map(|change| change.id.to_string())
-}
-
-/// Renames a project, or changes its icon or colour. Returns the change to undo, or
-/// `None` when the values were already in place.
-pub fn update_project(
-    library: &mut Library,
-    id: Id,
-    name: Option<&str>,
-    icon: Option<&str>,
-    color: Option<&str>,
-) -> Result<Option<String>, String> {
-    editable_project(library, id)?;
-    let mut fields = Fields::new();
-    if let Some(name) = name {
-        let name = clean_name(name);
-        if name.is_empty() {
-            return Err("empty_name".to_owned());
-        }
-        fields.insert("name".into(), name.into());
-    }
-    if let Some(icon) = icon {
-        if !valid_icon(icon) {
-            return Err("invalid_icon".to_owned());
-        }
-        fields.insert("icon".into(), icon.into());
-    }
-    if let Some(color) = color {
-        let color: ProjectColor = color.parse().map_err(|_| "invalid_color".to_owned())?;
-        fields.insert("color".into(), color.as_str().into());
-    }
-    if fields.is_empty() {
-        return Ok(None);
-    }
-    let outcome = library
-        .apply_change(NewChange::update(
-            Actor::User,
-            TargetKind::Project,
-            id,
-            fields,
-        ))
-        .map_err(storage_error)?;
-    Ok(applied_id(outcome))
-}
-
-/// The aliases of `into` with the name and aliases of `merged` added (but not the name
-/// `into` already has), as the list a change writes.
-fn merged_aliases(into_name: &str, into: &[String], merged_name: &str, merged: &[String]) -> Value {
-    let mut names: Vec<String> = into.to_vec();
-    names.push(merged_name.to_owned());
-    names.extend(merged.iter().cloned());
-    names.retain(|name| !name.trim().is_empty() && name.to_lowercase() != into_name.to_lowercase());
-    json!(names)
-}
-
-/// Merges a project into another one: its items and sources are read as the other's, and
-/// its name becomes an alias of the other. Undoing the merge undoes the alias too.
-/// Returns the merge, the change to undo.
-pub fn merge_project(library: &mut Library, id: Id, into: Id) -> Result<String, String> {
-    if id == into {
-        return Err("same_project".to_owned());
-    }
-    let merged = editable_project(library, id)?;
-    let target = editable_project(library, into)?;
-    let merge = library
-        .apply_change(NewChange::merge(Actor::User, TargetKind::Project, id, into))
-        .map_err(storage_error)?
-        .applied()
-        .ok_or_else(|| "nothing_to_merge".to_owned())?;
-    let mut aliases = Fields::new();
-    aliases.insert(
-        "aliases".into(),
-        merged_aliases(&target.name, &target.aliases, &merged.name, &merged.aliases),
-    );
-    library
-        .apply_change(
-            NewChange::update(Actor::User, TargetKind::Project, into, aliases)
-                .depending_on(merge.id),
-        )
-        .map_err(storage_error)?;
-    Ok(merge.id.to_string())
-}
-
-/// Undoes a change and those that depend on it.
-pub fn undo(library: &mut Library, change_id: Id) -> Result<(), String> {
-    library
-        .undo_change(change_id)
-        .map(|_| ())
-        .map_err(storage_error)
-}
-
-/// A person the user can still edit: neither removed nor merged.
-fn editable_person(library: &Library, id: Id) -> Result<Person, String> {
-    let person = library.person(id).map_err(storage_error)?;
-    if person.removed_at.is_some() || person.merged_into_id.is_some() {
-        return Err("person_not_found".to_owned());
-    }
-    Ok(person)
-}
-
 /// The people found in the sources, by name, with their counts. The user comes first,
 /// like anyone else, once they have a name (Settings › Profile).
 pub fn person_rows(library: &Library) -> Result<Vec<PersonRowPayload>, String> {
@@ -854,103 +713,6 @@ pub fn person_page(library: &Library, id: Id) -> Result<PersonPagePayload, Strin
     })
 }
 
-/// Renames a person or changes their role. Returns the change to undo, or `None` when the
-/// values were already in place.
-pub fn update_person(
-    library: &mut Library,
-    id: Id,
-    name: Option<&str>,
-    role: Option<&str>,
-) -> Result<Option<String>, String> {
-    let person = editable_person(library, id)?;
-    let mut fields = Fields::new();
-    if let Some(name) = name {
-        let name = clean_name(name);
-        // Only the user may stay without a name.
-        if name.is_empty() && !person.is_me {
-            return Err("empty_name".to_owned());
-        }
-        fields.insert("name".into(), name.into());
-    }
-    if let Some(role) = role {
-        fields.insert("role".into(), clean_name(role).into());
-    }
-    if fields.is_empty() {
-        return Ok(None);
-    }
-    let outcome = library
-        .apply_change(NewChange::update(
-            Actor::User,
-            TargetKind::Person,
-            id,
-            fields,
-        ))
-        .map_err(storage_error)?;
-    Ok(applied_id(outcome))
-}
-
-/// Adds another name a person goes by. Returns the change to undo, or `None` when the
-/// name is already theirs.
-pub fn add_person_alias(
-    library: &mut Library,
-    id: Id,
-    alias: &str,
-) -> Result<Option<String>, String> {
-    let person = editable_person(library, id)?;
-    let alias = clean_name(alias);
-    if alias.is_empty() {
-        return Err("empty_name".to_owned());
-    }
-    let known = |name: &String| name.to_lowercase() == alias.to_lowercase();
-    if known(&person.name) || person.aliases.iter().any(known) {
-        return Ok(None);
-    }
-    let mut aliases = person.aliases.clone();
-    aliases.push(alias);
-    let mut fields = Fields::new();
-    fields.insert("aliases".into(), json!(aliases));
-    let outcome = library
-        .apply_change(NewChange::update(
-            Actor::User,
-            TargetKind::Person,
-            id,
-            fields,
-        ))
-        .map_err(storage_error)?;
-    Ok(applied_id(outcome))
-}
-
-/// Merges a person into another one: their actions and quotes are read as the other's,
-/// and their name becomes an alias of the other. The user can't be merged into someone
-/// else (others can be merged into the user). Returns the merge, the change to undo.
-pub fn merge_person(library: &mut Library, id: Id, into: Id) -> Result<String, String> {
-    if id == into {
-        return Err("same_person".to_owned());
-    }
-    let merged = editable_person(library, id)?;
-    if merged.is_me {
-        return Err("cannot_merge_me".to_owned());
-    }
-    let target = editable_person(library, into)?;
-    let merge = library
-        .apply_change(NewChange::merge(Actor::User, TargetKind::Person, id, into))
-        .map_err(storage_error)?
-        .applied()
-        .ok_or_else(|| "nothing_to_merge".to_owned())?;
-    let mut aliases = Fields::new();
-    aliases.insert(
-        "aliases".into(),
-        merged_aliases(&target.name, &target.aliases, &merged.name, &merged.aliases),
-    );
-    library
-        .apply_change(
-            NewChange::update(Actor::User, TargetKind::Person, into, aliases)
-                .depending_on(merge.id),
-        )
-        .map_err(storage_error)?;
-    Ok(merge.id.to_string())
-}
-
 /// Projects for the sidebar and the Projects list.
 #[tauri::command]
 pub fn list_projects(core: State<'_, Core>) -> Result<Vec<ProjectRowPayload>, String> {
@@ -972,25 +734,34 @@ pub fn update_project_details(
     icon: Option<String>,
     color: Option<String>,
 ) -> Result<Option<String>, String> {
-    update_project(
+    let id = parse_id(&id)?;
+    let edit = edits::update_project(
         &mut lock(&core.library),
-        parse_id(&id)?,
+        id,
         name.as_deref(),
         icon.as_deref(),
         color.as_deref(),
-    )
+    );
+    edit.map(undo_id).map_err(edit_error)
 }
 
 /// Merges a project into another one; returns the change to undo.
 #[tauri::command]
 pub fn merge_projects(core: State<'_, Core>, id: String, into: String) -> Result<String, String> {
-    merge_project(&mut lock(&core.library), parse_id(&id)?, parse_id(&into)?)
+    let (id, into) = (parse_id(&id)?, parse_id(&into)?);
+    edits::merge_project(&mut lock(&core.library), id, into)
+        .map(change_id)
+        .map_err(edit_error)
 }
 
 /// Undoes a change made by the user (from the *Undo* of a notice).
 #[tauri::command]
 pub fn undo_change(core: State<'_, Core>, change_id: String) -> Result<(), String> {
-    undo(&mut lock(&core.library), parse_id(&change_id)?)
+    let id = parse_id(&change_id)?;
+    lock(&core.library)
+        .undo_change(id)
+        .map(|_| ())
+        .map_err(storage_error)
 }
 
 /// People for the People list.
@@ -1013,12 +784,15 @@ pub fn update_person_details(
     name: Option<String>,
     role: Option<String>,
 ) -> Result<Option<String>, String> {
-    update_person(
+    let id = parse_id(&id)?;
+    edits::update_person(
         &mut lock(&core.library),
-        parse_id(&id)?,
+        id,
         name.as_deref(),
         role.as_deref(),
     )
+    .map(undo_id)
+    .map_err(edit_error)
 }
 
 /// Adds another name of a person; returns the change to undo.
@@ -1028,19 +802,28 @@ pub fn add_person_name(
     id: String,
     alias: String,
 ) -> Result<Option<String>, String> {
-    add_person_alias(&mut lock(&core.library), parse_id(&id)?, &alias)
+    let id = parse_id(&id)?;
+    edits::add_person_alias(&mut lock(&core.library), id, &alias)
+        .map(undo_id)
+        .map_err(edit_error)
 }
 
 /// Merges a person into another one; returns the change to undo.
 #[tauri::command]
 pub fn merge_people(core: State<'_, Core>, id: String, into: String) -> Result<String, String> {
-    merge_person(&mut lock(&core.library), parse_id(&id)?, parse_id(&into)?)
+    let (id, into) = (parse_id(&id)?, parse_id(&into)?);
+    edits::merge_person(&mut lock(&core.library), id, into)
+        .map(change_id)
+        .map_err(edit_error)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use trama_core::storage::{EvidenceRole, NewEvidence, NewSegment, Role, SourceKind, Version};
+    use serde_json::{Value, json};
+    use trama_core::storage::{
+        EvidenceRole, Fields, NewChange, NewEvidence, NewSegment, Role, SourceKind, Version,
+    };
 
     fn is_meeting(library: &Library, id: Id) -> bool {
         library
@@ -1206,92 +989,6 @@ mod tests {
         assert_eq!(project_rows(&library).unwrap()[0].open_actions, 1);
     }
 
-    #[test]
-    fn renaming_and_restyling_a_project_can_be_undone() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
-        let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
-
-        let change = update_project(&mut library, atlas, Some("  Atlas \n portal "), None, None)
-            .unwrap()
-            .expect("a change");
-        assert_eq!(library.project(atlas).unwrap().name, "Atlas portal");
-        undo(&mut library, parse_id(&change).unwrap()).unwrap();
-        assert_eq!(library.project(atlas).unwrap().name, "Atlas");
-
-        update_project(
-            &mut library,
-            atlas,
-            None,
-            Some("rocket-launch"),
-            Some("pc4"),
-        )
-        .unwrap();
-        let project = library.project(atlas).unwrap();
-        assert_eq!(project.icon.as_deref(), Some("rocket-launch"));
-        assert_eq!(project.color, Some(ProjectColor::Pc4));
-        // The same values again change nothing.
-        assert_eq!(
-            update_project(&mut library, atlas, None, Some("rocket-launch"), None).unwrap(),
-            None
-        );
-
-        for (name, icon, color, code) in [
-            (Some("   "), None, None, "empty_name"),
-            (None, Some("Rocket"), None, "invalid_icon"),
-            (None, Some("../x"), None, "invalid_icon"),
-            (None, None, Some("red"), "invalid_color"),
-        ] {
-            assert_eq!(
-                update_project(&mut library, atlas, name, icon, color).unwrap_err(),
-                code
-            );
-        }
-    }
-
-    #[test]
-    fn merging_projects_moves_items_and_aliases_and_can_be_undone() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
-        let atlas = create(
-            &mut library,
-            TargetKind::Project,
-            json!({"name": "Atlas", "aliases": ["Portal"]}),
-        );
-        let sso = create(
-            &mut library,
-            TargetKind::Project,
-            json!({"name": "SSO login", "aliases": ["Login"]}),
-        );
-        create(
-            &mut library,
-            TargetKind::Item,
-            json!({"kind": "requirement", "text": "Company SSO only", "project_id": sso.to_string()}),
-        );
-
-        assert_eq!(
-            merge_project(&mut library, atlas, atlas).unwrap_err(),
-            "same_project"
-        );
-        let merge = merge_project(&mut library, sso, atlas).unwrap();
-        let page = project_page(&library, atlas).unwrap();
-        assert_eq!(page.items.len(), 1);
-        assert_eq!(page.project.aliases, ["Login", "Portal", "SSO login"]);
-        // The merged project reads as the other one, and leaves the list.
-        assert_eq!(
-            project_page(&library, sso).unwrap().project.id,
-            atlas.to_string()
-        );
-        assert_eq!(project_rows(&library).unwrap().len(), 1);
-        assert!(update_project(&mut library, sso, Some("Again"), None, None).is_err());
-
-        undo(&mut library, parse_id(&merge).unwrap()).unwrap();
-        assert_eq!(project_rows(&library).unwrap().len(), 2);
-        assert_eq!(project_page(&library, atlas).unwrap().items.len(), 0);
-        assert_eq!(library.project(atlas).unwrap().aliases, ["Portal"]);
-        assert_eq!(project_page(&library, sso).unwrap().items.len(), 1);
-    }
-
     /// A person created by the curator with a quote that mentions them.
     fn mentioned(library: &mut Library, name: &str, quote: NewEvidence) -> Id {
         library
@@ -1363,7 +1060,7 @@ mod tests {
 
         // With a name (Settings › Profile) the user is listed first, like anyone else.
         let me = library.me().unwrap().id;
-        update_person(&mut library, me, Some("Sara Conti"), None).unwrap();
+        edits::update_person(&mut library, me, Some("Sara Conti"), None).unwrap();
         let rows = person_rows(&library).unwrap();
         let names: Vec<_> = rows.iter().map(|r| r.person.name.as_str()).collect();
         assert_eq!(names, ["Sara Conti", "Giulia Rossi"]);
@@ -1461,95 +1158,5 @@ mod tests {
             .find(|r| r.person.id == marco.to_string())
             .unwrap();
         assert_eq!(marco_row.open_actions, 1);
-    }
-
-    #[test]
-    fn renaming_a_person_and_adding_a_name_can_be_undone() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
-        let sara = create(&mut library, TargetKind::Person, json!({"name": "Sara"}));
-
-        let rename = update_person(&mut library, sara, Some(" Sara  Conti "), Some("Acme"))
-            .unwrap()
-            .expect("a change");
-        let person = library.person(sara).unwrap();
-        assert_eq!(
-            (person.name.as_str(), person.role.as_str()),
-            ("Sara Conti", "Acme")
-        );
-        undo(&mut library, parse_id(&rename).unwrap()).unwrap();
-        assert_eq!(library.person(sara).unwrap().name, "Sara");
-        assert_eq!(
-            update_person(&mut library, sara, Some("  "), None).unwrap_err(),
-            "empty_name"
-        );
-        // The user may clear their own name.
-        let me = library.me().unwrap().id;
-        update_person(&mut library, me, Some("Io"), None).unwrap();
-        update_person(&mut library, me, Some(""), None).unwrap();
-
-        let alias = add_person_alias(&mut library, sara, "S. Conti")
-            .unwrap()
-            .expect("a change");
-        assert_eq!(library.person(sara).unwrap().aliases, ["S. Conti"]);
-        // A name she already has changes nothing.
-        assert_eq!(
-            add_person_alias(&mut library, sara, "s. conti").unwrap(),
-            None
-        );
-        assert_eq!(add_person_alias(&mut library, sara, "SARA").unwrap(), None);
-        assert_eq!(
-            add_person_alias(&mut library, sara, " ").unwrap_err(),
-            "empty_name"
-        );
-        undo(&mut library, parse_id(&alias).unwrap()).unwrap();
-        assert!(library.person(sara).unwrap().aliases.is_empty());
-    }
-
-    #[test]
-    fn merging_people_joins_their_mentions_and_can_be_undone() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
-        let (call, version) = meeting(&mut library, &["Giulia agrees", "G. Rossi objects"]);
-        let quote = said(&library, &version, 0, EvidenceRole::Mentioned);
-        let giulia = mentioned(&mut library, "Giulia Rossi", quote);
-        let quote = said(&library, &version, 1, EvidenceRole::Mentioned);
-        let short = mentioned(&mut library, "G. Rossi", quote);
-        let me = library.me().unwrap().id;
-
-        assert_eq!(
-            merge_person(&mut library, giulia, giulia).unwrap_err(),
-            "same_person"
-        );
-        assert_eq!(
-            merge_person(&mut library, me, giulia).unwrap_err(),
-            "cannot_merge_me"
-        );
-        let merge = merge_person(&mut library, short, giulia).unwrap();
-        let page = person_page(&library, giulia).unwrap();
-        assert_eq!(page.mentions.len(), 2);
-        assert_eq!(page.person.aliases, ["G. Rossi"]);
-        assert_eq!(page.sources[0].id, call.to_string());
-        // The merged person reads as the other one, and leaves the list.
-        assert_eq!(
-            person_page(&library, short).unwrap().person.id,
-            giulia.to_string()
-        );
-        assert_eq!(person_rows(&library).unwrap().len(), 1);
-        assert!(add_person_alias(&mut library, short, "Again").is_err());
-
-        undo(&mut library, parse_id(&merge).unwrap()).unwrap();
-        assert_eq!(person_rows(&library).unwrap().len(), 2);
-        assert_eq!(person_page(&library, giulia).unwrap().mentions.len(), 1);
-        assert!(library.person(giulia).unwrap().aliases.is_empty());
-    }
-
-    #[test]
-    fn names_are_kept_on_one_short_line() {
-        assert_eq!(clean_name("  Migrazione\n hosting "), "Migrazione hosting");
-        assert_eq!(clean_name(&"à".repeat(200)).chars().count(), MAX_NAME_CHARS);
-        assert!(valid_icon("globe-hemisphere-west"));
-        assert!(!valid_icon("globe--west"));
-        assert!(!valid_icon(""));
     }
 }

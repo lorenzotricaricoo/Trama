@@ -82,23 +82,28 @@ fn parse_id(id: &str) -> Result<Id, String> {
     Id::parse_str(id).map_err(|_| format!("invalid source id {id:?}"))
 }
 
-/// The newest summary of the source's current version, if there is one.
+/// The newest summary of the source's current version, if there is one. A source in the
+/// trash is "not found" (`Library::live_source`), as for every command here.
 #[tauri::command]
 pub fn source_summary(
     core: State<'_, Core>,
     source_id: String,
 ) -> Result<Option<SummaryPayload>, String> {
-    let summary = lock(&core.library)
-        .latest_summary(parse_id(&source_id)?)
-        .map_err(|err| err.to_string())?;
+    let id = parse_id(&source_id)?;
+    let library = lock(&core.library);
+    library.live_source(id).map_err(|err| err.to_string())?;
+    let summary = library.latest_summary(id).map_err(|err| err.to_string())?;
     Ok(summary.as_ref().map(Into::into))
 }
 
 /// Generates the summary again; the job reports its progress through the `job` event.
 #[tauri::command]
 pub fn regenerate_summary(core: State<'_, Core>, source_id: String) -> Result<JobPayload, String> {
-    let job = trama_core::summary::regenerate(&core.runner, parse_id(&source_id)?)
+    let id = parse_id(&source_id)?;
+    lock(&core.library)
+        .live_source(id)
         .map_err(|err| err.to_string())?;
+    let job = trama_core::summary::regenerate(&core.runner, id).map_err(|err| err.to_string())?;
     Ok(JobPayload::new(&job, None))
 }
 
@@ -141,8 +146,11 @@ pub fn edit_summary(
             None => KeyPoint::new(text),
         })
         .collect();
-    let summary = lock(&core.library)
-        .edit_summary(parse_id(&source_id)?, &body, &points)
+    let id = parse_id(&source_id)?;
+    let mut library = lock(&core.library);
+    library.live_source(id).map_err(|err| err.to_string())?;
+    let summary = library
+        .edit_summary(id, &body, &points)
         .map_err(|err| err.to_string())?;
     Ok((&summary).into())
 }
@@ -160,7 +168,7 @@ pub fn set_source_title(
 
 /// Sets the title of a source that is not in the trash (see [`set_source_title`]).
 fn rename_source(library: &mut Library, id: Id, title: &str) -> Result<TitlePayload, String> {
-    crate::trash::ensure_not_trashed(library, id)?;
+    library.live_source(id).map_err(|err| err.to_string())?;
     // On one line and as long as any title at most.
     let title = trama_core::storage::title_line(title);
     let source = if title.is_empty() {

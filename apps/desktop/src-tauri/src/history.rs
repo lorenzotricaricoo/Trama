@@ -1,25 +1,22 @@
-//! The history of a page (the Cronologia drawer) and the user's own actions on its items:
-//! closing an action by hand, and the notes for the curator (ADR 0009, "What the user can
-//! do"). Every action is a change, so it shows in the history and can be undone.
+//! The history of a page (the Cronologia drawer) and the commands of the user's own
+//! actions on its items: closing an action by hand, and the notes for the curator (ADR
+//! 0009, "What the user can do"). Their rules are the core's
+//! (`trama_core::knowledge::edits`). Every action is a change, so it shows in the history
+//! and can be undone.
 
 use serde::Serialize;
 use serde_json::Value;
 use tauri::State;
 use trama_core::jobs::lock;
-use trama_core::storage::{
-    Actor, Change, ChangeReason, ChangeState, Fields, Id, ItemKind, ItemState, Library, NewChange,
-    Operation, TargetKind,
-};
+use trama_core::knowledge::edits;
+use trama_core::storage::{Change, ChangeReason, ChangeState, Id, Library, Operation, TargetKind};
 
 use crate::jobs::Core;
 use crate::knowledge::{
-    CitationPayload, Citations, applied_id, kind_str, live_person, live_project, parse_id,
-    storage_error,
+    CitationPayload, Citations, change_id, edit_error, kind_str, live_person, live_project,
+    parse_id, storage_error, undo_id,
 };
 use crate::notes::{SourcePayload, source_payload};
-
-/// Longest note for the curator kept, in characters.
-const MAX_NOTE_CHARS: usize = 2_000;
 
 /// One field a change changed, with its values as the drawer shows them: ids are read
 /// as names, lists are joined.
@@ -321,46 +318,7 @@ pub fn person_history(library: &Library, id: Id) -> Result<Vec<HistoryEntryPaylo
     entries(library, &changes)
 }
 
-/// Redoes a change that was undone, and what its undo took away.
-pub fn redo(library: &mut Library, change_id: Id) -> Result<(), String> {
-    library
-        .redo_change(change_id)
-        .map(|_| ())
-        .map_err(storage_error)
-}
-
-/// Closes an action by hand (`closed by you`), or opens it again. Returns the change to
-/// undo, or `None` when it already was in that state.
-pub fn close_action(library: &mut Library, id: Id, closed: bool) -> Result<Option<String>, String> {
-    let item = library.item(id).map_err(storage_error)?.item;
-    if item.kind != ItemKind::Action || item.removed_at.is_some() || item.merged_into_id.is_some() {
-        return Err("action_not_found".to_owned());
-    }
-    let is_open = item.state == ItemState::Open;
-    if closed != is_open {
-        return Ok(None);
-    }
-    let change = if closed {
-        NewChange::close(Actor::User, id, ItemState::Done)
-    } else {
-        let mut fields = Fields::new();
-        fields.insert("state".into(), ItemState::Open.as_str().into());
-        fields.insert("closed_by".into(), Value::Null);
-        NewChange::update(Actor::User, TargetKind::Item, id, fields)
-    };
-    let outcome = library.apply_change(change).map_err(storage_error)?;
-    Ok(applied_id(outcome))
-}
-
-/// A note as the user typed it: without surrounding spaces, at most [`MAX_NOTE_CHARS`].
-fn clean_note(text: &str) -> Result<String, String> {
-    let text: String = text.trim().chars().take(MAX_NOTE_CHARS).collect();
-    if text.is_empty() {
-        return Err("empty_note".to_owned());
-    }
-    Ok(text)
-}
-
+/// What a note is about, as the frontend names it.
 fn note_target(kind: &str) -> Result<TargetKind, String> {
     match kind {
         "project" => Ok(TargetKind::Project),
@@ -368,70 +326,6 @@ fn note_target(kind: &str) -> Result<TargetKind, String> {
         "item" => Ok(TargetKind::Item),
         _ => Err("invalid_target".to_owned()),
     }
-}
-
-/// Writes a note for the curator about a project, a person or an item. Returns the change
-/// to undo.
-pub fn add_note(
-    library: &mut Library,
-    kind: TargetKind,
-    id: Id,
-    text: &str,
-) -> Result<String, String> {
-    let exists = match kind {
-        TargetKind::Project => live_project(library, id)?.is_some(),
-        TargetKind::Person => live_person(library, id)?.is_some(),
-        TargetKind::Item => library
-            .item(id)
-            .is_ok_and(|entry| entry.item.removed_at.is_none()),
-        _ => false,
-    };
-    if !exists {
-        return Err("target_not_found".to_owned());
-    }
-    let text = clean_note(text)?;
-    library
-        .apply_change(NewChange::note(kind, id, &text))
-        .map_err(storage_error)?
-        .applied()
-        .map(|change| change.id.to_string())
-        .ok_or_else(|| "nothing_to_change".to_owned())
-}
-
-fn live_note(library: &Library, id: Id) -> Result<(), String> {
-    let note = library.curator_note(id).map_err(storage_error)?;
-    if note.removed_at.is_some() {
-        return Err("note_not_found".to_owned());
-    }
-    Ok(())
-}
-
-/// Changes the text of a note. Returns the change to undo, or `None` when the text is the
-/// same.
-pub fn edit_note(library: &mut Library, id: Id, text: &str) -> Result<Option<String>, String> {
-    live_note(library, id)?;
-    let mut fields = Fields::new();
-    fields.insert("text".into(), clean_note(text)?.into());
-    let outcome = library
-        .apply_change(NewChange::update(
-            Actor::User,
-            TargetKind::CuratorNote,
-            id,
-            fields,
-        ))
-        .map_err(storage_error)?;
-    Ok(applied_id(outcome))
-}
-
-/// Removes a note. Returns the change to undo.
-pub fn remove_note(library: &mut Library, id: Id) -> Result<String, String> {
-    live_note(library, id)?;
-    library
-        .apply_change(NewChange::remove(Actor::User, TargetKind::CuratorNote, id))
-        .map_err(storage_error)?
-        .applied()
-        .map(|change| change.id.to_string())
-        .ok_or_else(|| "nothing_to_change".to_owned())
 }
 
 /// The history of a project page.
@@ -455,7 +349,11 @@ pub fn get_person_history(
 /// Redoes an undone change (from the history, or the *Redo* of a notice).
 #[tauri::command]
 pub fn redo_change(core: State<'_, Core>, change_id: String) -> Result<(), String> {
-    redo(&mut lock(&core.library), parse_id(&change_id)?)
+    let id = parse_id(&change_id)?;
+    lock(&core.library)
+        .redo_change(id)
+        .map(|_| ())
+        .map_err(storage_error)
 }
 
 /// Closes an action by hand, or opens it again; returns the change to undo.
@@ -465,7 +363,10 @@ pub fn set_action_closed(
     id: String,
     closed: bool,
 ) -> Result<Option<String>, String> {
-    close_action(&mut lock(&core.library), parse_id(&id)?, closed)
+    let id = parse_id(&id)?;
+    edits::close_action(&mut lock(&core.library), id, closed)
+        .map(undo_id)
+        .map_err(edit_error)
 }
 
 /// Writes a note for the curator; returns the change to undo.
@@ -476,12 +377,10 @@ pub fn add_curator_note(
     target_id: String,
     text: String,
 ) -> Result<String, String> {
-    add_note(
-        &mut lock(&core.library),
-        note_target(&target_kind)?,
-        parse_id(&target_id)?,
-        &text,
-    )
+    let (kind, id) = (note_target(&target_kind)?, parse_id(&target_id)?);
+    edits::add_note(&mut lock(&core.library), kind, id, &text)
+        .map(change_id)
+        .map_err(edit_error)
 }
 
 /// Changes the text of a note for the curator; returns the change to undo.
@@ -491,13 +390,19 @@ pub fn edit_curator_note(
     id: String,
     text: String,
 ) -> Result<Option<String>, String> {
-    edit_note(&mut lock(&core.library), parse_id(&id)?, &text)
+    let id = parse_id(&id)?;
+    edits::edit_note(&mut lock(&core.library), id, &text)
+        .map(undo_id)
+        .map_err(edit_error)
 }
 
 /// Removes a note for the curator; returns the change to undo.
 #[tauri::command]
 pub fn remove_curator_note(core: State<'_, Core>, id: String) -> Result<String, String> {
-    remove_note(&mut lock(&core.library), parse_id(&id)?)
+    let id = parse_id(&id)?;
+    edits::remove_note(&mut lock(&core.library), id)
+        .map(change_id)
+        .map_err(edit_error)
 }
 
 #[cfg(test)]
@@ -505,7 +410,7 @@ mod tests {
     use super::*;
     use crate::knowledge::{person_page, project_page};
     use serde_json::json;
-    use trama_core::storage::{EvidenceRole, NewEvidence};
+    use trama_core::storage::{Actor, EvidenceRole, Fields, NewChange, NewEvidence};
 
     fn fields(value: Value) -> Fields {
         match value {
@@ -545,12 +450,20 @@ mod tests {
             json!({"kind": "action", "text": "Send the keys", "project_id": atlas.to_string()}),
         );
 
-        let change = close_action(&mut library, action, true).unwrap().unwrap();
+        let change = edits::close_action(&mut library, action, true)
+            .unwrap()
+            .unwrap()
+            .id
+            .to_string();
         let page = project_page(&library, atlas).unwrap();
         assert_eq!(page.items[0].state, "done");
         assert_eq!(page.items[0].closed_by, Some("user"));
         // Already closed: nothing to do.
-        assert_eq!(close_action(&mut library, action, true).unwrap(), None);
+        assert!(
+            edits::close_action(&mut library, action, true)
+                .unwrap()
+                .is_none()
+        );
 
         let history = project_history(&library, atlas).unwrap();
         assert_eq!(page.history as usize, history.len());
@@ -563,7 +476,7 @@ mod tests {
         assert_eq!(history[1].actor, "curator");
         assert_eq!(history[1].operation, "create");
 
-        crate::knowledge::undo(&mut library, parse_id(&change).unwrap()).unwrap();
+        library.undo_change(parse_id(&change).unwrap()).unwrap();
         let history = project_history(&library, atlas).unwrap();
         assert_eq!(history[0].state, "undone");
         assert_eq!(
@@ -571,49 +484,17 @@ mod tests {
             "open"
         );
 
-        redo(&mut library, parse_id(&change).unwrap()).unwrap();
+        library.redo_change(parse_id(&change).unwrap()).unwrap();
         assert_eq!(
             project_page(&library, atlas).unwrap().items[0].state,
             "done"
         );
     }
 
+    /// The rules of the notes are the core's (`crates/core/tests/edits.rs`); here, how
+    /// the page and the history show them.
     #[test]
-    fn reopening_an_action_clears_who_closed_it() {
-        let (_dir, mut library) = open();
-        let action = create(
-            &mut library,
-            Actor::Curator,
-            TargetKind::Item,
-            json!({"kind": "action", "text": "Send the keys"}),
-        );
-        library
-            .apply_change(NewChange::close(Actor::Curator, action, ItemState::Done))
-            .unwrap();
-        let change = close_action(&mut library, action, false).unwrap();
-        assert!(change.is_some());
-        let item = library.item(action).unwrap().item;
-        assert_eq!(item.state, ItemState::Open);
-        assert_eq!(item.closed_by, None);
-    }
-
-    #[test]
-    fn only_actions_can_be_closed() {
-        let (_dir, mut library) = open();
-        let decision = create(
-            &mut library,
-            Actor::Curator,
-            TargetKind::Item,
-            json!({"kind": "decision", "text": "OAuth"}),
-        );
-        assert_eq!(
-            close_action(&mut library, decision, true),
-            Err("action_not_found".to_owned())
-        );
-    }
-
-    #[test]
-    fn notes_for_the_curator_are_written_edited_and_removed_as_changes() {
+    fn notes_for_the_curator_show_on_the_page_and_in_the_history() {
         let (_dir, mut library) = open();
         let giulia = create(
             &mut library,
@@ -627,12 +508,8 @@ mod tests {
             TargetKind::Item,
             json!({"kind": "action", "text": "Send the keys", "owner_id": giulia.to_string()}),
         );
-        assert_eq!(
-            add_note(&mut library, TargetKind::Person, giulia, "   "),
-            Err("empty_note".to_owned())
-        );
-        add_note(&mut library, TargetKind::Person, giulia, "  Works at Acme ").unwrap();
-        add_note(
+        edits::add_note(&mut library, TargetKind::Person, giulia, "  Works at Acme ").unwrap();
+        edits::add_note(
             &mut library,
             TargetKind::Item,
             action,
@@ -648,13 +525,11 @@ mod tests {
         assert_eq!(page.notes[1].target_id, action.to_string());
 
         let note = parse_id(&page.notes[0].id).unwrap();
-        assert_eq!(
-            edit_note(&mut library, note, "Works at Acme").unwrap(),
-            None
-        );
-        let edit = edit_note(&mut library, note, "Works at Acme, Milan")
+        let edit = edits::edit_note(&mut library, note, "Works at Acme, Milan")
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .id
+            .to_string();
         let history = person_history(&library, giulia).unwrap();
         let row = history.iter().find(|row| row.id == edit).unwrap();
         assert_eq!(row.target_kind, "curatorNote");
@@ -668,13 +543,9 @@ mod tests {
         assert_eq!(on_item.about.as_deref(), Some("Send the keys"));
         assert_eq!(on_item.subject, "Due after the audit");
 
-        let removal = remove_note(&mut library, note).unwrap();
+        let removal = edits::remove_note(&mut library, note).unwrap();
         assert_eq!(person_page(&library, giulia).unwrap().notes.len(), 1);
-        assert_eq!(
-            remove_note(&mut library, note),
-            Err("note_not_found".to_owned())
-        );
-        crate::knowledge::undo(&mut library, parse_id(&removal).unwrap()).unwrap();
+        library.undo_change(removal.id).unwrap();
         assert_eq!(person_page(&library, giulia).unwrap().notes.len(), 2);
     }
 
@@ -797,8 +668,7 @@ mod tests {
             TargetKind::Project,
             json!({"name": "Atlas"}),
         );
-        crate::knowledge::update_project(&mut library, atlas, Some("Atlas SSO"), None, None)
-            .unwrap();
+        edits::update_project(&mut library, atlas, Some("Atlas SSO"), None, None).unwrap();
         let history = project_history(&library, atlas).unwrap();
         assert_eq!(history[0].operation, "update");
         assert_eq!(history[0].subject, "Atlas SSO");

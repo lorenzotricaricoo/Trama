@@ -4,22 +4,24 @@
 //!
 //! Adding or removing a project is a change by the user, so it shows in the project's
 //! history and can be undone; the curator does not bring back an assignment the user
-//! removed (ADR 0009, "What the user can do").
+//! removed (ADR 0009, "What the user can do"). Its rules are the core's
+//! (`trama_core::knowledge::edits`).
 
 use std::collections::HashSet;
 
 use serde::Serialize;
 use tauri::State;
 use trama_core::jobs::lock;
+use trama_core::knowledge::edits;
 use trama_core::storage::{
-    Actor, CurationState, Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_NO_MODEL, Job, JobKind,
-    JobState, Library, NewChange, Person,
+    CurationState, Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_NO_MODEL, Job, JobKind, JobState,
+    Library, Person,
 };
 
 use crate::jobs::Core;
 use crate::knowledge::{
-    Citations, ItemPayload, PersonPayload, ProjectPayload, applied_id, item_payload, live_person,
-    live_project, parse_id, person_payload, project_payload, storage_error,
+    Citations, ItemPayload, PersonPayload, ProjectPayload, edit_error, item_payload, live_person,
+    live_project, parse_id, person_payload, project_payload, storage_error, undo_id,
 };
 
 /// A project the source belongs to.
@@ -119,20 +121,12 @@ fn curator_state(
     Ok("none")
 }
 
-/// A source that is not in the trash.
-fn live_source(library: &Library, id: Id) -> Result<(), String> {
-    let source = library
-        .source(id)
-        .map_err(|_| "source_not_found".to_owned())?;
-    if source.deleted_at.is_some() {
-        return Err("source_not_found".to_owned());
-    }
-    Ok(())
-}
-
 /// Everything the meeting page and the note page show of the curator's work on a source.
+/// A source in the trash, or unknown, is `source_not_found`.
 pub fn source_knowledge(library: &Library, id: Id) -> Result<SourceKnowledgePayload, String> {
-    live_source(library, id)?;
+    library
+        .live_source(id)
+        .map_err(|_| "source_not_found".to_owned())?;
     let source_id = id.to_string();
 
     let mut projects: Vec<LinkedProjectPayload> = Vec::new();
@@ -212,66 +206,6 @@ pub fn source_knowledge(library: &Library, id: Id) -> Result<SourceKnowledgePayl
     })
 }
 
-/// A project the user can link a source to: neither removed nor merged.
-fn linkable_project(library: &Library, id: Id) -> Result<Id, String> {
-    let project = library
-        .project(id)
-        .map_err(|_| "project_not_found".to_owned())?;
-    if project.removed_at.is_some() || project.merged_into_id.is_some() {
-        return Err("project_not_found".to_owned());
-    }
-    Ok(project.id)
-}
-
-/// Links a source to a project. Returns the change to undo, or `None` when it already
-/// belongs to it.
-pub fn assign(
-    library: &mut Library,
-    source_id: Id,
-    project_id: Id,
-) -> Result<Option<String>, String> {
-    live_source(library, source_id)?;
-    let project_id = linkable_project(library, project_id)?;
-    for assignment in library.assignments(source_id).map_err(storage_error)? {
-        if live_project(library, assignment.project_id)?.is_some_and(|p| p.id == project_id) {
-            return Ok(None);
-        }
-    }
-    let outcome = library
-        .apply_change(NewChange::assign(Actor::User, source_id, project_id, None))
-        .map_err(storage_error)?;
-    Ok(applied_id(outcome))
-}
-
-/// Takes a source out of a project (and out of the projects merged into it). Returns the
-/// change to undo, or `None` when it did not belong to it.
-pub fn unassign(
-    library: &mut Library,
-    source_id: Id,
-    project_id: Id,
-) -> Result<Option<String>, String> {
-    live_source(library, source_id)?;
-    let mut first: Option<Id> = None;
-    for assignment in library.assignments(source_id).map_err(storage_error)? {
-        if live_project(library, assignment.project_id)?.is_none_or(|p| p.id != project_id) {
-            continue;
-        }
-        let mut change = NewChange::unassign(Actor::User, assignment.id);
-        // Undoing the first undoes them all.
-        if let Some(first) = first {
-            change = change.depending_on(first);
-        }
-        if let Some(applied) = library
-            .apply_change(change)
-            .map_err(storage_error)?
-            .applied()
-        {
-            first.get_or_insert(applied.id);
-        }
-    }
-    Ok(first.map(|id| id.to_string()))
-}
-
 /// What the curator made of a source.
 #[tauri::command]
 pub fn get_source_knowledge(
@@ -288,11 +222,10 @@ pub fn assign_source_project(
     source_id: String,
     project_id: String,
 ) -> Result<Option<String>, String> {
-    assign(
-        &mut lock(&core.library),
-        parse_id(&source_id)?,
-        parse_id(&project_id)?,
-    )
+    let (source_id, project_id) = (parse_id(&source_id)?, parse_id(&project_id)?);
+    edits::assign(&mut lock(&core.library), source_id, project_id)
+        .map(undo_id)
+        .map_err(edit_error)
 }
 
 /// Takes a source out of a project; returns the change to undo.
@@ -302,11 +235,10 @@ pub fn unassign_source_project(
     source_id: String,
     project_id: String,
 ) -> Result<Option<String>, String> {
-    unassign(
-        &mut lock(&core.library),
-        parse_id(&source_id)?,
-        parse_id(&project_id)?,
-    )
+    let (source_id, project_id) = (parse_id(&source_id)?, parse_id(&project_id)?);
+    edits::unassign(&mut lock(&core.library), source_id, project_id)
+        .map(undo_id)
+        .map_err(edit_error)
 }
 
 #[cfg(test)]
@@ -314,7 +246,7 @@ mod tests {
     use super::*;
     use serde_json::{Value, json};
     use trama_core::storage::{
-        EvidenceRole, Fields, NewEvidence, NewSegment, Role, TargetKind, Version,
+        Actor, EvidenceRole, Fields, NewChange, NewEvidence, NewSegment, Role, TargetKind, Version,
     };
 
     fn fields(value: Value) -> Fields {
@@ -430,8 +362,10 @@ mod tests {
         assert!(elsewhere.projects.is_empty());
     }
 
+    /// The rules of linking are the core's (`crates/core/tests/edits.rs`); here, how the
+    /// page shows a project the user linked.
     #[test]
-    fn the_user_links_and_unlinks_a_project_and_can_undo_it() {
+    fn a_project_the_user_links_shows_as_theirs() {
         let (_dir, mut library) = open();
         let atlas = create(
             &mut library,
@@ -441,56 +375,33 @@ mod tests {
         );
         let (kickoff, _) = meeting(&mut library, &["Hello"]);
 
-        let change = assign(&mut library, kickoff, atlas).unwrap().unwrap();
-        assert_eq!(assign(&mut library, kickoff, atlas).unwrap(), None);
+        let change = edits::assign(&mut library, kickoff, atlas)
+            .unwrap()
+            .unwrap();
         let page = source_knowledge(&library, kickoff).unwrap();
         assert_eq!(page.projects[0].by, "user");
-        assert_eq!(library.project_sources(atlas).unwrap(), vec![kickoff]);
-
-        crate::knowledge::undo(&mut library, parse_id(&change).unwrap()).unwrap();
+        library.undo_change(change.id).unwrap();
         assert!(
             source_knowledge(&library, kickoff)
                 .unwrap()
                 .projects
                 .is_empty()
         );
-        crate::history::redo(&mut library, parse_id(&change).unwrap()).unwrap();
+        library.redo_change(change.id).unwrap();
 
-        let removal = unassign(&mut library, kickoff, atlas).unwrap().unwrap();
+        let removal = edits::unassign(&mut library, kickoff, atlas)
+            .unwrap()
+            .unwrap();
         assert!(
             source_knowledge(&library, kickoff)
                 .unwrap()
                 .projects
                 .is_empty()
         );
-        assert_eq!(unassign(&mut library, kickoff, atlas).unwrap(), None);
-        crate::knowledge::undo(&mut library, parse_id(&removal).unwrap()).unwrap();
+        library.undo_change(removal.id).unwrap();
         assert_eq!(
             source_knowledge(&library, kickoff).unwrap().projects.len(),
             1
-        );
-    }
-
-    #[test]
-    fn a_project_merged_away_cannot_be_linked() {
-        let (_dir, mut library) = open();
-        let atlas = create(
-            &mut library,
-            Actor::User,
-            TargetKind::Project,
-            json!({"name": "Atlas"}),
-        );
-        let sso = create(
-            &mut library,
-            Actor::User,
-            TargetKind::Project,
-            json!({"name": "SSO"}),
-        );
-        crate::knowledge::merge_project(&mut library, sso, atlas).unwrap();
-        let (kickoff, _) = meeting(&mut library, &["Hello"]);
-        assert_eq!(
-            assign(&mut library, kickoff, sso),
-            Err("project_not_found".to_owned())
         );
     }
 

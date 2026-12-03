@@ -236,6 +236,16 @@ fn parse_id(id: &str) -> Result<Id, String> {
     Id::parse_str(id).map_err(|_| format!("invalid note id {id:?}"))
 }
 
+/// A note that is not in the trash (`Library::live_source`): a meeting, or a source in
+/// the trash, is "note <id> not found".
+fn live_note(library: &Library, id: Id) -> Result<Source, String> {
+    let source = library.live_source(id).map_err(|err| err.to_string())?;
+    if source.kind != SourceKind::Note {
+        return Err(format!("note {id} not found"));
+    }
+    Ok(source)
+}
+
 /// Creates a note with its first title and text, typed before the note existed. An empty
 /// title is left to the summary.
 #[tauri::command]
@@ -269,10 +279,7 @@ pub fn save_note(core: State<'_, Core>, id: String, body: String) -> Result<Save
 
 /// Renames a note. An empty title gives the title back to the summary.
 pub fn rename_note(library: &mut Library, id: Id, title: &str) -> Result<Source, String> {
-    let source = library.source(id).map_err(|err| err.to_string())?;
-    if source.kind != SourceKind::Note || source.deleted_at.is_some() {
-        return Err(format!("note {id} not found"));
-    }
+    live_note(library, id)?;
     let title = title_line(title);
     let renamed = if title.is_empty() {
         library.reset_title(id)
@@ -321,10 +328,7 @@ pub fn open_link(url: String) -> Result<(), String> {
 pub fn get_note(core: State<'_, Core>, id: String) -> Result<NotePayload, String> {
     let id = parse_id(&id)?;
     let library = lock(&core.library);
-    let source = library.source(id).map_err(|err| err.to_string())?;
-    if source.kind != SourceKind::Note || source.deleted_at.is_some() {
-        return Err(format!("note {id} not found"));
-    }
+    let source = live_note(&library, id)?;
     let version = library.current_version(id).map_err(|err| err.to_string())?;
     Ok(NotePayload::new(&source, version.as_ref()))
 }

@@ -8,7 +8,7 @@ use trama_core::curator::thresholds;
 use trama_core::jobs::lock;
 use trama_core::providers::{self, ClientConfig, Keychain, ProviderError, Secret, SecretStore};
 use trama_core::storage::{
-    Id, Library, ModelLimits, ModelPrices, ModelTask, NewProvider, Provider, ProviderModel,
+    Id, ModelLimits, ModelPrices, ModelTask, NewProvider, Provider, ProviderModel,
     check_provider_input,
 };
 
@@ -347,30 +347,8 @@ pub async fn task_models(app: AppHandle) -> Result<Vec<TaskModelPayload>, String
     .await
 }
 
-/// Chooses the model of a task (`Some((provider, model))`), or leaves the task without
-/// one. Choosing a model for `extraction` also starts the curator's backlog if it never
-/// started (#117), as answering the phase 2 welcome does: a library upgraded from 0.1.0
-/// whose welcome was never shown (the user already had a name) would otherwise never
-/// read its phase 1 sources. A new library has no backlog, so there it changes nothing.
-/// Returns whether the backlog started now.
-fn save_task_model(
-    library: &mut Library,
-    task: ModelTask,
-    choice: Option<(Id, &str)>,
-) -> trama_core::storage::Result<bool> {
-    let Some((provider_id, model_id)) = choice else {
-        library.clear_task_model(task)?;
-        return Ok(false);
-    };
-    library.set_task_model(task, provider_id, model_id)?;
-    if task != ModelTask::Extraction || library.curator_backlog_ready()? {
-        return Ok(false);
-    }
-    library.set_curator_backlog_ready()?;
-    Ok(true)
-}
-
-/// Chooses the model of a task, or leaves the task without one.
+/// Chooses the model of a task, or leaves the task without one; choosing the extraction
+/// model may start the curator's backlog (`Library::choose_task_model`).
 #[tauri::command]
 pub async fn set_task_model(
     app: AppHandle,
@@ -385,8 +363,9 @@ pub async fn set_task_model(
             Some(choice) => Some((parse_id(&choice.provider_id)?, choice.model_id.as_str())),
             None => None,
         };
-        let backlog_started =
-            save_task_model(&mut lock(&core.library), task, choice).map_err(storage_code)?;
+        let backlog_started = lock(&core.library)
+            .choose_task_model(task, choice)
+            .map_err(storage_code)?;
         // Jobs that waited for a model (the curator's) run now, not at the next check.
         if chosen {
             core.runner.notify();
@@ -481,97 +460,5 @@ mod tests {
             api_key: Some("   ".into()),
         };
         assert!(input.secret().is_none());
-    }
-
-    /// A library with a provider that lists one model, `cheap`, and a meeting recorded
-    /// before the curator when `phase_1` (the backlog of a library upgraded from 0.1.0).
-    fn library(phase_1: bool) -> (tempfile::TempDir, Library, Id, Option<Id>) {
-        let dir = tempfile::tempdir().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
-        let meeting = phase_1.then(|| {
-            let meeting = library.create_meeting("it", 1_000).unwrap().id;
-            // Sources created before `curator.since` are the backlog.
-            let since = library.now() + 1;
-            library
-                .set_setting(
-                    trama_core::storage::setting_key::CURATOR_SINCE,
-                    &since.to_string(),
-                )
-                .unwrap();
-            meeting
-        });
-        let provider = library
-            .add_provider(&NewProvider {
-                name: "Local".into(),
-                base_url: "http://127.0.0.1:9/v1".into(),
-                needs_key: false,
-            })
-            .unwrap();
-        library
-            .replace_catalog(
-                provider.id,
-                &[trama_core::storage::CatalogEntry {
-                    model_id: "cheap".into(),
-                    limits: Default::default(),
-                }],
-            )
-            .unwrap();
-        (dir, library, provider.id, meeting)
-    }
-
-    #[test]
-    fn choosing_the_extraction_model_starts_a_backlog_that_never_started() {
-        let (_dir, mut library, provider, meeting) = library(true);
-        assert_eq!(library.next_backlog_source().unwrap(), None);
-
-        // Other tasks, and leaving `extraction` without a model, start nothing.
-        for (task, choice) in [
-            (ModelTask::Summary, Some((provider, "cheap"))),
-            (ModelTask::PageWriting, Some((provider, "cheap"))),
-            (ModelTask::Extraction, None),
-        ] {
-            assert!(!save_task_model(&mut library, task, choice).unwrap());
-            assert!(!library.curator_backlog_ready().unwrap());
-        }
-
-        let cheap = Some((provider, "cheap"));
-        assert!(save_task_model(&mut library, ModelTask::Extraction, cheap).unwrap());
-        assert!(library.curator_backlog().unwrap().started);
-        assert_eq!(library.next_backlog_source().unwrap(), meeting);
-        // The welcome is not shown any more, and choosing again changes nothing.
-        assert!(!library.needs_curator_welcome().unwrap());
-        assert!(!save_task_model(&mut library, ModelTask::Extraction, cheap).unwrap());
-        // Leaving the task without a model later does not stop the backlog: its jobs wait
-        // for a model.
-        save_task_model(&mut library, ModelTask::Extraction, None).unwrap();
-        assert!(library.curator_backlog_ready().unwrap());
-    }
-
-    #[test]
-    fn a_backlog_started_by_the_welcome_is_left_as_it_is() {
-        let (_dir, mut library, provider, _) = library(true);
-        library.set_curator_backlog_ready().unwrap();
-        let cheap = Some((provider, "cheap"));
-        assert!(!save_task_model(&mut library, ModelTask::Extraction, cheap).unwrap());
-        assert!(library.curator_backlog_ready().unwrap());
-    }
-
-    #[test]
-    fn on_a_new_library_choosing_the_extraction_model_is_harmless() {
-        let (_dir, mut library, provider, _) = library(false);
-        let cheap = Some((provider, "cheap"));
-        assert!(save_task_model(&mut library, ModelTask::Extraction, cheap).unwrap());
-        let backlog = library.curator_backlog().unwrap();
-        assert_eq!((backlog.total, backlog.remaining()), (0, 0));
-        assert_eq!(library.next_backlog_source().unwrap(), None);
-        // Nothing to read again either, and no pass is recorded.
-        assert_eq!(library.next_backlog_reread().unwrap(), None);
-        assert_eq!(
-            library
-                .setting(trama_core::storage::setting_key::CURATOR_BACKLOG_REREAD)
-                .unwrap(),
-            None
-        );
-        assert!(library.active_jobs().unwrap().is_empty());
     }
 }

@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tauri_plugin_notification::NotificationExt;
 use trama_core::i18n::Localizer;
 use trama_core::jobs::lock;
+use trama_core::knowledge::edits::{clean_name, valid_icon};
 use trama_core::storage::{
     Doubt, DoubtAnswer, DoubtKind, DoubtOption, DoubtState, Evidence, Id, Job, JobKind, JobState,
     Library, Operation, OtherAnswer, ProjectColor, ProjectOverrides, ProposedChange, StorageError,
@@ -16,8 +17,7 @@ use trama_core::storage::{
 
 use crate::jobs::Core;
 use crate::knowledge::{
-    CitationPayload, Citations, clean_name, kind_str, live_person, live_project, parse_id,
-    storage_error, valid_icon,
+    CitationPayload, Citations, kind_str, live_person, live_project, parse_id, storage_error,
 };
 use crate::notes::{SourcePayload, source_payload};
 use crate::settings::Settings;

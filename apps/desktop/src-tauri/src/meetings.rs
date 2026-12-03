@@ -108,9 +108,10 @@ fn playable(library: &Library, meeting: &Meeting, tracks: &[Track]) -> Vec<Audio
         .collect()
 }
 
-/// Reads a meeting; one in the trash is "not found", as a note in the trash is.
+/// Reads a meeting; one in the trash is "not found", as a note in the trash is
+/// (`Library::live_source`).
 fn read(library: &Library, id: Id) -> Result<MeetingPayload, String> {
-    crate::trash::ensure_not_trashed(library, id)?;
+    library.live_source(id).map_err(|err| err.to_string())?;
     read_stored(library, id).map_err(|err| err.to_string())
 }
 
@@ -151,7 +152,9 @@ fn enqueue_transcription(
     id: Id,
     enqueue: impl FnOnce(Id) -> Result<Job, String>,
 ) -> Result<JobPayload, String> {
-    crate::trash::ensure_not_trashed(&lock(library), id)?;
+    lock(library)
+        .live_source(id)
+        .map_err(|err| err.to_string())?;
     let job = enqueue(id)?;
     Ok(JobPayload::new(&job, None))
 }
