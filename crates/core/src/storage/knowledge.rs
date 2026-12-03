@@ -638,6 +638,14 @@ pub struct ProposedChange {
 /// doubt's options, it carries the records the user chose ([`DoubtAnswer::other`]).
 pub const OTHER_OPTION: &str = "other";
 
+/// Why an answer is refused because the library changed since the card was read: the
+/// card is out of date, not the answer wrong.
+pub const DOUBT_ALREADY_ANSWERED: &str = "this doubt was already answered";
+pub const DOUBT_NO_LONGER_APPLIES: &str = "this doubt no longer applies";
+pub const CHOSEN_RECORD_REMOVED: &str = "the chosen person or project was removed";
+/// Why a new person or project of an answer is refused (#148): the name is someone's.
+pub const NAME_TAKEN: &str = "a person or project already goes by this name";
+
 /// The user's answer to a doubt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DoubtAnswer {
@@ -1567,7 +1575,7 @@ impl Library {
         let tx = self.conn.savepoint()?;
         let doubt = load_doubt(&tx, id)?;
         if !matches!(doubt.state, DoubtState::Open | DoubtState::Skipped) {
-            return Err(StorageError::Invalid("this doubt was already answered"));
+            return Err(StorageError::Invalid(DOUBT_ALREADY_ANSWERED));
         }
         if answer.option == OTHER_OPTION {
             match super::doubts::resolve_other(&tx, &doubt, &answer)? {
@@ -1918,7 +1926,7 @@ impl Library {
     fn close_doubt(&mut self, id: Id, state: DoubtState) -> Result<Doubt> {
         let doubt = load_doubt(&self.conn, id)?;
         if !matches!(doubt.state, DoubtState::Open | DoubtState::Skipped) {
-            return Err(StorageError::Invalid("this doubt was already answered"));
+            return Err(StorageError::Invalid(DOUBT_ALREADY_ANSWERED));
         }
         self.conn.execute(
             "UPDATE doubt SET state = ?2 WHERE id = ?1",

@@ -18,9 +18,10 @@ use serde_json::Value;
 
 use super::changes;
 use super::knowledge::{
-    Actor, Change, ChangeOutcome, ChangeState, DOUBT_COLUMNS, Doubt, DoubtAnswer, DoubtKind,
-    DoubtState, NewChange, OTHER_OPTION, Operation, OtherAnswer, ProposedChange, TargetKind,
-    doubt_row, folded, load_doubt, load_person, load_project, proposed_project_name, to_json,
+    Actor, CHOSEN_RECORD_REMOVED, Change, ChangeOutcome, ChangeState, DOUBT_COLUMNS,
+    DOUBT_NO_LONGER_APPLIES, Doubt, DoubtAnswer, DoubtKind, DoubtState, NAME_TAKEN, NewChange,
+    OTHER_OPTION, Operation, OtherAnswer, ProposedChange, TargetKind, doubt_row, folded,
+    load_doubt, load_person, load_project, proposed_project_name, to_json,
 };
 use super::{Id, Library, MAX_MERGE_DEPTH, Result, StorageError, Timestamp, new_id};
 
@@ -149,12 +150,9 @@ impl Library {
         }
         let mut doubts = vec![id];
         doubts.extend(answered_with(&tx, &doubt)?);
-        // An answer naming another record may have created a person or a project: it
-        // goes last, and only if nothing else uses it by then.
-        let other = doubt
-            .answer
-            .as_ref()
-            .is_some_and(|answer| answer.option == OTHER_OPTION);
+        // A person or a project an answer created, this one or an earlier answer whose undo
+        // kept it, goes last, and only if nothing else uses it by then (#148).
+        let mut created = Vec::new();
         let mut out = Vec::new();
         for doubt in &doubts {
             // Newest first, so a change is undone before the one it depends on.
@@ -166,14 +164,12 @@ impl Library {
                 let rows = stmt.query_map([doubt.to_string()], |row| row.get(0))?;
                 rows.collect::<rusqlite::Result<_>>()?
             };
-            let mut created = Vec::new();
             for change in ids {
                 let change = changes::load_change(&tx, super::parse_id(&change)?)?;
                 if change.state != ChangeState::Applied {
                     continue;
                 }
-                if other
-                    && change.operation == Operation::Create
+                if change.operation == Operation::Create
                     && matches!(change.target_kind, TargetKind::Person | TargetKind::Project)
                 {
                     created.push(change);
@@ -182,14 +178,16 @@ impl Library {
                 let root = changes::root_of(&tx, change.id)?;
                 changes::toggle(&tx, now, root, None, changes::BY_USER, &mut out)?;
             }
-            for change in created {
-                if changes::load_change(&tx, change.id)?.state == ChangeState::Applied
-                    && !in_use(&tx, change.target_kind, change.target_id)?
-                {
-                    let root = changes::root_of(&tx, change.id)?;
-                    changes::toggle(&tx, now, root, None, changes::BY_USER, &mut out)?;
-                }
+        }
+        for change in created {
+            if changes::load_change(&tx, change.id)?.state == ChangeState::Applied
+                && !in_use(&tx, change.target_kind, change.target_id, &doubts)?
+            {
+                let root = changes::root_of(&tx, change.id)?;
+                changes::toggle(&tx, now, root, None, changes::BY_USER, &mut out)?;
             }
+        }
+        for doubt in &doubts {
             tx.execute(
                 "UPDATE doubt SET state = 'open', answer = NULL, answered_at = NULL
                  WHERE id = ?1",
@@ -298,9 +296,7 @@ fn live_root(conn: &Connection, kind: TargetKind, mut id: Id) -> Result<Id> {
     for _ in 0..MAX_MERGE_DEPTH {
         let (into, removed) = standing(conn, kind, id)?;
         if removed {
-            return Err(StorageError::Invalid(
-                "the chosen person or project was removed",
-            ));
+            return Err(StorageError::Invalid(CHOSEN_RECORD_REMOVED));
         }
         match into {
             Some(into) => id = into,
@@ -357,6 +353,9 @@ pub(super) fn resolve_other(
                     "a new person or project needs a name",
                 ));
             }
+            if name_taken(conn, kind, &name)? {
+                return Err(StorageError::Invalid(NAME_TAKEN));
+            }
             Some(name)
         }
         None => None,
@@ -379,7 +378,7 @@ pub(super) fn resolve_other(
             }
             let from = merged_by_proposal(doubt)?;
             if standing(conn, kind, from)? != (None, false) {
-                return Err(StorageError::Invalid("this doubt no longer applies"));
+                return Err(StorageError::Invalid(DOUBT_NO_LONGER_APPLIES));
             }
             if ids.contains(&from) {
                 return Err(StorageError::Invalid(
@@ -420,6 +419,29 @@ pub(super) fn resolve_other(
         _ => {}
     }
     Ok(Other::Records { ids, new_name })
+}
+
+/// Whether a person or a project neither removed nor merged (archived ones too) has
+/// `name` as its name or an alias, compared as the curator compares names.
+fn name_taken(conn: &Connection, kind: TargetKind, name: &str) -> Result<bool> {
+    let (table, alias_table, column) = match kind {
+        TargetKind::Person => ("person", "person_alias", "person_id"),
+        _ => ("project", "project_alias", "project_id"),
+    };
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT name FROM {table} WHERE removed_at IS NULL AND merged_into_id IS NULL
+         UNION ALL
+         SELECT a.alias FROM {alias_table} a JOIN {table} t ON t.id = a.{column}
+         WHERE t.removed_at IS NULL AND t.merged_into_id IS NULL"
+    ))?;
+    let key = folded(name);
+    let names = stmt.query_map([], |row| row.get::<_, String>(0))?;
+    for other in names {
+        if folded(&other?) == key {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Answers a doubt with other records than those proposed (#148), as changes by the
@@ -579,28 +601,49 @@ fn alias_change(
 }
 
 /// Whether something uses a person or a project that an answer created, once the rest of
-/// the answer is taken back: a quote, an item, an assignment, a record merged into it or
-/// a note to the curator.
-fn in_use(conn: &Connection, kind: TargetKind, id: Id) -> Result<bool> {
-    let sql = match kind {
+/// the answers of `doubts` are taken back: a quote, an item, an assignment, a record
+/// merged into it, a note to the curator, a written page, a change the user made to it
+/// apart from those answers (a new name, a description, a style), or another doubt still
+/// waiting that names it.
+fn in_use(conn: &Connection, kind: TargetKind, id: Id, doubts: &[Id]) -> Result<bool> {
+    let own = match kind {
         TargetKind::Person => {
-            "SELECT EXISTS (SELECT 1 FROM person WHERE merged_into_id = ?1 AND removed_at IS NULL)
-                 OR EXISTS (SELECT 1 FROM evidence e LEFT JOIN change c ON c.id = e.change_id
-                            WHERE e.person_id = ?1
-                              AND (e.change_id IS NULL OR c.state = 'applied'))
-                 OR EXISTS (SELECT 1 FROM item WHERE owner_id = ?1 AND removed_at IS NULL)
-                 OR EXISTS (SELECT 1 FROM curator_note
-                            WHERE target_kind = 'person' AND target_id = ?1
-                              AND removed_at IS NULL)"
+            "EXISTS (SELECT 1 FROM person WHERE merged_into_id = ?1 AND removed_at IS NULL)
+             OR EXISTS (SELECT 1 FROM evidence e LEFT JOIN change c ON c.id = e.change_id
+                        WHERE e.person_id = ?1
+                          AND (e.change_id IS NULL OR c.state = 'applied'))
+             OR EXISTS (SELECT 1 FROM item WHERE owner_id = ?1 AND removed_at IS NULL)"
         }
         _ => {
-            "SELECT EXISTS (SELECT 1 FROM project WHERE merged_into_id = ?1 AND removed_at IS NULL)
-                 OR EXISTS (SELECT 1 FROM assignment WHERE project_id = ?1 AND removed_at IS NULL)
-                 OR EXISTS (SELECT 1 FROM item WHERE project_id = ?1 AND removed_at IS NULL)
-                 OR EXISTS (SELECT 1 FROM curator_note
-                            WHERE target_kind = 'project' AND target_id = ?1
-                              AND removed_at IS NULL)"
+            "EXISTS (SELECT 1 FROM project WHERE merged_into_id = ?1 AND removed_at IS NULL)
+             OR EXISTS (SELECT 1 FROM assignment WHERE project_id = ?1 AND removed_at IS NULL)
+             OR EXISTS (SELECT 1 FROM item WHERE project_id = ?1 AND removed_at IS NULL)"
         }
     };
-    Ok(conn.query_row(sql, [id.to_string()], |row| row.get(0))?)
+    let kind_name = match kind {
+        TargetKind::Person => "person",
+        _ => "project",
+    };
+    let sql = format!(
+        "SELECT {own}
+             OR EXISTS (SELECT 1 FROM curator_note
+                        WHERE target_kind = ?2 AND target_id = ?1 AND removed_at IS NULL)
+             OR EXISTS (SELECT 1 FROM page p JOIN page_version v ON v.page_id = p.id
+                        WHERE p.subject_kind = ?2 AND p.subject_id = ?1)
+             OR EXISTS (SELECT 1 FROM change
+                        WHERE target_kind = ?2 AND target_id = ?1 AND actor = 'user'
+                          AND state = 'applied' AND undoes_id IS NULL
+                          AND (doubt_id IS NULL
+                               OR doubt_id NOT IN (SELECT value FROM json_each(?3))))
+             OR EXISTS (SELECT 1 FROM doubt
+                        WHERE state IN ('open', 'skipped') AND instr(question, ?1) > 0
+                          AND id NOT IN (SELECT value FROM json_each(?3)))"
+    );
+    let doubts: Vec<String> = doubts.iter().map(Id::to_string).collect();
+    let doubts = serde_json::to_string(&doubts).map_err(|_| StorageError::Invalid("doubt ids"))?;
+    Ok(
+        conn.query_row(&sql, params![id.to_string(), kind_name, doubts], |row| {
+            row.get(0)
+        })?,
+    )
 }

@@ -708,6 +708,18 @@ impl Refusal {
             .find(|option| option.key == doubt.question.proposal)?
             .changes
             .first()?;
+        // "Another project…" that keeps the proposed one besides others (#148) agrees with
+        // the proposal: no refusal of it.
+        if let (Some(other), Some(project)) = (
+            doubt
+                .answer
+                .as_ref()
+                .and_then(|answer| answer.other.as_ref()),
+            first.after.get("project_id").and_then(Value::as_str),
+        ) && other.ids.iter().any(|id| id.to_string() == project)
+        {
+            return None;
+        }
         let creates = first.operation == Operation::Create;
         // For an update of an item, without a text that is its own, as in [`subject`].
         let after = if (first.operation, first.target_kind) == (Operation::Update, TargetKind::Item)
@@ -2310,4 +2322,62 @@ fn moves(placed: &[Placed], pending: Option<Id>, to: Id) -> Vec<ProposedChange> 
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::storage::{DoubtAnswer, DoubtState};
+
+    /// "Does this note belong to Orion?", answered with other projects (#148).
+    fn assignment(orion: Id, ids: Vec<Id>) -> Doubt {
+        let after = json!({"source_id": new_id().to_string(), "project_id": orion.to_string()});
+        let Value::Object(after) = after else {
+            unreachable!("an object")
+        };
+        Doubt {
+            id: new_id(),
+            kind: DoubtKind::Assignment,
+            curation_id: None,
+            question: DoubtQuestion {
+                proposal: "yes".into(),
+                confidence: Some(0.6),
+                options: vec![
+                    DoubtOption {
+                        key: "yes".into(),
+                        changes: vec![ProposedChange {
+                            operation: Operation::Assign,
+                            target_kind: TargetKind::Assignment,
+                            target_id: None,
+                            after,
+                            evidence: vec![],
+                            depends_on: None,
+                            depends_on_id: None,
+                        }],
+                    },
+                    DoubtOption {
+                        key: "no".into(),
+                        changes: vec![],
+                    },
+                ],
+            },
+            evidence: vec![],
+            state: DoubtState::Answered,
+            answer: Some(DoubtAnswer::other(ids, None)),
+            created_at: 0,
+            answered_at: Some(0),
+        }
+    }
+
+    #[test]
+    fn other_projects_besides_the_proposed_one_are_no_refusal_of_it() {
+        let text = SourceText::from_text(SourceType::Note, "2026-12-03", "en", "Send the slides.");
+        let (orion, vega) = (new_id(), new_id());
+        let both = assignment(orion, vec![orion, vega]);
+        assert!(Refusal::of(&both, "", &text, &[]).is_none());
+        let instead = assignment(orion, vec![vega]);
+        assert!(Refusal::of(&instead, "", &text, &[]).is_some());
+    }
 }

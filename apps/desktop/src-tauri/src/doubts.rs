@@ -11,7 +11,7 @@ use trama_core::i18n::Localizer;
 use trama_core::jobs::lock;
 use trama_core::storage::{
     Doubt, DoubtAnswer, DoubtKind, DoubtOption, DoubtState, Evidence, Id, Job, JobKind, JobState,
-    Library, Operation, OtherAnswer, ProjectColor, ProjectOverrides, ProposedChange,
+    Library, Operation, OtherAnswer, ProjectColor, ProjectOverrides, ProposedChange, StorageError,
 };
 
 use crate::jobs::Core;
@@ -73,6 +73,9 @@ pub struct DoubtSubjectPayload {
     /// The people or projects the picker of another answer (#148) leaves out: those the
     /// question is about, and the projects the source already belongs to.
     pub excluded: Vec<String>,
+    /// The projects the picker starts with ticked: for an assignment, the proposed one, so
+    /// "it belongs to both" is one more tick.
+    pub preselected: Vec<String>,
 }
 
 /// One answer on a card.
@@ -317,6 +320,23 @@ fn subject(
 /// What the picker of another answer leaves out (#148): the people or projects the
 /// options name (merges followed), and for an assignment or a new project the projects
 /// the source already belongs to.
+/// The proposed project of an assignment, as the picker starts with it ticked.
+fn preselected(library: &Library, doubt: &Doubt) -> Vec<String> {
+    if doubt.kind != DoubtKind::Assignment {
+        return Vec::new();
+    }
+    doubt
+        .question
+        .options
+        .iter()
+        .find(|option| option.key == doubt.question.proposal)
+        .and_then(|option| option.changes.first())
+        .and_then(|change| id_of(change, "project_id"))
+        .and_then(|id| library.project_root(id).ok())
+        .map(|id| vec![id.to_string()])
+        .unwrap_or_default()
+}
+
 fn excluded(library: &Library, doubt: &Doubt, source_id: Option<&str>) -> Vec<String> {
     let mut ids: Vec<Id> = Vec::new();
     let mut add = |id: Id| {
@@ -341,11 +361,6 @@ fn excluded(library: &Library, doubt: &Doubt, source_id: Option<&str>) -> Vec<St
                     .into_iter()
                     .flatten()
                 {
-                    project(id).into_iter().for_each(&mut add);
-                }
-            }
-            DoubtKind::Assignment => {
-                if let Some(id) = id_of(change, "project_id") {
                     project(id).into_iter().for_each(&mut add);
                 }
             }
@@ -427,6 +442,7 @@ fn card(library: &Library, doubt: &Doubt) -> Result<DoubtCardPayload, String> {
         .collect();
     let mut subject = subject(library, doubt, &quotes, &sources);
     subject.excluded = excluded(library, doubt, source.as_ref().map(|s| s.id.as_str()));
+    subject.preselected = preselected(library, doubt);
     Ok(DoubtCardPayload {
         id: doubt.id.to_string(),
         kind: kind_name(doubt.kind),
@@ -534,8 +550,26 @@ pub fn answer(
                 other,
             },
         )
-        .map_err(storage_error)
+        .map_err(answer_error)
         .map(drop)
+}
+
+/// The card is out of date: the doubt was answered, no longer applies, or a record chosen
+/// is gone. The window reads the doubts again rather than asking to try again.
+pub const DOUBT_CHANGED: &str = "doubt_changed";
+/// The name of a new person or project is someone's already (#148).
+pub const NAME_TAKEN: &str = "name_taken";
+
+fn answer_error(err: StorageError) -> String {
+    match err {
+        StorageError::Invalid(
+            trama_core::storage::DOUBT_ALREADY_ANSWERED
+            | trama_core::storage::DOUBT_NO_LONGER_APPLIES
+            | trama_core::storage::CHOSEN_RECORD_REMOVED,
+        ) => DOUBT_CHANGED.to_owned(),
+        StorageError::Invalid(trama_core::storage::NAME_TAKEN) => NAME_TAKEN.to_owned(),
+        err => storage_error(err),
+    }
 }
 
 /// The doubts waiting, as cards.
@@ -1023,7 +1057,7 @@ mod tests {
     }
 
     #[test]
-    fn an_assignment_card_leaves_out_the_proposed_project_and_the_sources_own() {
+    fn an_assignment_card_ticks_the_proposed_project_and_leaves_out_the_sources_own() {
         let (_dir, mut library) = open();
         let mut project = |name: &str| {
             library
@@ -1040,6 +1074,7 @@ mod tests {
         let orion = project("Orion");
         let vega = project("Vega");
         let lyra = project("Lyra");
+        let gone = project("Gone");
         let quote = quoted_note(&mut library, vega, "Send the slides to the client.");
         let source = library
             .doubt_source(&Doubt {
@@ -1071,14 +1106,33 @@ mod tests {
             vec![quote],
         );
         let card = &cards(&library).unwrap()[0];
-        let mut excluded = card.subject.excluded.clone();
-        excluded.sort();
-        let mut expected = vec![orion.to_string(), vega.to_string()];
-        expected.sort();
-        assert_eq!(excluded, expected);
+        // The proposed project is offered, ticked: "it belongs to both" is one more tick.
+        assert_eq!(card.subject.excluded, vec![vega.to_string()]);
+        assert_eq!(card.subject.preselected, vec![orion.to_string()]);
+
+        // A name somebody has is refused with its own code; so is a chosen project gone.
+        let taken = OtherAnswerPayload {
+            ids: vec![],
+            new_name: Some("lyra".into()),
+        };
+        assert_eq!(
+            answer(&mut library, doubt.id, "other", None, Some(taken)),
+            Err(NAME_TAKEN.to_owned())
+        );
+        library
+            .apply_change(NewChange::remove(Actor::User, TargetKind::Project, gone))
+            .unwrap();
+        let removed = OtherAnswerPayload {
+            ids: vec![gone.to_string()],
+            new_name: None,
+        };
+        assert_eq!(
+            answer(&mut library, doubt.id, "other", None, Some(removed)),
+            Err(DOUBT_CHANGED.to_owned())
+        );
 
         let more = OtherAnswerPayload {
-            ids: vec![lyra.to_string()],
+            ids: vec![orion.to_string(), lyra.to_string()],
             new_name: Some("Client portal".into()),
         };
         answer(&mut library, doubt.id, "other", None, Some(more)).unwrap();
@@ -1089,9 +1143,15 @@ mod tests {
             .filter(|a| a.removed_at.is_none())
             .map(|a| library.project(a.project_id).unwrap().name)
             .collect();
-        assert_eq!(names.len(), 3, "{names:?}");
+        assert_eq!(names.len(), 4, "{names:?}");
+        assert!(names.contains(&"Orion".to_owned()));
         assert!(names.contains(&"Client portal".to_owned()));
         assert!(names.contains(&"Lyra".to_owned()));
+        // Answered: answering again says the card is out of date.
+        assert_eq!(
+            answer(&mut library, doubt.id, "no", None, None),
+            Err(DOUBT_CHANGED.to_owned())
+        );
     }
 
     /// A note assigned to a project, and a quote of its whole text.
