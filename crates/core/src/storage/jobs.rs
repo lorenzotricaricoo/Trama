@@ -655,7 +655,10 @@ impl Library {
         Ok(job)
     }
 
-    /// Queues a failed or cancelled job again, with all its attempts. Like
+    /// Queues a failed or cancelled job again, with all its attempts and no error: what
+    /// stopped it is in the past. An error kept would say why the job waits when it
+    /// does not: [`JOB_ERROR_SOURCE_IN_TRASH`] would hide a job on a live source from
+    /// the interface, the budget's code would show it paused (#200). Like
     /// [`enqueue_job`](Self::enqueue_job), refuses a transcription whose audio was deleted.
     pub fn retry_job(&mut self, id: Id) -> Result<Job> {
         let now = self.now();
@@ -670,7 +673,7 @@ impl Library {
         }
         let duplicate = self.conn.execute(
             "UPDATE job SET state = 'queued', attempts = 0, run_after = ?2, updated_at = ?2,
-                 finished_at = NULL
+                 finished_at = NULL, error_code = NULL, error_detail = NULL
              WHERE id = ?1",
             params![id.to_string(), now],
         );

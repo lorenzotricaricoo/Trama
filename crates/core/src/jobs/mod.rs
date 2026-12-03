@@ -189,6 +189,12 @@ pub trait EventSink: Send + Sync {
     /// never said to be queued after it was said to run (#225). So it must not lock the
     /// library itself. Only the event that a job started (progress 0) and its progress
     /// are sent with the library unlocked.
+    ///
+    /// So one of those can still arrive just after the event that the job was cancelled
+    /// (a cancel that lands between the runner's check and its send): a sink that keeps
+    /// the state of each job ignores a job's start and progress once it was said to be
+    /// cancelled, until it is said to be queued again, which only a retry does (#200).
+    /// Progress is not sent once the job's flag is raised, which narrows that window.
     fn send(&self, event: JobEvent);
     /// Daily maintenance (the purge of the trash), when no job is due. Called on the
     /// worker thread, so no job runs meanwhile, and without the library lock, which it may
@@ -231,8 +237,12 @@ impl JobContext {
         Arc::clone(&self.library)
     }
 
-    /// Reports progress, from 0 to 1. Only whole-percent changes are sent on.
+    /// Reports progress, from 0 to 1. Only whole-percent changes are sent on, and none
+    /// once the job is cancelled (see [`EventSink::send`]).
     pub fn progress(&self, fraction: f32) {
+        if self.cancelled.load(Ordering::SeqCst) {
+            return;
+        }
         let fraction = if fraction.is_nan() {
             0.0
         } else {

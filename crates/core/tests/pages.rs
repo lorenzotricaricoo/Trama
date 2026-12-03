@@ -6,7 +6,7 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -1059,6 +1059,58 @@ fn without_a_page_writer_the_page_stays_absent_and_nothing_fails() {
         assert!(due.contains(&page.id), "{due:?}");
     }
     drop(runner);
+}
+
+/// #200: a page write the user cancels while the model writes it stores no version: the
+/// page stays stale, its job cancelled; the next page is written as usual.
+#[test]
+fn a_cancelled_write_stores_no_version() {
+    let gate = Arc::new(AtomicBool::new(false));
+    let calls = Arc::new(AtomicU32::new(0));
+    let (open, count) = (Arc::clone(&gate), Arc::clone(&calls));
+    // The first request waits until the test has cancelled its job.
+    let server = MockServer::start_with(move |request| {
+        if count.fetch_add(1, Ordering::SeqCst) == 0 {
+            let deadline = Instant::now() + PATIENCE;
+            while !open.load(Ordering::SeqCst) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        chat(&good_reply(request))
+    });
+    let setup = Setup::new(&server, true);
+    atlas(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (runner, events) = setup.start();
+    let running = loop {
+        let event = events.0.recv_timeout(PATIENCE).expect("no page job ran");
+        if event.job.kind == JobKind::WritePage && event.job.state == JobState::Running {
+            break event.job;
+        }
+    };
+    let deadline = Instant::now() + PATIENCE;
+    while calls.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < deadline, "the model was not asked");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        runner.cancel(running.id).unwrap().state,
+        JobState::Cancelled
+    );
+    gate.store(true, Ordering::SeqCst);
+    // The worker takes the other page only once the cancelled write has returned.
+    let other = events.page_written();
+    assert_ne!(other.id, running.id);
+    assert_eq!(other.state, JobState::Done);
+    runner.stop();
+
+    let library = setup.lib();
+    let page = running.target_id.unwrap();
+    assert!(library.page_versions(page).unwrap().is_empty());
+    assert!(library.page(page).unwrap().stale_since.is_some());
+    assert_eq!(library.job(running.id).unwrap().state, JobState::Cancelled);
+    let written = other.target_id.unwrap();
+    assert_eq!(library.page_versions(written).unwrap().len(), 1);
 }
 
 #[test]
