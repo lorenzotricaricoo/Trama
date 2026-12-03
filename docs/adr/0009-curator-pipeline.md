@@ -108,6 +108,36 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   inside it: at the end of a sentence near the middle, else between words, else between
   characters (#178). A meeting's segment is cut after its `[HH:MM:SS] Speaker:` prefix,
   which the second piece repeats.
+- **Copies across parts** (#235). The merge above catches an item found twice in the
+  overlap between two parts; a meeting that says something again later (a recap, the
+  same exchange in other words, a fact recorded as two kinds) gives copies the overlap
+  does not hold. After the filter, the items it kept are compared across the whole
+  source, with no model call (`curator::fold`):
+  - two items of the **same kind** are one when the one said later adds nothing: at
+    least 80% of its words, and at least two, are words of the earlier one. Words are
+    compared lower case, without accents and common words, numbers as digits, cut to
+    their first five letters;
+  - two items of **two kinds** are one when they quote the same stretch of the source
+    (overlapping or one quote holding the other), say the same numbers and share most of
+    their words (Dice 0.65). An action and a decision are never one: a decision and the
+    action that carries it out are two items;
+  - both stay, however alike, when they are actions of two owners (a name and a shorter
+    form of it are one owner; an owner and none are two), done and open, or with two
+    deadlines; when they are about two projects; when the later one says a number the
+    earlier does not (a moved date, a changed amount); when one is negated.
+
+  The item that stays is the one of the highest kind (action, requirement, decision,
+  open question), then the most confident, then the one said first; it takes the quote
+  said first, and a deadline, project, reason or earlier decision a copy of its kind
+  has and it lacks. Items the filter dropped are not compared. The run's log line counts
+  the copies folded, never their content. A later run on the source finds the item a
+  copy was folded into, whether the user edited it or not, so a copy the fold took away
+  does not come back as a new item. The kinds rank as they do because of the hand review
+  of the run of #177: of the same fact recorded as two kinds on one quote, the action
+  was the right kind against a requirement 6 times out of 6 and against an open question
+  5 out of 5, and the requirement against a decision 3 out of 3; an action and a
+  decision on one quote were as often two facts as one. The measurement is in the
+  [calibration record](#copies-folded-across-parts-4-december-2026-235).
 - **Truncated replies.** A reply is truncated when the provider says it stopped at the
   output limit, or when it spent every output token it was allowed: some providers
   close a cut structured reply and report a normal stop, so it would read as valid JSON
@@ -405,6 +435,55 @@ but a meeting with recaps would show many of them twice on a page or in a list, 
 Sonnet most copies are confident. The next step is merging copies across parts and kinds,
 not changing a threshold. This run does not measure the links: the action of S19 closed
 by S23 and the three of S20 closed by S25.
+
+#### Copies folded across parts (4 December 2026, #235)
+
+No new model call: the calls of the run above were replayed through the fold
+([Copies across parts](#what-it-does-with-a-source)) with the `curator_refold` example,
+which rebuilds each source's items from its recorded extraction and filter and folds them
+as the pipeline does now, then scored as before. Same truth, threshold 0.8. Mean per
+repeat, before → after; "copies" is the eval's count of recorded items that repeat a
+truth item another recorded item took (all / at or above 0.8,
+[curator-eval.md](../development/curator-eval.md#what-it-measures)); "right items lost"
+counts, over all repeats, truth items matched before and not after.
+
+| Model | Source | Recorded | Right | At or above 0.8 | Right at or above | Precision at or above | Copies (at or above) | Right items lost |
+|---|---|---|---|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | S21 | 57.3 → 50.3 | 24.7 → 24.7 | 27.7 → 26 | 16 → 17 | 58% → 65% | 28.7 (9.3) → 21.7 (6.7) | 0 |
+| `claude-haiku-5-5` ×3 | S22 | 63.3 → 53.7 | 26.7 → 26.7 | 31.7 → 28.3 | 19.7 → 20.3 | 62% → 72% | 27.7 (10) → 18.3 (6) | 0 |
+| `claude-haiku-5-5` ×3 | S25 | 88 → 77 | 36 → 35.3 | 35.3 → 32.3 | 23 → 23.3 | 65% → 72% | 43.3 (10.7) → 33 (6.7) | 2 |
+| `claude-haiku-5-5` ×3 | S23 | 38.3 → 38 | 26.3 → 26.3 | 23.7 → 23.3 | 22.3 → 22.3 | 94% → 96% | 8.3 (1.3) → 8 (1) | 0 |
+| `claude-haiku-5-5` ×3 | S24 | 7.3 → 7.3 | 7 → 7 | 7 → 7 | 7 → 7 | 100% → 100% | 0.3 (0) → 0.3 (0) | 0 |
+| `claude-sonnet-5-5` ×1 | S21 | 52 → 43 | 25 → 25 | 46 → 37 | 25 → 25 | 54% → 68% | 25 (20) → 16 (11) | 0 |
+| `claude-sonnet-5-5` ×1 | S22 | 56 → 46 | 28 → 28 | 44 → 37 | 27 → 27 | 61% → 73% | 23 (14) → 13 (7) | 0 |
+| `claude-sonnet-5-5` ×1 | S25 | 88 → 69 | 38 → 38 | 68 → 54 | 36 → 36 | 53% → 67% | 44 (28) → 25 (14) | 0 |
+| `claude-sonnet-5-5` ×1 | S23 | 36 → 36 | 28 → 28 | 32 → 32 | 28 → 28 | 88% → 88% | 6 (3) → 6 (3) | 0 |
+
+- **No right fact is lost.** The two right items lost are the same one, S25-a7 (Marina
+  preparing the loan contracts), in two Haiku repeats: the copy that stays names the
+  owner "Marina Rosetti", the misheard form, which the truth lists as another name of
+  Marina Rossetti; the copy folded away said "Marina". The eval's owner match ignores
+  other names, so it scores the kept copy as a wrong owner. The fact and the person are
+  right. The ground truth folded through the same rule loses nothing: the Rust test of the
+  evaluation set checks it on every source, and that S25's recap is folded.
+- **About a third of the copies go**: of the copies read by hand in the run above, 24 of
+  Haiku's 90 and 32 of Sonnet's 85 (first repeat). The rest are copies in other words
+  ("il buddy entra nella valutazione" and "chi fa il buddy viene valutato"), or recaps
+  that add a detail of their own, which the rule keeps on purpose: a later item with
+  words of its own may be an exception or a revision. Folding those needs the meaning of
+  the words, that is a model call, which this change does not add.
+- **The precision at or above 0.8** rises by 7–14 points on the long meetings and does
+  not reach the ~90% of "Without the copies" above. That figure also counted the real
+  items missing from the truth (class b) as right; with the truth as it is, removing
+  every copy by hand gives 83–86% for Haiku and 69–78% for Sonnet on S21, S22 and S25.
+  So the fold closes part of the distance to what removing every copy could give: about
+  a third of it for Haiku, three quarters for Sonnet (first repeat of each). What is left
+  is the copies in other words, the truth's strictness and real errors.
+- S23 and S24 hardly change: S23 had about one recap copy per run left after the merge
+  (see above), S24 none.
+
+The thresholds stay at 0.8. To measure the fold on a real run, see
+[curator-eval.md](../development/curator-eval.md#to-measure-copies-folded-across-parts-235).
 
 ## Consequences
 

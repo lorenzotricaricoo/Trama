@@ -45,12 +45,29 @@ release ([releasing](docs/development/releasing.md)).
   merged projects, the model chosen without the sources from 0.1.0 queued for the
   curator, or the new retention without the audio on hold released.
 
+- A long meeting no longer records the same thing twice when it says it again in a later
+  part ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)). The curator reads
+  a long meeting in parts, so a recap at the end, the same point in other words, or a
+  fact recorded both as a decision and as a requirement became two items. After the
+  filter, items that say the same fact are now folded into one, without another model
+  call: the most specific kind and the most confident item stay, with the quote where
+  the fact was first said. Actions of two people, with two deadlines, or a later item
+  that adds a number or a condition stay apart. A later reading of the meeting finds the
+  folded item again, even if you edited it, instead of adding the copy back. On the
+  recorded long meetings of the evaluation, 7–14 points more of the confident items are
+  right, and no right item is lost; copies said in other words remain.
+
 ### For developers
 
 - The rules of the user's edits (projects, people, actions, notes for the curator,
   links to projects, the profile), the choice of a task's model and the check that a
   source is not in the trash live in the core, with their tests
   ([#229](https://github.com/lorenzotricaricoo/Trama/issues/229)).
+
+- The curator evaluation counts the copies each model leaves (**Copies** in the summary),
+  S25's truth marks its recap, and the `curator_refold` example replays a recorded run
+  through the fold of the copies without calling a model
+  ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)).
 
 ## [0.2.3] - 2026-12-03
 
