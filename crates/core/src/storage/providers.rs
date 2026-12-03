@@ -622,6 +622,32 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The user chooses the model of a task (`Some((provider, model))`), or leaves the
+    /// task without one, in one transaction. Choosing a model for `extraction` also
+    /// starts the curator's backlog if it never started (#117), as answering the phase 2
+    /// welcome does: a library upgraded from 0.1.0 whose welcome was never shown (the user
+    /// already had a name) would otherwise never read its phase 1 sources. A new library
+    /// has no backlog, so there it changes nothing. Returns whether the backlog started
+    /// now: the caller then asks the runner for a sweep.
+    pub fn choose_task_model(
+        &mut self,
+        task: ModelTask,
+        choice: Option<(Id, &str)>,
+    ) -> Result<bool> {
+        self.transaction(|library| {
+            let Some((provider_id, model_id)) = choice else {
+                library.clear_task_model(task)?;
+                return Ok(false);
+            };
+            library.set_task_model(task, provider_id, model_id)?;
+            if task != ModelTask::Extraction || library.curator_backlog_ready()? {
+                return Ok(false);
+            }
+            library.set_curator_backlog_ready()?;
+            Ok(true)
+        })
+    }
+
     /// Leaves a task without a model.
     pub fn clear_task_model(&mut self, task: ModelTask) -> Result<()> {
         self.conn

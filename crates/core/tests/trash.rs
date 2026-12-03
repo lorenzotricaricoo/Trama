@@ -198,3 +198,37 @@ fn a_meeting_processing_is_trashable_only_without_a_transcribe_job() {
     library.trash(meeting.id).unwrap();
     assert_eq!(library.list_trash().unwrap().len(), 1);
 }
+
+/// The one check of every command that takes a source id (#229): a source in the trash
+/// is "not found" like a missing one, with its kind; the frontend recognises these by
+/// the ending " not found".
+#[test]
+fn a_source_in_the_trash_is_not_found_like_a_missing_one() {
+    let (_dir, _clock, mut library) = library();
+    let note = library.create_note("Kickoff", "x").unwrap();
+    let meeting = library.create_meeting("it", 1_000).unwrap();
+    library
+        .set_meeting_status(meeting.id, MeetingStatus::Failed, Some(1_000))
+        .unwrap();
+    assert!(library.live_source(note.id).is_ok());
+    assert!(library.live_source(meeting.id).is_ok());
+
+    library.trash(note.id).unwrap();
+    library.trash(meeting.id).unwrap();
+    assert_eq!(
+        library.live_source(note.id).unwrap_err().to_string(),
+        format!("note {} not found", note.id)
+    );
+    assert_eq!(
+        library.live_source(meeting.id).unwrap_err().to_string(),
+        format!("meeting {} not found", meeting.id)
+    );
+    let missing = Id::now_v7();
+    assert_eq!(
+        library.live_source(missing).unwrap_err().to_string(),
+        format!("source {missing} not found")
+    );
+
+    library.restore(note.id).unwrap();
+    assert!(library.live_source(note.id).is_ok());
+}

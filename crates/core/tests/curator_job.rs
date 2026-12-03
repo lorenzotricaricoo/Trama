@@ -1499,9 +1499,13 @@ fn an_edited_note_is_compared_with_what_the_curator_read_before() {
         let postgres = item(&library, "Postgres").unwrap().item.id;
         let supplier = item(&library, "fornitore").unwrap().item.id;
         // The user tells the curator something about the supplier's action.
-        library
-            .add_curator_note(TargetKind::Item, supplier, "Luca lo fa a voce, teniamolo.")
-            .unwrap();
+        trama_core::knowledge::edits::add_note(
+            &mut library,
+            TargetKind::Item,
+            supplier,
+            "Luca lo fa a voce, teniamolo.",
+        )
+        .unwrap();
         // The user edits the note: a new version, curated once it is idle.
         library.save_note(note, NOTE_V2).unwrap();
         (plan, postgres, supplier)
@@ -1708,13 +1712,13 @@ fn the_curator_reads_the_notes_of_a_project_merged_into_another() {
         let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
         user_project(&mut library, "Faro", "Portale web self-service.");
         let old = user_project(&mut library, "Lancio Orsa", "Il lancio di Orsa.");
-        library
-            .add_curator_note(
-                TargetKind::Project,
-                old,
-                "Il collaudo di Orsa lo segue Paola.",
-            )
-            .unwrap();
+        trama_core::knowledge::edits::add_note(
+            &mut library,
+            TargetKind::Project,
+            old,
+            "Il collaudo di Orsa lo segue Paola.",
+        )
+        .unwrap();
         library
             .apply_change(NewChange::merge(
                 Actor::User,

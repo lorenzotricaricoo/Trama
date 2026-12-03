@@ -385,9 +385,13 @@ fn fill(library: &mut Library, clock: &ManualClock) -> Filled {
             Some(0.9),
         ))
         .unwrap();
-    library
-        .add_curator_note(TargetKind::Project, project, "Atlas is the new app")
-        .unwrap();
+    trama_core::knowledge::edits::add_note(
+        library,
+        TargetKind::Project,
+        project,
+        "Atlas is the new app",
+    )
+    .unwrap();
     library
         .add_doubt(NewDoubt {
             kind: DoubtKind::NewProject,
@@ -441,9 +445,13 @@ fn fill(library: &mut Library, clock: &ManualClock) -> Filled {
     library.enqueue_job(JobKind::WritePage, page.id).unwrap();
     library.enqueue_pass(JobKind::Maintain).unwrap();
     // A note to the curator about the user: notes to the curator go, the profile stays.
-    library
-        .add_curator_note(TargetKind::Person, me.id, "I lead the product team")
-        .unwrap();
+    trama_core::knowledge::edits::add_note(
+        library,
+        TargetKind::Person,
+        me.id,
+        "I lead the product team",
+    )
+    .unwrap();
 
     library.trash(trashed.id).unwrap();
     library.set_curator_backlog_ready().unwrap();

@@ -1423,36 +1423,6 @@ impl Library {
             .ok_or_else(|| StorageError::not_found("curation", id))
     }
 
-    /// Writes a note to the curator about a project, a person or an item.
-    pub fn add_curator_note(
-        &mut self,
-        target_kind: TargetKind,
-        target_id: Id,
-        text: &str,
-    ) -> Result<CuratorNote> {
-        let change = self.apply_user_change(NewChange::note(target_kind, target_id, text))?;
-        load_note(&self.conn, change.target_id)
-    }
-
-    /// Changes the text of a curator note.
-    pub fn edit_curator_note(&mut self, id: Id, text: &str) -> Result<CuratorNote> {
-        let mut fields = Fields::new();
-        fields.insert("text".into(), text.into());
-        self.apply_user_change(NewChange::update(
-            Actor::User,
-            TargetKind::CuratorNote,
-            id,
-            fields,
-        ))?;
-        load_note(&self.conn, id)
-    }
-
-    /// Removes a curator note (it can be undone).
-    pub fn remove_curator_note(&mut self, id: Id) -> Result<CuratorNote> {
-        self.apply_user_change(NewChange::remove(Actor::User, TargetKind::CuratorNote, id))?;
-        load_note(&self.conn, id)
-    }
-
     /// The notes about a project, a person or an item that are not removed, oldest first.
     /// A project or a person also has the notes about those merged into it, as its page
     /// history does ([`Library::project_history`]): a merge only sets `merged_into_id`.
@@ -1488,14 +1458,6 @@ impl Library {
     /// A curator note by id, whatever its state.
     pub fn curator_note(&self, id: Id) -> Result<CuratorNote> {
         load_note(&self.conn, id)
-    }
-
-    /// Applies a change by the user, which is never skipped except when nothing changes.
-    fn apply_user_change(&mut self, change: NewChange) -> Result<Change> {
-        match self.apply_change(change)? {
-            ChangeOutcome::Applied(change) => Ok(*change),
-            ChangeOutcome::Skipped(_) => Err(StorageError::Invalid("nothing to change")),
-        }
     }
 
     /// Stores a doubt for the review queue.
