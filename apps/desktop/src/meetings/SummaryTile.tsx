@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { JobAction } from '../jobs/JobAction';
 import { formatClock } from '../recording/format';
 import { PlusIcon, XIcon } from '../ui/icons';
 import { USER_SUMMARY_MODEL, type KeyPoint, type Summary } from './api';
@@ -11,6 +12,12 @@ interface SummaryTileProps {
   failed: boolean;
   /** A summary job is queued or running. */
   busy: boolean;
+  /** The summary job queued or running, which *Cancel* stops (#200). */
+  activeJobId?: string;
+  /** The summary job the user cancelled, which *Try again* queues again. */
+  cancelledJobId?: string;
+  /** *Try again* takes the focus when it replaces *Cancel* (`useFocusHandoff`). */
+  handoff?: { armed: boolean; arm: () => void; disarm: () => void };
   onGenerate: () => void;
   /** Stores the edit; rejects when it could not. */
   onSave: (body: string, keyPoints: KeyPoint[]) => Promise<void>;
@@ -44,6 +51,9 @@ export function SummaryTile({
   summary,
   failed,
   busy,
+  activeJobId,
+  cancelledJobId,
+  handoff,
   onGenerate,
   onSave,
   onJump,
@@ -115,6 +125,41 @@ export function SummaryTile({
     </h2>
   );
 
+  // A summary being written, or written again over the one shown (#200).
+  const jobRow =
+    activeJobId !== undefined ? (
+      <div className="mt-empty-row">
+        <span>{t('meeting-summarizing')}</span>
+        <JobAction
+          jobId={activeJobId}
+          action="cancel"
+          description={t('meeting-summarizing')}
+          onPress={handoff?.arm}
+          onFailed={handoff?.disarm}
+        />
+      </div>
+    ) : cancelledJobId !== undefined && !failed ? (
+      <div className="mt-empty-row">
+        <span className="job-stopped-title">{t('job-cancelled-summarize')}</span>
+        <JobAction
+          jobId={cancelledJobId}
+          action="retry"
+          description={t('job-cancelled-summarize')}
+          autoFocus={handoff?.armed}
+          onFocused={handoff?.disarm}
+        />
+      </div>
+    ) : null;
+
+  if (!summary && jobRow) {
+    return (
+      <>
+        {header}
+        {jobRow}
+      </>
+    );
+  }
+
   if (!summary) {
     return (
       <>
@@ -183,6 +228,7 @@ export function SummaryTile({
   return (
     <>
       {header}
+      {jobRow}
       {summary.body && <p className="mt-sum">{summary.body}</p>}
       {summary.keyPoints.length > 0 && (
         <ul className="mt-kps" aria-label={t('meeting-key-points')}>

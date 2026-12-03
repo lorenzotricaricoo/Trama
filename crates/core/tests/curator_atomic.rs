@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -374,6 +375,67 @@ fn a_storage_error_of_another_kind_while_applying_is_retried() {
     assert_eq!(job.state, JobState::Queued, "{job:?}");
     assert_eq!(job.attempts, 1);
     assert_eq!(paid, 3);
+}
+
+/// #200: a run the user cancels while the model answers its last question writes
+/// nothing (#174): no knowledge, history, doubt or page; its curation is failed, its
+/// job stays cancelled.
+#[test]
+fn a_cancelled_curation_applies_nothing() {
+    let gate = Arc::new(AtomicBool::new(false));
+    let asked = Arc::new(AtomicBool::new(false));
+    let (open, last) = (Arc::clone(&gate), Arc::clone(&asked));
+    let server = MockServer::start_with(move |request| {
+        if step(request) == "filter" {
+            last.store(true, Ordering::SeqCst);
+            let deadline = Instant::now() + PATIENCE;
+            while !open.load(Ordering::SeqCst) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        stand(request)
+    });
+    let setup = Setup::new(&server);
+    let meeting = {
+        let mut library = setup.lib();
+        user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        meeting(&mut library, ManualClock::START, &[STAND])
+    };
+    let database = setup.database();
+    let before = knowledge_snapshot(&database);
+
+    let (runner, _events) = setup.start();
+    let job = runner.enqueue(JobKind::Curate, meeting).unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    while !asked.load(Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "the last question was not asked");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(runner.cancel(job.id).unwrap().state, JobState::Cancelled);
+    gate.store(true, Ordering::SeqCst);
+
+    let version = setup.lib().current_version(meeting).unwrap().unwrap().id;
+    let states = loop {
+        let states: Vec<CurationState> = setup
+            .lib()
+            .curations(version)
+            .unwrap()
+            .iter()
+            .map(|c| c.state)
+            .collect();
+        if !states.contains(&CurationState::Running) {
+            break states;
+        }
+        assert!(Instant::now() < deadline, "the run did not end");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    runner.stop();
+    assert_eq!(states, [CurationState::Failed]);
+    assert_eq!(knowledge_snapshot(&database), before);
+    let library = setup.lib();
+    assert!(library.assignments(meeting).unwrap().is_empty());
+    assert!(library.items(&ItemFilter::default()).unwrap().is_empty());
+    assert_eq!(library.job(job.id).unwrap().state, JobState::Cancelled);
 }
 
 #[test]

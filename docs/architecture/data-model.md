@@ -352,6 +352,22 @@ so they survive a restart, and run one at a time.
   queue after 30 seconds, doubling at each attempt up to one hour; after the last
   attempt, or on a permanent error, the job is `failed` and the interface shows why
   ([A4](../principles.md#a4--llm-calls-are-robust-from-day-one)). The user can retry it.
+- The user can **cancel** a queued or running `transcribe`, `summarize`, `curate` or
+  `write_page` job from the interface. The job is `cancelled` at once; a running one
+  stops at its next check and stores nothing of what it did: a curation applies nothing
+  (it ends `failed`), a page keeps no new version, a summary is not stored. A cancelled
+  transcription keeps the audio and marks the meeting `failed` with
+  `transcription_cancelled`. A cancelled job does not count as running (quitting does
+  not ask for it), and its start or progress events that arrive after the cancel are
+  ignored until it is queued again; progress is not sent once it is cancelled.
+  A cancelled summary, running or queued, queues the curator's reading of the meeting,
+  as a summary that failed for good does. A note whose reading was cancelled is not
+  picked by the idle-note sweep until it is edited again (its version stays open), as a
+  cancelled page write waits for a change.
+- **Retrying** a failed or cancelled job queues it again with no attempts and clears
+  its `error_code` and `error_detail`: a code left from before (waiting for a source in
+  the trash, paused by the budget) would hide it or show it as paused. A job retried on
+  a source in the trash gets `source_in_trash` instead, cleared by the restore.
 - **Closing the window** does not stop anything: Trama stays in the menu bar and jobs
   go on until the user quits. While a meeting is recorded or processed the Mac does not
   go to sleep, and quitting asks for confirmation.

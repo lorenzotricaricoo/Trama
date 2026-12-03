@@ -549,6 +549,8 @@ source-curator-waiting-model = In attesa di un modello: scegli quello del curato
 source-curator-paused = In pausa finché il budget mensile non lo consente.
 source-curator-stale = Il curatore ha letto una versione precedente: legge questa quando le modifiche si fermano.
 source-curator-failed = Il curatore non è riuscito a leggerlo.
+# L'utente ha annullato la lettura del curatore di questa fonte; accanto c'è Riprova.
+source-curator-cancelled = Lettura del curatore annullata.
 source-curator-empty = Niente da ricavare qui.
 source-curator-none-note = Ancora niente: il curatore legge una nota quando la lasci riposare qualche minuto.
 source-curator-stale-note = Questo viene da una versione precedente della nota: il curatore legge quella nuova quando la lasci riposare.

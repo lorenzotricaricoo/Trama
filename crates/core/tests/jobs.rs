@@ -370,6 +370,82 @@ fn a_job_waiting_for_its_source_in_the_trash_can_be_cancelled() {
     assert!(library.active_jobs().unwrap().is_empty());
 }
 
+/// #200: a job cancelled while it waited for its source in the trash, or for the
+/// budget, and retried once the source is back starts afresh: no code says it still
+/// waits. Kept, `source_in_trash` hid it from the interface (`isShown` in `useJobs.ts`)
+/// though it was about to run, and the budget's code showed it paused.
+#[test]
+fn a_retried_job_no_longer_says_why_it_waited() {
+    let (_dir, _, mut library) = library();
+    let note = library.create_note("Note", "Some words").unwrap().id;
+    let job = library.enqueue_job(JobKind::Curate, note).unwrap();
+    library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+    library.trash(note).unwrap();
+    let now = library.now();
+    library
+        .pause_job(job.id, now, JOB_ERROR_SOURCE_IN_TRASH, "")
+        .unwrap();
+    library.cancel_job(job.id).unwrap();
+    library.restore(note).unwrap();
+    assert_eq!(
+        library.job(job.id).unwrap().error_code.as_deref(),
+        Some(JOB_ERROR_SOURCE_IN_TRASH)
+    );
+
+    let retried = library.retry_job(job.id).unwrap();
+    assert_eq!(retried.state, JobState::Queued);
+    assert_eq!((retried.error_code, retried.error_detail), (None, None));
+    assert_eq!(
+        library
+            .active_jobs_outside_the_trash()
+            .unwrap()
+            .iter()
+            .map(|job| job.id)
+            .collect::<Vec<_>>(),
+        vec![job.id]
+    );
+    assert_eq!(
+        library.claim_job(&[JobKind::Curate]).unwrap().map(|j| j.id),
+        Some(job.id)
+    );
+
+    // Paused by the budget, cancelled, retried: not said to be paused any more.
+    let now = library.now();
+    library
+        .pause_job(job.id, now + 1_000, JOB_ERROR_BUDGET_EXCEEDED, "budget")
+        .unwrap();
+    library.cancel_job(job.id).unwrap();
+    let retried = library.retry_job(job.id).unwrap();
+    assert_eq!((retried.error_code, retried.error_detail), (None, None));
+}
+
+#[test]
+fn a_job_retried_on_a_source_in_the_trash_waits_for_it() {
+    let (_dir, _, mut library) = library();
+    let note = library.create_note("Note", "Some words").unwrap().id;
+    let job = library.enqueue_job(JobKind::Curate, note).unwrap();
+    library.cancel_job(job.id).unwrap();
+    library.trash(note).unwrap();
+
+    // It waits, and says so: not shown, not counted, not claimed (#200).
+    let retried = library.retry_job(job.id).unwrap();
+    assert_eq!(retried.state, JobState::Queued);
+    assert_eq!(
+        retried.error_code.as_deref(),
+        Some(JOB_ERROR_SOURCE_IN_TRASH)
+    );
+    assert!(library.active_jobs_outside_the_trash().unwrap().is_empty());
+    assert_eq!(library.claim_job(&[JobKind::Curate]).unwrap(), None);
+
+    // Restored, it is due.
+    library.restore(note).unwrap();
+    assert_eq!(library.job(job.id).unwrap().error_code, None);
+    assert_eq!(
+        library.claim_job(&[JobKind::Curate]).unwrap().map(|j| j.id),
+        Some(job.id)
+    );
+}
+
 #[test]
 fn permanent_failures_and_cancellation_stop_at_once() {
     let (_dir, _, mut library) = library();

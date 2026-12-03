@@ -93,6 +93,7 @@ export function Screen({
     case 'home':
       return (
         <HomeScreen
+          jobs={jobs}
           onOpenNote={(noteId) => nav.navigate('note', noteId)}
           onOpenMeeting={(meetingId) => nav.navigate('meeting', meetingId)}
           onSources={() => nav.navigate('sources')}
@@ -176,7 +177,7 @@ export function Screen({
         </Suspense>
       );
     case 'settings':
-      return <SettingsScreen />;
+      return <SettingsScreen jobs={jobs} />;
     case 'note':
       return (
         <Suspense fallback={null}>

@@ -100,6 +100,38 @@ job-backlog-paused-budget = Budget raggiunto: fonti precedenti in pausa a { $don
 # Altre elaborazioni in corso oltre a quella mostrata.
 job-more = +{ $count }
 
+## Annullare un'elaborazione (#200)
+
+# Il pulsante che ferma un'elaborazione in coda o in corso, dove è mostrata.
+job-cancel-label = Annulla
+# Il pulsante che rimette in coda un'elaborazione annullata, al posto di Annulla.
+job-retry-label = Riprova
+# Accanto ad Annulla quando l'elaborazione non si è potuta annullare; il pulsante resta per riprovare.
+job-cancel-failed = Annullamento non riuscito.
+# Accanto a Riprova quando l'elaborazione non si è potuta rimettere in coda.
+job-retry-failed = Nuovo tentativo non riuscito.
+# La pagina di un meeting, dopo che la trascrizione è stata annullata.
+job-cancelled-transcribe = Trascrizione annullata
+# La pagina di un meeting, dopo che il riassunto è stato annullato.
+job-cancelled-summarize = Riassunto annullato
+# Sotto "Trascrizione annullata": l'audio della registrazione c'è ancora, per trascriverlo.
+meeting-cancelled-audio-kept = L'audio della registrazione è salvato.
+# L'elenco delle elaborazioni che l'utente può fermare, nella Home e nelle Impostazioni.
+activity-title = Attività
+activity-empty = Nessuna elaborazione in corso.
+activity-load-failed = Non è stato possibile leggere le elaborazioni in corso.
+# Un'elaborazione che aspetta il suo turno.
+activity-queued = In coda
+# Un'elaborazione in corso di cui non si conosce ancora l'avanzamento.
+activity-running = In corso
+# La pagina di una persona ancora senza nome (l'utente).
+activity-page-untitled = Pagina senza titolo
+# Che cosa fa ogni elaborazione, prima del nome di ciò su cui lavora ("Trascrizione · Revisione del design").
+activity-task-transcribe = Trascrizione
+activity-task-summarize = Riassunto
+activity-task-curate = Lettura del curatore
+activity-task-write_page = Scrittura della pagina
+
 ## Barra dei comandi
 
 command-open = Comandi

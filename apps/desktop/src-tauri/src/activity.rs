@@ -3,12 +3,14 @@
 //! lasts, and the Mac does not go to sleep while recording or processing (`caffeinate`
 //! holds an idle-sleep assertion for as long as it runs).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Child, Command};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::{AppHandle, Manager, Runtime};
-use trama_core::storage::{Id, JOB_ERROR_BUDGET_EXCEEDED, Job, JobKind, JobState};
+use trama_core::storage::{
+    Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_SOURCE_IN_TRASH, Job, JobKind, JobState,
+};
 
 /// A meeting being transcribed or summarized.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,6 +32,11 @@ pub struct Processing {
 pub struct State {
     pub recording: bool,
     pub jobs: BTreeMap<Id, Processing>,
+    /// Jobs said to be cancelled, until they are queued again (retried). The runner
+    /// announces the start and the progress of a job without the library lock, so one
+    /// of them can arrive just after the cancel (#200): it must not bring the job back,
+    /// or quitting would ask, and the Mac stay awake, for a job that no longer runs.
+    pub cancelled: BTreeSet<Id>,
 }
 
 /// What keeps quitting from being silent.
@@ -58,7 +65,23 @@ impl State {
         else {
             return Change::None;
         };
-        let active = matches!(job.state, JobState::Queued | JobState::Running);
+        match job.state {
+            JobState::Cancelled => {
+                self.cancelled.insert(job.id);
+            }
+            // Only a retry queues a cancelled job again.
+            JobState::Queued => {
+                self.cancelled.remove(&job.id);
+            }
+            JobState::Running if self.cancelled.contains(&job.id) => return Change::None,
+            _ => {}
+        }
+        // A job waiting for its source to leave the trash is not work to do (#171, #200).
+        let active = match job.state {
+            JobState::Running => true,
+            JobState::Queued => job.error_code.as_deref() != Some(JOB_ERROR_SOURCE_IN_TRASH),
+            _ => false,
+        };
         if !active {
             return if self.jobs.remove(&job.id).is_some() {
                 Change::Structure
@@ -257,6 +280,45 @@ mod tests {
         assert_eq!(state.busy(), None);
         // Gone already: nothing changes.
         assert_eq!(state.apply_job(&transcribe, None), Change::None);
+    }
+
+    /// #200: the start or the progress of a job that arrives after its cancel does not
+    /// bring it back; once retried, it counts again.
+    #[test]
+    fn a_cancelled_job_does_not_ask_before_quitting() {
+        let mut state = State::default();
+        let mut transcribe = job(JobKind::Transcribe, JobState::Running, 1);
+        state.apply_job(&transcribe, Some(0.3));
+        assert_eq!(state.busy(), Some(Busy::Processing));
+
+        transcribe.state = JobState::Cancelled;
+        assert_eq!(state.apply_job(&transcribe, None), Change::Structure);
+        assert_eq!(state.busy(), None);
+        transcribe.state = JobState::Running;
+        assert_eq!(state.apply_job(&transcribe, Some(0.0)), Change::None);
+        assert_eq!(state.apply_job(&transcribe, Some(0.4)), Change::None);
+        assert_eq!(state.busy(), None);
+        assert!(!state.keeps_awake());
+
+        // Retried: queued again, then running.
+        transcribe.state = JobState::Queued;
+        transcribe.attempts = 0;
+        state.apply_job(&transcribe, None);
+        assert_eq!(state.busy(), Some(Busy::Processing));
+        transcribe.state = JobState::Running;
+        transcribe.attempts = 1;
+        assert_eq!(state.apply_job(&transcribe, Some(0.0)), Change::Structure);
+        assert!(state.keeps_awake());
+    }
+
+    #[test]
+    fn a_job_retried_on_a_source_in_the_trash_does_not_ask_before_quitting() {
+        let mut state = State::default();
+        let mut transcribe = job(JobKind::Transcribe, JobState::Queued, 0);
+        transcribe.error_code = Some(JOB_ERROR_SOURCE_IN_TRASH.into());
+        assert_eq!(state.apply_job(&transcribe, None), Change::None);
+        assert_eq!(state.busy(), None);
+        assert!(!state.keeps_awake());
     }
 
     #[test]

@@ -344,6 +344,7 @@ pub fn run() {
             jobs::active_jobs,
             jobs::retry_job,
             jobs::cancel_job,
+            jobs::job_targets,
             models::model_status,
             models::download_model,
             models::cancel_model_download,

@@ -2,6 +2,8 @@ import { motion, type Variants } from 'motion/react';
 import { useCallback, useRef, useState } from 'react';
 import { Button, Tab, TabList, TabPanel, Tabs } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { ActivityList } from '../jobs/ActivityList';
+import type { Job } from '../jobs/useJobs';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { duration, ease } from '../motion';
 import { ReadFailed } from '../ui/ReadFailed';
@@ -73,11 +75,14 @@ export type UpdateLibrary = (
   options?: { confirmAudioDeletion?: boolean },
 ) => Promise<string | null>;
 
+const NO_JOBS: readonly Job[] = [];
+
 /**
  * Settings: profile, providers and models, transcription, recording, data and privacy,
- * appearance, general.
+ * appearance, general. Above the sections, while the core works in the background, the
+ * jobs the user can stop, with *Cancel* (#200).
  */
-export function SettingsScreen() {
+export function SettingsScreen({ jobs = NO_JOBS }: { jobs?: readonly Job[] } = {}) {
   const { t } = useI18n();
   const noticeText = useNoticeText();
   const [app, setApp] = useState<AppSettings | null>(null);
@@ -142,6 +147,9 @@ export function SettingsScreen() {
           ))}
         </div>
       )}
+      <div className="set-activity">
+        <ActivityList jobs={jobs} hideWhenEmpty />
+      </div>
       {loadError !== null ? (
         <div className="set-load">
           <ErrorText code={loadError} />

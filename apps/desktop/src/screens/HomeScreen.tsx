@@ -5,6 +5,8 @@ import { Button, GridList, GridListItem } from 'react-aria-components';
 import { answerDoubt, DOUBT_KINDS, listDoubts, unanswerDoubt, type DoubtCard } from '../doubts/api';
 import { choices, question, type Choice } from '../doubts/choices';
 import { useI18n } from '../i18n/I18nProvider';
+import { ActivityList } from '../jobs/ActivityList';
+import type { Job } from '../jobs/useJobs';
 import { getHome, type HistoryEntry, type HomePerson, type Project } from '../knowledge/api';
 import type { OpenCitation } from '../knowledge/Citations';
 import {
@@ -34,6 +36,8 @@ import { useSourceFormat } from './sources';
 import { ProjectChips } from './SourcesScreen';
 
 interface HomeScreenProps {
+  /** The background jobs: those the user can stop are listed with *Cancel* (#200). */
+  jobs?: readonly Job[];
   onOpenNote: (noteId: string) => void;
   onOpenMeeting: (meetingId: string) => void;
   onSources: () => void;
@@ -72,6 +76,7 @@ const rise: Variants = {
 };
 
 const noop = () => undefined;
+const NO_JOBS: readonly Job[] = [];
 
 /** Midnight of the first day of this week in the user's locale (Monday where unknown). */
 export function weekStart(locale: string, now = new Date()): number {
@@ -93,6 +98,7 @@ export function weekStart(locale: string, now = new Date()): number {
  * projects, the recent notes and the people seen most recently (phase 2, #85).
  */
 export function HomeScreen({
+  jobs = NO_JOBS,
   onOpenNote,
   onOpenMeeting,
   onSources,
@@ -238,6 +244,8 @@ export function HomeScreen({
       </motion.header>
 
       {onSetup && <SetupTile onOpen={onSetup} />}
+
+      <ActivityList jobs={jobs} hideWhenEmpty />
 
       {nothingRead ? (
         <ReadFailed
