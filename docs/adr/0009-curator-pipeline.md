@@ -315,6 +315,97 @@ items sent to review.
   `gemini-3.5-flash-lite` 97%. `claude-sonnet-5-5` is recommended, as the strong model
   this step calls for, at under two cents per page.
 
+#### Long sources read in parts (3 December 2026, #177)
+
+Real run of 3 December 2026 through the Rust curator (the `curator_eval` example), prompt
+`curator-v4`, threshold 0.8 for both models, assignment, extraction and filter only (the
+example does not run linking). `claude-haiku-5-5` with 3 repeats on S21, S22, S23, S25
+and S24; `claude-sonnet-5-5` with 1 repeat on S21, S22, S23 and S25. The long meetings
+were read in parts as in the app: S21 in 3, S22 in 4, S23 in 2, S25 in 5. Languages:
+Italian, and English for S24 (with the Italian labels and prompt examples described in
+[curator-eval.md](../development/curator-eval.md#languages)). Cost 1.98 USD (Haiku 0.45,
+Sonnet 1.53), no failed call: the failures of #140 are gone.
+
+Recorded items per source, mean per repeat: recorded / right / at or above 0.8 / right
+at or above / right below / borderline. "As run" is the run as first scored; the next
+column is the same calls scored after 33 optional items, which the transcripts support,
+were added to the truth of S21, S22 and S25 (below). The last column is the **Threshold**
+line of the summary (items after the filter, people included): the share at or above 0.8
+and its precision.
+
+| Model | Source (parts) | As run | With the added optional items | At or above 0.8 / precision |
+|---|---|---|---|---|
+| `claude-haiku-5-5` | S21 (3) | 65.3 / 24.7 / 29.7 / 16 / 8.7 / 7 | 57.3 / 24.7 / 27.7 / 16 / 8.7 / 15 | 48% / 58% → 51% / 62% |
+| `claude-haiku-5-5` | S22 (4) | 70 / 26.7 / 32.7 / 19.7 / 7 / 2 | 63.3 / 26.7 / 31.7 / 19.7 / 7 / 8.7 | 57% / 58% → 60% / 59% |
+| `claude-haiku-5-5` | S23 (2) | 38.3 / 26.3 / 23.7 / 22.3 / 4 / 0.7 | unchanged | 65% / 96% |
+| `claude-haiku-5-5` | S25 (5) | 95.3 / 36 / 37 / 23 / 13 / 11.3 | 88 / 36 / 35.3 / 23 / 13 / 18.7 | 45% / 69% → 47% / 72% |
+| `claude-haiku-5-5` | S24, English (1) | 7.3 / 7 / 7 / 7 / 0 / 0 | unchanged | 96% / 100% |
+| `claude-sonnet-5-5` | S21 (3) | 62 / 25 / 53 / 25 / 0 / 7 | 52 / 25 / 46 / 25 / 0 / 17 | 86% / 50% → 89% / 57% |
+| `claude-sonnet-5-5` | S22 (4) | 70 / 28 / 51 / 27 / 1 / 2 | 56 / 28 / 44 / 27 / 1 / 16 | 82% / 51% → 87% / 58% |
+| `claude-sonnet-5-5` | S23 (2) | 36 / 28 / 32 / 28 / 0 / 1 | unchanged | 92% / 89% |
+| `claude-sonnet-5-5` | S25 (5) | 95 / 38 / 72 / 36 / 2 / 11 | 88 / 38 / 68 / 36 / 2 / 18 | 82% / 54% → 84% / 57% |
+
+Recall is not the problem: both models find 82–100% of the scored items of every source
+(strict match; 92–100% lenient).
+
+Why only about 40% of the items recorded from S21, S22 and S25 are right: the wrong items
+of the first Haiku repeat and of the Sonnet run (all 280, every confidence) were read one
+by one against the transcript and the truth.
+
+| Class | Haiku (S21 / S22 / S25) | Sonnet (S21 / S22 / S25) |
+|---|---|---|
+| a. Copy of another recorded item | 90 (24 / 27 / 39), 28 at or above 0.8 | 85 (23 / 24 / 38), 59 at or above |
+| b. Real, missing from the truth | 27 (13 / 6 / 8), 6 at or above | 32 (11 / 13 / 8), 18 at or above |
+| c. Right fact, wrong owner or kind | 6, 2 at or above | 6, 3 at or above |
+| d. Tentative, parked or revised, recorded as final | 8, 1 at or above | 5, 3 at or above |
+| e. Unsupported or misread | 5, none at or above | 2, none at or above |
+| f. Other: half of a truth item that holds two facts, a matcher miss | 8, 2 at or above | 6, 5 at or above |
+
+- **Copies are most of the errors**, 62% of them for both models. The meetings repeat
+  themselves, as real ones do: a recap for a late joiner, a summary at the end. Each part
+  is extracted on its own, so the recap is extracted again. Of the 175 copies, 117 are
+  recaps, 35 are the same fact recorded as two kinds (a requirement and a decision), 22
+  are paraphrases of the same exchange, and one is in the overlap between two parts that
+  the merge is meant to catch. The merge works as designed, and its design covers only
+  the overlap. S23, with a short recap, has almost no copies.
+- **The truth was too strict** for about a fifth of the errors: parked ideas, side
+  commitments and restated rules that the transcript does say. They are now optional
+  items. Three of them would deserve to be scored: in S21, the webhook duplicates handled
+  with the transaction id; in S22, when the dashboard opens to everybody, and Marco
+  configuring the row level security.
+- **Real model errors are few**: 27 for Haiku (22 of them below the threshold) and 19 for
+  Sonnet (8 below).
+- **Confidence by band**, on the same items: strict precision, then precision with the
+  real missing items counted right and the copies left out.
+
+  | Band | Haiku items | Haiku | Sonnet items | Sonnet |
+  |---|---|---|---|---|
+  | below 0.5 | 5 | 0% → 50% | 6 | 0% → 60% |
+  | 0.5–0.7 | 71 | 13% → 55% | 19 | 5% → 57% |
+  | 0.7–0.8 | 56 | 32% → 85% | 26 | 8% → 77% |
+  | 0.8–0.9 | 81 | 57% → 93% | 99 | 30% → 85% |
+  | 0.9 and more | 18 | 78% → 93% | 77 | 75% → 95% |
+
+  Without the copies, the confidence of both models separates right from wrong. Haiku
+  gives most recap copies a lower confidence (two thirds of them are below 0.8), which is
+  why its items at or above 0.8 are better than Sonnet's. Sonnet gives a copy 0.8–0.9
+  like the original, so its 0.8–0.9 band is only 30% right as scored.
+- **Compared with the record above** (sources sent whole), where Haiku at 0.8 had 71% of
+  the items at or above it and 77% of the errors below it: on S21, S22 and S25 it has 43%
+  of the items at or above and 72% of the errors below (S23: 62% and 89%). Sonnet has 78%
+  at or above and only 35% of its errors below. Without the copies, the precision at or
+  above 0.8 is about 93% for Haiku and 91% for Sonnet, in line with the short sources.
+- **S24, English**: every item right and at or above 0.8 in the three repeats, and every
+  deadline right (12 of 12). It is one 2-minute source: it shows the English prompt
+  works, not that the threshold is calibrated for English.
+
+What it means after [ADR 0010](0010-curator-asks-only-about-people-and-projects.md): the
+thresholds stay at 0.8. On a long meeting, most of the confident items are right facts,
+but a meeting with recaps would show many of them twice on a page or in a list, and with
+Sonnet most copies are confident. The next step is merging copies across parts and kinds,
+not changing a threshold. This run does not measure the links: the action of S19 closed
+by S23 and the three of S20 closed by S25.
+
 ## Consequences
 
 > Amended by [ADR 0010](0010-curator-asks-only-about-people-and-projects.md): the doubts queue is no longer where the user does most of the organizing, and its size no longer depends on the threshold.

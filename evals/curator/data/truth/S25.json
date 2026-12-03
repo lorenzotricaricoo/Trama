@@ -294,6 +294,54 @@
         "supersedes": null,
         "evidence": "Per la sessione aspettiamo il budget, prima di Paolo non prenotiamo niente.",
         "optional": true
+      },
+      {
+        "id": "S25-d13",
+        "text": "Il calendario della prima settimana di novembre resta il modello",
+        "keywords": [
+          "modello"
+        ],
+        "date": "2026-11-19",
+        "reason": null,
+        "supersedes": null,
+        "optional": true,
+        "evidence": "il calendario della prima settimana per novembre l'ho fatto e ha funzionato, lo tengo come modello"
+      },
+      {
+        "id": "S25-d14",
+        "text": "Il contratto del pilota di Approdo dura sei mesi, senza penale se non si rinnova",
+        "keywords": [
+          "sei mesi"
+        ],
+        "date": "2026-11-19",
+        "reason": null,
+        "supersedes": null,
+        "optional": true,
+        "evidence": "vi preparo anche il contratto del pilota che è di sei mesi poi se non vi va bene non rinnovate e non c'è penale"
+      },
+      {
+        "id": "S25-d15",
+        "text": "L'invito di Approdo parte il 6 gennaio invece del 4",
+        "keywords": [
+          "invito"
+        ],
+        "date": "2026-11-19",
+        "reason": null,
+        "supersedes": null,
+        "optional": true,
+        "evidence": "E l'invito di Approdo allora parte il sei invece del quattro."
+      },
+      {
+        "id": "S25-d16",
+        "text": "Il sondaggio ai neoassunti non è anonimo",
+        "keywords": [
+          "anonimo"
+        ],
+        "date": "2026-11-19",
+        "reason": null,
+        "supersedes": null,
+        "optional": true,
+        "evidence": "Va bene, allora non anonimo. Lo chiedo direttamente."
       }
     ],
     "actions": [
@@ -715,6 +763,18 @@
         "status": "open",
         "evidence": "Sì, lui lo seguo io quando firma.",
         "optional": true
+      },
+      {
+        "id": "S25-a35",
+        "text": "Chiedere prima le taglie per i neoassunti di gennaio",
+        "keywords": [
+          "taglie",
+          "gennaio"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "optional": true,
+        "evidence": "Per gennaio chiedo le taglie prima."
       }
     ],
     "requirements": [
@@ -777,6 +837,35 @@
         ],
         "vague": true,
         "evidence": "Il percorso di onboarding deve essere semplice anche per chi non è tecnico."
+      },
+      {
+        "text": "Gli accessi dei neoassunti devono essere pronti la mattina del primo giorno",
+        "keywords": [
+          "accessi",
+          "primo giorno"
+        ],
+        "vague": false,
+        "optional": true,
+        "evidence": "gli accessi pronti la mattina del primo giorno"
+      },
+      {
+        "text": "Il kit di benvenuto ha un budget di ottanta euro a persona, spedizione a parte",
+        "keywords": [
+          "budget",
+          "persona"
+        ],
+        "vague": false,
+        "optional": true,
+        "evidence": "Sì il budget è quello, ottanta euro a persona."
+      },
+      {
+        "text": "I buddy devono avere almeno un anno di anzianità",
+        "keywords": [
+          "anzianità"
+        ],
+        "vague": false,
+        "optional": true,
+        "evidence": "Ricordati la regola dell'anno di anzianità."
       }
     ],
     "open_questions": [
