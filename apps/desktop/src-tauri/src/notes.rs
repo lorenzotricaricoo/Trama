@@ -426,12 +426,7 @@ pub async fn import_notes(
             trama_core::diagnostic!("WARN", "cannot import notes: {}", err.code());
             err.to_string()
         })?;
-    // Imported notes are sealed: the curator reads them right away (ADR 0009).
-    for note in &report.imported {
-        if trama_core::curator::job::enqueue(&core.runner, note.id).is_err() {
-            trama_core::diagnostic!("WARN", "cannot queue the curation of note {}", note.id);
-        }
-    }
+    trama_core::import::queue_curations(&core.runner, &report);
     Ok(import_payload(&report))
 }
 

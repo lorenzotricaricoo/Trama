@@ -115,12 +115,6 @@ pub struct KeyPointInput {
     pub at_ms: Option<i64>,
 }
 
-/// Longest summary the user can write, in characters.
-const MAX_SUMMARY_CHARS: usize = 20_000;
-
-/// Most key points kept.
-const MAX_KEY_POINTS: usize = 50;
-
 /// Stores the user's edit of the summary and its key points. Empty key points are
 /// dropped; the generated summary stays in the history.
 #[tauri::command]
@@ -130,22 +124,11 @@ pub fn edit_summary(
     body: String,
     key_points: Vec<KeyPointInput>,
 ) -> Result<SummaryPayload, String> {
-    let body: String = body.trim().chars().take(MAX_SUMMARY_CHARS).collect();
-    let points: Vec<KeyPoint> = key_points
-        .iter()
-        .map(|point| {
-            (
-                point.text.split_whitespace().collect::<Vec<_>>().join(" "),
-                point.at_ms,
-            )
-        })
-        .filter(|(text, _)| !text.is_empty())
-        .take(MAX_KEY_POINTS)
-        .map(|(text, at_ms)| match at_ms {
-            Some(at) => KeyPoint::at(text, at.max(0)),
-            None => KeyPoint::new(text),
-        })
+    let points: Vec<(String, Option<i64>)> = key_points
+        .into_iter()
+        .map(|point| (point.text, point.at_ms))
         .collect();
+    let (body, points) = trama_core::summary::edited(&body, &points);
     let id = parse_id(&source_id)?;
     let mut library = lock(&core.library);
     library.live_source(id).map_err(|err| err.to_string())?;

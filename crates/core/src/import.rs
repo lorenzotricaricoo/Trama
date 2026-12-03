@@ -14,7 +14,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use crate::jobs::{SharedLibrary, lock};
+use crate::jobs::{Runner, SharedLibrary, lock};
 use crate::storage::{Id, Library, Source, StorageError, Timestamp, title_line};
 
 /// Largest file imported, in bytes. A note this long is already far beyond what anyone
@@ -253,6 +253,17 @@ pub fn import_files(
             .map(|file| library.import_note(&file.title, &file.body, file.modified_at))
             .collect()
     })
+}
+
+/// Queues the curation of every note an import stored. Imported notes are sealed, so the
+/// curator reads them right away (ADR 0009). A note whose curation cannot be queued is
+/// logged and left as it is: the import itself already succeeded.
+pub fn queue_curations(runner: &Runner, report: &ImportReport) {
+    for note in &report.imported {
+        if crate::curator::job::enqueue(runner, note.id).is_err() {
+            crate::diagnostic!("WARN", "cannot queue the curation of note {}", note.id);
+        }
+    }
 }
 
 /// Like [`import_files`], storing the files into an open library.
