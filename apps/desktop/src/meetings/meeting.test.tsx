@@ -705,6 +705,15 @@ describe('Meeting page: cancelling a job (#200)', () => {
     expect(commands('retranscribe')).toEqual([{ cmd: 'retranscribe', args: { id: MEETING_ID } }]);
   });
 
+  it('cancels a summary written again over the one shown, which stays', async () => {
+    const summary = job({ id: 'job-5', kind: 'summarize', progress: null });
+    const { user } = showJobs([summary]);
+    const cancel = await screen.findByRole('button', { name: 'Cancel, Summarizing' });
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    await user.click(cancel);
+    expect(commands('cancel_job')).toEqual([{ cmd: 'cancel_job', args: { id: 'job-5' } }]);
+  });
+
   it('cancels the summary being written, and offers to write it again', async () => {
     core.summary = null;
     const summary = job({ id: 'job-3', kind: 'summarize', progress: null });

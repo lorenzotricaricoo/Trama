@@ -103,7 +103,13 @@ export function applyJob(jobs: readonly Job[], change: Job): Job[] {
     change.state === 'running' && change.progress === null && previous
       ? { ...change, progress: previous.progress }
       : change;
-  const others = jobs.filter((existing) => existing.id !== change.id);
+  // Another job for the same work supersedes a cancelled one: its *Try again* is moot.
+  const supersedes = (existing: Job) =>
+    isActive(job) &&
+    existing.state === 'cancelled' &&
+    existing.kind === job.kind &&
+    existing.targetId === job.targetId;
+  const others = jobs.filter((existing) => existing.id !== change.id && !supersedes(existing));
   return isShown(job) ? [...others, job] : others;
 }
 

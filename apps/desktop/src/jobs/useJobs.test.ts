@@ -89,6 +89,14 @@ describe('applyJob', () => {
     ]);
   });
 
+  it('drops a cancelled job once another one does the same work', () => {
+    const list = [job({ state: 'cancelled', kind: 'summarize' })];
+    const other = job({ id: 'job-2', kind: 'transcribe', state: 'queued' });
+    expect(applyJob(list, other)).toEqual([...list, other]);
+    const again = job({ id: 'job-3', kind: 'summarize', state: 'queued' });
+    expect(applyJob(list, again)).toEqual([again]);
+  });
+
   it('keeps a cancelled job across a reload of the active jobs', () => {
     const list = [job({ state: 'cancelled' }), job({ id: 'job-2', state: 'running' })];
     expect(reloadJobs(list, [], new Set())).toEqual([job({ state: 'cancelled' })]);

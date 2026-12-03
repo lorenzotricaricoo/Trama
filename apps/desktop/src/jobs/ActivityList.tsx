@@ -2,33 +2,40 @@ import { isTauri } from '@tauri-apps/api/core';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import { useSourceFormat } from '../screens/sources';
+import { ReadFailed } from '../ui/ReadFailed';
 import { jobTargets, type JobTarget } from './api';
 import { JobAction } from './JobAction';
 import { canCancel, type CancellableKind, type Job } from './useJobs';
 import './jobs.css';
 
 /**
- * What the jobs of `ids` work on, read again when the set changes. Empty outside the app
- * and while it is read; a failed read leaves the rows named by their task alone.
+ * What the jobs of `ids` work on, read again when the set changes or on `retry`. Empty
+ * outside the app and while it is read; `failed` when the last read failed, so the list
+ * says so instead of rows that name nothing.
  */
-function useJobTargets(ids: readonly string[]): ReadonlyMap<string, JobTarget> {
+function useJobTargets(ids: readonly string[]) {
   const key = [...new Set(ids)].sort().join(',');
   const [targets, setTargets] = useState<ReadonlyMap<string, JobTarget>>(new Map());
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!isTauri() || key === '') return;
     let current = true;
     jobTargets(key.split(','))
       .then((read) => {
-        if (current) setTargets(new Map(read.map((target) => [target.id, target])));
+        if (!current) return;
+        setTargets(new Map(read.map((target) => [target.id, target])));
+        setFailed(false);
       })
       .catch((error: unknown) => {
         console.error('Cannot read what the jobs work on', error);
+        if (current) setFailed(true);
       });
     return () => {
       current = false;
     };
-  }, [key]);
-  return targets;
+  }, [key, attempt]);
+  return { targets, failed, retry: () => setAttempt((n) => n + 1) };
 }
 
 /** Running first, then in the order they were queued. */
@@ -48,8 +55,10 @@ function rowsOf(jobs: readonly Job[]) {
  *
  * Cancelling a row removes it once the core says the job is cancelled; the focus moves
  * to the *Cancel* of the row that takes its place, else of the row above, else to the
- * list's heading. With `hideWhenEmpty` the list is not shown while nothing runs, except
- * after the user emptied it here, so the focus has somewhere to go.
+ * list's heading; also when the cancel was refused because the job had just finished and
+ * its row goes all the same. With `hideWhenEmpty` the list is not shown while nothing
+ * runs, except after the user emptied it here, so the focus has somewhere to go: until
+ * another job comes, or the focus leaves the list.
  */
 export function ActivityList({
   jobs,
@@ -62,26 +71,33 @@ export function ActivityList({
   const format = useSourceFormat();
   const headingId = useId();
   const rows = rowsOf(jobs);
-  const targets = useJobTargets(rows.map((job) => job.targetId));
+  const { targets, failed, retry } = useJobTargets(rows.map((job) => job.targetId));
   const percent = useMemo(() => new Intl.NumberFormat(locale, { style: 'percent' }), [locale]);
   const heading = useRef<HTMLHeadingElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   // The row whose *Cancel* had the focus, and where it was, until the row goes.
   const leaving = useRef<{ id: string; index: number } | null>(null);
-  const [emptiedHere, setEmptiedHere] = useState(false);
+  const section = useRef<HTMLElement>(null);
+  // The job of the last row the user cancelled here, while it was the only one.
+  const [emptiedBy, setEmptiedBy] = useState<string | null>(null);
+  // Another job came: once it goes, the list hides again.
+  if (emptiedBy !== null && rows.some((job) => job.id !== emptiedBy)) setEmptiedBy(null);
 
   const rowIds = rows.map((job) => job.id).join(',');
   useEffect(() => {
     const left = leaving.current;
     if (!left || rowIds.split(',').includes(left.id)) return;
     leaving.current = null;
+    // Not if the user has moved on: only the focus the row took with it.
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && !section.current?.contains(focused)) return;
     const ids = rowIds === '' ? [] : rowIds.split(',');
     const next = ids[Math.min(left.index, ids.length - 1)];
     const target = next === undefined ? heading.current : buttons.current.get(next);
     target?.focus();
   }, [rowIds]);
 
-  if (hideWhenEmpty && rows.length === 0 && !emptiedHere) return null;
+  if (hideWhenEmpty && rows.length === 0 && emptiedBy === null) return null;
 
   const task = (kind: CancellableKind) => t(`activity-task-${kind}`);
   const name = (job: Job & { targetId: string }) => {
@@ -92,12 +108,24 @@ export function ActivityList({
   };
 
   return (
-    <section className="mt-tile act" aria-labelledby={headingId}>
+    <section
+      className="mt-tile act"
+      aria-labelledby={headingId}
+      ref={section}
+      onBlur={(event) => {
+        const to = event.relatedTarget;
+        if (rows.length === 0 && !(to instanceof Node && event.currentTarget.contains(to))) {
+          setEmptiedBy(null);
+        }
+      }}
+    >
       <h2 className="mt-th" id={headingId} ref={heading} tabIndex={-1}>
         <span>{t('activity-title')}</span>
       </h2>
       {rows.length === 0 ? (
         <p className="home-none">{t('activity-empty')}</p>
+      ) : failed ? (
+        <ReadFailed title={t('activity-load-failed')} onRetry={retry} />
       ) : (
         <ul className="act-list">
           {rows.map((job, index) => {
@@ -123,11 +151,10 @@ export function ActivityList({
                     else buttons.current.delete(job.id);
                   }}
                   onPress={() => {
+                    // Kept when the cancel fails: a job that had just finished goes all
+                    // the same, and the focus must not go with its row.
                     leaving.current = { id: job.id, index };
-                    if (rows.length === 1) setEmptiedHere(true);
-                  }}
-                  onFailed={() => {
-                    if (leaving.current?.id === job.id) leaving.current = null;
+                    if (rows.length === 1) setEmptiedBy(job.id);
                   }}
                 />
               </li>

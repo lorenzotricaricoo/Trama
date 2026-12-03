@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use trama_core::jobs::{JobEvent, Runner, SharedLibrary, lock};
-use trama_core::storage::{Id, Job, KnowledgeKind, Library, PageSubject};
+use trama_core::storage::{Id, Job, KnowledgeKind, Library, PageSubject, StorageError};
 
 /// A refused job as the frontend reads it: the code of the missing audio, which the
 /// meeting page translates, or the error's text as before.
@@ -206,11 +206,20 @@ pub struct PageTargetPayload {
 }
 
 /// What each of `ids` is: a source or a page. Ids that are neither (gone meanwhile, or a
-/// source in the trash) are left out.
+/// source in the trash) are left out; any other error is returned, so that the list says
+/// its read failed instead of showing rows that name nothing (#200).
 pub fn job_targets_in(
     library: &Library,
     ids: &[Id],
 ) -> trama_core::storage::Result<Vec<JobTargetPayload>> {
+    /// `None` when it is gone: only that may be left out.
+    fn found<T>(read: trama_core::storage::Result<T>) -> trama_core::storage::Result<Option<T>> {
+        match read {
+            Ok(value) => Ok(Some(value)),
+            Err(StorageError::NotFound { .. }) => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
     let mut targets = Vec::with_capacity(ids.len());
     for &id in ids {
         if let Some(item) = library.source_items(&[id])?.first() {
@@ -221,14 +230,14 @@ pub fn job_targets_in(
             });
             continue;
         }
-        let Ok(page) = library.page(id) else {
+        let Some(page) = found(library.page(id))? else {
             continue;
         };
         let name = match page.subject_kind {
-            PageSubject::Project => library.project(page.subject_id).map(|p| p.name),
-            PageSubject::Person => library.person(page.subject_id).map(|p| p.name),
+            PageSubject::Project => found(library.project(page.subject_id))?.map(|p| p.name),
+            PageSubject::Person => found(library.person(page.subject_id))?.map(|p| p.name),
         };
-        let Ok(name) = name else {
+        let Some(name) = name else {
             continue;
         };
         targets.push(JobTargetPayload {

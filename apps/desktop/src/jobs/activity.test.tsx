@@ -10,6 +10,8 @@ const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   /** `cancel_job` fails while set. */
   cancelFails: false,
+  /** `job_targets` fails while set. */
+  targetsFail: false,
 }));
 
 const TARGETS: JobTarget[] = [
@@ -54,6 +56,7 @@ vi.mock('@tauri-apps/api/core', () => ({
     core.calls.push({ cmd, args });
     switch (cmd) {
       case 'job_targets':
+        if (core.targetsFail) return Promise.reject(new Error('database is locked'));
         return Promise.resolve(
           TARGETS.filter((target) => (args.ids as string[]).includes(target.id)),
         );
@@ -106,6 +109,7 @@ const rows = () =>
 beforeEach(() => {
   core.calls.length = 0;
   core.cancelFails = false;
+  core.targetsFail = false;
 });
 
 describe('ActivityList (#200)', () => {
@@ -190,5 +194,60 @@ describe('ActivityList (#200)', () => {
       await screen.findByRole('button', { name: 'Annulla, Trascrizione · Design review' }),
     ).toBeInTheDocument();
     expect(screen.getAllByText('In coda')).toHaveLength(2);
+  });
+
+  it('hides again once another job came and went after the user emptied it', async () => {
+    const { user, update } = show([JOBS[1] as Job], true);
+    await user.click(
+      await screen.findByRole('button', { name: 'Cancel, Transcribing · Design review' }),
+    );
+    update([job('running', { state: 'cancelled' })]);
+    expect(await screen.findByText('Nothing is running in the background.')).toBeInTheDocument();
+    update([job('next', { state: 'queued', attempts: 0 })]);
+    expect(
+      await screen.findByRole('button', { name: /^Cancel, Transcribing/ }),
+    ).toBeInTheDocument();
+    update([]);
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Activity' })).not.toBeInTheDocument(),
+    );
+  });
+
+  it('hides again once the focus leaves the list the user emptied', async () => {
+    const { user, update } = show([JOBS[1] as Job], true);
+    await user.click(
+      await screen.findByRole('button', { name: 'Cancel, Transcribing · Design review' }),
+    );
+    update([]);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Activity' })).toHaveFocus());
+    await user.tab();
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Activity' })).not.toBeInTheDocument(),
+    );
+  });
+
+  it('keeps the focus in the list when a cancel is refused because the job just finished', async () => {
+    core.cancelFails = true;
+    const { user, update } = show(JOBS);
+    await user.click(
+      await screen.findByRole('button', { name: 'Cancel, Transcribing · Design review' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t cancel.');
+    // It had finished: its row goes all the same.
+    update(JOBS.filter((candidate) => candidate.id !== 'running'));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Cancel, Writing page · Atlas' })).toHaveFocus(),
+    );
+  });
+
+  it('says when what the jobs work on could not be read, and reads it again', async () => {
+    core.targetsFail = true;
+    const { user } = show(JOBS);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t read what is running.');
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    core.targetsFail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(rows()[0]).toBe('Transcribing · Design review42%Cancel');
   });
 });

@@ -119,6 +119,7 @@ meeting-cancelled-audio-kept = Recording audio saved.
 # The list of background work the user can stop, on Home and in Settings.
 activity-title = Activity
 activity-empty = Nothing is running in the background.
+activity-load-failed = Couldn’t read what is running.
 # A job waiting for its turn.
 activity-queued = Queued
 # A running job whose progress is not known yet.

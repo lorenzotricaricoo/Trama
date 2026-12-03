@@ -125,38 +125,37 @@ export function SummaryTile({
     </h2>
   );
 
-  if (!summary && activeJobId !== undefined) {
-    return (
-      <>
-        {header}
-        <div className="mt-empty-row">
-          <span>{t('meeting-summarizing')}</span>
-          <JobAction
-            jobId={activeJobId}
-            action="cancel"
-            description={t('meeting-summarizing')}
-            onPress={handoff?.arm}
-            onFailed={handoff?.disarm}
-          />
-        </div>
-      </>
-    );
-  }
+  // A summary being written, or written again over the one shown (#200).
+  const jobRow =
+    activeJobId !== undefined ? (
+      <div className="mt-empty-row">
+        <span>{t('meeting-summarizing')}</span>
+        <JobAction
+          jobId={activeJobId}
+          action="cancel"
+          description={t('meeting-summarizing')}
+          onPress={handoff?.arm}
+          onFailed={handoff?.disarm}
+        />
+      </div>
+    ) : cancelledJobId !== undefined && !failed ? (
+      <div className="mt-empty-row">
+        <span className="job-stopped-title">{t('job-cancelled-summarize')}</span>
+        <JobAction
+          jobId={cancelledJobId}
+          action="retry"
+          description={t('job-cancelled-summarize')}
+          autoFocus={handoff?.armed}
+          onFocused={handoff?.disarm}
+        />
+      </div>
+    ) : null;
 
-  if (!summary && cancelledJobId !== undefined && !failed) {
+  if (!summary && jobRow) {
     return (
       <>
         {header}
-        <div className="mt-empty-row">
-          <span className="job-stopped-title">{t('job-cancelled-summarize')}</span>
-          <JobAction
-            jobId={cancelledJobId}
-            action="retry"
-            description={t('job-cancelled-summarize')}
-            autoFocus={handoff?.armed}
-            onFocused={handoff?.disarm}
-          />
-        </div>
+        {jobRow}
       </>
     );
   }
@@ -229,6 +228,7 @@ export function SummaryTile({
   return (
     <>
       {header}
+      {jobRow}
       {summary.body && <p className="mt-sum">{summary.body}</p>}
       {summary.keyPoints.length > 0 && (
         <ul className="mt-kps" aria-label={t('meeting-key-points')}>

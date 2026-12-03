@@ -80,15 +80,19 @@ fn curator_state(
                 });
             }
             JobState::Failed => return Ok("failed"),
-            // Cancelled by the user (#200): its run wrote nothing, and stays failed below.
-            JobState::Cancelled => return Ok("cancelled"),
-            JobState::Done => {}
+            JobState::Cancelled | JobState::Done => {}
         }
     }
+    let cancelled = latest.is_some_and(|job| job.state == JobState::Cancelled);
     let Some(current) = library.current_version(source_id).map_err(storage_error)? else {
-        return Ok("none");
+        return Ok(if cancelled { "cancelled" } else { "none" });
     };
     let runs = library.curations(current.id).map_err(storage_error)?;
+    // Cancelled by the user (#200): its run wrote nothing. Unless the cancel came just
+    // after the run committed what it found: then the version is read, and says so.
+    if cancelled && !runs.iter().any(|run| run.state == CurationState::Done) {
+        return Ok("cancelled");
+    }
     if let Some(run) = runs.last() {
         return Ok(match run.state {
             CurationState::Running => "running",
@@ -517,6 +521,26 @@ mod tests {
             source_knowledge(&library, kickoff).unwrap().curator,
             "queued"
         );
+    }
+
+    #[test]
+    fn a_read_cancelled_after_it_committed_says_it_is_done() {
+        let (_dir, mut library) = open();
+        let (kickoff, _) = meeting(&mut library, &["Hello"]);
+        let job = library.enqueue_job(JobKind::Curate, kickoff).unwrap();
+        library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+        let version = library.current_version(kickoff).unwrap().unwrap().id;
+        let run = library
+            .start_curation(version, Some(job.id), "model", "curator-v4")
+            .unwrap();
+        // The run stored what it found, then the cancel came before the job finished.
+        library
+            .finish_curation(run.id, CurationState::Done)
+            .unwrap();
+        library.cancel_job(job.id).unwrap();
+
+        let page = source_knowledge(&library, kickoff).unwrap();
+        assert_eq!(page.curator, "done");
     }
 
     #[test]

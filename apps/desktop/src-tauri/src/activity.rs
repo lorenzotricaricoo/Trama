@@ -8,7 +8,9 @@ use std::process::{Child, Command};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::{AppHandle, Manager, Runtime};
-use trama_core::storage::{Id, JOB_ERROR_BUDGET_EXCEEDED, Job, JobKind, JobState};
+use trama_core::storage::{
+    Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_SOURCE_IN_TRASH, Job, JobKind, JobState,
+};
 
 /// A meeting being transcribed or summarized.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -74,7 +76,12 @@ impl State {
             JobState::Running if self.cancelled.contains(&job.id) => return Change::None,
             _ => {}
         }
-        let active = matches!(job.state, JobState::Queued | JobState::Running);
+        // A job waiting for its source to leave the trash is not work to do (#171, #200).
+        let active = match job.state {
+            JobState::Running => true,
+            JobState::Queued => job.error_code.as_deref() != Some(JOB_ERROR_SOURCE_IN_TRASH),
+            _ => false,
+        };
         if !active {
             return if self.jobs.remove(&job.id).is_some() {
                 Change::Structure
@@ -302,6 +309,16 @@ mod tests {
         transcribe.attempts = 1;
         assert_eq!(state.apply_job(&transcribe, Some(0.0)), Change::Structure);
         assert!(state.keeps_awake());
+    }
+
+    #[test]
+    fn a_job_retried_on_a_source_in_the_trash_does_not_ask_before_quitting() {
+        let mut state = State::default();
+        let mut transcribe = job(JobKind::Transcribe, JobState::Queued, 0);
+        transcribe.error_code = Some(JOB_ERROR_SOURCE_IN_TRASH.into());
+        assert_eq!(state.apply_job(&transcribe, None), Change::None);
+        assert_eq!(state.busy(), None);
+        assert!(!state.keeps_awake());
     }
 
     #[test]

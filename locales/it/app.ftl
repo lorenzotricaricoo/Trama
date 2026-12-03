@@ -119,6 +119,7 @@ meeting-cancelled-audio-kept = L'audio della registrazione è salvato.
 # L'elenco delle elaborazioni che l'utente può fermare, nella Home e nelle Impostazioni.
 activity-title = Attività
 activity-empty = Nessuna elaborazione in corso.
+activity-load-failed = Non è stato possibile leggere le elaborazioni in corso.
 # Un'elaborazione che aspetta il suo turno.
 activity-queued = In coda
 # Un'elaborazione in corso di cui non si conosce ancora l'avanzamento.
