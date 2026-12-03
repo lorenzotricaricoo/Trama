@@ -60,6 +60,14 @@ Only complete repeats are summed: a repeat that lacks the extraction of a source
 model has in another repeat (a run stopped half way) would lower the sums, so it is left
 out and counted in ``recorded_repeats``. A failed extraction is not missing: it recorded
 nothing.
+
+Copies (``copies``, #235): recorded items that say again what another recorded item of
+the same source already says. A recorded item is a copy when it matches no truth item of
+its own type and its text matches (the matcher's score, at or above ``TEXT_THRESHOLD``) a
+truth item of any item type, optional ones included, that another recorded item took: a
+recap restated in a later part, a rewording, or the same fact recorded as another kind.
+Counted per repeat with the recorded items, in all and at or above the threshold; copies
+are among the recorded items that are not right.
 """
 
 from __future__ import annotations
@@ -68,7 +76,7 @@ import statistics
 from collections import defaultdict
 
 from .dataset import CORE_TYPES, ENTITY_TYPES, FILTER_TYPES, roster
-from .matching import _confidence, match_type, prf
+from .matching import TEXT_THRESHOLD, _confidence, match_type, prf, text_score
 from .prompts import TASKS
 
 THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9)
@@ -76,6 +84,7 @@ RELATION_NAMES = ("closes", "updates", "replaces")
 # What the app records as items (ADR 0010): people are not among them.
 ITEM_TYPES = ("decisions", "actions", "requirements", "open_questions")
 RECORDED_KEYS = ("recorded", "right", "recorded_at_or_above", "right_at_or_above", "borderline")
+COPY_KEYS = ("copies", "copies_at_or_above")
 
 
 def _pct(x):
@@ -207,6 +216,26 @@ def count_recorded(kept: list[dict], result, t: float) -> dict:
     return out
 
 
+def count_copies(kept: dict, results: dict, truth: dict, t: float) -> dict:
+    """The copies among the recorded items of one source (see the module docstring):
+    ``kept`` and ``results`` are the items the filter kept and their match, by type."""
+    taken = set()
+    for typ, res in results.items():
+        taken |= {(typ, j) for _, j, _, _ in res.pairs}
+        taken |= {(typ, j) for _, j in res.optional_pairs}
+    out = dict.fromkeys(COPY_KEYS, 0)
+    for typ, res in results.items():
+        for i in res.unmatched_pred:
+            p = kept[typ][i]
+            if any(text_score(p, item) >= TEXT_THRESHOLD
+                   for other in results for j, item in enumerate(truth["entities"][other])
+                   if (other, j) in taken):
+                c = _confidence(p)
+                out["copies"] += 1
+                out["copies_at_or_above"] += c is not None and c >= t
+    return out
+
+
 def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None = None,
               thresholds: dict | None = None) -> dict:
     linking_cases = linking_cases or {}
@@ -240,7 +269,7 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
         complete = [rep for rep in repeats
                     if extracted == {k[1] for k in latest if k[0] == model and k[2] == rep and k[3] == "extraction"}]
         for rep in repeats:
-            recorded = dict.fromkeys(RECORDED_KEYS, 0)
+            recorded = dict.fromkeys(RECORDED_KEYS + COPY_KEYS, 0)
             a_exact, a_jac = [], []
             a_tp = a_fp = a_fn = 0
             counts = {t: defaultdict(int) for t in ENTITY_TYPES}
@@ -295,6 +324,7 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                         filter_missing += 1
                     names = roster(truth)
                     stp = sfp = sfn = 0
+                    kept_items, kept_results = {}, {}
                     for typ in ENTITY_TYPES:
                         preds = (parsed or {}).get(typ, [])
                         res = match_type(typ, preds, truth["entities"][typ], names)
@@ -319,10 +349,13 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                         if typ in ITEM_TYPES:
                             for k, v in count_recorded(kept, after, t).items():
                                 recorded[k] += v
+                            kept_items[typ], kept_results[typ] = kept, after
                         if typ in CORE_TYPES:
                             conf_extract.extend(res.conf)
                             conf_filtered.extend(after.conf)
                             stp, sfp, sfn = stp + res.tp, sfp + res.fp, sfn + res.fn
+                    for k, v in count_copies(kept_items, kept_results, truth, t).items():
+                        recorded[k] += v
                     per_source_detail[sid]["f1"].append(prf(stp, sfp, sfn)[2])
                 case = linking_cases.get(sid)
                 cl = latest.get((model, sid, rep, "linking"))
@@ -471,7 +504,7 @@ def _aggregate(per_rep: list[dict]) -> dict:
         "invalid": sum(x["counts"].get("invalid", 0) for x in lks),
     }
     recs = [r["recorded"] for r in per_rep if r["recorded_complete"]]
-    agg["recorded"] = {k: _mean_range([r[k] for r in recs]) for k in RECORDED_KEYS}
+    agg["recorded"] = {k: _mean_range([r[k] for r in recs]) for k in RECORDED_KEYS + COPY_KEYS}
     agg["recorded"]["right_below"] = _mean_range([r["right"] - r["right_at_or_above"] for r in recs])
     agg["recorded_repeats"] = {"complete": len(recs), "total": len(per_rep)}
     return agg
@@ -586,12 +619,15 @@ def markdown_summary(scores: dict, title: str = "Curator evaluation — results"
           "many are right (strict match: an action with the wrong owner or status is not right); the same "
           "for those at or above the model's threshold, which pages state as fact and lists show first; and "
           "the right ones left below it. Borderline: items matching an optional truth item, recorded but "
-          "neither right nor wrong, so left out of the other columns. Repeats: the complete ones summed; a "
+          "neither right nor wrong, so left out of the other columns. Copies: recorded items that are not right "
+          "and match a truth item another recorded item took (a recap, a rewording, the same fact as another "
+          "kind), in all / at or above the threshold. Repeats: the complete ones summed; a "
           "repeat missing the extraction of a source is left out.", "",
           "| Model | Threshold | Repeats | Recorded | Right | At or above | Right at or above | Right below | "
-          "Borderline |",
-          "|---|---|---|---|---|---|---|---|---|"]
-    keys = ("recorded", "right", "recorded_at_or_above", "right_at_or_above", "right_below", "borderline")
+          "Borderline | Copies | Copies at or above |",
+          "|---|---|---|---|---|---|---|---|---|---|---|"]
+    keys = ("recorded", "right", "recorded_at_or_above", "right_at_or_above", "right_below", "borderline",
+            "copies", "copies_at_or_above")
     for m in models:
         rec = scores[m]["agg"]["recorded"]
         n = scores[m]["agg"]["recorded_repeats"]

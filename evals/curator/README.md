@@ -16,11 +16,12 @@ threshold are: the app records every item whatever its confidence (ADR 0010). Un
 "Recorded items" it gives, per model, how many items are recorded and how many are right,
 and the same two numbers for those at or above the threshold (#177); items matching an
 optional truth item are counted apart as borderline, and incomplete repeats are left out.
+"Copies" counts the recorded items that say again what another one says (#235).
 
 S21, S22, S23 and S25 are long meetings, which the app's curator reads in parts. S25
 (50 minutes) is written like a real recording: speech-recognition errors, one mixed
-`Altri` track with several remote speakers, digressions and a decision revised later in
-the meeting.
+`Altri` track with several remote speakers, digressions, a decision revised later in
+the meeting, and a recap whose copies its truth marks (`recap`).
 
 ```sh
 python3 -I evaluate.py validate

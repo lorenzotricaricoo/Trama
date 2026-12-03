@@ -26,7 +26,9 @@ mock-bad    0.45  0.60  0.45    0.30  0.00  0.75      0.30      0.05  confidence
   item (in a source with more than one project), wrong link target or relation;
 - ``filter: keep true`` / ``drop false``: the filter keeps a candidate that matches the
   truth / drops one that does not;
-- ``degen``: share of degenerate replies (schema-valid, empty texts, confidence 0).
+- ``degen``: share of degenerate replies (schema-valid, empty texts, confidence 0);
+- a truth item with a ``recap`` is recorded a second time, as its recap (#235), unless
+  dropped: the copies a long meeting produces, which the summary counts as ``Copies``.
 
 ``mock-bad`` rejects ``json_schema`` (tests the ``json_object`` fallback). Any other
 model name uses ``mock-noisy``. Latency is simulated (no sleeping).
@@ -38,7 +40,7 @@ import hashlib
 import json
 import random
 
-from .dataset import FILTER_TYPES, due_on
+from .dataset import ENTITY_TYPES, FILTER_TYPES, due_on
 from .matching import TEXT_THRESHOLD, text_score
 from .provider import ProviderError
 from .text import approx_tokens
@@ -108,6 +110,8 @@ class MockClient:
             out = self._assignment(rng, prof, src["truth"])
         elif task == "extraction":
             out = self._extraction(rng, prof, src["truth"])
+            self._recaps(_rng(model, meta["source_id"], "recap", meta.get("repeat", 0)), prof,
+                         src["truth"], out)
         elif task == "filter":
             out = self._filter(rng, prof, src["truth"], meta["context"])
         else:
@@ -205,6 +209,25 @@ class MockClient:
                 res.append(d)
             out[typ] = res
         return out
+
+    def _recaps(self, rng, prof, truth, out):
+        """A truth item with a ``recap`` (a long meeting saying it again, #235) is also
+        recorded as its copy, with the recap's text and quote, with probability
+        ``1 - drop``; an action's copy has the owner, status and deadline of the item. Its
+        own generator leaves the other sources' replies as they were."""
+        for typ in ENTITY_TYPES[1:]:
+            for t in truth["entities"][typ]:
+                if "recap" not in t or rng.random() < prof["drop"]:
+                    continue
+                e = {"text": t["recap"]["text"]}
+                if typ == "decisions":
+                    e.update(date=t.get("date"), reason=None, supersedes=None)
+                if typ == "actions":
+                    e.update(owner=t.get("owner"), status=t["status"], due_on=due_on(t))
+                e["project"] = _item_project(t, truth["projects"])
+                e["evidence"] = t["recap"]["evidence"]
+                e["confidence"] = _conf(rng, True, prof["sep"])
+                out[typ].append(e)
 
     def _filter(self, rng, prof, truth, candidates):
         """Keep a candidate that matches a truth item with probability ``keep_true``;

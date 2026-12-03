@@ -158,7 +158,11 @@
         "date": "2026-11-19",
         "reason": "chi fa il buddy ha già il suo lavoro: almeno va riconosciuto per scritto",
         "supersedes": null,
-        "evidence": "Da quest'anno il ruolo di buddy entra nella valutazione di fine anno, come obiettivo di team."
+        "evidence": "Da quest'anno il ruolo di buddy entra nella valutazione di fine anno, come obiettivo di team.",
+        "recap": {
+          "text": "Il ruolo di buddy entra nella valutazione di fine anno",
+          "evidence": "La domanda sul buddy è risolta, il ruolo di buddy entra nella valutazione di fine anno."
+        }
       },
       {
         "id": "S25-d2",
@@ -171,7 +175,11 @@
         "date": "2026-11-19",
         "reason": "conoscere il team di persona; le prime settimane sono quelle che contano",
         "supersedes": null,
-        "evidence": "Quindi i neoassunti da remoto passano in sede la prima settimana."
+        "evidence": "Quindi i neoassunti da remoto passano in sede la prima settimana.",
+        "recap": {
+          "text": "I neoassunti da remoto passano in sede la prima settimana",
+          "evidence": "I due da remoto passano in sede la prima settimana."
+        }
       },
       {
         "id": "S25-d3",
@@ -196,7 +204,11 @@
         "date": "2026-11-19",
         "reason": null,
         "supersedes": null,
-        "evidence": "Facciamo il pilota di Approdo con gli ingressi di gennaio, a condizione che l'SSO funzioni e che i dati stiano in Europa."
+        "evidence": "Facciamo il pilota di Approdo con gli ingressi di gennaio, a condizione che l'SSO funzioni e che i dati stiano in Europa.",
+        "recap": {
+          "text": "Pilota di Approdo con gli ingressi di gennaio, a condizione dell'SSO e dei dati in Europa",
+          "evidence": "Pilota con gli ingressi di gennaio, a condizione dell'SSO e dei dati in Europa."
+        }
       },
       {
         "id": "S25-d5",
@@ -208,7 +220,11 @@
         "date": "2026-11-19",
         "reason": "il fine settimana del 9 e 10 gennaio c'è la migrazione della rete e il lunedì l'IT è tutto sul post migrazione",
         "supersedes": "primo giorno degli ingressi di gennaio lunedì 11 gennaio",
-        "evidence": "Il primo giorno degli ingressi di gennaio non è più lunedì undici, è mercoledì tredici gennaio"
+        "evidence": "Il primo giorno degli ingressi di gennaio non è più lunedì undici, è mercoledì tredici gennaio",
+        "recap": {
+          "text": "Il primo giorno è mercoledì 13 gennaio, non più lunedì 11",
+          "evidence": "primo giorno mercoledì tredici, non più lunedì undici"
+        }
       },
       {
         "id": "S25-d6",
@@ -418,7 +434,11 @@
         "owner": "Tommaso Rinaldi",
         "status": "open",
         "due_on": "2026-11-30",
-        "evidence": "Perfetto, allora entro fine mese faccio l'ordine dei sei."
+        "evidence": "Perfetto, allora entro fine mese faccio l'ordine dei sei.",
+        "recap": {
+          "text": "Ordinare i sei portatili",
+          "evidence": "Tommaso ordina i sei portatili"
+        }
       },
       {
         "id": "S25-a6",
@@ -455,7 +475,11 @@
         "owner": "Marina Rossetti",
         "status": "open",
         "due_on": "2026-11-20",
-        "evidence": "Scrivo io a Martina Rosati, le chiedo l'indirizzo di spedizione e la taglia della felpa. Le scrivo domani"
+        "evidence": "Scrivo io a Martina Rosati, le chiedo l'indirizzo di spedizione e la taglia della felpa. Le scrivo domani",
+        "recap": {
+          "text": "Scrivere a Martina Rosati per l'indirizzo e la taglia",
+          "evidence": "domani scrive a Martina Rosato per l'indirizzo e la taglia"
+        }
       },
       {
         "id": "S25-a9",
@@ -467,7 +491,11 @@
         "owner": "Io",
         "status": "open",
         "due_on": "2026-12-04",
-        "evidence": "Sara ti propongo io i nomi anche per gennaio, entro il quattro dicembre"
+        "evidence": "Sara ti propongo io i nomi anche per gennaio, entro il quattro dicembre",
+        "recap": {
+          "text": "Proporre i buddy di gennaio",
+          "evidence": "propongo i buddy di gennaio entro il quattro dicembre"
+        }
       },
       {
         "id": "S25-a10",
@@ -479,7 +507,11 @@
         "owner": "Federico",
         "status": "open",
         "due_on": "2026-11-23",
-        "evidence": "la documentazione dell'integrazione esse esse o ve la mando lunedì"
+        "evidence": "la documentazione dell'integrazione esse esse o ve la mando lunedì",
+        "recap": {
+          "text": "Mandare la documentazione dell'SSO",
+          "evidence": "lunedì la documentazione dell'SSO"
+        }
       },
       {
         "id": "S25-a11",
@@ -490,7 +522,11 @@
         ],
         "owner": "Tommaso Rinaldi",
         "status": "open",
-        "evidence": "quando arriva la documentazione configuro io l'SSO con la directory"
+        "evidence": "quando arriva la documentazione configuro io l'SSO con la directory",
+        "recap": {
+          "text": "Configurare l'SSO quando arriva la documentazione",
+          "evidence": "Tommaso configura l'SSO quando ha la documentazione."
+        }
       },
       {
         "id": "S25-a12",
@@ -513,7 +549,11 @@
         "owner": "Federico",
         "status": "open",
         "due_on": "2026-11-19",
-        "evidence": "oggi pomeriggio ve lo mando promesso"
+        "evidence": "oggi pomeriggio ve lo mando promesso",
+        "recap": {
+          "text": "Mandare preventivo e contratto",
+          "evidence": "Federico manda oggi preventivo e contratto"
+        }
       },
       {
         "id": "S25-a14",
@@ -572,7 +612,11 @@
         "owner": "Io",
         "status": "open",
         "due_on": "2026-12-18",
-        "evidence": "entro il diciotto dicembre ve lo mando, così Sara lo mette nelle lettere"
+        "evidence": "entro il diciotto dicembre ve lo mando, così Sara lo mette nelle lettere",
+        "recap": {
+          "text": "Preparare il calendario di gennaio",
+          "evidence": "Io faccio il calendario di gennaio entro il diciotto dicembre"
+        }
       },
       {
         "id": "S25-a19",
@@ -784,7 +828,11 @@
           "tre giorni lavorativi"
         ],
         "vague": false,
-        "evidence": "Il portatile deve arrivare a casa di chi lavora da remoto almeno tre giorni lavorativi prima del primo giorno."
+        "evidence": "Il portatile deve arrivare a casa di chi lavora da remoto almeno tre giorni lavorativi prima del primo giorno.",
+        "recap": {
+          "text": "Il portatile deve arrivare a casa almeno tre giorni lavorativi prima",
+          "evidence": "Il portatile deve arrivare a casa almeno tre giorni lavorativi prima."
+        }
       },
       {
         "text": "Il contratto di comodato d'uso del portatile va firmato prima della spedizione",
@@ -875,7 +923,11 @@
           "viaggio",
           "albergo"
         ],
-        "evidence": "Su chi paga il viaggio e l'albergo della prima settimana non decidiamo oggi, non spetta a noi."
+        "evidence": "Su chi paga il viaggio e l'albergo della prima settimana non decidiamo oggi, non spetta a noi.",
+        "recap": {
+          "text": "Chi paga viaggio e albergo dei neoassunti da remoto?",
+          "evidence": "Chi paga viaggio e albergo è aperto, Sara lo porta a Paolo."
+        }
       },
       {
         "text": "Dove sono ospitati i dati di Approdo, backup compresi?",
@@ -883,7 +935,11 @@
           "dati",
           "ospitati"
         ],
-        "evidence": "resta aperto dove sono ospitati i dati di Approdo, backup compresi"
+        "evidence": "resta aperto dove sono ospitati i dati di Approdo, backup compresi",
+        "recap": {
+          "text": "Dove sono ospitati i dati di Approdo?",
+          "evidence": "Dove stanno i dati di Approdo"
+        }
       },
       {
         "text": "Se il pilota di Approdo va male si torna al documento del primo giorno o si cerca un'altra piattaforma?",
