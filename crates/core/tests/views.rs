@@ -2,8 +2,8 @@
 //! with merged, removed, archived, trashed, confident and less certain records (#230).
 //!
 //! The payloads are compared with `tests/golden/views.json`, ids replaced by names. The
-//! read models move to the core with the same fixture and the same file: the payloads
-//! stay the same. `TRAMA_UPDATE_GOLDEN=1` writes the file again.
+//! file was written by the desktop shell's read models before they moved to the core, and
+//! the core's give the same payloads. `TRAMA_UPDATE_GOLDEN=1` writes the file again.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,10 +11,11 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{Value, json};
 use trama_core::knowledge::edits;
+use trama_core::knowledge::views::{history, home, lists, pages, search, source, trash};
 use trama_core::storage::{
     Actor, Clock, CurationState, EvidenceRole, Fields, Id, JobKind, Library, NewChange,
-    NewEvidence, NewPageVersion, NewSegment, PageCitation, PageSubject, Role, TargetKind,
-    Timestamp, Version,
+    NewEvidence, NewPageVersion, NewSegment, PageCitation, PageSubject, ProjectFilter, Role,
+    TargetKind, Timestamp, Version,
 };
 
 /// The fixture's start: every timestamp follows from it.
@@ -556,10 +557,10 @@ pub fn named(value: Value, names: &HashMap<Id, String>) -> Value {
 }
 
 /// A payload, or the error the command returns.
-pub fn outcome<T: serde::Serialize>(result: Result<T, String>) -> Value {
+pub fn outcome<T: serde::Serialize, E: std::fmt::Display>(result: Result<T, E>) -> Value {
     match result {
         Ok(payload) => serde_json::to_value(payload).unwrap(),
-        Err(code) => json!({ "error": code }),
+        Err(code) => json!({ "error": code.to_string() }),
     }
 }
 
@@ -588,18 +589,18 @@ fn every_payload_the_knowledge_screens_show_is_pinned() {
         out.insert(key.to_owned(), named(value, &f.names));
     };
 
-    put("projects", outcome(crate::knowledge::project_rows(library)));
+    put("projects", outcome(lists::project_rows(library)));
     for name in ["atlas", "sso", "old", "gone", "quiet"] {
         put(
             &format!("project_page:{name}"),
-            outcome(crate::knowledge::project_page(library, f.id(name))),
+            outcome(pages::project_page(library, f.id(name))),
         );
         put(
             &format!("project_history:{name}"),
-            outcome(crate::history::project_history(library, f.id(name))),
+            outcome(history::project_history(library, f.id(name))),
         );
     }
-    put("people", outcome(crate::knowledge::person_rows(library)));
+    put("people", outcome(lists::person_rows(library)));
     for name in [
         "me",
         "giulia",
@@ -610,17 +611,17 @@ fn every_payload_the_knowledge_screens_show_is_pinned() {
     ] {
         put(
             &format!("person_page:{name}"),
-            outcome(crate::knowledge::person_page(library, f.id(name))),
+            outcome(pages::person_page(library, f.id(name))),
         );
         put(
             &format!("person_history:{name}"),
-            outcome(crate::history::person_history(library, f.id(name))),
+            outcome(history::person_history(library, f.id(name))),
         );
     }
-    put("home", outcome(crate::home::home(library, T0, f.now)));
+    put("home", outcome(home::home(library, T0, f.now)));
     put(
         "home:next_week",
-        outcome(crate::home::home(
+        outcome(home::home(
             library,
             f.now + 1,
             f.now + 8 * 24 * 60 * 60 * 1000,
@@ -629,10 +630,7 @@ fn every_payload_the_knowledge_screens_show_is_pinned() {
     for name in ["kickoff", "review", "trashed", "roles"] {
         put(
             &format!("source_knowledge:{name}"),
-            outcome(crate::source_knowledge::source_knowledge(
-                library,
-                f.id(name),
-            )),
+            outcome(source::source_knowledge(library, f.id(name))),
         );
     }
     for query in [
@@ -641,18 +639,36 @@ fn every_payload_the_knowledge_screens_show_is_pinned() {
         let results = library.search_knowledge(query, 10).unwrap();
         put(
             &format!("search:{query}"),
-            outcome(crate::search::results_payload(library, &results)),
+            outcome(search::knowledge_hits(library, &results)),
         );
     }
-    put("trash", outcome(crate::trash::trash_list(library)));
+    put("trash", outcome(trash::trash_list(library)));
+    for (name, filter) in [
+        ("any", ProjectFilter::Any),
+        ("atlas", ProjectFilter::In(f.id("atlas"))),
+        ("sso", ProjectFilter::In(f.id("sso"))),
+        ("old", ProjectFilter::In(f.id("old"))),
+    ] {
+        put(
+            &format!("source_counts:{name}"),
+            outcome(trash::source_counts(library, filter)),
+        );
+    }
+    // The trash counted as the Trash filter lists it.
+    assert_eq!(
+        trash::source_counts(library, ProjectFilter::Any)
+            .unwrap()
+            .trash as usize,
+        library.list_trash().unwrap().len()
+    );
     put(
         "page_versions",
-        outcome(crate::pages::page_versions(library, f.id("page_atlas"))),
+        outcome(pages::page_versions(library, f.id("page_atlas"))),
     );
     for name in ["page_v1", "page_v2"] {
         put(
             &format!("page_version:{name}"),
-            outcome(crate::pages::page_version(library, f.id(name))),
+            outcome(pages::page_version(library, f.id(name))),
         );
     }
 

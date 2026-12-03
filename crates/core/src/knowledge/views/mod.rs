@@ -21,6 +21,7 @@ pub mod lists;
 pub mod pages;
 pub mod search;
 pub mod source;
+pub mod trash;
 
 use std::collections::{HashMap, HashSet};
 
@@ -505,3 +506,5 @@ pub fn sources_oldest_first(library: &Library, ids: &[Id]) -> Result<Vec<SourceR
     Ok(rows)
 }
 
+#[cfg(test)]
+mod tests;
