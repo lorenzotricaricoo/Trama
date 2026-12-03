@@ -16,6 +16,7 @@
 //! project and person and the [`Citations`] of the quotes it shows.
 
 pub mod lists;
+pub mod pages;
 
 use std::collections::{HashMap, HashSet};
 
