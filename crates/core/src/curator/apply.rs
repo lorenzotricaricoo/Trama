@@ -71,9 +71,12 @@ use std::ops::Range;
 
 use serde_json::Value;
 
+use super::fold::{self, Facts};
 use super::linking::{KnownItem, Link, Relation};
 use super::thresholds::{ReviewKind, applies_on_its_own};
-use super::{Curation, Evidence, Owner, ProposedItem, SourceText, SourceType, evidence, fold_name};
+use super::{
+    Curation, Evidence, Owner, ProposedItem, SourceText, SourceType, evidence, fold_name, labels,
+};
 use crate::storage::{
     Actor, ChangeOutcome, ChangeReason, ChangeState, Doubt, DoubtKind, DoubtOption, DoubtQuestion,
     EvidenceRole, Fields, Id, Item, ItemKind, ItemState, Library, NewChange, NewDoubt, NewEvidence,
@@ -135,6 +138,8 @@ pub struct Report {
     /// Requests split in two because their reply was still cut after the raises
     /// ([`super::Curation::halvings`], and linking's); the job sets it.
     pub halvings: u32,
+    /// Copies the curation folded away ([`super::Curation::folded`]); the job sets it.
+    pub folded: super::Folded,
 }
 
 /// Applies a run of the curator to the library. See the module documentation.
@@ -166,6 +171,9 @@ struct Previous {
     project: Option<Id>,
     /// The quotes from where it was first said.
     quotes: Vec<String>,
+    /// What the fold compares of it, as it is now and as it was created (#235); empty
+    /// when none of its quotes is in the text read now.
+    facts: Vec<Facts>,
 }
 
 /// The share of words two texts have in common, out of all their words.
@@ -1134,13 +1142,15 @@ impl<'a, 'l> Applier<'a, 'l> {
                 .into_iter()
                 .filter(|e| e.role == EvidenceRole::Opened)
                 .map(|e| e.quote)
-                .collect();
+                .collect::<Vec<_>>();
+            let facts = previous_facts(library, &item, &quotes, input.text)?;
             previous_items.push(Previous {
                 id: item.id,
                 kind: item.kind,
                 text: item.text,
                 project: item.project_id,
                 quotes,
+                facts,
             });
         }
         let mut undone = HashSet::new();
@@ -1858,8 +1868,9 @@ impl<'a, 'l> Applier<'a, 'l> {
         Ok(placed)
     }
 
-    /// The item of an earlier run that a new one is: the same text or quote, or a quote
-    /// that holds the other.
+    /// The item of an earlier run that a new one is: the same text or quote, a quote
+    /// that holds the other, or else one the fold would have folded it into (#235): a
+    /// copy that an earlier run folded away does not come back as a new item.
     fn find_previous(&self, item: &ProposedItem) -> Option<(Id, Option<Id>)> {
         let quote = fold_name(&item.evidence.quote);
         let keys = [
@@ -1869,9 +1880,17 @@ impl<'a, 'l> Applier<'a, 'l> {
         if let Some(found) = keys.iter().find_map(|key| self.previous.get(key)) {
             return Some(*found);
         }
-        self.previous_items
+        if let Some(found) = self
+            .previous_items
             .iter()
             .find(|p| p.kind == item.kind && p.quotes.iter().any(|q| holds(&fold_name(q), &quote)))
+        {
+            return Some((found.id, found.project));
+        }
+        let facts = Facts::of(item, usize::MAX);
+        self.previous_items
+            .iter()
+            .find(|p| p.facts.iter().any(|f| fold::same_fact(f, &facts)))
             .map(|p| (p.id, p.project))
     }
 
@@ -2297,6 +2316,67 @@ impl<'a, 'l> Applier<'a, 'l> {
             quotes,
         )
     }
+}
+
+/// What the fold compares of an item an earlier run on the source found, as it is now and
+/// as it was created (the user may have edited it since), placed where its first quote
+/// still in `text` is. Empty when none is.
+fn previous_facts(
+    library: &Library,
+    item: &Item,
+    quotes: &[String],
+    text: &SourceText,
+) -> Result<Vec<Facts>> {
+    let Some((quote, span)) = quotes
+        .iter()
+        .find_map(|q| evidence::find(text, q).map(|found| (q, found.span)))
+    else {
+        return Ok(Vec::new());
+    };
+    let owner = |id: Option<Id>| -> Option<Vec<Vec<String>>> {
+        let person = library.person(id?).ok()?;
+        if person.is_me {
+            return Some(vec![fold::name_words(labels::ME)]);
+        }
+        Some(
+            std::iter::once(&person.name)
+                .chain(&person.aliases)
+                .map(|name| fold::name_words(name))
+                .collect(),
+        )
+    };
+    let facts = |text: &str, owner_id: Option<Id>, due_on: Option<String>, state: ItemState| {
+        Facts::new(
+            item.kind,
+            text,
+            owner(owner_id),
+            due_on,
+            state == ItemState::Done,
+            None,
+            span.clone(),
+            quote,
+            0,
+        )
+    };
+    let mut all = vec![facts(
+        &item.text,
+        item.owner_id,
+        item.due_on.clone(),
+        item.state,
+    )];
+    if let Some(created) = library.history(TargetKind::Item, item.id)?.first() {
+        let field = |name: &str| created.after.get(name).and_then(Value::as_str);
+        let state = field("state")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(item.state);
+        all.push(facts(
+            field("text").unwrap_or(&item.text),
+            field("owner_id").and_then(|id| Id::parse_str(id).ok()),
+            field("due_on").map(str::to_owned),
+            state,
+        ));
+    }
+    Ok(all)
 }
 
 /// How an item of an earlier run is recognised when the source is processed again: by

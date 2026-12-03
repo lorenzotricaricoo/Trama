@@ -12,8 +12,11 @@
 //!    candidates than one reply can judge ([`VERDICT_TOKENS`]) is judged in several
 //!    requests.
 //!
-//! Then [`linking`] finds the new actions that close or update a known open action and
-//! the new decisions that replace a known one (step 4), and [`apply`] writes it all
+//! After the filter, the copies a long source produces across its parts (a recap, a
+//! rewording, the same fact as two kinds) are folded into one item, with no model call
+//! ([`fold`], #235). Then [`linking`] finds the new actions that close or update a known
+//! open action and the new decisions that replace a known one (step 4), and [`apply`]
+//! writes it all
 //! through the change API (step 5): items whatever their confidence, links and
 //! assignments when they reach the review threshold of the model ([`thresholds`]). The
 //! user is asked only about people and projects (ADR 0010). The [`job`] runs the whole
@@ -43,6 +46,7 @@ pub mod apply;
 pub mod confidence;
 pub mod eval;
 mod evidence;
+mod fold;
 pub mod job;
 mod labels;
 pub mod linking;
@@ -57,6 +61,7 @@ pub mod thresholds;
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 
+pub use fold::Folded;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -159,6 +164,8 @@ pub struct Curation {
     pub candidates: Vec<ProposedItem>,
     /// What was dropped because its quote is not in the source.
     pub unsupported: Vec<Unsupported>,
+    /// The copies folded away after the filter ([`fold`]): counts only.
+    pub folded: Folded,
 }
 
 impl Curation {
@@ -474,6 +481,7 @@ impl Run<'_> {
             self.filter_part(&header, lines, index, &mut candidates, budget)?;
             step();
         }
+        let (candidates, folded) = fold::fold(candidates);
 
         let mut unsupported = extracted.unsupported;
         let assignment = self.merge_assignments(assignments, &mut unsupported);
@@ -487,6 +495,7 @@ impl Run<'_> {
             people: merge_people(extracted.people),
             candidates,
             unsupported,
+            folded,
         })
     }
 

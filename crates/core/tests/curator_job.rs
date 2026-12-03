@@ -1400,6 +1400,114 @@ fn a_new_run_never_redoes_what_the_user_undid_nor_rewrites_what_they_edited() {
     assert!(of_kind(&library, ItemKind::Decision).is_empty());
 }
 
+const RECAP: &str = "Ricapitolando: Paola Neri prepara il piano di comunicazione.";
+
+/// The fake model for a meeting on Orsa that ends with a recap: the first extraction
+/// finds the action and its recap; once `recap_only` is set, only the recap.
+fn recapped(request: &Recorded, recap_only: &AtomicBool) -> Reply {
+    let recap = action(
+        "Preparare il piano di comunicazione",
+        "Paola Neri",
+        "open",
+        "Paola Neri prepara il piano di comunicazione",
+        0.85,
+        Value::Null,
+    );
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+        "extraction" if recap_only.load(Ordering::SeqCst) => extraction(
+            json!([person("Paola Neri", "Sono Paola Neri")]),
+            json!([]),
+            json!([recap]),
+        ),
+        "extraction" => extraction(
+            json!([person("Paola Neri", "Sono Paola Neri")]),
+            json!([]),
+            json!([
+                action(
+                    "Preparare il piano di comunicazione di Orsa",
+                    "Paola Neri",
+                    "open",
+                    "preparo io il piano di comunicazione di Orsa entro venerdì",
+                    0.92,
+                    json!(prompt_id(request, "Orsa")),
+                ),
+                recap,
+            ]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => chat(&json!({"links": []})),
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+#[test]
+fn a_recap_is_folded_and_a_later_read_of_it_alone_does_not_bring_it_back() {
+    let recap_only = Arc::new(AtomicBool::new(false));
+    let server = MockServer::start_with({
+        let recap_only = recap_only.clone();
+        move |request| recapped(request, &recap_only)
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, source) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let source = meeting(&mut library, ManualClock::START, &[PLAN, DATE, RECAP]);
+        (orsa, source)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, source).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let actions = |library: &Library| {
+        library
+            .items(&ItemFilter {
+                project_id: Some(orsa),
+                kind: Some(ItemKind::Action),
+                ..ItemFilter::default()
+            })
+            .unwrap()
+    };
+    let plan = {
+        let mut library = setup.lib();
+        let found = actions(&library);
+        assert_eq!(found.len(), 1, "the recap is folded: {found:#?}");
+        assert_eq!(
+            found[0].item.text,
+            "Preparare il piano di comunicazione di Orsa"
+        );
+        // The user rewrites it.
+        let plan = found[0].item.id;
+        library
+            .apply_change(NewChange::update(
+                Actor::User,
+                TargetKind::Item,
+                plan,
+                fields(json!({"text": "Piano di comunicazione: bozza a Paola"})),
+            ))
+            .unwrap();
+        plan
+    };
+
+    // A later read finds only the recap: it is the same action, found again.
+    recap_only.store(true, Ordering::SeqCst);
+    read_again(&setup, source, &[PLAN, DATE, RECAP]);
+    let library = setup.lib();
+    let found = actions(&library);
+    assert_eq!(found.len(), 1, "not brought back: {found:#?}");
+    assert_eq!(found[0].item.id, plan);
+    assert_eq!(found[0].item.text, "Piano di comunicazione: bozza a Paola");
+    let all = library
+        .items(&ItemFilter {
+            kind: Some(ItemKind::Action),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    assert_eq!(all.len(), 1, "no item outside the project either: {all:#?}");
+}
+
 const NOTE_V1: &str = "Per Orsa: Paola Neri prepara il piano entro venerdì.\n\
     Decidiamo di usare Postgres.\n\
     Luca scrive al fornitore.";

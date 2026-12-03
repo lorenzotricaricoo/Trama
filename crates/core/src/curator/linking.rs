@@ -417,7 +417,7 @@ pub(crate) fn reply(links: &[(&str, &str, &str, f64)]) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::curator::{Anchor, AssignmentProposal, Evidence, Verdict};
+    use crate::curator::{Anchor, AssignmentProposal, Evidence, Folded, Verdict};
 
     fn item(kind: ItemKind, text: &str, state: ItemState) -> ProposedItem {
         ProposedItem {
@@ -466,6 +466,7 @@ mod tests {
             people: vec![],
             candidates,
             unsupported: vec![],
+            folded: Folded::default(),
         }
     }
 

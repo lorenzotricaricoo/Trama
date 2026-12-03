@@ -272,7 +272,7 @@ impl Curate {
         };
         crate::diagnostic!(
             "INFO",
-            "curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} already open about a change the user declined, {} known items left out of linking for lack of room, {} replies asked again with a larger output limit, {} requests halved",
+            "curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} already open about a change the user declined, {} known items left out of linking for lack of room, {} replies asked again with a larger output limit, {} requests halved, {} copies folded ({} of another kind)",
             job.target()?,
             report.applied,
             report.doubts,
@@ -286,6 +286,8 @@ impl Curate {
             report.known_left_out,
             report.raises,
             report.halvings,
+            report.folded.total(),
+            report.folded.other_kind,
         );
         if let Some(sink) = &self.reports {
             sink(&report);
@@ -392,6 +394,7 @@ impl Curate {
         report.raises = prepared.model.client.raises();
         // The curation's and linking's.
         report.halvings = halvings.get();
+        report.folded = curation.folded;
         Ok(Some(report))
     }
 }
