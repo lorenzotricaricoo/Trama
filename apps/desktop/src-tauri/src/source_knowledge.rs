@@ -12,8 +12,8 @@ use serde::Serialize;
 use tauri::State;
 use trama_core::jobs::lock;
 use trama_core::storage::{
-    Actor, CurationState, Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_NO_MODEL, JobKind, JobState,
-    Library, NewChange, Person,
+    Actor, CurationState, Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_NO_MODEL, Job, JobKind,
+    JobState, Library, NewChange, Person,
 };
 
 use crate::jobs::Core;
@@ -39,8 +39,12 @@ pub struct SourceKnowledgePayload {
     /// Where the curator stands on the source: `none` (it has not read it yet), `queued`,
     /// `running`, `waitingModel` (no model is chosen for the curator), `paused` (the
     /// monthly budget is used up), `stale` (it read an earlier version and will read the
-    /// current one), `done` or `failed`.
+    /// current one), `done`, `failed` or `cancelled` (the user cancelled its last read,
+    /// #200).
     pub curator: &'static str,
+    /// The curator's latest job on the source, if it has one: the page cancels it while
+    /// it is queued or running, and retries it once cancelled or failed.
+    pub curator_job_id: Option<String>,
     /// The projects it belongs to, by name.
     pub projects: Vec<LinkedProjectPayload>,
     /// The people it mentions and the owners of its actions, by name; not the user.
@@ -49,13 +53,22 @@ pub struct SourceKnowledgePayload {
     pub items: Vec<ItemPayload>,
 }
 
-/// Where the curator stands on a source.
-fn curator_state(library: &Library, source_id: Id) -> Result<&'static str, String> {
-    let jobs = library.jobs_for(source_id).map_err(storage_error)?;
-    let latest = jobs
-        .iter()
+/// The curator's latest job on a source, if any.
+fn latest_curate_job(library: &Library, source_id: Id) -> Result<Option<Job>, String> {
+    Ok(library
+        .jobs_for(source_id)
+        .map_err(storage_error)?
+        .into_iter()
         .filter(|job| job.kind == JobKind::Curate)
-        .max_by_key(|job| job.created_at);
+        .max_by_key(|job| job.created_at))
+}
+
+/// Where the curator stands on a source, given its latest job.
+fn curator_state(
+    library: &Library,
+    source_id: Id,
+    latest: Option<&Job>,
+) -> Result<&'static str, String> {
     if let Some(job) = latest {
         match job.state {
             JobState::Running => return Ok("running"),
@@ -67,7 +80,9 @@ fn curator_state(library: &Library, source_id: Id) -> Result<&'static str, Strin
                 });
             }
             JobState::Failed => return Ok("failed"),
-            JobState::Done | JobState::Cancelled => {}
+            // Cancelled by the user (#200): its run wrote nothing, and stays failed below.
+            JobState::Cancelled => return Ok("cancelled"),
+            JobState::Done => {}
         }
     }
     let Some(current) = library.current_version(source_id).map_err(storage_error)? else {
@@ -181,8 +196,10 @@ pub fn source_knowledge(library: &Library, id: Id) -> Result<SourceKnowledgePayl
             .then(a.id.cmp(&b.id))
     });
 
+    let latest = latest_curate_job(library, id)?;
     Ok(SourceKnowledgePayload {
-        curator: curator_state(library, id)?,
+        curator: curator_state(library, id, latest.as_ref())?,
+        curator_job_id: latest.map(|job| job.id.to_string()),
         projects,
         people: people.iter().map(person_payload).collect(),
         items,
@@ -468,6 +485,37 @@ mod tests {
         assert_eq!(
             assign(&mut library, kickoff, sso),
             Err("project_not_found".to_owned())
+        );
+    }
+
+    /// #200: a read the user cancelled says so, with the job to try again, even though
+    /// the run it started is failed; a retry makes it queued again.
+    #[test]
+    fn a_cancelled_read_says_so_with_its_job() {
+        let (_dir, mut library) = open();
+        let (kickoff, _) = meeting(&mut library, &["Hello"]);
+        assert_eq!(
+            source_knowledge(&library, kickoff).unwrap().curator_job_id,
+            None
+        );
+        let job = library.enqueue_job(JobKind::Curate, kickoff).unwrap();
+        library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+        let version = library.current_version(kickoff).unwrap().unwrap().id;
+        let run = library
+            .start_curation(version, Some(job.id), "model", "curator-v4")
+            .unwrap();
+        library.cancel_job(job.id).unwrap();
+        library
+            .finish_curation(run.id, CurationState::Failed)
+            .unwrap();
+
+        let page = source_knowledge(&library, kickoff).unwrap();
+        assert_eq!(page.curator, "cancelled");
+        assert_eq!(page.curator_job_id, Some(job.id.to_string()));
+        library.retry_job(job.id).unwrap();
+        assert_eq!(
+            source_knowledge(&library, kickoff).unwrap().curator,
+            "queued"
         );
     }
 

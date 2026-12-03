@@ -100,6 +100,37 @@ job-backlog-paused-budget = Budget reached: earlier sources paused at { $done } 
 # Further background jobs after the one shown.
 job-more = +{ $count }
 
+## Cancelling a job (#200)
+
+# The button that stops a queued or running job, where the job is shown.
+job-cancel-label = Cancel
+# The button that queues a cancelled job again, in the place of Cancel.
+job-retry-label = Try again
+# Shown beside Cancel when the job could not be cancelled; the button stays to try again.
+job-cancel-failed = Couldn’t cancel.
+# Shown beside Try again when the job could not be queued again.
+job-retry-failed = Couldn’t start it again.
+# A meeting page, once its transcription was cancelled.
+job-cancelled-transcribe = Transcription cancelled
+# A meeting page, once its summary was cancelled.
+job-cancelled-summarize = Summary cancelled
+# Under "Transcription cancelled": the recording's audio is still there to transcribe.
+meeting-cancelled-audio-kept = Recording audio saved.
+# The list of background work the user can stop, on Home and in Settings.
+activity-title = Activity
+activity-empty = Nothing is running in the background.
+# A job waiting for its turn.
+activity-queued = Queued
+# A running job whose progress is not known yet.
+activity-running = Running
+# The page of a person with no name yet (the user).
+activity-page-untitled = Untitled page
+# What each job does, before the name of what it works on ("Transcribing · Design review").
+activity-task-transcribe = Transcribing
+activity-task-summarize = Summarizing
+activity-task-curate = Curator reading
+activity-task-write_page = Writing page
+
 ## Command bar
 
 command-open = Commands

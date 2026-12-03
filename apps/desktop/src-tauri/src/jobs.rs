@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use trama_core::jobs::{JobEvent, Runner, SharedLibrary, lock};
-use trama_core::storage::{Id, Job, KnowledgeKind, Library};
+use trama_core::storage::{Id, Job, KnowledgeKind, Library, PageSubject};
 
 /// A refused job as the frontend reads it: the code of the missing audio, which the
 /// meeting page translates, or the error's text as before.
@@ -183,7 +183,82 @@ pub fn retry_job(core: State<'_, Core>, id: String) -> Result<JobPayload, String
     Ok(JobPayload::new(&job, None))
 }
 
-/// Cancels a queued or running job.
+/// What a job works on, as the activity list names it (#200): a source, with the
+/// fields its lists use to name it, or the page of a project or a person, with its name.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JobTargetPayload {
+    /// The job's `targetId`.
+    pub id: String,
+    pub source: Option<crate::notes::SourcePayload>,
+    pub page: Option<PageTargetPayload>,
+}
+
+/// The subject of a page a job writes.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PageTargetPayload {
+    /// `project` or `person`.
+    pub subject: &'static str,
+    pub subject_id: String,
+    /// The project's or the person's name; empty for the user without one.
+    pub name: String,
+}
+
+/// What each of `ids` is: a source or a page. Ids that are neither (gone meanwhile, or a
+/// source in the trash) are left out.
+pub fn job_targets_in(
+    library: &Library,
+    ids: &[Id],
+) -> trama_core::storage::Result<Vec<JobTargetPayload>> {
+    let mut targets = Vec::with_capacity(ids.len());
+    for &id in ids {
+        if let Some(item) = library.source_items(&[id])?.first() {
+            targets.push(JobTargetPayload {
+                id: id.to_string(),
+                source: Some(crate::notes::source_payload(item)),
+                page: None,
+            });
+            continue;
+        }
+        let Ok(page) = library.page(id) else {
+            continue;
+        };
+        let name = match page.subject_kind {
+            PageSubject::Project => library.project(page.subject_id).map(|p| p.name),
+            PageSubject::Person => library.person(page.subject_id).map(|p| p.name),
+        };
+        let Ok(name) = name else {
+            continue;
+        };
+        targets.push(JobTargetPayload {
+            id: id.to_string(),
+            source: None,
+            page: Some(PageTargetPayload {
+                subject: page.subject_kind.as_str(),
+                subject_id: page.subject_id.to_string(),
+                name,
+            }),
+        });
+    }
+    Ok(targets)
+}
+
+/// What the jobs of `ids` (their `targetId`) work on, for the activity list (#200).
+#[tauri::command]
+pub fn job_targets(
+    core: State<'_, Core>,
+    ids: Vec<String>,
+) -> Result<Vec<JobTargetPayload>, String> {
+    let ids = ids
+        .iter()
+        .map(|id| parse_id(id))
+        .collect::<Result<Vec<_>, _>>()?;
+    job_targets_in(&lock(&core.library), &ids).map_err(|err| err.to_string())
+}
+
+/// Cancels a queued or running job. Its last event says it was cancelled: a running one
+/// stops at its next check and stores nothing (#200).
 #[tauri::command]
 pub fn cancel_job(core: State<'_, Core>, id: String) -> Result<JobPayload, String> {
     let job = core
@@ -261,6 +336,45 @@ mod tests {
         assert_eq!(json["maxAttempts"], 5);
         assert!((json["progress"].as_f64().unwrap() - 0.62).abs() < 1e-6);
         assert!(json.get("errorDetail").is_none());
+    }
+
+    /// #200: the activity list names a job's source, or the subject of its page; a
+    /// source in the trash or an unknown id is left out.
+    #[test]
+    fn job_targets_name_sources_and_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path().join("Library")).unwrap();
+        let note = library.create_note("Kickoff", "Some words").unwrap();
+        let trashed = library.create_note("Old", "Gone").unwrap();
+        library.trash(trashed.id).unwrap();
+        let person = library
+            .apply_change(trama_core::storage::NewChange::create(
+                trama_core::storage::Actor::User,
+                trama_core::storage::TargetKind::Person,
+                serde_json::json!({"name": "Giulia Rossi"})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ))
+            .unwrap()
+            .applied()
+            .unwrap()
+            .target_id;
+        let page = library
+            .mark_page_stale(PageSubject::Person, person)
+            .unwrap();
+
+        let targets =
+            job_targets_in(&library, &[note.id, trashed.id, page.id, Id::now_v7()]).unwrap();
+        assert_eq!(targets.len(), 2);
+        assert_eq!(targets[0].id, note.id.to_string());
+        assert_eq!(targets[0].source.as_ref().unwrap().title, "Kickoff");
+        assert_eq!(targets[0].page, None);
+        let json = serde_json::to_value(&targets[1]).unwrap();
+        assert_eq!(json["page"]["subject"], "person");
+        assert_eq!(json["page"]["subjectId"], person.to_string());
+        assert_eq!(json["page"]["name"], "Giulia Rossi");
+        assert!(json["source"].is_null());
     }
 
     #[test]

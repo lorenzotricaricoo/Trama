@@ -4,7 +4,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useAppearance } from '../appearance';
 import { useI18n } from '../i18n/I18nProvider';
-import type { Job } from '../jobs/useJobs';
+import { JobAction, useFocusHandoff } from '../jobs/JobAction';
+import { canCancel, isActive, type Job } from '../jobs/useJobs';
 import type { Citation, Project } from '../knowledge/api';
 import {
   ExtractedFailed,
@@ -227,6 +228,8 @@ export default function MeetingScreen({
   const flashTimer = useRef<number | undefined>(undefined);
 
   const mine = jobs.filter((job) => job.targetId === meetingId);
+  // *Cancel* hands the focus to the *Try again* that takes its place (#200).
+  const handoff = useFocusHandoff();
   // The curator's state is its job's: its column reads again when one starts or ends.
   const jobsKey = mine.map((job) => `${job.id}:${job.state}`).join(',');
   const knowledge = useSourceKnowledge(meetingId, jobsKey);
@@ -314,8 +317,18 @@ export default function MeetingScreen({
   }
   if (!meeting || !read) return <div className="screen" aria-busy />;
 
-  const running = mine.find((job) => job.state === 'running');
-  const queued = mine.find((job) => job.state === 'queued');
+  // The work the status tile follows: the transcription, or a summary it waits for.
+  const processing = mine.filter((job) => job.kind === 'transcribe' || job.kind === 'summarize');
+  const running = processing.find((job) => job.state === 'running');
+  const queued = processing.find((job) => job.state === 'queued');
+  const activeTranscription = mine.find((job) => job.kind === 'transcribe' && isActive(job));
+  const cancelledTranscription = mine.find(
+    (job) => job.kind === 'transcribe' && job.state === 'cancelled',
+  );
+  const activeSummary = mine.find((job) => job.kind === 'summarize' && isActive(job));
+  const cancelledSummary = mine.find(
+    (job) => job.kind === 'summarize' && job.state === 'cancelled',
+  );
   const failedTranscription = mine.find(
     (job) => job.kind === 'transcribe' && job.state === 'failed',
   );
@@ -394,8 +407,13 @@ export default function MeetingScreen({
     !meeting.audioDeleted &&
     hasAudio;
 
+  // A failed meeting tried again shows its transcription waiting or running at once,
+  // before the job itself marks it `processing`.
+  const shownStatus =
+    meeting.status === 'failed' && activeTranscription ? 'processing' : meeting.status;
+
   const status = (() => {
-    switch (meeting.status) {
+    switch (shownStatus) {
       case 'recording':
         return (
           <div className="mt-status">
@@ -439,10 +457,43 @@ export default function MeetingScreen({
               />
             </span>
             {progress !== null && <span className="mt-pct">{Math.round(progress * 100)}%</span>}
+            {current && canCancel(current) && (
+              <JobAction
+                jobId={current.id}
+                action="cancel"
+                description={phase}
+                onPress={handoff.arm}
+                onFailed={handoff.disarm}
+              />
+            )}
           </div>
         );
       }
       case 'failed':
+        if (meeting.errorCode === 'transcription_cancelled') {
+          // What was cancelled, that the audio is kept, and *Try again* where *Cancel* was.
+          const again = cancelledTranscription ?? (canTranscribeAgain ? meeting : undefined);
+          return (
+            <div className="mt-status job-stopped" data-cancelled>
+              <span className="job-stopped-text" role="status">
+                <span className="job-stopped-title">{t('job-cancelled-transcribe')}</span>
+                {hasAudio && !meeting.audioDeleted && (
+                  <span className="job-stopped-note">{t('meeting-cancelled-audio-kept')}</span>
+                )}
+              </span>
+              {again && (
+                <JobAction
+                  jobId={again.id}
+                  action="retry"
+                  run={cancelledTranscription ? undefined : () => retranscribe(meetingId)}
+                  description={t('job-cancelled-transcribe')}
+                  autoFocus={handoff.armed}
+                  onFocused={handoff.disarm}
+                />
+              )}
+            </div>
+          );
+        }
         return (
           <div className="mt-status" data-failed>
             <span className="mt-status-text" role="alert">
@@ -543,12 +594,17 @@ export default function MeetingScreen({
               />
             </motion.section>
           )}
-          {(summary || meeting.status === 'ready') && (
+          {(summary || meeting.status === 'ready' || cancelledSummary) && (
             <motion.section className="mt-tile" variants={rise} aria-labelledby="mt-summary">
               <SummaryTile
                 summary={summary}
                 failed={!!failedSummary}
                 busy={summarizing}
+                activeJobId={
+                  activeSummary && canCancel(activeSummary) ? activeSummary.id : undefined
+                }
+                cancelledJobId={cancelledSummary?.id}
+                handoff={handoff}
                 onGenerate={() => (failedSummary ? retry(failedSummary) : regenerate())}
                 onSave={saveSummary}
                 onJump={jump}

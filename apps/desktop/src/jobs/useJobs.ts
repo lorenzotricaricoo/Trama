@@ -39,16 +39,38 @@ export const JOBS_CHANGED_EVENT = 'jobs-changed';
 /** Code of a job that went back to the queue to wait for its source in the trash. */
 export const SOURCE_IN_TRASH = 'source_in_trash';
 
-/** Jobs kept in the list: active ones, and failed ones until retried. A job waiting for its source in the trash is not work to do. */
+/** The kinds of job the user can cancel from the interface (#200); the others are short or run on their own. */
+export const CANCELLABLE_KINDS = ['transcribe', 'summarize', 'curate', 'write_page'] as const;
+export type CancellableKind = (typeof CANCELLABLE_KINDS)[number];
+
+/** A queued or running job. */
+export function isActive(job: Job): boolean {
+  return job.state === 'queued' || job.state === 'running';
+}
+
+/** A job the user can cancel now: queued or running, of a kind the interface cancels. */
+export function canCancel(job: Job): job is Job & { kind: CancellableKind; targetId: string } {
+  return (
+    isActive(job) &&
+    job.targetId !== null &&
+    (CANCELLABLE_KINDS as readonly string[]).includes(job.kind)
+  );
+}
+
+/**
+ * Jobs kept in the list: active ones, and failed or cancelled ones until retried, so a
+ * page can say what stopped and offer *Try again*. A job waiting for its source in the
+ * trash is not work to do.
+ */
 function isShown(job: Job): boolean {
   if (job.state === 'queued' && job.errorCode === SOURCE_IN_TRASH) return false;
-  return job.state === 'queued' || job.state === 'running' || job.state === 'failed';
+  return job.state !== 'done';
 }
 
 /**
  * The list after the active jobs were read again (`active`): queued and running jobs are
- * those read, failed ones stay until retried, and a job changed by an event since the
- * read started (`updated`) keeps what the event said.
+ * those read, failed and cancelled ones stay until retried, and a job changed by an event
+ * since the read started (`updated`) keeps what the event said.
  */
 export function reloadJobs(
   jobs: readonly Job[],
@@ -56,16 +78,27 @@ export function reloadJobs(
   updated: ReadonlySet<string>,
 ): Job[] {
   const kept = jobs.filter(
-    (job) => job.state === 'failed' || updated.has(job.id) || active.some((a) => a.id === job.id),
+    (job) =>
+      job.state === 'failed' ||
+      job.state === 'cancelled' ||
+      updated.has(job.id) ||
+      active.some((a) => a.id === job.id),
   );
   return active
     .filter((job) => !updated.has(job.id))
     .reduce((list, job) => applyJob(list, job), kept);
 }
 
-/** Applies a job change to the list, keeping the last known progress of a running job. */
+/**
+ * Applies a job change to the list, keeping the last known progress of a running job.
+ *
+ * The core can send that a job started, or how far it got, just after it said the job
+ * was cancelled (it sends them without the library lock, `EventSink::send`): a job known
+ * as cancelled ignores them, until it is queued again, which only a retry does (#200).
+ */
 export function applyJob(jobs: readonly Job[], change: Job): Job[] {
   const previous = jobs.find((job) => job.id === change.id);
+  if (previous?.state === 'cancelled' && change.state === 'running') return [...jobs];
   const job: Job =
     change.state === 'running' && change.progress === null && previous
       ? { ...change, progress: previous.progress }

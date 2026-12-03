@@ -96,6 +96,7 @@ function knowledge(overrides: Partial<SourceKnowledge> = {}): SourceKnowledge {
   const start = BODY.indexOf(QUOTE);
   return {
     curator: 'done',
+    curatorJobId: null,
     projects: [{ ...ATLAS, by: 'curator' }],
     people: [{ id: 'u1', name: 'Giulia Rossi', role: '', isMe: false, aliases: [] }],
     items: [

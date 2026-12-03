@@ -61,11 +61,37 @@ describe('applyJob', () => {
     expect(applyJob(running, job({ state: 'running', attempts: 1 }))[0]?.progress).toBe(0.62);
   });
 
-  it('drops finished jobs but keeps failed ones', () => {
+  it('drops finished jobs but keeps failed and cancelled ones', () => {
     const list = [job()];
     expect(applyJob(list, job({ state: 'done' }))).toEqual([]);
-    expect(applyJob(list, job({ state: 'cancelled' }))).toEqual([]);
+    expect(applyJob(list, job({ state: 'cancelled' }))).toEqual([job({ state: 'cancelled' })]);
     expect(applyJob(list, job({ state: 'failed', errorCode: 'model_missing' }))).toHaveLength(1);
+  });
+
+  // #200: the core sends a job's start and progress without the library lock, so one can
+  // arrive just after the cancel; it must not show the job running again.
+  it('ignores the start or progress of a job after its cancel, until it is retried', () => {
+    const cancelled = applyJob(
+      [job({ state: 'running', progress: 0.4 })],
+      job({ state: 'cancelled' }),
+    );
+    expect(cancelled).toEqual([job({ state: 'cancelled' })]);
+    const late = [
+      job({ state: 'running', progress: 0 }),
+      job({ state: 'running', progress: 0.5 }),
+    ].reduce(applyJob, cancelled);
+    expect(late).toEqual([job({ state: 'cancelled' })]);
+
+    const retried = applyJob(late, job({ state: 'queued' }));
+    expect(retried).toEqual([job({ state: 'queued' })]);
+    expect(applyJob(retried, job({ state: 'running', progress: 0 }))).toEqual([
+      job({ state: 'running', progress: 0 }),
+    ]);
+  });
+
+  it('keeps a cancelled job across a reload of the active jobs', () => {
+    const list = [job({ state: 'cancelled' }), job({ id: 'job-2', state: 'running' })];
+    expect(reloadJobs(list, [], new Set())).toEqual([job({ state: 'cancelled' })]);
   });
 
   it('drops a job that waits for its source in the trash', () => {
