@@ -1,0 +1,4310 @@
+{
+  "home": {
+    "changes": [
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800003360000,
+        "citation": null,
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#1",
+        "itemKind": null,
+        "operation": "unassign",
+        "reason": "sourceTrashed",
+        "reasonSource": null,
+        "source": null,
+        "state": "applied",
+        "subject": "",
+        "targetId": "#2",
+        "targetKind": "assignment"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002400000,
+        "citation": null,
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#3",
+        "itemKind": "decision",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": null,
+        "state": "applied",
+        "subject": "A removed decision",
+        "targetId": "removed_item",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002280000,
+        "citation": {
+          "atMs": 30000,
+          "charEnd": null,
+          "charStart": null,
+          "quote": "Which budget?",
+          "role": "opened",
+          "sourceId": "kickoff"
+        },
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#4",
+        "itemKind": "openQuestion",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": {
+          "durationMs": null,
+          "id": "kickoff",
+          "kind": "meeting",
+          "occurredAt": 1800003600000,
+          "preview": null,
+          "status": "ready",
+          "title": "",
+          "updatedAt": 1800000540000
+        },
+        "state": "applied",
+        "subject": "Which budget for the launch?",
+        "targetId": "q_budget",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002100000,
+        "citation": {
+          "atMs": 180000,
+          "charEnd": null,
+          "charStart": null,
+          "quote": "Marco sends the keys",
+          "role": "opened",
+          "sourceId": "kickoff"
+        },
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#5",
+        "itemKind": "action",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": {
+          "durationMs": null,
+          "id": "kickoff",
+          "kind": "meeting",
+          "occurredAt": 1800003600000,
+          "preview": null,
+          "status": "ready",
+          "title": "",
+          "updatedAt": 1800000540000
+        },
+        "state": "applied",
+        "subject": "Send the keys",
+        "targetId": "a_keys",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002040000,
+        "citation": null,
+        "fields": [
+          {
+            "after": "OAuth for the SSO",
+            "before": null,
+            "key": "replacedBy"
+          },
+          {
+            "after": "replaced",
+            "before": "active",
+            "key": "state"
+          }
+        ],
+        "fromDoubt": false,
+        "id": "#6",
+        "itemKind": "decision",
+        "operation": "update",
+        "reason": null,
+        "reasonSource": null,
+        "source": null,
+        "state": "applied",
+        "subject": "Passwords for the portal",
+        "targetId": "d_old",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800001980000,
+        "citation": {
+          "atMs": 120000,
+          "charEnd": null,
+          "charStart": null,
+          "quote": "We go with OAuth",
+          "role": "opened",
+          "sourceId": "kickoff"
+        },
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#7",
+        "itemKind": "decision",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": {
+          "durationMs": null,
+          "id": "kickoff",
+          "kind": "meeting",
+          "occurredAt": 1800003600000,
+          "preview": null,
+          "status": "ready",
+          "title": "",
+          "updatedAt": 1800000540000
+        },
+        "state": "applied",
+        "subject": "OAuth for the SSO",
+        "targetId": "d_oauth",
+        "targetKind": "item"
+      }
+    ],
+    "meetingsThisWeek": 2,
+    "openActions": 2,
+    "people": [
+      {
+        "aliases": [
+          "G. Rossi"
+        ],
+        "id": "giulia",
+        "isMe": false,
+        "mention": {
+          "atMs": 60000,
+          "charEnd": null,
+          "charStart": null,
+          "quote": "G. Rossi objects",
+          "role": "mentioned",
+          "sourceId": "review"
+        },
+        "name": "Giulia Rossi",
+        "role": "Acme legal",
+        "source": {
+          "durationMs": null,
+          "id": "review",
+          "kind": "meeting",
+          "occurredAt": 1800007200000,
+          "preview": null,
+          "status": "ready",
+          "title": "",
+          "updatedAt": 1800000720000
+        }
+      },
+      {
+        "aliases": [],
+        "id": "marco",
+        "isMe": false,
+        "mention": {
+          "atMs": 180000,
+          "charEnd": null,
+          "charStart": null,
+          "quote": "Marco sends the keys",
+          "role": "mentioned",
+          "sourceId": "kickoff"
+        },
+        "name": "Marco Bassi",
+        "role": "",
+        "source": {
+          "durationMs": null,
+          "id": "kickoff",
+          "kind": "meeting",
+          "occurredAt": 1800003600000,
+          "preview": null,
+          "status": "ready",
+          "title": "",
+          "updatedAt": 1800000540000
+        }
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "lastActivity": 1800007200000,
+        "name": "Atlas",
+        "news": 9,
+        "updatedAt": 1800003060000
+      },
+      {
+        "aliases": [],
+        "archived": false,
+        "color": "pc4",
+        "createdAt": 1800000420000,
+        "description": "",
+        "icon": null,
+        "id": "quiet",
+        "lastActivity": 1800000420000,
+        "name": "Quiet",
+        "news": 0,
+        "updatedAt": 1800000420000
+      }
+    ],
+    "uncertainChanges": [
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800003360000,
+        "citation": null,
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#8",
+        "itemKind": "action",
+        "operation": "remove",
+        "reason": "sourceTrashed",
+        "reasonSource": null,
+        "source": null,
+        "state": "applied",
+        "subject": "Maybe call the vendor",
+        "targetId": "a_vendor",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002220000,
+        "citation": {
+          "atMs": null,
+          "charEnd": 48,
+          "charStart": 7,
+          "quote": "No local passwords: only the company SSO.",
+          "role": "opened",
+          "sourceId": "roles"
+        },
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#9",
+        "itemKind": "requirement",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": {
+          "durationMs": null,
+          "id": "roles",
+          "kind": "note",
+          "occurredAt": 1800000900000,
+          "preview": "Roles",
+          "status": null,
+          "title": "Roles",
+          "updatedAt": 1800000900000
+        },
+        "state": "applied",
+        "subject": "Perhaps company SSO only",
+        "targetId": "r_sso",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002160000,
+        "citation": null,
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#10",
+        "itemKind": "action",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": null,
+        "state": "applied",
+        "subject": "Maybe call the vendor",
+        "targetId": "a_vendor",
+        "targetKind": "item"
+      }
+    ],
+    "uncertainCount": 3
+  },
+  "home:next_week": {
+    "changes": [
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800003360000,
+        "citation": null,
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#1",
+        "itemKind": null,
+        "operation": "unassign",
+        "reason": "sourceTrashed",
+        "reasonSource": null,
+        "source": null,
+        "state": "applied",
+        "subject": "",
+        "targetId": "#2",
+        "targetKind": "assignment"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002400000,
+        "citation": null,
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#3",
+        "itemKind": "decision",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": null,
+        "state": "applied",
+        "subject": "A removed decision",
+        "targetId": "removed_item",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002280000,
+        "citation": {
+          "atMs": 30000,
+          "charEnd": null,
+          "charStart": null,
+          "quote": "Which budget?",
+          "role": "opened",
+          "sourceId": "kickoff"
+        },
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#4",
+        "itemKind": "openQuestion",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": {
+          "durationMs": null,
+          "id": "kickoff",
+          "kind": "meeting",
+          "occurredAt": 1800003600000,
+          "preview": null,
+          "status": "ready",
+          "title": "",
+          "updatedAt": 1800000540000
+        },
+        "state": "applied",
+        "subject": "Which budget for the launch?",
+        "targetId": "q_budget",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002100000,
+        "citation": {
+          "atMs": 180000,
+          "charEnd": null,
+          "charStart": null,
+          "quote": "Marco sends the keys",
+          "role": "opened",
+          "sourceId": "kickoff"
+        },
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#5",
+        "itemKind": "action",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": {
+          "durationMs": null,
+          "id": "kickoff",
+          "kind": "meeting",
+          "occurredAt": 1800003600000,
+          "preview": null,
+          "status": "ready",
+          "title": "",
+          "updatedAt": 1800000540000
+        },
+        "state": "applied",
+        "subject": "Send the keys",
+        "targetId": "a_keys",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002040000,
+        "citation": null,
+        "fields": [
+          {
+            "after": "OAuth for the SSO",
+            "before": null,
+            "key": "replacedBy"
+          },
+          {
+            "after": "replaced",
+            "before": "active",
+            "key": "state"
+          }
+        ],
+        "fromDoubt": false,
+        "id": "#6",
+        "itemKind": "decision",
+        "operation": "update",
+        "reason": null,
+        "reasonSource": null,
+        "source": null,
+        "state": "applied",
+        "subject": "Passwords for the portal",
+        "targetId": "d_old",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800001980000,
+        "citation": {
+          "atMs": 120000,
+          "charEnd": null,
+          "charStart": null,
+          "quote": "We go with OAuth",
+          "role": "opened",
+          "sourceId": "kickoff"
+        },
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#7",
+        "itemKind": "decision",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": {
+          "durationMs": null,
+          "id": "kickoff",
+          "kind": "meeting",
+          "occurredAt": 1800003600000,
+          "preview": null,
+          "status": "ready",
+          "title": "",
+          "updatedAt": 1800000540000
+        },
+        "state": "applied",
+        "subject": "OAuth for the SSO",
+        "targetId": "d_oauth",
+        "targetKind": "item"
+      }
+    ],
+    "meetingsThisWeek": 2,
+    "openActions": 2,
+    "people": [
+      {
+        "aliases": [
+          "G. Rossi"
+        ],
+        "id": "giulia",
+        "isMe": false,
+        "mention": {
+          "atMs": 60000,
+          "charEnd": null,
+          "charStart": null,
+          "quote": "G. Rossi objects",
+          "role": "mentioned",
+          "sourceId": "review"
+        },
+        "name": "Giulia Rossi",
+        "role": "Acme legal",
+        "source": {
+          "durationMs": null,
+          "id": "review",
+          "kind": "meeting",
+          "occurredAt": 1800007200000,
+          "preview": null,
+          "status": "ready",
+          "title": "",
+          "updatedAt": 1800000720000
+        }
+      },
+      {
+        "aliases": [],
+        "id": "marco",
+        "isMe": false,
+        "mention": {
+          "atMs": 180000,
+          "charEnd": null,
+          "charStart": null,
+          "quote": "Marco sends the keys",
+          "role": "mentioned",
+          "sourceId": "kickoff"
+        },
+        "name": "Marco Bassi",
+        "role": "",
+        "source": {
+          "durationMs": null,
+          "id": "kickoff",
+          "kind": "meeting",
+          "occurredAt": 1800003600000,
+          "preview": null,
+          "status": "ready",
+          "title": "",
+          "updatedAt": 1800000540000
+        }
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "lastActivity": 1800007200000,
+        "name": "Atlas",
+        "news": 0,
+        "updatedAt": 1800003060000
+      },
+      {
+        "aliases": [],
+        "archived": false,
+        "color": "pc4",
+        "createdAt": 1800000420000,
+        "description": "",
+        "icon": null,
+        "id": "quiet",
+        "lastActivity": 1800000420000,
+        "name": "Quiet",
+        "news": 0,
+        "updatedAt": 1800000420000
+      }
+    ],
+    "uncertainChanges": [
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800003360000,
+        "citation": null,
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#8",
+        "itemKind": "action",
+        "operation": "remove",
+        "reason": "sourceTrashed",
+        "reasonSource": null,
+        "source": null,
+        "state": "applied",
+        "subject": "Maybe call the vendor",
+        "targetId": "a_vendor",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002220000,
+        "citation": {
+          "atMs": null,
+          "charEnd": 48,
+          "charStart": 7,
+          "quote": "No local passwords: only the company SSO.",
+          "role": "opened",
+          "sourceId": "roles"
+        },
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#9",
+        "itemKind": "requirement",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": {
+          "durationMs": null,
+          "id": "roles",
+          "kind": "note",
+          "occurredAt": 1800000900000,
+          "preview": "Roles",
+          "status": null,
+          "title": "Roles",
+          "updatedAt": 1800000900000
+        },
+        "state": "applied",
+        "subject": "Perhaps company SSO only",
+        "targetId": "r_sso",
+        "targetKind": "item"
+      },
+      {
+        "about": null,
+        "actor": "curator",
+        "at": 1800002160000,
+        "citation": null,
+        "fields": [],
+        "fromDoubt": false,
+        "id": "#10",
+        "itemKind": "action",
+        "operation": "create",
+        "reason": null,
+        "reasonSource": null,
+        "source": null,
+        "state": "applied",
+        "subject": "Maybe call the vendor",
+        "targetId": "a_vendor",
+        "targetKind": "item"
+      }
+    ],
+    "uncertainCount": 3
+  },
+  "page_version:page_v1": {
+    "overview": {
+      "language": "en",
+      "model": "strong",
+      "number": 1,
+      "pageId": "page_atlas",
+      "sections": [
+        {
+          "key": "goal",
+          "sentences": [
+            {
+              "citations": [
+                {
+                  "atMs": 120000,
+                  "charEnd": null,
+                  "charStart": null,
+                  "quote": "We go with OAuth",
+                  "role": "opened",
+                  "sourceId": "kickoff"
+                }
+              ],
+              "text": "Atlas is a portal."
+            }
+          ]
+        },
+        {
+          "key": "state",
+          "sentences": [
+            {
+              "citations": [
+                {
+                  "atMs": 180000,
+                  "charEnd": null,
+                  "charStart": null,
+                  "quote": "Marco sends the keys",
+                  "role": "opened",
+                  "sourceId": "kickoff"
+                }
+              ],
+              "text": "Keys pending."
+            }
+          ]
+        }
+      ],
+      "sentences": [
+        {
+          "citations": [
+            {
+              "atMs": 120000,
+              "charEnd": null,
+              "charStart": null,
+              "quote": "We go with OAuth",
+              "role": "opened",
+              "sourceId": "kickoff"
+            }
+          ],
+          "text": "Atlas is a portal."
+        },
+        {
+          "citations": [
+            {
+              "atMs": 180000,
+              "charEnd": null,
+              "charStart": null,
+              "quote": "Marco sends the keys",
+              "role": "opened",
+              "sourceId": "kickoff"
+            }
+          ],
+          "text": "Keys pending."
+        }
+      ],
+      "stale": true,
+      "versionId": "page_v1",
+      "versions": 2,
+      "writtenAt": 1800003240000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      }
+    ]
+  },
+  "page_version:page_v2": {
+    "overview": {
+      "language": "en",
+      "model": "strong",
+      "number": 2,
+      "pageId": "page_atlas",
+      "sections": [
+        {
+          "key": "goal",
+          "sentences": [
+            {
+              "citations": [
+                {
+                  "atMs": 120000,
+                  "charEnd": null,
+                  "charStart": null,
+                  "quote": "We go with OAuth",
+                  "role": "opened",
+                  "sourceId": "kickoff"
+                }
+              ],
+              "text": "Atlas is a portal."
+            }
+          ]
+        }
+      ],
+      "sentences": [
+        {
+          "citations": [
+            {
+              "atMs": 120000,
+              "charEnd": null,
+              "charStart": null,
+              "quote": "We go with OAuth",
+              "role": "opened",
+              "sourceId": "kickoff"
+            }
+          ],
+          "text": "Atlas is a portal."
+        }
+      ],
+      "stale": true,
+      "versionId": "page_v2",
+      "versions": 2,
+      "writtenAt": 1800003300000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      }
+    ]
+  },
+  "page_versions": [
+    {
+      "id": "page_v2",
+      "language": "en",
+      "model": "strong",
+      "number": 2,
+      "sentences": 2,
+      "writtenAt": 1800003300000
+    },
+    {
+      "id": "page_v1",
+      "language": "en",
+      "model": "strong",
+      "number": 1,
+      "sentences": 2,
+      "writtenAt": 1800003240000
+    }
+  ],
+  "people": [
+    {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "mentions": 0,
+      "name": "Sara Conti",
+      "openActions": 0,
+      "role": ""
+    },
+    {
+      "aliases": [
+        "G. Rossi"
+      ],
+      "id": "giulia",
+      "isMe": false,
+      "mentions": 2,
+      "name": "Giulia Rossi",
+      "openActions": 1,
+      "role": "Acme legal"
+    },
+    {
+      "aliases": [],
+      "id": "marco",
+      "isMe": false,
+      "mentions": 1,
+      "name": "Marco Bassi",
+      "openActions": 1,
+      "role": ""
+    },
+    {
+      "aliases": [],
+      "id": "unrelated",
+      "isMe": false,
+      "mentions": 0,
+      "name": "Unrelated",
+      "openActions": 0,
+      "role": ""
+    }
+  ],
+  "person_history:g_rossi": [
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800003360000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#1",
+      "itemKind": "action",
+      "operation": "remove",
+      "reason": "sourceTrashed",
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Maybe call the vendor",
+      "targetId": "a_vendor",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800003180000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "G. Rossi",
+          "before": null,
+          "key": "aliases"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#2",
+      "itemKind": null,
+      "operation": "update",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Giulia Rossi",
+      "targetId": "giulia",
+      "targetKind": "person"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800003120000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "Giulia Rossi",
+          "before": null,
+          "key": "mergedInto"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#3",
+      "itemKind": null,
+      "operation": "merge",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "G. Rossi",
+      "targetId": "g_rossi",
+      "targetKind": "person"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002940000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#4",
+      "itemKind": null,
+      "operation": "note",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Prefers mail",
+      "targetId": "note_giulia",
+      "targetKind": "curatorNote"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002700000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#5",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Send the contract",
+      "targetId": "a_contract",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002160000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#6",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Maybe call the vendor",
+      "targetId": "a_vendor",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001740000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "Acme legal",
+          "before": "Acme",
+          "key": "role"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#7",
+      "itemKind": null,
+      "operation": "update",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Giulia Rossi",
+      "targetId": "giulia",
+      "targetKind": "person"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001500000,
+      "citation": {
+        "atMs": 60000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "G. Rossi objects",
+        "role": "mentioned",
+        "sourceId": "review"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#8",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000720000
+      },
+      "state": "applied",
+      "subject": "G. Rossi",
+      "targetId": "g_rossi",
+      "targetKind": "person"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001440000,
+      "citation": {
+        "atMs": 240000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Giulia agrees",
+        "role": "mentioned",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#9",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "Giulia Rossi",
+      "targetId": "giulia",
+      "targetKind": "person"
+    }
+  ],
+  "person_history:giulia": [
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800003360000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#1",
+      "itemKind": "action",
+      "operation": "remove",
+      "reason": "sourceTrashed",
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Maybe call the vendor",
+      "targetId": "a_vendor",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800003180000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "G. Rossi",
+          "before": null,
+          "key": "aliases"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#2",
+      "itemKind": null,
+      "operation": "update",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Giulia Rossi",
+      "targetId": "giulia",
+      "targetKind": "person"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800003120000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "Giulia Rossi",
+          "before": null,
+          "key": "mergedInto"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#3",
+      "itemKind": null,
+      "operation": "merge",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "G. Rossi",
+      "targetId": "g_rossi",
+      "targetKind": "person"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002940000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#4",
+      "itemKind": null,
+      "operation": "note",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Prefers mail",
+      "targetId": "note_giulia",
+      "targetKind": "curatorNote"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002700000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#5",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Send the contract",
+      "targetId": "a_contract",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002160000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#6",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Maybe call the vendor",
+      "targetId": "a_vendor",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001740000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "Acme legal",
+          "before": "Acme",
+          "key": "role"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#7",
+      "itemKind": null,
+      "operation": "update",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Giulia Rossi",
+      "targetId": "giulia",
+      "targetKind": "person"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001500000,
+      "citation": {
+        "atMs": 60000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "G. Rossi objects",
+        "role": "mentioned",
+        "sourceId": "review"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#8",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000720000
+      },
+      "state": "applied",
+      "subject": "G. Rossi",
+      "targetId": "g_rossi",
+      "targetKind": "person"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001440000,
+      "citation": {
+        "atMs": 240000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Giulia agrees",
+        "role": "mentioned",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#9",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "Giulia Rossi",
+      "targetId": "giulia",
+      "targetKind": "person"
+    }
+  ],
+  "person_history:marco": [
+    {
+      "about": "Send the keys",
+      "actor": "user",
+      "at": 1800002880000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#1",
+      "itemKind": "action",
+      "operation": "note",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Keys for staging",
+      "targetId": "note_keys",
+      "targetKind": "curatorNote"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002100000,
+      "citation": {
+        "atMs": 180000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Marco sends the keys",
+        "role": "opened",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#2",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "Send the keys",
+      "targetId": "a_keys",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001560000,
+      "citation": {
+        "atMs": 180000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Marco sends the keys",
+        "role": "mentioned",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#3",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "Marco Bassi",
+      "targetId": "marco",
+      "targetKind": "person"
+    }
+  ],
+  "person_history:me": [
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002640000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "user",
+          "before": null,
+          "key": "closedBy"
+        },
+        {
+          "after": "done",
+          "before": "open",
+          "key": "state"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#1",
+      "itemKind": "action",
+      "operation": "close",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Book the room",
+      "targetId": "a_room",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002580000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#2",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Book the room",
+      "targetId": "a_room",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800000060000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "Sara Conti",
+          "before": null,
+          "key": "name"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#3",
+      "itemKind": null,
+      "operation": "update",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Sara Conti",
+      "targetId": "me",
+      "targetKind": "person"
+    }
+  ],
+  "person_history:removed_person": {
+    "error": "person_not_found"
+  },
+  "person_history:unrelated": [
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800001800000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#1",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Unrelated",
+      "targetId": "unrelated",
+      "targetKind": "person"
+    }
+  ],
+  "person_page:g_rossi": {
+    "actions": [
+      {
+        "citations": [],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002700000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_contract",
+        "kind": "action",
+        "ownerId": "giulia",
+        "projectId": null,
+        "state": "open",
+        "text": "Send the contract"
+      }
+    ],
+    "history": 9,
+    "meetings": 2,
+    "mentions": [
+      {
+        "atMs": 60000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "G. Rossi objects",
+        "role": "mentioned",
+        "sourceId": "review"
+      },
+      {
+        "atMs": 240000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Giulia agrees",
+        "role": "mentioned",
+        "sourceId": "kickoff"
+      }
+    ],
+    "notes": [
+      {
+        "createdAt": 1800002940000,
+        "id": "note_giulia",
+        "targetId": "giulia",
+        "targetKind": "person",
+        "text": "Prefers mail",
+        "updatedAt": 1800002940000
+      }
+    ],
+    "overview": null,
+    "overviewStatus": "no_model",
+    "overviewVersions": null,
+    "person": {
+      "aliases": [
+        "G. Rossi"
+      ],
+      "id": "giulia",
+      "isMe": false,
+      "name": "Giulia Rossi",
+      "role": "Acme legal"
+    },
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000720000
+      }
+    ]
+  },
+  "person_page:giulia": {
+    "actions": [
+      {
+        "citations": [],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002700000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_contract",
+        "kind": "action",
+        "ownerId": "giulia",
+        "projectId": null,
+        "state": "open",
+        "text": "Send the contract"
+      }
+    ],
+    "history": 9,
+    "meetings": 2,
+    "mentions": [
+      {
+        "atMs": 60000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "G. Rossi objects",
+        "role": "mentioned",
+        "sourceId": "review"
+      },
+      {
+        "atMs": 240000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Giulia agrees",
+        "role": "mentioned",
+        "sourceId": "kickoff"
+      }
+    ],
+    "notes": [
+      {
+        "createdAt": 1800002940000,
+        "id": "note_giulia",
+        "targetId": "giulia",
+        "targetKind": "person",
+        "text": "Prefers mail",
+        "updatedAt": 1800002940000
+      }
+    ],
+    "overview": null,
+    "overviewStatus": "no_model",
+    "overviewVersions": null,
+    "person": {
+      "aliases": [
+        "G. Rossi"
+      ],
+      "id": "giulia",
+      "isMe": false,
+      "name": "Giulia Rossi",
+      "role": "Acme legal"
+    },
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000720000
+      }
+    ]
+  },
+  "person_page:marco": {
+    "actions": [
+      {
+        "citations": [
+          {
+            "atMs": 180000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Marco sends the keys",
+            "role": "opened",
+            "sourceId": "kickoff"
+          },
+          {
+            "atMs": 120000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "The keys are sent",
+            "role": "updated",
+            "sourceId": "review"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002100000,
+        "decidedOn": null,
+        "dueOn": "2027-02-01",
+        "id": "a_keys",
+        "kind": "action",
+        "ownerId": "marco",
+        "projectId": "atlas",
+        "state": "open",
+        "text": "Send the keys"
+      }
+    ],
+    "history": 3,
+    "meetings": 2,
+    "mentions": [
+      {
+        "atMs": 180000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Marco sends the keys",
+        "role": "mentioned",
+        "sourceId": "kickoff"
+      }
+    ],
+    "notes": [
+      {
+        "createdAt": 1800002880000,
+        "id": "note_keys",
+        "targetId": "a_keys",
+        "targetKind": "item",
+        "text": "Keys for staging",
+        "updatedAt": 1800002880000
+      }
+    ],
+    "overview": null,
+    "overviewStatus": "no_model",
+    "overviewVersions": null,
+    "person": {
+      "aliases": [],
+      "id": "marco",
+      "isMe": false,
+      "name": "Marco Bassi",
+      "role": ""
+    },
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000720000
+      }
+    ]
+  },
+  "person_page:me": {
+    "actions": [
+      {
+        "citations": [],
+        "closedBy": "user",
+        "confident": true,
+        "createdAt": 1800002580000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_room",
+        "kind": "action",
+        "ownerId": "me",
+        "projectId": "atlas",
+        "state": "done",
+        "text": "Book the room"
+      }
+    ],
+    "history": 3,
+    "meetings": 0,
+    "mentions": [],
+    "notes": [],
+    "overview": null,
+    "overviewStatus": "no_model",
+    "overviewVersions": null,
+    "person": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": []
+  },
+  "person_page:removed_person": {
+    "error": "person_not_found"
+  },
+  "person_page:unrelated": {
+    "actions": [],
+    "history": 1,
+    "meetings": 0,
+    "mentions": [],
+    "notes": [],
+    "overview": null,
+    "overviewStatus": "no_model",
+    "overviewVersions": null,
+    "person": {
+      "aliases": [],
+      "id": "unrelated",
+      "isMe": false,
+      "name": "Unrelated",
+      "role": ""
+    },
+    "projects": [],
+    "sources": []
+  },
+  "project_history:atlas": [
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800003360000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#1",
+      "itemKind": null,
+      "operation": "unassign",
+      "reason": "sourceTrashed",
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "",
+      "targetId": "#2",
+      "targetKind": "assignment"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800003360000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#3",
+      "itemKind": "action",
+      "operation": "remove",
+      "reason": "sourceTrashed",
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Maybe call the vendor",
+      "targetId": "a_vendor",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800003060000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "Login, Portal, SSO login",
+          "before": "Portal",
+          "key": "aliases"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#4",
+      "itemKind": null,
+      "operation": "update",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Atlas",
+      "targetId": "atlas",
+      "targetKind": "project"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800003000000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "Atlas",
+          "before": null,
+          "key": "mergedInto"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#5",
+      "itemKind": null,
+      "operation": "merge",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "SSO login",
+      "targetId": "sso",
+      "targetKind": "project"
+    },
+    {
+      "about": "Send the keys",
+      "actor": "user",
+      "at": 1800002880000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#6",
+      "itemKind": "action",
+      "operation": "note",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Keys for staging",
+      "targetId": "note_keys",
+      "targetKind": "curatorNote"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002820000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#7",
+      "itemKind": null,
+      "operation": "note",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Ask about budget",
+      "targetId": "note_atlas",
+      "targetKind": "curatorNote"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002640000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "user",
+          "before": null,
+          "key": "closedBy"
+        },
+        {
+          "after": "done",
+          "before": "open",
+          "key": "state"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#8",
+      "itemKind": "action",
+      "operation": "close",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Book the room",
+      "targetId": "a_room",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002580000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#9",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Book the room",
+      "targetId": "a_room",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002520000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#10",
+      "itemKind": "requirement",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Company accounts only",
+      "targetId": "r_company",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002460000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#11",
+      "itemKind": "decision",
+      "operation": "remove",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "A removed decision",
+      "targetId": "removed_item",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002400000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#12",
+      "itemKind": "decision",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "A removed decision",
+      "targetId": "removed_item",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002280000,
+      "citation": {
+        "atMs": 30000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Which budget?",
+        "role": "opened",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#13",
+      "itemKind": "openQuestion",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "Which budget for the launch?",
+      "targetId": "q_budget",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002220000,
+      "citation": {
+        "atMs": null,
+        "charEnd": 48,
+        "charStart": 7,
+        "quote": "No local passwords: only the company SSO.",
+        "role": "opened",
+        "sourceId": "roles"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#14",
+      "itemKind": "requirement",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "roles",
+        "kind": "note",
+        "occurredAt": 1800000900000,
+        "preview": "Roles",
+        "status": null,
+        "title": "Roles",
+        "updatedAt": 1800000900000
+      },
+      "state": "applied",
+      "subject": "Perhaps company SSO only",
+      "targetId": "r_sso",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002160000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#15",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Maybe call the vendor",
+      "targetId": "a_vendor",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002100000,
+      "citation": {
+        "atMs": 180000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Marco sends the keys",
+        "role": "opened",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#16",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "Send the keys",
+      "targetId": "a_keys",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002040000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "OAuth for the SSO",
+          "before": null,
+          "key": "replacedBy"
+        },
+        {
+          "after": "replaced",
+          "before": "active",
+          "key": "state"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#17",
+      "itemKind": "decision",
+      "operation": "update",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Passwords for the portal",
+      "targetId": "d_old",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001980000,
+      "citation": {
+        "atMs": 120000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "We go with OAuth",
+        "role": "opened",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#18",
+      "itemKind": "decision",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "OAuth for the SSO",
+      "targetId": "d_oauth",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001920000,
+      "citation": {
+        "atMs": 60000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Hello everyone",
+        "role": "opened",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#19",
+      "itemKind": "decision",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "Passwords for the portal",
+      "targetId": "d_old",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800001320000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#20",
+      "itemKind": null,
+      "operation": "assign",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000720000
+      },
+      "state": "applied",
+      "subject": "",
+      "targetId": "#21",
+      "targetKind": "assignment"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001140000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#22",
+      "itemKind": null,
+      "operation": "assign",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "",
+      "targetId": "#2",
+      "targetKind": "assignment"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001080000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#23",
+      "itemKind": null,
+      "operation": "assign",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "",
+      "targetId": "#24",
+      "targetKind": "assignment"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800000180000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#25",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "SSO login",
+      "targetId": "sso",
+      "targetKind": "project"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800000120000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#26",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Atlas",
+      "targetId": "atlas",
+      "targetKind": "project"
+    }
+  ],
+  "project_history:gone": {
+    "error": "project_not_found"
+  },
+  "project_history:old": [
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001200000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#1",
+      "itemKind": null,
+      "operation": "assign",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "roles",
+        "kind": "note",
+        "occurredAt": 1800000900000,
+        "preview": "Roles",
+        "status": null,
+        "title": "Roles",
+        "updatedAt": 1800000900000
+      },
+      "state": "applied",
+      "subject": "Roles",
+      "targetId": "#2",
+      "targetKind": "assignment"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800000300000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#3",
+      "itemKind": null,
+      "operation": "update",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Old archive",
+      "targetId": "old",
+      "targetKind": "project"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800000240000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#4",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Old archive",
+      "targetId": "old",
+      "targetKind": "project"
+    }
+  ],
+  "project_history:quiet": [
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800000420000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#1",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Quiet",
+      "targetId": "quiet",
+      "targetKind": "project"
+    }
+  ],
+  "project_history:sso": [
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800003360000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#1",
+      "itemKind": null,
+      "operation": "unassign",
+      "reason": "sourceTrashed",
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "",
+      "targetId": "#2",
+      "targetKind": "assignment"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800003360000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#3",
+      "itemKind": "action",
+      "operation": "remove",
+      "reason": "sourceTrashed",
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Maybe call the vendor",
+      "targetId": "a_vendor",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800003060000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "Login, Portal, SSO login",
+          "before": "Portal",
+          "key": "aliases"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#4",
+      "itemKind": null,
+      "operation": "update",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Atlas",
+      "targetId": "atlas",
+      "targetKind": "project"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800003000000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "Atlas",
+          "before": null,
+          "key": "mergedInto"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#5",
+      "itemKind": null,
+      "operation": "merge",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "SSO login",
+      "targetId": "sso",
+      "targetKind": "project"
+    },
+    {
+      "about": "Send the keys",
+      "actor": "user",
+      "at": 1800002880000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#6",
+      "itemKind": "action",
+      "operation": "note",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Keys for staging",
+      "targetId": "note_keys",
+      "targetKind": "curatorNote"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002820000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#7",
+      "itemKind": null,
+      "operation": "note",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Ask about budget",
+      "targetId": "note_atlas",
+      "targetKind": "curatorNote"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002640000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "user",
+          "before": null,
+          "key": "closedBy"
+        },
+        {
+          "after": "done",
+          "before": "open",
+          "key": "state"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#8",
+      "itemKind": "action",
+      "operation": "close",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Book the room",
+      "targetId": "a_room",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002580000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#9",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Book the room",
+      "targetId": "a_room",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002520000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#10",
+      "itemKind": "requirement",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Company accounts only",
+      "targetId": "r_company",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800002460000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#11",
+      "itemKind": "decision",
+      "operation": "remove",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "A removed decision",
+      "targetId": "removed_item",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002400000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#12",
+      "itemKind": "decision",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "A removed decision",
+      "targetId": "removed_item",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002280000,
+      "citation": {
+        "atMs": 30000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Which budget?",
+        "role": "opened",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#13",
+      "itemKind": "openQuestion",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "Which budget for the launch?",
+      "targetId": "q_budget",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002220000,
+      "citation": {
+        "atMs": null,
+        "charEnd": 48,
+        "charStart": 7,
+        "quote": "No local passwords: only the company SSO.",
+        "role": "opened",
+        "sourceId": "roles"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#14",
+      "itemKind": "requirement",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "roles",
+        "kind": "note",
+        "occurredAt": 1800000900000,
+        "preview": "Roles",
+        "status": null,
+        "title": "Roles",
+        "updatedAt": 1800000900000
+      },
+      "state": "applied",
+      "subject": "Perhaps company SSO only",
+      "targetId": "r_sso",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002160000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#15",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Maybe call the vendor",
+      "targetId": "a_vendor",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002100000,
+      "citation": {
+        "atMs": 180000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Marco sends the keys",
+        "role": "opened",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#16",
+      "itemKind": "action",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "Send the keys",
+      "targetId": "a_keys",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800002040000,
+      "citation": null,
+      "fields": [
+        {
+          "after": "OAuth for the SSO",
+          "before": null,
+          "key": "replacedBy"
+        },
+        {
+          "after": "replaced",
+          "before": "active",
+          "key": "state"
+        }
+      ],
+      "fromDoubt": false,
+      "id": "#17",
+      "itemKind": "decision",
+      "operation": "update",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Passwords for the portal",
+      "targetId": "d_old",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001980000,
+      "citation": {
+        "atMs": 120000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "We go with OAuth",
+        "role": "opened",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#18",
+      "itemKind": "decision",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "OAuth for the SSO",
+      "targetId": "d_oauth",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001920000,
+      "citation": {
+        "atMs": 60000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "Hello everyone",
+        "role": "opened",
+        "sourceId": "kickoff"
+      },
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#19",
+      "itemKind": "decision",
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "Passwords for the portal",
+      "targetId": "d_old",
+      "targetKind": "item"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800001320000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#20",
+      "itemKind": null,
+      "operation": "assign",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000720000
+      },
+      "state": "applied",
+      "subject": "",
+      "targetId": "#21",
+      "targetKind": "assignment"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001140000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#22",
+      "itemKind": null,
+      "operation": "assign",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "",
+      "targetId": "#2",
+      "targetKind": "assignment"
+    },
+    {
+      "about": null,
+      "actor": "curator",
+      "at": 1800001080000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#23",
+      "itemKind": null,
+      "operation": "assign",
+      "reason": null,
+      "reasonSource": null,
+      "source": {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      "state": "applied",
+      "subject": "",
+      "targetId": "#24",
+      "targetKind": "assignment"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800000180000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#25",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "SSO login",
+      "targetId": "sso",
+      "targetKind": "project"
+    },
+    {
+      "about": null,
+      "actor": "user",
+      "at": 1800000120000,
+      "citation": null,
+      "fields": [],
+      "fromDoubt": false,
+      "id": "#26",
+      "itemKind": null,
+      "operation": "create",
+      "reason": null,
+      "reasonSource": null,
+      "source": null,
+      "state": "applied",
+      "subject": "Atlas",
+      "targetId": "atlas",
+      "targetKind": "project"
+    }
+  ],
+  "project_page:atlas": {
+    "history": 23,
+    "items": [
+      {
+        "citations": [
+          {
+            "atMs": 60000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Hello everyone",
+            "role": "opened",
+            "sourceId": "kickoff"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800001920000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "d_old",
+        "kind": "decision",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "replaced",
+        "text": "Passwords for the portal"
+      },
+      {
+        "citations": [
+          {
+            "atMs": 120000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "We go with OAuth",
+            "role": "opened",
+            "sourceId": "kickoff"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800001980000,
+        "decidedOn": "2027-01-10",
+        "dueOn": null,
+        "id": "d_oauth",
+        "kind": "decision",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "active",
+        "text": "OAuth for the SSO"
+      },
+      {
+        "citations": [
+          {
+            "atMs": 180000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Marco sends the keys",
+            "role": "opened",
+            "sourceId": "kickoff"
+          },
+          {
+            "atMs": 120000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "The keys are sent",
+            "role": "updated",
+            "sourceId": "review"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002100000,
+        "decidedOn": null,
+        "dueOn": "2027-02-01",
+        "id": "a_keys",
+        "kind": "action",
+        "ownerId": "marco",
+        "projectId": "atlas",
+        "state": "open",
+        "text": "Send the keys"
+      },
+      {
+        "citations": [
+          {
+            "atMs": null,
+            "charEnd": 48,
+            "charStart": 7,
+            "quote": "No local passwords: only the company SSO.",
+            "role": "opened",
+            "sourceId": "roles"
+          }
+        ],
+        "closedBy": null,
+        "confident": false,
+        "createdAt": 1800002220000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "r_sso",
+        "kind": "requirement",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "active",
+        "text": "Perhaps company SSO only"
+      },
+      {
+        "citations": [
+          {
+            "atMs": 30000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Which budget?",
+            "role": "opened",
+            "sourceId": "kickoff"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002280000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "q_budget",
+        "kind": "openQuestion",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "open",
+        "text": "Which budget for the launch?"
+      },
+      {
+        "citations": [],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002520000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "r_company",
+        "kind": "requirement",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "active",
+        "text": "Company accounts only"
+      },
+      {
+        "citations": [],
+        "closedBy": "user",
+        "confident": true,
+        "createdAt": 1800002580000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_room",
+        "kind": "action",
+        "ownerId": "me",
+        "projectId": "atlas",
+        "state": "done",
+        "text": "Book the room"
+      }
+    ],
+    "notes": [
+      {
+        "createdAt": 1800002820000,
+        "id": "note_atlas",
+        "targetId": "atlas",
+        "targetKind": "project",
+        "text": "Ask about budget",
+        "updatedAt": 1800002820000
+      },
+      {
+        "createdAt": 1800002880000,
+        "id": "note_keys",
+        "targetId": "a_keys",
+        "targetKind": "item",
+        "text": "Keys for staging",
+        "updatedAt": 1800002880000
+      }
+    ],
+    "overview": {
+      "language": "en",
+      "model": "strong",
+      "number": 2,
+      "pageId": "page_atlas",
+      "sections": [
+        {
+          "key": "goal",
+          "sentences": [
+            {
+              "citations": [
+                {
+                  "atMs": 120000,
+                  "charEnd": null,
+                  "charStart": null,
+                  "quote": "We go with OAuth",
+                  "role": "opened",
+                  "sourceId": "kickoff"
+                }
+              ],
+              "text": "Atlas is a portal."
+            }
+          ]
+        }
+      ],
+      "sentences": [
+        {
+          "citations": [
+            {
+              "atMs": 120000,
+              "charEnd": null,
+              "charStart": null,
+              "quote": "We go with OAuth",
+              "role": "opened",
+              "sourceId": "kickoff"
+            }
+          ],
+          "text": "Atlas is a portal."
+        }
+      ],
+      "stale": true,
+      "versionId": "page_v2",
+      "versions": 2,
+      "writtenAt": 1800003300000
+    },
+    "overviewStatus": "ready",
+    "overviewVersions": null,
+    "people": [
+      {
+        "aliases": [],
+        "id": "marco",
+        "isMe": false,
+        "name": "Marco Bassi",
+        "role": ""
+      },
+      {
+        "aliases": [
+          "G. Rossi"
+        ],
+        "id": "giulia",
+        "isMe": false,
+        "name": "Giulia Rossi",
+        "role": "Acme legal"
+      }
+    ],
+    "project": {
+      "aliases": [
+        "Login",
+        "Portal",
+        "SSO login"
+      ],
+      "archived": false,
+      "color": "pc1",
+      "createdAt": 1800000120000,
+      "description": "",
+      "icon": "globe-hemisphere-west",
+      "id": "atlas",
+      "name": "Atlas",
+      "updatedAt": 1800003060000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "roles",
+        "kind": "note",
+        "occurredAt": 1800000900000,
+        "preview": "Roles",
+        "status": null,
+        "title": "Roles",
+        "updatedAt": 1800000900000
+      },
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000720000
+      }
+    ]
+  },
+  "project_page:gone": {
+    "error": "project_not_found"
+  },
+  "project_page:old": {
+    "history": 3,
+    "items": [],
+    "notes": [],
+    "overview": null,
+    "overviewStatus": "no_model",
+    "overviewVersions": null,
+    "people": [],
+    "project": {
+      "aliases": [],
+      "archived": true,
+      "color": null,
+      "createdAt": 1800000240000,
+      "description": "",
+      "icon": null,
+      "id": "old",
+      "name": "Old archive",
+      "updatedAt": 1800000300000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "roles",
+        "kind": "note",
+        "occurredAt": 1800000900000,
+        "preview": "Roles",
+        "status": null,
+        "title": "Roles",
+        "updatedAt": 1800000900000
+      }
+    ]
+  },
+  "project_page:quiet": {
+    "history": 1,
+    "items": [],
+    "notes": [],
+    "overview": null,
+    "overviewStatus": "no_model",
+    "overviewVersions": null,
+    "people": [],
+    "project": {
+      "aliases": [],
+      "archived": false,
+      "color": "pc4",
+      "createdAt": 1800000420000,
+      "description": "",
+      "icon": null,
+      "id": "quiet",
+      "name": "Quiet",
+      "updatedAt": 1800000420000
+    },
+    "sources": []
+  },
+  "project_page:sso": {
+    "history": 23,
+    "items": [
+      {
+        "citations": [
+          {
+            "atMs": 60000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Hello everyone",
+            "role": "opened",
+            "sourceId": "kickoff"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800001920000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "d_old",
+        "kind": "decision",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "replaced",
+        "text": "Passwords for the portal"
+      },
+      {
+        "citations": [
+          {
+            "atMs": 120000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "We go with OAuth",
+            "role": "opened",
+            "sourceId": "kickoff"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800001980000,
+        "decidedOn": "2027-01-10",
+        "dueOn": null,
+        "id": "d_oauth",
+        "kind": "decision",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "active",
+        "text": "OAuth for the SSO"
+      },
+      {
+        "citations": [
+          {
+            "atMs": 180000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Marco sends the keys",
+            "role": "opened",
+            "sourceId": "kickoff"
+          },
+          {
+            "atMs": 120000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "The keys are sent",
+            "role": "updated",
+            "sourceId": "review"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002100000,
+        "decidedOn": null,
+        "dueOn": "2027-02-01",
+        "id": "a_keys",
+        "kind": "action",
+        "ownerId": "marco",
+        "projectId": "atlas",
+        "state": "open",
+        "text": "Send the keys"
+      },
+      {
+        "citations": [
+          {
+            "atMs": null,
+            "charEnd": 48,
+            "charStart": 7,
+            "quote": "No local passwords: only the company SSO.",
+            "role": "opened",
+            "sourceId": "roles"
+          }
+        ],
+        "closedBy": null,
+        "confident": false,
+        "createdAt": 1800002220000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "r_sso",
+        "kind": "requirement",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "active",
+        "text": "Perhaps company SSO only"
+      },
+      {
+        "citations": [
+          {
+            "atMs": 30000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Which budget?",
+            "role": "opened",
+            "sourceId": "kickoff"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002280000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "q_budget",
+        "kind": "openQuestion",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "open",
+        "text": "Which budget for the launch?"
+      },
+      {
+        "citations": [],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002520000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "r_company",
+        "kind": "requirement",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "active",
+        "text": "Company accounts only"
+      },
+      {
+        "citations": [],
+        "closedBy": "user",
+        "confident": true,
+        "createdAt": 1800002580000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_room",
+        "kind": "action",
+        "ownerId": "me",
+        "projectId": "atlas",
+        "state": "done",
+        "text": "Book the room"
+      }
+    ],
+    "notes": [
+      {
+        "createdAt": 1800002820000,
+        "id": "note_atlas",
+        "targetId": "atlas",
+        "targetKind": "project",
+        "text": "Ask about budget",
+        "updatedAt": 1800002820000
+      },
+      {
+        "createdAt": 1800002880000,
+        "id": "note_keys",
+        "targetId": "a_keys",
+        "targetKind": "item",
+        "text": "Keys for staging",
+        "updatedAt": 1800002880000
+      }
+    ],
+    "overview": {
+      "language": "en",
+      "model": "strong",
+      "number": 2,
+      "pageId": "page_atlas",
+      "sections": [
+        {
+          "key": "goal",
+          "sentences": [
+            {
+              "citations": [
+                {
+                  "atMs": 120000,
+                  "charEnd": null,
+                  "charStart": null,
+                  "quote": "We go with OAuth",
+                  "role": "opened",
+                  "sourceId": "kickoff"
+                }
+              ],
+              "text": "Atlas is a portal."
+            }
+          ]
+        }
+      ],
+      "sentences": [
+        {
+          "citations": [
+            {
+              "atMs": 120000,
+              "charEnd": null,
+              "charStart": null,
+              "quote": "We go with OAuth",
+              "role": "opened",
+              "sourceId": "kickoff"
+            }
+          ],
+          "text": "Atlas is a portal."
+        }
+      ],
+      "stale": true,
+      "versionId": "page_v2",
+      "versions": 2,
+      "writtenAt": 1800003300000
+    },
+    "overviewStatus": "ready",
+    "overviewVersions": null,
+    "people": [
+      {
+        "aliases": [],
+        "id": "marco",
+        "isMe": false,
+        "name": "Marco Bassi",
+        "role": ""
+      },
+      {
+        "aliases": [
+          "G. Rossi"
+        ],
+        "id": "giulia",
+        "isMe": false,
+        "name": "Giulia Rossi",
+        "role": "Acme legal"
+      }
+    ],
+    "project": {
+      "aliases": [
+        "Login",
+        "Portal",
+        "SSO login"
+      ],
+      "archived": false,
+      "color": "pc1",
+      "createdAt": 1800000120000,
+      "description": "",
+      "icon": "globe-hemisphere-west",
+      "id": "atlas",
+      "name": "Atlas",
+      "updatedAt": 1800003060000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "roles",
+        "kind": "note",
+        "occurredAt": 1800000900000,
+        "preview": "Roles",
+        "status": null,
+        "title": "Roles",
+        "updatedAt": 1800000900000
+      },
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000540000
+      },
+      {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "updatedAt": 1800000720000
+      }
+    ]
+  },
+  "projects": [
+    {
+      "aliases": [
+        "Login",
+        "Portal",
+        "SSO login"
+      ],
+      "archived": false,
+      "color": "pc1",
+      "createdAt": 1800000120000,
+      "decisions": 1,
+      "description": "",
+      "icon": "globe-hemisphere-west",
+      "id": "atlas",
+      "name": "Atlas",
+      "openActions": 1,
+      "sources": 2,
+      "updatedAt": 1800003060000
+    },
+    {
+      "aliases": [],
+      "archived": true,
+      "color": null,
+      "createdAt": 1800000240000,
+      "decisions": 0,
+      "description": "",
+      "icon": null,
+      "id": "old",
+      "name": "Old archive",
+      "openActions": 0,
+      "sources": 1,
+      "updatedAt": 1800000300000
+    },
+    {
+      "aliases": [],
+      "archived": false,
+      "color": "pc4",
+      "createdAt": 1800000420000,
+      "decisions": 0,
+      "description": "",
+      "icon": null,
+      "id": "quiet",
+      "name": "Quiet",
+      "openActions": 0,
+      "sources": 0,
+      "updatedAt": 1800000420000
+    }
+  ],
+  "search:budget": {
+    "items": [
+      {
+        "excerpt": "Which \u0002budget\u0003 for the launch?",
+        "item": {
+          "citations": [
+            {
+              "atMs": 30000,
+              "charEnd": null,
+              "charStart": null,
+              "quote": "Which budget?",
+              "role": "opened",
+              "sourceId": "kickoff"
+            }
+          ],
+          "closedBy": null,
+          "confident": true,
+          "createdAt": 1800002280000,
+          "decidedOn": null,
+          "dueOn": null,
+          "id": "q_budget",
+          "kind": "openQuestion",
+          "ownerId": null,
+          "projectId": "atlas",
+          "state": "open",
+          "text": "Which budget for the launch?"
+        },
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
+        "project": {
+          "aliases": [
+            "Login",
+            "Portal",
+            "SSO login"
+          ],
+          "archived": false,
+          "color": "pc1",
+          "createdAt": 1800000120000,
+          "description": "",
+          "icon": "globe-hemisphere-west",
+          "id": "atlas",
+          "name": "Atlas",
+          "updatedAt": 1800003060000
+        }
+      }
+    ],
+    "people": [],
+    "projects": []
+  },
+  "search:company": {
+    "items": [
+      {
+        "excerpt": "\u0002Company\u0003 accounts only",
+        "item": {
+          "citations": [],
+          "closedBy": null,
+          "confident": true,
+          "createdAt": 1800002520000,
+          "decidedOn": null,
+          "dueOn": null,
+          "id": "r_company",
+          "kind": "requirement",
+          "ownerId": null,
+          "projectId": "atlas",
+          "state": "active",
+          "text": "Company accounts only"
+        },
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
+        "project": {
+          "aliases": [
+            "Login",
+            "Portal",
+            "SSO login"
+          ],
+          "archived": false,
+          "color": "pc1",
+          "createdAt": 1800000120000,
+          "description": "",
+          "icon": "globe-hemisphere-west",
+          "id": "atlas",
+          "name": "Atlas",
+          "updatedAt": 1800003060000
+        }
+      },
+      {
+        "excerpt": "Perhaps \u0002company\u0003 SSO only",
+        "item": {
+          "citations": [
+            {
+              "atMs": null,
+              "charEnd": 48,
+              "charStart": 7,
+              "quote": "No local passwords: only the company SSO.",
+              "role": "opened",
+              "sourceId": "roles"
+            }
+          ],
+          "closedBy": null,
+          "confident": false,
+          "createdAt": 1800002220000,
+          "decidedOn": null,
+          "dueOn": null,
+          "id": "r_sso",
+          "kind": "requirement",
+          "ownerId": null,
+          "projectId": "atlas",
+          "state": "active",
+          "text": "Perhaps company SSO only"
+        },
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
+        "project": {
+          "aliases": [
+            "Login",
+            "Portal",
+            "SSO login"
+          ],
+          "archived": false,
+          "color": "pc1",
+          "createdAt": 1800000120000,
+          "description": "",
+          "icon": "globe-hemisphere-west",
+          "id": "atlas",
+          "name": "Atlas",
+          "updatedAt": 1800003060000
+        }
+      }
+    ],
+    "people": [],
+    "projects": []
+  },
+  "search:keys": {
+    "items": [
+      {
+        "excerpt": "Send the \u0002keys\u0003",
+        "item": {
+          "citations": [
+            {
+              "atMs": 180000,
+              "charEnd": null,
+              "charStart": null,
+              "quote": "Marco sends the keys",
+              "role": "opened",
+              "sourceId": "kickoff"
+            },
+            {
+              "atMs": 120000,
+              "charEnd": null,
+              "charStart": null,
+              "quote": "The keys are sent",
+              "role": "updated",
+              "sourceId": "review"
+            }
+          ],
+          "closedBy": null,
+          "confident": true,
+          "createdAt": 1800002100000,
+          "decidedOn": null,
+          "dueOn": "2027-02-01",
+          "id": "a_keys",
+          "kind": "action",
+          "ownerId": "marco",
+          "projectId": "atlas",
+          "state": "open",
+          "text": "Send the keys"
+        },
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
+        "project": {
+          "aliases": [
+            "Login",
+            "Portal",
+            "SSO login"
+          ],
+          "archived": false,
+          "color": "pc1",
+          "createdAt": 1800000120000,
+          "description": "",
+          "icon": "globe-hemisphere-west",
+          "id": "atlas",
+          "name": "Atlas",
+          "updatedAt": 1800003060000
+        }
+      }
+    ],
+    "people": [],
+    "projects": []
+  },
+  "search:oauth": {
+    "items": [
+      {
+        "excerpt": "\u0002OAuth\u0003 for the SSO",
+        "item": {
+          "citations": [
+            {
+              "atMs": 120000,
+              "charEnd": null,
+              "charStart": null,
+              "quote": "We go with OAuth",
+              "role": "opened",
+              "sourceId": "kickoff"
+            }
+          ],
+          "closedBy": null,
+          "confident": true,
+          "createdAt": 1800001980000,
+          "decidedOn": "2027-01-10",
+          "dueOn": null,
+          "id": "d_oauth",
+          "kind": "decision",
+          "ownerId": null,
+          "projectId": "atlas",
+          "state": "active",
+          "text": "OAuth for the SSO"
+        },
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
+        "project": {
+          "aliases": [
+            "Login",
+            "Portal",
+            "SSO login"
+          ],
+          "archived": false,
+          "color": "pc1",
+          "createdAt": 1800000120000,
+          "description": "",
+          "icon": "globe-hemisphere-west",
+          "id": "atlas",
+          "name": "Atlas",
+          "updatedAt": 1800003060000
+        }
+      }
+    ],
+    "people": [],
+    "projects": []
+  },
+  "search:portal": {
+    "items": [
+      {
+        "excerpt": "Passwords for the \u0002portal\u0003",
+        "item": {
+          "citations": [
+            {
+              "atMs": 60000,
+              "charEnd": null,
+              "charStart": null,
+              "quote": "Hello everyone",
+              "role": "opened",
+              "sourceId": "kickoff"
+            }
+          ],
+          "closedBy": null,
+          "confident": true,
+          "createdAt": 1800001920000,
+          "decidedOn": null,
+          "dueOn": null,
+          "id": "d_old",
+          "kind": "decision",
+          "ownerId": null,
+          "projectId": "atlas",
+          "state": "replaced",
+          "text": "Passwords for the portal"
+        },
+        "opens": {
+          "citation": {
+            "atMs": 60000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Hello everyone",
+            "role": "opened",
+            "sourceId": "kickoff"
+          },
+          "page": "source",
+          "source": {
+            "durationMs": null,
+            "id": "kickoff",
+            "kind": "meeting",
+            "occurredAt": 1800003600000,
+            "preview": null,
+            "status": "ready",
+            "title": "",
+            "updatedAt": 1800000540000
+          }
+        },
+        "project": {
+          "aliases": [
+            "Login",
+            "Portal",
+            "SSO login"
+          ],
+          "archived": false,
+          "color": "pc1",
+          "createdAt": 1800000120000,
+          "description": "",
+          "icon": "globe-hemisphere-west",
+          "id": "atlas",
+          "name": "Atlas",
+          "updatedAt": 1800003060000
+        }
+      }
+    ],
+    "people": [],
+    "projects": [
+      {
+        "excerpt": "\u0002Portal\u0003",
+        "field": "alias",
+        "project": {
+          "aliases": [
+            "Login",
+            "Portal",
+            "SSO login"
+          ],
+          "archived": false,
+          "color": "pc1",
+          "createdAt": 1800000120000,
+          "description": "",
+          "icon": "globe-hemisphere-west",
+          "id": "atlas",
+          "name": "Atlas",
+          "updatedAt": 1800003060000
+        }
+      }
+    ]
+  },
+  "search:rossi": {
+    "items": [],
+    "people": [
+      {
+        "excerpt": "Giulia \u0002Rossi\u0003",
+        "field": "name",
+        "person": {
+          "aliases": [
+            "G. Rossi"
+          ],
+          "id": "giulia",
+          "isMe": false,
+          "name": "Giulia Rossi",
+          "role": "Acme legal"
+        }
+      }
+    ],
+    "projects": []
+  },
+  "search:who": {
+    "items": [],
+    "people": [],
+    "projects": []
+  },
+  "source_knowledge:kickoff": {
+    "curator": "done",
+    "curatorJobId": null,
+    "items": [
+      {
+        "citations": [
+          {
+            "atMs": 60000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Hello everyone",
+            "role": "opened",
+            "sourceId": "kickoff"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800001920000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "d_old",
+        "kind": "decision",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "replaced",
+        "text": "Passwords for the portal"
+      },
+      {
+        "citations": [
+          {
+            "atMs": 120000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "We go with OAuth",
+            "role": "opened",
+            "sourceId": "kickoff"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800001980000,
+        "decidedOn": "2027-01-10",
+        "dueOn": null,
+        "id": "d_oauth",
+        "kind": "decision",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "active",
+        "text": "OAuth for the SSO"
+      },
+      {
+        "citations": [
+          {
+            "atMs": 180000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Marco sends the keys",
+            "role": "opened",
+            "sourceId": "kickoff"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002100000,
+        "decidedOn": null,
+        "dueOn": "2027-02-01",
+        "id": "a_keys",
+        "kind": "action",
+        "ownerId": "marco",
+        "projectId": "atlas",
+        "state": "open",
+        "text": "Send the keys"
+      },
+      {
+        "citations": [
+          {
+            "atMs": 30000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Which budget?",
+            "role": "opened",
+            "sourceId": "kickoff"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002280000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "q_budget",
+        "kind": "openQuestion",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "open",
+        "text": "Which budget for the launch?"
+      }
+    ],
+    "people": [
+      {
+        "aliases": [
+          "G. Rossi"
+        ],
+        "id": "giulia",
+        "isMe": false,
+        "name": "Giulia Rossi",
+        "role": "Acme legal"
+      },
+      {
+        "aliases": [],
+        "id": "marco",
+        "isMe": false,
+        "name": "Marco Bassi",
+        "role": ""
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "by": "curator",
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ]
+  },
+  "source_knowledge:review": {
+    "curator": "queued",
+    "curatorJobId": "#1",
+    "items": [],
+    "people": [
+      {
+        "aliases": [
+          "G. Rossi"
+        ],
+        "id": "giulia",
+        "isMe": false,
+        "name": "Giulia Rossi",
+        "role": "Acme legal"
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "by": "user",
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ]
+  },
+  "source_knowledge:roles": {
+    "curator": "none",
+    "curatorJobId": null,
+    "items": [
+      {
+        "citations": [
+          {
+            "atMs": null,
+            "charEnd": 48,
+            "charStart": 7,
+            "quote": "No local passwords: only the company SSO.",
+            "role": "opened",
+            "sourceId": "roles"
+          }
+        ],
+        "closedBy": null,
+        "confident": false,
+        "createdAt": 1800002220000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "r_sso",
+        "kind": "requirement",
+        "ownerId": null,
+        "projectId": "atlas",
+        "state": "active",
+        "text": "Perhaps company SSO only"
+      }
+    ],
+    "people": [],
+    "projects": [
+      {
+        "aliases": [],
+        "archived": true,
+        "by": "curator",
+        "color": null,
+        "createdAt": 1800000240000,
+        "description": "",
+        "icon": null,
+        "id": "old",
+        "name": "Old archive",
+        "updatedAt": 1800000300000
+      }
+    ]
+  },
+  "source_knowledge:trashed": {
+    "error": "source_not_found"
+  },
+  "trash": [
+    {
+      "deletedAt": 1800003360000,
+      "durationMs": null,
+      "expiresAt": 1802595360000,
+      "id": "trashed",
+      "kind": "meeting",
+      "occurredAt": 1800010800000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "updatedAt": 1800000840000
+    }
+  ]
+}

@@ -30,6 +30,8 @@ mod start_over;
 mod summary;
 mod trash;
 mod tray;
+#[cfg(test)]
+mod views_pin;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
