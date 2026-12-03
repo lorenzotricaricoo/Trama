@@ -858,7 +858,10 @@ mod tests {
         let json =
             serde_json::to_value(payload(&settings(dir.path()), Some("shortcut_taken"))).unwrap();
         assert_eq!(json["theme"], "system");
-        assert_eq!(json["globalShortcut"], "Alt+Super+KeyR");
+        assert_eq!(
+            json["globalShortcut"],
+            trama_core::config::DEFAULT_GLOBAL_SHORTCUT
+        );
         assert_eq!(json["globalShortcutError"], "shortcut_taken");
         assert_eq!(json["library"]["restartRequired"], false);
 

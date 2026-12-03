@@ -462,7 +462,7 @@ overwritten (`settings_unreadable`).
 | `theme` | `system`, `light` or `dark` | `system` |
 | `accent` | One of the accents of the [visual direction](../design/visual-direction.md#accent) | `lime` |
 | `microphone` | Input device id | the system default |
-| `globalShortcut` | Shortcut to start and stop recording, as modifiers (`Control`, `Alt`, `Shift`, `Super`) and a `KeyboardEvent.code`, for example `Alt+Super+KeyR` | `Alt+Super+KeyR` (⌥⌘R) |
+| `globalShortcut` | Shortcut to start and stop recording, as modifiers (`Control`, `Alt`, `Shift`, `Super`) and a `KeyboardEvent.code`, for example `Alt+Super+KeyR` | `Alt+Super+KeyR` (⌥⌘R) on macOS, `Control+Alt+KeyR` (Ctrl+Alt+R) elsewhere |
 | `onboarding` | Where the [first launch](../design/information-architecture.md#first-launch) stands: the step to resume at, or `done`. Written as `welcome` only for a new install (no `settings.json` and no library database) | absent: done |
 
 `TRAMA_LIBRARY` and `TRAMA_LOCALE` still override the library location and the language
