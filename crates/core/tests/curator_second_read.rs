@@ -4806,3 +4806,56 @@ fn another_source_can_create_a_person_with_a_name_previously_removed() {
     assert_eq!(named(&people, "Giulia Ferri")[0].role, "Contabile");
     assert!(library.open_doubts().unwrap().is_empty());
 }
+
+const ANNA: &str = "Anna manda il preventivo venerdì.";
+
+/// #148: "Anna" looks like Anna Bianchi, but the user says she is someone else, Marco
+/// Rossi. The name stays his: the meeting read again, and another meeting saying it, find
+/// him rather than make a new person or ask again.
+#[test]
+fn a_person_answered_as_someone_else_is_found_by_that_name_afterwards() {
+    let never = Arc::new(AtomicBool::new(false));
+    let anna = json!([person("Anna", "Anna manda")]);
+    let server = MockServer::start_with(people_reads(&never, anna.clone(), anna));
+    let setup = Setup::new(&server);
+    let (rossi, ids) = {
+        let mut library = setup.lib();
+        create(
+            &mut library,
+            TargetKind::Person,
+            json!({"name": "Anna Bianchi"}),
+        );
+        let rossi = create(
+            &mut library,
+            TargetKind::Person,
+            json!({"name": "Marco Rossi"}),
+        );
+        (rossi, meetings(&mut library, 2))
+    };
+
+    setup.read(ids[0], &[ANNA]);
+    let doubt = {
+        let library = setup.lib();
+        assert_eq!(others(&library).len(), 3);
+        let doubts = same_person(&library);
+        assert_eq!(doubts.len(), 1, "{doubts:#?}");
+        doubts[0].id
+    };
+    setup
+        .lib()
+        .answer_doubt(doubt, DoubtAnswer::other(vec![rossi], None))
+        .unwrap();
+    {
+        let library = setup.lib();
+        assert_eq!(others(&library).len(), 2);
+        assert_eq!(library.person(rossi).unwrap().aliases, ["Anna"]);
+    }
+
+    setup.read(ids[0], &[ANNA]);
+    setup.read(ids[1], &[ANNA]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_eq!(others(&library).len(), 2, "{:#?}", others(&library));
+    assert!(same_person(&library).is_empty());
+    assert!(library.source_people(ids[1]).unwrap().contains(&rossi));
+}

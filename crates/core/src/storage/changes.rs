@@ -751,6 +751,29 @@ pub(super) fn apply(
     Ok(outcome)
 }
 
+/// Applies changes inside the caller's transaction, then what follows from them once they
+/// are all in place: several assignments of one source give its items no project, where
+/// applying them one by one would give them the first ([`follow_source_project`]).
+pub(super) fn apply_together(
+    conn: &Connection,
+    now: Timestamp,
+    changes: Vec<NewChange>,
+    doubt_id: Option<Id>,
+) -> Result<Vec<ChangeOutcome>> {
+    let mut outcomes = Vec::with_capacity(changes.len());
+    for change in changes {
+        outcomes.push(write(conn, now, change, doubt_id, Guard::UsersFields)?);
+    }
+    if let Some(ChangeOutcome::Applied(last)) = outcomes
+        .iter()
+        .rev()
+        .find(|outcome| matches!(outcome, ChangeOutcome::Applied(_)))
+    {
+        follow_source_project(conn, now, last)?;
+    }
+    Ok(outcomes)
+}
+
 /// Which fields a change by the curator leaves alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Guard {
