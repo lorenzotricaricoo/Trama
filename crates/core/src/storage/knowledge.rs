@@ -1578,7 +1578,20 @@ impl Library {
             return Err(StorageError::Invalid(DOUBT_ALREADY_ANSWERED));
         }
         if answer.option == OTHER_OPTION {
-            match super::doubts::resolve_other(&tx, &doubt, &answer)? {
+            let resolved = match super::doubts::resolve_other(&tx, &doubt, &answer) {
+                // What the doubt asks about is gone (merged or removed meanwhile): the
+                // doubt no longer applies, and leaves the queue as obsolete (#148).
+                Err(StorageError::Invalid(DOUBT_NO_LONGER_APPLIES)) => {
+                    tx.execute(
+                        "UPDATE doubt SET state = ?2 WHERE id = ?1",
+                        params![id.to_string(), DoubtState::Obsolete.as_str()],
+                    )?;
+                    tx.commit()?;
+                    return Err(StorageError::Invalid(DOUBT_NO_LONGER_APPLIES));
+                }
+                other => other?,
+            };
+            match resolved {
                 super::doubts::Other::Option(key) => answer = DoubtAnswer::choose(key),
                 super::doubts::Other::Records { ids, new_name } => {
                     let changes = super::doubts::answer_other(&tx, now, &doubt, ids, new_name)?;

@@ -411,21 +411,10 @@ fn answers_that_cannot_be_given_are_refused() {
             "{answer:?}: {err:?}"
         );
     }
-    // The person asked about was merged meanwhile: the doubt no longer applies.
-    library
-        .apply_change(NewChange::merge(
-            Actor::User,
-            TargetKind::Person,
-            p.anna_rossi,
-            p.anna_bianchi,
-        ))
-        .unwrap();
-    assert!(
-        library
-            .answer_doubt(p.doubt.id, DoubtAnswer::other(vec![p.marco], None))
-            .is_err()
-    );
+    // A refused answer leaves the doubt waiting.
     assert_eq!(library.doubt(p.doubt.id).unwrap().state, DoubtState::Open);
+    // The person asked about merged meanwhile: see
+    // `a_doubt_whose_person_was_merged_elsewhere_leaves_the_queue`.
     let _ = p.source;
 }
 
@@ -900,4 +889,98 @@ fn a_new_name_somebody_already_goes_by_is_refused() {
     );
     assert!(matches!(refused, Err(StorageError::Invalid(NAME_TAKEN))));
     assert_eq!(library.doubt(doubt.id).unwrap().state, DoubtState::Open);
+}
+
+/// A page the writer wrote on its own about `subject`, as the page job does minutes after
+/// a change.
+fn written_page(library: &mut Library, kind: PageSubject, subject: Id) {
+    let page = library.mark_page_stale(kind, subject).unwrap();
+    library
+        .add_page_version(
+            page.id,
+            &NewPageVersion {
+                body: "Started in November.".into(),
+                language: "en".into(),
+                model: "mock-model".into(),
+                prompt_version: "1".into(),
+                sections: Default::default(),
+                citations: vec![],
+            },
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_page_written_meanwhile_does_not_keep_a_created_record() {
+    // "Yes" to a new project, its page written, then undo: the project goes, as in 0.2.3.
+    let (_dir, clock, mut library) = library();
+    let (source, version) = note(&mut library, "Kickoff of Orion with the client.");
+    let orion = Id::now_v7();
+    let mut assign = proposed(
+        Operation::Assign,
+        TargetKind::Assignment,
+        None,
+        json!({"source_id": source.id.to_string(), "project_id": orion.to_string()}),
+    );
+    assign.depends_on = Some(0);
+    let yes = DoubtOption {
+        key: "yes".into(),
+        changes: vec![
+            proposed(
+                Operation::Create,
+                TargetKind::Project,
+                Some(orion),
+                json!({"name": "Orion"}),
+            ),
+            assign,
+        ],
+    };
+    let doubt = ask(
+        &mut library,
+        DoubtKind::NewProject,
+        vec![yes, no()],
+        vec![quote(&version, "Orion")],
+    );
+    library
+        .answer_doubt(doubt.id, DoubtAnswer::choose("yes"))
+        .unwrap();
+    written_page(&mut library, PageSubject::Project, orion);
+    clock.advance(MINUTE);
+    library.unanswer_doubt(doubt.id).unwrap();
+    assert!(library.project(orion).unwrap().removed_at.is_some());
+
+    // "Someone else", a new person, her page written, then undo: she goes too.
+    let p = people(&mut library);
+    let created = anna_russo(&mut library, &p);
+    written_page(&mut library, PageSubject::Person, created);
+    clock.advance(MINUTE);
+    library.unanswer_doubt(p.doubt.id).unwrap();
+    assert!(library.person(created).unwrap().removed_at.is_some());
+}
+
+#[test]
+fn a_doubt_whose_person_was_merged_elsewhere_leaves_the_queue() {
+    let (_dir, _clock, mut library) = library();
+    let p = people(&mut library);
+    // Meanwhile Anna Rossi was merged into Anna Bianchi by hand.
+    library
+        .apply_change(NewChange::merge(
+            Actor::User,
+            TargetKind::Person,
+            p.anna_rossi,
+            p.anna_bianchi,
+        ))
+        .unwrap();
+    let refused = library.answer_doubt(p.doubt.id, DoubtAnswer::other(vec![p.marco], None));
+    assert!(
+        matches!(refused, Err(StorageError::Invalid(DOUBT_NO_LONGER_APPLIES))),
+        "{refused:?}"
+    );
+    assert_eq!(
+        library.doubt(p.doubt.id).unwrap().state,
+        DoubtState::Obsolete
+    );
+    assert_eq!(library.pending_doubt_count().unwrap(), 0);
+    // Nothing of the answer was applied.
+    assert_eq!(library.person(p.marco).unwrap().aliases, ["Marco"]);
 }

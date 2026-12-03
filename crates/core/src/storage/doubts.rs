@@ -602,9 +602,10 @@ fn alias_change(
 
 /// Whether something uses a person or a project that an answer created, once the rest of
 /// the answers of `doubts` are taken back: a quote, an item, an assignment, a record
-/// merged into it, a note to the curator, a written page, a change the user made to it
-/// apart from those answers (a new name, a description, a style), or another doubt still
-/// waiting that names it.
+/// merged into it, a note to the curator, a change the user made to it apart from those
+/// answers (a new name, a description, a style), or another doubt still waiting that
+/// names it. A page the writer wrote on its own is not a use: the record is removed as by
+/// hand, and its page goes with it (stays in the table, shown nowhere).
 fn in_use(conn: &Connection, kind: TargetKind, id: Id, doubts: &[Id]) -> Result<bool> {
     let own = match kind {
         TargetKind::Person => {
@@ -628,8 +629,6 @@ fn in_use(conn: &Connection, kind: TargetKind, id: Id, doubts: &[Id]) -> Result<
         "SELECT {own}
              OR EXISTS (SELECT 1 FROM curator_note
                         WHERE target_kind = ?2 AND target_id = ?1 AND removed_at IS NULL)
-             OR EXISTS (SELECT 1 FROM page p JOIN page_version v ON v.page_id = p.id
-                        WHERE p.subject_kind = ?2 AND p.subject_id = ?1)
              OR EXISTS (SELECT 1 FROM change
                         WHERE target_kind = ?2 AND target_id = ?1 AND actor = 'user'
                           AND state = 'applied' AND undoes_id IS NULL

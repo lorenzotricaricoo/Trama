@@ -922,17 +922,21 @@ is chosen instead.
   of those chosen ("it belongs to both"); left out, it is a refusal, so the curator does
   not assign the source to it again. Choosing only the proposed project is "yes".
 
-A chosen record merged meanwhile stands for the record it joined; a removed one, or the
-record asked about gone, refuses the answer and the doubt stays open.
+A chosen record merged meanwhile stands for the record it joined; a removed one refuses
+the answer and the doubt stays open. When the record asked about is gone (merged or
+removed meanwhile), the answer is refused and the doubt becomes `obsolete`, so it leaves
+the queue. An `assignment` whose proposed project was merged before the answer counts
+the project it joined as the proposed one.
 
 Undo takes back the changes of the answer that are still in place, with the field rule
 of every undo, except for aliases, which are a set: the names the answer added go if
 they are still there, and names added since stay. A person or project created by any
 answer of the doubt (this one, or an earlier one whose undo kept it) is removed last,
 and only if nothing uses it once the rest is taken back: quotes, items, assignments,
-records merged into it, notes to the curator, a written page, a change the user made to
-it apart from these answers (a name, a role, a description, a style), or another doubt
-waiting that names it. A record kept this way stays, and the doubt opens again.
+records merged into it, notes to the curator, a change the user made to it apart from
+these answers (a name, a role, a description, a style), or another doubt waiting that
+names it. A page the writer wrote on its own is not a use: the record is removed as by
+hand, and its page stays in the table but is shown nowhere. A record kept this way stays, and the doubt opens again.
 
 ### Curator note
 
