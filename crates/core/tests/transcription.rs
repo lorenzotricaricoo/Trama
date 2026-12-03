@@ -999,6 +999,17 @@ fn cancelling_a_running_transcription_marks_the_meeting() {
         JobState::Cancelled
     );
     assert!(lock(&library).current_version(id).unwrap().is_none());
+    // #200: no partial result, the audio kept for *Try again*, and the meeting no longer
+    // busy: it can go to the trash.
+    let mut library = lock(&library);
+    let audio = library.root().join(Library::meeting_audio_dir(id));
+    for track in ["me.wav", "others.wav"] {
+        assert!(audio.join(track).is_file(), "{track} was not kept");
+    }
+    assert_eq!(library.tracks(id).unwrap().len(), 2);
+    assert_eq!(library.meeting(id).unwrap().audio_deleted_at, None);
+    library.trash(id).unwrap();
+    assert!(library.source(id).unwrap().deleted_at.is_some());
 }
 
 /// #222: a transcription cancelled as the runner says it started (its progress-0 event)

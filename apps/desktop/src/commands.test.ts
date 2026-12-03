@@ -5,7 +5,7 @@ import libRs from '../src-tauri/src/lib.rs?raw';
  * Commands registered in `generate_handler![…]` that the frontend does not call yet.
  * They are wired in a later release; remove each from here when it is.
  */
-const NOT_YET_WIRED = ['cancel_job'];
+const NOT_YET_WIRED: string[] = [];
 
 /** The names in `generate_handler![…]`, without comments or `module::` paths. */
 function registeredCommands(source: string): string[] {

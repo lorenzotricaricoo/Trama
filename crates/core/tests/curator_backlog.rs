@@ -594,6 +594,59 @@ fn a_new_library_has_no_backlog_and_its_sources_follow_the_usual_way() {
 }
 
 #[test]
+fn a_reading_cancelled_while_queued_is_not_queued_again() {
+    let (_dir, clock, mut library) = common::library();
+    library.set_curator_backlog_ready().unwrap();
+    let note = library
+        .create_note("Idee", "Per Orsa: scrivere a Paola.")
+        .unwrap()
+        .id;
+    let meeting = series_meeting(&mut library, 1, clock.now());
+    clock.advance(10 * MINUTE);
+    assert_eq!(
+        library.idle_open_notes(clock.now() - 10 * MINUTE).unwrap(),
+        vec![note]
+    );
+    // The user cancels both readings before they start (#200).
+    for source in [note, meeting] {
+        let job = library.enqueue_job(JobKind::Curate, source).unwrap();
+        library.cancel_job(job.id).unwrap();
+    }
+
+    // Neither the sweep, run at each start, nor the idle queue picks them up again.
+    clock.advance(DAY);
+    assert!(
+        library
+            .idle_open_notes(clock.now() - 10 * MINUTE)
+            .unwrap()
+            .is_empty(),
+        "the note's version is still open, but its reading was cancelled"
+    );
+    assert_eq!(library.next_backlog_source().unwrap(), None);
+    assert_eq!(library.next_cut_short_source().unwrap(), None);
+    assert_eq!(library.next_backlog_reread().unwrap(), None);
+    for source in [note, meeting] {
+        assert!(
+            library
+                .jobs_for(source)
+                .unwrap()
+                .iter()
+                .all(|j| j.state == JobState::Cancelled)
+        );
+    }
+
+    // Edited again, the note is read the usual way.
+    library
+        .save_note(note, "Per Orsa: scrivere a Paola e a Marco.")
+        .unwrap();
+    clock.advance(10 * MINUTE);
+    assert_eq!(
+        library.idle_open_notes(clock.now() - 10 * MINUTE).unwrap(),
+        vec![note]
+    );
+}
+
+#[test]
 fn backlog_sources_wait_for_the_welcome_and_go_one_at_a_time() {
     let server = MockServer::start();
     let mut note = None;

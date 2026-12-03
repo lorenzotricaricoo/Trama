@@ -77,5 +77,4 @@ export const setSourceTitle = (sourceId: string, title: string) =>
 /** Transcribes a failed meeting again from its audio. */
 export const retranscribe = (id: string) => invoke<Job>('retranscribe', { id });
 
-/** Queues a failed job again. */
-export const retryJob = (id: string) => invoke<Job>('retry_job', { id });
+export { retryJob } from '../jobs/api';

@@ -121,6 +121,43 @@ what it found, with no navigation (see *Knowledge change events* in the data mod
 - **A change made with *Undo*** says so in a notice, wherever it is made: the icon and
   colour of a project, from its page or the sidebar, like a rename.
 
+### Cancelling a background job
+
+The work that runs in the background can be stopped by the user
+([proposal](job-cancellation-proposal.svg), #200): a transcription, a summary, the
+curator reading a source, and a page being written.
+
+- **Activity.** Home and Settings show a tile with what runs or waits, running first:
+  the task and what it works on ("Transcribing · Design review"), the progress or
+  *Queued*, and *Cancel* at the trailing edge. The tile is not shown while nothing runs;
+  once the user stopped the last job there it stays, with "Nothing is running in the
+  background.". After a cancel the focus goes to the row that takes its place, else the
+  row above, else the tile's heading; never to a row that came after the press (the
+  curator's reading queued by a cancelled summary), which a second Return would cancel.
+- **On the source.** A meeting shows *Cancel* beside the transcription's progress, and
+  beside "Summarizing"; the tile of what the curator extracted shows it beside "The
+  curator is reading this…". A page being written is cancelled from the activity tile.
+- **Cancelled.** In the same place, the source names the stopped task and offers *Try
+  again*, which gets the focus when the cancel came from there: "Transcription
+  cancelled" with "Recording audio saved." while the audio is kept, "Summary
+  cancelled", "Curator reading cancelled.". A cancelled curator reading applied
+  nothing; a cancelled transcription keeps the audio, and the meeting can then be moved
+  to the trash. The cancelled transcription and curator reading stay after a restart
+  (*Try again* on the meeting then transcribes it again from its audio); a cancelled
+  summary or page write is shown only until the app quits, and a new job for the same
+  work replaces it. A cancelled summary does not hold back the curator, which reads the
+  meeting as when no summary can be written. A reading cancelled before it started is
+  not queued again on its own; a note is read again once edited.
+- **Writing a summary again** over the one shown puts "Summarizing" and *Cancel* above
+  it; the summary shown stays.
+- **A failed cancel** (the job had just finished) says so beside the button, which keeps
+  the focus; the row or the progress stay until the core says otherwise. When the row
+  goes all the same, the focus moves as after a cancel.
+- **A failed read** of what the jobs work on is one line above the rows, with *Try
+  again*; the rows stay, named by their task alone, and can still be cancelled.
+- The list emptied by the user hides again once another job came and went, or the
+  focus left it.
+
 ## Main flows
 
 | # | Flow | Phase | Steps |

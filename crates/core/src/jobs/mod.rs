@@ -189,6 +189,12 @@ pub trait EventSink: Send + Sync {
     /// never said to be queued after it was said to run (#225). So it must not lock the
     /// library itself. Only the event that a job started (progress 0) and its progress
     /// are sent with the library unlocked.
+    ///
+    /// So one of those can still arrive just after the event that the job was cancelled
+    /// (a cancel that lands between the runner's check and its send): a sink that keeps
+    /// the state of each job ignores a job's start and progress once it was said to be
+    /// cancelled, until it is said to be queued again, which only a retry does (#200).
+    /// Progress is not sent once the job's flag is raised, which narrows that window.
     fn send(&self, event: JobEvent);
     /// Daily maintenance (the purge of the trash), when no job is due. Called on the
     /// worker thread, so no job runs meanwhile, and without the library lock, which it may
@@ -231,8 +237,12 @@ impl JobContext {
         Arc::clone(&self.library)
     }
 
-    /// Reports progress, from 0 to 1. Only whole-percent changes are sent on.
+    /// Reports progress, from 0 to 1. Only whole-percent changes are sent on, and none
+    /// once the job is cancelled (see [`EventSink::send`]).
     pub fn progress(&self, fraction: f32) {
+        if self.cancelled.load(Ordering::SeqCst) {
+            return;
+        }
         let fraction = if fraction.is_nan() {
             0.0
         } else {
@@ -411,7 +421,7 @@ impl Runner {
 
     /// Cancels a job; if it is running, its handler is told to stop.
     pub fn cancel(&self, id: Id) -> Result<Job> {
-        let library = &mut lock(&self.shared.library);
+        let mut library = lock(&self.shared.library);
         let job = library.cancel_job(id)?;
         if let Some((running, flag)) = &*self
             .shared
@@ -423,6 +433,27 @@ impl Runner {
             flag.store(true, Ordering::SeqCst);
         }
         self.shared.emit(job.clone(), None);
+        // The curator reads a meeting after its summary, or once there will be none
+        // (ADR 0009, "When it runs"): a cancelled summary, running or queued, is the
+        // second case. The handler of a running one does not queue it once stopped, and
+        // a queued one never runs (#200). It does not need the summary, so a failure to
+        // queue it is only logged.
+        if job.kind == JobKind::Summarize
+            && let Some(meeting) = job.target_id
+        {
+            match library.enqueue_job(JobKind::Curate, meeting) {
+                Ok(curate) => {
+                    self.shared.emit(curate, None);
+                    drop(library);
+                    self.shared.notify();
+                }
+                Err(err) => crate::diagnostic!(
+                    "WARN",
+                    "cannot queue the curation of meeting {meeting}: {}",
+                    err.code()
+                ),
+            }
+        }
         Ok(job)
     }
 

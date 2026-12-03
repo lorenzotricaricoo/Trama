@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
+import { JobAction, useFocusHandoff } from '../jobs/JobAction';
 import { formatClock } from '../recording/format';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
@@ -116,21 +117,44 @@ export function ExtractedTile({
   kind?: SourceKind;
 }) {
   const { t } = useI18n();
+  // *Cancel* hands the focus to the *Try again* that takes its place (#200).
+  const handoff = useFocusHandoff();
   if (!knowledge) return null;
-  const { items, people, curator } = knowledge;
+  const { items, people, curator, curatorJobId } = knowledge;
   const note = curatorNote(t, curator, items.length === 0, kind);
+  const action =
+    curatorJobId === null ? null : curator === 'running' || curator === 'queued' ? (
+      <JobAction
+        jobId={curatorJobId}
+        action="cancel"
+        description={note ?? undefined}
+        onPress={handoff.arm}
+        onFailed={handoff.disarm}
+      />
+    ) : curator === 'cancelled' ? (
+      <JobAction
+        jobId={curatorJobId}
+        action="retry"
+        description={note ?? undefined}
+        autoFocus={handoff.armed}
+        onFocused={handoff.disarm}
+      />
+    ) : null;
   return (
     <motion.section className="mt-tile" variants={rise} aria-labelledby="sk-extracted">
       <h2 className="mt-th" id="sk-extracted">
         <span>{t('source-extracted')}</span>
       </h2>
       {note && (
-        <p className="sk-note" data-state={curator} role="status">
-          {(curator === 'running' || curator === 'queued') && (
-            <span className="sk-pulse" aria-hidden />
-          )}
-          {note}
-        </p>
+        <div className="sk-status">
+          <p className="sk-note" data-state={curator} role="status">
+            {(curator === 'running' || curator === 'queued') && (
+              <span className="sk-pulse" aria-hidden />
+            )}
+            {note}
+          </p>
+          {action}
+        </div>
       )}
       {items.length > 0 && (
         <ul className="sk-items">

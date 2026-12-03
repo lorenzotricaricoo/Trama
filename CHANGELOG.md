@@ -7,7 +7,22 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
+### Added
+
+- Cancel a background job from the app
+  ([#200](https://github.com/lorenzotricaricoo/Trama/issues/200)). Home and Settings list
+  what runs or waits, each with *Cancel*; a meeting shows *Cancel* beside its
+  transcription or summary, and a source beside the curator reading it. Once cancelled,
+  the source names the stopped task and offers *Try again* in the same place. A cancelled
+  transcription keeps the recording's audio, a cancelled curator reading changes nothing
+  and is not started again on its own, a cancelled summary still lets the curator read
+  the meeting, and quitting no longer asks about a cancelled job.
+
 ### Fixed
+
+- A job tried again after it waited for a source in the trash, or for the budget, could
+  stay hidden or shown as paused
+  ([#200](https://github.com/lorenzotricaricoo/Trama/issues/200)).
 
 - A job that started, or finished, as soon as it was queued could stay listed as waiting
   ([#225](https://github.com/lorenzotricaricoo/Trama/issues/225)). The news that it was

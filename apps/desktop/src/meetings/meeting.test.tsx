@@ -19,6 +19,8 @@ const core = vi.hoisted(() => ({
   knowledgeFails: false,
   /** What `get_meeting` rejects with, when it fails. */
   meetingError: null as string | null,
+  /** `cancel_job` fails while set. */
+  cancelFails: false,
   /** The `knowledge` listener: once for the whole window, so it outlives each test. */
   listener: undefined as
     ((event: { payload: { revision: number; kinds: string[] } }) => void) | undefined,
@@ -74,6 +76,10 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'retranscribe':
       case 'retry_job':
         return Promise.resolve({ id: 'job-2' });
+      case 'cancel_job':
+        return core.cancelFails
+          ? Promise.reject(new Error('only queued or running jobs can be cancelled'))
+          : Promise.resolve({ id: args.id, state: 'cancelled' });
       case 'get_source_knowledge':
         return core.knowledgeFails
           ? Promise.reject(new Error('storage'))
@@ -141,6 +147,7 @@ beforeEach(() => {
   core.knowledge = null;
   core.knowledgeFails = false;
   core.meetingError = null;
+  core.cancelFails = false;
   HTMLMediaElement.prototype.play = vi.fn(() => Promise.resolve());
   HTMLMediaElement.prototype.pause = vi.fn();
 });
@@ -370,6 +377,7 @@ const HOSTING: Project = {
 function knowledge(overrides: Partial<SourceKnowledge> = {}): SourceKnowledge {
   return {
     curator: 'done',
+    curatorJobId: null,
     projects: [{ ...ATLAS, by: 'curator' }],
     people: [{ id: 'u1', name: 'Giulia Rossi', role: '', isMe: false, aliases: [] }],
     items: [
@@ -592,5 +600,163 @@ describe('Meeting page: the curator (phase 2)', () => {
         projectId: 'p1',
       }),
     );
+  });
+});
+
+describe('Meeting page: cancelling a job (#200)', () => {
+  const AUDIO = [
+    { role: 'me' as const, path: '/lib/audio/m/me.wav' },
+    { role: 'others' as const, path: '/lib/audio/m/others.wav' },
+  ];
+
+  function job(overrides: Partial<Job> = {}): Job {
+    return {
+      id: 'job-1',
+      kind: 'transcribe',
+      targetId: MEETING_ID,
+      state: 'running',
+      attempts: 1,
+      maxAttempts: 5,
+      errorCode: null,
+      progress: 0.42,
+      ...overrides,
+    };
+  }
+
+  function showJobs(jobs: Job[]) {
+    const user = userEvent.setup();
+    const page = (list: Job[]) => (
+      <I18nProvider locale="en">
+        <MeetingScreen meetingId={MEETING_ID} jobs={list} onNotice={vi.fn()} />
+      </I18nProvider>
+    );
+    const { rerender } = render(page(jobs));
+    return { user, update: (list: Job[]) => rerender(page(list)) };
+  }
+
+  it('cancels the transcription beside its progress, then offers Try again in its place', async () => {
+    core.summary = null;
+    core.meeting = meeting({ status: 'processing', segments: [], audio: AUDIO });
+    const { user, update } = showJobs([job()]);
+    expect(await screen.findByText('42%')).toBeInTheDocument();
+    const cancel = screen.getByRole('button', { name: 'Cancel, Transcribing' });
+    await user.click(cancel);
+    expect(commands('cancel_job')).toEqual([{ cmd: 'cancel_job', args: { id: 'job-1' } }]);
+
+    // The core marks the meeting and says the job is cancelled.
+    core.meeting = meeting({
+      status: 'failed',
+      errorCode: 'transcription_cancelled',
+      segments: [],
+      audio: AUDIO,
+    });
+    update([job({ state: 'cancelled', progress: null })]);
+    await changed('sources');
+    const again = await screen.findByRole('button', {
+      name: 'Try again, Transcription cancelled',
+    });
+    expect(screen.getByText('Transcription cancelled')).toBeInTheDocument();
+    expect(screen.getByText('Recording audio saved.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Cancel/ })).not.toBeInTheDocument();
+    // The focus moves from Cancel to Try again.
+    await waitFor(() => expect(again).toHaveFocus());
+    // Not busy any more: it can go to the trash.
+    expect(screen.queryByText(/being transcribed/)).not.toBeInTheDocument();
+
+    await user.click(again);
+    expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'job-1' } }]);
+    // Queued again: the page follows the job before the core marks the meeting.
+    update([job({ state: 'queued', attempts: 0, progress: null })]);
+    expect(await screen.findByText('Waiting for transcription')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Cancel, Waiting for transcription' }),
+    ).toBeInTheDocument();
+  });
+
+  it('says when the cancel failed, and keeps Cancel and its focus to try again', async () => {
+    core.summary = null;
+    core.cancelFails = true;
+    core.meeting = meeting({ status: 'processing', segments: [], audio: AUDIO });
+    const { user } = showJobs([job()]);
+    const cancel = await screen.findByRole('button', { name: 'Cancel, Transcribing' });
+    await user.click(cancel);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t cancel.');
+    expect(cancel).toHaveFocus();
+    expect(cancel).toHaveAccessibleDescription('Couldn’t cancel.');
+
+    core.cancelFails = false;
+    await user.keyboard('{Enter}');
+    expect(commands('cancel_job')).toHaveLength(2);
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('transcribes again a meeting cancelled before this launch, from its audio', async () => {
+    core.summary = null;
+    core.meeting = meeting({
+      status: 'failed',
+      errorCode: 'transcription_cancelled',
+      segments: [],
+      audio: AUDIO,
+    });
+    const { user } = showJobs([]);
+    await user.click(
+      await screen.findByRole('button', { name: 'Try again, Transcription cancelled' }),
+    );
+    expect(commands('retranscribe')).toEqual([{ cmd: 'retranscribe', args: { id: MEETING_ID } }]);
+  });
+
+  it('cancels a summary written again over the one shown, which stays', async () => {
+    const summary = job({ id: 'job-5', kind: 'summarize', progress: null });
+    const { user } = showJobs([summary]);
+    const cancel = await screen.findByRole('button', { name: 'Cancel, Summarizing' });
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    await user.click(cancel);
+    expect(commands('cancel_job')).toEqual([{ cmd: 'cancel_job', args: { id: 'job-5' } }]);
+  });
+
+  it('cancels the summary being written, and offers to write it again', async () => {
+    core.summary = null;
+    const summary = job({ id: 'job-3', kind: 'summarize', progress: null });
+    const { user, update } = showJobs([summary]);
+    const cancel = await screen.findByRole('button', { name: 'Cancel, Summarizing' });
+    await user.click(cancel);
+    expect(commands('cancel_job')).toEqual([{ cmd: 'cancel_job', args: { id: 'job-3' } }]);
+    update([{ ...summary, state: 'cancelled' }]);
+    const again = await screen.findByRole('button', { name: 'Try again, Summary cancelled' });
+    await waitFor(() => expect(again).toHaveFocus());
+    await user.click(again);
+    expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'job-3' } }]);
+  });
+
+  it('cancels the curator reading the meeting, and offers to read it again', async () => {
+    core.knowledge = knowledge({
+      curator: 'running',
+      curatorJobId: 'job-4',
+      items: [],
+      projects: [],
+      people: [],
+    });
+    const curate = job({ id: 'job-4', kind: 'curate', progress: 0.1 });
+    const { user, update } = showJobs([curate]);
+    const cancel = await screen.findByRole('button', {
+      name: 'Cancel, The curator is reading this…',
+    });
+    await user.click(cancel);
+    expect(commands('cancel_job')).toEqual([{ cmd: 'cancel_job', args: { id: 'job-4' } }]);
+
+    core.knowledge = knowledge({
+      curator: 'cancelled',
+      curatorJobId: 'job-4',
+      items: [],
+      projects: [],
+      people: [],
+    });
+    update([{ ...curate, state: 'cancelled' }]);
+    const again = await screen.findByRole('button', {
+      name: 'Try again, Curator reading cancelled.',
+    });
+    await waitFor(() => expect(again).toHaveFocus());
+    await user.click(again);
+    expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'job-4' } }]);
   });
 });

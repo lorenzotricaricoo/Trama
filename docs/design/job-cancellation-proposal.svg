@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="438" viewBox="0 0 720 438" role="img" aria-labelledby="title description">
+  <title id="title">Proposal for cancelling a background job</title>
+  <desc id="description">Home and Settings activity rows have a Cancel button at their right edge. The source page has the same control next to progress. After cancellation, the source names the stopped task and offers Try again in the same position.</desc>
+  <style>
+    text { font-family: system-ui, sans-serif; fill: #eeeef0 }
+    .heading { font-size: 22px; font-weight: 650 }
+    .label { font-size: 12px; font-weight: 600; fill: #bac1bc }
+    .meta { font-size: 12px; fill: #b1b1ba }
+    .status { font-size: 15px }
+    .action { font-size: 13px; font-weight: 550; text-anchor: middle }
+    .row { fill: #242427; stroke: #3b3b40 }
+    .button { fill: #333337; stroke: #515157 }
+  </style>
+  <rect width="720" height="438" rx="14" fill="#18181b"/>
+  <text class="heading" x="28" y="40">Job cancellation</text>
+  <text class="meta" x="692" y="38" text-anchor="end">Design proposal · #200</text>
+  <text class="label" x="28" y="80">HOME / SETTINGS · ACTIVITY</text>
+  <rect class="row" x="28" y="92" width="664" height="94" rx="10"/>
+  <path d="M44 139 H676" stroke="#3b3b40"/>
+  <text class="status" x="44" y="121">Transcribing · Design review</text>
+  <text class="meta" x="497" y="121">42%</text>
+  <rect class="button" x="572" y="100" width="104" height="30" rx="7"/>
+  <text class="action" x="624" y="120">Cancel</text>
+  <text class="status" x="44" y="169">Writing page · Sprint planning</text>
+  <text class="meta" x="497" y="169">Queued</text>
+  <rect class="button" x="572" y="148" width="104" height="30" rx="7"/>
+  <text class="action" x="624" y="168">Cancel</text>
+  <text class="label" x="28" y="228">SOURCE · WHILE PROCESSING</text>
+  <rect class="row" x="28" y="240" width="664" height="54" rx="10"/>
+  <text class="status" x="44" y="272">Transcribing</text>
+  <rect x="194" y="264" width="276" height="5" rx="2.5" fill="#48484d"/>
+  <rect x="194" y="264" width="116" height="5" rx="2.5" fill="#b0d568"/>
+  <text class="meta" x="497" y="272">42%</text>
+  <rect class="button" x="572" y="252" width="104" height="30" rx="7"/>
+  <text class="action" x="624" y="272">Cancel</text>
+  <text class="label" x="28" y="336">SAME SOURCE · AFTER CANCELLATION</text>
+  <rect class="row" x="28" y="348" width="664" height="66" rx="10"/>
+  <text class="status" x="44" y="377">Transcription cancelled</text>
+  <text class="meta" x="44" y="397">Recording audio saved.</text>
+  <rect class="button" x="572" y="366" width="104" height="30" rx="7"/>
+  <text class="action" x="624" y="386">Try again</text>
+</svg>

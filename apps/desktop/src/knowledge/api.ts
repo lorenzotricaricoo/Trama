@@ -355,12 +355,15 @@ export const CURATOR_STATES = [
   'stale',
   'done',
   'failed',
+  'cancelled',
 ] as const;
 export type CuratorState = (typeof CURATOR_STATES)[number];
 
 /** What the curator made of a source (see `src-tauri/src/source_knowledge.rs`). */
 export interface SourceKnowledge {
   curator: CuratorState;
+  /** The curator's latest job on the source: *Cancel* stops it, *Try again* queues it again (#200). */
+  curatorJobId: string | null;
   /** By name. */
   projects: LinkedProject[];
   /** The people it mentions and the owners of its actions; not the user. */
