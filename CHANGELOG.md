@@ -66,6 +66,16 @@ release ([releasing](docs/development/releasing.md)).
   the Trash filter and the counts of the Sources filters. Each view reads in bulk, a
   fixed number of statements whatever the size of the library; the desktop commands
   return it as it is. The payloads stay the same, pinned by a golden-file test.
+  The doubt cards come from the core too (`knowledge::views::doubts`), and answering or
+  taking back a doubt (`knowledge::doubts`) returns the ids of the doubts it touched, so
+  the Doubts screen no longer guesses which cards a name answers. The small rules the
+  screens kept in TypeScript are payload fields now: the lists and counts of a project
+  page (`lists`, `counts`), the chip of a history row and the fields it shows (`tag`,
+  `shownFields`), why a source can't go to the trash (`trashBlocked`), whether a meeting
+  can be transcribed again (`canRetranscribe`), the name of a note (`name`) and how long
+  an action has been quiet (`quietDays`). The confirmation of an audio retention that
+  deletes audio, the tidying of a summary edit and the curation queued after an import
+  moved from the desktop shell to the core as well.
 
 - The rules of the user's edits (projects, people, actions, notes for the curator,
   links to projects, the profile), the choice of a task's model and the check that a

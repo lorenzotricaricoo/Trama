@@ -653,7 +653,15 @@ erDiagram
   the subject project, person and meeting of each view growing with it). A page whose
   overview can't be read is the code `storage`. `crates/core/tests/views.rs` pins every
   payload on a fixture with merged, removed, archived, trashed, confident and less
-  certain records.
+  certain records. The doubt cards are a view too (`doubts`, pinned by
+  `tests/views_doubts.rs`); answering a doubt or taking the answer back
+  (`knowledge::doubts::{answer, unanswer}`) returns the ids of every doubt it touched,
+  the one answered and those answered with it. The screens' small rules are fields of
+  the payloads, never recomputed by the frontend: a project page's `lists` (ids of the
+  decisions, requirements, actions and questions in force, split into `sure` and
+  `unsure`) and `counts`; a history row's `tag` and `shownFields`; a source's
+  `trashBlocked` (`recording`, `transcribing` or null); a meeting's `canRetranscribe`; a
+  note's `name`; a stale action's `quietDays` (`tests/views_rules.rs`).
 - **Names are sorted by one collation**, `trama_name` (`storage::compare_names`): by
   their Unicode lowercase, where SQLite's `NOCASE` folded only ASCII. SQL (`ORDER BY … COLLATE
   trama_name`) and Rust sort the same way: the Projects and People lists, the people of
