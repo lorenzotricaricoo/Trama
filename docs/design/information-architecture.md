@@ -121,6 +121,31 @@ what it found, with no navigation (see *Knowledge change events* in the data mod
 - **A change made with *Undo*** says so in a notice, wherever it is made: the icon and
   colour of a project, from its page or the sidebar, like a rename.
 
+### Cancelling a background job
+
+The work that runs in the background can be stopped by the user
+([proposal](job-cancellation-proposal.svg), #200): a transcription, a summary, the
+curator reading a source, and a page being written.
+
+- **Activity.** Home and Settings show a tile with what runs or waits, running first:
+  the task and what it works on ("Transcribing · Design review"), the progress or
+  *Queued*, and *Cancel* at the trailing edge. The tile is not shown while nothing runs;
+  once the user stopped the last job there it stays, with "Nothing is running in the
+  background.". After a cancel the focus goes to the row that takes its place, else the
+  row above, else the tile's heading.
+- **On the source.** A meeting shows *Cancel* beside the transcription's progress, and
+  beside "Summarizing"; the tile of what the curator extracted shows it beside "The
+  curator is reading this…". A page being written is cancelled from the activity tile.
+- **Cancelled.** In the same place, the source names the stopped task and offers *Try
+  again*, which gets the focus when the cancel came from there: "Transcription
+  cancelled" with "Recording audio saved." while the audio is kept, "Summary
+  cancelled", "Curator reading cancelled.". A cancelled curator reading applied
+  nothing; a cancelled transcription keeps the audio, and the meeting can then be moved
+  to the trash. Both stay after a restart; *Try again* on the meeting transcribes it
+  again from its audio.
+- **A failed cancel** (the job had just finished) says so beside the button, which keeps
+  the focus; the row or the progress stay until the core says otherwise.
+
 ## Main flows
 
 | # | Flow | Phase | Steps |
