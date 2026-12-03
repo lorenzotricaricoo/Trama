@@ -256,6 +256,109 @@ class ParsingTests(unittest.TestCase):
                                                           "confidence": 0.5}]}))
 
 
+class RecordedItemsTests(unittest.TestCase):
+    """#177: per model, how many items are recorded and right, in all and at or above the
+    threshold (scoring.count_recorded and the "Recorded items" section)."""
+
+    TH = {"default": 0.8}
+    ACTION = {"text": "Preparare la stima dell'effort per il pilota", "owner": "Marco Bellini",
+              "status": "open", "evidence": "riesci a preparare una stima"}
+    WISH = {"text": "Prima o poi rifare il sito", "owner": None, "status": "open", "evidence": "prima o poi"}
+    WIKI = {"text": "Aggiornare la pagina del wiki con le nuove regole", "owner": "Io", "status": "open",
+            "evidence": "aggiorno io il wiki"}
+
+    def source(self, sid="X1"):
+        truth = {"id": sid, "projects": ["faro"], "entities": {
+            "people": [{"name": "Marco Bellini", "aliases": [], "evidence": "Marco"}], "decisions": [],
+            "actions": [dict(self.ACTION, id=f"{sid}-a1", keywords=["stima"]),
+                        dict(self.WIKI, id=f"{sid}-a2", keywords=["wiki"], optional=True)],
+            "requirements": [], "open_questions": []}}
+        return {"id": sid, "type": "meeting", "date": "2026-10-01", "text": "", "truth": truth}
+
+    @staticmethod
+    def extraction(sid="X1", repeat=0, **items):
+        parsed = {"people": [], "decisions": [], "actions": [], "requirements": [], "open_questions": []}
+        parsed.update(items)
+        return {"model": "m", "source_id": sid, "repeat": repeat, "task": "extraction", "ok": True,
+                "parsed": parsed}
+
+    def recorded(self, calls, sources=None):
+        s = scoring.score_run(calls, sources or [self.source()], thresholds=self.TH)["m"]
+        return s, [r["recorded"] for r in s["per_repeat"]]
+
+    @staticmethod
+    def counts(recorded, right, above, right_above, borderline=0):
+        return {"recorded": recorded, "right": right, "recorded_at_or_above": above,
+                "right_at_or_above": right_above, "borderline": borderline}
+
+    def test_items_and_the_threshold(self):
+        """People are not items; open questions are; no confidence is below the threshold."""
+        calls = [self.extraction(
+            people=[{"name": "Marco Bellini", "role": None, "evidence": "Marco", "confidence": 0.95}],
+            actions=[dict(self.ACTION, confidence=0.9), dict(self.WISH, confidence=0.7), dict(self.WISH, text="x")],
+            open_questions=[{"text": "Quando parte il pilota?", "evidence": "pilota", "confidence": 0.85}])]
+        _, recs = self.recorded(calls)
+        # right action 0.9, wish 0.7, wish without confidence, wrong open question 0.85
+        self.assertEqual(recs, [self.counts(4, 1, 2, 1)])
+
+    def test_a_match_of_an_optional_item_is_borderline(self):
+        calls = [self.extraction(actions=[dict(self.ACTION, confidence=0.9), dict(self.WIKI, confidence=0.95)])]
+        s, recs = self.recorded(calls)
+        self.assertEqual(recs, [self.counts(1, 1, 1, 1, borderline=1)])
+        # right / recorded is the precision of the Threshold section
+        self.assertEqual(s["threshold"]["entities"]["precision_at_or_above"], 1.0)
+
+    def test_a_wrong_owner_is_recorded_but_not_right(self):
+        """A lenient match failing the strict one (wrong owner) is recorded, not right."""
+        calls = [self.extraction(actions=[dict(self.ACTION, owner="Io", confidence=0.9)])]
+        s, recs = self.recorded(calls)
+        self.assertEqual(recs, [self.counts(1, 0, 1, 0)])
+        self.assertEqual(s["per_repeat"][0]["types"]["actions"]["counts"]["tp_lenient"], 1)
+
+    def test_the_filter_and_failed_calls(self):
+        calls = [self.extraction(actions=[dict(self.ACTION, confidence=0.75), dict(self.WISH, confidence=0.9)]),
+                 {"model": "m", "source_id": "X1", "repeat": 0, "task": "filter", "ok": True,
+                  "parsed": {"actions": [{"index": 1, "keep": False, "confidence": 0.9}], "requirements": []}}]
+        s, recs = self.recorded(calls)
+        self.assertEqual(recs, [self.counts(1, 1, 0, 0)])  # right but below the threshold; wish dropped
+        self.assertEqual(s["agg"]["recorded"]["right_below"], (1, 1, 1))
+        failed = [{"model": "m", "source_id": "X1", "repeat": 0, "task": "extraction", "ok": False}]
+        s, recs = self.recorded(failed)
+        self.assertEqual(recs, [self.counts(0, 0, 0, 0)])
+        self.assertEqual(s["agg"]["recorded_repeats"], {"complete": 1, "total": 1})  # failed is not missing
+
+    def test_sums_over_the_sources_and_only_the_scored_ones(self):
+        calls = [self.extraction("X1", actions=[dict(self.ACTION, confidence=0.9)]),
+                 self.extraction("X2", actions=[dict(self.ACTION, confidence=0.6), dict(self.WISH, confidence=0.9)])]
+        both = [self.source("X1"), self.source("X2")]
+        _, recs = self.recorded(calls, both)
+        self.assertEqual(recs, [self.counts(3, 2, 2, 1)])
+        _, recs = self.recorded(calls, [self.source("X2")])  # --sources X2: X1's calls are ignored
+        self.assertEqual(recs, [self.counts(2, 1, 1, 0)])
+
+    def test_an_incomplete_repeat_is_left_out(self):
+        both = [self.source("X1"), self.source("X2")]
+        calls = [self.extraction("X1", 0, actions=[dict(self.ACTION, confidence=0.9)]),
+                 self.extraction("X2", 0, actions=[dict(self.ACTION, confidence=0.9)]),
+                 self.extraction("X1", 1, actions=[dict(self.ACTION, confidence=0.9)])]  # stopped half way
+        s, recs = self.recorded(calls, both)
+        self.assertEqual(recs, [self.counts(2, 2, 2, 2), self.counts(1, 1, 1, 1)])
+        self.assertEqual(s["agg"]["recorded_repeats"], {"complete": 1, "total": 2})
+        self.assertEqual(s["agg"]["recorded"]["recorded"], (2, 2, 2))
+        md = scoring.markdown_summary({"m": s})
+        self.assertIn("| m | 0.8 | 1 of 2 | 2 | 2 | 2 | 2 | 0 | 0 |", md)
+
+    def test_the_summary(self):
+        calls = [self.extraction("X1", 0, actions=[dict(self.ACTION, confidence=0.9), dict(self.WISH, confidence=0.7),
+                                                   dict(self.WIKI, confidence=0.9)]),
+                 self.extraction("X1", 1, actions=[dict(self.ACTION, confidence=0.7)])]
+        md = scoring.markdown_summary(scoring.score_run(calls, [self.source()], thresholds=self.TH))
+        self.assertIn("### Recorded items (ADR 0010)", md)
+        self.assertIn("| Model | Threshold | Repeats | Recorded | Right | At or above | Right at or above | "
+                      "Right below | Borderline |", md)
+        self.assertIn("| m | 0.8 | 2 | 1.5 (1–2) | 1 | 0.5 (0–1) | 0.5 (0–1) | 0.5 (0–1) | 0.5 (0–1) |", md)
+
+
 class DatasetTests(unittest.TestCase):
     def test_dataset_valid(self):
         self.assertEqual(dataset.validate(DATA), [])
@@ -331,6 +434,57 @@ class DatasetTests(unittest.TestCase):
                    if (m := re.search(r"· (\d+) min", s["text"].splitlines()[0]))]
         self.assertTrue(any(30 <= m <= 60 for m in minutes), minutes)
 
+    def test_long_source_with_recognition_errors(self):
+        """#177: S25, 40 minutes or more of a meeting with one mixed "Altri" track,
+        speech-recognition errors and every kind of item."""
+        import re
+        s25 = dataset.load_sources(DATA, ["S25"])[0]
+        lines = s25["text"].splitlines()
+        self.assertGreaterEqual(int(re.search(r"· (\d+) min", lines[0]).group(1)), 40)
+        last = re.match(r"\[(\d\d):(\d\d):\d\d\]", lines[-1])
+        self.assertGreaterEqual(int(last.group(1)) * 60 + int(last.group(2)), 40)
+        self.assertEqual({re.match(r"\[[\d:]+\] (\w+):", l).group(1) for l in lines[3:]}, {"Io", "Altri"})
+        for misheard in ("a prodo", "esse esse o", "como dato", "Martina Rosato", "por- portatili"):
+            self.assertIn(misheard, s25["text"])
+        e = s25["truth"]["entities"]
+        for typ in dataset.ENTITY_TYPES:
+            self.assertGreaterEqual(sum(not x.get("optional") for x in e[typ]), 3, typ)
+        names = {p["name"] for p in e["people"]}
+        self.assertTrue({"Marina Rossetti", "Martina Rosati", "Federico", "Nadia"} <= names)
+        self.assertTrue(any(a["owner"] is None and not a.get("optional") for a in e["actions"]))
+        self.assertTrue(any(d.get("supersedes") and not d.get("links") for d in e["decisions"]))
+        closes = {link["to"] for a in e["actions"] for link in a.get("links", [])}
+        self.assertEqual(closes, {"S20-a2", "S20-a3", "S20-a4"})
+
+    def test_long_source_optional_items_do_not_take_the_scored_ones(self):
+        """S25's optional items sit next to scored ones (the badges, the intranet, the
+        remote hires' week): the truth predicted as it is matches itself, and the badge
+        task stays Nadia's when Sara's reminder quotes the same line."""
+        from curator_eval.matching import match_type
+        truth = dataset.load_sources(DATA, ["S25"])[0]["truth"]
+        e, names = truth["entities"], dataset.roster(truth)
+        for typ in ("decisions", "actions", "requirements", "open_questions"):
+            scored = [x for x in e[typ] if not x.get("optional")]
+            optional = [x for x in e[typ] if x.get("optional")]
+            r = match_type(typ, scored, e[typ], names)
+            self.assertEqual((r.tp, r.fp, r.fn, r.absorbed), (len(scored), 0, 0, 0), typ)
+            r = match_type(typ, optional, e[typ], names)
+            self.assertEqual((r.tp, r.fp, r.absorbed), (0, 0, len(optional)), typ)
+        line = ("il dodici Nadia è in ferie. Quindi i badge li deve preparare prima. "
+                "Glielo dico io, che li faccia entro venerdì otto.")
+        nadia = {"text": "Preparare i badge entro venerdì 8 gennaio", "owner": "Nadia", "status": "open",
+                 "evidence": line}
+        sara = {"text": "Dire a Nadia di preparare i badge entro venerdì 8 gennaio", "owner": "Sara Mancini",
+                "status": "open", "evidence": line}
+
+        def outcome(*preds):
+            r = match_type("actions", list(preds), e["actions"], names)
+            return [e["actions"][j]["id"] for _, j, _, ok in r.pairs if ok], r.absorbed, r.fp
+
+        self.assertEqual(outcome(nadia), (["S25-a20"], 0, 0))
+        self.assertEqual(outcome(nadia, sara), (["S25-a20"], 1, 0))
+        self.assertEqual(outcome(sara), ([], 1, 0))  # only the reminder: Nadia's task is missed
+
     def test_link_validation(self):
         def src(sid, date, projects, actions):
             return {"id": sid, "date": date, "truth": {"projects": projects, "entities": {
@@ -383,8 +537,18 @@ class MockRunTests(unittest.TestCase):
             self.assertGreater(scores["mock-good"]["agg"]["core_f1"][0], scores["mock-bad"]["agg"]["core_f1"][0])
             md = scoring.markdown_summary(scores)
             for heading in ("| mock-good |", "### Filter pass", "### Linking across sources",
-                            "### Threshold (ADR 0010)", "### Threshold calibration"):
+                            "### Threshold (ADR 0010)", "### Recorded items (ADR 0010)",
+                            "### Threshold calibration"):
                 self.assertIn(heading, md)
+            # The mock is seeded per model, source and repeat: its recorded items are fixed.
+            def rec(recorded, right, above, right_above, borderline):
+                return {"recorded": recorded, "right": right, "recorded_at_or_above": above,
+                        "right_at_or_above": right_above, "borderline": borderline}
+            self.assertEqual([r["recorded"] for r in scores["mock-good"]["per_repeat"]],
+                             [rec(16, 15, 4, 4, 1), rec(17, 14, 3, 3, 1)])
+            self.assertEqual([r["recorded"] for r in scores["mock-bad"]["per_repeat"]],
+                             [rec(11, 5, 6, 2, 0), rec(14, 6, 10, 2, 1)])
+            self.assertIn("| mock-good | 0.9 | 2 | 16.5 (16–17) | 14.5 (14–15) | 3.5 (3–4) | 3.5 (3–4) | 11 | 1 |", md)
             # ADR 0010: items are recorded whatever their confidence, so the summary says how
             # right those at or above the threshold are, not how many would go to review.
             self.assertNotIn("review", md.lower())

@@ -1,0 +1,825 @@
+{
+  "id": "S25",
+  "type": "meeting",
+  "date": "2026-11-19",
+  "file": "sources/S25.md",
+  "projects": [
+    "bussola"
+  ],
+  "hard_cases": [
+    "long meeting (50 minutes, about 7,200 words): read in five parts by the Rust curator; a recap near the end repeats decisions and actions said in earlier parts, which must be merged, not doubled",
+    "speech-recognition errors kept in the quotes: 'bus sola' for Bussola, 'a prodo' and 'Approdò' for Approdo, 'esse esse o' for SSO, 'como dato' for comodato, 'on boarding', broken words ('con- configurati', 'por- portatili', 'ne- neoassunti'), lines without punctuation",
+    "one 'Altri' track with several remote speakers (Sara and Marina on one laptop, Tommaso, Federico from a train), speakers inferred only from context",
+    "two people with similar names: Marina Rossetti (HR, in the meeting, misheard 'Marina Rosetti') and Martina Rosati (January hire, misheard 'Martina Rosato'); 'Io' calls Marina 'Martina' when giving her the loan contracts, and she answers as Marina",
+    "people by first name only: Federico (vendor), Nadia (reception), Elisa and Gabriele (November hires)",
+    "decision revised in the same meeting: first day of the January hires Monday 11 January, then Wednesday 13 January; only the second is in force",
+    "an exception to a decision taken minutes before: Stefano Pinna does his first week from home (the decision on remote hires stays)",
+    "action without an owner: the intranet page has to be updated and nobody takes it",
+    "a deadline moved later in the meeting: the badges, first ready by 12 January, then by Friday 8 January; only the 8th is right, and Sara's reminder to Nadia (optional) must not take the badge task, which stays Nadia's",
+    "three actions of S20 closed (November buddies, kits, first-week calendar) and look-alike new ones for January that must not be linked",
+    "S20's open question (buddy in the year-end evaluation) answered as a decision",
+    "'venerdì prossimo' said on a Thursday (20 or 27 November), planned dates that are not deadlines ('le mando il ventidue', 'metà dicembre indicativo', 'prima delle feste')",
+    "digressions (heating, a dog in the office, the Christmas lunch, a train strike, a school play) and wishes or ideas that are not actions (welcome video, fewer automatic emails)",
+    "borderline items kept optional: who updates the intranet, the remote hires staying until the Friday of the next week (said as a plan, then repeated), IT paying the kit shipping, the Friday check-in at four, booking the vendor session only after the budget, Sara raising the intranet with Paolo, Sara following Stefano"
+  ],
+  "entities": {
+    "people": [
+      {
+        "name": "Sara Mancini",
+        "aliases": [
+          "Sara"
+        ],
+        "role": "HR",
+        "role_keywords": [
+          "hr"
+        ],
+        "evidence": "ti presento Sara Mancini e Marina Rosetti dell'HR"
+      },
+      {
+        "name": "Marina Rossetti",
+        "aliases": [
+          "Marina",
+          "Marina Rosetti"
+        ],
+        "role": "amministrazione del personale, nel team di Sara",
+        "role_keywords": [
+          "amministrazione del personale",
+          "personale"
+        ],
+        "evidence": "Marina Rossetti è entrata nel team di Sara, si occupa di amministrazione del personale"
+      },
+      {
+        "name": "Tommaso Rinaldi",
+        "aliases": [
+          "Tommaso",
+          "Tomaso",
+          "Tommy"
+        ],
+        "role": "IT",
+        "role_keywords": [
+          "it"
+        ],
+        "evidence": "Tommaso Rinaldi dell'IT"
+      },
+      {
+        "name": "Federico",
+        "aliases": [],
+        "role": "account manager di Approdo",
+        "role_keywords": [
+          "account manager",
+          "approdo"
+        ],
+        "evidence": "Federico è l'account manager di Approdo, la piattaforma di onboarding"
+      },
+      {
+        "name": "Nadia",
+        "aliases": [],
+        "role": "reception",
+        "role_keywords": [
+          "reception"
+        ],
+        "evidence": "il giro dell'ufficio l'ha fatto Nadia alla reception"
+      },
+      {
+        "name": "Martina Rosati",
+        "aliases": [
+          "Martina",
+          "Martina Rosato"
+        ],
+        "role": "designer, entra a gennaio da remoto",
+        "role_keywords": [
+          "designer"
+        ],
+        "evidence": "L'altra è una designer, Martina Rosati, che sta a Lecce"
+      },
+      {
+        "name": "Paolo Greco",
+        "aliases": [
+          "Paolo"
+        ],
+        "role": "direttore finanziario",
+        "role_keywords": [
+          "finanz"
+        ],
+        "evidence": "Il preventivo poi lo deve approvare Paolo Greco, il direttore finanziario."
+      },
+      {
+        "name": "Elisa",
+        "aliases": [],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "com'è andata con i due di novembre, Elisa e Gabriele"
+      },
+      {
+        "name": "Gabriele",
+        "aliases": [],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Gabriele mi ha detto che gli ha anche prestato il suo monitor"
+      },
+      {
+        "name": "Stefano Pinna",
+        "aliases": [
+          "Stefano"
+        ],
+        "role": "sviluppatore, entra a gennaio da remoto",
+        "role_keywords": [
+          "sviluppatore"
+        ],
+        "evidence": "Lo sviluppatore di Cagliari ha firmato. Allora adesso posso dirvi il nome, si chiama Stefano Pinna."
+      },
+      {
+        "name": "Davide Longo",
+        "aliases": [
+          "Davide"
+        ],
+        "role": null,
+        "role_keywords": [],
+        "optional": true,
+        "evidence": "Davide come sta andando come buddy?"
+      },
+      {
+        "name": "Ornella",
+        "aliases": [],
+        "role": null,
+        "role_keywords": [],
+        "optional": true,
+        "evidence": "da quando è andata via Ornella"
+      }
+    ],
+    "decisions": [
+      {
+        "id": "S25-d1",
+        "text": "Il ruolo di buddy entra nella valutazione di fine anno, come obiettivo di team",
+        "keywords": [
+          "buddy",
+          "valutazione"
+        ],
+        "date": "2026-11-19",
+        "reason": "chi fa il buddy ha già il suo lavoro: almeno va riconosciuto per scritto",
+        "supersedes": null,
+        "evidence": "Da quest'anno il ruolo di buddy entra nella valutazione di fine anno, come obiettivo di team."
+      },
+      {
+        "id": "S25-d2",
+        "text": "I neoassunti che lavorano da remoto passano in sede la prima settimana",
+        "keywords": [
+          "remoto",
+          "sede",
+          "prima settimana"
+        ],
+        "date": "2026-11-19",
+        "reason": "conoscere il team di persona; le prime settimane sono quelle che contano",
+        "supersedes": null,
+        "evidence": "Quindi i neoassunti da remoto passano in sede la prima settimana."
+      },
+      {
+        "id": "S25-d3",
+        "text": "Per chi lavora da remoto il kit di benvenuto si spedisce a casa nello stesso pacco del portatile",
+        "keywords": [
+          "kit",
+          "pacco",
+          "portatile"
+        ],
+        "date": "2026-11-19",
+        "reason": "una spedizione sola invece di due, e il kit non va portato in aereo",
+        "supersedes": null,
+        "evidence": "Per chi lavora da remoto il kit di benvenuto si spedisce a casa insieme al portatile, nello stesso pacco."
+      },
+      {
+        "id": "S25-d4",
+        "text": "Pilota di Approdo con gli ingressi di gennaio, a condizione che l'SSO funzioni e che i dati stiano in Europa; dopo il pilota si decide se adottarlo per tutti",
+        "keywords": [
+          "pilota",
+          "approdo"
+        ],
+        "date": "2026-11-19",
+        "reason": null,
+        "supersedes": null,
+        "evidence": "Facciamo il pilota di Approdo con gli ingressi di gennaio, a condizione che l'SSO funzioni e che i dati stiano in Europa."
+      },
+      {
+        "id": "S25-d5",
+        "text": "Il primo giorno degli ingressi di gennaio è mercoledì 13 gennaio, non più lunedì 11",
+        "keywords": [
+          "tredici",
+          "primo giorno"
+        ],
+        "date": "2026-11-19",
+        "reason": "il fine settimana del 9 e 10 gennaio c'è la migrazione della rete e il lunedì l'IT è tutto sul post migrazione",
+        "supersedes": "primo giorno degli ingressi di gennaio lunedì 11 gennaio",
+        "evidence": "Il primo giorno degli ingressi di gennaio non è più lunedì undici, è mercoledì tredici gennaio"
+      },
+      {
+        "id": "S25-d6",
+        "text": "Nel kit di gennaio la borraccia termica al posto di quella vecchia e niente spille, restando negli ottanta euro",
+        "keywords": [
+          "borraccia"
+        ],
+        "date": "2026-11-19",
+        "reason": "la borraccia vecchia perde e le spille nessuno le mette",
+        "supersedes": null,
+        "evidence": "Borraccia termica e niente spille, se il totale resta negli ottanta euro."
+      },
+      {
+        "id": "S25-d7",
+        "text": "Stefano Pinna fa la prima settimana da casa e viene in sede la seconda settimana",
+        "keywords": [
+          "stefano",
+          "seconda settimana"
+        ],
+        "date": "2026-11-19",
+        "reason": "a fine dicembre gli nasce una bambina",
+        "supersedes": null,
+        "evidence": "Stefano Pinna fa la prima settimana da casa e viene in sede la seconda settimana"
+      },
+      {
+        "id": "S25-d8",
+        "text": "Il buddy resta di tre mesi",
+        "keywords": [
+          "buddy",
+          "tre mesi"
+        ],
+        "date": "2026-11-19",
+        "reason": null,
+        "supersedes": null,
+        "optional": true,
+        "evidence": "Il buddy resta di tre mesi, su questo nessun dubbio."
+      },
+      {
+        "id": "S25-d9",
+        "text": "Chi lavora da remoto resta in sede fino al venerdì della settimana dopo",
+        "keywords": [
+          "venerdì della settimana dopo"
+        ],
+        "date": "2026-11-19",
+        "reason": "una settimana piena di lavoro in sede anche partendo di mercoledì",
+        "supersedes": null,
+        "evidence": "Facciamo che stanno fino al venerdì della settimana dopo",
+        "optional": true
+      },
+      {
+        "id": "S25-d10",
+        "text": "La spedizione del kit la paga l'IT, perché va con il portatile",
+        "keywords": [
+          "spedizione",
+          "paga"
+        ],
+        "date": "2026-11-19",
+        "reason": null,
+        "supersedes": null,
+        "evidence": "La spedizione è a parte, la paga l'IT perché va col portatile",
+        "optional": true
+      },
+      {
+        "id": "S25-d11",
+        "text": "Il check-in del venerdì dei neoassunti si sposta alle quattro",
+        "keywords": [
+          "quattro"
+        ],
+        "date": "2026-11-19",
+        "reason": "alle sei di sera è troppo tardi",
+        "supersedes": null,
+        "evidence": "Sì, lo spostiamo alle quattro.",
+        "optional": true
+      },
+      {
+        "id": "S25-d12",
+        "text": "La sessione con la customer success si prenota solo dopo l'approvazione del budget",
+        "keywords": [
+          "sessione"
+        ],
+        "date": "2026-11-19",
+        "reason": null,
+        "supersedes": null,
+        "evidence": "Per la sessione aspettiamo il budget, prima di Paolo non prenotiamo niente.",
+        "optional": true
+      }
+    ],
+    "actions": [
+      {
+        "id": "S25-a1",
+        "links": [
+          {
+            "to": "S20-a2",
+            "relation": "closes"
+          }
+        ],
+        "text": "Proporre a Sara due buddy per i neoassunti di novembre",
+        "keywords": [
+          "buddy",
+          "novembre"
+        ],
+        "owner": "Io",
+        "status": "closed",
+        "evidence": "i due buddy che mi avevi proposto per Elisa e Gabriele hanno accettato tutti e due, quindi quella cosa è chiusa"
+      },
+      {
+        "id": "S25-a2",
+        "links": [
+          {
+            "to": "S20-a3",
+            "relation": "closes"
+          }
+        ],
+        "text": "Ordinare i kit di benvenuto per novembre",
+        "keywords": [
+          "kit",
+          "novembre"
+        ],
+        "owner": "Sara Mancini",
+        "status": "closed",
+        "evidence": "I kit di novembre sono arrivati il giovedì prima, li abbiamo consegnati il primo giorno, quindi anche quello fatto."
+      },
+      {
+        "id": "S25-a3",
+        "links": [
+          {
+            "to": "S20-a4",
+            "relation": "closes"
+          }
+        ],
+        "text": "Preparare il calendario della prima settimana dei neoassunti di novembre",
+        "keywords": [
+          "calendario",
+          "novembre"
+        ],
+        "owner": "Io",
+        "status": "closed",
+        "evidence": "il calendario della prima settimana per novembre l'ho fatto e ha funzionato"
+      },
+      {
+        "id": "S25-a4",
+        "text": "Definire con il corriere la spedizione dei portatili a chi lavora da remoto (assicurazione, consegna con firma, tracciamento)",
+        "keywords": [
+          "corriere",
+          "spedizione"
+        ],
+        "owner": "Tommaso Rinaldi",
+        "status": "open",
+        "due_on": "2026-11-30",
+        "evidence": "Lo faccio io con il nostro corriere, entro fine mese vi dico come funziona."
+      },
+      {
+        "id": "S25-a5",
+        "text": "Ordinare i sei portatili per gli ingressi di gennaio",
+        "keywords": [
+          "ordin",
+          "portatili"
+        ],
+        "owner": "Tommaso Rinaldi",
+        "status": "open",
+        "due_on": "2026-11-30",
+        "evidence": "Perfetto, allora entro fine mese faccio l'ordine dei sei."
+      },
+      {
+        "id": "S25-a6",
+        "text": "Mandare a Tommaso i profili dei sei neoassunti di gennaio",
+        "keywords": [
+          "profili"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "due_on": "2026-11-19",
+        "evidence": "Te lo mando oggi, i profili li ho."
+      },
+      {
+        "id": "S25-a7",
+        "text": "Preparare i contratti di comodato d'uso dei portatili per chi lavora da remoto",
+        "keywords": [
+          "comodato"
+        ],
+        "owner": "Marina Rossetti",
+        "status": "open",
+        "due_on": [
+          "2026-11-20",
+          "2026-11-27"
+        ],
+        "evidence": "Sì, sono Marina, nessun problema, i contratti di comodato li preparo io."
+      },
+      {
+        "id": "S25-a8",
+        "text": "Scrivere a Martina Rosati per l'indirizzo di spedizione e la taglia della felpa",
+        "keywords": [
+          "taglia",
+          "indirizzo"
+        ],
+        "owner": "Marina Rossetti",
+        "status": "open",
+        "due_on": "2026-11-20",
+        "evidence": "Scrivo io a Martina Rosati, le chiedo l'indirizzo di spedizione e la taglia della felpa. Le scrivo domani"
+      },
+      {
+        "id": "S25-a9",
+        "text": "Proporre a Sara i buddy per gli ingressi di gennaio",
+        "keywords": [
+          "buddy",
+          "gennaio"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "due_on": "2026-12-04",
+        "evidence": "Sara ti propongo io i nomi anche per gennaio, entro il quattro dicembre"
+      },
+      {
+        "id": "S25-a10",
+        "text": "Mandare la documentazione tecnica dell'integrazione SSO di Approdo",
+        "keywords": [
+          "documentazione",
+          "sso"
+        ],
+        "owner": "Federico",
+        "status": "open",
+        "due_on": "2026-11-23",
+        "evidence": "la documentazione dell'integrazione esse esse o ve la mando lunedì"
+      },
+      {
+        "id": "S25-a11",
+        "text": "Configurare l'SSO di Approdo con la directory aziendale quando arriva la documentazione",
+        "keywords": [
+          "configur",
+          "sso"
+        ],
+        "owner": "Tommaso Rinaldi",
+        "status": "open",
+        "evidence": "quando arriva la documentazione configuro io l'SSO con la directory"
+      },
+      {
+        "id": "S25-a12",
+        "text": "Verificare con il DPO di Approdo dove sono ospitati i dati, backup compresi, e mandare la risposta per scritto",
+        "keywords": [
+          "dpo",
+          "dati"
+        ],
+        "owner": "Federico",
+        "status": "open",
+        "due_on": "2026-11-27",
+        "evidence": "verifico con il nostro DPO e vi mando per scritto dove stanno i dati anche i backup entro la settimana prossima"
+      },
+      {
+        "id": "S25-a13",
+        "text": "Mandare il preventivo e il contratto del pilota di Approdo",
+        "keywords": [
+          "preventivo"
+        ],
+        "owner": "Federico",
+        "status": "open",
+        "due_on": "2026-11-19",
+        "evidence": "oggi pomeriggio ve lo mando promesso"
+      },
+      {
+        "id": "S25-a14",
+        "text": "Chiedere a Paolo Greco l'approvazione del budget delle licenze di Approdo",
+        "keywords": [
+          "budget",
+          "licenze"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "due_on": "2026-12-04",
+        "evidence": "Io gli chiedo l'approvazione del budget delle licenze."
+      },
+      {
+        "id": "S25-a15",
+        "text": "Chiedere a Paolo Greco chi paga viaggio e albergo della prima settimana dei neoassunti da remoto",
+        "keywords": [
+          "viaggio"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "evidence": "gli porto tutte e due, licenze e viaggio",
+        "due_on": [
+          null,
+          "2026-12-04"
+        ]
+      },
+      {
+        "id": "S25-a16",
+        "text": "Aggiornare la pagina dell'intranet sull'onboarding con il percorso nuovo prima degli ingressi di gennaio",
+        "keywords": [
+          "intranet"
+        ],
+        "owner": null,
+        "status": "open",
+        "evidence": "la pagina dell'intranet va aggiornata col percorso nuovo prima che arrivino quelli di gennaio"
+      },
+      {
+        "id": "S25-a17",
+        "text": "Scrivere a Federico la nuova data del primo giorno, per l'invito di Approdo",
+        "keywords": [
+          "federico"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "due_on": "2026-11-19",
+        "evidence": "Lo scrivo io a Federico oggi, così lo sanno anche loro."
+      },
+      {
+        "id": "S25-a18",
+        "text": "Preparare il calendario della prima settimana per gli ingressi di gennaio",
+        "keywords": [
+          "calendario",
+          "gennaio"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "due_on": "2026-12-18",
+        "evidence": "entro il diciotto dicembre ve lo mando, così Sara lo mette nelle lettere"
+      },
+      {
+        "id": "S25-a19",
+        "text": "Mandare le lettere di benvenuto ai sei ingressi di gennaio, con la data del 13",
+        "keywords": [
+          "lettere"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "due_on": [
+          null,
+          "2026-12-22"
+        ],
+        "evidence": "Le lettere le mando il ventidue, così ho quattro giorni per sistemarle."
+      },
+      {
+        "id": "S25-a20",
+        "text": "Preparare i badge per i sei ingressi di gennaio",
+        "keywords": [
+          "badge"
+        ],
+        "owner": "Nadia",
+        "status": "open",
+        "due_on": "2027-01-08",
+        "evidence": "Nadia mi ha detto che i badge per i sei li prepara lei, pronti entro il dodici gennaio"
+      },
+      {
+        "id": "S25-a21",
+        "text": "Preparare con Marina il sondaggio ai neoassunti di novembre dopo i primi trenta giorni",
+        "keywords": [
+          "sondaggio"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "due_on": [
+          null,
+          "2026-12-15"
+        ],
+        "evidence": "il sondaggio lo preparo io con Marina"
+      },
+      {
+        "id": "S25-a22",
+        "text": "Aggiornare il documento del primo giorno con il buddy di tre mesi",
+        "keywords": [
+          "documento del primo giorno"
+        ],
+        "owner": "Marina Rossetti",
+        "status": "open",
+        "evidence": "Il documento lo aggiorno io, dai, così imparo."
+      },
+      {
+        "id": "S25-a23",
+        "text": "Chiedere ai soci di spostare al pomeriggio la loro riunione del 13 gennaio, per avere la sala grande",
+        "keywords": [
+          "soci",
+          "riunione"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "due_on": [
+          null,
+          "2026-12-24"
+        ],
+        "evidence": "Allora chiedo io ai soci se il tredici la loro riunione la fanno nel pomeriggio."
+      },
+      {
+        "id": "S25-a24",
+        "text": "Ordinare i sei kit di benvenuto di gennaio con la borraccia nuova",
+        "keywords": [
+          "kit",
+          "gennaio"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "due_on": "2026-12-15",
+        "evidence": "Allora lo ordino io il kit di gennaio, sei pezzi, con la borraccia nuova. Entro metà dicembre"
+      },
+      {
+        "id": "S25-a25",
+        "text": "Guardare i prezzi degli alberghi vicino all'ufficio, senza prenotare",
+        "keywords": [
+          "alberghi"
+        ],
+        "owner": "Marina Rossetti",
+        "status": "open",
+        "evidence": "do un'occhiata agli alberghi vicino all'ufficio, senza prenotare"
+      },
+      {
+        "id": "S25-a26",
+        "text": "Rispondere a Stefano Pinna che la prima settimana può farla da casa",
+        "keywords": [
+          "stefano",
+          "rispond"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "due_on": "2026-11-19",
+        "evidence": "Gli rispondo io oggi. Gli dico anche congratulazioni."
+      },
+      {
+        "id": "S25-a27",
+        "text": "Mandare via mail il riassunto della riunione",
+        "keywords": [
+          "riassunto"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "due_on": "2026-11-19",
+        "evidence": "Sì lo mando io dopo pranzo. Ormai lo faccio sempre."
+      },
+      {
+        "id": "S25-a28",
+        "text": "Preparare i portatili dei neoassunti di novembre",
+        "keywords": [
+          "portatili",
+          "novembre"
+        ],
+        "owner": "Tommaso Rinaldi",
+        "status": "closed",
+        "optional": true,
+        "evidence": "I portatili erano pronti dal venerdì prima"
+      },
+      {
+        "id": "S25-a29",
+        "text": "Cambiare la procedura del token della VPN: attivarlo il giorno prima e fare una prova",
+        "keywords": [
+          "token"
+        ],
+        "owner": "Tommaso Rinaldi",
+        "status": "closed",
+        "optional": true,
+        "evidence": "ho già cambiato la procedura, adesso il token lo attiviamo il giorno prima e facciamo una prova"
+      },
+      {
+        "id": "S25-a30",
+        "text": "Girare alla direzione la domanda sui cani in ufficio",
+        "keywords": [
+          "cani",
+          "direzione"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "optional": true,
+        "evidence": "Sì sì la giro io, ma non è onboarding."
+      },
+      {
+        "id": "S25-a31",
+        "text": "Spiegare nella lettera di benvenuto cos'è Approdo",
+        "keywords": [
+          "lettera",
+          "approdo"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "optional": true,
+        "evidence": "Lo metto nella lettera. Una riga."
+      },
+      {
+        "id": "S25-a32",
+        "text": "Dire a Nadia di fare i badge entro venerdì 8",
+        "keywords": [
+          "glielo dico"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "evidence": "Glielo dico io",
+        "optional": true
+      },
+      {
+        "id": "S25-a33",
+        "text": "Parlare con Paolo Greco della pagina dell'intranet",
+        "keywords": [
+          "paolo",
+          "intranet"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "evidence": "Ci provo, ma Paolo per l'intranet mi dirà che non è roba sua.",
+        "optional": true
+      },
+      {
+        "id": "S25-a34",
+        "text": "Seguire Stefano Pinna quando firma il contratto",
+        "keywords": [
+          "firma"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "evidence": "Sì, lui lo seguo io quando firma.",
+        "optional": true
+      }
+    ],
+    "requirements": [
+      {
+        "text": "Il portatile deve arrivare a casa di chi lavora da remoto almeno tre giorni lavorativi prima del primo giorno",
+        "keywords": [
+          "tre giorni lavorativi"
+        ],
+        "vague": false,
+        "evidence": "Il portatile deve arrivare a casa di chi lavora da remoto almeno tre giorni lavorativi prima del primo giorno."
+      },
+      {
+        "text": "Il contratto di comodato d'uso del portatile va firmato prima della spedizione",
+        "keywords": [
+          "comodato",
+          "firmato"
+        ],
+        "vague": false,
+        "evidence": "serve un contratto di como dato d'uso firmato prima che parta il pacco"
+      },
+      {
+        "text": "Approdo deve supportare l'accesso con SSO tramite la directory aziendale",
+        "keywords": [
+          "sso",
+          "directory"
+        ],
+        "vague": false,
+        "evidence": "Approdo deve supportare l'accesso con SSO tramite la directory aziendale, se no per me non si parte."
+      },
+      {
+        "text": "La piattaforma deve essere in italiano, notifiche ed email automatiche comprese",
+        "keywords": [
+          "italiano"
+        ],
+        "vague": false,
+        "evidence": "La piattaforma deve essere in italiano, anche le notifiche, anche le email automatiche."
+      },
+      {
+        "text": "I dati dei dipendenti devono restare in data center nell'Unione europea",
+        "keywords": [
+          "unione europea",
+          "data center"
+        ],
+        "vague": false,
+        "evidence": "I dati dei dipendenti devono restare in data center nell'Unione europea."
+      },
+      {
+        "text": "Le checklist completate devono essere esportabili (PDF) per l'archivio HR",
+        "keywords": [
+          "esport",
+          "checklist"
+        ],
+        "vague": false,
+        "evidence": "Le checklist devono essere esportabili per l'archivio HR, in PDF o qualcosa del genere."
+      },
+      {
+        "text": "Il percorso di onboarding deve essere semplice anche per chi non è tecnico",
+        "keywords": [
+          "semplice"
+        ],
+        "vague": true,
+        "evidence": "Il percorso di onboarding deve essere semplice anche per chi non è tecnico."
+      }
+    ],
+    "open_questions": [
+      {
+        "text": "Chi paga viaggio e albergo della prima settimana in sede dei neoassunti da remoto: il team che assume o il budget di Bussola?",
+        "keywords": [
+          "viaggio",
+          "albergo"
+        ],
+        "evidence": "Su chi paga il viaggio e l'albergo della prima settimana non decidiamo oggi, non spetta a noi."
+      },
+      {
+        "text": "Dove sono ospitati i dati di Approdo, backup compresi?",
+        "keywords": [
+          "dati",
+          "ospitati"
+        ],
+        "evidence": "resta aperto dove sono ospitati i dati di Approdo, backup compresi"
+      },
+      {
+        "text": "Se il pilota di Approdo va male si torna al documento del primo giorno o si cerca un'altra piattaforma?",
+        "keywords": [
+          "pilota",
+          "piattaforma"
+        ],
+        "evidence": "Torniamo al documento del primo giorno o cerchiamo un'altra piattaforma?"
+      },
+      {
+        "text": "Si possono portare i cani in ufficio?",
+        "keywords": [
+          "cani"
+        ],
+        "optional": true,
+        "evidence": "Ma si possono portare i cani in ufficio?"
+      },
+      {
+        "text": "Chi aggiorna la pagina dell'intranet sull'onboarding?",
+        "keywords": [
+          "intranet"
+        ],
+        "evidence": "Chi la fa lo capiamo, non lo decidiamo adesso.",
+        "optional": true
+      }
+    ]
+  }
+}
