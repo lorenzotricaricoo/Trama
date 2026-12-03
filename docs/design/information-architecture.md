@@ -141,10 +141,20 @@ curator reading a source, and a page being written.
   cancelled" with "Recording audio saved." while the audio is kept, "Summary
   cancelled", "Curator reading cancelled.". A cancelled curator reading applied
   nothing; a cancelled transcription keeps the audio, and the meeting can then be moved
-  to the trash. Both stay after a restart; *Try again* on the meeting transcribes it
-  again from its audio.
+  to the trash. The cancelled transcription and curator reading stay after a restart
+  (*Try again* on the meeting then transcribes it again from its audio); a cancelled
+  summary or page write is shown only until the app quits, and a new job for the same
+  work replaces it. A cancelled summary does not hold back the curator, which reads the
+  meeting as when no summary can be written. A reading cancelled before it started is
+  not queued again on its own; a note is read again once edited.
+- **Writing a summary again** over the one shown puts "Summarizing" and *Cancel* above
+  it; the summary shown stays.
 - **A failed cancel** (the job had just finished) says so beside the button, which keeps
-  the focus; the row or the progress stay until the core says otherwise.
+  the focus; the row or the progress stay until the core says otherwise. When the row
+  goes all the same, the focus moves as after a cancel.
+- **A failed read** of what the jobs work on takes the list's place, with *Try again*.
+- The list emptied by the user hides again once another job came and went, or the
+  focus left it.
 
 ## Main flows
 

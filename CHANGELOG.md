@@ -14,8 +14,9 @@ release ([releasing](docs/development/releasing.md)).
   what runs or waits, each with *Cancel*; a meeting shows *Cancel* beside its
   transcription or summary, and a source beside the curator reading it. Once cancelled,
   the source names the stopped task and offers *Try again* in the same place. A cancelled
-  transcription keeps the recording's audio, a cancelled curator reading changes nothing,
-  and quitting no longer asks about a cancelled job.
+  transcription keeps the recording's audio, a cancelled curator reading changes nothing
+  and is not started again on its own, a cancelled summary still lets the curator read
+  the meeting, and quitting no longer asks about a cancelled job.
 
 ### Fixed
 

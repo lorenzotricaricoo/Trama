@@ -360,9 +360,14 @@ so they survive a restart, and run one at a time.
   `transcription_cancelled`. A cancelled job does not count as running (quitting does
   not ask for it), and its start or progress events that arrive after the cancel are
   ignored until it is queued again; progress is not sent once it is cancelled.
+  A cancelled summary, running or queued, queues the curator's reading of the meeting,
+  as a summary that failed for good does. A note whose reading was cancelled is not
+  picked by the idle-note sweep until it is edited again (its version stays open), as a
+  cancelled page write waits for a change.
 - **Retrying** a failed or cancelled job queues it again with no attempts and clears
   its `error_code` and `error_detail`: a code left from before (waiting for a source in
-  the trash, paused by the budget) would hide it or show it as paused.
+  the trash, paused by the budget) would hide it or show it as paused. A job retried on
+  a source in the trash gets `source_in_trash` instead, cleared by the restore.
 - **Closing the window** does not stop anything: Trama stays in the menu bar and jobs
   go on until the user quits. While a meeting is recorded or processed the Mac does not
   go to sleep, and quitting asks for confirmation.
