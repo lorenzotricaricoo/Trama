@@ -411,10 +411,11 @@ const STAND_REWORDED: &str = "Prenotare lo stand per la fiera";
 const FLYERS: &str = "Stampare i volantini per la fiera";
 const FLYERS_REWORDED: &str = "Stampare i volantini della fiera";
 
-/// X-02: the doubts of the first read are answered; the second read is sure of the same
-/// changes, in other words. What the user refused stays refused; what they accepted is
-/// found again. A meeting transcribed again with other words is not the user's edit: the
-/// same change stays refused, and one that may be it is asked, never applied on its own.
+/// X-02: the doubts of the first read (as 0.2.2 asked them) are answered; the second read
+/// is sure of the same changes, in other words. What the user refused stays refused; what
+/// they accepted is found again. A meeting transcribed again with other words is not the
+/// user's edit: the same change stays refused, and one that may be it is left out, never
+/// applied on its own nor asked (ADR 0010).
 #[test]
 fn a_change_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
     let round = Arc::new(AtomicU32::new(0));
@@ -452,8 +453,8 @@ fn a_change_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
     };
     setup.read(id, &[FAIR]);
     {
+        let doubts = asked_in_0_2_2(&setup, id);
         let mut library = setup.lib();
-        let doubts = library.open_doubts().unwrap();
         assert_eq!(doubts.len(), 3, "{doubts:#?}");
         let assign = doubts
             .iter()
@@ -520,7 +521,7 @@ fn a_change_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
         assert!(library.open_doubts().unwrap().is_empty());
     }
 
-    // In other words too: it may be what the user refused, so it is asked.
+    // In other words too: it may be what the user refused, so it is left out.
     round.store(3, Ordering::SeqCst);
     setup.read(id, &[FAIR_RETRANSCRIBED]);
     setup.runner.stop();
@@ -528,14 +529,13 @@ fn a_change_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
     assert!(stands(&library).is_empty(), "{:#?}", stands(&library));
     assert!(!assigned(&library));
     let doubts = library.open_doubts().unwrap();
-    assert_eq!(doubts.len(), 1, "{doubts:#?}");
-    item_doubt(&doubts, STAND_REWORDED);
+    assert!(doubts.is_empty(), "{doubts:#?}");
     assert_eq!(actions_with_text(&library, FLYERS).len(), 1);
 }
 
 /// N1, S2: the user edits a note and takes out the words of what they refused; the note
 /// says it anew, sure of it. The edit may be a fixed typo that says the same: it is
-/// asked once more, neither made on its own nor dropped.
+/// not made on its own. 0.2.2 asked once more; the curator now leaves it out (ADR 0010).
 #[test]
 fn a_refusal_whose_words_the_user_edited_in_a_note_is_asked_again() {
     let edited = Arc::new(AtomicBool::new(false));
@@ -572,8 +572,8 @@ fn a_refusal_whose_words_the_user_edited_in_a_note_is_asked_again() {
         .id;
     setup.read_note(note);
     {
+        let doubts = asked_in_0_2_2(&setup, note);
         let mut library = setup.lib();
-        let doubts = library.open_doubts().unwrap();
         let stand = item_doubt(&doubts, STAND).id;
         library
             .answer_doubt(stand, DoubtAnswer::choose("no"))
@@ -594,15 +594,14 @@ fn a_refusal_whose_words_the_user_edited_in_a_note_is_asked_again() {
             "applied on its own"
         );
         let doubts = library.open_doubts().unwrap();
-        assert_eq!(doubts.len(), 1, "{doubts:#?}");
-        item_doubt(&doubts, STAND);
+        assert!(doubts.is_empty(), "{doubts:#?}");
     }
-    // Read once more, the same question stays the one asked.
+    // Read once more, the same.
     setup.read_note(note);
     setup.runner.stop();
     let library = setup.lib();
     assert!(actions_with_text(&library, STAND).is_empty());
-    assert_eq!(library.open_doubts().unwrap().len(), 1);
+    assert!(library.open_doubts().unwrap().is_empty());
 }
 
 const DEMO_SENTENCE: &str = "La demo la prepara Paolo, anzi no, la prepara Giulia.";
@@ -610,9 +609,10 @@ const DEMO: &str = "Preparare la demo";
 
 /// S1: "no" to "Preparare la demo" for Paolo; a later read, sure of it, says the same
 /// action from the same quote for Giulia. The question is the same, the owner is not: it
-/// may be another action, so it is asked, not dropped.
+/// may be another action, or the one refused. 0.2.2 asked; the curator now leaves it
+/// out rather than make what the user may have refused (ADR 0010).
 #[test]
-fn the_same_action_refused_for_another_owner_is_asked_not_dropped() {
+fn the_same_action_refused_for_another_owner_is_left_out() {
     let second_read = Arc::new(AtomicBool::new(false));
     let server = MockServer::start_with({
         let second_read = Arc::clone(&second_read);
@@ -645,8 +645,8 @@ fn the_same_action_refused_for_another_owner_is_asked_not_dropped() {
     let id = meetings(&mut setup.lib(), 1)[0];
     setup.read(id, &[DEMO_SENTENCE]);
     {
+        let doubts = asked_in_0_2_2(&setup, id);
         let mut library = setup.lib();
-        let doubts = library.open_doubts().unwrap();
         let paolo = item_doubt(&doubts, DEMO).id;
         library
             .answer_doubt(paolo, DoubtAnswer::choose("no"))
@@ -655,26 +655,22 @@ fn the_same_action_refused_for_another_owner_is_asked_not_dropped() {
     second_read.store(true, Ordering::SeqCst);
     setup.read(id, &[DEMO_SENTENCE]);
     setup.runner.stop();
+    assert_eq!(setup.last_report().refused, 1);
     let library = setup.lib();
     assert!(
         actions_with_text(&library, DEMO).is_empty(),
         "applied on its own"
     );
-    let doubts = library.open_doubts().unwrap();
-    let giulia = item_doubt(&doubts, DEMO);
-    let owner = giulia.question.options[0].changes[0].after["owner_id"]
-        .as_str()
-        .and_then(|id| Id::parse_str(id).ok())
-        .unwrap();
-    assert_eq!(library.person(owner).unwrap().name, "Giulia");
+    assert!(library.open_doubts().unwrap().is_empty());
 }
 
 const REPORT_SENTENCE: &str = "Il report settimanale lo manda Anna, anzi no, lo manda Luca.";
 
 /// N5: the same sentence read again gives an action close to the refused one but with
-/// another owner: it may be another action, so it is asked, not dropped.
+/// another owner: it may be another action, or the one refused. 0.2.2 asked; the curator
+/// now leaves it out (ADR 0010).
 #[test]
-fn a_close_action_with_another_owner_is_asked_not_dropped() {
+fn a_close_action_with_another_owner_is_left_out() {
     let second_read = Arc::new(AtomicBool::new(false));
     let server = MockServer::start_with({
         let second_read = Arc::clone(&second_read);
@@ -707,8 +703,9 @@ fn a_close_action_with_another_owner_is_asked_not_dropped() {
     let id = meetings(&mut setup.lib(), 1)[0];
     setup.read(id, &[REPORT_SENTENCE]);
     {
+        let doubts = asked_in_0_2_2(&setup, id);
+        assert_eq!(doubts.len(), 1, "{doubts:#?}");
         let mut library = setup.lib();
-        let doubts = library.open_doubts().unwrap();
         let anna = item_doubt(&doubts, "Mandare il report settimanale ad Anna").id;
         library
             .answer_doubt(anna, DoubtAnswer::choose("no"))
@@ -722,8 +719,7 @@ fn a_close_action_with_another_owner_is_asked_not_dropped() {
         actions_with_text(&library, "Mandare il report settimanale a Luca").is_empty(),
         "applied on its own"
     );
-    let doubts = library.open_doubts().unwrap();
-    item_doubt(&doubts, "Mandare il report settimanale a Luca");
+    assert!(library.open_doubts().unwrap().is_empty());
 }
 
 const PLAN: &str = "Sono Paola Neri, preparo io il piano di comunicazione di Orsa entro venerdì.";
@@ -755,7 +751,8 @@ fn plan_opened(request: &Recorded) -> Option<Reply> {
 
 const PLAN_DONE: &str = "Paola: il piano di comunicazione di Orsa è pronto, l'ho mandato ieri.";
 
-/// X-02 for a closing: "no" to closing a known action, then a second read sure of it.
+/// X-02 for a closing: "no" to closing a known action (asked by 0.2.2; ADR 0010 makes no
+/// link below the threshold), then a second read sure of it.
 #[test]
 fn a_closing_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
     let sure = Arc::new(AtomicBool::new(false));
@@ -804,14 +801,22 @@ fn a_closing_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
     setup.read(ids[0], &[PLAN]);
     setup.read(ids[1], &[PLAN_DONE]);
     let plan = {
-        let mut library = setup.lib();
-        let plan = actions_with_text(&library, PLAN_TEXT).pop().unwrap();
+        let plan = actions_with_text(&setup.lib(), PLAN_TEXT).pop().unwrap();
         assert_eq!(plan.state, ItemState::Open);
-        let doubts = library.open_doubts().unwrap();
-        assert_eq!(doubts.len(), 1, "{doubts:#?}");
-        assert_eq!(doubts[0].kind, DoubtKind::CloseAction);
-        library
-            .answer_doubt(doubts[0].id, DoubtAnswer::choose("no"))
+        assert!(setup.lib().open_doubts().unwrap().is_empty());
+        let doubt = link_asked_in_0_2_2(
+            &setup,
+            ids[1],
+            "Il piano di comunicazione di Orsa è stato inviato",
+            DoubtKind::CloseAction,
+            |quote, _| {
+                NewChange::close(Actor::User, plan.id, ItemState::Done)
+                    .with_evidence(vec![as_role(quote, EvidenceRole::Closed)])
+            },
+        );
+        setup
+            .lib()
+            .answer_doubt(doubt.id, DoubtAnswer::choose("no"))
             .unwrap();
         plan.id
     };
@@ -884,17 +889,12 @@ fn an_update_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
     setup.read(ids[0], &[PLAN]);
     setup.read(ids[1], &[PLAN_WIDER]);
     let plan = {
-        let mut library = setup.lib();
-        let plan = actions_with_text(&library, PLAN_TEXT).pop().unwrap();
-        let doubts = library.open_doubts().unwrap();
-        assert_eq!(doubts.len(), 1, "{doubts:#?}");
-        assert_eq!(doubts[0].kind, DoubtKind::Item);
-        assert_eq!(
-            doubts[0].question.options[0].changes[0].target_id,
-            Some(plan.id)
-        );
-        library
-            .answer_doubt(doubts[0].id, DoubtAnswer::choose("no"))
+        let plan = actions_with_text(&setup.lib(), PLAN_TEXT).pop().unwrap();
+        assert!(setup.lib().open_doubts().unwrap().is_empty());
+        let doubt = update_asked_in_0_2_2(&setup, ids[1], &plan, PLAN_PRINT);
+        setup
+            .lib()
+            .answer_doubt(doubt.id, DoubtAnswer::choose("no"))
             .unwrap();
         plan.id
     };
@@ -915,6 +915,498 @@ fn an_update_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
 const STAND_B: &str = "Per la fiera mi occupo io di prenotare lo stand nel padiglione B.";
 const STAND_B_TEXT: &str = "Prenotare lo stand alla fiera nel padiglione B";
 const STAND_B_REWORDED: &str = "Prenotare lo stand alla fiera, padiglione B";
+
+const PLAN_FOR_MARIO: &str = "Mario Bianchi: il piano di comunicazione lo prepara Mario, per Orsa.";
+const PLAN_REWORDED: &str = "Preparare il piano di comunicazione per Orsa";
+
+/// The meeting that opens Paola's plan, `unsure` of it or not, read again transcribed as
+/// [`PLAN_FOR_MARIO`]: the plan's quote is gone, and the model says it in other words, for
+/// Mario, at the confidence `again`.
+fn plan_reworded(unsure: bool, again: f64) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    move |request: &Recorded| {
+        let (people, action) = if user(request).contains("preparo io il piano") {
+            let confidence = if unsure { UNSURE } else { SURE };
+            (
+                json!([person("Paola Neri", "Sono Paola Neri")]),
+                action(
+                    PLAN_TEXT,
+                    "Paola Neri",
+                    "open",
+                    "preparo io il piano di comunicazione di Orsa entro venerdì",
+                    confidence,
+                ),
+            )
+        } else {
+            (
+                json!([person("Mario Bianchi", "Mario Bianchi")]),
+                action(
+                    PLAN_REWORDED,
+                    "Mario Bianchi",
+                    "open",
+                    "il piano di comunicazione lo prepara Mario",
+                    again,
+                ),
+            )
+        };
+        match step(request).as_str() {
+            "meeting_summary" => summary(),
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+            "extraction" => extraction(people, json!([action])),
+            "filter" => keep_all(request),
+            "linking" => links(&[]),
+            other => panic!("unexpected request {other}"),
+        }
+    }
+}
+
+/// ADR 0010, review of #214: a reword below the threshold never changes an item the user
+/// accepted. Read again in other words, unsure, the meeting leaves Paola's plan as it is
+/// (text and owner) and records what it says now next to it.
+#[test]
+fn a_reword_below_the_threshold_leaves_an_item_the_user_accepted_as_it_is() {
+    let server = MockServer::start_with(plan_reworded(true, 0.35));
+    let setup = Setup::new(&server);
+    let id = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 1)[0]
+    };
+    let plan = accept_the_plan(&setup, id);
+    let before = setup.lib().item(plan).unwrap().item;
+
+    setup.read(id, &[PLAN_FOR_MARIO]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let after = library.item(plan).unwrap().item;
+    assert_eq!(
+        (after.text.as_str(), after.owner_id, after.removed_at),
+        (PLAN_TEXT, before.owner_id, None),
+        "the item the user accepted was changed"
+    );
+    assert_eq!(actions_with_text(&library, PLAN_REWORDED).len(), 1);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+/// Review of #214: an item the user accepted is never reworded, even sure. Read again in
+/// other words at or above the threshold, the meeting leaves Paola's plan as it is and
+/// records what it says now next to it.
+#[test]
+fn a_sure_reword_leaves_an_item_the_user_accepted_as_it_is() {
+    let server = MockServer::start_with(plan_reworded(true, SURE));
+    let setup = Setup::new(&server);
+    let id = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 1)[0]
+    };
+    let plan = accept_the_plan(&setup, id);
+    let before = setup.lib().item(plan).unwrap().item;
+
+    setup.read(id, &[PLAN_FOR_MARIO]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let after = library.item(plan).unwrap().item;
+    assert_eq!(
+        (after.text.as_str(), after.owner_id, after.removed_at),
+        (PLAN_TEXT, before.owner_id, None),
+        "the item the user accepted was reworded"
+    );
+    let reworded = actions_with_text(&library, PLAN_REWORDED);
+    assert_eq!(reworded.len(), 1, "{reworded:#?}");
+    assert_ne!(reworded[0].id, plan);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+/// The same for the curator's own item: below the threshold it is not reworded, and not
+/// taken back either (a close wording is still there). It stays as it is, and what the
+/// meeting says now is recorded next to it.
+#[test]
+fn a_reword_below_the_threshold_keeps_the_curators_item_and_records_the_new_one() {
+    let server = MockServer::start_with(plan_reworded(false, 0.35));
+    let setup = Setup::new(&server);
+    let id = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 1)[0]
+    };
+    setup.read(id, &[PLAN]);
+    let plan = actions_with_text(&setup.lib(), PLAN_TEXT).pop().unwrap().id;
+
+    setup.read(id, &[PLAN_FOR_MARIO]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let after = library.item(plan).unwrap().item;
+    assert_eq!(
+        (after.text.as_str(), after.removed_at),
+        (PLAN_TEXT, None),
+        "{after:#?}"
+    );
+    let reworded = actions_with_text(&library, PLAN_REWORDED);
+    assert_eq!(reworded.len(), 1);
+    assert_ne!(reworded[0].id, plan);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+const PLAN_SENT_TEXT: &str = "Il piano di comunicazione di Orsa è stato inviato";
+
+/// Meeting B: Paola says the plan was sent, and the curator, sure, closes it.
+fn plan_sent(request: &Recorded) -> Reply {
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+        "extraction" => extraction(
+            json!([person("Paola", "Paola")]),
+            json!([action(
+                PLAN_SENT_TEXT,
+                "Paola",
+                "closed",
+                "il piano di comunicazione di Orsa è pronto",
+                SURE
+            )]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => {
+            let known = linking_list(request, "KNOWN ITEMS");
+            let new = linking_list(request, "NEW ITEMS");
+            let plan = id_exact(&known, PLAN_TEXT);
+            let sent = id_exact(&new, PLAN_SENT_TEXT);
+            links(&[(&sent, &plan, "closes", SURE)])
+        }
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+const PLAN_FOR_MARIO_AGAIN: &str =
+    "Mario Bianchi: del piano di comunicazione si occupa Mario, per Orsa.";
+const PLAN_CARED_FOR: &str = "Curare il piano di comunicazione per Orsa";
+
+/// Meeting A transcribed a third time: the plan in other words again, unsure. It shares
+/// more words with [`PLAN_REWORDED`] than with [`PLAN_TEXT`].
+fn plan_cared_for(request: &Recorded) -> Option<Reply> {
+    if !user(request).contains("si occupa Mario") {
+        return None;
+    }
+    Some(match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+        "extraction" => extraction(
+            json!([person("Mario Bianchi", "Mario Bianchi")]),
+            json!([action(
+                PLAN_CARED_FOR,
+                "Mario Bianchi",
+                "open",
+                "del piano di comunicazione si occupa Mario",
+                0.35
+            )]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => links(&[]),
+        other => panic!("unexpected request {other}"),
+    })
+}
+
+/// Meeting A opens the plan, meeting B closes it, the reword of A unsure, and A's third
+/// transcription.
+fn opened_closed_reworded(request: &Recorded) -> Reply {
+    if let Some(reply) = plan_opened(request).or_else(|| plan_cared_for(request)) {
+        return reply;
+    }
+    if user(request).contains("lo prepara Mario") {
+        return plan_reworded(false, 0.35)(request);
+    }
+    plan_sent(request)
+}
+
+/// Reads meeting A (the plan) then meeting B (closing it). Returns the plan and the
+/// version of B that closed it.
+fn plan_closed_by_b(setup: &Setup, ids: &[Id]) -> (Id, Id) {
+    setup.read(ids[0], &[PLAN]);
+    setup.read(ids[1], &[PLAN_DONE]);
+    let library = setup.lib();
+    let plan = actions_with_text(&library, PLAN_TEXT).pop().unwrap().id;
+    assert_eq!(library.item(plan).unwrap().item.state, ItemState::Done);
+    (plan, library.current_version(ids[1]).unwrap().unwrap().id)
+}
+
+/// The plan is still there as B left it: closed, visible, with B's quote.
+#[track_caller]
+fn assert_closed_by_b(library: &Library, plan: Id, closed_by_b: Id) {
+    let after = library.item(plan).unwrap();
+    assert_eq!(
+        (
+            after.item.text.as_str(),
+            after.item.state,
+            after.item.removed_at
+        ),
+        (PLAN_TEXT, ItemState::Done, None),
+        "{after:#?}"
+    );
+    assert!(
+        after
+            .evidence
+            .iter()
+            .any(|e| e.role == EvidenceRole::Closed && e.version_id == closed_by_b),
+        "B's quote is no longer on the plan: {after:#?}"
+    );
+}
+
+/// Review of #214: meeting A opens the plan, meeting B closes it, both sure; A is
+/// transcribed again and says the plan in other words, unsure. The closed plan stays as
+/// it is, closed by B and quoted by it, and A's new wording is recorded next to it.
+#[test]
+fn a_reword_below_the_threshold_keeps_what_another_meeting_did_to_the_item() {
+    let server = MockServer::start_with(opened_closed_reworded);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let (plan, closed_by_b) = plan_closed_by_b(&setup, &ids);
+
+    setup.read(ids[0], &[PLAN_FOR_MARIO]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_closed_by_b(&library, plan, closed_by_b);
+    let reworded = actions_with_text(&library, PLAN_REWORDED);
+    assert_eq!(reworded.len(), 1, "{reworded:#?}");
+    assert_eq!(reworded[0].state, ItemState::Open);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+/// Third review of #214: the same, then A transcribed a third time, in other words
+/// again. The new wording is closer to A's second one than to the plan, so both lose
+/// their quotes and pair with one new item; the plan B closed is still kept.
+#[test]
+fn an_item_another_meeting_closed_is_kept_however_often_it_is_reworded() {
+    let server = MockServer::start_with(opened_closed_reworded);
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    let (plan, closed_by_b) = plan_closed_by_b(&setup, &ids);
+    setup.read(ids[0], &[PLAN_FOR_MARIO]);
+    assert_eq!(actions_with_text(&setup.lib(), PLAN_REWORDED).len(), 1);
+
+    setup.read(ids[0], &[PLAN_FOR_MARIO_AGAIN]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_closed_by_b(&library, plan, closed_by_b);
+    assert_eq!(actions_with_text(&library, PLAN_CARED_FOR).len(), 1);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+/// Third review of #214, the curator's own plan: meeting A transcribed twice more, in
+/// other words each time, unsure. The third wording is closer to the second than to the
+/// plan; both old wordings are close to it, so both are kept, not only the closest.
+#[test]
+fn every_old_item_close_to_a_new_wording_is_kept() {
+    let server = MockServer::start_with(opened_closed_reworded);
+    let setup = Setup::new(&server);
+    let id = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 1)[0]
+    };
+    setup.read(id, &[PLAN]);
+    let plan = actions_with_text(&setup.lib(), PLAN_TEXT).pop().unwrap().id;
+    setup.read(id, &[PLAN_FOR_MARIO]);
+    let second = actions_with_text(&setup.lib(), PLAN_REWORDED)
+        .pop()
+        .unwrap()
+        .id;
+
+    setup.read(id, &[PLAN_FOR_MARIO_AGAIN]);
+    setup.runner.stop();
+    let library = setup.lib();
+    for old in [plan, second] {
+        let old = library.item(old).unwrap().item;
+        assert_eq!(old.removed_at, None, "{old:#?}");
+    }
+    assert_eq!(actions_with_text(&library, PLAN_CARED_FOR).len(), 1);
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+const FLYERS_FOR_ORSA: &str = "Paola: stampo io i volantini di Orsa per la fiera.";
+const FLYERS_TEXT: &str = "Stampare i volantini di Orsa per la fiera";
+
+/// Third review of #214: meeting A says the plan and the flyers, meeting B closes the
+/// plan; A transcribed again says neither. The plan B closed is kept as B left it; the
+/// flyers, which only A ever said, are taken back.
+#[test]
+fn an_item_no_longer_said_is_kept_when_another_meeting_closed_it() {
+    let server = MockServer::start_with(|request: &Recorded| {
+        let user = user(request);
+        if user.contains("Ciao a tutti") {
+            return match step(request).as_str() {
+                "meeting_summary" => summary(),
+                "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+                "extraction" => extraction(json!([]), json!([])),
+                "filter" => keep_all(request),
+                "linking" => links(&[]),
+                other => panic!("unexpected request {other}"),
+            };
+        }
+        if user.contains("stampo io i volantini") && step(request) == "extraction" {
+            return extraction(
+                json!([person("Paola Neri", "Sono Paola Neri")]),
+                json!([
+                    action(
+                        PLAN_TEXT,
+                        "Paola Neri",
+                        "open",
+                        "preparo io il piano di comunicazione di Orsa entro venerdì",
+                        SURE
+                    ),
+                    action(
+                        FLYERS_TEXT,
+                        "Paola Neri",
+                        "open",
+                        "stampo io i volantini di Orsa per la fiera",
+                        SURE
+                    )
+                ]),
+            );
+        }
+        plan_opened(request).unwrap_or_else(|| plan_sent(request))
+    });
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 2)
+    };
+    setup.read(ids[0], &[PLAN, FLYERS_FOR_ORSA]);
+    setup.read(ids[1], &[PLAN_DONE]);
+    let (plan, flyers, closed_by_b) = {
+        let library = setup.lib();
+        let plan = actions_with_text(&library, PLAN_TEXT).pop().unwrap().id;
+        let flyers = actions_with_text(&library, FLYERS_TEXT).pop().unwrap().id;
+        assert_eq!(library.item(plan).unwrap().item.state, ItemState::Done);
+        let version = library.current_version(ids[1]).unwrap().unwrap().id;
+        (plan, flyers, version)
+    };
+
+    setup.read(ids[0], &["Ciao a tutti."]);
+    setup.runner.stop();
+    let library = setup.lib();
+    assert_closed_by_b(&library, plan, closed_by_b);
+    let flyers = library.item(flyers).unwrap().item;
+    assert!(
+        flyers.removed_at.is_some(),
+        "the item only A said was kept: {flyers:#?}"
+    );
+    assert!(library.open_doubts().unwrap().is_empty());
+}
+
+const LAUNCH_MOVED_AGAIN: &str = "Il lancio di Orsa passa al 26 maggio.";
+
+/// Third review of #214, for a decision: meeting C sets the launch, meeting A moves it
+/// (replacing C's decision), meeting E moves it again (replacing A's), all sure. A
+/// transcribed again no longer says it. A's decision is kept, as E left it, and C's does
+/// not come back in force.
+#[test]
+fn a_decision_another_meeting_replaced_is_kept_and_the_older_one_stays_replaced() {
+    let server = MockServer::start_with(|request: &Recorded| {
+        let user = user(request);
+        let said = [
+            (
+                "è fissato al 12 maggio",
+                "Il lancio di Orsa è il 12 maggio",
+                "fissato al 12 maggio",
+                None,
+            ),
+            (
+                "slitta al 19 maggio",
+                "Il lancio di Orsa slitta al 19 maggio",
+                "slitta al 19 maggio",
+                Some("12 maggio"),
+            ),
+            (
+                "passa al 26 maggio",
+                "Il lancio di Orsa passa al 26 maggio",
+                "passa al 26 maggio",
+                Some("19 maggio"),
+            ),
+        ]
+        .into_iter()
+        // The latest first: a linking request lists the earlier decisions as known.
+        .rev()
+        .find(|(line, ..)| user.contains(line));
+        match step(request).as_str() {
+            "meeting_summary" => summary(),
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+            "extraction" => match said {
+                Some((_, text, quote, _)) => extraction_with_decisions(
+                    json!([]),
+                    json!([decision(text, quote, SURE)]),
+                    json!([]),
+                ),
+                None => extraction(json!([]), json!([])),
+            },
+            "filter" => keep_all(request),
+            "linking" => match said {
+                Some((_, text, _, Some(old))) => {
+                    let known = linking_list(request, "KNOWN ITEMS");
+                    let new = linking_list(request, "NEW ITEMS");
+                    let old = id_of(&known, old);
+                    let moved = id_exact(&new, text);
+                    links(&[(&moved, &old, "replaces", SURE)])
+                }
+                _ => links(&[]),
+            },
+            other => panic!("unexpected request {other}"),
+        }
+    });
+    let setup = Setup::new(&server);
+    let ids = {
+        let mut library = setup.lib();
+        project(&mut library, "Orsa");
+        meetings(&mut library, 3)
+    };
+    setup.read(ids[0], &[DATE]);
+    setup.read(ids[1], &[NEW_DATE]);
+    setup.read(ids[2], &[LAUNCH_MOVED_AGAIN]);
+    let decision = |library: &Library, text: &str| -> Item {
+        library
+            .items(&ItemFilter::default())
+            .unwrap()
+            .into_iter()
+            .find(|i| i.item.text == text)
+            .unwrap_or_else(|| panic!("{text} not found"))
+            .item
+    };
+    let (first, moved) = {
+        let library = setup.lib();
+        let first = decision(&library, "Il lancio di Orsa è il 12 maggio");
+        let moved = decision(&library, "Il lancio di Orsa slitta al 19 maggio");
+        let later = decision(&library, "Il lancio di Orsa passa al 26 maggio");
+        assert_eq!(
+            (first.state, moved.state, later.state),
+            (ItemState::Replaced, ItemState::Replaced, ItemState::Active)
+        );
+        (first.id, moved.id)
+    };
+
+    setup.read(ids[1], &["Ciao a tutti."]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let moved = library.item(moved).unwrap().item;
+    assert_eq!(
+        (moved.state, moved.removed_at),
+        (ItemState::Replaced, None),
+        "{moved:#?}"
+    );
+    let first = library.item(first).unwrap().item;
+    assert_eq!(
+        first.state,
+        ItemState::Replaced,
+        "the older decision came back in force: {first:#?}"
+    );
+    assert!(library.open_doubts().unwrap().is_empty());
+}
 
 /// X-02 for a rewording: the meeting transcribed again says the action differently;
 /// "no" to rewording it, then a third read sure of it.
@@ -950,19 +1442,53 @@ fn a_rewording_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
         actions_with_text(&library, STAND).pop().unwrap().id
     };
 
-    round.store(1, Ordering::SeqCst);
-    setup.read(id, &[STAND_B]);
+    // Transcribed again: 0.2.2, unsure of the new wording, asked to reword the stand. The
+    // curator no longer rewords below the threshold, so the doubt is made by hand: an
+    // update of the stand quoting the new version, asked by the run that made it.
     {
         let mut library = setup.lib();
-        let doubts = library.open_doubts().unwrap();
-        assert_eq!(doubts.len(), 1, "{doubts:#?}");
-        let change = &doubts[0].question.options[0].changes[0];
-        assert_eq!(
-            (change.operation, change.target_id),
-            (Operation::Update, Some(stand))
-        );
+        transcribe(&mut library, id, &[STAND_B]);
+        let curation = latest_curation(&library, id);
+        let version = library.versions(id).unwrap().pop().unwrap().id;
+        let owner = library.item(stand).unwrap().item.owner_id.unwrap();
+        let reword = NewChange::update(
+            Actor::Curator,
+            TargetKind::Item,
+            stand,
+            fields(json!({"text": STAND_B_TEXT, "owner_id": owner.to_string()})),
+        )
+        .with_evidence(vec![NewEvidence {
+            role: EvidenceRole::Updated,
+            version_id: version,
+            segment_id: None,
+            recording_note_id: None,
+            char_start: None,
+            char_end: None,
+            quote: "mi occupo io di prenotare lo stand".into(),
+        }]);
+        let doubt = library
+            .add_doubt(NewDoubt {
+                kind: DoubtKind::Item,
+                curation_id: Some(curation),
+                question: DoubtQuestion {
+                    proposal: "yes".into(),
+                    confidence: Some(UNSURE),
+                    options: vec![
+                        DoubtOption {
+                            key: "yes".into(),
+                            changes: vec![as_proposed(reword)],
+                        },
+                        DoubtOption {
+                            key: "no".into(),
+                            changes: vec![],
+                        },
+                    ],
+                },
+                evidence: vec![],
+            })
+            .unwrap();
         library
-            .answer_doubt(doubts[0].id, DoubtAnswer::choose("no"))
+            .answer_doubt(doubt.id, DoubtAnswer::choose("no"))
             .unwrap();
     }
 
@@ -983,7 +1509,8 @@ const DATE: &str = "Il lancio di Orsa è fissato al 12 maggio.";
 const NEW_DATE: &str = "Il lancio di Orsa slitta al 19 maggio per il collaudo.";
 
 /// X-02 for a replacement: the new decision is sure, replacing the old one is not; "no"
-/// to the replacement, then a second read sure of it, in other words.
+/// to the replacement (asked by 0.2.2; ADR 0010 makes no link below the threshold), then
+/// a second read sure of it, in other words.
 #[test]
 fn a_replacement_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
     let sure = Arc::new(AtomicBool::new(false));
@@ -1034,15 +1561,30 @@ fn a_replacement_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() 
     setup.read(ids[0], &[DATE]);
     setup.read(ids[1], &[NEW_DATE]);
     let old = {
-        let mut library = setup.lib();
-        let doubts = library.open_doubts().unwrap();
-        assert_eq!(doubts.len(), 1, "{doubts:#?}");
-        assert_eq!(doubts[0].kind, DoubtKind::ReplaceDecision);
-        let old = doubts[0].question.options[0].changes[0].target_id.unwrap();
-        library
-            .answer_doubt(doubts[0].id, DoubtAnswer::choose("no"))
+        let (old, doubts) = {
+            let library = setup.lib();
+            let old = library
+                .items(&ItemFilter::default())
+                .unwrap()
+                .into_iter()
+                .find(|i| i.item.text == "Il lancio di Orsa è il 12 maggio")
+                .unwrap()
+                .item;
+            (old, library.open_doubts().unwrap())
+        };
+        assert!(doubts.is_empty(), "{doubts:#?}");
+        assert_eq!(old.state, ItemState::Active);
+        let doubt = replacement_asked_in_0_2_2(
+            &setup,
+            ids[1],
+            old.id,
+            "Il lancio di Orsa slitta al 19 maggio",
+        );
+        setup
+            .lib()
+            .answer_doubt(doubt.id, DoubtAnswer::choose("no"))
             .unwrap();
-        old
+        old.id
     };
 
     sure.store(true, Ordering::SeqCst);
@@ -1375,11 +1917,11 @@ fn the_users_answer_about_a_name_holds_when_the_meeting_also_says_the_full_name(
 const REPORT: &str = "Mandare il report settimanale";
 const WEEKLY: &str = "Come ogni lunedì mando io il report settimanale.";
 
-/// Item doubts are asked once per source: another meeting asks again once the first
-/// one's doubt is answered, while the meeting the user answered stays answered, even
-/// when a later read is sure of it.
+/// Item doubts were asked once per source (0.2.2): the "no" about one meeting holds for
+/// that meeting, even when a later read is sure of it, and does not silence another
+/// meeting, which records the action (ADR 0010).
 #[test]
-fn a_recurring_action_is_asked_again_by_another_source_once_answered() {
+fn a_recurring_action_refused_for_one_source_is_recorded_by_another() {
     let sure = Arc::new(AtomicBool::new(false));
     let server = MockServer::start_with({
         let sure = Arc::clone(&sure);
@@ -1402,48 +1944,40 @@ fn a_recurring_action_is_asked_again_by_another_source_once_answered() {
         }
     });
     let setup = Setup::new(&server);
-    let ids = meetings(&mut setup.lib(), 3);
-    let item_doubts = |library: &Library| -> Vec<Doubt> {
-        library
-            .open_doubts()
-            .unwrap()
-            .into_iter()
-            .filter(|d| d.kind == DoubtKind::Item)
-            .collect()
-    };
+    let ids = meetings(&mut setup.lib(), 2);
 
     setup.read(ids[0], &[WEEKLY]);
-    // While the first meeting's doubt is open, the second does not ask the same.
-    setup.read(ids[1], &[WEEKLY]);
-    let first = {
-        let mut library = setup.lib();
-        let doubts = item_doubts(&library);
+    {
+        let doubts = asked_in_0_2_2(&setup, ids[0]);
         assert_eq!(doubts.len(), 1, "{doubts:#?}");
-        assert_eq!(library.pending_source_doubts(ids[0]).unwrap().len(), 1);
-        library
+        setup
+            .lib()
             .answer_doubt(doubts[0].id, DoubtAnswer::choose("no"))
             .unwrap();
-        doubts[0].id
-    };
-
-    // A third meeting says it again: answered for the first meeting, asked for this one.
-    setup.read(ids[2], &[WEEKLY]);
-    {
-        let library = setup.lib();
-        let doubts = item_doubts(&library);
-        assert_eq!(doubts.len(), 1, "{doubts:#?}");
-        assert_ne!(doubts[0].id, first);
-        assert_eq!(library.pending_source_doubts(ids[2]).unwrap().len(), 1);
     }
+
+    // Another meeting says it again: answered for the first meeting, recorded for this
+    // one.
+    setup.read(ids[1], &[WEEKLY]);
+    let recorded = {
+        let library = setup.lib();
+        assert!(library.open_doubts().unwrap().is_empty());
+        let recorded = actions_with_text(&library, REPORT);
+        assert_eq!(recorded.len(), 1);
+        recorded[0].id
+    };
 
     // The first meeting read again, now sure: its "no" still holds.
     sure.store(true, Ordering::SeqCst);
     setup.read(ids[0], &[WEEKLY]);
     setup.runner.stop();
     let library = setup.lib();
-    assert!(library.pending_source_doubts(ids[0]).unwrap().is_empty());
-    assert_eq!(item_doubts(&library).len(), 1);
-    assert!(actions_with_text(&library, REPORT).is_empty());
+    assert!(library.open_doubts().unwrap().is_empty());
+    let actions: Vec<Id> = actions_with_text(&library, REPORT)
+        .iter()
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(actions, [recorded]);
 }
 
 const PLAN_HANDED_OVER: &str = "Il piano di comunicazione di Orsa ora lo prepara Marco Bianchi.";
@@ -1909,11 +2443,12 @@ fn plan_news(
     }
 }
 
-/// Paola's plan, made by the user accepting the doubt of the meeting that opens it.
+/// Paola's plan, made by the user accepting the doubt of the meeting that opens it (as
+/// 0.2.2 asked it).
 fn accept_the_plan(setup: &Setup, meeting: Id) -> Id {
     setup.read(meeting, &[PLAN]);
+    let doubts = asked_in_0_2_2(setup, meeting);
     let mut library = setup.lib();
-    let doubts = library.open_doubts().unwrap();
     let doubt = item_doubt(&doubts, PLAN_TEXT).id;
     library
         .answer_doubt(doubt, DoubtAnswer::choose("yes"))
@@ -1929,13 +2464,26 @@ fn one_doubt_about(library: &Library, item: Id, operation: Operation) -> Doubt {
     asked.pop().unwrap()
 }
 
-/// Answers "no" to the one open doubt that proposes changing `item` with `operation`.
-fn decline(setup: &Setup, item: Id, operation: Operation) {
-    let mut library = setup.lib();
-    let doubts = doubts_about(&library, item, operation);
-    assert_eq!(doubts.len(), 1, "{:#?}", library.open_doubts().unwrap());
-    library
-        .answer_doubt(doubts[0].id, DoubtAnswer::choose("no"))
+/// Answers "no" to what 0.2.2 asked when the latest run on `source` linked its new action
+/// `text` to the plan with `operation` (a close or an update), below the threshold.
+fn decline(setup: &Setup, source: Id, plan: Id, text: &str, operation: Operation) {
+    assert!(doubts_about(&setup.lib(), plan, operation).is_empty());
+    let doubt = match operation {
+        Operation::Close => {
+            link_asked_in_0_2_2(setup, source, text, DoubtKind::CloseAction, |quote, _| {
+                NewChange::close(Actor::User, plan, ItemState::Done)
+                    .with_evidence(vec![as_role(quote, EvidenceRole::Closed)])
+            })
+        }
+        Operation::Update => {
+            let plan = setup.lib().item(plan).unwrap().item;
+            update_asked_in_0_2_2(setup, source, &plan, text)
+        }
+        other => panic!("not a link: {other:?}"),
+    };
+    setup
+        .lib()
+        .answer_doubt(doubt.id, DoubtAnswer::choose("no"))
         .unwrap();
 }
 
@@ -1946,10 +2494,248 @@ fn as_proposed(change: NewChange) -> ProposedChange {
         target_kind: change.target_kind,
         target_id: change.target_id,
         after: change.after,
-        evidence: vec![],
+        evidence: change.evidence,
         depends_on: None,
-        depends_on_id: None,
+        depends_on_id: change.depends_on_id,
     }
+}
+
+// The curator asks only about people and projects (ADR 0010): a run records its items
+// whatever its confidence, and does not make a link below the threshold. 0.2.2 asked
+// about both, and the curator still goes by the answers given then. These helpers turn
+// what a run did into the doubts 0.2.2 left, so the tests can answer them.
+
+/// The review threshold of [`MODEL`].
+const THRESHOLD: f64 = 0.9;
+
+/// The latest run of the curator on `source`, on whichever version.
+fn latest_curation(library: &Library, source: Id) -> Id {
+    library
+        .versions(source)
+        .unwrap()
+        .iter()
+        .rev()
+        .find_map(|v| library.curations(v.id).unwrap().pop())
+        .unwrap()
+        .id
+}
+
+/// The changes to items that the latest run on `source` made and that are in place,
+/// oldest first.
+fn made_by_latest_run(library: &Library, source: Id) -> Vec<Change> {
+    let curation = latest_curation(library, source);
+    let mut made: Vec<Change> = library
+        .recent_changes(Actor::Curator, 1000)
+        .unwrap()
+        .into_iter()
+        .filter(|c| c.curation_id == Some(curation) && c.target_kind == TargetKind::Item)
+        .collect();
+    made.reverse();
+    made
+}
+
+/// The quotes a change added to its item, as a doubt shows them.
+fn quotes_added(library: &Library, change: &Change) -> Vec<NewEvidence> {
+    library
+        .item(change.target_id)
+        .unwrap()
+        .evidence
+        .into_iter()
+        .filter(|e| e.change_id == Some(change.id))
+        .map(|e| NewEvidence {
+            role: e.role,
+            version_id: e.version_id,
+            segment_id: e.segment_id,
+            recording_note_id: e.recording_note_id,
+            char_start: e.char_start,
+            char_end: e.char_end,
+            quote: e.quote,
+        })
+        .collect()
+}
+
+/// What a doubt of 0.2.2 proposed for a change a run makes now: the same change (an item
+/// to create with an id of its own).
+fn proposed_again(change: &Change, evidence: Vec<NewEvidence>) -> ProposedChange {
+    ProposedChange {
+        operation: change.operation,
+        target_kind: change.target_kind,
+        target_id: Some(if change.operation == Operation::Create {
+            Id::now_v7()
+        } else {
+            change.target_id
+        }),
+        after: change.after.clone(),
+        evidence,
+        depends_on: None,
+        depends_on_id: change.depends_on_id,
+    }
+}
+
+/// Stores a doubt asked by the latest run on `source`, as 0.2.2 did.
+fn ask_as_0_2_2(
+    library: &mut Library,
+    source: Id,
+    kind: DoubtKind,
+    yes: Vec<ProposedChange>,
+    no: Vec<ProposedChange>,
+) -> Doubt {
+    let evidence = yes.iter().flat_map(|c| c.evidence.clone()).collect();
+    library
+        .add_doubt(NewDoubt {
+            kind,
+            curation_id: Some(latest_curation(library, source)),
+            question: DoubtQuestion {
+                proposal: "yes".into(),
+                confidence: Some(UNSURE),
+                options: vec![
+                    DoubtOption {
+                        key: "yes".into(),
+                        changes: yes,
+                    },
+                    DoubtOption {
+                        key: "no".into(),
+                        changes: no,
+                    },
+                ],
+            },
+            evidence,
+        })
+        .unwrap()
+}
+
+/// What 0.2.2 asked after the latest run on `source`: each item that run made or
+/// reworded below the threshold is taken back (by the curator, not a refusal), and asked
+/// about, "yes" making it. Returns the open doubts.
+fn asked_in_0_2_2(setup: &Setup, source: Id) -> Vec<Doubt> {
+    let mut library = setup.lib();
+    let unsure: Vec<Change> = made_by_latest_run(&library, source)
+        .into_iter()
+        .filter(|c| matches!(c.operation, Operation::Create | Operation::Update))
+        .filter(|c| c.confidence.is_some_and(|c| c < THRESHOLD))
+        .collect();
+    for change in unsure {
+        let quotes = quotes_added(&library, &change);
+        library
+            .retract_change(change.id, source, ChangeReason::SourceEdited)
+            .unwrap();
+        let yes = vec![proposed_again(&change, quotes)];
+        ask_as_0_2_2(&mut library, source, DoubtKind::Item, yes, vec![]);
+    }
+    library.open_doubts().unwrap()
+}
+
+/// What 0.2.2 asked when the latest run on `source` linked its new item `text` to a
+/// known one below the threshold, with `link` (given the new item's quote): ADR 0010
+/// records that item on its own instead. The item is taken back and the link asked
+/// about, "no" making the item.
+fn link_asked_in_0_2_2(
+    setup: &Setup,
+    source: Id,
+    text: &str,
+    kind: DoubtKind,
+    link: impl FnOnce(NewEvidence, &Fields) -> NewChange,
+) -> Doubt {
+    let mut library = setup.lib();
+    let created = made_by_latest_run(&library, source)
+        .into_iter()
+        .find(|c| {
+            c.operation == Operation::Create
+                && c.after.get("text").and_then(Value::as_str) == Some(text)
+        })
+        .unwrap_or_else(|| panic!("{text} not recorded"));
+    let quotes = quotes_added(&library, &created);
+    library
+        .retract_change(created.id, source, ChangeReason::SourceEdited)
+        .unwrap();
+    let yes = vec![as_proposed(link(quotes[0].clone(), &created.after))];
+    let no = vec![proposed_again(&created, quotes)];
+    ask_as_0_2_2(&mut library, source, kind, yes, no)
+}
+
+/// What 0.2.2 asked when the latest run on `source` made the decision `text`, sure, and
+/// was unsure that it replaces the known decision `old`: ADR 0010 records the decision
+/// without the link. Returns the doubt, whose "yes" marks `old` replaced.
+fn replacement_asked_in_0_2_2(setup: &Setup, source: Id, old: Id, text: &str) -> Doubt {
+    let mut library = setup.lib();
+    let created = made_by_latest_run(&library, source)
+        .into_iter()
+        .find(|c| {
+            c.operation == Operation::Create
+                && c.after.get("text").and_then(Value::as_str) == Some(text)
+        })
+        .unwrap_or_else(|| panic!("{text} not recorded"));
+    let mut quote = quotes_added(&library, &created).remove(0);
+    quote.role = EvidenceRole::Closed;
+    let mut replace = NewChange::update(
+        Actor::Curator,
+        TargetKind::Item,
+        old,
+        fields(json!({"state": "replaced", "replaced_by_id": created.target_id.to_string()})),
+    )
+    .with_evidence(vec![quote]);
+    replace.depends_on_id = Some(created.id);
+    ask_as_0_2_2(
+        &mut library,
+        source,
+        DoubtKind::ReplaceDecision,
+        vec![as_proposed(replace)],
+        vec![],
+    )
+}
+
+/// What 0.2.2 asked when the latest run on `source` said that its new action `text`
+/// updates `plan`, below the threshold: the text (unless it is the plan's, once folded),
+/// owner and deadline of the new action, with its quote unless the plan has one from the
+/// source. See [`link_asked_in_0_2_2`].
+fn update_asked_in_0_2_2(setup: &Setup, source: Id, plan: &Item, text: &str) -> Doubt {
+    let fold = |text: &str| -> String {
+        text.chars()
+            .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+            .collect::<String>()
+            .to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let quoted = {
+        let library = setup.lib();
+        let versions: Vec<Id> = library
+            .versions(source)
+            .unwrap()
+            .iter()
+            .map(|v| v.id)
+            .collect();
+        library
+            .item(plan.id)
+            .unwrap()
+            .evidence
+            .iter()
+            .any(|e| versions.contains(&e.version_id))
+    };
+    link_asked_in_0_2_2(setup, source, text, DoubtKind::Item, |quote, new| {
+        let mut after = Fields::new();
+        if fold(text) != fold(&plan.text) {
+            after.insert("text".into(), text.into());
+        }
+        for field in ["owner_id", "due_on"] {
+            if let Some(value) = new.get(field).filter(|v| !v.is_null()) {
+                after.insert(field.into(), value.clone());
+            }
+        }
+        let quotes = if quoted {
+            vec![]
+        } else {
+            vec![as_role(quote, EvidenceRole::Updated)]
+        };
+        NewChange::update(Actor::Curator, TargetKind::Item, plan.id, after).with_evidence(quotes)
+    })
+}
+
+/// The new evidence `quote`, with `role`.
+fn as_role(mut quote: NewEvidence, role: EvidenceRole) -> NewEvidence {
+    quote.role = role;
+    quote
 }
 
 /// A doubt of the maintenance pass (no run), answered `answer`; its proposal is the
@@ -1984,10 +2770,20 @@ fn answered_maintenance_doubt(
         .unwrap();
 }
 
+/// Whether an item with this text is in the library.
+fn recorded(library: &Library, text: &str) -> bool {
+    library
+        .items(&ItemFilter::default())
+        .unwrap()
+        .iter()
+        .any(|i| i.item.text == text)
+}
+
 /// B6 opened a gap: "no" to closing an item the user accepted writes nothing on it.
-/// Another meeting sure that it is done asks again, and does not close it.
+/// Another meeting sure that it is done does not close it: 0.2.2 asked again; the
+/// curator now records what the meeting says next to the action (ADR 0010).
 #[test]
-fn an_accepted_action_the_user_said_is_not_done_is_asked_about_not_closed() {
+fn an_accepted_action_the_user_said_is_not_done_is_not_closed() {
     let server = MockServer::start_with(plan_news(
         "closes",
         &PLAN_SENT,
@@ -2001,7 +2797,7 @@ fn an_accepted_action_the_user_said_is_not_done_is_asked_about_not_closed() {
     };
     let plan = accept_the_plan(&setup, ids[0]);
     setup.read(ids[1], &[PLAN_SENT.line]);
-    decline(&setup, plan, Operation::Close);
+    decline(&setup, ids[1], plan, PLAN_SENT.text, Operation::Close);
 
     setup.read(ids[2], &[PLAN_SHIPPED.line]);
     {
@@ -2011,23 +2807,24 @@ fn an_accepted_action_the_user_said_is_not_done_is_asked_about_not_closed() {
             ItemState::Open,
             "closed on its own after the user said it was not done"
         );
-        let asked = one_doubt_about(&library, plan, Operation::Close);
-        assert_eq!(asked.kind, DoubtKind::CloseAction);
+        assert!(library.open_doubts().unwrap().is_empty());
+        assert!(recorded(&library, PLAN_SHIPPED.text));
     }
 
-    // Another meeting says it too while that doubt is open: still one doubt.
+    // Another meeting says it too: the same.
     setup.read(ids[3], &[PLAN_DELIVERED.line]);
     setup.runner.stop();
     let library = setup.lib();
     assert_eq!(library.item(plan).unwrap().item.state, ItemState::Open);
-    one_doubt_about(&library, plan, Operation::Close);
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert!(recorded(&library, PLAN_DELIVERED.text));
 }
 
-/// The same for an update the user said no to: asked again, not applied. While that
-/// doubt is open, an update that says something new is asked too, and its source's own
-/// item is in that doubt; one that says the same in other words is not asked again.
+/// The same for an update the user said no to: not applied, however many meetings say
+/// something new about the plan or the same in other words. 0.2.2 asked about each; the
+/// curator now records each meeting's action next to the plan (ADR 0010).
 #[test]
-fn an_accepted_action_whose_update_the_user_refused_is_asked_about_not_updated() {
+fn an_accepted_action_whose_update_the_user_refused_is_not_updated() {
     let server = MockServer::start_with(plan_news(
         "updates",
         &PLAN_FOR_PRINT,
@@ -2045,65 +2842,31 @@ fn an_accepted_action_whose_update_the_user_refused_is_asked_about_not_updated()
     };
     let plan = accept_the_plan(&setup, ids[0]);
     setup.read(ids[1], &[PLAN_FOR_PRINT.line]);
-    decline(&setup, plan, Operation::Update);
+    decline(&setup, ids[1], plan, PLAN_FOR_PRINT.text, Operation::Update);
 
-    setup.read(ids[2], &[PLAN_FOR_LOCAL_PRINT.line]);
-    {
+    for (id, news) in ids[2..].iter().zip([
+        &PLAN_FOR_LOCAL_PRINT,
+        &PLAN_FOR_RADIO,
+        &PLAN_LOCAL_PRINT_AGAIN,
+    ]) {
+        setup.read(*id, &[news.line]);
         let library = setup.lib();
         assert_eq!(
             library.item(plan).unwrap().item.text,
             PLAN_TEXT,
             "updated on its own after the user said no"
         );
-        let asked = one_doubt_about(&library, plan, Operation::Update);
-        assert_eq!(asked.kind, DoubtKind::Item);
+        assert!(library.open_doubts().unwrap().is_empty());
+        assert!(recorded(&library, news.text), "{}", news.text);
     }
-
-    // Another meeting says something new about it while that doubt is open: asked too,
-    // with its own item as the other answer, so nothing it says is lost.
-    setup.read(ids[3], &[PLAN_FOR_RADIO.line]);
-    assert_eq!(setup.last_report().already_open, 0);
-    let texts = |library: &Library| {
-        let mut texts: Vec<(String, String)> = doubts_about(library, plan, Operation::Update)
-            .iter()
-            .map(|d| {
-                let option = |key: &str| {
-                    let option = d.question.options.iter().find(|o| o.key == key).unwrap();
-                    let change = &option.changes[0];
-                    assert_eq!(key == "no", change.operation == Operation::Create);
-                    change.after["text"].as_str().unwrap().to_owned()
-                };
-                (option("yes"), option("no"))
-            })
-            .collect();
-        texts.sort();
-        texts
-    };
-    let both = vec![
-        (
-            PLAN_FOR_RADIO.text.to_owned(),
-            PLAN_FOR_RADIO.text.to_owned(),
-        ),
-        (
-            PLAN_FOR_LOCAL_PRINT.text.to_owned(),
-            PLAN_FOR_LOCAL_PRINT.text.to_owned(),
-        ),
-    ];
-    assert_eq!(texts(&setup.lib()), both);
-
-    // One more says the first update again, in other words: not asked again, counted.
-    setup.read(ids[4], &[PLAN_LOCAL_PRINT_AGAIN.line]);
-    assert_eq!(setup.last_report().already_open, 1);
     setup.runner.stop();
-    let library = setup.lib();
-    assert_eq!(library.item(plan).unwrap().item.text, PLAN_TEXT);
-    assert_eq!(texts(&library), both);
 }
 
 /// "Is it still open?" from the maintenance pass, answered "still open": a meeting sure
-/// that the action is done asks, and does not close it.
+/// that the action is done does not close it (0.2.2 asked; ADR 0010 records what the
+/// meeting says next to the action).
 #[test]
-fn an_action_the_maintenance_pass_was_told_is_open_is_asked_about_not_closed() {
+fn an_action_the_maintenance_pass_was_told_is_open_is_not_closed() {
     let server = MockServer::start_with(plan_news(
         "closes",
         &PLAN_SENT,
@@ -2138,22 +2901,24 @@ fn an_action_the_maintenance_pass_was_told_is_open_is_asked_about_not_closed() {
             ItemState::Open,
             "closed on its own after the user said it was still open"
         );
-        one_doubt_about(&library, plan, Operation::Close);
+        assert!(library.open_doubts().unwrap().is_empty());
+        assert!(recorded(&library, PLAN_SHIPPED.text));
     }
 
-    // Another meeting says it too while that doubt is open: still one doubt.
+    // Another meeting says it too: the same.
     setup.read(ids[2], &[PLAN_DELIVERED.line]);
     setup.runner.stop();
     let library = setup.lib();
     assert_eq!(library.item(plan).unwrap().item.state, ItemState::Open);
-    one_doubt_about(&library, plan, Operation::Close);
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert!(recorded(&library, PLAN_DELIVERED.text));
 }
 
 /// "Does the newer decision replace this one?" from the maintenance pass, answered no,
 /// about a decision the user accepted: a meeting sure that another decision replaces it
-/// asks, and does not mark it replaced.
+/// does not mark it replaced (0.2.2 asked; ADR 0010 records the other decision only).
 #[test]
-fn a_decision_the_maintenance_pass_was_told_stands_is_asked_about_not_replaced() {
+fn a_decision_the_maintenance_pass_was_told_stands_is_not_replaced() {
     let server = MockServer::start_with(|request: &Recorded| {
         let first = user(request).contains("è fissato al 12 maggio");
         let (text, said, confidence) = if first {
@@ -2206,19 +2971,17 @@ fn a_decision_the_maintenance_pass_was_told_stands_is_asked_about_not_replaced()
             ItemState::Active,
             "replaced on its own after the user said it stands"
         );
-        let asked = one_doubt_about(&library, old, Operation::Update);
-        assert_eq!(asked.kind, DoubtKind::ReplaceDecision);
+        assert!(library.open_doubts().unwrap().is_empty());
+        assert!(recorded(&library, "Il lancio di Orsa slitta al 19 maggio"));
     }
 
-    // Another meeting replaces it with yet another decision while that doubt is open:
-    // still one doubt, though it would name another decision. The newer decision is
-    // made anyway; only its link waits, counted.
+    // Another meeting replaces it with yet another decision: the newer decision is
+    // recorded, the old one stands.
     setup.read(ids[2], &[LATER_DATE]);
-    assert_eq!(setup.last_report().already_open, 1);
     setup.runner.stop();
     let library = setup.lib();
     assert_eq!(library.item(old).unwrap().item.state, ItemState::Active);
-    one_doubt_about(&library, old, Operation::Update);
+    assert!(library.open_doubts().unwrap().is_empty());
     let decisions: Vec<String> = library
         .items(&ItemFilter {
             kind: Some(ItemKind::Decision),
@@ -2240,8 +3003,8 @@ const LATER_DATE: &str = "Il lancio di Orsa va al 26 maggio, dopo il collaudo.";
 /// maintenance pass it stands against a newer decision.
 fn decision_said_to_stand(setup: &Setup, orsa: Id, meeting: Id) -> Id {
     setup.read(meeting, &[DATE]);
+    let doubts = asked_in_0_2_2(setup, meeting);
     let mut library = setup.lib();
-    let doubts = library.open_doubts().unwrap();
     assert_eq!(doubts.len(), 1, "{doubts:#?}");
     assert_eq!(doubts[0].kind, DoubtKind::Item);
     library
@@ -2278,11 +3041,11 @@ fn decision_said_to_stand(setup: &Setup, orsa: Id, meeting: Id) -> Id {
     old
 }
 
-/// A meeting with two decisions the model links to one the user said stands: one doubt,
-/// and reading it again leaves the review queue as it was (its doubt asked again is
-/// open for the rest of the run).
+/// A meeting with two decisions the model links to one the user said stands: both are
+/// recorded, the old one stands, nothing is asked, and reading the meeting again records
+/// nothing twice. (0.2.2 asked once, and left the queue as it was on a second read.)
 #[test]
-fn two_replacements_of_a_decision_said_to_stand_ask_once_however_often_read() {
+fn two_replacements_of_a_decision_said_to_stand_are_recorded_once_however_often_read() {
     const MOVED: &str = "Il lancio di Orsa slitta al 19 maggio";
     const TESTED: &str = "Il collaudo di Orsa decide la data del lancio";
     let server = MockServer::start_with(|request: &Recorded| {
@@ -2329,30 +3092,37 @@ fn two_replacements_of_a_decision_said_to_stand_ask_once_however_often_read() {
         (project(&mut library, "Orsa"), meetings(&mut library, 2))
     };
     let old = decision_said_to_stand(&setup, orsa, ids[0]);
+    let decisions = |library: &Library| -> Vec<(String, ItemState)> {
+        let mut decisions: Vec<(String, ItemState)> = library
+            .items(&ItemFilter {
+                kind: Some(ItemKind::Decision),
+                ..ItemFilter::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.item.text, i.item.state))
+            .collect();
+        decisions.sort_by(|a, b| a.0.cmp(&b.0));
+        decisions
+    };
 
     setup.read(ids[1], &[NEW_DATE]);
-    // Linking keeps one link per known item, so the second never reaches a doubt.
-    assert_eq!(setup.last_report().already_open, 0);
-    let queue = |library: &Library| -> Vec<Id> {
-        library
-            .open_doubts()
-            .unwrap()
-            .iter()
-            .map(|d| d.id)
-            .collect()
-    };
     let before = {
         let library = setup.lib();
-        one_doubt_about(&library, old, Operation::Update);
-        queue(&library)
+        assert!(library.open_doubts().unwrap().is_empty());
+        let before = decisions(&library);
+        assert_eq!(before.len(), 4, "{before:#?}");
+        assert!(before.contains(&(MOVED.to_owned(), ItemState::Active)));
+        assert!(before.contains(&(TESTED.to_owned(), ItemState::Active)));
+        before
     };
 
     setup.read(ids[1], &[NEW_DATE]);
     setup.runner.stop();
     let library = setup.lib();
     assert_eq!(library.item(old).unwrap().item.state, ItemState::Active);
-    one_doubt_about(&library, old, Operation::Update);
-    assert_eq!(queue(&library), before);
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert_eq!(decisions(&library), before);
 }
 
 // What 0.2.1 left open on a second read of a source (#171).
@@ -2362,25 +3132,73 @@ fn two_replacements_of_a_decision_said_to_stand_ask_once_however_often_read() {
 const BOLOGNA: &str = "A marzo serve anche lo stand per la fiera di Bologna, lo prenoto io.";
 const STAND_BOLOGNA: &str = "Prenotare lo stand alla fiera di Bologna";
 
-/// Answers "no" to the one open doubt, about creating an item with this text.
+/// Answers "no" to the one doubt 0.2.2 asked after the latest run on `source`, about
+/// creating an item with this text.
 #[track_caller]
-fn answer_no(setup: &Setup, text: &str) {
-    let mut library = setup.lib();
-    let doubts = library.open_doubts().unwrap();
+fn answer_no(setup: &Setup, source: Id, text: &str) {
+    let doubts = asked_in_0_2_2(setup, source);
     assert_eq!(doubts.len(), 1, "{doubts:#?}");
     let doubt = item_doubt(&doubts, text).id;
-    library
+    setup
+        .lib()
         .answer_doubt(doubt, DoubtAnswer::choose("no"))
         .unwrap();
 }
 
+/// Answers "no" to the doubt 0.2.2 asked when the latest run on `source` said an action
+/// that may be one the user refused: `text`, quoted `quote`, owned by `owner` (or by the
+/// owner of the first action refused). The curator now leaves it out (ADR 0010), so the
+/// doubt is made from that first refused one.
+#[track_caller]
+fn answer_no_to_left_out(
+    setup: &Setup,
+    source: Id,
+    (text, quote): (&str, &str),
+    owner: Option<&str>,
+) {
+    let mut library = setup.lib();
+    assert!(
+        actions_with_text(&library, text).is_empty(),
+        "{text} was made"
+    );
+    assert!(library.open_doubts().unwrap().is_empty());
+    let first = library.doubts_of_kind(DoubtKind::Item).unwrap();
+    let mut change = proposal(&first[0]).clone();
+    change.target_id = Some(Id::now_v7());
+    change.after.insert("text".into(), text.into());
+    if let Some(owner) = owner {
+        let owner = library
+            .people()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.name == owner)
+            .unwrap_or_else(|| panic!("no {owner}"));
+        change
+            .after
+            .insert("owner_id".into(), owner.id.to_string().into());
+    }
+    change.evidence = vec![NewEvidence {
+        role: EvidenceRole::Opened,
+        version_id: library.versions(source).unwrap().pop().unwrap().id,
+        segment_id: None,
+        recording_note_id: None,
+        char_start: None,
+        char_end: None,
+        quote: quote.into(),
+    }];
+    let doubt = ask_as_0_2_2(&mut library, source, DoubtKind::Item, vec![change], vec![]);
+    library
+        .answer_doubt(doubt.id, DoubtAnswer::choose("no"))
+        .unwrap();
+}
+
 /// #171 (1): "no" to the stand; the meeting transcribed again loses that quote, so the
-/// stand said in other words is asked once more, and the user says "no" again. A third
-/// read that also says another fair is judged by that last answer, whose quote is still
-/// there: the old refusal, whose quote is gone, no longer asks about everything close to
-/// it. A question answered twice is not asked a third time.
+/// stand said in other words was asked once more (0.2.2; it is now left out), and the
+/// user said "no" again. A third read that also says another fair is judged by that last
+/// answer, whose quote is still there: the old refusal, whose quote is gone, no longer
+/// holds back everything close to it. The stand is not made, the other fair is.
 #[test]
-fn a_refusal_answered_again_in_other_words_no_longer_asks() {
+fn a_refusal_answered_again_in_other_words_no_longer_holds_back_the_rest() {
     let round = Arc::new(AtomicU32::new(0));
     let server = MockServer::start_with({
         let round = Arc::clone(&round);
@@ -2418,12 +3236,12 @@ fn a_refusal_answered_again_in_other_words_no_longer_asks() {
     let setup = Setup::new(&server);
     let id = meetings(&mut setup.lib(), 1)[0];
     setup.read(id, &[FAIR]);
-    answer_no(&setup, STAND);
+    answer_no(&setup, id, STAND);
 
-    // Transcribed again: the refused quote is gone, so the stand in other words is asked.
+    // Transcribed again: the refused quote is gone, so the stand in other words may be it.
     round.store(1, Ordering::SeqCst);
     setup.read(id, &[FAIR_RETRANSCRIBED]);
-    answer_no(&setup, STAND_REWORDED);
+    answer_no_to_left_out(&setup, id, (STAND_REWORDED, "prenoto lo stand"), None);
 
     // Transcribed once more, with another fair: the stand stays refused, and the other
     // fair is not taken for it.
@@ -2826,11 +3644,12 @@ const PLAN_RADIO_REWORDED: &str = "Preparare il piano di comunicazione di Orsa c
 
 /// #171 (4): a meeting updates Paola's plan, so the plan has a quote from it. Read again,
 /// it proposes another update: the doubt shows no quote, and the user says no. A third
-/// read sure of that update, in other words, may be what they refused: it is asked, not
-/// applied. (0.2.1 applied it: the refusal had no quote to compare and matched only the
-/// same question. The "no" to an update of the plan now makes it asked, #178.)
+/// read sure of that update, in other words, may be what they refused: not applied, and
+/// recorded next to the plan (0.2.2 asked; ADR 0010). (0.2.1 applied it: the refusal had
+/// no quote to compare and matched only the same question. The "no" to an update of the
+/// plan holds it back, #178.)
 #[test]
-fn an_update_refused_in_a_doubt_without_a_quote_is_asked_when_reworded() {
+fn an_update_refused_in_a_doubt_without_a_quote_is_not_applied_when_reworded() {
     let round = Arc::new(AtomicU32::new(0));
     let server = MockServer::start_with({
         let round = Arc::clone(&round);
@@ -2891,14 +3710,17 @@ fn an_update_refused_in_a_doubt_without_a_quote_is_asked_when_reworded() {
         plan
     };
 
-    // Transcribed again with one more line: another update, unsure, asked without a quote.
+    // Transcribed again with one more line: another update, unsure, asked by 0.2.2
+    // without a quote.
     round.store(1, Ordering::SeqCst);
     setup.read(ids[1], &[PLAN_WIDER, RADIO]);
     {
-        let mut library = setup.lib();
-        let doubt = one_doubt_about(&library, plan, Operation::Update);
+        assert!(setup.lib().open_doubts().unwrap().is_empty());
+        let item = setup.lib().item(plan).unwrap().item;
+        let doubt = update_asked_in_0_2_2(&setup, ids[1], &item, PLAN_RADIO);
         assert!(doubt.evidence.is_empty(), "{doubt:#?}");
-        library
+        setup
+            .lib()
             .answer_doubt(doubt.id, DoubtAnswer::choose("no"))
             .unwrap();
     }
@@ -2913,7 +3735,16 @@ fn an_update_refused_in_a_doubt_without_a_quote_is_asked_when_reworded() {
         PLAN_PRINT,
         "the update the user refused, reworded, was applied"
     );
-    one_doubt_about(&library, plan, Operation::Update);
+    assert!(library.open_doubts().unwrap().is_empty());
+    // The meeting's own item, which the "no" made, is found again: nothing twice.
+    let radio: Vec<String> = library
+        .items(&ItemFilter::default())
+        .unwrap()
+        .into_iter()
+        .map(|i| i.item.text)
+        .filter(|t| t.contains("radio"))
+        .collect();
+    assert_eq!(radio, [PLAN_RADIO]);
 }
 
 const BOOKING: &str = "Occuparsi della prenotazione per Orsa";
@@ -2922,7 +3753,8 @@ const BOOKING: &str = "Occuparsi della prenotazione per Orsa";
 /// the same text, sure of it, quotes "lo stand alla fiera e stampo": the two quotes
 /// overlap without one holding the other, and fall at the same place, so the stand in
 /// other words stays refused. Another read finds there an action in words that share
-/// little with the stand's: it may be the stand, so it is asked, not made on its own.
+/// little with the stand's: it may be the stand, so it is not made on its own (0.2.2
+/// asked; the curator now leaves it out, ADR 0010).
 #[test]
 fn a_refusal_said_again_at_the_same_place_is_recognised() {
     let round = Arc::new(AtomicU32::new(0));
@@ -2950,7 +3782,7 @@ fn a_refusal_said_again_at_the_same_place_is_recognised() {
     let setup = Setup::new(&server);
     let id = meetings(&mut setup.lib(), 1)[0];
     setup.read(id, &[FAIR]);
-    answer_no(&setup, STAND);
+    answer_no(&setup, id, STAND);
 
     round.store(1, Ordering::SeqCst);
     setup.read(id, &[FAIR]);
@@ -2972,18 +3804,17 @@ fn a_refusal_said_again_at_the_same_place_is_recognised() {
         "an action said where the refused stand is was made on its own"
     );
     let doubts = library.open_doubts().unwrap();
-    assert_eq!(doubts.len(), 1, "{doubts:#?}");
-    item_doubt(&doubts, BOOKING);
+    assert!(doubts.is_empty(), "{doubts:#?}");
 }
 
 const STAND_ORSA: &str = "Prenotare lo stand alla fiera di Orsa";
 
 /// #171 (1), review B1: the stand refused twice, the second time in other words. A fourth
 /// transcription says neither refused quote; the stand in words close to the first ones
-/// may be it: asked, not made on its own. The later answer retires the first only while
-/// its own quote still says where the refused change is.
+/// may be it: not made on its own (0.2.2 asked; now left out, ADR 0010). The later answer
+/// retires the first only while its own quote still says where the refused change is.
 #[test]
-fn a_refusal_whose_later_answer_is_gone_too_still_asks() {
+fn a_refusal_whose_later_answer_is_gone_too_still_holds() {
     let round = Arc::new(AtomicU32::new(0));
     let server = MockServer::start_with({
         let round = Arc::clone(&round);
@@ -3009,10 +3840,10 @@ fn a_refusal_whose_later_answer_is_gone_too_still_asks() {
     let setup = Setup::new(&server);
     let id = meetings(&mut setup.lib(), 1)[0];
     setup.read(id, &[FAIR]);
-    answer_no(&setup, STAND);
+    answer_no(&setup, id, STAND);
     round.store(1, Ordering::SeqCst);
     setup.read(id, &[FAIR_RETRANSCRIBED]);
-    answer_no(&setup, STAND_REWORDED);
+    answer_no_to_left_out(&setup, id, (STAND_REWORDED, "prenoto lo stand"), None);
 
     round.store(2, Ordering::SeqCst);
     setup.read(id, &["Per Orsa, lo stand alla fiera lo prenoto io."]);
@@ -3023,13 +3854,13 @@ fn a_refusal_whose_later_answer_is_gone_too_still_asks() {
         "the stand, refused twice, was made on its own"
     );
     let doubts = library.open_doubts().unwrap();
-    assert_eq!(doubts.len(), 1, "{doubts:#?}");
-    item_doubt(&doubts, STAND_ORSA);
+    assert!(doubts.is_empty(), "{doubts:#?}");
 }
 
 /// #171 (1), review S1: "no" to Anna's report; transcribed again, the report to the client
-/// for Luca is asked (it may be it) and refused too. That later "no" is about another
-/// owner, so it does not retire the first: Anna's report in other words is asked.
+/// for Luca was asked (it may be it; 0.2.2) and refused too. That later "no" is about
+/// another owner, so it does not retire the first: Anna's report in other words may be
+/// it, and is not made (0.2.2 asked; now left out, ADR 0010).
 #[test]
 fn a_refusal_is_not_retired_by_a_later_one_for_another_owner() {
     let round = Arc::new(AtomicU32::new(0));
@@ -3071,10 +3902,18 @@ fn a_refusal_is_not_retired_by_a_later_one_for_another_owner() {
         "Luca manda il report al cliente.",
     ];
     setup.read(id, &["Anna manda il report venerdì."]);
-    answer_no(&setup, "Mandare il report");
+    answer_no(&setup, id, "Mandare il report");
     round.store(1, Ordering::SeqCst);
     setup.read(id, &lines);
-    answer_no(&setup, "Mandare il report al cliente");
+    answer_no_to_left_out(
+        &setup,
+        id,
+        (
+            "Mandare il report al cliente",
+            "Luca manda il report al cliente",
+        ),
+        Some("Luca"),
+    );
 
     round.store(2, Ordering::SeqCst);
     setup.read(id, &lines);
@@ -3085,8 +3924,7 @@ fn a_refusal_is_not_retired_by_a_later_one_for_another_owner() {
         "Anna's report, refused, was made on its own"
     );
     let doubts = library.open_doubts().unwrap();
-    assert_eq!(doubts.len(), 1, "{doubts:#?}");
-    item_doubt(&doubts, "Inviare il report");
+    assert!(doubts.is_empty(), "{doubts:#?}");
 }
 
 const PLAN_WITH_LUCA: &str = "Preparare il piano di comunicazione di Orsa con Luca";
@@ -3097,9 +3935,10 @@ const LUCA_TAKES_PLAN_DUE: &str =
 /// #171 (5), review S2: in a note, "no" to an update of Paola's plan quoted "Luca Bianchi
 /// prende il piano" (a new owner). The user adds a deadline to that sentence; the re-read
 /// proposes only the deadline, quoted in a stretch that overlaps the refused one without
-/// holding it. It may be news, not the refused change: asked, neither dropped nor applied.
+/// holding it. It may be news, not the refused change: neither dropped nor applied, but
+/// recorded next to the plan (0.2.2 asked; ADR 0010), once however often it is read.
 #[test]
-fn an_update_quoted_across_a_refused_one_is_asked_not_dropped() {
+fn an_update_quoted_across_a_refused_one_is_recorded_not_dropped() {
     let server = MockServer::start_with(|request: &Recorded| {
         if let Some(reply) = plan_opened(request) {
             return reply;
@@ -3164,51 +4003,38 @@ fn an_update_quoted_across_a_refused_one_is_asked_not_dropped() {
         .unwrap()
         .id;
     setup.read_note(note);
-    decline(&setup, plan, Operation::Update);
+    decline(&setup, note, plan, PLAN_WITH_LUCA, Operation::Update);
     setup.lib().save_note(note, LUCA_TAKES_PLAN_DUE).unwrap();
 
     setup.read_note(note);
-    let asked = {
+    let deadlines = |library: &Library| -> Vec<Option<String>> {
+        let mut deadlines: Vec<Option<String>> = actions_with_text(library, PLAN_TEXT)
+            .into_iter()
+            .map(|a| a.due_on)
+            .collect();
+        deadlines.sort();
+        deadlines
+    };
+    let recorded = {
         let library = setup.lib();
         assert_eq!(library.item(plan).unwrap().item.due_on, None);
-        let asked = one_doubt_about(&library, plan, Operation::Update);
+        assert!(library.open_doubts().unwrap().is_empty());
+        let recorded = deadlines(&library);
         assert_eq!(
-            proposal(&asked).after.get("due_on"),
-            Some(&json!("2026-12-12")),
-            "{asked:#?}"
+            recorded,
+            [None, Some("2026-12-12".to_owned())],
+            "the deadline was dropped"
         );
-        asked.id
+        recorded
     };
 
-    // Queued again as it is: the same doubt stays, nothing more is asked.
-    setup.read_note(note);
-    {
-        let library = setup.lib();
-        assert_eq!(one_doubt_about(&library, plan, Operation::Update).id, asked);
-        assert_eq!(library.open_doubts().unwrap().len(), 1);
-    }
-
-    // "No" to the deadline too: the note edited elsewhere and read again, the deadline
-    // is refused, not asked.
-    decline(&setup, plan, Operation::Update);
-    setup
-        .lib()
-        .save_note(note, &format!("{LUCA_TAKES_PLAN_DUE}\n\nGrazie a tutti."))
-        .unwrap();
+    // Queued again as it is: nothing is recorded twice, nothing is asked.
     setup.read_note(note);
     setup.runner.stop();
     let library = setup.lib();
     assert_eq!(library.item(plan).unwrap().item.due_on, None);
-    assert!(
-        library.open_doubts().unwrap().is_empty(),
-        "{:#?}",
-        library.open_doubts().unwrap()
-    );
-    assert!(
-        setup.last_report().refused >= 1,
-        "{:#?}",
-        setup.last_report()
-    );
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert_eq!(deadlines(&library), recorded);
 }
 
 const OPENS_ROSSI: &str = "Marco Rossi apre la riunione.";
@@ -3378,9 +4204,9 @@ fn plan_deadlines(request: &Recorded) -> Reply {
 /// "this is a separate item". A later meeting sure of a deadline for the plan, in the
 /// plan's own words, changes no field the user declined: it is applied, and the text the
 /// model wrote with other case and punctuation does not replace the plan's. One that
-/// changes the text again is asked, as before.
+/// changes the text again is not applied.
 #[test]
-fn a_declined_update_asks_only_about_the_fields_it_changed() {
+fn a_declined_update_holds_only_for_the_fields_it_changed() {
     let server = MockServer::start_with(plan_deadlines);
     let setup = Setup::new(&server);
     let ids = {
@@ -3393,7 +4219,7 @@ fn a_declined_update_asks_only_about_the_fields_it_changed() {
         ids[1],
         &["Paola Neri: il piano di comunicazione di Orsa va esteso anche alla stampa."],
     );
-    decline(&setup, plan, Operation::Update);
+    decline(&setup, ids[1], plan, PLAN_PRINT, Operation::Update);
 
     setup.read(ids[2], &[PLAN_DUE]);
     {
@@ -3409,7 +4235,8 @@ fn a_declined_update_asks_only_about_the_fields_it_changed() {
         assert!(doubts_about(&library, plan, Operation::Update).is_empty());
     }
 
-    // A new text is what the user declined: asked, not applied.
+    // A new text is what the user declined: not applied, and the meeting's action is
+    // recorded next to the plan (0.2.2 asked; ADR 0010).
     setup.read(
         ids[3],
         &["Paola Neri: il piano di comunicazione di Orsa include anche la radio."],
@@ -3417,13 +4244,15 @@ fn a_declined_update_asks_only_about_the_fields_it_changed() {
     setup.runner.stop();
     let library = setup.lib();
     assert_eq!(library.item(plan).unwrap().item.text, PLAN_TEXT);
-    one_doubt_about(&library, plan, Operation::Update);
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert!(recorded(&library, PLAN_FOR_RADIO.text));
 }
 
 /// S2, the other way: "no" to a deadline for Paola's plan. A later meeting sure of another
-/// deadline changes the field the user declined: asked, not applied.
+/// deadline changes the field the user declined: not applied, and recorded next to the
+/// plan (0.2.2 asked; ADR 0010).
 #[test]
-fn a_declined_deadline_makes_a_later_deadline_asked() {
+fn a_declined_deadline_keeps_a_later_deadline_off_the_plan() {
     let server = MockServer::start_with(plan_deadlines);
     let setup = Setup::new(&server);
     let ids = {
@@ -3436,7 +4265,7 @@ fn a_declined_deadline_makes_a_later_deadline_asked() {
         ids[1],
         &["Paola Neri: il piano di comunicazione di Orsa va consegnato entro il 5 dicembre."],
     );
-    decline(&setup, plan, Operation::Update);
+    decline(&setup, ids[1], plan, PLAN_TEXT_AGAIN, Operation::Update);
 
     setup.read(
         ids[2],
@@ -3445,11 +4274,12 @@ fn a_declined_deadline_makes_a_later_deadline_asked() {
     setup.runner.stop();
     let library = setup.lib();
     assert_eq!(library.item(plan).unwrap().item.due_on, None);
-    let asked = one_doubt_about(&library, plan, Operation::Update);
-    assert_eq!(
-        proposal(&asked).after.get("due_on"),
-        Some(&json!("2026-12-19"))
-    );
+    assert!(library.open_doubts().unwrap().is_empty());
+    let due: Vec<Option<String>> = actions_with_text(&library, PLAN_TEXT_AGAIN)
+        .into_iter()
+        .map(|a| a.due_on)
+        .collect();
+    assert!(due.contains(&Some("2026-12-19".to_owned())), "{due:?}");
 }
 
 const PLAN_SAID_AGAIN_QUOTE: &str = "il piano di comunicazione di Orsa se ne riparla";
@@ -3852,11 +4682,14 @@ fn a_refusal_asked_with_the_items_own_text_still_refuses() {
     );
 }
 
-/// #171, third review N4 (b): an earlier run of the meeting asked, before this release,
-/// about a deadline for the plan in its own text. Transcribed again, the meeting proposes
-/// it without the text: the same question, so that doubt stays and no other is asked.
+/// #171, third review N4 (b): an earlier run of the meeting asked, in 0.2.1, about a
+/// deadline for the plan in its own text, and the doubt is still open (migration 0012
+/// closes such doubts; one may be left by a library opened in between). Transcribed
+/// again, the meeting proposes the same deadline, unsure: the curator no longer asks
+/// about it (ADR 0010), so that doubt no longer applies, the plan keeps no deadline, and
+/// the deadline is recorded next to it.
 #[test]
-fn a_doubt_of_an_earlier_run_asked_with_the_items_own_text_stays() {
+fn a_doubt_of_an_earlier_run_about_an_item_is_closed_by_a_later_read() {
     let server = MockServer::start_with(plan_deadlines);
     let setup = Setup::new(&server);
     let ids = {
@@ -3878,11 +4711,19 @@ fn a_doubt_of_an_earlier_run_asked_with_the_items_own_text_stays() {
     setup.runner.stop();
     let library = setup.lib();
     assert_eq!(library.item(plan).unwrap().item.due_on, None);
-    assert_eq!(
-        one_doubt_about(&library, plan, Operation::Update).id,
-        earlier
-    );
-    assert_eq!(library.open_doubts().unwrap().len(), 1);
+    assert!(library.open_doubts().unwrap().is_empty());
+    let earlier = library
+        .doubts_of_kind(DoubtKind::Item)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.id == earlier)
+        .unwrap();
+    assert_eq!(earlier.state, DoubtState::Obsolete);
+    let due: Vec<Option<String>> = actions_with_text(&library, PLAN_TEXT_AGAIN)
+        .into_iter()
+        .map(|a| a.due_on)
+        .collect();
+    assert_eq!(due, [Some("2026-12-05".to_owned())]);
 }
 
 /// #171, third review N2: two "no" about the meeting to deadlines for the plan, the first
@@ -3937,4 +4778,31 @@ fn a_refusal_asked_with_the_items_own_text_is_retired_by_a_later_one() {
         "{:#?}",
         library.open_doubts().unwrap()
     );
+}
+
+#[test]
+fn another_source_can_create_a_person_with_a_name_previously_removed() {
+    let server = MockServer::start_with(people_by_read(vec![
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Grafica",
+            "Giulia Ferri della grafica"
+        )]),
+        json!([person_with_role(
+            "Giulia Ferri",
+            "Contabile",
+            "Giulia Ferri presenta le fatture"
+        )]),
+    ]));
+    let setup = Setup::new(&server);
+    let ids = meetings(&mut setup.lib(), 2);
+    setup.read(ids[0], &[GIULIA]);
+    remove_person(&setup, "Giulia Ferri");
+    setup.read(ids[1], &["Giulia Ferri presenta le fatture."]);
+    setup.runner.stop();
+    let library = setup.lib();
+    let people = others(&library);
+    assert_eq!(named(&people, "Giulia Ferri").len(), 1);
+    assert_eq!(named(&people, "Giulia Ferri")[0].role, "Contabile");
+    assert!(library.open_doubts().unwrap().is_empty());
 }

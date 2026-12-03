@@ -133,9 +133,9 @@ pub struct ModelSettingsInput {
     pub output_price_micros: Option<u64>,
 }
 
-/// A provider error as a code; the detail (never the key) goes to the log.
+/// A provider error as a code for the frontend and diagnostics.
 fn provider_code(err: ProviderError) -> String {
-    eprintln!("trama: provider operation failed: {err}");
+    trama_core::diagnostic!("WARN", "provider operation failed: {}", err.code());
     err.code().to_owned()
 }
 
@@ -151,7 +151,7 @@ fn has_key(provider: &Provider) -> bool {
     provider.key_ref.as_deref().is_some_and(|service| {
         Keychain
             .get(service)
-            .inspect_err(|err| eprintln!("trama: cannot read a provider key: {err}"))
+            .inspect_err(|_| trama_core::diagnostic!("WARN", "cannot read a provider key"))
             .is_ok_and(|key| key.is_some())
     })
 }

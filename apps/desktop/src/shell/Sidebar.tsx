@@ -7,7 +7,7 @@ import { ProjectStylePicker } from '../knowledge/ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import { spring } from '../motion';
 import { Hint } from '../ui/Hint';
-import { MagnifyingGlassIcon, SidebarSimpleIcon } from '../ui/icons';
+import { MagnifyingGlassIcon, SidebarSimpleIcon, WarningIcon } from '../ui/icons';
 import { NAV_ITEMS, type NavItem } from './navigation';
 import { SHORTCUTS } from './shortcuts';
 
@@ -21,6 +21,9 @@ interface SidebarProps {
   onNavigate: (screen: NavItem['id']) => void;
   /** Confirmed projects that are not archived, listed below the main items. */
   projects?: readonly Project[];
+  /** The projects could not be read: a row says so, and reads them again. */
+  projectsFailed?: boolean;
+  onRetryProjects?: () => void;
   onOpenProject?: (id: string) => void;
   /** A new icon or colour picked for a project. */
   onProjectStyle?: (id: string, changes: { icon?: string; color?: ProjectColor }) => void;
@@ -56,6 +59,8 @@ export function Sidebar({
   counts = {},
   onNavigate,
   projects = [],
+  projectsFailed = false,
+  onRetryProjects,
   onOpenProject,
   onProjectStyle,
   onToggle,
@@ -152,11 +157,13 @@ export function Sidebar({
         </Hint>
         <nav className="side-nav" aria-label={t('nav-label')} onKeyDown={onNavKeyDown}>
           {NAV_ITEMS.filter((nav) => nav.place === 'main').map((nav) => item(nav))}
+          {(projects.length > 0 || projectsFailed) && (
+            <div className="side-slabel" aria-hidden>
+              {t('nav-projects')}
+            </div>
+          )}
           {projects.length > 0 && (
             <>
-              <div className="side-slabel" aria-hidden>
-                {t('nav-projects')}
-              </div>
               {projects.map((project) => {
                 const current = project.id === activeProjectId;
                 const color = projectColorClass(project.color);
@@ -199,6 +206,16 @@ export function Sidebar({
                 );
               })}
             </>
+          )}
+          {projectsFailed && (
+            // The projects could not be read: say so rather than list none (FE-08). The
+            // ones read before stay above it.
+            <Hint label={t('nav-projects-failed')} isDisabled={!collapsed}>
+              <Button className="side-item side-failed" onPress={onRetryProjects}>
+                <WarningIcon className="side-ic" aria-hidden />
+                <span className="side-label">{t('nav-projects-failed')}</span>
+              </Button>
+            </Hint>
           )}
           <div className="side-grow" />
           {NAV_ITEMS.filter((nav) => nav.place === 'bottom').map((nav) =>

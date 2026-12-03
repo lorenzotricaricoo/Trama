@@ -133,14 +133,15 @@ pub fn get_meeting(core: State<'_, Core>, id: String) -> Result<MeetingPayload, 
 }
 
 /// Transcribes a meeting again from its audio, after a failure without a job to retry
-/// (the app stopped while recording, for example). Returns the queued job.
+/// (the app stopped while recording, for example). Returns the queued job. A meeting
+/// whose audio was deleted is refused with `audio_missing` and keeps its transcript.
 #[tauri::command]
 pub fn retranscribe(core: State<'_, Core>, id: String) -> Result<JobPayload, String> {
     let id = Id::parse_str(&id).map_err(|_| format!("invalid meeting id {id:?}"))?;
     enqueue_transcription(&core.library, id, |id| {
         core.runner
             .enqueue(JobKind::Transcribe, id)
-            .map_err(|err| err.to_string())
+            .map_err(crate::jobs::job_storage_error)
     })
 }
 
@@ -226,6 +227,32 @@ mod tests {
             Err("stop".to_owned())
         });
         assert!(queued.get());
+    }
+
+    #[test]
+    fn transcribing_again_without_the_audio_is_refused_with_its_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let source = library.create_meeting("it", 1_000).unwrap();
+        library
+            .set_meeting_status(source.id, MeetingStatus::Processing, Some(1_000))
+            .unwrap();
+        library
+            .complete_transcription(source.id, "test-engine", &[])
+            .unwrap();
+        library.mark_audio_deleted(source.id).unwrap();
+        let shared: SharedLibrary = std::sync::Arc::new(std::sync::Mutex::new(library));
+        // The command's own mapping, on the core's refusal.
+        let err = enqueue_transcription(&shared, source.id, |id| {
+            lock(&shared)
+                .enqueue_job(JobKind::Transcribe, id)
+                .map_err(crate::jobs::job_storage_error)
+        })
+        .unwrap_err();
+        assert_eq!(err, trama_core::transcription::error_code::AUDIO_MISSING);
+        let payload = read(&lock(&shared), source.id).unwrap();
+        assert_eq!(payload.status, "ready");
+        assert!(lock(&shared).active_jobs().unwrap().is_empty());
     }
 
     #[test]

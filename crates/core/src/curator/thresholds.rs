@@ -1,5 +1,9 @@
-//! Review thresholds (ADR 0009, "What it may do on its own"): a change whose confidence
-//! is at or above the threshold is applied on its own, one below it becomes a doubt.
+//! Review thresholds (ADR 0009, "What it may do on its own"; ADR 0010): an assignment to
+//! a known project whose confidence is at or above the threshold is applied on its own,
+//! one below it becomes a doubt. Closing or updating a known action and replacing a known
+//! decision are made at or above it, and not made below it (the new item is recorded on
+//! its own). New items are recorded whatever their confidence: their thresholds are kept
+//! for the evaluation, which reports how right the items at or above them are.
 //!
 //! The threshold depends on the extraction model and on the kind of change. The values
 //! are calibrated on the evaluation set (`evals/curator/thresholds.json`, kept equal to

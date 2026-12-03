@@ -170,8 +170,9 @@ impl WritePage {
                 return Err(JobError::stopped());
             }
             let stored = library.add_page_version(page_id, &version)?;
-            eprintln!(
-                "trama: wrote version {} of page {page_id}: empty, nothing left to say",
+            crate::diagnostic!(
+                "INFO",
+                "wrote version {} of page {page_id}: empty, nothing left to say",
                 stored.number
             );
             return Ok(());
@@ -227,13 +228,13 @@ impl WritePage {
             return Err(JobError::stopped());
         }
         let stored = library.add_page_version(page_id, &version)?;
-        eprintln!(
-            "trama: wrote version {} of page {page_id}: {} sections written, {} copied, {} left out without a citation ({}), {} sentences dropped",
+        crate::diagnostic!(
+            "INFO",
+            "wrote version {} of page {page_id}: {} sections written, {} copied, {} left out without a citation, {} sentences dropped",
             stored.number,
             plan.rewrite.len() - left_out.len(),
             plan.copied.len(),
             left_out.len(),
-            left_out.join(", "),
             written.dropped,
         );
         Ok(())
@@ -257,7 +258,11 @@ impl JobHandler for WritePage {
         if result.is_err()
             && let Err(err) = ctx.library().restore_page_stale(page_id, stale_since)
         {
-            eprintln!("trama: cannot mark page {page_id} stale again: {err}");
+            crate::diagnostic!(
+                "WARN",
+                "cannot mark page {page_id} stale again: {}",
+                err.code()
+            );
         }
         ctx.progress(1.0);
         result

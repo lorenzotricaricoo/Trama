@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { useProviders } from '../settings/ProvidersSection';
 import { api, errorCode, type Provider, type TaskModel } from '../settings/api';
 import { ErrorText, Row, SelectField } from '../settings/ui';
@@ -83,21 +84,18 @@ export function CuratorWelcome({ isOpen, onClose }: { isOpen: boolean; onClose: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    let active = true;
-    profileApi
-      .get()
-      .then((person) => {
-        if (!active) return;
-        setProfile(profileOf(person));
-        setSaved(profileOf(person));
-      })
-      .catch((err: unknown) => console.error('Cannot read the profile', err));
-    return () => {
-      active = false;
-    };
-  }, [isOpen]);
+  // Read once it opens: from then on the fields hold what the user types.
+  const profileRead = useCoreQuery(
+    () => (isOpen ? profileApi.get() : Promise.resolve(null)),
+    [isOpen],
+    { kinds: READ_ONCE },
+  );
+  const [read, setRead] = useState<unknown>(null);
+  if (profileRead.data && profileRead.data !== read) {
+    setRead(profileRead.data);
+    setProfile(profileOf(profileRead.data));
+    setSaved(profileOf(profileRead.data));
+  }
 
   const list = providers.providers ?? [];
   const choice = (task: CuratorTask) => picked[task] ?? proposedModel(task, list, providers.tasks);

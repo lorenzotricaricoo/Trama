@@ -26,6 +26,11 @@
 //! and one at a time, in the same idle time ([`Library::next_backlog_reread`]). The pass
 //! is recorded when it starts ([`setting_key::CURATOR_BACKLOG_REREAD`]); everything else
 //! is derived from the curations and jobs, so it survives a restart too.
+//!
+//! Clearing what the curator knows (#153) makes every source the backlog again, but
+//! records that pass as started before any curation, so it has nothing to read: each
+//! source is read once, by the backlog or by its own job
+//! ([`Library::clear_curator_knowledge`]).
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -267,8 +272,22 @@ impl Library {
         if !backlog.is_finished() {
             return Ok(None);
         }
-        Ok(match self.backlog_reread_mark()? {
-            Some(mark) => Some(mark),
+        Ok(match self.setting(setting_key::CURATOR_BACKLOG_REREAD)? {
+            Some(value) => match Id::parse_str(value.trim()) {
+                Ok(mark) => Some(mark),
+                Err(_) => {
+                    // Ids sort by creation and no curation comes before the nil id: the
+                    // pass is done, without reading (and paying for) every source again.
+                    crate::diagnostic!(
+                        "WARN",
+                        "unreadable {}: the pass is taken as done",
+                        setting_key::CURATOR_BACKLOG_REREAD
+                    );
+                    let done = Id::nil();
+                    self.set_setting(setting_key::CURATOR_BACKLOG_REREAD, &done.to_string())?;
+                    Some(done)
+                }
+            },
             None if backlog.total == 0 => None,
             None => {
                 let mark = new_id();
@@ -376,11 +395,14 @@ impl Library {
         )?)
     }
 
-    /// The id recorded when the pass after the backlog started, if it did.
+    /// The id recorded when the pass after the backlog started, if it did. A value that
+    /// can't be read means the pass is done (the nil id, before every curation): reading
+    /// it as "not started" would read, and pay for, every source again (CU-20).
+    /// [`Library::start_backlog_reread`] logs it and writes the nil id in its place.
     pub(super) fn backlog_reread_mark(&self) -> Result<Option<Id>> {
         Ok(self
             .setting(setting_key::CURATOR_BACKLOG_REREAD)?
-            .and_then(|value| Id::parse_str(value.trim()).ok()))
+            .map(|value| Id::parse_str(value.trim()).unwrap_or_else(|_| Id::nil())))
     }
 
     /// The queued or running `curate` job on a live backlog source, the oldest source

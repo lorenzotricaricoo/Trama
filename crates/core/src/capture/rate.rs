@@ -81,6 +81,24 @@ impl RateWatch {
         self.rate
     }
 
+    /// Host time and mark up to which the stream is known to deliver at
+    /// [`rate`](Self::rate): its first buffer, the end of the last window that measured
+    /// that rate, or the last gap. What came after may still turn out to be at another
+    /// rate.
+    pub fn settled(&self) -> (f64, u64) {
+        self.settled
+    }
+
+    /// The writer put `frames` of silence before the buffer just observed (the time lost
+    /// at the wrong rate, after a [`RateChange`]): the marks taken with it move by as
+    /// much, so the next check counts from where that buffer really starts.
+    pub fn padded(&mut self, frames: u64) {
+        self.settled.1 += frames;
+        if let Some((_, mark)) = &mut self.window {
+            *mark += frames;
+        }
+    }
+
     /// Takes the next buffer, of `frames` frames whose first was captured at `host_ns`,
     /// before it is written; `mark` is remembered with it. Returns the new rate when the
     /// stream turns out to deliver at another rate than [`rate`](Self::rate).

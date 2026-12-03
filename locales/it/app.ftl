@@ -29,6 +29,20 @@ record-note-placeholder = Scrivi un appunto: si aggancia al minuto
 record-note-label = Appunto
 record-notes-label = Appunti
 record-note-failed = Appunto non salvato: il testo è tornato nel campo, riprova.
+# Un appunto già preso. $at è il suo momento nella registrazione, come lo mostra il timer (01:05).
+record-note-edit = Modifica l'appunto al minuto { $at }
+record-note-delete = Elimina l'appunto al minuto { $at }
+record-note-edit-field = Appunto al minuto { $at }
+# Nel campo di un appunto in modifica, quando è vuoto: un appunto vuoto non si salva.
+record-note-edit-empty = Esc lascia il testo com'era
+record-note-save = Salva la modifica
+record-note-cancel = Annulla la modifica
+record-note-edit-failed = Modifica non salvata: il testo è ancora qui, riprova.
+record-note-delete-failed = Appunto non eliminato, riprova.
+# Fino allo stop della registrazione.
+record-note-deleted = Appunto al minuto { $at } eliminato
+record-note-undo = Annulla
+record-note-undo-failed = Appunto non ripristinato, riprova.
 record-reduce = Riduci
 record-expand = Espandi
 record-stop = Stop
@@ -39,6 +53,14 @@ record-notice-interrupted = Dispositivo audio perso: riprovo a collegarlo, la re
 record-notice-frames-dropped = Il Mac è sotto sforzo: qualche istante di audio potrebbe mancare.
 record-notice-write-failed = Non riesco a scrivere l'audio: il disco potrebbe essere pieno.
 record-notice-track-size-limit = La registrazione ha raggiunto la durata massima di una traccia.
+# Il pannello dopo che la registrazione si è fermata da sola. $clock è il tempo registrato, come 12:34.
+record-failed-title = Registrazione interrotta
+record-failed-capture = Qualcosa è andato storto nel salvare l'audio, quindi la registrazione si è fermata a { $clock }.
+record-failed-generic = Qualcosa è andato storto ({ $code }), quindi la registrazione si è fermata a { $clock }.
+record-failed-saved = Tutto quello che è stato registrato fino a quel momento è salvato, e il meeting è in trascrizione.
+record-failed-kept = Tutto quello che è stato registrato fino a quel momento è conservato: puoi trascriverlo dalla pagina del meeting.
+record-failed-again = Per continuare, avvia una nuova registrazione.
+record-close = Chiudi
 
 ## Errori della registrazione
 
@@ -52,6 +74,8 @@ record-error-write-failed = Non riesco a scrivere l'audio: il disco potrebbe ess
 record-error-track-size-limit = La registrazione ha superato la durata massima di una traccia.
 record-error-storage-failed = Non riesco a salvare il meeting nella libreria.
 record-error-already-recording = Una registrazione è già in corso.
+record-error-capture-failed = Non è stato possibile avviare la registrazione. Riprova.
+record-error-stopped-at-start = La registrazione si è fermata appena avviata: la finestra di registrazione dice cosa è stato salvato.
 record-error-generic = La registrazione non è riuscita ({ $code }).
 
 ## Barra in alto e avvisi
@@ -69,6 +93,8 @@ job-queued = In attesa
 job-waiting-curator-model = Scegli un modello per il curatore
 # Il curatore legge le fonti registrate prima di lui, dalla più vecchia (lette o abbandonate, sul totale).
 job-backlog = Lettura delle fonti precedenti: { $done } di { $total }
+# Non è stato possibile leggere i progressi sulle fonti precedenti; un pulsante li rilegge.
+job-backlog-failed = Non riesco a leggere i progressi del curatore.
 # Lo stesso, in pausa fino al mese prossimo o finché il budget non viene alzato (Impostazioni › Provider e modelli › Consumi e budget).
 job-backlog-paused-budget = Budget raggiunto: fonti precedenti in pausa a { $done } di { $total }
 # Altre elaborazioni in corso oltre a quella mostrata.
@@ -87,6 +113,8 @@ command-group-items = Ricavato dal curatore
 command-group-sources = Nelle fonti
 command-empty-title = Nessun risultato
 command-empty-body = Prova con il nome di un progetto, di una persona o di un meeting.
+command-search-failed-all = Non riesco a cercare.
+command-search-failed = Non riesco a cercare dappertutto: potrebbero mancare dei risultati.
 # Accanto a un progetto trovato dalla ricerca.
 command-hint-project = Progetto
 # Sotto un progetto o una persona trovati con un altro nome.
@@ -105,6 +133,10 @@ key-escape = esc
 
 welcome-title = Benvenuto in { -brand }
 home-empty-title = La tua panoramica parte da qui
+home-load-failed = Non riesco a leggere la libreria.
+home-load-failed-body = I tuoi meeting e le tue note sono ancora lì. Riprova tra poco.
+home-sources-failed = Non riesco a leggere le ultime fonti.
+home-curator-failed = Non riesco a leggere quello che ha fatto il curatore.
 home-empty-body = Qui compariranno gli ultimi meeting e le note recenti. Inizia registrando un meeting o scrivendo una nota.
 sources-description = Meeting, note e documenti, tenuti così come li hai portati.
 sources-empty-title = Qui arriva tutto quello che porti in { -brand }
@@ -151,6 +183,24 @@ home-changes = Modifiche del curatore
 home-changes-meta = ogni modifica si può annullare
 home-changes-empty-title = Nessuna modifica recente
 home-changes-empty-body = Quando il curatore archivia qualcosa lo vedi qui.
+# La riga piegata delle modifiche su elementi meno certi (ADR 0010): "modifiche" è
+# femminile, a differenza degli elementi delle liste (less-certain-*).
+home-less-certain-more = { $count ->
+    [one] Un'altra, meno certa
+   *[other] Altre { $count }, meno certe
+}
+# La riga piegata quando non c'è nessuna modifica certa.
+home-less-certain-only = { $count ->
+    [one] 1 meno certa
+   *[other] { $count } meno certe
+}
+# La riga una volta aperta, sopra le modifiche meno certe.
+home-less-certain-open = { $count ->
+    [one] Meno certa · 1
+   *[other] Meno certe · { $count }
+}
+# Sotto le modifiche meno certe, quando sono più di quelle elencate.
+home-less-certain-listed = Mostrate le { $count } più recenti
 home-active-projects = Progetti attivi
 home-all-projects = Tutti
 home-no-projects = Ancora nessun progetto: il curatore li propone in Dubbi.
@@ -184,6 +234,9 @@ sources-column-projects = PROGETTI
 sources-column-when = QUANDO
 sources-column-length = DURATA
 sources-none-of-kind = Ancora niente di questo tipo.
+sources-load-failed = Non riesco a leggere le fonti.
+sources-search-failed = Non riesco a cercare nelle fonti.
+sources-more-failed = Non riesco a leggere altre fonti.
 sources-none-without-project = Ogni fonte appartiene a un progetto.
 sources-none-in-project = Niente di questo tipo in questo progetto.
 # Nella colonna dei progetti, per una fonte che non ne ha.
@@ -241,6 +294,9 @@ note-front-matter = Proprietà
 note-link-failed = Impossibile aprire questo collegamento.
 note-load-failed-title = Impossibile aprire questa nota
 note-load-failed-body = Potrebbe essere stata spostata nel cestino.
+note-load-failed-error = Non è stato possibile leggerla adesso.
+# Il pulsante di una lettura non riuscita: legge di nuovo.
+read-retry = Riprova
 sources-list-label = Fonti
 # Shown when quitting is cancelled because a note could not be saved.
 quit-unsaved = Una nota non è ancora salvata, quindi { -brand } è rimasta aperta. Esci di nuovo entro 30 secondi per uscire comunque.
@@ -344,4 +400,6 @@ meeting-error-language-unsupported = La lingua del meeting non è supportata dal
 meeting-error-cancelled = Trascrizione annullata.
 meeting-error-recording-interrupted = L'app si è chiusa durante la registrazione: l'audio potrebbe essere incompleto.
 meeting-error-write-failed = La registrazione non è stata salvata per intero: il disco potrebbe essere pieno.
+meeting-error-storage-failed = Non è stato possibile salvare la registrazione nella libreria. Il suo audio è conservato: riprova.
+meeting-error-storage-failed-no-audio = Non è stato possibile salvare la registrazione nella libreria.
 meeting-error-generic = La trascrizione non è riuscita ({ $code }).

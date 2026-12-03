@@ -223,7 +223,7 @@ impl TaskModelClient {
             };
             if let Err(err) = lock(&library).record_usage(&record) {
                 // Losing one usage row must not fail a reply that was already paid for.
-                eprintln!("trama: cannot record model usage: {err}");
+                crate::diagnostic!("WARN", "cannot record model usage: {}", err.code());
             }
         });
         self.client = self.client.with_usage_hook(hook).with_request_guard(guard);

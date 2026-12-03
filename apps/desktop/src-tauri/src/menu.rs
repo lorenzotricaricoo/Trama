@@ -349,8 +349,11 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     let Some(command) = ShellCommand::from_id(id) else {
         return;
     };
-    if let Err(err) = app.emit_to(MAIN_WINDOW, MENU_COMMAND_EVENT, command.id()) {
-        eprintln!("trama: cannot send the menu command {id}: {err}");
+    if app
+        .emit_to(MAIN_WINDOW, MENU_COMMAND_EVENT, command.id())
+        .is_err()
+    {
+        trama_core::diagnostic!("WARN", "cannot send the menu command {id}");
     }
 }
 
@@ -381,8 +384,8 @@ pub fn set_menu_state<R: Runtime>(app: AppHandle<R>, state: MenuState) -> Result
                 item.set_enabled(now.enabled)
             }
         });
-        if let Err(err) = result {
-            eprintln!("trama: cannot update the menu item {}: {err}", command.id());
+        if result.is_err() {
+            trama_core::diagnostic!("WARN", "cannot update the menu item {}", command.id());
             return Err(crate::settings::INTERNAL_ERROR.to_owned());
         }
     }

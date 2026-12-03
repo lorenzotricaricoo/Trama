@@ -49,10 +49,10 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
   owner and due date), requirements and open questions. Each project and person has a
   page written from your sources, where every statement cites the meeting or note it
   comes from.
-- **The last word is yours**: what the curator is not sure of becomes a question in the
-  doubts queue, with the evidence and its proposal. Every change is in the page's
-  history and can be undone; you can close an action by hand or write a note to the
-  curator, and later runs respect it.
+- **The last word is yours**: the curator asks only about projects and people, in the
+  doubts queue, with the evidence and its proposal; the rest it records with how sure
+  it is. Every change is in the page's history and can be undone; you can close an
+  action by hand or write a note to the curator, and later runs respect it.
 - **Meeting recording**: microphone and system audio on two aligned tracks, with a
   small recording window for the timer, the levels and notes taken during the call.
 - **Local transcription**: both tracks become one timeline, in the background; the audio
@@ -111,7 +111,7 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 
 | Platform | Status |
 |----------|--------|
-| macOS    | **0.2.2** — macOS 14.2 or later, Apple silicon |
+| macOS    | **0.2.3** — macOS 14.2 or later, Apple silicon |
 | Windows  | Planned |
 
 Next, in phase 3: a chat over everything Trama knows, with citations; a connection to

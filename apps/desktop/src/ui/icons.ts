@@ -3,6 +3,7 @@
  * Imported one by one so that the bundle and the tests load only what is used.
  */
 export { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft';
+export { CaretRightIcon } from '@phosphor-icons/react/dist/csr/CaretRight';
 export { GearIcon } from '@phosphor-icons/react/dist/csr/Gear';
 export { HouseIcon } from '@phosphor-icons/react/dist/csr/House';
 export { NoteIcon } from '@phosphor-icons/react/dist/csr/Note';

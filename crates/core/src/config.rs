@@ -235,21 +235,21 @@ impl AppConfig {
             notice: None,
             save_blocked: false,
         };
+        // A code for the diagnostic log, never the path nor the text.
         let problem = match fs::read_to_string(path) {
             Ok(text) => match Self::try_parse(&text) {
                 Some(config) => return ok(config),
-                None => "not a JSON object".to_owned(),
+                None => "not_a_json_object".to_owned(),
             },
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return ok(Self::default()),
-            Err(err) => err.to_string(),
+            Err(err) => format!("io:{:?}", err.kind()),
         };
         let aside = corrupt_path(path);
         match fs::rename(path, &aside) {
             Ok(()) => {
-                eprintln!(
-                    "trama: cannot read {} ({problem}); kept as {} and using the defaults",
-                    path.display(),
-                    aside.display()
+                crate::diagnostic!(
+                    "WARN",
+                    "unreadable settings ({problem}) set aside; using the defaults"
                 );
                 LoadedConfig {
                     config: Self::default(),
@@ -258,10 +258,10 @@ impl AppConfig {
                 }
             }
             Err(err) => {
-                eprintln!(
-                    "trama: cannot read {} ({problem}) nor set it aside ({err}); \
-                     using the defaults without saving",
-                    path.display()
+                crate::diagnostic!(
+                    "WARN",
+                    "unreadable settings ({problem}) could not be set aside (io:{:?}); saving disabled",
+                    err.kind()
                 );
                 LoadedConfig {
                     config: Self::default(),

@@ -92,6 +92,10 @@ pub mod error_code {
     pub const INVALID_WAV: &str = "invalid_wav";
     /// An internal thread failed; a bug.
     pub const INTERNAL: &str = "internal";
+    /// The writer or the supervisor of a track failed while recording (a bug): the
+    /// recording stopped by itself, keeping what was written until then
+    /// ([`super::CaptureEvent::Failed`]).
+    pub const CAPTURE_FAILED: &str = "capture_failed";
 }
 
 /// What went wrong, as a stable code plus technical detail for diagnostics.
@@ -258,6 +262,15 @@ pub enum CaptureEvent {
     /// A warning or a failure of the track that does not stop the other one: silence
     /// since the start, dropped frames, write errors, the size limit.
     TrackProblem {
+        source: Source,
+        code: &'static str,
+        detail: String,
+    },
+    /// A capture thread of `source` failed ([`error_code::CAPTURE_FAILED`]): the
+    /// recording cannot go on. Both streams are closed and nothing more is written; the
+    /// audio written until then stays on disk. Sent once; call [`Recording::stop`] to
+    /// finish the files ([`Recording::failed`] says the same).
+    Failed {
         source: Source,
         code: &'static str,
         detail: String,

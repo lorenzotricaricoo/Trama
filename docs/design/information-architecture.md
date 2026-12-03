@@ -12,7 +12,7 @@ What Trama shows and how the user moves through it. This document covers the
 | **Summary** | A short summary, a title and key points for each source, generated through the provider | Trama | 1 |
 | **Project** | The main unit of knowledge, with its own page | The curator | 2 |
 | **Person** | A page with role, projects, actions and where the person is mentioned | The curator | 2 |
-| **Decision, action, requirement, open question** | The items inside pages, each citing its source | The curator (the user can close an action and edit items) | 2 |
+| **Decision, action, requirement, open question** | The items inside pages, each citing its source; the less certain ones are folded (see *Less certain items*) | The curator (the user can close an action and edit items) | 2 |
 | **Doubt** | A question from the curator, with options and evidence, answered with one click | The curator | 2 |
 | **Change** | An entry in the history: what changed, why and from which source, or "by you". Can be undone | The curator and the user | 2 |
 | **Note to the curator** | A correction or some context the user writes on a project, a person or an item; the curator takes it into account from then on | The user | 2 |
@@ -74,7 +74,7 @@ Always available:
 | **Sources** | Table: title, type, date, duration, projects, status (for example "transcribing 62%"). Each row has a context menu (open, move to trash), and ⌫ moves the focused row to the trash. The **Trash** filter lists the sources in the trash, when each was moved and when it goes for good, with *Restore* and *Delete for good*. See *Trash* below | 1 |
 | **Meeting** | A "…" menu with *Move to trash*. Title (generated, editable), summary and key points with timestamps, transcript with the two tracks (me / others) and the notes taken while recording. Audio player only if audio is kept. From phase 2: linked projects and people, and what the curator extracted | 1 |
 | **Note** | Markdown editor with automatic saving, and a "…" menu with *Move to trash* | 1 |
-| **Recording window** | Small floating window: timer, levels of the two tracks, a field for notes pinned to the current minute, stop | 1 |
+| **Recording window** | Small floating window: timer, levels of the two tracks, a field for notes pinned to the current minute, stop. A note taken can be edited in place (Enter saves, Escape cancels, an empty text is not saved; its minute stays) or deleted, with *Undo* until the stop. The window's *Stop* tries to save a note being edited first, for at most about 1.5 s, then stops anyway | 1 |
 | **Menu bar** | See *Navigation* | 1 |
 | **First launch** | Meeting language, microphone and system audio permissions, provider, transcription model download, menu bar and shortcut. See *First launch* below | 1 |
 | **Settings** | Providers and models, transcription, recording, data and privacy, Claude (MCP), general | 1 |
@@ -82,6 +82,44 @@ Always available:
 | **Person page** | Overview with citations, role, projects, actions, where the person is mentioned; notes to the curator; history | 2 |
 | **Doubts** | One question at a time: the source, the evidence quoted with timestamps, the options with the curator's proposal, "skip for now". A new project can be accepted with another name, icon or colour | 2 |
 | **Chat** | Conversation list, answers with numbered citations and their sources, scope of the question | 3 |
+
+### Reading, reading again, failing
+
+Screens follow the knowledge as it changes: a page open when the curator finishes shows
+what it found, with no navigation (see *Knowledge change events* in the data model).
+
+- **While it reads again**, a screen keeps what it shows: no blank, no spinner in place
+  of the list, and the scroll stays where it was. Moving to another project, person,
+  filter or search shows nothing of the previous one.
+- **What the user is writing stays**: the note being typed, a note to the curator being
+  written on a project or person page (also across a failed read and *Try again*), the
+  doubt card open (an answer being edited, or the card on screen when the queue is read
+  again), a Settings form with changes not saved, a note being edited in the recording
+  window (also when its change fails). A fold opened by the user stays open.
+  One case does not: when a read again of a project or person page fails, the failure
+  takes the page's place, and a name or detail being edited on it is lost, like the
+  name typed in *Add another name* or the choice in *Merge into another…*: that dialog
+  opens again empty after *Try again*.
+- **A failed read says so, with *Try again*, never as empty.** Where it stands:
+  - in place of the screen, when there is nothing else to show: project and person
+    pages, a note, a meeting, the Projects and People lists and the doubts read for the
+    first time, Home when nothing could be read;
+  - in place of the tile or the list: Sources and its search, the trash, each tile of
+    Home (latest meetings, recent notes, the doubt, the curator's changes, projects,
+    people), what the curator extracted from a meeting or a note;
+  - as one line above what is still shown: the doubts, the People and Projects lists
+    read again after a change (they may be out of date), the Profile form, the startup
+    notices, the providers with the models per task (one read, one line), the budget
+    and the audio still kept in Settings, a search of the command bar that failed (in
+    part, or all of it);
+  - as one line below the sources already shown, when *Show more* fails;
+  - in the chrome: a row in the sidebar below the projects read before, and a pill in
+    the top bar where the curator's progress goes.
+- **No count where a read failed**: a failed search of Sources shows no counts on its
+  filters. The sidebar shows no count of the doubts before it is read, then keeps the
+  last one when a read again fails.
+- **A change made with *Undo*** says so in a notice, wherever it is made: the icon and
+  colour of a project, from its page or the sidebar, like a rename.
 
 ## Main flows
 
@@ -99,6 +137,7 @@ Always available:
 | F10 | **Import a document** | 3 | Drag the file onto the window or the Dock icon → processing → the document appears in Sources |
 | F11 | **Connect Claude** | 3 | Settings → "Connect to Claude" → MCP configuration to copy, or installed automatically |
 | F12 | **Move a source to the trash** | 2 | Meeting or note page ("…" menu), Sources (context menu or ⌫) or ⌘K on the page → the source leaves the lists and a notice offers *Undo* (= restore) → Sources › Trash → *Restore*, or *Delete for good* after a confirmation |
+| F13 | **Start over** | 2 | Settings › Data and privacy › Library → *Clear what the curator knows…* or *Delete the library…* → confirmation with what goes and what stays → Home, with a notice; after *Clear*, the top bar shows the sources being read again |
 
 ## First launch
 
@@ -154,7 +193,82 @@ not deleted yet.
   was moved and when it goes for good. *Restore* brings one back; *Delete for good* deletes
   it now, with its audio, after a confirmation that says it can't be undone.
 - **After 30 days** a source in the trash is deleted for good, with its audio. The app
-  checks at start and once a day while it runs.
+  checks when it is first idle after starting, then once a day while it runs (time
+  asleep counts).
+
+## Starting over
+
+Two actions in Settings › Data and privacy › Library (flow F13) start over without
+reinstalling. They are not offered from ⌘K.
+
+| Action | Goes | Stays |
+|--------|------|-------|
+| **Clear what the curator knows…** | Projects, people (not the user), items, doubts, history, notes to the curator, pages | The sources with their audio and summaries, those in the trash too; the user's profile; every setting |
+| **Delete the library…** | The whole library folder, moved to the macOS Trash; an empty library takes its place | The user's profile (name, role, other names), the library's settings (meeting language, audio retention, currency, budget), the providers with their Keychain keys and models, the model per task, the month's spend, the app settings and the transcription model |
+
+- **Asking first.** Each opens a confirmation with the counts of what goes (sources,
+  projects, people, doubts) and what stays. *Cancel* has the focus, so Return does not
+  delete. The confirmation of *Clear* says how many sources the curator will read again
+  (not those in the trash), since each takes several calls to the provider.
+- **Not while busy.** While a meeting is recorded or transcribed (or waits to be) both
+  buttons are disabled with the reason, and the core refuses them too.
+- **Reading again.** After *Clear*, every source goes back to the curator, oldest first,
+  as the earlier sources do when the curator is first set up: the top bar shows *Reading
+  earlier sources: X of Y* on every screen, it waits for the next month when the budget is
+  reached, and it waits for a model when the extraction has none. A source added after
+  the clear is read once, by its own job, not by the re-read; and unlike the first
+  backlog, no pass reads sources again once it is over (#117), so every source is read,
+  and paid for, once.
+- **The Trash.** *Delete* moves the folder to the macOS Trash, where it can be put back
+  from the Finder until the Trash is emptied. The library stays locked through the move.
+  It is not moved when the folder holds other files (the user is asked to move them out
+  first; what the Finder adds and the `._` files macOS writes on exFAT or FAT disks don't
+  count), or when the library path is a link (only the link would go). If the move fails
+  nothing changes. If no new library can be made after it, what Trama made in its place
+  (only its own files) is removed and the old library is put back and opened again. If
+  something else took the folder's place meanwhile, it is left alone; then, or if putting
+  it back fails, the app says that the old library is in the Trash.
+- **Afterwards** the window starts again on Home with a notice saying what was done. The
+  curator and the maintenance pass are stopped first, a job of the old library that was
+  running is cancelled, and the first launch is not shown again.
+
+## Less certain items
+
+The curator records every item it finds, with its confidence, and asks nothing about
+items ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.md)). The
+interface reads that confidence through one rule, never as a number: an item is
+**confident** when the user wrote it or edited it, or when the curator was at or above the
+threshold of its model ([data model](../architecture/data-model.md#confident-items)). The
+others are **less certain** (#213).
+
+- **Lists** (decisions, requirements, actions and open questions of a project; the actions
+  of a person): the confident items show as before. Under them, one quiet row folds the
+  others: "12 more, less certain" (it: "Altri 12, meno certi"), with a chevron, in the
+  secondary colour, with no badge and no percentage. Open, it reads "Less certain · 12"
+  and the items are ordinary rows with the same controls, their text in the secondary
+  colour and their state chip muted. A list with only less certain items shows just "6
+  less certain", and no "nothing here" message.
+- **Folded by default**, each list on its own; the choice is not kept. Opening an item from
+  search or a link opens the fold that holds it.
+- **Counts** read only confident items: the header of a project's and a person's list,
+  the project and person rows, the timeline, and on Home the open actions and a project's
+  news.
+- **Home**: the curator's changes about less certain items fold under the confident ones
+  in the same way, each with *Undo* (in Italian the row agrees with "modifiche": "Altre
+  12, meno certe"). Home reads back until it has its six confident changes, however many
+  less certain ones a long meeting recorded after them; it counts every change about a
+  less certain item made since the oldest of the six, lists the latest 100, and says so
+  under them when there are more.
+- **Search**: a less certain item is found like any other, with "less certain" after its
+  kind and project.
+- **Pages**: the overview states as fact only confident items; a less certain one may
+  appear only as something that was mentioned, with its citation. The brief copied from a
+  project lists them apart, as "Less certain (mentioned, not confirmed)", each with its kind
+  and, for an action, whether it is done (`[ ]` or `[x]`).
+- **Becoming confident**: editing an item, or closing an action by hand, makes it
+  confident; moving it to another project or writing a note about it does not. So an
+  uncertain action closed by hand leaves the fold the next time the list is read. Deleting
+  a source for good does not change whether the items it found are confident.
 
 ## Wireframes
 

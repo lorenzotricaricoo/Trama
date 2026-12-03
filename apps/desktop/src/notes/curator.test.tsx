@@ -14,6 +14,9 @@ const core = vi.hoisted(() => ({
   knowledge: null as SourceKnowledge | null,
   /** What the curator says once the note is saved again: an edit after it read it. */
   afterSave: null as SourceKnowledge | null,
+  /** The note cannot be read. */
+  noteFails: false,
+  handlers: new Map<string, (event: { payload: unknown }) => void>(),
 }));
 
 const NOTE_ID = 'note-1';
@@ -32,6 +35,7 @@ vi.mock('@tauri-apps/api/core', () => ({
     core.calls.push({ cmd, args });
     switch (cmd) {
       case 'get_note':
+        if (core.noteFails) return Promise.reject(new Error('disk busy'));
         return Promise.resolve({
           id: NOTE_ID,
           title: 'Roles',
@@ -57,6 +61,20 @@ vi.mock('@tauri-apps/api/core', () => ({
     }
   }),
 }));
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
+    core.handlers.set(name, handler);
+    return Promise.resolve(() => {});
+  }),
+}));
+
+/** Announces a change of the knowledge, as the core does after a write. */
+let revision = 0;
+function changed(kinds: string[]) {
+  revision += 1;
+  act(() => core.handlers.get('knowledge')?.({ payload: { revision, kinds } }));
+}
 
 const ATLAS: Project = {
   id: 'p1',
@@ -91,6 +109,7 @@ function knowledge(overrides: Partial<SourceKnowledge> = {}): SourceKnowledge {
         dueOn: null,
         decidedOn: null,
         closedBy: null,
+        confident: true,
         createdAt: 0,
         citations: [
           {
@@ -115,7 +134,6 @@ function show() {
     onCreated: vi.fn(),
     onOpenProject: vi.fn(),
     onOpenPerson: vi.fn(),
-    onProjectsChanged: vi.fn(),
   };
   render(
     <I18nProvider locale="en">
@@ -148,6 +166,7 @@ beforeEach(() => {
   core.body = BODY;
   core.knowledge = null;
   core.afterSave = null;
+  core.noteFails = false;
   localStorage.clear();
 });
 
@@ -171,6 +190,61 @@ describe('Note page: the curator (phase 2)', () => {
       expect(view.state.sliceDoc(from, to)).toBe(QUOTE);
     });
     expect(view.hasFocus).toBe(true);
+  });
+
+  it('selects the passage of a note imported with Windows line ends', async () => {
+    // The core counts the `\r` of each line end; the editor turns `\r\n` into `\n`.
+    core.body = BODY.replaceAll('\n', '\r\n');
+    const stale = 'what the curator read once';
+    const start = Array.from(core.body).length - 'Ask Giulia for the list of groups'.length;
+    const end = start + 'Ask Giulia'.length;
+    const item = knowledge().items[0];
+    core.knowledge = knowledge({
+      curator: 'stale',
+      items: [
+        {
+          ...item!,
+          citations: [
+            {
+              sourceId: NOTE_ID,
+              role: 'opened',
+              atMs: null,
+              quote: stale,
+              charStart: start,
+              charEnd: end,
+            },
+          ],
+        },
+      ],
+    });
+    const { user } = show();
+    const column = await aside();
+    await user.click(within(column).getByRole('button', { name: `Open the passage “${stale}”` }));
+    const view = await editorView();
+    await waitFor(() => {
+      const { from, to } = view.state.selection.main;
+      expect(view.state.sliceDoc(from, to)).toBe('Ask Giulia');
+    });
+  });
+
+  it('names the passage for a screen reader with spaces, not the separator shown', async () => {
+    const quote = '## Roles for Atlas\n- [ ] Ask Giulia';
+    const item = knowledge().items[0];
+    core.knowledge = knowledge({
+      items: [
+        {
+          ...item!,
+          citations: [
+            { sourceId: NOTE_ID, role: 'opened', atMs: null, quote, charStart: 0, charEnd: 1 },
+          ],
+        },
+      ],
+    });
+    show();
+    const column = await aside();
+    expect(
+      within(column).getByRole('button', { name: 'Open the passage “Roles for Atlas Ask Giulia”' }),
+    ).toBeInTheDocument();
   });
 
   it('finds the passage where it moved, and says so when it is gone', async () => {
@@ -219,7 +293,7 @@ describe('Note page: the curator (phase 2)', () => {
 
   it('shows the projects under the title, and links the note to another', async () => {
     core.knowledge = knowledge();
-    const { user, onOpenProject, onNotice, onProjectsChanged } = show();
+    const { user, onOpenProject, onNotice } = show();
     const column = await aside();
     const chips = screen.getAllByRole('button', { name: 'Atlas' });
     // One under the title, one in the column.
@@ -239,7 +313,82 @@ describe('Note page: the curator (phase 2)', () => {
     await waitFor(() =>
       expect(onNotice).toHaveBeenCalledWith('Added to Hosting.', expect.anything()),
     );
-    expect(onProjectsChanged).toHaveBeenCalled();
+  });
+
+  it('reads the column once after a save, not after every autosave (FE-19)', async () => {
+    core.knowledge = knowledge();
+    core.afterSave = knowledge({ curator: 'stale' });
+    show();
+    await aside();
+    expect(commands('get_source_knowledge')).toHaveLength(1);
+    const view = await editorView();
+    // Each save writes a version: the core announces a change of the sources, as it does.
+    const save = async (text: string, saves: number) => {
+      act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: text } }));
+      await waitFor(() => expect(commands('save_note')).toHaveLength(saves));
+      changed(['sources']);
+      // Time for a read again, if one were coming.
+      await act(() => new Promise((done) => setTimeout(done, 50)));
+    };
+    await save('\nMore.', 1);
+    await waitFor(() => expect(commands('get_source_knowledge')).toHaveLength(2));
+
+    // The column now says it belongs to an earlier version: more saves don't read it again.
+    await save('\nAgain.', 2);
+    await save('\nOnce more.', 3);
+    expect(commands('get_source_knowledge')).toHaveLength(2);
+  });
+
+  it('says when the curator column cannot be read, never that it is empty (FE-08)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.knowledge = null;
+    const { user } = show();
+    const column = await aside();
+    const alert = await within(column).findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t read what the curator extracted.');
+    expect(within(column).queryByText('Nobody mentioned.')).not.toBeInTheDocument();
+
+    core.knowledge = knowledge();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(
+      await within(await aside()).findByText(/Sign-in only through the company SSO/),
+    ).toBeInTheDocument();
+  });
+
+  it('refreshes the column when the curator finishes, leaving the text being written alone', async () => {
+    core.knowledge = knowledge({ curator: 'none', items: [], projects: [], people: [] });
+    const { user } = show();
+    const column = await aside();
+    await user.click(screen.getByRole('radio', { name: 'Write' }));
+    const view = await editorView();
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nTyping' } }));
+
+    core.knowledge = knowledge();
+    changed(['items']);
+    expect(
+      await within(column).findByText(/Sign-in only through the company SSO/),
+    ).toBeInTheDocument();
+    expect(view.state.doc.toString()).toBe(`${BODY}\nTyping`);
+    // The note itself is not read again: its text belongs to the editor.
+    expect(commands('get_note')).toHaveLength(1);
+  });
+
+  it('says the note could not be read, never an empty note (FE-08)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    core.noteFails = true;
+    core.knowledge = knowledge();
+    const { user } = show();
+    const title = await screen.findByRole('heading', {
+      level: 1,
+      name: /This note can.t be opened/,
+    });
+    const alert = title.closest<HTMLElement>('[role="alert"]')!;
+    expect(alert).toHaveTextContent('It could not be read just now.');
+    expect(screen.queryByRole('textbox', { name: 'Note text', hidden: true })).toBeNull();
+
+    core.noteFails = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: /Roles/ })).toBeInTheDocument();
   });
 
   it('closes the column for the editor, and remembers it', async () => {

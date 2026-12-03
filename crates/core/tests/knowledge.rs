@@ -1860,7 +1860,9 @@ fn deleting_a_recording_note_keeps_the_quote() {
             )
             .unwrap(),
     );
-    library.delete_recording_note(recording_note.id).unwrap();
+    library
+        .delete_recording_note(meeting.id, recording_note.id)
+        .unwrap();
     let evidence = library.item(change.target_id).unwrap().evidence;
     assert_eq!(evidence.len(), 2);
     assert_eq!(evidence[0].segment_id, Some(segment));

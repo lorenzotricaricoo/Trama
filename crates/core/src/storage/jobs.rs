@@ -36,6 +36,11 @@ pub const JOB_ERROR_BUDGET_EXCEEDED: &str = "budget_exceeded";
 /// ([`Library::set_task_model`]).
 pub const JOB_ERROR_NO_MODEL: &str = "no_model_for_task";
 
+/// Error code of a job put back in the queue because its source went to the trash after
+/// the job was claimed, before it did anything (#171). Like a job queued on a source in
+/// the trash, it is not claimed again until the source is restored.
+pub const JOB_ERROR_SOURCE_IN_TRASH: &str = "source_in_trash";
+
 /// `run_after` of a job that waits for something the user does, not for a time.
 pub const JOB_WAITS_FOR_USER: Timestamp = Timestamp::MAX;
 
@@ -50,8 +55,8 @@ text_enum! {
         DeleteAudio = "delete_audio",
         /// Run the curator on a source's current sealed version (phase 2).
         Curate = "curate",
-        /// The curator's periodic pass over the whole knowledge (duplicates, conflicts,
-        /// stale actions); it has no target.
+        /// The curator's periodic pass over the whole knowledge (people and projects
+        /// created twice); it has no target.
         Maintain = "maintain",
         /// Write a new version of a stale project or person page (phase 2); the target is
         /// a page.
@@ -123,7 +128,12 @@ impl Job {
 pub struct Recovery {
     /// Jobs that were running, put back in the queue in their original place.
     pub requeued_jobs: Vec<Id>,
-    /// Jobs that were running on their last attempt, marked failed.
+    /// Transcription jobs queued for meetings found `processing` with none: stopped by a
+    /// version that wrote the status and queued the job in two steps, and died between
+    /// them (#199, B21).
+    pub missing_transcriptions: Vec<Id>,
+    /// Jobs that were running on their last attempt, marked failed. A transcription among
+    /// them also fails its meeting, still `processing`, with [`JOB_ERROR_INTERRUPTED`].
     pub failed_jobs: Vec<Id>,
     /// Meetings that were recording, marked failed with
     /// [`meeting_error::RECORDING_INTERRUPTED`].
@@ -134,6 +144,7 @@ impl Recovery {
     pub fn is_empty(&self) -> bool {
         self.requeued_jobs.is_empty()
             && self.failed_jobs.is_empty()
+            && self.missing_transcriptions.is_empty()
             && self.interrupted_recordings.is_empty()
     }
 }
@@ -162,6 +173,31 @@ fn job_row(row: &Row<'_>) -> rusqlite::Result<Job> {
         updated_at: row.get(10)?,
         finished_at: row.get(11)?,
     })
+}
+
+fn insert_job(conn: &Connection, kind: JobKind, target_id: Id, now: Timestamp) -> Result<Id> {
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO job (id, kind, target_id, state, max_attempts, run_after, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?5, ?5)",
+        params![id.to_string(), kind.as_str(), target_id.to_string(), JOB_MAX_ATTEMPTS, now],
+    )?;
+    Ok(id)
+}
+
+/// Refuses to transcribe a meeting whose audio was deleted (#199, B13): the job could
+/// only fail, and its failure would hide the transcript the meeting has.
+fn check_audio(conn: &Connection, kind: JobKind, target_id: Id) -> Result<()> {
+    if kind == JobKind::Transcribe
+        && conn.query_row(
+            "SELECT audio_deleted_at IS NOT NULL FROM meeting WHERE source_id = ?1",
+            [target_id.to_string()],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return Err(StorageError::MeetingAudioDeleted);
+    }
+    Ok(())
 }
 
 fn load_job(conn: &Connection, id: Id) -> Result<Job> {
@@ -208,6 +244,17 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
                 params![job.id.to_string(), JOB_ERROR_INTERRUPTED, now],
             )?;
             super::replies::forget_for_job(&tx, job.id)?;
+            // Its handler never recorded the failure: without this the meeting would stay
+            // `processing`, with nothing left to run.
+            if job.kind == JobKind::Transcribe
+                && let Some(meeting) = job.target_id
+            {
+                tx.execute(
+                    "UPDATE meeting SET status = 'failed', error_code = ?2
+                     WHERE source_id = ?1 AND status = 'processing'",
+                    params![meeting.to_string(), JOB_ERROR_INTERRUPTED],
+                )?;
+            }
             recovery.failed_jobs.push(job.id);
         } else {
             tx.execute(
@@ -216,6 +263,25 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
             )?;
             recovery.requeued_jobs.push(job.id);
         }
+    }
+    // Shells before #199 wrote `processing` and queued the transcription in two steps; a
+    // crash between them left the meeting waiting for a job that never comes. Only that
+    // gap is repaired: a meeting with any transcription job, even a cancelled or failed
+    // one, is left as it is.
+    let orphaned: Vec<Id> = {
+        let mut stmt = tx.prepare(
+            "SELECT m.source_id FROM meeting m JOIN source s ON s.id = m.source_id
+             WHERE m.status = 'processing' AND s.deleted_at IS NULL AND m.audio_deleted_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = 'transcribe' AND j.target_id = m.source_id)
+             ORDER BY m.source_id",
+        )?;
+        stmt.query_map([], |row| id_column(row, 0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for id in orphaned {
+        recovery
+            .missing_transcriptions
+            .push(insert_job(&tx, JobKind::Transcribe, id, now)?);
     }
     let recordings: Vec<String> = {
         let mut stmt = tx.prepare(
@@ -245,7 +311,11 @@ pub(super) fn recover(conn: &mut Connection, now: Timestamp) -> Result<Recovery>
     tx.commit()?;
     // Housekeeping, after the repairs: it never stops the library from opening.
     if let Err(err) = super::replies::forget_unused(conn, now) {
-        eprintln!("trama: cannot forget the curator replies no job will use: {err}");
+        crate::diagnostic!(
+            "WARN",
+            "cannot forget the curator replies no job will use: {}",
+            err.code()
+        );
     }
     Ok(recovery)
 }
@@ -257,7 +327,8 @@ impl Library {
     }
 
     /// Queues a job on a source. If the same kind of job is already queued or running for
-    /// that source, returns it instead of adding another.
+    /// that source, returns it instead of adding another. A transcription of a meeting
+    /// whose audio was deleted is refused with [`StorageError::MeetingAudioDeleted`].
     pub fn enqueue_job(&mut self, kind: JobKind, target_id: Id) -> Result<Job> {
         if !kind.has_target() {
             return Err(StorageError::Invalid("this job has no target"));
@@ -285,6 +356,7 @@ impl Library {
             {
                 return Err(StorageError::Invalid("this job only applies to meetings"));
             }
+            check_audio(&tx, kind, target_id)?;
         }
         let existing = tx
             .query_row(
@@ -299,12 +371,7 @@ impl Library {
         let job = match existing {
             Some(job) => job,
             None => {
-                let id = new_id();
-                tx.execute(
-                    "INSERT INTO job (id, kind, target_id, state, max_attempts, run_after, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?5, ?5)",
-                    params![id.to_string(), kind.as_str(), target_id.to_string(), JOB_MAX_ATTEMPTS, now],
-                )?;
+                let id = insert_job(&tx, kind, target_id, now)?;
                 load_job(&tx, id)?
             }
         };
@@ -364,6 +431,18 @@ impl Library {
     /// Queued and running jobs, oldest first.
     pub fn active_jobs(&self) -> Result<Vec<Job>> {
         query_jobs(&self.conn, "state IN ('queued', 'running')", None)
+    }
+
+    /// [`Library::active_jobs`] without those on a source in the trash, which wait for
+    /// it and are not shown as work to do (#171). Jobs on a page, and a job with no
+    /// target, are kept.
+    pub fn active_jobs_outside_the_trash(&self) -> Result<Vec<Job>> {
+        query_jobs(
+            &self.conn,
+            "state IN ('queued', 'running') AND NOT EXISTS (
+                 SELECT 1 FROM source s WHERE s.id = job.target_id AND s.deleted_at IS NOT NULL)",
+            None,
+        )
     }
 
     /// Every job of a source, oldest first.
@@ -534,22 +613,50 @@ impl Library {
     }
 
     /// Cancels a queued or running job. A running job is told to stop by the runner.
+    ///
+    /// A cancelled transcription marks its meeting, if it is `processing` and not in the
+    /// trash, `failed` with [`crate::transcription::error_code::CANCELLED`], in the same
+    /// transaction: the job may never reach its handler (cancelled in the queue, or as
+    /// the runner starts it), and the meeting would stay `processing` for good (#222).
+    /// This is the only place that marks a cancelled transcription: its handler sets
+    /// `processing` only while the job is still `running`, and records no failure once it
+    /// is not ([`crate::jobs::Transcribe`]).
     pub fn cancel_job(&mut self, id: Id) -> Result<Job> {
         let now = self.now();
-        let job = load_job(&self.conn, id)?;
+        let tx = self.conn.savepoint()?;
+        let job = load_job(&tx, id)?;
         if !job.is_active() {
             return Err(StorageError::Invalid(
                 "only queued or running jobs can be cancelled",
             ));
         }
-        self.conn.execute(
+        tx.execute(
             "UPDATE job SET state = 'cancelled', updated_at = ?2, finished_at = ?2 WHERE id = ?1",
             params![id.to_string(), now],
         )?;
-        load_job(&self.conn, id)
+        if job.kind == JobKind::Transcribe
+            && let Some(meeting) = job.target_id
+        {
+            let marked = tx.execute(
+                "UPDATE meeting SET status = 'failed', error_code = ?2
+                 WHERE source_id = ?1 AND status = 'processing'
+                   AND EXISTS (SELECT 1 FROM source s WHERE s.id = ?1 AND s.deleted_at IS NULL)",
+                params![
+                    meeting.to_string(),
+                    crate::transcription::error_code::CANCELLED
+                ],
+            )?;
+            if marked > 0 {
+                super::sources::touch_source(&tx, meeting, now)?;
+            }
+        }
+        let job = load_job(&tx, id)?;
+        tx.commit()?;
+        Ok(job)
     }
 
-    /// Queues a failed or cancelled job again, with all its attempts.
+    /// Queues a failed or cancelled job again, with all its attempts. Like
+    /// [`enqueue_job`](Self::enqueue_job), refuses a transcription whose audio was deleted.
     pub fn retry_job(&mut self, id: Id) -> Result<Job> {
         let now = self.now();
         let job = load_job(&self.conn, id)?;
@@ -557,6 +664,9 @@ impl Library {
             return Err(StorageError::Invalid(
                 "only failed or cancelled jobs can be retried",
             ));
+        }
+        if let Some(target_id) = job.target_id {
+            check_audio(&self.conn, job.kind, target_id)?;
         }
         let duplicate = self.conn.execute(
             "UPDATE job SET state = 'queued', attempts = 0, run_after = ?2, updated_at = ?2,

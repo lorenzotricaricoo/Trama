@@ -7,17 +7,20 @@ import { useI18n } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
 import type { Citation, Project } from '../knowledge/api';
 import {
+  ExtractedFailed,
   ExtractedTile,
   LinksTile,
   ProjectChip,
   useSourceKnowledge,
 } from '../knowledge/SourceKnowledge';
+import { READ_ONCE, useCoreQuery, useLastRead } from '../knowledge/useCoreQuery';
+import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease } from '../motion';
 import { recordingNotes, showRecordingPanel, type RecordingNote } from '../recording/api';
 import { formatClock, minutes } from '../recording/format';
-import { api as settingsApi, type Retention } from '../settings/api';
+import { api as settingsApi } from '../settings/api';
 import type { ShowNotice } from '../shell/Notice';
-import { WarningIcon } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
 import { AudioPlayer, type PlayerHandle } from './AudioPlayer';
 import {
   editSummary,
@@ -45,8 +48,6 @@ interface MeetingScreenProps {
   onNotice: ShowNotice;
   /** Every project, to link the meeting to one. */
   projects?: readonly Project[];
-  /** The meeting's projects changed: the projects' counts change too. */
-  onProjectsChanged?: () => void;
   onOpenProject?: (projectId: string) => void;
   onOpenPerson?: (personId: string) => void;
   /** Moves the meeting to the trash (the "…" menu). */
@@ -55,8 +56,16 @@ interface MeetingScreenProps {
 
 const noop = () => undefined;
 
-/** Reading the meeting failed because it does not exist, not because the read failed. */
-class MeetingMissing extends Error {}
+/** What the page reads of the meeting. */
+interface MeetingRead {
+  found: Meeting;
+  latest: Summary | null;
+  taken: RecordingNote[];
+}
+
+/** The meeting, its transcript, summary and notes are sources: the page reads again when they change. */
+const MEETING: readonly KnowledgeKind[] = ['sources'];
+const NO_NOTES: readonly RecordingNote[] = [];
 
 const list: Variants = { show: { transition: { staggerChildren: 0.045, delayChildren: 0.03 } } };
 const rise: Variants = {
@@ -164,103 +173,75 @@ export default function MeetingScreen({
   jobs,
   onNotice,
   projects = [],
-  onProjectsChanged = noop,
   onOpenProject = noop,
   onOpenPerson = noop,
   onTrash,
 }: MeetingScreenProps) {
   const { t, locale } = useI18n();
   const { reduceMotion } = useAppearance();
-  const [meeting, setMeeting] = useState<Meeting | null>(null);
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [notes, setNotes] = useState<RecordingNote[]>([]);
-  // Why the meeting cannot be shown: it does not exist, or reading it failed (to retry).
-  const [failure, setFailure] = useState<'missing' | 'failed' | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const retryLoad = useCallback(() => setAttempt((count) => count + 1), []);
-  // A failed reload keeps the page shown and says so in a notice, with *Try again*.
-  const shown = useRef(false);
+  // The meeting, its summary and the notes taken while recording, read again when the
+  // sources change (a transcription, a summary, a rename: their jobs write them).
+  const query = useCoreQuery(
+    async (): Promise<MeetingRead | null> => {
+      if (!isTauri()) return null;
+      const [found, latest, taken] = await Promise.all([
+        getMeeting(meetingId),
+        sourceSummary(meetingId),
+        recordingNotes(meetingId),
+      ]);
+      return { found, latest, taken };
+    },
+    [meetingId],
+    { kinds: MEETING },
+  );
+  // A failed read again keeps the page (the audio may be playing, the summary being
+  // written) and says so in a notice, with *Try again*.
+  const read = useLastRead(query, meetingId);
+  const missing = query.status === 'failed' && isMissingError(query.error);
+  // What the user just changed, shown until the read that follows it is in.
+  const [edited, setEdited] = useState<{ of: MeetingRead; title?: string; summary?: Summary }>();
+  const own = edited && read && edited.of === read ? edited : undefined;
+  const ownTitle = own?.title;
+  const meeting = useMemo(
+    () =>
+      read ? (ownTitle === undefined ? read.found : { ...read.found, title: ownTitle }) : null,
+    [read, ownTitle],
+  );
+  const summary = own?.summary ?? read?.latest ?? null;
+  const notes = read?.taken ?? NO_NOTES;
+  const rereadFailed = query.status === 'failed' && read !== undefined && !missing;
   const notice = useRef({ onNotice, t });
   useEffect(() => {
     notice.current = { onNotice, t };
   });
-  const [retention, setRetention] = useState<Retention | null>(null);
+  const retryLoad = query.retry;
+  useEffect(() => {
+    if (!rereadFailed) return;
+    const { onNotice: show, t: translate } = notice.current;
+    show(translate('meeting-reload-failed'), { label: translate('meeting-retry'), run: retryLoad });
+  }, [rereadFailed, retryLoad]);
   const [playingMs, setPlayingMs] = useState<number | null>(null);
   const [flashKey, setFlashKey] = useState<string | null>(null);
   const player = useRef<PlayerHandle>(null);
   const transcriptList = useRef<HTMLOListElement>(null);
   const flashTimer = useRef<number | undefined>(undefined);
 
-  const load = useCallback(async () => {
-    const [found, latest, taken] = await Promise.all([
-      getMeeting(meetingId).catch((error: unknown) => {
-        throw isMissingError(error) ? new MeetingMissing(String(error)) : error;
-      }),
-      sourceSummary(meetingId),
-      recordingNotes(meetingId),
-    ]);
-    return { found, latest, taken };
-  }, [meetingId]);
-
   const mine = jobs.filter((job) => job.targetId === meetingId);
-  // A job that starts, ends or fails changes what the page shows: read it again.
+  // The curator's state is its job's: its column reads again when one starts or ends.
   const jobsKey = mine.map((job) => `${job.id}:${job.state}`).join(',');
   const knowledge = useSourceKnowledge(meetingId, jobsKey);
-  const reloadLinks = knowledge.reload;
-  const linksChanged = useCallback(() => {
-    reloadLinks();
-    onProjectsChanged();
-  }, [reloadLinks, onProjectsChanged]);
 
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    load()
-      .then(({ found, latest, taken }) => {
-        if (!active) return;
-        shown.current = true;
-        setFailure(null);
-        setMeeting(found);
-        setSummary(latest);
-        setNotes(taken);
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot read the meeting', error);
-        if (!active) return;
-        if (error instanceof MeetingMissing) {
-          shown.current = false;
-          setMeeting(null);
-          setFailure('missing');
-        } else if (shown.current) {
-          const { onNotice: show, t: translate } = notice.current;
-          show(translate('meeting-reload-failed'), {
-            label: translate('meeting-retry'),
-            run: retryLoad,
-          });
-        } else {
-          setFailure('failed');
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [load, jobsKey, attempt, retryLoad]);
-
-  // Why the audio is gone: the retention setting, named in the transcript header.
+  // Why the audio is gone: the retention setting, named in the transcript header. A
+  // setting, not knowledge: read once; without it the header says only that it is gone.
   const audioDeleted = meeting?.audioDeleted ?? false;
-  useEffect(() => {
-    if (!audioDeleted) return;
-    let active = true;
-    settingsApi
-      .librarySettings()
-      .then((settings) => {
-        if (active) setRetention(settings.audioRetention);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [audioDeleted]);
+  const retention = useCoreQuery(
+    () =>
+      audioDeleted
+        ? settingsApi.librarySettings().then((settings) => settings.audioRetention)
+        : Promise.resolve(null),
+    [audioDeleted],
+    { kinds: READ_ONCE },
+  ).data;
 
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
 
@@ -309,7 +290,7 @@ export default function MeetingScreen({
     jump(startAtMs);
   }, [startAtMs, transcript, jump]);
 
-  if (failure === 'missing') {
+  if (missing) {
     return (
       <div className="screen">
         <header className="screen-top">
@@ -318,23 +299,20 @@ export default function MeetingScreen({
       </div>
     );
   }
-  if (!meeting && failure === 'failed') {
+  if (!meeting && query.status === 'failed') {
     return (
       <div className="screen">
-        <section className="empty" role="alert">
-          <span className="empty-ic" aria-hidden>
-            <WarningIcon />
-          </span>
-          <h1 className="empty-title">{t('meeting-load-failed-title')}</h1>
-          <p className="empty-body">{t('meeting-load-failed-body')}</p>
-          <Button className="btn" onPress={retryLoad}>
-            {t('meeting-retry')}
-          </Button>
-        </section>
+        <ReadFailed
+          variant="screen"
+          heading={1}
+          title={t('meeting-load-failed-title')}
+          body={t('meeting-load-failed-body')}
+          onRetry={retryLoad}
+        />
       </div>
     );
   }
-  if (!meeting) return <div className="screen" aria-busy />;
+  if (!meeting || !read) return <div className="screen" aria-busy />;
 
   const running = mine.find((job) => job.state === 'running');
   const queued = mine.find((job) => job.state === 'queued');
@@ -376,7 +354,11 @@ export default function MeetingScreen({
   const rename = async (title: string) => {
     try {
       const renamed = await setSourceTitle(meetingId, title);
-      setMeeting((found) => found && { ...found, title: renamed.title });
+      setEdited((current) => ({
+        ...(current?.of === read ? current : {}),
+        of: read,
+        title: renamed.title,
+      }));
     } catch (error) {
       failedAction(error, 'Cannot rename the meeting', 'meeting-rename-failed');
     }
@@ -384,7 +366,12 @@ export default function MeetingScreen({
 
   const saveSummary = async (body: string, keyPoints: KeyPoint[]) => {
     try {
-      setSummary(await editSummary(meetingId, body, keyPoints));
+      const saved = await editSummary(meetingId, body, keyPoints);
+      setEdited((current) => ({
+        ...(current?.of === read ? current : {}),
+        of: read,
+        summary: saved,
+      }));
     } catch (error) {
       failedAction(error, 'Cannot save the summary', 'meeting-summary-save-failed');
       throw error;
@@ -459,7 +446,13 @@ export default function MeetingScreen({
         return (
           <div className="mt-status" data-failed>
             <span className="mt-status-text" role="alert">
-              {t(meetingErrorMessage(meeting.errorCode), { code: meeting.errorCode ?? '' })}
+              {t(
+                meetingErrorMessage(
+                  meeting.errorCode,
+                  failedTranscription !== undefined || canTranscribeAgain,
+                ),
+                { code: meeting.errorCode ?? '' },
+              )}
             </span>
             {failedTranscription && (
               <Button className="btn" onPress={() => retry(failedTranscription)}>
@@ -588,12 +581,15 @@ export default function MeetingScreen({
           </motion.section>
         </div>
         <aside className="mt-col mt-aside" aria-label={t('source-curator-aside')}>
-          <ExtractedTile knowledge={knowledge.knowledge} onCite={cite} />
+          {knowledge.failed ? (
+            <ExtractedFailed onRetry={knowledge.retry} />
+          ) : (
+            <ExtractedTile knowledge={knowledge.knowledge} onCite={cite} />
+          )}
           <LinksTile
             sourceId={meetingId}
             knowledge={knowledge.knowledge}
             projects={projects}
-            onChanged={linksChanged}
             onNotice={onNotice}
             onOpenProject={onOpenProject}
             onOpenPerson={onOpenPerson}

@@ -13,9 +13,12 @@ import DoubtsScreen from './DoubtsScreen';
 const core = vi.hoisted(() => ({
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   doubts: [] as { id: string; state?: string }[],
-  /** Whether the screen runs as in the app, listening to the `doubts` event. */
+  /** Whether the screen runs as in the app, listening to the `knowledge` event. */
   tauri: false,
-  listeners: new Map<string, () => void>(),
+  /** The `knowledge` listener: once for the whole window, so it outlives each test. */
+  knowledge: undefined as
+    ((event: { payload: { revision: number; kinds: string[] } }) => void) | undefined,
+  revision: 0,
   /** Commands that fail, as `cmd` or `cmd:id`. */
   failing: new Set<string>(),
   /** Answers that wait until the test lets them reach the core. */
@@ -60,14 +63,17 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn((event: string, handler: () => void) => {
-    core.listeners.set(event, handler);
-    return Promise.resolve(() => core.listeners.delete(event));
+  listen: vi.fn((event: string, handler: NonNullable<typeof core.knowledge>) => {
+    if (event === 'knowledge') core.knowledge = handler;
+    return Promise.resolve(() => {});
   }),
 }));
 
-/** The core says the doubts changed, as at the end of a run of the curator. */
-const doubtsChanged = () => act(() => core.listeners.get('doubts')?.());
+/** The core says the knowledge changed, as at the end of a run of the curator. */
+const changed = (...kinds: string[]) =>
+  act(() => core.knowledge?.({ payload: { revision: ++core.revision, kinds } }));
+const doubtsChanged = () => changed('doubts');
+const listening = () => waitFor(() => expect(core.knowledge).toBeDefined());
 
 const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
 
@@ -223,7 +229,6 @@ const STALE_ACTION = doubt({
 });
 
 function renderScreen() {
-  const onCountChange = vi.fn();
   const onOpenCitation = vi.fn();
   const onOpenSource = vi.fn();
   const onNotice = vi.fn();
@@ -232,13 +237,12 @@ function renderScreen() {
     <I18nProvider locale="en">
       <DoubtsScreen
         onNotice={onNotice}
-        onCountChange={onCountChange}
         onOpenSource={onOpenSource}
         onOpenCitation={onOpenCitation}
       />
     </I18nProvider>,
   );
-  return { user, onCountChange, onOpenCitation, onOpenSource, onNotice };
+  return { user, onOpenCitation, onOpenSource, onNotice };
 }
 
 const heading = (name: string | RegExp) => screen.findByRole('heading', { level: 2, name });
@@ -247,7 +251,6 @@ beforeEach(() => {
   core.calls = [];
   core.doubts = [NEW_PROJECT, SAME_PERSON];
   core.tauri = false;
-  core.listeners.clear();
   core.failing = new Set();
   core.holding = false;
   core.held = [];
@@ -279,13 +282,12 @@ describe('Doubts (flow F5)', () => {
   });
 
   it('accepts the proposal with →, then the next card comes up', async () => {
-    const { user, onCountChange } = renderScreen();
+    const { user } = renderScreen();
     await heading(/Create the project/);
     await user.keyboard('{ArrowRight}');
     expect(await heading('Are “Marco B.” and “Marco Bassi” the same person?')).toBeInTheDocument();
     await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
     expect(commands('answer_doubt')[0]?.args).toEqual({ id: 'd1', option: 'yes', project: null });
-    await waitFor(() => expect(onCountChange).toHaveBeenCalled());
     expect(screen.getByRole('status')).toHaveTextContent('Answered: Yes, create the project');
     expect(screen.getByText('2 of 2')).toBeInTheDocument();
   });
@@ -434,7 +436,7 @@ describe('Doubts listed again, and answers that fail', () => {
     core.holding = true;
     const { user } = renderScreen();
     await heading(/Create the project/);
-    await waitFor(() => expect(core.listeners.has('doubts')).toBe(true));
+    await listening();
     await user.keyboard('{ArrowRight}');
     await heading(/Marco B./);
     await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
@@ -454,7 +456,7 @@ describe('Doubts listed again, and answers that fail', () => {
     core.tauri = true;
     const { user } = renderScreen();
     await heading(/Create the project/);
-    await waitFor(() => expect(core.listeners.has('doubts')).toBe(true));
+    await listening();
     expect(screen.getByText('1 of 2')).toBeInTheDocument();
 
     // The maintenance pass settled “Marco B.” and asked about the press kit.
@@ -468,6 +470,109 @@ describe('Doubts listed again, and answers that fail', () => {
     expect(await heading(/press kit/)).toBeInTheDocument();
     await user.keyboard('{ArrowRight}');
     expect(await heading('All clear')).toBeInTheDocument();
+  });
+
+  it('refreshes the open card when the knowledge behind it changes (B16)', async () => {
+    core.tauri = true;
+    renderScreen();
+    await heading('Create the project “Contract renewals”?');
+    await listening();
+    // The project's name changes elsewhere: the card that asks about it follows.
+    const renamed = doubt({
+      ...NEW_PROJECT,
+      subject: {
+        ...NEW_PROJECT.subject,
+        project: { name: 'Renewals', description: '', icon: 'book-open', color: 'pc4' },
+      },
+    });
+    core.doubts = [renamed, SAME_PERSON];
+    changed('projects');
+    expect(await heading('Create the project “Renewals”?')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+  });
+
+  it('moves a card between the queue and the skipped ones on a re-list (B16)', async () => {
+    core.tauri = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await listening();
+
+    // Skipped elsewhere (another window): it leaves the queue for the skipped ones.
+    core.doubts = [{ ...NEW_PROJECT, state: 'skipped' }, SAME_PERSON];
+    doubtsChanged();
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    await user.keyboard('{ArrowLeft}');
+    expect(await heading("That's all for now")).toBeInTheDocument();
+    expect(screen.getByText(/You skipped 2 doubts/)).toBeInTheDocument();
+
+    // Opened again elsewhere: back in the queue.
+    core.doubts = [NEW_PROJECT, { ...SAME_PERSON, state: 'skipped' }];
+    doubtsChanged();
+    expect(await heading(/Create the project/)).toBeInTheDocument();
+  });
+
+  it('keeps the card being edited when the doubts are listed again', async () => {
+    core.tauri = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await listening();
+    await user.keyboard('2');
+    const name = await screen.findByRole('textbox', { name: 'Project name' });
+    await user.clear(name);
+    await user.type(name, 'Renewals 2027');
+
+    // The card being edited is gone from the core's list (answered in another window):
+    // without the protection the re-list would withdraw it under the user's hands.
+    core.doubts = [SAME_PERSON];
+    doubtsChanged();
+    await waitFor(() => expect(commands('list_doubts')).toHaveLength(2));
+    // Let the merge run.
+    await act(async () => {});
+    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('Renewals 2027');
+    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveFocus();
+
+    // Another version of it, while it is still being edited: the user's text stays too.
+    const renamed = doubt({
+      ...NEW_PROJECT,
+      subject: {
+        ...NEW_PROJECT.subject,
+        project: { name: 'Something else', description: '', icon: null, color: null },
+      },
+    });
+    core.doubts = [renamed, SAME_PERSON];
+    doubtsChanged();
+    await waitFor(() => expect(commands('list_doubts')).toHaveLength(3));
+    await act(async () => {});
+    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveValue('Renewals 2027');
+  });
+
+  it('says when the doubts cannot be listed again, and keeps the cards', async () => {
+    core.tauri = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await listening();
+
+    core.failing.add('list_doubts');
+    doubtsChanged();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Couldn’t read the doubts again: these cards may be out of date.',
+    );
+    expect(screen.getByRole('heading', { level: 2, name: /Create the project/ })).toBeVisible();
+
+    core.failing.delete('list_doubts');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('says when the doubts cannot be read, never that there are none', async () => {
+    core.failing.add('list_doubts');
+    const { user } = renderScreen();
+    expect(await heading('Couldn’t read the doubts.')).toBeInTheDocument();
+    expect(screen.queryByText('All clear')).not.toBeInTheDocument();
+
+    core.failing.delete('list_doubts');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await heading(/Create the project/)).toBeInTheDocument();
   });
 
   it('puts a skip back as it was when it cannot be saved', async () => {

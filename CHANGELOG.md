@@ -5,6 +5,124 @@ All notable changes to Trama are listed here. Versions follow
 [Conventional Commits](https://www.conventionalcommits.org/) merged since the previous
 release ([releasing](docs/development/releasing.md)).
 
+## [Unreleased]
+
+### Fixed
+
+- A job that started, or finished, as soon as it was queued could stay listed as waiting
+  ([#225](https://github.com/lorenzotricaricoo/Trama/issues/225)). The news that it was
+  queued could reach the window after the news that it ran; it now always comes first.
+
+## [0.2.3] - 2026-12-03
+
+A patch release that changes how the curator works: it asks only about people and
+projects, and records everything else without asking
+([ADR 0010](docs/adr/0010-curator-asks-only-about-people-and-projects.md)). It also adds
+two ways to start over, a diagnostic log and notes that can be corrected while recording,
+and fixes recording and transcription failures. **This version upgrades the library**, and
+0.2.2 cannot open it afterwards. **Start the library again after installing it**: see
+_Start again_ below.
+
+### Start again
+
+A library used with 0.2.0, 0.2.1 or 0.2.2 holds what the curator asked about then, and
+what you left unanswered is closed by the upgrade, not recorded. Nothing is migrated to
+the new way. In Settings › Data and privacy › Library, choose *Clear what the curator
+knows…*: your meetings and notes stay, and the curator reads every one of them again
+([#153](https://github.com/lorenzotricaricoo/Trama/issues/153)). Reading them again calls the model chosen for the curator, so it
+costs what curating those sources costs.
+
+### Changed
+
+- The curator asks only about people and projects
+  ([ADR 0010](docs/adr/0010-curator-asks-only-about-people-and-projects.md),
+  [#212](https://github.com/lorenzotricaricoo/Trama/issues/212)). Decisions, actions,
+  requirements and open questions are recorded without asking, with their confidence and
+  quote. Closing an action, updating one or replacing a decision happens only when the
+  curator is sure; otherwise the new item is recorded next to the old one, which stays
+  as it is. The maintenance pass no longer asks about decisions that may contradict each
+  other or actions nobody mentions. **This version upgrades the library**: the open and
+  skipped questions about items, closings and replacements are closed; the ones you
+  answered keep their effect and stay in the history.
+- Pages and lists read that confidence
+  ([#213](https://github.com/lorenzotricaricoo/Trama/issues/213)). An item is confident
+  when you wrote or edited it, or when the curator was sure of it. In a project, a person
+  and on Home the less certain items are folded under the confident ones ("12 more, less
+  certain"), and the counts and the timeline read only the confident ones. Search marks
+  them "less certain". The overview says them only as something mentioned, and the copied
+  brief lists them apart.
+- An open project page updates by itself when the curator, the maintenance pass or the
+  page writer finishes, and so does the trash list
+  ([#197](https://github.com/lorenzotricaricoo/Trama/issues/197)). When a project can't
+  be read, its page now offers *Try again*. The trash is purged when the app is first
+  idle and then once a day, counting the time the Mac sleeps.
+- Every screen now follows the knowledge as it changes, the same way
+  ([#198](https://github.com/lorenzotricaricoo/Trama/issues/198)): a person page, Home,
+  Sources, the doubts, a meeting's and a note's curator column, the sidebar and Settings
+  update when the curator finishes, without losing what you are typing or the card you
+  are answering. A read that fails says so with *Try again*, never as an empty list or a
+  zero: Sources, its search and *Show more*, Home, the note's curator column, the people
+  and the projects, your profile, the providers and the models chosen for each task, the
+  startup notices, the command bar and the curator's progress. A list read before stays
+  on screen, with a line saying it may be out of date. When a project or person page
+  can't be read again, the failure takes its place: a note to the curator you are
+  writing is there again after *Try again*, but a name being edited on that page is
+  lost, and so is what you typed or chose in its dialog to add a name or merge. An open
+  doubt card refreshes when what it asks about changes, and a new icon or
+  colour for a project offers *Undo*.
+
+### Added
+
+- Two ways to start over, in Settings › Data and privacy › Library
+  ([#153](https://github.com/lorenzotricaricoo/Trama/issues/153)). *Clear what the curator knows…* keeps the sources and your
+  profile and removes projects, people, items, doubts, history and pages; every source is
+  then read again. *Delete the library…* moves the library folder to the macOS Trash and
+  starts an empty one, keeping your profile, the providers with their keys, the model
+  chosen for each task and the transcription model. Both ask first and are not offered
+  while a meeting is recording or being transcribed.
+- A diagnostic log ([#195](https://github.com/lorenzotricaricoo/Trama/issues/195)): one file a day in `~/Library/Logs/Trama`, kept
+  for seven days, with what Trama did and what went wrong as ids, counts and error codes,
+  never what your meetings and notes say. It never leaves the Mac. Settings › Data and
+  privacy shows the folder, with *Show in Finder*.
+- A note taken while recording can be corrected or deleted in the recording window
+  ([#201](https://github.com/lorenzotricaricoo/Trama/issues/201)), with the mouse or the
+  keyboard: Enter saves, Escape cancels, and the note keeps the minute it was taken at.
+  A deleted note comes back in its place with *Undo* until the recording stops. If a
+  change can't be saved, the window says so and keeps what you typed. The window's *Stop*
+  tries to save a note being edited first; if that fails or is slow, the recording stops
+  anyway and the change is lost. The meeting page
+  and the curator read the notes as they are at the end.
+
+### Fixed
+
+- Recording and transcription failures ([#199](https://github.com/lorenzotricaricoo/Trama/issues/199)). A meeting can no longer
+  stay "processing" for ever after *Stop*: stopping and queueing the transcription happen
+  together, and a meeting left that way by an earlier version or a crash is picked up at
+  the next start. If the recording breaks while it runs, Trama stops it by itself, saves
+  and transcribes what was recorded, and the recording window says what happened.
+  Transcribing again a meeting whose audio was deleted is refused with its reason, and
+  the transcript is kept.
+- A transcription cancelled just as it starts no longer leaves its meeting "processing"
+  ([#222](https://github.com/lorenzotricaricoo/Trama/issues/222)).
+- A source moved to the trash while it waits for the curator, or while the curator starts
+  on it, is no longer read or shown as queued: its job waits with it and runs when the
+  source is restored, without counting as a failed attempt
+  ([#171](https://github.com/lorenzotricaricoo/Trama/issues/171)).
+- Small things ([#196](https://github.com/lorenzotricaricoo/Trama/issues/196)): a summary waiting for the monthly budget no longer
+  makes every *Quit* ask first; a citation opens the right passage of a note that has
+  emoji or Windows line ends; "Today" and "Yesterday" are right after a clock change and
+  when the window stays open past midnight; *Back* after a merge no longer opens the
+  item that is gone; a meeting title is one line of at most 200 characters; in a small
+  window the choices of a doubt stay in view; and the blocks of a quoted note are
+  separated.
+
+### Decided
+
+The three questions left open in [#171](https://github.com/lorenzotricaricoo/Trama/issues/171) stay as they are: a person you
+removed is made again when another source names them, a source restored from the trash
+is read without opening the pass over earlier sources again, and a source moved to the
+trash while it is being read finishes that read.
+
 ## [0.2.2] - 2026-11-30
 
 A patch release for the curator, with fixes from the review of 0.2.0 and no new features.
@@ -255,6 +373,7 @@ the menu bar and audio retention are not there yet.
   providers (keys kept in the macOS Keychain) and data.
 - **App shell** with sidebar and command bar, in Italian and English.
 
+[0.2.3]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.3
 [0.2.2]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.2
 [0.2.1]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.1
 [0.2.0]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.0

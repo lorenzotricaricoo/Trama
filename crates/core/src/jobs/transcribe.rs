@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::{JobContext, JobError, JobHandler};
 use crate::capture::wav;
-use crate::storage::{Id, Job, JobKind, JobState, MeetingStatus, StorageError};
+use crate::storage::{Id, Job, JobKind, MeetingStatus, StorageError};
 use crate::transcription::{
     self, EngineLoader, MemoryMonitor, TrackAudio, TranscriptionError, error_code,
     is_supported_language,
@@ -20,8 +20,13 @@ const MEMORY_SAMPLING: Duration = Duration::from_millis(200);
 /// The meeting goes to `processing` while it runs and to `ready` when the transcript is
 /// stored. A failure that retrying won't fix (no model, missing audio), or the last
 /// failed attempt, marks it `failed` with the error code; a cancelled transcription marks
-/// it `failed` with [`error_code::CANCELLED`]. When the app stops, the job goes back in
+/// it `failed` with [`error_code::CANCELLED`], which the cancel itself stores, run or not
+/// ([`crate::storage::Library::cancel_job`]). When the app stops, the job goes back in
 /// the queue and the meeting stays `processing` until it runs again.
+///
+/// A meeting whose audio was deleted is not queued again
+/// ([`crate::storage::StorageError::MeetingAudioDeleted`]); a job queued before the audio
+/// went fails with [`error_code::AUDIO_MISSING`] and leaves a `ready` meeting as it is.
 ///
 /// The transcript and the `ready` status are written in one transaction
 /// ([`crate::storage::Library::complete_transcription`]), so a retry never stores a
@@ -115,6 +120,11 @@ impl Transcribe {
                     "the meeting has no tracks",
                 ));
             }
+            // Cancelled already: the cancel settled the meeting, which must not go back to
+            // `processing` (#222). Checked under the same lock as the write.
+            if !ctx.still_running(&library).map_err(storage)? {
+                return Err(TranscriptionError::stopped());
+            }
             library
                 .set_meeting_status(id, MeetingStatus::Processing, None)
                 .map_err(storage)?;
@@ -151,11 +161,19 @@ impl Transcribe {
         // it again, so a summary that cannot be queued is logged instead (the user can
         // still ask for it, `summary::regenerate`).
         if let Err(err) = crate::summary::enqueue_after_transcription(ctx, id) {
-            eprintln!("trama: cannot queue the summary of meeting {id}: {err}");
+            crate::diagnostic!(
+                "WARN",
+                "cannot queue the summary of meeting {id}: {}",
+                err.code()
+            );
         }
         // Same for the audio: the runner's next sweep queues its deletion anyway.
         if let Err(err) = super::delete_audio::enqueue_if_due(ctx, id) {
-            eprintln!("trama: cannot queue the audio deletion of meeting {id}: {err}");
+            crate::diagnostic!(
+                "WARN",
+                "cannot queue the audio deletion of meeting {id}: {}",
+                err.code()
+            );
         }
         ctx.progress(1.0);
         Ok(TranscriptionReport {
@@ -174,20 +192,34 @@ impl Transcribe {
         err: &TranscriptionError,
     ) -> Result<(), JobError> {
         let id = job.target()?;
-        let code = if err.code == error_code::STOPPED {
-            // Stopped by the user, or by the app shutting down (then it runs again).
-            if ctx.library().job(job.id)?.state != JobState::Cancelled {
-                return Ok(());
-            }
-            error_code::CANCELLED
-        } else if err.code == error_code::STILL_RECORDING
+        // Stopped by the app shutting down: it runs again. Or cancelled by the user: the
+        // cancel marked the meeting, `processing` since this job set it so, in the same
+        // transaction ([`crate::storage::Library::cancel_job`]).
+        if err.code == error_code::STOPPED
+            || err.code == error_code::STILL_RECORDING
             || (err.retryable && job.attempts < job.max_attempts)
         {
             return Ok(());
-        } else {
-            err.code
-        };
-        match ctx.library().set_meeting_failed(id, code) {
+        }
+        let code = err.code;
+        let mut library = ctx.library();
+        // Cancelled during this attempt: the cancel marked the meeting, and a failure
+        // after it must not replace that. Or the app is stopping: the job goes back in the
+        // queue, and the meeting waits for it. Checked under the lock of the write.
+        if !ctx.still_running(&library)? {
+            return Ok(());
+        }
+        // A transcription queued before retention deleted the audio (the queue refuses
+        // one after, #199): nothing can be transcribed again, and the transcript the
+        // meeting has stays readable. Only the job says it failed.
+        if code == error_code::AUDIO_MISSING
+            && library
+                .meeting(id)
+                .is_ok_and(|meeting| meeting.status == MeetingStatus::Ready)
+        {
+            return Ok(());
+        }
+        match library.set_meeting_failed(id, code) {
             // In the trash: nothing to write; restoring it settles the status.
             Ok(_) | Err(StorageError::NotFound { .. }) => Ok(()),
             Err(err) => Err(err.into()),
@@ -208,7 +240,7 @@ fn repair_interrupted(path: &Path) {
         return;
     }
     if let Err(err) = wav::repair_wav(path) {
-        eprintln!("trama: cannot repair the audio {}: {err}", path.display());
+        crate::diagnostic!("WARN", "cannot repair an audio track: {}", err.code);
     }
 }
 
@@ -249,8 +281,9 @@ fn log_report(meeting: Id, report: &TranscriptionReport) {
         .map_or("unknown".to_owned(), |bytes| {
             format!("{:.2} GB", bytes as f64 / 1e9)
         });
-    eprintln!(
-        "trama: transcribed meeting {meeting}: {} segments, {:.0} s of audio in {elapsed:.0} s ({speed:.1}x real time), peak memory {memory}",
+    crate::diagnostic!(
+        "INFO",
+        "transcribed meeting {meeting}: {} segments, {:.0} s of audio in {elapsed:.0} s ({speed:.1}x real time), peak memory {memory}",
         report.segments,
         report.audio.as_secs_f64(),
     );

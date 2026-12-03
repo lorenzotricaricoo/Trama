@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { Button } from 'react-aria-components';
 import { isSupportedLocale, SUPPORTED_LOCALES } from '../i18n/catalogs';
 import { useI18n } from '../i18n/I18nProvider';
+import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { api, errorCode, type AppSettings } from './api';
 import { ErrorText, Group, Segmented, ToggleRow } from './ui';
 
@@ -85,30 +87,18 @@ export function GeneralSection({ app, onApp }: Props) {
 /** Opening at login, straight into the menu bar: the login item as macOS has it now. */
 export function OpenAtLoginToggle() {
   const { t } = useI18n();
-  // Unknown until the login item has been read.
-  const [openAtLogin, setOpenAtLogin] = useState<boolean | null>(null);
+  // Unknown until the login item has been read; then what the user chose here.
+  const query = useCoreQuery(() => api.openAtLogin(), [], { kinds: READ_ONCE });
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const openAtLogin = chosen ?? query.data ?? null;
   const [loginError, setLoginError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    api
-      .openAtLogin()
-      .then((enabled) => {
-        if (active) setOpenAtLogin(enabled);
-      })
-      .catch((error: unknown) => {
-        if (active) setLoginError(errorCode(error));
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const readFailed = openAtLogin === null && query.status === 'failed';
 
   const changeOpenAtLogin = async (enabled: boolean) => {
     setLoginError(null);
     try {
       await api.setOpenAtLogin(enabled);
-      setOpenAtLogin(enabled);
+      setChosen(enabled);
     } catch (error) {
       setLoginError(errorCode(error));
     }
@@ -123,7 +113,12 @@ export function OpenAtLoginToggle() {
         isDisabled={openAtLogin === null}
         onChange={(enabled) => void changeOpenAtLogin(enabled)}
       />
-      <ErrorText code={loginError} />
+      <ErrorText code={loginError ?? (readFailed ? errorCode(query.error) : null)} />
+      {readFailed && (
+        <Button className="set-link" onPress={query.retry}>
+          {t('read-retry')}
+        </Button>
+      )}
     </>
   );
 }
