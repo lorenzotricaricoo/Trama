@@ -948,7 +948,7 @@ pub(super) fn doubt_row(row: &Row<'_>) -> rusqlite::Result<Doubt> {
 
 fn aliases(conn: &Connection, table: &str, column: &str, id: Id) -> Result<Vec<String>> {
     let mut stmt = conn.prepare_cached(&format!(
-        "SELECT alias FROM {table} WHERE {column} = ?1 ORDER BY alias COLLATE NOCASE"
+        "SELECT alias FROM {table} WHERE {column} = ?1 ORDER BY alias COLLATE trama_name"
     ))?;
     let rows = stmt.query_map([id.to_string()], |row| row.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1193,7 +1193,7 @@ impl Library {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {PROJECT_COLUMNS} FROM project
              WHERE removed_at IS NULL AND merged_into_id IS NULL
-             ORDER BY name COLLATE NOCASE, id"
+             ORDER BY name COLLATE trama_name, id"
         ))?;
         let projects = stmt
             .query_map([], project_row)?
@@ -1214,7 +1214,7 @@ impl Library {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {PERSON_COLUMNS} FROM person
              WHERE removed_at IS NULL AND merged_into_id IS NULL
-             ORDER BY is_me DESC, name COLLATE NOCASE, id"
+             ORDER BY is_me DESC, name COLLATE trama_name, id"
         ))?;
         let people = stmt
             .query_map([], person_row)?

@@ -305,7 +305,7 @@ impl Library {
              JOIN live_project l ON l.id = a.project_id
              JOIN project p ON p.id = l.final
              WHERE a.removed_at IS NULL AND a.source_id IN (SELECT value FROM json_each(?1))
-             ORDER BY a.source_id, p.name COLLATE NOCASE, l.final"
+             ORDER BY a.source_id, p.name COLLATE trama_name, l.final"
         ))?;
         let rows = stmt.query_map([list], |row| Ok((id_column(row, 0)?, id_column(row, 1)?)))?;
         for row in rows {

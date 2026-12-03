@@ -13,6 +13,7 @@ use serde::Serialize;
 use tauri::State;
 use trama_core::jobs::lock;
 use trama_core::knowledge::edits;
+use trama_core::storage::compare_names;
 use trama_core::storage::{
     CurationState, Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_NO_MODEL, Job, JobKind, JobState,
     Library, Person,
@@ -156,11 +157,7 @@ pub fn source_knowledge(library: &Library, id: Id) -> Result<SourceKnowledgePayl
         }
     }
     projects.sort_by(|a, b| {
-        a.project
-            .name
-            .to_lowercase()
-            .cmp(&b.project.name.to_lowercase())
-            .then(a.project.id.cmp(&b.project.id))
+        compare_names(&a.project.name, &b.project.name).then(a.project.id.cmp(&b.project.id))
     });
 
     let mut citations = Citations::new(library);
@@ -189,12 +186,7 @@ pub fn source_knowledge(library: &Library, id: Id) -> Result<SourceKnowledgePayl
     for person in library.source_people(id).map_err(storage_error)? {
         add(live_person(library, person)?, &mut people);
     }
-    people.sort_by(|a, b| {
-        a.name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then(a.id.cmp(&b.id))
-    });
+    people.sort_by(|a, b| compare_names(&a.name, &b.name).then(a.id.cmp(&b.id)));
 
     let latest = latest_curate_job(library, id)?;
     Ok(SourceKnowledgePayload {

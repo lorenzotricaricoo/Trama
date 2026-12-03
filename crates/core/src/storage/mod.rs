@@ -8,6 +8,7 @@
 // First, so its `text_enum!` macro is visible to the modules below.
 #[macro_use]
 mod model;
+mod names;
 
 mod backlog;
 mod changes;
@@ -48,6 +49,7 @@ pub use knowledge_events::KnowledgeKind;
 pub use maintenance::*;
 pub use migrations::SCHEMA_VERSION;
 pub use model::*;
+pub use names::compare_names;
 pub use pages::*;
 pub use providers::*;
 pub use replies::KeptReply;
@@ -197,6 +199,7 @@ impl Opened {
 
         let mut conn = Connection::open(root.join(DATABASE_FILE))?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
+        names::register(&conn)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         // Migrations check foreign keys themselves once they are done, so a migration

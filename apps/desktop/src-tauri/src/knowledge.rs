@@ -15,6 +15,7 @@ use trama_core::knowledge::{
     self,
     edits::{self, EditError},
 };
+use trama_core::storage::compare_names;
 use trama_core::storage::{
     Actor, Change, CuratorNote, Evidence, Id, Item, ItemFilter, ItemKind, ItemState,
     ItemWithEvidence, Library, PageSubject, Person, Project, ProjectColor, TargetKind, Timestamp,
@@ -685,12 +686,7 @@ pub fn person_page(library: &Library, id: Id) -> Result<PersonPagePayload, Strin
             add(live_project(library, assignment.project_id)?);
         }
     }
-    projects.sort_by(|a, b| {
-        a.name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then(a.id.cmp(&b.id))
-    });
+    projects.sort_by(|a, b| compare_names(&a.name, &b.name).then(a.id.cmp(&b.id)));
 
     let history = library
         .person_history(person.id)

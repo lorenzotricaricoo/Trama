@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 use tauri::State;
 use trama_core::jobs::lock;
+use trama_core::storage::compare_names;
 use trama_core::storage::{
     Actor, Change, ChangeState, Id, ItemFilter, ItemKind, ItemState, Library, SourceKind,
     TargetKind, Timestamp,
@@ -171,12 +172,7 @@ fn projects(
     rows.sort_by(|a, b| {
         b.last_activity
             .cmp(&a.last_activity)
-            .then_with(|| {
-                a.project
-                    .name
-                    .to_lowercase()
-                    .cmp(&b.project.name.to_lowercase())
-            })
+            .then_with(|| compare_names(&a.project.name, &b.project.name))
             .then_with(|| a.project.id.cmp(&b.project.id))
     });
     rows.truncate(HOME_PROJECTS);
@@ -221,12 +217,7 @@ fn people(library: &Library, sources: &mut Sources<'_>) -> Result<Vec<HomePerson
     rows.sort_by(|a, b| {
         (b.source.occurred_at, &b.source.id)
             .cmp(&(a.source.occurred_at, &a.source.id))
-            .then_with(|| {
-                a.person
-                    .name
-                    .to_lowercase()
-                    .cmp(&b.person.name.to_lowercase())
-            })
+            .then_with(|| compare_names(&a.person.name, &b.person.name))
     });
     rows.truncate(HOME_PEOPLE);
     Ok(rows)
