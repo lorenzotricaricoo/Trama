@@ -115,6 +115,13 @@ function page(notes: CuratorNote[] = []): ProjectPage {
     people: [],
     notes,
     history: 3,
+    lists: {
+      decisions: { sure: [], unsure: [] },
+      requirements: { sure: [], unsure: [] },
+      actions: { sure: [KEYS.id, 'a2'], unsure: [] },
+      questions: { sure: [], unsure: [] },
+    },
+    counts: { decisions: 0, requirements: 0, openActions: 1, closedActions: 1, questions: 0 },
   };
 }
 

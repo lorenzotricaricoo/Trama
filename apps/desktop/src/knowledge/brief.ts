@@ -2,7 +2,7 @@ import type { Translate } from '../i18n/catalogs';
 import type { SourceRow } from '../notes/api';
 import { formatClock } from '../recording/format';
 import type { Citation, Item, ProjectPage } from './api';
-import { citationNumber, distinctCitations, inForce, personName } from './format';
+import { citationNumber, distinctCitations, personName, projectLists } from './format';
 
 interface BriefFormat {
   t: Translate;
@@ -55,9 +55,9 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
     lines.push(t('brief-aliases', { aliases: project.aliases.join(', ') }), '');
   }
 
-  // What the curator is less sure of is said apart, as mentioned (ADR 0010).
-  const sure = page.items.filter((item) => item.confident);
-  const unsure = page.items.filter((item) => !item.confident);
+  // The lists in force, as the core gives them; what the curator is less sure of is said
+  // apart, as mentioned (ADR 0010).
+  const lists = projectLists(page);
   const section = (title: string, items: Item[], line: (item: Item) => string) => {
     if (items.length === 0) return;
     lines.push(`## ${title}`, '');
@@ -85,17 +85,17 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
         return `- ${text}`;
     }
   };
-  const KINDS = ['decision', 'requirement', 'action', 'openQuestion'] as const;
+  const LISTS = ['decisions', 'requirements', 'actions', 'questions'] as const;
   const titles = {
-    decision: 'project-decisions',
-    requirement: 'project-requirements',
-    action: 'project-actions',
-    openQuestion: 'project-questions',
+    decisions: 'project-decisions',
+    requirements: 'project-requirements',
+    actions: 'project-actions',
+    questions: 'project-questions',
   } as const;
-  for (const kind of KINDS) section(t(titles[kind]), inForce(sure, kind), (item) => line(item));
+  for (const key of LISTS) section(t(titles[key]), lists[key].sure, (item) => line(item));
   section(
     t('brief-less-certain'),
-    KINDS.flatMap((kind) => inForce(unsure, kind)),
+    LISTS.flatMap((key) => lists[key].unsure),
     (item) => line(item, true),
   );
 

@@ -21,9 +21,9 @@ import { ActionRow, useActionHandlers } from './ActionRow';
 import { projectBrief } from './brief';
 import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes } from './CuratorNotes';
-import { inForce, useDay } from './format';
+import { projectLists, useDay } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
-import { LessCertainRow, splitByConfidence, useFolds } from './LessCertain';
+import { LessCertainRow, useFolds } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
 import { Overview } from './Overview';
 import { PageActions } from './PageActions';
@@ -91,13 +91,10 @@ export default function ProjectScreen({
     onOpenCitation,
   });
   // Each list: its confident items, and the less certain ones folded under them (ADR 0010).
-  const items = page?.items ?? [];
-  const lists = {
-    decisions: splitByConfidence(inForce(items, 'decision')),
-    requirements: splitByConfidence(inForce(items, 'requirement')),
-    actions: splitByConfidence(inForce(items, 'action')),
-    questions: splitByConfidence(inForce(items, 'openQuestion')),
-  };
+  const noItems = { sure: [] as Item[], unsure: [] as Item[] };
+  const lists = page
+    ? projectLists(page)
+    : { decisions: noItems, requirements: noItems, actions: noItems, questions: noItems };
   const folds = useFolds(focusItemId, {
     decisions: lists.decisions.unsure,
     requirements: lists.requirements.unsure,
@@ -184,7 +181,7 @@ export default function ProjectScreen({
   const requirements = lists.requirements.sure;
   const actions = lists.actions.sure;
   const questions = lists.questions.sure;
-  const open = actions.filter((action) => action.state === 'open').length;
+  const { counts } = page;
   type ListKey = keyof typeof lists;
   /** The folded row of a list, and its less certain items once open. */
   const folded = (key: ListKey, row: (item: Item) => ReactNode, check = false) => {
@@ -331,7 +328,7 @@ export default function ProjectScreen({
 
         <div className="pj-grid">
           <div className="pj-col">
-            <Tile title={t('project-decisions')} count={String(decisions.length)}>
+            <Tile title={t('project-decisions')} count={String(counts.decisions)}>
               {none('decisions') ? (
                 <p className="pj-none">{t('project-no-decisions')}</p>
               ) : (
@@ -341,7 +338,7 @@ export default function ProjectScreen({
                 </ul>
               )}
             </Tile>
-            <Tile title={t('project-requirements')} count={String(requirements.length)}>
+            <Tile title={t('project-requirements')} count={String(counts.requirements)}>
               {none('requirements') ? (
                 <p className="pj-none">{t('project-no-requirements')}</p>
               ) : (
@@ -353,7 +350,10 @@ export default function ProjectScreen({
             </Tile>
             <Tile
               title={t('project-actions')}
-              count={t('project-actions-count', { open, closed: actions.length - open })}
+              count={t('project-actions-count', {
+                open: counts.openActions,
+                closed: counts.closedActions,
+              })}
             >
               {none('actions') ? (
                 <p className="pj-none">{t('project-no-actions')}</p>
@@ -365,7 +365,7 @@ export default function ProjectScreen({
               )}
             </Tile>
             {!none('questions') && (
-              <Tile title={t('project-questions')} count={String(questions.length)}>
+              <Tile title={t('project-questions')} count={String(counts.questions)}>
                 <ul className="pj-rows">
                   {questions.map(questionRow)}
                   {folded('questions', questionRow)}

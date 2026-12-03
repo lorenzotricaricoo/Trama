@@ -3043,6 +3043,13 @@
     }
   ],
   "project_page:atlas": {
+    "counts": {
+      "closedActions": 1,
+      "decisions": 1,
+      "openActions": 1,
+      "questions": 1,
+      "requirements": 1
+    },
     "history": 23,
     "items": [
       {
@@ -3197,6 +3204,35 @@
         "text": "Book the room"
       }
     ],
+    "lists": {
+      "actions": {
+        "sure": [
+          "a_keys",
+          "a_room"
+        ],
+        "unsure": []
+      },
+      "decisions": {
+        "sure": [
+          "d_oauth"
+        ],
+        "unsure": []
+      },
+      "questions": {
+        "sure": [
+          "q_budget"
+        ],
+        "unsure": []
+      },
+      "requirements": {
+        "sure": [
+          "r_company"
+        ],
+        "unsure": [
+          "r_sso"
+        ]
+      }
+    },
     "notes": [
       {
         "createdAt": 1800002820000,
@@ -3332,8 +3368,33 @@
     "error": "project_not_found"
   },
   "project_page:old": {
+    "counts": {
+      "closedActions": 0,
+      "decisions": 0,
+      "openActions": 0,
+      "questions": 0,
+      "requirements": 0
+    },
     "history": 3,
     "items": [],
+    "lists": {
+      "actions": {
+        "sure": [],
+        "unsure": []
+      },
+      "decisions": {
+        "sure": [],
+        "unsure": []
+      },
+      "questions": {
+        "sure": [],
+        "unsure": []
+      },
+      "requirements": {
+        "sure": [],
+        "unsure": []
+      }
+    },
     "notes": [],
     "overview": null,
     "overviewStatus": "no_model",
@@ -3364,8 +3425,33 @@
     ]
   },
   "project_page:quiet": {
+    "counts": {
+      "closedActions": 0,
+      "decisions": 0,
+      "openActions": 0,
+      "questions": 0,
+      "requirements": 0
+    },
     "history": 1,
     "items": [],
+    "lists": {
+      "actions": {
+        "sure": [],
+        "unsure": []
+      },
+      "decisions": {
+        "sure": [],
+        "unsure": []
+      },
+      "questions": {
+        "sure": [],
+        "unsure": []
+      },
+      "requirements": {
+        "sure": [],
+        "unsure": []
+      }
+    },
     "notes": [],
     "overview": null,
     "overviewStatus": "no_model",
@@ -3385,6 +3471,13 @@
     "sources": []
   },
   "project_page:sso": {
+    "counts": {
+      "closedActions": 1,
+      "decisions": 1,
+      "openActions": 1,
+      "questions": 1,
+      "requirements": 1
+    },
     "history": 23,
     "items": [
       {
@@ -3539,6 +3632,35 @@
         "text": "Book the room"
       }
     ],
+    "lists": {
+      "actions": {
+        "sure": [
+          "a_keys",
+          "a_room"
+        ],
+        "unsure": []
+      },
+      "decisions": {
+        "sure": [
+          "d_oauth"
+        ],
+        "unsure": []
+      },
+      "questions": {
+        "sure": [
+          "q_budget"
+        ],
+        "unsure": []
+      },
+      "requirements": {
+        "sure": [
+          "r_company"
+        ],
+        "unsure": [
+          "r_sso"
+        ]
+      }
+    },
     "notes": [
       {
         "createdAt": 1800002820000,

@@ -3,7 +3,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
 import type { SourceRow } from '../notes/api';
 import { formatClock } from '../recording/format';
-import type { Citation, Item, Person } from './api';
+import type { Citation, Item, Person, ProjectLists, ProjectPage } from './api';
 
 /** A calendar date (`YYYY-MM-DD`) as a local timestamp, so it is not shifted by the zone. */
 export function calendarDate(date: string): number {
@@ -220,15 +220,23 @@ export function distinctCitations(citations: readonly Citation[]): Citation[] {
   });
 }
 
-/** Items of a page in force: decisions not replaced, requirements not dropped, open questions
- * not answered; every action, open or closed. */
-export function inForce(items: readonly Item[], kind: Item['kind']): Item[] {
-  return items.filter((item) => {
-    if (item.kind !== kind) return false;
-    if (kind === 'decision' || kind === 'requirement') return item.state === 'active';
-    if (kind === 'openQuestion') return item.state === 'open';
-    return true;
+/** The lists of a project page, the core's ids resolved to its items. */
+export function projectLists(
+  page: ProjectPage,
+): Record<keyof ProjectLists, { sure: Item[]; unsure: Item[] }> {
+  const items = new Map(page.items.map((item) => [item.id, item]));
+  const pick = (ids: readonly string[]) =>
+    ids.map((id) => items.get(id)).filter((item): item is Item => item !== undefined);
+  const split = ({ sure, unsure }: ProjectLists[keyof ProjectLists]) => ({
+    sure: pick(sure),
+    unsure: pick(unsure),
   });
+  return {
+    decisions: split(page.lists.decisions),
+    requirements: split(page.lists.requirements),
+    actions: split(page.lists.actions),
+    questions: split(page.lists.questions),
+  };
 }
 
 /** What a citation opens, for its tooltip: the minute of a meeting, the passage of a note. */

@@ -118,7 +118,43 @@ const ATLAS = {
   updatedAt: NOV(27),
 };
 
+/**
+ * The lists and counts the core gives with `items`, as a fixture: every item listed by its
+ * kind and confidence (the core decides what is in force: `knowledge/views/pages.rs`).
+ */
+function listed(items: readonly Item[]): Pick<ProjectPage, 'lists' | 'counts'> {
+  const of = (kind: Item['kind']) => ({
+    sure: items.filter((i) => i.kind === kind && i.confident).map((i) => i.id),
+    unsure: items.filter((i) => i.kind === kind && !i.confident).map((i) => i.id),
+  });
+  const sure = items.filter((i) => i.confident);
+  const count = (kind: Item['kind']) => sure.filter((i) => i.kind === kind).length;
+  const open = sure.filter((i) => i.kind === 'action' && i.state === 'open').length;
+  return {
+    lists: {
+      decisions: of('decision'),
+      requirements: of('requirement'),
+      actions: of('action'),
+      questions: of('openQuestion'),
+    },
+    counts: {
+      decisions: count('decision'),
+      requirements: count('requirement'),
+      openActions: open,
+      closedActions: count('action') - open,
+      questions: count('openQuestion'),
+    },
+  };
+}
+
 function page(overrides: Partial<ProjectPage> = {}): ProjectPage {
+  const base = basePage(overrides);
+  return { ...listed(base.items), ...base };
+}
+
+function basePage(
+  overrides: Partial<ProjectPage>,
+): Omit<ProjectPage, 'lists' | 'counts'> & Partial<Pick<ProjectPage, 'lists' | 'counts'>> {
   return {
     project: ATLAS,
     overview: null,
@@ -828,6 +864,46 @@ const unsureActions = (count: number, from = 1) =>
   Array.from({ length: count }, (_, n) =>
     item({ id: `u${n + from}`, kind: 'action', text: `Maybe task ${n + from}`, confident: false }),
   );
+
+describe('Lists and counts from the core', () => {
+  // An item the core does not list (a replaced decision, say) is not shown, and the tiles
+  // count what the core counts.
+  const unlisted = () => {
+    const base = page();
+    return page({
+      items: [
+        ...base.items,
+        item({ id: 'd0', kind: 'decision', text: 'Passwords for the portal', state: 'replaced' }),
+      ],
+      lists: base.lists,
+      counts: { ...base.counts, decisions: 7, openActions: 5, closedActions: 2 },
+    });
+  };
+
+  it('shows the items the core lists, with its counts', async () => {
+    core.page = unlisted();
+    renderProject();
+    const decisions = (await screen.findByRole('heading', { name: /Decisions/ })).closest(
+      'section',
+    )!;
+    expect(within(decisions).getByText('7')).toBeInTheDocument();
+    expect(within(decisions).getByText(/OAuth for the SSO/)).toBeInTheDocument();
+    expect(within(decisions).queryByText(/Passwords for the portal/)).not.toBeInTheDocument();
+    const actions = screen.getByRole('heading', { name: /Actions/ }).closest('section')!;
+    expect(within(actions).getByText('5 open · 2 closed')).toBeInTheDocument();
+  });
+
+  it('briefs the items the core lists', () => {
+    const t = createTranslate(createBundle('en'));
+    const text = projectBrief(unlisted(), {
+      t,
+      sourceName: (source) => source.title,
+      day: (at) => (typeof at === 'string' ? at : new Date(at).toISOString().slice(0, 10)),
+    });
+    expect(text).toContain('OAuth for the SSO');
+    expect(text).not.toContain('Passwords for the portal');
+  });
+});
 
 describe('Less certain items (ADR 0010)', () => {
   it('shows 3 confident actions and folds the 12 others under one counted row', async () => {

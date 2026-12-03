@@ -41,13 +41,7 @@ import {
   type PickRetry,
   type ProjectOverrides,
 } from './api';
-import {
-  choices as choicesOf,
-  dragOutcome,
-  pickKind,
-  proposalIndex,
-  type Choice,
-} from './choices';
+import { choices as choicesOf, dragOutcome, pickKind, proposalIndex, type Choice } from './choices';
 import { CardBody, ProjectEditor } from './DoubtCard';
 import { RecordPicker } from './RecordPicker';
 import './doubts.css';
