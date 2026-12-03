@@ -472,6 +472,40 @@ doubts-edit-hint = They can change later too, from the sidebar
 doubts-edit-create = Create “{ $name }”
 doubts-edit-unnamed = untitled
 
+## Another person or project than the ones proposed: the picker inside the card
+
+doubt-a-someone-else = It's someone else…
+doubt-a-other-project = Another project…
+doubts-pick-person-title = Who is “{ $name }”?
+doubts-pick-person-note = “{ $name }” stays as another name of the person you choose, so later sources find them.
+doubts-pick-project-title = Which project is “{ $name }”?
+doubts-pick-project-note = “{ $name }” joins the project you choose, and stays as another name of it.
+doubts-pick-projects-title = Which projects does this source belong to?
+doubts-pick-projects-note = A source can belong to more than one project.
+doubts-pick-search-people = Search people
+doubts-pick-search-projects = Search projects
+doubts-pick-list-people = People
+doubts-pick-list-projects = Projects
+doubts-pick-create-person = Add “{ $name }” as a new person
+doubts-pick-create-project = Create the project “{ $name }”
+doubts-pick-empty-people = No other people yet. Type a name to add one.
+doubts-pick-empty-projects = No other projects yet. Type a name to create one.
+doubts-pick-no-match = Nothing matches “{ $query }”.
+doubts-pick-failed-people = Couldn’t read the people.
+doubts-pick-failed-projects = Couldn’t read the projects.
+doubts-pick-answer-failed = Couldn’t save this answer. Your choice is still here: try again.
+doubts-pick-chosen = Chosen
+doubts-pick-unchoose = Remove { $name }
+doubts-pick-hint-single = ↑↓ to move, ↵ to choose
+doubts-pick-hint-multiple = ↵ to tick one or more
+doubts-pick-assign = { $count ->
+    [0] Choose a project
+    [one] Assign to 1 project
+   *[other] Assign to { $count } projects
+}
+doubts-pick-is = It's { $name }
+doubts-pick-merge-into = Merge into “{ $name }”
+
 ## The curator's work on a source (meeting and note pages)
 
 item-kind = { $kind ->

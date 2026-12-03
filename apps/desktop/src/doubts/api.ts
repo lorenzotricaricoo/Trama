@@ -43,6 +43,11 @@ export interface DoubtSubject {
   stale: boolean;
   /** For a stale action: when the newest source quoting it happened. */
   quietSince: number | null;
+  /**
+   * The people or projects the picker of another answer leaves out: those the question is
+   * about, and the projects the source already belongs to.
+   */
+  excluded: string[];
 }
 
 export interface DoubtOption {
@@ -99,8 +104,22 @@ export function doubtCount(): Promise<number> {
   return invoke<number>('doubt_count');
 }
 
-export function answerDoubt(id: string, option: string, project?: ProjectOverrides): Promise<void> {
-  return invoke('answer_doubt', { id, option, project: project ?? null });
+/** The key of the answer naming another person or project than those proposed (#148). */
+export const OTHER_OPTION = 'other';
+
+/** Another person or project: existing ones by id, and the name of one to create. */
+export interface OtherAnswer {
+  ids: string[];
+  newName: string | null;
+}
+
+export function answerDoubt(
+  id: string,
+  option: string,
+  project?: ProjectOverrides,
+  other?: OtherAnswer,
+): Promise<void> {
+  return invoke('answer_doubt', { id, option, project: project ?? null, other: other ?? null });
 }
 
 export function skipDoubt(id: string): Promise<void> {

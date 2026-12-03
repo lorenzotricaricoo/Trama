@@ -493,6 +493,40 @@ doubts-edit-hint = Si cambiano anche dopo, dalla barra laterale
 doubts-edit-create = Crea «{ $name }»
 doubts-edit-unnamed = senza nome
 
+## Un’altra persona o un altro progetto rispetto a quelli proposti: la scelta dentro la carta
+
+doubt-a-someone-else = È un’altra persona…
+doubt-a-other-project = Un altro progetto…
+doubts-pick-person-title = Chi è «{ $name }»?
+doubts-pick-person-note = «{ $name }» resta come altro nome della persona che scegli, così le prossime fonti la ritrovano.
+doubts-pick-project-title = Quale progetto è «{ $name }»?
+doubts-pick-project-note = «{ $name }» confluisce nel progetto che scegli e ne resta un altro nome.
+doubts-pick-projects-title = A quali progetti appartiene questa fonte?
+doubts-pick-projects-note = Una fonte può appartenere a più progetti.
+doubts-pick-search-people = Cerca una persona
+doubts-pick-search-projects = Cerca un progetto
+doubts-pick-list-people = Persone
+doubts-pick-list-projects = Progetti
+doubts-pick-create-person = Aggiungi «{ $name }» come nuova persona
+doubts-pick-create-project = Crea il progetto «{ $name }»
+doubts-pick-empty-people = Non ci sono ancora altre persone. Scrivi un nome per aggiungerne una.
+doubts-pick-empty-projects = Non ci sono ancora altri progetti. Scrivi un nome per crearne uno.
+doubts-pick-no-match = Nessun risultato per «{ $query }».
+doubts-pick-failed-people = Non riesco a leggere le persone.
+doubts-pick-failed-projects = Non riesco a leggere i progetti.
+doubts-pick-answer-failed = Non riesco a salvare questa risposta. La tua scelta è ancora qui: riprova.
+doubts-pick-chosen = Scelti
+doubts-pick-unchoose = Togli { $name }
+doubts-pick-hint-single = ↑↓ per spostarti, ↵ per scegliere
+doubts-pick-hint-multiple = ↵ per spuntarne uno o più
+doubts-pick-assign = { $count ->
+    [0] Scegli un progetto
+    [one] Assegna a 1 progetto
+   *[other] Assegna a { $count } progetti
+}
+doubts-pick-is = È { $name }
+doubts-pick-merge-into = Unisci a «{ $name }»
+
 ## Il lavoro del curatore su una fonte (pagine del meeting e della nota)
 
 item-kind = { $kind ->

@@ -1,0 +1,359 @@
+import { useMemo, useState, type KeyboardEvent } from 'react';
+import {
+  Autocomplete,
+  Button,
+  Input,
+  ListBox,
+  ListBoxItem,
+  TextField,
+  useFilter,
+  type Key,
+  type Selection,
+} from 'react-aria-components';
+import { useI18n } from '../i18n/I18nProvider';
+import { listPeople, listProjects, type ProjectColor } from '../knowledge/api';
+import { initials, personName } from '../knowledge/format';
+import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
+import { useCoreQuery } from '../knowledge/useCoreQuery';
+import { MagnifyingGlassIcon, PlusIcon, WarningIcon, XIcon } from '../ui/icons';
+import { ReadFailed } from '../ui/ReadFailed';
+import type { DoubtCard, OtherAnswer } from './api';
+import { folded, type PickKind } from './choices';
+
+/** The row that creates a record with the name typed. */
+const NEW_KEY = '\u0000new';
+
+/** A person or a project the picker offers. */
+interface PickRecord {
+  id: string;
+  name: string;
+  /** A role, or a project's description. */
+  detail: string;
+  aliases: string[];
+  /** For the user: the "you" tag. */
+  isMe: boolean;
+  /** For a project. */
+  icon: string | null;
+  color: ProjectColor | null;
+}
+
+/** The records to choose among, as the core lists them. */
+async function readRecords(kind: PickKind['records']): Promise<PickRecord[]> {
+  if (kind === 'person') {
+    return (await listPeople()).map((person) => ({
+      id: person.id,
+      name: person.name,
+      detail: person.role,
+      aliases: person.aliases,
+      isMe: person.isMe,
+      icon: null,
+      color: null,
+    }));
+  }
+  // An archived project is not offered: the curator no longer assigns sources to it.
+  return (await listProjects())
+    .filter((project) => !project.archived)
+    .map((project) => ({
+      id: project.id,
+      name: project.name,
+      detail: project.description,
+      aliases: project.aliases,
+      isMe: false,
+      icon: project.icon,
+      color: project.color,
+    }));
+}
+
+interface RecordPickerProps {
+  card: DoubtCard;
+  kind: PickKind;
+  /** The choice of an answer that could not be saved, to give again. */
+  initial: OtherAnswer | null;
+  onBack: () => void;
+  /** Answers with the records chosen; `label` says what was chosen. */
+  onConfirm: (answer: OtherAnswer, label: string) => void;
+}
+
+/**
+ * "It's someone else…", "Another project…" (#148): a searchable list of the people or
+ * projects of the library, inside the card like the editor of a new project. ↑↓ move, ↵
+ * chooses (ticks, when several can be chosen; ⌘↵ then confirms), Esc goes back to the
+ * card. A name nobody has can be created.
+ */
+export function RecordPicker({ card, kind, initial, onBack, onConfirm }: RecordPickerProps) {
+  const { t } = useI18n();
+  const { contains } = useFilter({ sensitivity: 'base' });
+  const people = kind.records === 'person';
+  const query = useCoreQuery(() => readRecords(kind.records), [kind.records], {
+    kinds: [people ? 'people' : 'projects'],
+  });
+  const [input, setInput] = useState('');
+  const [ids, setIds] = useState<string[]>(initial?.ids ?? []);
+  const [newName, setNewName] = useState<string | null>(initial?.newName ?? null);
+
+  const all = useMemo(() => query.data ?? [], [query.data]);
+  const excluded = useMemo(() => new Set(card.subject.excluded), [card.subject.excluded]);
+  const offered = useMemo(() => all.filter((record) => !excluded.has(record.id)), [all, excluded]);
+  const byId = useMemo(() => new Map(all.map((record) => [record.id, record])), [all]);
+  const nameOf = (record: PickRecord) => (people ? personName(t, record) : record.name);
+
+  const typed = input.trim().replace(/\s+/g, ' ');
+  // A name typed that nobody has can be created; one somebody has is that record.
+  const taken =
+    typed === '' ||
+    all.some(
+      (record) =>
+        folded(record.name) === folded(typed) ||
+        record.aliases.some((alias) => folded(alias) === folded(typed)),
+    );
+  const createRow = !taken && query.status === 'ready';
+  const newSelected = newName !== null && folded(newName) === folded(typed);
+
+  // What is chosen, each with how to take it out again.
+  const chosen = [
+    ...ids.map((id) => {
+      const record = byId.get(id);
+      return {
+        key: id,
+        label: record ? nameOf(record) : '',
+        remove: () => {
+          setIds((current) => current.filter((other) => other !== id));
+        },
+      };
+    }),
+    ...(newName === null
+      ? []
+      : [
+          {
+            key: NEW_KEY,
+            label: newName,
+            remove: () => {
+              setNewName(null);
+            },
+          },
+        ]),
+  ].filter((entry) => entry.label !== '');
+  const chosenLabels = chosen.map((entry) => entry.label);
+  const count = ids.length + (newName === null ? 0 : 1);
+
+  const confirm = (answer: OtherAnswer) => {
+    const labels = [
+      ...answer.ids.map((id) => {
+        const record = byId.get(id);
+        return record ? nameOf(record) : '';
+      }),
+      ...(answer.newName === null ? [] : [answer.newName]),
+    ].filter((label) => label !== '');
+    onConfirm(answer, labels.join(', '));
+  };
+
+  const confirmChosen = () => {
+    if (count > 0) confirm({ ids, newName });
+  };
+
+  const onSelectionChange = (keys: Selection) => {
+    if (keys === 'all') return;
+    const next = new Set<Key>(keys);
+    if (!kind.multiple) {
+      const [key] = [...next];
+      if (key === undefined) return;
+      const answer =
+        key === NEW_KEY ? { ids: [], newName: typed } : { ids: [String(key)], newName: null };
+      setIds(answer.ids);
+      setNewName(answer.newName);
+      confirm(answer);
+      return;
+    }
+    setIds((current) => {
+      const kept = current.filter((id) => next.has(id) || !offered.some((r) => r.id === id));
+      const added = [...next].map(String).filter((id) => id !== NEW_KEY && !current.includes(id));
+      return [...kept, ...added];
+    });
+    if (next.has(NEW_KEY) && !newSelected) setNewName(typed);
+    else if (!next.has(NEW_KEY) && newSelected) setNewName(null);
+  };
+
+  const selectedKeys = new Set<Key>([...ids, ...(newSelected ? [NEW_KEY] : [])]);
+
+  // Esc goes back and ⌘↵ confirms before the list or the field take the key.
+  const onKeyDownCapture = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      onBack();
+    } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && kind.multiple) {
+      event.preventDefault();
+      event.stopPropagation();
+      confirmChosen();
+    }
+  };
+
+  const subjectName = card.subject.text ?? '';
+  const title = people
+    ? t('doubts-pick-person-title', { name: subjectName })
+    : kind.multiple
+      ? t('doubts-pick-projects-title')
+      : t('doubts-pick-project-title', { name: subjectName });
+  const note = people
+    ? t('doubts-pick-person-note', { name: subjectName })
+    : kind.multiple
+      ? t('doubts-pick-projects-note')
+      : t('doubts-pick-project-note', { name: subjectName });
+  const primary = kind.multiple
+    ? t('doubts-pick-assign', { count })
+    : people
+      ? t('doubts-pick-is', { name: chosenLabels[0] ?? '' })
+      : t('doubts-pick-merge-into', { name: chosenLabels[0] ?? '' });
+
+  return (
+    <div
+      className="ds-edit ds-pick"
+      role="group"
+      aria-label={title}
+      onKeyDownCapture={onKeyDownCapture}
+    >
+      <h2 className="ds-q">{title}</h2>
+      <p className="ds-pick-note">{note}</p>
+      {initial && (
+        <p className="ds-pick-failed" role="alert">
+          <WarningIcon aria-hidden />
+          {t('doubts-pick-answer-failed')}
+        </p>
+      )}
+      {query.status === 'failed' ? (
+        <ReadFailed
+          className="ds-pick-read"
+          title={t(people ? 'doubts-pick-failed-people' : 'doubts-pick-failed-projects')}
+          onRetry={query.retry}
+        />
+      ) : (
+        <Autocomplete
+          inputValue={input}
+          onInputChange={setInput}
+          filter={(text, typedText, node) => node.key === NEW_KEY || contains(text, typedText)}
+        >
+          <TextField
+            className="ds-name ds-search"
+            aria-label={t(people ? 'doubts-pick-search-people' : 'doubts-pick-search-projects')}
+            autoFocus
+          >
+            <MagnifyingGlassIcon className="ds-search-ic" aria-hidden />
+            <Input
+              className="ds-input"
+              placeholder={t(people ? 'doubts-pick-search-people' : 'doubts-pick-search-projects')}
+            />
+          </TextField>
+          {kind.multiple && count > 0 && (
+            <div className="ds-chosen" aria-label={t('doubts-pick-chosen')} role="group">
+              {chosen.map((entry) => (
+                <Button
+                  key={entry.key}
+                  className="ds-chip"
+                  data-new={entry.key === NEW_KEY || undefined}
+                  aria-label={t('doubts-pick-unchoose', { name: entry.label })}
+                  onPress={entry.remove}
+                >
+                  {entry.key === NEW_KEY && <PlusIcon aria-hidden />}
+                  {entry.label}
+                  <XIcon aria-hidden />
+                </Button>
+              ))}
+            </div>
+          )}
+          <ListBox
+            className="ds-pick-list"
+            aria-label={t(people ? 'doubts-pick-list-people' : 'doubts-pick-list-projects')}
+            aria-busy={query.status === 'loading' || undefined}
+            selectionMode={kind.multiple ? 'multiple' : 'single'}
+            selectedKeys={selectedKeys}
+            onSelectionChange={onSelectionChange}
+            renderEmptyState={() =>
+              query.status === 'ready' ? (
+                <div className="ds-pick-empty">
+                  {typed === ''
+                    ? t(people ? 'doubts-pick-empty-people' : 'doubts-pick-empty-projects')
+                    : t('doubts-pick-no-match', { query: typed })}
+                </div>
+              ) : null
+            }
+          >
+            {offered.map((record) => {
+              const name = nameOf(record);
+              return (
+                <ListBoxItem
+                  key={record.id}
+                  id={record.id}
+                  className="ds-pick-item"
+                  textValue={[name, ...record.aliases].join(', ')}
+                >
+                  {people ? (
+                    <span className="pj-av" aria-hidden>
+                      {initials(name)}
+                    </span>
+                  ) : (
+                    <span className={`pj-big ${projectColorClass(record.color)}`} aria-hidden>
+                      <ProjectIcon name={record.icon} />
+                    </span>
+                  )}
+                  <span className="ds-pick-text">
+                    <span className="ds-pick-name">
+                      {name}
+                      {record.isMe && <span className="pp-you">{t('person-you-tag')}</span>}
+                    </span>
+                    {(record.detail || record.aliases.length > 0) && (
+                      <span className="ds-pick-detail">
+                        {record.detail || record.aliases.join(', ')}
+                      </span>
+                    )}
+                  </span>
+                </ListBoxItem>
+              );
+            })}
+            {createRow && (
+              <ListBoxItem
+                key={NEW_KEY}
+                id={NEW_KEY}
+                className="ds-pick-item ds-pick-new"
+                textValue={typed}
+              >
+                <span className="ds-pick-plus" aria-hidden>
+                  <PlusIcon />
+                </span>
+                <span className="ds-pick-text">
+                  <span className="ds-pick-name">
+                    {t(people ? 'doubts-pick-create-person' : 'doubts-pick-create-project', {
+                      name: typed,
+                    })}
+                  </span>
+                </span>
+              </ListBoxItem>
+            )}
+          </ListBox>
+        </Autocomplete>
+      )}
+      <div className="ds-eacts">
+        <Button className="btn" onPress={onBack}>
+          <kbd className="kbd" aria-hidden>
+            {t('key-escape')}
+          </kbd>
+          {t('doubts-edit-back')}
+        </Button>
+        {query.status !== 'failed' && (
+          <span className="ds-hint">
+            {t(kind.multiple ? 'doubts-pick-hint-multiple' : 'doubts-pick-hint-single')}
+          </span>
+        )}
+        {(kind.multiple || initial) && (
+          <Button className="btn pj-primary" isDisabled={count === 0} onPress={confirmChosen}>
+            {primary}
+            {kind.multiple && (
+              <kbd className="kbd ds-kbd-pri" aria-hidden>
+                ⌘↵
+              </kbd>
+            )}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
