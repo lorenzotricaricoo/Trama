@@ -20,7 +20,11 @@ export function profileOf(person: Person): Profile {
   return { name: person.name, role: person.role, aliases: person.aliases };
 }
 
-/** The profile as it will be saved: names on one line, no blank or repeated other names. */
+/**
+ * The profile as the form shows it once saved, and compares it: names on one line, no
+ * blank or repeated other names. Only for the form: what is stored is cleaned by the core
+ * (`trama_core::knowledge::edits::update_profile`), which also caps the lengths.
+ */
 export function cleanProfile(profile: Profile): Profile {
   const line = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
   const name = line(profile.name);
@@ -54,11 +58,12 @@ export interface CuratorWelcome {
 
 export const profileApi = {
   get: () => invoke<Person>('get_profile'),
-  /** Resolves with the change to undo, or `null` when nothing changed. */
-  update: (profile: Profile) => {
-    const { name, role, aliases } = cleanProfile(profile);
-    return invoke<string | null>('update_profile_details', { name, role, aliases });
-  },
+  /**
+   * Saves the profile as typed; the core cleans it. Resolves with the change to undo, or
+   * `null` when nothing changed.
+   */
+  update: ({ name, role, aliases }: Profile) =>
+    invoke<string | null>('update_profile_details', { name, role, aliases }),
   welcome: () => invoke<CuratorWelcome>('curator_welcome_state'),
   /** The welcome was answered or skipped: not shown again; the backlog may start. */
   finishWelcome: () => invoke<void>('finish_curator_welcome'),
