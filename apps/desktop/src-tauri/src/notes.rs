@@ -9,15 +9,14 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use trama_core::import::{ImportReport, MARKDOWN_EXTENSIONS, import_files};
 use trama_core::jobs::lock;
+use trama_core::knowledge::views::SourceRow;
+use trama_core::knowledge::views::trash::{self, SourceCounts};
 use trama_core::storage::{
     HitTarget, Id, Library, ProjectFilter, SearchHit, Source, SourceCursor, SourceKind,
     SourceListItem, SourceResult, Timestamp, TitleOrigin, Version, title_line,
 };
 
 use crate::jobs::Core;
-
-/// Longest preview shown for a source without a title, in characters.
-const PREVIEW_CHARS: usize = 120;
 
 /// Most sources returned by one call to [`list_sources`].
 const MAX_SOURCES: u32 = 500;
@@ -66,28 +65,8 @@ pub struct SavedPayload {
     pub saved_at: Timestamp,
 }
 
-/// A row of the Sources list.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct SourcePayload {
-    pub id: String,
-    /// `meeting` or `note`.
-    pub kind: &'static str,
-    /// Empty until a summary or the user gives one.
-    pub title: String,
-    pub occurred_at: Timestamp,
-    pub updated_at: Timestamp,
-    /// For a note: the first line of its text, shown while it has no title.
-    pub preview: Option<String>,
-    /// For a meeting: `recording`, `processing`, `ready` or `failed`.
-    pub status: Option<&'static str>,
-    /// For a meeting: its length, once known.
-    pub duration_ms: Option<i64>,
-    /// The projects the source belongs to, by name; only in the Sources list and its
-    /// search results (see [`with_projects`]).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_ids: Option<Vec<String>>,
-}
+/// A row of the Sources list: the core's (`trama_core::knowledge::views::SourceRow`).
+pub type SourcePayload = SourceRow;
 
 /// One place a search found, in a source.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -109,18 +88,6 @@ pub struct SearchResultPayload {
     pub hits: Vec<HitPayload>,
 }
 
-/// How many sources there are of each kind, for the filters of Sources.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceCountsPayload {
-    pub meetings: u32,
-    pub notes: u32,
-    /// Sources of every kind that belong to no project.
-    pub without_project: u32,
-    /// Sources in the trash, of every kind and project.
-    pub trash: u32,
-}
-
 /// Where a page of sources ends; passed back as `before` to get the next page.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -138,36 +105,8 @@ pub struct SourcePagePayload {
     pub next: Option<CursorPayload>,
 }
 
-/// The first line with text, without the Markdown marks that open it (`#`, `>`, `-`, …),
-/// shortened to [`PREVIEW_CHARS`]. `None` for an empty text.
-pub fn preview(body: &str) -> Option<String> {
-    let line = body
-        .lines()
-        .map(|line| {
-            line.trim_start_matches(|c: char| c.is_whitespace() || "#>-*+".contains(c))
-                .trim()
-        })
-        .find(|line| !line.is_empty())?;
-    let mut text: String = line.chars().take(PREVIEW_CHARS).collect();
-    if line.chars().count() > PREVIEW_CHARS {
-        text.push('…');
-    }
-    Some(text)
-}
-
 pub(crate) fn source_payload(item: &SourceListItem) -> SourcePayload {
-    let source = &item.source;
-    SourcePayload {
-        id: source.id.to_string(),
-        kind: source.kind.as_str(),
-        title: source.title.clone(),
-        occurred_at: source.occurred_at,
-        updated_at: source.updated_at,
-        preview: item.text_start.as_deref().and_then(preview),
-        status: item.meeting.map(|meeting| meeting.status.as_str()),
-        duration_ms: item.meeting.and_then(|meeting| meeting.duration_ms),
-        project_ids: None,
-    }
+    SourceRow::from(item)
 }
 
 /// Fills in the projects of each source, read in one query.
@@ -404,22 +343,9 @@ pub fn search_sources(
 pub fn source_counts(
     core: State<'_, Core>,
     project: Option<String>,
-) -> Result<SourceCountsPayload, String> {
+) -> Result<SourceCounts, String> {
     let project = project_filter(project, None)?;
-    let library = lock(&core.library);
-    let counts = library
-        .source_counts_in(project)
-        .map_err(|err| err.to_string())?;
-    let without = library
-        .source_counts_in(ProjectFilter::Without)
-        .map_err(|err| err.to_string())?;
-    let trash = library.list_trash().map_err(|err| err.to_string())?;
-    Ok(SourceCountsPayload {
-        meetings: counts.meetings,
-        notes: counts.notes,
-        without_project: without.meetings + without.notes,
-        trash: u32::try_from(trash.len()).unwrap_or(u32::MAX),
-    })
+    trash::source_counts(&lock(&core.library), project).map_err(|err| err.to_string())
 }
 
 /// A note created by an import.
@@ -636,22 +562,6 @@ mod tests {
         ] {
             assert_eq!(open_link(url.into()).unwrap_err(), "unsupported_link");
         }
-    }
-
-    #[test]
-    fn preview_is_the_first_line_with_text() {
-        assert_eq!(preview(""), None);
-        assert_eq!(preview("\n  \n# \n"), None);
-        assert_eq!(
-            preview("\n\n## Weekly sync  \nbody").as_deref(),
-            Some("Weekly sync")
-        );
-        assert_eq!(preview("- [ ] call back").as_deref(), Some("[ ] call back"));
-        assert_eq!(preview("> perché no").as_deref(), Some("perché no"));
-        let long = "è".repeat(PREVIEW_CHARS + 5);
-        let shortened = preview(&long).unwrap();
-        assert_eq!(shortened.chars().count(), PREVIEW_CHARS + 1);
-        assert!(shortened.ends_with('…'));
     }
 
     #[test]

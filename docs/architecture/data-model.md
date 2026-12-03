@@ -638,6 +638,27 @@ erDiagram
   into it. The desktop shell only turns the command arguments into these calls;
   `knowledge::live_project` and `knowledge::live_person` follow a chain of merges for
   every client.
+- **What the knowledge screens show is read by the core** (`trama_core::knowledge::views`,
+  #230): the Projects and People lists (`lists`), the page of a project or a person with
+  its cited overview and past versions (`pages`), the history drawer (`history`), the
+  knowledge tiles of Home (`home`), what the curator made of a source (`source`), what
+  the command bar finds (`search`), the Trash filter and the counts of the Sources
+  filters (`trash`). Each view is a serialisable struct whose fields are the JSON the
+  frontend reads; the desktop shell returns it as it is, and a refusal is a `ViewError`
+  whose text is the code the interface translates (`project_not_found`,
+  `source_not_found`, …). A view reads its records in bulk (every project and person
+  once, then the items, quotes, sources and changes it needs by id lists) and builds the
+  payload in memory: the statements it runs do not grow with the library
+  (`knowledge::views::tests` counts them on a library of 13 meetings and again on 74,
+  the subject project, person and meeting of each view growing with it). A page whose
+  overview can't be read is the code `storage`. `crates/core/tests/views.rs` pins every
+  payload on a fixture with merged, removed, archived, trashed, confident and less
+  certain records.
+- **Names are sorted by one collation**, `trama_name` (`storage::compare_names`): by
+  their Unicode lowercase, where SQLite's `NOCASE` folded only ASCII. SQL (`ORDER BY … COLLATE
+  trama_name`) and Rust sort the same way: the Projects and People lists, the people of
+  a page, the sidebar, other names, the projects of a source. Equal names are left to
+  the next key, usually the id.
 
 ### Project
 

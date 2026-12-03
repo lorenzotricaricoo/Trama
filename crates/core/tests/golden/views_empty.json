@@ -1,0 +1,64 @@
+{
+  "home": {
+    "changes": [],
+    "meetingsThisWeek": 0,
+    "openActions": 0,
+    "people": [],
+    "projects": [],
+    "uncertainChanges": [],
+    "uncertainCount": 0
+  },
+  "people": [],
+  "person_history:me": [],
+  "person_page:me": {
+    "actions": [],
+    "history": 0,
+    "meetings": 0,
+    "mentions": [],
+    "notes": [],
+    "overview": null,
+    "overviewStatus": "no_model",
+    "overviewVersions": null,
+    "person": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "",
+      "role": ""
+    },
+    "projects": [],
+    "sources": []
+  },
+  "projects": [],
+  "search:OBERG": {
+    "items": [],
+    "people": [],
+    "projects": []
+  },
+  "search:chain": {
+    "items": [],
+    "people": [],
+    "projects": []
+  },
+  "search:edited": {
+    "items": [],
+    "people": [],
+    "projects": []
+  },
+  "search:maybe": {
+    "items": [],
+    "people": [],
+    "projects": []
+  },
+  "search:orn": {
+    "items": [],
+    "people": [],
+    "projects": []
+  },
+  "search:émile": {
+    "items": [],
+    "people": [],
+    "projects": []
+  },
+  "trash": []
+}

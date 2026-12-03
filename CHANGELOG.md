@@ -45,19 +45,38 @@ release ([releasing](docs/development/releasing.md)).
   merged projects, the model chosen without the sources from 0.1.0 queued for the
   curator, or the new retention without the audio on hold released.
 
-- A long meeting no longer records the same thing twice when it says it again in a later
-  part ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)). The curator reads
-  a long meeting in parts, so a recap at the end, the same point in other words, or a
-  fact recorded both as a decision and as a requirement became two items. After the
-  filter, items that say the same fact are now folded into one, without another model
-  call: the most specific kind and the most confident item stay, with the quote where
-  the fact was first said. Actions of two people, with two deadlines, or a later item
-  that adds a number or a condition stay apart. A later reading of the meeting finds the
-  folded item again, even if you edited it, instead of adding the copy back. On the
-  recorded long meetings of the evaluation, 7–14 points more of the confident items are
-  right, and no right item is lost; copies said in other words remain.
+- A long meeting records fewer copies of what it says twice
+  ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)). The curator reads a
+  long meeting in parts, so a recap at the end, or a fact recorded both as a decision and
+  as a requirement, became two items. After the filter, an item said later whose every
+  word is already in an earlier item of the same kind (and with the same owner, state,
+  deadline, project, numbers and negation) is now folded into it, without another model
+  call; the item that stays has the more detailed text, the highest confidence and the
+  quote where the fact was first said. When in doubt both stay: copies in other words
+  remain. Sources read in one part are not touched. A later reading of the meeting finds
+  the item a copy was folded into, instead of adding the copy back.
+
+### Changed
+
+- Names that differ only in letters beyond ASCII sort together, whatever their case
+  ([#230](https://github.com/lorenzotricaricoo/Trama/issues/230)). In the Projects and
+  People lists, the sidebar, the people of a page, other names and the projects of a
+  source, `élodie` now comes before `Émile` and `öberg` before `Örn` (before, an accented
+  capital letter sorted before every lowercase accented letter, so `Émile` came first).
+  The lists of projects, people and other names the curator reads in its prompts follow
+  the same order. Only names whose first difference is a letter beyond ASCII move; which
+  other names count as the same name is unchanged (still regardless of ASCII case).
 
 ### For developers
+
+- What the knowledge screens show is read by the core
+  ([#230](https://github.com/lorenzotricaricoo/Trama/issues/230)):
+  `trama_core::knowledge::views` gives the Projects and People lists, the pages of a
+  project or a person with their overview and past versions, the history drawer, the
+  Home tiles, what the curator made of a source, the command bar's knowledge results,
+  the Trash filter and the counts of the Sources filters. Each view reads in bulk, a
+  fixed number of statements whatever the size of the library; the desktop commands
+  return it as it is. The payloads stay the same, pinned by a golden-file test.
 
 - The rules of the user's edits (projects, people, actions, notes for the curator,
   links to projects, the profile), the choice of a task's model and the check that a

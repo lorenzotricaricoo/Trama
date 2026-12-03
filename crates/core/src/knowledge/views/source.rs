@@ -1,0 +1,184 @@
+//! What the curator made of one source, for the meeting page and the note page (#85):
+//! the projects it belongs to, the people it mentions, the items first said in it with
+//! their quotes, and where the curator stands on it.
+
+use serde::Serialize;
+
+use super::{
+    Citations, Directory, ItemView, PersonView, ProjectView, ViewError, ViewResult,
+    confident_items, item_view, push_once,
+};
+use crate::storage::{
+    CurationState, Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_NO_MODEL, Job, JobKind, JobState,
+    Library, Person, Result, compare_names,
+};
+
+/// A project the source belongs to.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedProject {
+    #[serde(flatten)]
+    pub project: ProjectView,
+    /// Who linked it: `curator` or `user`.
+    pub by: &'static str,
+}
+
+/// What the curator made of a source.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceKnowledge {
+    /// Where the curator stands on the source: `none` (it has not read it yet), `queued`,
+    /// `running`, `waitingModel` (no model is chosen for the curator), `paused` (the
+    /// monthly budget is used up), `stale` (it read an earlier version and will read the
+    /// current one), `done`, `failed` or `cancelled` (the user cancelled its last read,
+    /// #200).
+    pub curator: &'static str,
+    /// The curator's latest job on the source, if it has one: the page cancels it while
+    /// it is queued or running, and retries it once cancelled or failed.
+    pub curator_job_id: Option<String>,
+    /// The projects it belongs to, by name.
+    pub projects: Vec<LinkedProject>,
+    /// The people it mentions and the owners of its actions, by name; not the user.
+    pub people: Vec<PersonView>,
+    /// Items first said in it, oldest first, each with its quotes from this source only.
+    pub items: Vec<ItemView>,
+}
+
+/// The curator's latest job on a source, if any.
+fn latest_curate_job(library: &Library, source_id: Id) -> Result<Option<Job>> {
+    Ok(library
+        .jobs_for(source_id)?
+        .into_iter()
+        .filter(|job| job.kind == JobKind::Curate)
+        .max_by_key(|job| job.created_at))
+}
+
+/// Where the curator stands on a source, given its latest job.
+pub fn curator_state(
+    library: &Library,
+    source_id: Id,
+    latest: Option<&Job>,
+) -> Result<&'static str> {
+    if let Some(job) = latest {
+        match job.state {
+            JobState::Running => return Ok("running"),
+            JobState::Queued => {
+                return Ok(match job.error_code.as_deref() {
+                    Some(JOB_ERROR_NO_MODEL) => "waitingModel",
+                    Some(JOB_ERROR_BUDGET_EXCEEDED) => "paused",
+                    _ => "queued",
+                });
+            }
+            JobState::Failed => return Ok("failed"),
+            JobState::Cancelled | JobState::Done => {}
+        }
+    }
+    let cancelled = latest.is_some_and(|job| job.state == JobState::Cancelled);
+    let Some(current) = library.current_version(source_id)? else {
+        return Ok(if cancelled { "cancelled" } else { "none" });
+    };
+    let versions = library.versions(source_id)?;
+    let ids: Vec<Id> = versions.iter().map(|version| version.id).collect();
+    let mut runs = library.curations_of_versions(&ids)?;
+    let current_runs = runs.remove(&current.id).unwrap_or_default();
+    // Cancelled by the user (#200): its run wrote nothing, and is left failed. Unless the
+    // version was read all the same, by an earlier run (a read again cancelled) or by
+    // this one committing just before the cancel: then it says so, whatever run is last.
+    if cancelled {
+        let read = current_runs
+            .iter()
+            .any(|run| run.state == CurationState::Done);
+        return Ok(if read { "done" } else { "cancelled" });
+    }
+    if let Some(run) = current_runs.last() {
+        return Ok(match run.state {
+            CurationState::Running => "running",
+            CurationState::Done => "done",
+            CurationState::Failed => "failed",
+        });
+    }
+    // An earlier version read, as a note edited since: what it found still shows.
+    let earlier_read = runs
+        .values()
+        .flatten()
+        .any(|run| run.state == CurationState::Done);
+    Ok(if earlier_read { "stale" } else { "none" })
+}
+
+/// Everything the meeting page and the note page show of the curator's work on a source.
+/// A source in the trash, or unknown, is [`ViewError::SourceNotFound`].
+pub fn source_knowledge(library: &Library, id: Id) -> ViewResult<SourceKnowledge> {
+    library
+        .live_source(id)
+        .map_err(|_| ViewError::SourceNotFound)?;
+    let source_id = id.to_string();
+    let directory = Directory::read(library)?;
+
+    let mut projects: Vec<LinkedProject> = Vec::new();
+    for assignment in library.assignments(id)? {
+        let Some(project) = directory.live_project(assignment.project_id) else {
+            continue;
+        };
+        let by = if assignment.confidence.is_some() {
+            "curator"
+        } else {
+            "user"
+        };
+        match projects
+            .iter_mut()
+            .find(|linked| linked.project.id == project.id.to_string())
+        {
+            // The same project twice (one merged into the other): the user's word wins.
+            Some(linked) => {
+                if by == "user" {
+                    linked.by = by;
+                }
+            }
+            None => projects.push(LinkedProject {
+                project: ProjectView::from(project),
+                by,
+            }),
+        }
+    }
+    projects.sort_by(|a, b| {
+        compare_names(&a.project.name, &b.project.name).then(a.project.id.cmp(&b.project.id))
+    });
+
+    let found = library.items_from_source(id)?;
+    let ids: Vec<Id> = found.iter().map(|item| item.id).collect();
+    let mut evidence = library.items_evidence(&ids)?;
+    let mut citations = Citations::new();
+    citations.read(library, evidence.values().flatten())?;
+    let confident = confident_items(library, &found)?;
+    let mut items = Vec::new();
+    let mut people: Vec<&Person> = Vec::new();
+    for item in &found {
+        let quotes = evidence.remove(&item.id).unwrap_or_default();
+        let mut view = item_view(&directory, &citations, &confident, item, &quotes);
+        view.citations
+            .retain(|citation| citation.source_id == source_id);
+        if let Some(owner) = item.owner_id.and_then(|id| directory.live_person(id))
+            && !owner.is_me
+        {
+            push_once(&mut people, owner, |p| p.id);
+        }
+        items.push(view);
+    }
+    for person in library.source_people(id)? {
+        if let Some(person) = directory.live_person(person)
+            && !person.is_me
+        {
+            push_once(&mut people, person, |p| p.id);
+        }
+    }
+    people.sort_by(|a, b| compare_names(&a.name, &b.name).then(a.id.cmp(&b.id)));
+
+    let latest = latest_curate_job(library, id)?;
+    Ok(SourceKnowledge {
+        curator: curator_state(library, id, latest.as_ref())?,
+        curator_job_id: latest.map(|job| job.id.to_string()),
+        projects,
+        people: people.into_iter().map(PersonView::from).collect(),
+        items,
+    })
+}

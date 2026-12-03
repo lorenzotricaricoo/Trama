@@ -210,7 +210,7 @@ fn read_fields<'a>(
                 .aliases
                 .ok_or(StorageError::Invalid("this record has no aliases"))?;
             let mut stmt = conn.prepare_cached(&format!(
-                "SELECT alias FROM {alias_table} WHERE {column} = ?1 ORDER BY alias COLLATE NOCASE"
+                "SELECT alias FROM {alias_table} WHERE {column} = ?1 ORDER BY alias COLLATE trama_name"
             ))?;
             let names = stmt
                 .query_map([id.to_string()], |row| row.get::<_, String>(0))?
