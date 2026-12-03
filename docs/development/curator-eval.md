@@ -31,6 +31,13 @@ On top of that the summary shows:
   ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.md)). The values
   come from the runs in the
   [calibration record](../adr/0009-curator-pipeline.md#calibration-record);
+- **recorded items** (#177): per model and per repeat, summed over the sources, how many
+  items are recorded (the decisions, actions, requirements and open questions the filter
+  kept; people are not items), how many of them are right (strict match), the same two
+  numbers for those at or above the threshold (what pages state as fact and lists show
+  first), and the right items left below it. An item matching an optional truth item is
+  recorded but neither right nor wrong. Run one source with `--sources` (or score a folder
+  that holds only its calls) for its own numbers;
 - **threshold calibration**: the share at or above each threshold from 0.5 to 0.9, and
   the precision of those, for every step;
 - **degenerate replies**: valid JSON matching the schema, but with empty texts or
@@ -46,7 +53,7 @@ search, before the call, is the app's job and is not measured here.
 
 Not measured yet: matching people to known people, and the evidence check (quotes are
 compared with the source by the matcher, not mapped to segments). Splitting is measured
-only by the Rust curator, on S21, S22 and S23 (see [below](#running-the-rust-curator)): the
+only by the Rust curator, on S21, S22, S23 and S25 (see [below](#running-the-rust-curator)): the
 Python runner sends every source whole.
 
 The thresholds of [ADR 0009](../adr/0009-curator-pipeline.md#calibration-record) were
@@ -62,7 +69,7 @@ failed in that run (#140). What is still to measure is in
 | `curator_eval/` | Dataset, prompt building, HTTP client, mock provider, runner, matching, scoring |
 | `prompts/`, `schemas/` | One prompt and one JSON schema per step |
 | `data/projects.json` | The four fictional projects the assignment chooses from |
-| `data/sources/`, `data/truth/` | 24 sources and their ground truth |
+| `data/sources/`, `data/truth/` | 25 sources and their ground truth |
 | `data/pages/` | Page-writing cases: the input of a page and its ground truth ([Page writing](#page-writing)) |
 | `prices.json` | Prices per model, for the budget guard and the cost columns |
 | `thresholds.json` | Review threshold per model |
@@ -78,7 +85,7 @@ English ([Languages](#languages)): two-track meeting transcripts (`Io` is the us
 `Altri` everybody else), notes and documents. The ground truth is written by hand, never
 by a model.
 
-- 24 sources from September to November 2026: 17 meetings, 5 notes, 2 documents
+- 25 sources from September to November 2026: 18 meetings, 5 notes, 2 documents
   (`python3 -I evaluate.py validate` prints the current counts).
 - Hard cases: no project, a project named only as an example, an ambiguous source (S11),
   two projects, projects named only indirectly, people with the same first name, vague
@@ -88,11 +95,25 @@ by a model.
   and durations or start dates that are not deadlines.
 - Linking: actions closed in a later source, an action updated (new deadline) without
   being closed, decisions replaced, and look-alike new items that must not be linked
-  (S07, S10, S12, S16, S17, S19, S20, S21, S22, S23).
-- Three long meetings: S21 (36 minutes), S22 (48 minutes) and S23 (24 minutes, about
-  6,800 tokens: read in two parts by the Rust curator, which a test checks). The others
-  last 1–4 minutes. S23 recaps for a late joiner what was decided in its first part, so
-  the copies of an item in the two parts must be merged, and it closes an action of S19.
+  (S07, S10, S12, S16, S17, S19, S20, S21, S22, S23, S25).
+- Four long meetings: S21 (36 minutes), S22 (48 minutes), S23 (24 minutes, about
+  6,800 tokens: read in two parts by the Rust curator, which a test checks) and S25
+  (50 minutes, below). The others last 1–4 minutes. S23 recaps for a late joiner what
+  was decided in its first part, so the copies of an item in the two parts must be
+  merged, and it closes an action of S19.
+- S25 is the long source of #177, written to look like the user's real meetings, which
+  the others do not: 50 minutes, about 7,200 words, read in five parts by the Rust
+  curator. It keeps speech-recognition errors in the text and in the quotes ("a prodo"
+  for Approdo, "esse esse o" for SSO, "como dato", broken words such as "por-
+  portatili", long lines without punctuation), and its one `Altri` track mixes several
+  remote speakers (two people on one laptop, a vendor on a train). It has digressions, a
+  decision revised later in the meeting (the first day of the January hires), an
+  exception to a decision taken minutes before, an action nobody takes (owner `null`), a
+  deadline moved later in the meeting, people named by first name only, two people with
+  similar names (Marina Rossetti and Martina Rosati, each misheard once), a recap that
+  repeats earlier items, and three actions of S20 closed next to look-alike new ones.
+  Its ground truth: 10 people, 7 decisions, 27 actions, 7 requirements and 3 open
+  questions, plus 8 optional items.
 - English: S24, a 2-minute meeting with deadlines such as "by Monday" and "by the end of
   the month".
 
@@ -291,14 +312,16 @@ versioned as `curator-v4`, and writes `calls.jsonl` in the format above with
   Long sources are split as in the app ([ADR 0009](../adr/0009-curator-pipeline.md),
   "Long sources"): the extraction and the filter read parts of about 4,000 tokens, so
   the extraction reply fits its 8,192-token limit. S21 (36 minutes) is read in 3 parts,
-  S22 (48 minutes) in 4 and S23 (24 minutes) in 2, with one assignment each; the log line and the `parts`
+  S22 (48 minutes) in 4, S23 (24 minutes) in 2 and S25 (50 minutes) in 5, with one
+  assignment each; the log line and the `parts`
   field of `calls.jsonl` say how many. A reply cut at the output limit fails as
-  `truncated`, never as `schema_mismatch` (#140). To run only the long meetings, S23 included:
+  `truncated`, never as `schema_mismatch` (#140). To run only the long meetings, S23 and
+  S25 included:
 
   ```sh
   cargo run -p trama-core --example curator_eval -- \
     --cases evals/curator/out/cases.json --out evals/curator/out/rust-haiku-long \
-    --model claude-haiku-5-5 --context 128000 --sources S21,S22,S23 --repeats 3 \
+    --model claude-haiku-5-5 --context 128000 --sources S21,S22,S23,S25 --repeats 3 \
     --price-in 0.11 --price-out 0.55 --max-cost-usd 1
   ```
 
@@ -356,7 +379,7 @@ From the repository root:
 
 ```sh
 python3 -I evals/curator/evaluate.py cases --out evals/curator/out/cases.json
-for s in S21 S22 S23; do
+for s in S21 S22 S23 S25; do
   cargo run -p trama-core --example curator_eval -- \
     --cases evals/curator/out/cases.json --out evals/curator/out/split-haiku-$s \
     --model claude-haiku-5-5 --label claude-haiku-5-5 --context 128000 \
@@ -366,9 +389,10 @@ done
 ```
 
 One folder per source, so each has its own summary. In each `summary.md`, under
-**Threshold** (0.8), write down the share of items at or above it and their precision;
-the log line and the `parts` field
-of `calls.jsonl` must say 3 parts for S21, 4 for S22 and 2 for S23.
+**Threshold** (0.8), write down the share of items at or above it and their precision,
+and under **Recorded items** the five numbers of the model: recorded, right, at or
+above, right at or above, right below. The log line and the `parts` field
+of `calls.jsonl` must say 3 parts for S21, 4 for S22, 2 for S23 and 5 for S25.
 
 - [ ] **S21** at 0.8, `claude-haiku-5-5`, 3 repeats
 - [ ] **S22** at 0.8, same
@@ -376,7 +400,10 @@ of `calls.jsonl` must say 3 parts for S21, 4 for S22 and 2 for S23.
   recapped in its second part are not doubled (the actions of the extraction in
   `calls.jsonl` against the 14 of its ground truth) and that the action it closes (S19)
   is linked
-- [ ] The same three for `claude-sonnet-5-5` (1 repeat is enough, as in the record), with
+- [ ] **S25**, the long source with recognition errors, at 0.8, same. Its recap near the
+  end repeats items said in earlier parts: check they are not doubled (27 actions in its
+  ground truth, 4 more optional), and that the three actions of S20 it closes are linked
+- [ ] The same four for `claude-sonnet-5-5` (1 repeat is enough, as in the record), with
   `--model claude-sonnet-5-5 --label claude-sonnet-5-5 --price-in 2.20 --price-out 11.00`
 - [ ] Compare with the [calibration record](../adr/0009-curator-pipeline.md#calibration-record),
   measured when the items below the threshold were asked about: `claude-haiku-5-5` at 0.8

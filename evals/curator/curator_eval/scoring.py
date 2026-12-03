@@ -46,6 +46,14 @@ above the threshold, asks about an assignment below it and does not make a link 
 it. At that threshold: the share of items, assignments and links at or above it and
 their precision. As in the app, a trailing '*' that some gateways add to model ids is
 ignored when looking the model up.
+
+Recorded items (``recorded``, #177): the items the app records from a source are the
+decisions, actions, requirements and open questions of the extraction that the filter
+kept (people are asked about, not recorded as items). Per repeat, summed over the
+sources: how many are recorded, how many of them are right (strict match), and the same
+two numbers for those at or above the model's threshold, which pages state as fact and
+lists show first. An item matching an optional truth item is recorded but neither right
+nor wrong; an item without a confidence is below the threshold.
 """
 
 from __future__ import annotations
@@ -54,11 +62,14 @@ import statistics
 from collections import defaultdict
 
 from .dataset import CORE_TYPES, ENTITY_TYPES, FILTER_TYPES, roster
-from .matching import match_type, prf
+from .matching import _confidence, match_type, prf
 from .prompts import TASKS
 
 THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9)
 RELATION_NAMES = ("closes", "updates", "replaces")
+# What the app records as items (ADR 0010): people are not among them.
+ITEM_TYPES = ("decisions", "actions", "requirements", "open_questions")
+RECORDED_KEYS = ("recorded", "right", "recorded_at_or_above", "right_at_or_above")
 
 
 def _pct(x):
@@ -171,6 +182,21 @@ def model_threshold(model: str, thresholds: dict | None) -> tuple[float, bool]:
     return float(thresholds.get("default", 0.9)), False
 
 
+def count_recorded(kept: list[dict], result, t: float) -> dict:
+    """The recorded items of one type in one source (see the module docstring): ``kept``
+    are the items the filter kept, ``result`` their match against the truth."""
+    right = {i for i, _, _, ok in result.pairs if ok}
+    out = dict.fromkeys(RECORDED_KEYS, 0)
+    for i, p in enumerate(kept):
+        c = _confidence(p)
+        above = c is not None and c >= t
+        out["recorded"] += 1
+        out["right"] += i in right
+        out["recorded_at_or_above"] += above
+        out["right_at_or_above"] += above and i in right
+    return out
+
+
 def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None = None,
               thresholds: dict | None = None) -> dict:
     linking_cases = linking_cases or {}
@@ -199,7 +225,9 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
         ambiguous = []
         formats = defaultdict(int)
         per_source_detail = defaultdict(lambda: {"exact": [], "f1": [], "link_f1": []})
+        t, calibrated = model_threshold(model, thresholds)
         for rep in repeats:
+            recorded = dict.fromkeys(RECORDED_KEYS, 0)
             a_exact, a_jac = [], []
             a_tp = a_fp = a_fn = 0
             counts = {t: defaultdict(int) for t in ENTITY_TYPES}
@@ -264,7 +292,7 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                             fields_total[f"{typ}.{f}"][0] += ok
                             fields_total[f"{typ}.{f}"][1] += tot
                         conf_extract_type[typ].extend(res.conf)
-                        after = res
+                        after, kept = res, preds
                         if typ in FILTER_TYPES:
                             kept, dropped = apply_filter(preds, fparsed, typ)
                             after = match_type(typ, kept, truth["entities"][typ], names)
@@ -275,6 +303,9 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                             wrong = {i for i, _, _, ok in res.pairs if not ok} | set(res.unmatched_pred)
                             fc["dropped_true"] += len(dropped & right)
                             fc["dropped_false"] += len(dropped & wrong)
+                        if typ in ITEM_TYPES:
+                            for k, v in count_recorded(kept, after, t).items():
+                                recorded[k] += v
                         if typ in CORE_TYPES:
                             conf_extract.extend(res.conf)
                             conf_filtered.extend(after.conf)
@@ -326,10 +357,10 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                 "by_rel": {r: (h / t if t else None) for r, (h, t) in lk_rel.items()},
                 "counts": dict(lk),
             }
+            rep_res["recorded"] = recorded
             per_rep.append(rep_res)
 
         stable = [len(set(v)) == 1 for v in assign_sets.values() if len(v) > 1]
-        t, calibrated = model_threshold(model, thresholds)
         out[model] = {
             "repeats": len(repeats),
             "per_repeat": per_rep,
@@ -425,6 +456,9 @@ def _aggregate(per_rep: list[dict]) -> dict:
         "cases": lks[0]["counts"]["cases"],
         "invalid": sum(x["counts"].get("invalid", 0) for x in lks),
     }
+    recs = [r["recorded"] for r in per_rep]
+    agg["recorded"] = {k: _mean_range([r[k] for r in recs]) for k in RECORDED_KEYS}
+    agg["recorded"]["right_below"] = _mean_range([r["right"] - r["right_at_or_above"] for r in recs])
     return agg
 
 
@@ -438,6 +472,17 @@ def _mr(t, pct=True):
     if lo is None or hi is None or abs(hi - lo) < 1e-9:
         return f(m)
     return f"{f(m)} ({f(lo)}–{f(hi)})"
+
+
+def _count(t) -> str:
+    """A count per repeat: its mean (one decimal unless whole), and the range if it varies."""
+    m, lo, hi = t
+    if m is None:
+        return "–"
+    def f(x):
+        return f"{x:.0f}" if float(x).is_integer() else f"{x:.1f}"
+
+    return f(m) if lo == hi else f"{f(m)} ({f(lo)}–{f(hi)})"
 
 
 def markdown_summary(scores: dict, title: str = "Curator evaluation — results", note: str = "") -> str:
@@ -520,6 +565,18 @@ def markdown_summary(scores: dict, title: str = "Curator evaluation — results"
         cells = [f"{_pct(r['share_at_or_above'])} / {_pct(r['precision_at_or_above'])}"
                  for r in (th["assignment"], th["entities"], th["linking"])]
         L.append(f"| {m} | {th['value']} ({kind}) | " + " | ".join(cells) + " |")
+    L += ["", "### Recorded items (ADR 0010)", "",
+          "Decisions, actions, requirements and open questions the filter kept: all of them are recorded. "
+          "Per repeat, summed over the sources (mean, min–max in brackets): how many are recorded and how "
+          "many are right (strict match); the same for those at or above the model's threshold, which pages "
+          "state as fact and lists show first; and the right ones left below it. An item matching an optional "
+          "truth item is neither right nor wrong.", "",
+          "| Model | Threshold | Recorded | Right | At or above | Right at or above | Right below |",
+          "|---|---|---|---|---|---|---|"]
+    for m in models:
+        rec = scores[m]["agg"]["recorded"]
+        cells = [_count(rec[k]) for k in RECORDED_KEYS + ("right_below",)]
+        L.append(f"| {m} | {scores[m]['threshold']['value']} | " + " | ".join(cells) + " |")
     L += ["", "### Threshold calibration: share at or above t / precision of those", "",
           "| Model | Task | " + " | ".join(f"t={t}" for t in THRESHOLDS) + " |",
           "|---|---|" + "---|" * len(THRESHOLDS)]

@@ -112,6 +112,47 @@ class FilterAndLinkingScoreTests(unittest.TestCase):
         f = scoring.score_run(calls, [self.source()])["m"]["agg"]["filter"]["actions"]
         self.assertEqual((f["dropped_true"], f["dropped_false"]), (0, 1))
 
+    def test_recorded_items(self):
+        """#177: per model, how many items are recorded and right, in all and at or above
+        the threshold. People are not items; what the filter dropped is not recorded."""
+        keep_all = [{"index": 0, "keep": True, "confidence": 0.9}, {"index": 1, "keep": True, "confidence": 0.9}]
+        calls = self.calls(keep_all)
+        calls[0]["parsed"]["people"] = [{"name": "Marco Bellini", "role": None, "evidence": "Marco",
+                                         "confidence": 0.95}]
+        calls[0]["parsed"]["open_questions"] = [{"text": "Quando parte il pilota?", "evidence": "pilota",
+                                                 "confidence": 0.85}]
+        th = {"default": 0.8}
+        rec = scoring.score_run(calls, [self.source()], thresholds=th)["m"]["per_repeat"][0]["recorded"]
+        # the right action at 0.9, the wish at 0.7, the open question (wrong) at 0.85
+        self.assertEqual(rec, {"recorded": 3, "right": 1, "recorded_at_or_above": 2, "right_at_or_above": 1})
+
+        dropped = self.calls([{"index": 0, "keep": True, "confidence": 0.9},
+                              {"index": 1, "keep": False, "confidence": 0.9}])
+        dropped[0]["parsed"]["actions"][0]["confidence"] = 0.75  # right, but below the threshold
+        s = scoring.score_run(dropped, [self.source()], thresholds=th)["m"]
+        self.assertEqual(s["per_repeat"][0]["recorded"],
+                         {"recorded": 1, "right": 1, "recorded_at_or_above": 0, "right_at_or_above": 0})
+        self.assertEqual(s["agg"]["recorded"]["right_below"], (1, 1, 1))
+
+        no_conf = self.calls(None)
+        del no_conf[0]["parsed"]["actions"][0]["confidence"]
+        rec = scoring.score_run(no_conf, [self.source()], thresholds=th)["m"]["per_repeat"][0]["recorded"]
+        self.assertEqual((rec["recorded"], rec["right"], rec["recorded_at_or_above"]), (2, 1, 0))
+
+        failed = [{"model": "m", "source_id": "X1", "repeat": 0, "task": "extraction", "ok": False}]
+        rec = scoring.score_run(failed, [self.source()], thresholds=th)["m"]["per_repeat"][0]["recorded"]
+        self.assertEqual(rec, dict.fromkeys(scoring.RECORDED_KEYS, 0))
+
+    def test_recorded_items_in_the_summary(self):
+        s = scoring.score_run(self.calls(None), [self.source()], thresholds={"default": 0.8})
+        md = scoring.markdown_summary(s)
+        self.assertIn("### Recorded items (ADR 0010)", md)
+        self.assertIn("| m | 0.8 | 2 | 1 | 1 | 1 | 0 |", md)
+        two = self.calls(None) + [dict(c, repeat=1) for c in self.calls(None)]
+        two[1]["parsed"] = dict(two[1]["parsed"], actions=two[1]["parsed"]["actions"][:1])  # repeat 1
+        md = scoring.markdown_summary(scoring.score_run(two, [self.source()], thresholds={"default": 0.8}))
+        self.assertIn("| m | 0.8 | 1.5 (1–2) | 1 | 1 | 1 | 0 |", md)
+
     def test_score_links(self):
         case = {"known": [{"id": "A-a1"}, {"id": "A-a2"}, {"id": "A-d1"}],
                 "new": [{"id": "B-a1"}, {"id": "B-a2"}, {"id": "B-d1"}, {"id": "B-a3"}],
@@ -331,6 +372,28 @@ class DatasetTests(unittest.TestCase):
                    if (m := re.search(r"· (\d+) min", s["text"].splitlines()[0]))]
         self.assertTrue(any(30 <= m <= 60 for m in minutes), minutes)
 
+    def test_long_source_with_recognition_errors(self):
+        """#177: S25, 40 minutes or more of a meeting with one mixed "Altri" track,
+        speech-recognition errors and every kind of item."""
+        import re
+        s25 = dataset.load_sources(DATA, ["S25"])[0]
+        lines = s25["text"].splitlines()
+        self.assertGreaterEqual(int(re.search(r"· (\d+) min", lines[0]).group(1)), 40)
+        last = re.match(r"\[(\d\d):(\d\d):\d\d\]", lines[-1])
+        self.assertGreaterEqual(int(last.group(1)) * 60 + int(last.group(2)), 40)
+        self.assertEqual({re.match(r"\[[\d:]+\] (\w+):", l).group(1) for l in lines[3:]}, {"Io", "Altri"})
+        for misheard in ("a prodo", "esse esse o", "como dato", "Martina Rosato", "por- portatili"):
+            self.assertIn(misheard, s25["text"])
+        e = s25["truth"]["entities"]
+        for typ in dataset.ENTITY_TYPES:
+            self.assertGreaterEqual(sum(not x.get("optional") for x in e[typ]), 3, typ)
+        names = {p["name"] for p in e["people"]}
+        self.assertTrue({"Marina Rossetti", "Martina Rosati", "Federico", "Nadia"} <= names)
+        self.assertTrue(any(a["owner"] is None and not a.get("optional") for a in e["actions"]))
+        self.assertTrue(any(d.get("supersedes") and not d.get("links") for d in e["decisions"]))
+        closes = {link["to"] for a in e["actions"] for link in a.get("links", [])}
+        self.assertEqual(closes, {"S20-a2", "S20-a3", "S20-a4"})
+
     def test_link_validation(self):
         def src(sid, date, projects, actions):
             return {"id": sid, "date": date, "truth": {"projects": projects, "entities": {
@@ -383,8 +446,15 @@ class MockRunTests(unittest.TestCase):
             self.assertGreater(scores["mock-good"]["agg"]["core_f1"][0], scores["mock-bad"]["agg"]["core_f1"][0])
             md = scoring.markdown_summary(scores)
             for heading in ("| mock-good |", "### Filter pass", "### Linking across sources",
-                            "### Threshold (ADR 0010)", "### Threshold calibration"):
+                            "### Threshold (ADR 0010)", "### Recorded items (ADR 0010)",
+                            "### Threshold calibration"):
                 self.assertIn(heading, md)
+            for model in ("mock-good", "mock-bad"):
+                for rec in (r["recorded"] for r in scores[model]["per_repeat"]):
+                    self.assertGreater(rec["right"], 0, model)
+                    self.assertLessEqual(rec["right"], rec["recorded"])
+                    self.assertLessEqual(rec["recorded_at_or_above"], rec["recorded"])
+                    self.assertLessEqual(rec["right_at_or_above"], min(rec["right"], rec["recorded_at_or_above"]))
             # ADR 0010: items are recorded whatever their confidence, so the summary says how
             # right those at or above the threshold are, not how many would go to review.
             self.assertNotIn("review", md.lower())
