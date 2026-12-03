@@ -15,6 +15,7 @@
 //! `mentions`, …) and then builds the payload in memory with a [`Directory`] of every
 //! project and person and the [`Citations`] of the quotes it shows.
 
+pub mod history;
 pub mod lists;
 pub mod pages;
 
