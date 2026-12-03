@@ -7,6 +7,14 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
+### Added
+
+- A doubt can be answered with a person or a project the curator did not propose
+  ([#148](https://github.com/lorenzotricaricoo/Trama/issues/148)). "It's someone else…"
+  picks another person, or adds one: the quote moves to them and the name heard stays as
+  another name of theirs. "Another project…" picks one or more projects, or creates one,
+  for a source or for a project that may be another. Undo takes it all back.
+
 ### Fixed
 
 - A job that started, or finished, as soon as it was queued could stay listed as waiting

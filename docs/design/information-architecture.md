@@ -80,7 +80,7 @@ Always available:
 | **Settings** | Providers and models, transcription, recording, data and privacy, Claude (MCP), general | 1 |
 | **Project page** | Overview with citations; decisions, actions, requirements and open questions, each with citations; people, sources, timeline; notes to the curator; history; "copy brief" | 2 |
 | **Person page** | Overview with citations, role, projects, actions, where the person is mentioned; notes to the curator; history | 2 |
-| **Doubts** | One question at a time: the source, the evidence quoted with timestamps, the options with the curator's proposal, "skip for now". A new project can be accepted with another name, icon or colour | 2 |
+| **Doubts** | One question at a time: the source, the evidence quoted with timestamps, the options with the curator's proposal, "skip for now". A new project can be accepted with another name, icon or colour. "It's someone else…" and "Another project…" open a searchable list inside the card (↑↓, ↵, Esc back to the card) to answer with a person or project the curator did not propose, or a new one; projects can be several. Home leaves these two out: they are answered here | 2 |
 | **Chat** | Conversation list, answers with numbered citations and their sources, scope of the question | 3 |
 
 ### Reading, reading again, failing

@@ -889,7 +889,7 @@ not sure of ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.
 | `question` | The options, as JSON: `{"proposal": <option key>, "confidence": …, "options": [{"key": "yes", "changes": […]}, {"key": "no", "changes": []}]}`. Each proposed change has an `operation`, a `target_kind`, a `target_id` (the id a new record will get, so later changes can point to it), the values `after`, its `evidence`, and `depends_on`, the index of an earlier change of the same option |
 | `evidence` | The quotes, as JSON, with their version and segment, so the card shows them with their minute |
 | `state` | `open`, `answered`, `skipped` or `obsolete` (the question no longer applies, for example because the user already merged those people) |
-| `answer` | The chosen option, as JSON: `{"option": <key>}`. For `new_project` it can carry `"project": {"name", "icon", "color"}`, applied to the project it creates ("yes, but") |
+| `answer` | The chosen option, as JSON: `{"option": <key>}`. For `new_project` it can carry `"project": {"name", "icon", "color"}`, applied to the project it creates ("yes, but"). The answer "another person or project" (#148) is `{"option": "other", "other": {"ids": […], "new_name": …, "created_id": …}}`: the records chosen, the name of the one to create, and the id it got. Old answers read as before: no migration |
 | `created_at`, `answered_at` | Bookkeeping |
 
 Answering applies the chosen changes as changes by the user, with `doubt_id` set and
@@ -902,6 +902,28 @@ the doubt's confidence. A skipped doubt can still be answered.
   accepted, every other source is assigned to it at the confidence of its own run, and
   its items move with it: changes by the curator, with that run and that doubt, which
   depend on the creation of the project.
+
+**Another person or project** (#148). Besides its options, a doubt can be answered with
+records the curator did not propose, existing or created by the answer (at most one, by
+name; it is a change by the user, `with_id`, and the other changes of the answer depend
+on it):
+
+- `same_person`, `same_project`: one record. The person or project asked about is merged
+  into it, and its name and aliases become aliases of that record, so later sources that
+  say the wrong name find it (the curator matches names and aliases). A name another
+  live person or project already goes by is not added. Choosing the record an option
+  already proposes is that option.
+- `assignment`, `new_project`: one or more projects. The source is assigned to each, in
+  one go: with exactly one project its items follow it, with several they stay without a
+  project. The proposed project is not created, and other sources that proposed the same
+  new project keep their doubts. The proposed project of an `assignment` is a refusal, so
+  the curator does not assign the source to it again. Choosing only the proposed project
+  of an `assignment` is "yes".
+
+A chosen record merged meanwhile stands for the record it joined; a removed one, or the
+record asked about gone, refuses the answer and the doubt stays open. Undo takes back the
+whole answer, and removes the record it created unless something now uses it (quotes,
+items, assignments, records merged into it, notes).
 
 ### Curator note
 
