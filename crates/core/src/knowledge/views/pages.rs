@@ -343,22 +343,23 @@ pub fn keep_sources(
 }
 
 /// The overview of a page kept to `live` sources, its status, and its versions when it
-/// shows none.
+/// shows none. A read that fails is [`ViewError::Page`], as for the page's versions.
 fn page_overview(
     library: &Library,
     citations: &mut Citations,
     kind: PageSubject,
     id: Id,
     live: &HashSet<&str>,
-) -> Result<(
+) -> ViewResult<(
     Option<OverviewView>,
     &'static str,
     Option<OverviewVersionsView>,
 )> {
-    let (mut overview, mut status) = overview(library, citations, kind, id)?;
+    let (mut overview, mut status) =
+        overview(library, citations, kind, id).map_err(ViewError::Page)?;
     keep_sources(&mut overview, &mut status, live);
     let versions = if status == overview_status::EMPTY {
-        overview_versions(library, kind, id)?
+        overview_versions(library, kind, id).map_err(ViewError::Page)?
     } else {
         None
     };

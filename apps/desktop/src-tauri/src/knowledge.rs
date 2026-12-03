@@ -29,6 +29,9 @@ pub(crate) fn storage_error(err: impl std::fmt::Display) -> String {
 /// A read model the core could not give, as the code the interface translates
 /// (`project_not_found`, …; see `trama_core::knowledge::views::ViewError`).
 pub(crate) fn view_error(err: ViewError) -> String {
+    if let ViewError::Page(cause) = &err {
+        trama_core::diagnostic!("WARN", "cannot read the pages: {}", cause.code());
+    }
     err.to_string()
 }
 

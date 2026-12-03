@@ -49,6 +49,10 @@ pub enum ViewError {
     /// The version of a page is unknown.
     #[error("page_version_not_found")]
     PageVersionNotFound,
+    /// The overview of a page, or its versions, could not be read: the code `storage`,
+    /// the storage error kept for the log.
+    #[error("storage")]
+    Page(#[source] StorageError),
     #[error(transparent)]
     Storage(#[from] StorageError),
 }

@@ -14,7 +14,7 @@ use crate::jobs::Core;
 
 fn view_error(err: ViewError) -> String {
     match err {
-        ViewError::Storage(err) => {
+        ViewError::Storage(err) | ViewError::Page(err) => {
             trama_core::diagnostic!("WARN", "cannot read the pages: {}", err.code());
             "storage".to_owned()
         }

@@ -464,6 +464,12 @@ pub(super) fn id_list<'a>(ids: impl IntoIterator<Item = &'a Id>) -> String {
 
 #[cfg(test)]
 impl Library {
+    /// Runs raw SQL, to break the library on purpose: a test of what a read does when
+    /// the storage fails.
+    pub(crate) fn execute_for_test(&self, sql: &str) {
+        self.conn.execute_batch(sql).expect("the SQL runs");
+    }
+
     /// Runs `read` and counts the statements it ran: a read model runs the same number
     /// whatever the size of the library (#230).
     pub(crate) fn count_statements<T>(&mut self, read: impl FnOnce(&Self) -> T) -> (T, usize) {

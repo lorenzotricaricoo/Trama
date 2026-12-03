@@ -131,6 +131,45 @@ fn grow(library: &mut Library, n: usize, subjects: &mut Option<Subjects>) {
             .finish_curation(run, crate::storage::CurationState::Done)
             .unwrap();
         library.enqueue_job(JobKind::Curate, meeting.id).unwrap();
+        if let Some(subject) = *subjects {
+            // The subjects grow too: the person owns one more action and is mentioned
+            // once more, the meeting has one more item first said in it, so a statement
+            // per record of theirs shows in the counts.
+            let said = library.current_version(subject.meeting).unwrap().unwrap();
+            let line = &library.segments(said.id).unwrap()[0];
+            let subject_quote = |role| NewEvidence {
+                role,
+                version_id: said.id,
+                segment_id: Some(line.id),
+                recording_note_id: None,
+                char_start: None,
+                char_end: None,
+                quote: line.text.clone(),
+            };
+            library
+                .apply_change(
+                    NewChange::create(
+                        Actor::Curator,
+                        TargetKind::Item,
+                        fields(json!({"kind": "action", "text": format!("Subject's {i}"),
+                                      "project_id": subject.project.to_string(),
+                                      "owner_id": subject.person.to_string()})),
+                    )
+                    .with_evidence(vec![subject_quote(EvidenceRole::Opened)]),
+                )
+                .unwrap();
+            library
+                .apply_change(
+                    NewChange::update(
+                        Actor::Curator,
+                        TargetKind::Person,
+                        subject.person,
+                        fields(json!({"role": format!("Role {i}")})),
+                    )
+                    .with_evidence(vec![quote(EvidenceRole::Mentioned, 1)]),
+                )
+                .unwrap();
+        }
         if let Some(first) = first {
             if i % 3 == 0 {
                 edits::merge_project(library, project, first).unwrap();
@@ -228,4 +267,21 @@ fn preview_is_the_first_line_with_text() {
     let shortened = preview(&long).unwrap();
     assert_eq!(shortened.chars().count(), PREVIEW_CHARS + 1);
     assert!(shortened.ends_with('…'));
+}
+
+/// A page whose overview can't be read is `storage`, as before #230, not the text of the
+/// storage error, and not a page without an overview.
+#[test]
+fn an_overview_that_cannot_be_read_is_a_storage_error() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+    let mut subjects = None;
+    grow(&mut library, 1, &mut subjects);
+    let subjects = subjects.unwrap();
+    library.execute_for_test("ALTER TABLE page RENAME TO page_gone;");
+    let err = pages::project_page(&library, subjects.project).unwrap_err();
+    assert!(matches!(err, ViewError::Page(_)), "{err:?}");
+    assert_eq!(err.to_string(), "storage");
+    let err = pages::person_page(&library, subjects.person).unwrap_err();
+    assert_eq!(err.to_string(), "storage");
 }
