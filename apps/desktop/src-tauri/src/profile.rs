@@ -15,18 +15,19 @@ use serde::Serialize;
 use tauri::State;
 use trama_core::jobs::lock;
 use trama_core::knowledge::edits;
+use trama_core::knowledge::views::PersonView;
 use trama_core::storage::Library;
 
 use crate::jobs::Core;
-use crate::knowledge::{PersonPayload, edit_error, person_payload, undo_id};
+use crate::knowledge::{edit_error, undo_id};
 
 fn storage_error(err: impl std::fmt::Display) -> String {
     err.to_string()
 }
 
 /// The user, as Settings › Profile shows them.
-pub fn profile(library: &Library) -> Result<PersonPayload, String> {
-    Ok(person_payload(&library.me().map_err(storage_error)?))
+pub fn profile(library: &Library) -> Result<PersonView, String> {
+    Ok(PersonView::from(&library.me().map_err(storage_error)?))
 }
 
 /// Whether the phase 2 welcome is shown at start.
@@ -38,7 +39,7 @@ pub struct CuratorWelcomePayload {
 
 /// The user's profile.
 #[tauri::command]
-pub fn get_profile(core: State<'_, Core>) -> Result<PersonPayload, String> {
+pub fn get_profile(core: State<'_, Core>) -> Result<PersonView, String> {
     profile(&lock(&core.library))
 }
 
