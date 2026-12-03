@@ -50,10 +50,16 @@ ignored when looking the model up.
 Recorded items (``recorded``, #177): the items the app records from a source are the
 decisions, actions, requirements and open questions of the extraction that the filter
 kept (people are asked about, not recorded as items). Per repeat, summed over the
-sources: how many are recorded, how many of them are right (strict match), and the same
-two numbers for those at or above the model's threshold, which pages state as fact and
-lists show first. An item matching an optional truth item is recorded but neither right
-nor wrong; an item without a confidence is below the threshold.
+sources: how many are recorded, how many of them are right (strict match: an action with
+the wrong owner or status is recorded and not right), and the same two numbers for those
+at or above the model's threshold, which pages state as fact and lists show first. An
+item matching an optional truth item is borderline: it is counted apart
+(``borderline``) and left out of the other numbers, so that right / recorded is the
+precision of the Threshold section. An item without a confidence is below the threshold.
+Only complete repeats are summed: a repeat that lacks the extraction of a source the
+model has in another repeat (a run stopped half way) would lower the sums, so it is left
+out and counted in ``recorded_repeats``. A failed extraction is not missing: it recorded
+nothing.
 """
 
 from __future__ import annotations
@@ -69,7 +75,7 @@ THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9)
 RELATION_NAMES = ("closes", "updates", "replaces")
 # What the app records as items (ADR 0010): people are not among them.
 ITEM_TYPES = ("decisions", "actions", "requirements", "open_questions")
-RECORDED_KEYS = ("recorded", "right", "recorded_at_or_above", "right_at_or_above")
+RECORDED_KEYS = ("recorded", "right", "recorded_at_or_above", "right_at_or_above", "borderline")
 
 
 def _pct(x):
@@ -186,8 +192,12 @@ def count_recorded(kept: list[dict], result, t: float) -> dict:
     """The recorded items of one type in one source (see the module docstring): ``kept``
     are the items the filter kept, ``result`` their match against the truth."""
     right = {i for i, _, _, ok in result.pairs if ok}
+    scored = {i for i, _, _, _ in result.pairs} | set(result.unmatched_pred)
     out = dict.fromkeys(RECORDED_KEYS, 0)
     for i, p in enumerate(kept):
+        if i not in scored:  # matched an optional truth item
+            out["borderline"] += 1
+            continue
         c = _confidence(p)
         above = c is not None and c >= t
         out["recorded"] += 1
@@ -226,6 +236,9 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
         formats = defaultdict(int)
         per_source_detail = defaultdict(lambda: {"exact": [], "f1": [], "link_f1": []})
         t, calibrated = model_threshold(model, thresholds)
+        extracted = {k[1] for k in latest if k[0] == model and k[3] == "extraction"}
+        complete = [rep for rep in repeats
+                    if extracted == {k[1] for k in latest if k[0] == model and k[2] == rep and k[3] == "extraction"}]
         for rep in repeats:
             recorded = dict.fromkeys(RECORDED_KEYS, 0)
             a_exact, a_jac = [], []
@@ -358,6 +371,7 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                 "counts": dict(lk),
             }
             rep_res["recorded"] = recorded
+            rep_res["recorded_complete"] = rep in complete
             per_rep.append(rep_res)
 
         stable = [len(set(v)) == 1 for v in assign_sets.values() if len(v) > 1]
@@ -456,9 +470,10 @@ def _aggregate(per_rep: list[dict]) -> dict:
         "cases": lks[0]["counts"]["cases"],
         "invalid": sum(x["counts"].get("invalid", 0) for x in lks),
     }
-    recs = [r["recorded"] for r in per_rep]
+    recs = [r["recorded"] for r in per_rep if r["recorded_complete"]]
     agg["recorded"] = {k: _mean_range([r[k] for r in recs]) for k in RECORDED_KEYS}
     agg["recorded"]["right_below"] = _mean_range([r["right"] - r["right_at_or_above"] for r in recs])
+    agg["recorded_repeats"] = {"complete": len(recs), "total": len(per_rep)}
     return agg
 
 
@@ -568,15 +583,21 @@ def markdown_summary(scores: dict, title: str = "Curator evaluation — results"
     L += ["", "### Recorded items (ADR 0010)", "",
           "Decisions, actions, requirements and open questions the filter kept: all of them are recorded. "
           "Per repeat, summed over the sources (mean, min–max in brackets): how many are recorded and how "
-          "many are right (strict match); the same for those at or above the model's threshold, which pages "
-          "state as fact and lists show first; and the right ones left below it. An item matching an optional "
-          "truth item is neither right nor wrong.", "",
-          "| Model | Threshold | Recorded | Right | At or above | Right at or above | Right below |",
-          "|---|---|---|---|---|---|---|"]
+          "many are right (strict match: an action with the wrong owner or status is not right); the same "
+          "for those at or above the model's threshold, which pages state as fact and lists show first; and "
+          "the right ones left below it. Borderline: items matching an optional truth item, recorded but "
+          "neither right nor wrong, so left out of the other columns. Repeats: the complete ones summed; a "
+          "repeat missing the extraction of a source is left out.", "",
+          "| Model | Threshold | Repeats | Recorded | Right | At or above | Right at or above | Right below | "
+          "Borderline |",
+          "|---|---|---|---|---|---|---|---|---|"]
+    keys = ("recorded", "right", "recorded_at_or_above", "right_at_or_above", "right_below", "borderline")
     for m in models:
         rec = scores[m]["agg"]["recorded"]
-        cells = [_count(rec[k]) for k in RECORDED_KEYS + ("right_below",)]
-        L.append(f"| {m} | {scores[m]['threshold']['value']} | " + " | ".join(cells) + " |")
+        n = scores[m]["agg"]["recorded_repeats"]
+        reps = str(n["total"]) if n["complete"] == n["total"] else f"{n['complete']} of {n['total']}"
+        cells = [_count(rec[k]) for k in keys]
+        L.append(f"| {m} | {scores[m]['threshold']['value']} | {reps} | " + " | ".join(cells) + " |")
     L += ["", "### Threshold calibration: share at or above t / precision of those", "",
           "| Model | Task | " + " | ".join(f"t={t}" for t in THRESHOLDS) + " |",
           "|---|---|" + "---|" * len(THRESHOLDS)]

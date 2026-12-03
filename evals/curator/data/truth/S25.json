@@ -15,11 +15,12 @@
     "decision revised in the same meeting: first day of the January hires Monday 11 January, then Wednesday 13 January; only the second is in force",
     "an exception to a decision taken minutes before: Stefano Pinna does his first week from home (the decision on remote hires stays)",
     "action without an owner: the intranet page has to be updated and nobody takes it",
-    "a deadline moved later in the meeting: the badges, first ready by 12 January, then by Friday 8 January",
+    "a deadline moved later in the meeting: the badges, first ready by 12 January, then by Friday 8 January; only the 8th is right, and Sara's reminder to Nadia (optional) must not take the badge task, which stays Nadia's",
     "three actions of S20 closed (November buddies, kits, first-week calendar) and look-alike new ones for January that must not be linked",
     "S20's open question (buddy in the year-end evaluation) answered as a decision",
     "'venerdì prossimo' said on a Thursday (20 or 27 November), planned dates that are not deadlines ('le mando il ventidue', 'metà dicembre indicativo', 'prima delle feste')",
-    "digressions (heating, a dog in the office, the Christmas lunch, a train strike, a school play) and wishes or ideas that are not actions (welcome video, fewer automatic emails)"
+    "digressions (heating, a dog in the office, the Christmas lunch, a train strike, a school play) and wishes or ideas that are not actions (welcome video, fewer automatic emails)",
+    "borderline items kept optional: who updates the intranet, the remote hires staying until the Friday of the next week (said as a plan, then repeated), IT paying the kit shipping, the Friday check-in at four, booking the vendor session only after the budget, Sara raising the intranet with Paolo, Sara following Stefano"
   ],
   "entities": {
     "people": [
@@ -244,6 +245,55 @@
         "supersedes": null,
         "optional": true,
         "evidence": "Il buddy resta di tre mesi, su questo nessun dubbio."
+      },
+      {
+        "id": "S25-d9",
+        "text": "Chi lavora da remoto resta in sede fino al venerdì della settimana dopo",
+        "keywords": [
+          "venerdì della settimana dopo"
+        ],
+        "date": "2026-11-19",
+        "reason": "una settimana piena di lavoro in sede anche partendo di mercoledì",
+        "supersedes": null,
+        "evidence": "Facciamo che stanno fino al venerdì della settimana dopo",
+        "optional": true
+      },
+      {
+        "id": "S25-d10",
+        "text": "La spedizione del kit la paga l'IT, perché va con il portatile",
+        "keywords": [
+          "spedizione",
+          "paga"
+        ],
+        "date": "2026-11-19",
+        "reason": null,
+        "supersedes": null,
+        "evidence": "La spedizione è a parte, la paga l'IT perché va col portatile",
+        "optional": true
+      },
+      {
+        "id": "S25-d11",
+        "text": "Il check-in del venerdì dei neoassunti si sposta alle quattro",
+        "keywords": [
+          "quattro"
+        ],
+        "date": "2026-11-19",
+        "reason": "alle sei di sera è troppo tardi",
+        "supersedes": null,
+        "evidence": "Sì, lo spostiamo alle quattro.",
+        "optional": true
+      },
+      {
+        "id": "S25-d12",
+        "text": "La sessione con la customer success si prenota solo dopo l'approvazione del budget",
+        "keywords": [
+          "sessione"
+        ],
+        "date": "2026-11-19",
+        "reason": null,
+        "supersedes": null,
+        "evidence": "Per la sessione aspettiamo il budget, prima di Paolo non prenotiamo niente.",
+        "optional": true
       }
     ],
     "actions": [
@@ -437,7 +487,11 @@
         ],
         "owner": "Sara Mancini",
         "status": "open",
-        "evidence": "gli porto tutte e due, licenze e viaggio"
+        "evidence": "gli porto tutte e due, licenze e viaggio",
+        "due_on": [
+          null,
+          "2026-12-04"
+        ]
       },
       {
         "id": "S25-a16",
@@ -494,10 +548,7 @@
         ],
         "owner": "Nadia",
         "status": "open",
-        "due_on": [
-          "2027-01-08",
-          "2027-01-12"
-        ],
+        "due_on": "2027-01-08",
         "evidence": "Nadia mi ha detto che i badge per i sei li prepara lei, pronti entro il dodici gennaio"
       },
       {
@@ -630,6 +681,40 @@
         "status": "open",
         "optional": true,
         "evidence": "Lo metto nella lettera. Una riga."
+      },
+      {
+        "id": "S25-a32",
+        "text": "Dire a Nadia di fare i badge entro venerdì 8",
+        "keywords": [
+          "glielo dico"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "evidence": "Glielo dico io",
+        "optional": true
+      },
+      {
+        "id": "S25-a33",
+        "text": "Parlare con Paolo Greco della pagina dell'intranet",
+        "keywords": [
+          "paolo",
+          "intranet"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "evidence": "Ci provo, ma Paolo per l'intranet mi dirà che non è roba sua.",
+        "optional": true
+      },
+      {
+        "id": "S25-a34",
+        "text": "Seguire Stefano Pinna quando firma il contratto",
+        "keywords": [
+          "firma"
+        ],
+        "owner": "Sara Mancini",
+        "status": "open",
+        "evidence": "Sì, lui lo seguo io quando firma.",
+        "optional": true
       }
     ],
     "requirements": [
@@ -726,6 +811,14 @@
         ],
         "optional": true,
         "evidence": "Ma si possono portare i cani in ufficio?"
+      },
+      {
+        "text": "Chi aggiorna la pagina dell'intranet sull'onboarding?",
+        "keywords": [
+          "intranet"
+        ],
+        "evidence": "Chi la fa lo capiamo, non lo decidiamo adesso.",
+        "optional": true
       }
     ]
   }

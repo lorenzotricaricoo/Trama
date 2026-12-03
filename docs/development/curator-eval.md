@@ -35,9 +35,14 @@ On top of that the summary shows:
   items are recorded (the decisions, actions, requirements and open questions the filter
   kept; people are not items), how many of them are right (strict match), the same two
   numbers for those at or above the threshold (what pages state as fact and lists show
-  first), and the right items left below it. An item matching an optional truth item is
-  recorded but neither right nor wrong. Run one source with `--sources` (or score a folder
-  that holds only its calls) for its own numbers;
+  first), and the right items left below it. An action with the wrong owner or status is
+  recorded and not right. An item matching an optional truth item is counted apart, as
+  **borderline**, and left out of the other columns, so right / recorded is the precision
+  of the threshold line above. Only complete repeats are summed: a repeat missing the
+  extraction of a source that another repeat has (a run stopped half way) is left out, and
+  the **Repeats** column says so ("1 of 2"); a failed extraction is not missing, it
+  recorded nothing. Run one source with `--sources` (or score a folder that holds only its
+  calls) for its own numbers;
 - **threshold calibration**: the share at or above each threshold from 0.5 to 0.9, and
   the precision of those, for every step;
 - **degenerate replies**: valid JSON matching the schema, but with empty texts or
@@ -109,11 +114,15 @@ by a model.
   remote speakers (two people on one laptop, a vendor on a train). It has digressions, a
   decision revised later in the meeting (the first day of the January hires), an
   exception to a decision taken minutes before, an action nobody takes (owner `null`), a
-  deadline moved later in the meeting, people named by first name only, two people with
-  similar names (Marina Rossetti and Martina Rosati, each misheard once), a recap that
-  repeats earlier items, and three actions of S20 closed next to look-alike new ones.
-  Its ground truth: 10 people, 7 decisions, 27 actions, 7 requirements and 3 open
-  questions, plus 8 optional items.
+  deadline moved later in the meeting (the badges: only the later date, 8 January, is
+  right), people named by first name only, two people with similar names (Marina
+  Rossetti and Martina Rosati, each misheard once), a recap that repeats earlier items,
+  and three actions of S20 closed next to look-alike new ones. Its ground truth: 10
+  people, 7 decisions, 27 actions, 7 requirements and 3 open questions, plus 16 optional
+  items for what is said only in passing or as a plan (who updates the intranet, the
+  remote hires staying until the Friday of the next week, Sara's reminder to Nadia about
+  the badges...). A test checks that these do not take the scored items they sit next
+  to.
 - English: S24, a 2-minute meeting with deadlines such as "by Monday" and "by the end of
   the month".
 
@@ -390,8 +399,8 @@ done
 
 One folder per source, so each has its own summary. In each `summary.md`, under
 **Threshold** (0.8), write down the share of items at or above it and their precision,
-and under **Recorded items** the five numbers of the model: recorded, right, at or
-above, right at or above, right below. The log line and the `parts` field
+and under **Recorded items** the numbers of the model: repeats, recorded, right, at or
+above, right at or above, right below, borderline. The log line and the `parts` field
 of `calls.jsonl` must say 3 parts for S21, 4 for S22, 2 for S23 and 5 for S25.
 
 - [ ] **S21** at 0.8, `claude-haiku-5-5`, 3 repeats
@@ -402,7 +411,7 @@ of `calls.jsonl` must say 3 parts for S21, 4 for S22, 2 for S23 and 5 for S25.
   is linked
 - [ ] **S25**, the long source with recognition errors, at 0.8, same. Its recap near the
   end repeats items said in earlier parts: check they are not doubled (27 actions in its
-  ground truth, 4 more optional), and that the three actions of S20 it closes are linked
+  ground truth, 7 more optional), and that the three actions of S20 it closes are linked
 - [ ] The same four for `claude-sonnet-5-5` (1 repeat is enough, as in the record), with
   `--model claude-sonnet-5-5 --label claude-sonnet-5-5 --price-in 2.20 --price-out 11.00`
 - [ ] Compare with the [calibration record](../adr/0009-curator-pipeline.md#calibration-record),
