@@ -906,7 +906,9 @@ the doubt's confidence. A skipped doubt can still be answered.
 **Another person or project** (#148). Besides its options, a doubt can be answered with
 records the curator did not propose, existing or created by the answer (at most one, by
 name; it is a change by the user, `with_id`, and the other changes of the answer depend
-on it):
+on it). A new name that a live person or project already has, as its name or an alias
+(archived projects too, compared as the curator compares names), is refused: that record
+is chosen instead.
 
 - `same_person`, `same_project`: one record. The person or project asked about is merged
   into it, and its name and aliases become aliases of that record, so later sources that
@@ -915,15 +917,22 @@ on it):
   already proposes is that option.
 - `assignment`, `new_project`: one or more projects. The source is assigned to each, in
   one go: with exactly one project its items follow it, with several they stay without a
-  project. The proposed project is not created, and other sources that proposed the same
-  new project keep their doubts. The proposed project of an `assignment` is a refusal, so
-  the curator does not assign the source to it again. Choosing only the proposed project
-  of an `assignment` is "yes".
+  project. The proposed project of a `new_project` is not created, and other sources
+  that proposed it keep their doubts. For an `assignment` the proposed project can be one
+  of those chosen ("it belongs to both"); left out, it is a refusal, so the curator does
+  not assign the source to it again. Choosing only the proposed project is "yes".
 
 A chosen record merged meanwhile stands for the record it joined; a removed one, or the
-record asked about gone, refuses the answer and the doubt stays open. Undo takes back the
-whole answer, and removes the record it created unless something now uses it (quotes,
-items, assignments, records merged into it, notes).
+record asked about gone, refuses the answer and the doubt stays open.
+
+Undo takes back the changes of the answer that are still in place, with the field rule
+of every undo, except for aliases, which are a set: the names the answer added go if
+they are still there, and names added since stay. A person or project created by any
+answer of the doubt (this one, or an earlier one whose undo kept it) is removed last,
+and only if nothing uses it once the rest is taken back: quotes, items, assignments,
+records merged into it, notes to the curator, a written page, a change the user made to
+it apart from these answers (a name, a role, a description, a style), or another doubt
+waiting that names it. A record kept this way stays, and the doubt opens again.
 
 ### Curator note
 
