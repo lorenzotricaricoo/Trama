@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Job } from '../jobs/useJobs';
+import type { TrashBlock } from '../notes/api';
 
 /** A stretch of the transcript (see `src-tauri/src/meetings.rs`). */
 export interface Segment {
@@ -27,6 +28,10 @@ export interface Meeting {
   audio: AudioTrack[];
   /** The audio was deleted by the retention setting. */
   audioDeleted: boolean;
+  /** It can be transcribed again from the audio still on disk. */
+  canRetranscribe: boolean;
+  /** Why it can't go to the trash now. */
+  trashBlocked: TrashBlock | null;
 }
 
 /** An audio track of a meeting: an absolute path, played through the asset protocol. */

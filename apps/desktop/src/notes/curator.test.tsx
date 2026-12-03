@@ -44,6 +44,7 @@ vi.mock('@tauri-apps/api/core', () => ({
           occurredAt: Date.UTC(2026, 10, 27, 9, 40),
           createdAt: 0,
           updatedAt: 0,
+          name: 'Roles',
         } satisfies Note);
       case 'save_note':
         core.body = String(args.body);

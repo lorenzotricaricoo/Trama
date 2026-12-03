@@ -5,7 +5,6 @@ import { useI18n } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
 import '../settings/settings.css';
 import { ArrowSquareOutIcon, TrashIcon } from '../ui/icons';
-import { trashBlocked } from './useTrash';
 import './trash.css';
 
 /** Where the context menu of a row opens, and for which source. */
@@ -46,7 +45,7 @@ export function SourceContextMenu({
 }) {
   const { t } = useI18n();
   const anchor = useRef<HTMLSpanElement>(null);
-  const blocked = at ? trashBlocked(at.row.status) : null;
+  const blocked = at?.row.trashBlocked ?? null;
   return (
     <>
       {/* In the body: a transformed screen would move a fixed element with it. */}
@@ -98,7 +97,7 @@ export function SourceContextMenu({
               <Text slot="label">{t('trash-move')}</Text>
               {blocked && (
                 <Text slot="description" className="trash-menu-why">
-                  {t(blocked)}
+                  {t(`trash-blocked-${blocked}`)}
                 </Text>
               )}
             </span>

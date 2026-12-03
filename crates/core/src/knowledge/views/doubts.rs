@@ -60,6 +60,8 @@ pub struct DoubtSubjectView {
     pub stale: bool,
     /// For a stale action: when the newest source quoting it happened.
     pub quiet_since: Option<Timestamp>,
+    /// For a stale action: whole days since then, at least one, when the cards were read.
+    pub quiet_days: Option<u32>,
     /// The people or projects the picker of another answer (#148) leaves out: those the
     /// question is about, and the projects the source already belongs to.
     pub excluded: Vec<String>,
@@ -200,6 +202,15 @@ struct Read {
     sources: HashMap<Id, SourceRow>,
     /// Source → the projects it belongs to (merges followed), oldest assignment first.
     projects: HashMap<Id, Vec<Id>>,
+    now: Timestamp,
+}
+
+/// A day, in milliseconds.
+const DAY_MS: i64 = 86_400_000;
+
+/// Whole days from `at` to `now`, at least one.
+fn days_since(at: Timestamp, now: Timestamp) -> u32 {
+    u32::try_from(((now - at) / DAY_MS).max(1)).unwrap_or(u32::MAX)
 }
 
 impl Read {
@@ -334,6 +345,7 @@ impl Read {
                 subject.stale = doubt.curation_id.is_none();
                 if subject.stale {
                     subject.quiet_since = sources.iter().map(|s| s.occurred_at).max();
+                    subject.quiet_days = subject.quiet_since.map(|at| days_since(at, self.now));
                 } else {
                     subject.other = first(doubt, "no").and_then(|own| text_of(own, "text"));
                 }
@@ -539,6 +551,7 @@ pub fn cards(library: &Library) -> Result<Vec<DoubtCardView>> {
         items,
         sources,
         projects,
+        now: library.now(),
     };
     Ok(doubts
         .iter()

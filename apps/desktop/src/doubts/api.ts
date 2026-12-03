@@ -43,6 +43,8 @@ export interface DoubtSubject {
   stale: boolean;
   /** For a stale action: when the newest source quoting it happened. */
   quietSince: number | null;
+  /** For a stale action: whole days since then, at least one. */
+  quietDays: number | null;
   /**
    * The people or projects the picker of another answer leaves out: those the question is
    * about, and the projects the source already belongs to.

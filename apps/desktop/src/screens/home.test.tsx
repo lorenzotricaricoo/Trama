@@ -88,6 +88,7 @@ const KICKOFF: SourceRow = {
   preview: null,
   status: 'ready',
   durationMs: 42 * 60_000,
+  trashBlocked: null,
   projectIds: ['p1'],
 };
 
@@ -111,6 +112,8 @@ function overview(overrides: Partial<HomeOverview> = {}): HomeOverview {
         citation: null,
         source: KICKOFF,
         fromDoubt: false,
+        tag: 'added',
+        shownFields: [],
       },
     ],
     uncertainChanges: [],
@@ -161,6 +164,7 @@ const DOUBT: DoubtCard = {
     projects: [],
     stale: false,
     quietSince: null,
+    quietDays: null,
     excluded: [],
     preselected: [],
   },

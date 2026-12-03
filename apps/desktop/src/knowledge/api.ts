@@ -326,6 +326,10 @@ export interface HistoryEntry {
   /** For a change with a reason: the name of the source that caused it, also in the
    * trash; null once it is deleted for good. */
   reasonSource?: string | null;
+  /** The chip of the row, shown as `history-tag-<tag>` (see `knowledge/views/history.rs`). */
+  tag: string;
+  /** The keys of `fields` the row lists with their values; the tag says the rest. */
+  shownFields: string[];
 }
 
 /** Why the curator made a change when a source changed state (`history.rs`). */

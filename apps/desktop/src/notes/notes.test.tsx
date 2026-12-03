@@ -38,6 +38,8 @@ function noteOf(id: string): Note {
     occurredAt: note.createdAt,
     createdAt: note.createdAt,
     updatedAt: 0,
+    // As the core names it: the first line of its text.
+    name: note.body.split('\n').find((line) => line.trim() !== '') ?? null,
   };
 }
 
@@ -79,6 +81,7 @@ vi.mock('@tauri-apps/api/core', () => ({
           preview: note.body.replace(/^[#\s]+/, '').split('\n')[0] || null,
           status: null,
           durationMs: null,
+          trashBlocked: null,
         }));
         const kind = args.kind as string | null;
         return Promise.resolve({

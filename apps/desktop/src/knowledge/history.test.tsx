@@ -62,6 +62,7 @@ const KICKOFF: SourceRow = {
   preview: null,
   status: 'ready',
   durationMs: 40 * 60_000,
+  trashBlocked: null,
 };
 
 function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): Item {
@@ -140,12 +141,15 @@ function entry(overrides: Partial<HistoryEntry> & Pick<HistoryEntry, 'id'>): His
     citation: null,
     source: null,
     fromDoubt: false,
+    // As the core tags them: given by each entry that is not a new item.
+    tag: 'added',
+    shownFields: [],
     ...overrides,
   };
 }
 
 const HISTORY: HistoryEntry[] = [
-  entry({ id: 'c3', at: at(12), operation: 'close' }),
+  entry({ id: 'c3', at: at(12), operation: 'close', tag: 'closed' }),
   entry({
     id: 'c2',
     at: at(11),
@@ -156,6 +160,8 @@ const HISTORY: HistoryEntry[] = [
     itemKind: null,
     fields: [{ key: 'name', before: 'Portal', after: 'Atlas' }],
     state: 'undone',
+    tag: 'project-renamed',
+    shownFields: ['name'],
   }),
   entry({
     id: 'c1',
@@ -190,6 +196,25 @@ beforeEach(() => {
 });
 
 describe('History drawer', () => {
+  it('shows the chip and the fields the core says', async () => {
+    core.history = [
+      entry({
+        id: 'c9',
+        operation: 'update',
+        fields: [{ key: 'text', before: 'Send the keys', after: 'Send the test keys' }],
+        tag: 'reopened',
+        shownFields: [],
+      }),
+    ];
+    const { user } = renderProject();
+    await user.click(await screen.findByRole('button', { name: /History/ }));
+    const drawer = await screen.findByRole('dialog', { name: 'History' });
+    expect(
+      within(drawer).getByRole('button', { name: /Action reopened · Send the test keys/ }),
+    ).toBeInTheDocument();
+    expect(within(drawer).queryByText('Send the keys')).not.toBeInTheDocument();
+  });
+
   it('lists the changes, the curator with its source and the user as “by you”', async () => {
     const { user, onOpenCitation } = renderProject();
     await user.click(await screen.findByRole('button', { name: /History/ }));

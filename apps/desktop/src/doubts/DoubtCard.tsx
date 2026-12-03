@@ -49,13 +49,6 @@ function SourceLine({
   );
 }
 
-const DAY_MS = 86_400_000;
-
-/** Whole days from a moment to now. */
-function daysSince(at: number): number {
-  return Math.max(1, Math.floor((Date.now() - at) / DAY_MS));
-}
-
 /** The source a quote comes from: one of the card's sources, or the card's own. */
 function quoteSource(card: DoubtCard, quote: Citation): SourceRow | null {
   return card.sources.find((source) => source.id === quote.sourceId) ?? card.source;
@@ -158,7 +151,7 @@ export function CardBody({
       : null;
   // The quotes go with their project when each side has its own.
   const pairQuotes = pair?.some((side) => side.quotes.length > 0) ?? false;
-  const quiet = card.kind === 'closeAction' && card.subject.stale ? card.subject.quietSince : null;
+  const quiet = card.kind === 'closeAction' && card.subject.stale ? card.subject.quietDays : null;
   // Quotes from several sources (a doubt of the maintenance pass): no single source to name.
   const source = card.sources.length > 1 ? null : card.source;
   return (
@@ -179,9 +172,7 @@ export function CardBody({
         </div>
       )}
       {pair && <ProjectPair sides={pair} card={card} top={top} onOpenCitation={onOpenCitation} />}
-      {quiet !== null && (
-        <p className="ds-quiet">{t('doubts-stale-quiet', { days: daysSince(quiet) })}</p>
-      )}
+      {quiet !== null && <p className="ds-quiet">{t('doubts-stale-quiet', { days: quiet })}</p>}
       {card.quotes.length > 0 && !pairQuotes && (
         <div className="ds-ev">
           <div className="ds-label">{t('doubts-why')}</div>

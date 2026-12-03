@@ -13,9 +13,11 @@
         "operation": "unassign",
         "reason": "sourceTrashed",
         "reasonSource": null,
+        "shownFields": [],
         "source": null,
         "state": "applied",
         "subject": "",
+        "tag": "unassigned",
         "targetId": "#2",
         "targetKind": "assignment"
       },
@@ -31,9 +33,11 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": null,
         "state": "applied",
         "subject": "A removed decision",
+        "tag": "added",
         "targetId": "removed_item",
         "targetKind": "item"
       },
@@ -56,6 +60,7 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": {
           "durationMs": null,
           "id": "kickoff",
@@ -64,10 +69,12 @@
           "preview": null,
           "status": "ready",
           "title": "",
+          "trashBlocked": null,
           "updatedAt": 1800000540000
         },
         "state": "applied",
         "subject": "Which budget for the launch?",
+        "tag": "added",
         "targetId": "q_budget",
         "targetKind": "item"
       },
@@ -90,6 +97,7 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": {
           "durationMs": null,
           "id": "kickoff",
@@ -98,10 +106,12 @@
           "preview": null,
           "status": "ready",
           "title": "",
+          "trashBlocked": null,
           "updatedAt": 1800000540000
         },
         "state": "applied",
         "subject": "Send the keys",
+        "tag": "added",
         "targetId": "a_keys",
         "targetKind": "item"
       },
@@ -128,9 +138,14 @@
         "operation": "update",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [
+          "replacedBy",
+          "state"
+        ],
         "source": null,
         "state": "applied",
         "subject": "Passwords for the portal",
+        "tag": "updated",
         "targetId": "d_old",
         "targetKind": "item"
       },
@@ -153,6 +168,7 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": {
           "durationMs": null,
           "id": "kickoff",
@@ -161,10 +177,12 @@
           "preview": null,
           "status": "ready",
           "title": "",
+          "trashBlocked": null,
           "updatedAt": 1800000540000
         },
         "state": "applied",
         "subject": "OAuth for the SSO",
+        "tag": "added",
         "targetId": "d_oauth",
         "targetKind": "item"
       }
@@ -196,6 +214,7 @@
           "preview": null,
           "status": "ready",
           "title": "",
+          "trashBlocked": null,
           "updatedAt": 1800000720000
         }
       },
@@ -221,6 +240,7 @@
           "preview": null,
           "status": "ready",
           "title": "",
+          "trashBlocked": null,
           "updatedAt": 1800000540000
         }
       }
@@ -270,9 +290,11 @@
         "operation": "remove",
         "reason": "sourceTrashed",
         "reasonSource": null,
+        "shownFields": [],
         "source": null,
         "state": "applied",
         "subject": "Maybe call the vendor",
+        "tag": "removed",
         "targetId": "a_vendor",
         "targetKind": "item"
       },
@@ -295,6 +317,7 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": {
           "durationMs": null,
           "id": "roles",
@@ -303,10 +326,12 @@
           "preview": "Roles",
           "status": null,
           "title": "Roles",
+          "trashBlocked": null,
           "updatedAt": 1800000900000
         },
         "state": "applied",
         "subject": "Perhaps company SSO only",
+        "tag": "added",
         "targetId": "r_sso",
         "targetKind": "item"
       },
@@ -322,9 +347,11 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": null,
         "state": "applied",
         "subject": "Maybe call the vendor",
+        "tag": "added",
         "targetId": "a_vendor",
         "targetKind": "item"
       }
@@ -345,9 +372,11 @@
         "operation": "unassign",
         "reason": "sourceTrashed",
         "reasonSource": null,
+        "shownFields": [],
         "source": null,
         "state": "applied",
         "subject": "",
+        "tag": "unassigned",
         "targetId": "#2",
         "targetKind": "assignment"
       },
@@ -363,9 +392,11 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": null,
         "state": "applied",
         "subject": "A removed decision",
+        "tag": "added",
         "targetId": "removed_item",
         "targetKind": "item"
       },
@@ -388,6 +419,7 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": {
           "durationMs": null,
           "id": "kickoff",
@@ -396,10 +428,12 @@
           "preview": null,
           "status": "ready",
           "title": "",
+          "trashBlocked": null,
           "updatedAt": 1800000540000
         },
         "state": "applied",
         "subject": "Which budget for the launch?",
+        "tag": "added",
         "targetId": "q_budget",
         "targetKind": "item"
       },
@@ -422,6 +456,7 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": {
           "durationMs": null,
           "id": "kickoff",
@@ -430,10 +465,12 @@
           "preview": null,
           "status": "ready",
           "title": "",
+          "trashBlocked": null,
           "updatedAt": 1800000540000
         },
         "state": "applied",
         "subject": "Send the keys",
+        "tag": "added",
         "targetId": "a_keys",
         "targetKind": "item"
       },
@@ -460,9 +497,14 @@
         "operation": "update",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [
+          "replacedBy",
+          "state"
+        ],
         "source": null,
         "state": "applied",
         "subject": "Passwords for the portal",
+        "tag": "updated",
         "targetId": "d_old",
         "targetKind": "item"
       },
@@ -485,6 +527,7 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": {
           "durationMs": null,
           "id": "kickoff",
@@ -493,10 +536,12 @@
           "preview": null,
           "status": "ready",
           "title": "",
+          "trashBlocked": null,
           "updatedAt": 1800000540000
         },
         "state": "applied",
         "subject": "OAuth for the SSO",
+        "tag": "added",
         "targetId": "d_oauth",
         "targetKind": "item"
       }
@@ -528,6 +573,7 @@
           "preview": null,
           "status": "ready",
           "title": "",
+          "trashBlocked": null,
           "updatedAt": 1800000720000
         }
       },
@@ -553,6 +599,7 @@
           "preview": null,
           "status": "ready",
           "title": "",
+          "trashBlocked": null,
           "updatedAt": 1800000540000
         }
       }
@@ -602,9 +649,11 @@
         "operation": "remove",
         "reason": "sourceTrashed",
         "reasonSource": null,
+        "shownFields": [],
         "source": null,
         "state": "applied",
         "subject": "Maybe call the vendor",
+        "tag": "removed",
         "targetId": "a_vendor",
         "targetKind": "item"
       },
@@ -627,6 +676,7 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": {
           "durationMs": null,
           "id": "roles",
@@ -635,10 +685,12 @@
           "preview": "Roles",
           "status": null,
           "title": "Roles",
+          "trashBlocked": null,
           "updatedAt": 1800000900000
         },
         "state": "applied",
         "subject": "Perhaps company SSO only",
+        "tag": "added",
         "targetId": "r_sso",
         "targetKind": "item"
       },
@@ -654,9 +706,11 @@
         "operation": "create",
         "reason": null,
         "reasonSource": null,
+        "shownFields": [],
         "source": null,
         "state": "applied",
         "subject": "Maybe call the vendor",
+        "tag": "added",
         "targetId": "a_vendor",
         "targetKind": "item"
       }
@@ -749,6 +803,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       }
     ]
@@ -808,6 +863,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       }
     ]
@@ -883,9 +939,11 @@
       "operation": "remove",
       "reason": "sourceTrashed",
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Maybe call the vendor",
+      "tag": "removed",
       "targetId": "a_vendor",
       "targetKind": "item"
     },
@@ -907,9 +965,13 @@
       "operation": "update",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "aliases"
+      ],
       "source": null,
       "state": "applied",
       "subject": "Giulia Rossi",
+      "tag": "person-changed",
       "targetId": "giulia",
       "targetKind": "person"
     },
@@ -931,9 +993,13 @@
       "operation": "merge",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "mergedInto"
+      ],
       "source": null,
       "state": "applied",
       "subject": "G. Rossi",
+      "tag": "merged",
       "targetId": "g_rossi",
       "targetKind": "person"
     },
@@ -949,9 +1015,11 @@
       "operation": "note",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Prefers mail",
+      "tag": "note",
       "targetId": "note_giulia",
       "targetKind": "curatorNote"
     },
@@ -967,9 +1035,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Send the contract",
+      "tag": "added",
       "targetId": "a_contract",
       "targetKind": "item"
     },
@@ -985,9 +1055,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Maybe call the vendor",
+      "tag": "added",
       "targetId": "a_vendor",
       "targetKind": "item"
     },
@@ -1009,9 +1081,13 @@
       "operation": "update",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "role"
+      ],
       "source": null,
       "state": "applied",
       "subject": "Giulia Rossi",
+      "tag": "person-changed",
       "targetId": "giulia",
       "targetKind": "person"
     },
@@ -1034,6 +1110,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "review",
@@ -1042,10 +1119,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000720000
       },
       "state": "applied",
       "subject": "G. Rossi",
+      "tag": "person-added",
       "targetId": "g_rossi",
       "targetKind": "person"
     },
@@ -1068,6 +1147,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -1076,10 +1156,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "Giulia Rossi",
+      "tag": "person-added",
       "targetId": "giulia",
       "targetKind": "person"
     }
@@ -1097,9 +1179,11 @@
       "operation": "remove",
       "reason": "sourceTrashed",
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Maybe call the vendor",
+      "tag": "removed",
       "targetId": "a_vendor",
       "targetKind": "item"
     },
@@ -1121,9 +1205,13 @@
       "operation": "update",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "aliases"
+      ],
       "source": null,
       "state": "applied",
       "subject": "Giulia Rossi",
+      "tag": "person-changed",
       "targetId": "giulia",
       "targetKind": "person"
     },
@@ -1145,9 +1233,13 @@
       "operation": "merge",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "mergedInto"
+      ],
       "source": null,
       "state": "applied",
       "subject": "G. Rossi",
+      "tag": "merged",
       "targetId": "g_rossi",
       "targetKind": "person"
     },
@@ -1163,9 +1255,11 @@
       "operation": "note",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Prefers mail",
+      "tag": "note",
       "targetId": "note_giulia",
       "targetKind": "curatorNote"
     },
@@ -1181,9 +1275,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Send the contract",
+      "tag": "added",
       "targetId": "a_contract",
       "targetKind": "item"
     },
@@ -1199,9 +1295,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Maybe call the vendor",
+      "tag": "added",
       "targetId": "a_vendor",
       "targetKind": "item"
     },
@@ -1223,9 +1321,13 @@
       "operation": "update",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "role"
+      ],
       "source": null,
       "state": "applied",
       "subject": "Giulia Rossi",
+      "tag": "person-changed",
       "targetId": "giulia",
       "targetKind": "person"
     },
@@ -1248,6 +1350,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "review",
@@ -1256,10 +1359,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000720000
       },
       "state": "applied",
       "subject": "G. Rossi",
+      "tag": "person-added",
       "targetId": "g_rossi",
       "targetKind": "person"
     },
@@ -1282,6 +1387,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -1290,10 +1396,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "Giulia Rossi",
+      "tag": "person-added",
       "targetId": "giulia",
       "targetKind": "person"
     }
@@ -1311,9 +1419,11 @@
       "operation": "note",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Keys for staging",
+      "tag": "note",
       "targetId": "note_keys",
       "targetKind": "curatorNote"
     },
@@ -1336,6 +1446,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -1344,10 +1455,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "Send the keys",
+      "tag": "added",
       "targetId": "a_keys",
       "targetKind": "item"
     },
@@ -1370,6 +1483,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -1378,10 +1492,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "Marco Bassi",
+      "tag": "person-added",
       "targetId": "marco",
       "targetKind": "person"
     }
@@ -1410,9 +1526,11 @@
       "operation": "close",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Book the room",
+      "tag": "closed",
       "targetId": "a_room",
       "targetKind": "item"
     },
@@ -1428,9 +1546,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Book the room",
+      "tag": "added",
       "targetId": "a_room",
       "targetKind": "item"
     },
@@ -1452,9 +1572,13 @@
       "operation": "update",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "name"
+      ],
       "source": null,
       "state": "applied",
       "subject": "Sara Conti",
+      "tag": "person-changed",
       "targetId": "me",
       "targetKind": "person"
     }
@@ -1475,9 +1599,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Unrelated",
+      "tag": "person-added",
       "targetId": "unrelated",
       "targetKind": "person"
     }
@@ -1567,6 +1693,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       {
@@ -1577,6 +1704,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000720000
       }
     ]
@@ -1666,6 +1794,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       {
@@ -1676,6 +1805,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000720000
       }
     ]
@@ -1772,6 +1902,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       {
@@ -1782,6 +1913,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000720000
       }
     ]
@@ -1871,9 +2003,11 @@
       "operation": "unassign",
       "reason": "sourceTrashed",
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "",
+      "tag": "unassigned",
       "targetId": "#2",
       "targetKind": "assignment"
     },
@@ -1889,9 +2023,11 @@
       "operation": "remove",
       "reason": "sourceTrashed",
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Maybe call the vendor",
+      "tag": "removed",
       "targetId": "a_vendor",
       "targetKind": "item"
     },
@@ -1913,9 +2049,13 @@
       "operation": "update",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "aliases"
+      ],
       "source": null,
       "state": "applied",
       "subject": "Atlas",
+      "tag": "project-changed",
       "targetId": "atlas",
       "targetKind": "project"
     },
@@ -1937,9 +2077,13 @@
       "operation": "merge",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "mergedInto"
+      ],
       "source": null,
       "state": "applied",
       "subject": "SSO login",
+      "tag": "merged",
       "targetId": "sso",
       "targetKind": "project"
     },
@@ -1955,9 +2099,11 @@
       "operation": "note",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Keys for staging",
+      "tag": "note",
       "targetId": "note_keys",
       "targetKind": "curatorNote"
     },
@@ -1973,9 +2119,11 @@
       "operation": "note",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Ask about budget",
+      "tag": "note",
       "targetId": "note_atlas",
       "targetKind": "curatorNote"
     },
@@ -2002,9 +2150,11 @@
       "operation": "close",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Book the room",
+      "tag": "closed",
       "targetId": "a_room",
       "targetKind": "item"
     },
@@ -2020,9 +2170,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Book the room",
+      "tag": "added",
       "targetId": "a_room",
       "targetKind": "item"
     },
@@ -2038,9 +2190,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Company accounts only",
+      "tag": "added",
       "targetId": "r_company",
       "targetKind": "item"
     },
@@ -2056,9 +2210,11 @@
       "operation": "remove",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "A removed decision",
+      "tag": "removed",
       "targetId": "removed_item",
       "targetKind": "item"
     },
@@ -2074,9 +2230,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "A removed decision",
+      "tag": "added",
       "targetId": "removed_item",
       "targetKind": "item"
     },
@@ -2099,6 +2257,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -2107,10 +2266,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "Which budget for the launch?",
+      "tag": "added",
       "targetId": "q_budget",
       "targetKind": "item"
     },
@@ -2133,6 +2294,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "roles",
@@ -2141,10 +2303,12 @@
         "preview": "Roles",
         "status": null,
         "title": "Roles",
+        "trashBlocked": null,
         "updatedAt": 1800000900000
       },
       "state": "applied",
       "subject": "Perhaps company SSO only",
+      "tag": "added",
       "targetId": "r_sso",
       "targetKind": "item"
     },
@@ -2160,9 +2324,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Maybe call the vendor",
+      "tag": "added",
       "targetId": "a_vendor",
       "targetKind": "item"
     },
@@ -2185,6 +2351,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -2193,10 +2360,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "Send the keys",
+      "tag": "added",
       "targetId": "a_keys",
       "targetKind": "item"
     },
@@ -2223,9 +2392,14 @@
       "operation": "update",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "replacedBy",
+        "state"
+      ],
       "source": null,
       "state": "applied",
       "subject": "Passwords for the portal",
+      "tag": "updated",
       "targetId": "d_old",
       "targetKind": "item"
     },
@@ -2248,6 +2422,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -2256,10 +2431,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "OAuth for the SSO",
+      "tag": "added",
       "targetId": "d_oauth",
       "targetKind": "item"
     },
@@ -2282,6 +2459,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -2290,10 +2468,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "Passwords for the portal",
+      "tag": "added",
       "targetId": "d_old",
       "targetKind": "item"
     },
@@ -2309,6 +2489,7 @@
       "operation": "assign",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "review",
@@ -2317,10 +2498,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000720000
       },
       "state": "applied",
       "subject": "",
+      "tag": "assigned",
       "targetId": "#21",
       "targetKind": "assignment"
     },
@@ -2336,9 +2519,11 @@
       "operation": "assign",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "",
+      "tag": "assigned",
       "targetId": "#2",
       "targetKind": "assignment"
     },
@@ -2354,6 +2539,7 @@
       "operation": "assign",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -2362,10 +2548,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "",
+      "tag": "assigned",
       "targetId": "#24",
       "targetKind": "assignment"
     },
@@ -2381,9 +2569,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "SSO login",
+      "tag": "project-created",
       "targetId": "sso",
       "targetKind": "project"
     },
@@ -2399,9 +2589,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Atlas",
+      "tag": "project-created",
       "targetId": "atlas",
       "targetKind": "project"
     }
@@ -2422,6 +2614,7 @@
       "operation": "assign",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "roles",
@@ -2430,10 +2623,12 @@
         "preview": "Roles",
         "status": null,
         "title": "Roles",
+        "trashBlocked": null,
         "updatedAt": 1800000900000
       },
       "state": "applied",
       "subject": "Roles",
+      "tag": "assigned",
       "targetId": "#2",
       "targetKind": "assignment"
     },
@@ -2449,9 +2644,11 @@
       "operation": "update",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Old archive",
+      "tag": "project-changed",
       "targetId": "old",
       "targetKind": "project"
     },
@@ -2467,9 +2664,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Old archive",
+      "tag": "project-created",
       "targetId": "old",
       "targetKind": "project"
     }
@@ -2487,9 +2686,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Quiet",
+      "tag": "project-created",
       "targetId": "quiet",
       "targetKind": "project"
     }
@@ -2507,9 +2708,11 @@
       "operation": "unassign",
       "reason": "sourceTrashed",
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "",
+      "tag": "unassigned",
       "targetId": "#2",
       "targetKind": "assignment"
     },
@@ -2525,9 +2728,11 @@
       "operation": "remove",
       "reason": "sourceTrashed",
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Maybe call the vendor",
+      "tag": "removed",
       "targetId": "a_vendor",
       "targetKind": "item"
     },
@@ -2549,9 +2754,13 @@
       "operation": "update",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "aliases"
+      ],
       "source": null,
       "state": "applied",
       "subject": "Atlas",
+      "tag": "project-changed",
       "targetId": "atlas",
       "targetKind": "project"
     },
@@ -2573,9 +2782,13 @@
       "operation": "merge",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "mergedInto"
+      ],
       "source": null,
       "state": "applied",
       "subject": "SSO login",
+      "tag": "merged",
       "targetId": "sso",
       "targetKind": "project"
     },
@@ -2591,9 +2804,11 @@
       "operation": "note",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Keys for staging",
+      "tag": "note",
       "targetId": "note_keys",
       "targetKind": "curatorNote"
     },
@@ -2609,9 +2824,11 @@
       "operation": "note",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Ask about budget",
+      "tag": "note",
       "targetId": "note_atlas",
       "targetKind": "curatorNote"
     },
@@ -2638,9 +2855,11 @@
       "operation": "close",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Book the room",
+      "tag": "closed",
       "targetId": "a_room",
       "targetKind": "item"
     },
@@ -2656,9 +2875,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Book the room",
+      "tag": "added",
       "targetId": "a_room",
       "targetKind": "item"
     },
@@ -2674,9 +2895,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Company accounts only",
+      "tag": "added",
       "targetId": "r_company",
       "targetKind": "item"
     },
@@ -2692,9 +2915,11 @@
       "operation": "remove",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "A removed decision",
+      "tag": "removed",
       "targetId": "removed_item",
       "targetKind": "item"
     },
@@ -2710,9 +2935,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "A removed decision",
+      "tag": "added",
       "targetId": "removed_item",
       "targetKind": "item"
     },
@@ -2735,6 +2962,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -2743,10 +2971,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "Which budget for the launch?",
+      "tag": "added",
       "targetId": "q_budget",
       "targetKind": "item"
     },
@@ -2769,6 +2999,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "roles",
@@ -2777,10 +3008,12 @@
         "preview": "Roles",
         "status": null,
         "title": "Roles",
+        "trashBlocked": null,
         "updatedAt": 1800000900000
       },
       "state": "applied",
       "subject": "Perhaps company SSO only",
+      "tag": "added",
       "targetId": "r_sso",
       "targetKind": "item"
     },
@@ -2796,9 +3029,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Maybe call the vendor",
+      "tag": "added",
       "targetId": "a_vendor",
       "targetKind": "item"
     },
@@ -2821,6 +3056,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -2829,10 +3065,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "Send the keys",
+      "tag": "added",
       "targetId": "a_keys",
       "targetKind": "item"
     },
@@ -2859,9 +3097,14 @@
       "operation": "update",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [
+        "replacedBy",
+        "state"
+      ],
       "source": null,
       "state": "applied",
       "subject": "Passwords for the portal",
+      "tag": "updated",
       "targetId": "d_old",
       "targetKind": "item"
     },
@@ -2884,6 +3127,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -2892,10 +3136,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "OAuth for the SSO",
+      "tag": "added",
       "targetId": "d_oauth",
       "targetKind": "item"
     },
@@ -2918,6 +3164,7 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -2926,10 +3173,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "Passwords for the portal",
+      "tag": "added",
       "targetId": "d_old",
       "targetKind": "item"
     },
@@ -2945,6 +3194,7 @@
       "operation": "assign",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "review",
@@ -2953,10 +3203,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000720000
       },
       "state": "applied",
       "subject": "",
+      "tag": "assigned",
       "targetId": "#21",
       "targetKind": "assignment"
     },
@@ -2972,9 +3224,11 @@
       "operation": "assign",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "",
+      "tag": "assigned",
       "targetId": "#2",
       "targetKind": "assignment"
     },
@@ -2990,6 +3244,7 @@
       "operation": "assign",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": {
         "durationMs": null,
         "id": "kickoff",
@@ -2998,10 +3253,12 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       "state": "applied",
       "subject": "",
+      "tag": "assigned",
       "targetId": "#24",
       "targetKind": "assignment"
     },
@@ -3017,9 +3274,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "SSO login",
+      "tag": "project-created",
       "targetId": "sso",
       "targetKind": "project"
     },
@@ -3035,9 +3294,11 @@
       "operation": "create",
       "reason": null,
       "reasonSource": null,
+      "shownFields": [],
       "source": null,
       "state": "applied",
       "subject": "Atlas",
+      "tag": "project-created",
       "targetId": "atlas",
       "targetKind": "project"
     }
@@ -3340,6 +3601,7 @@
         "preview": "Roles",
         "status": null,
         "title": "Roles",
+        "trashBlocked": null,
         "updatedAt": 1800000900000
       },
       {
@@ -3350,6 +3612,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       {
@@ -3360,6 +3623,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000720000
       }
     ]
@@ -3420,6 +3684,7 @@
         "preview": "Roles",
         "status": null,
         "title": "Roles",
+        "trashBlocked": null,
         "updatedAt": 1800000900000
       }
     ]
@@ -3768,6 +4033,7 @@
         "preview": "Roles",
         "status": null,
         "title": "Roles",
+        "trashBlocked": null,
         "updatedAt": 1800000900000
       },
       {
@@ -3778,6 +4044,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000540000
       },
       {
@@ -3788,6 +4055,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800000720000
       }
     ]
@@ -4133,6 +4401,7 @@
             "preview": null,
             "status": "ready",
             "title": "",
+            "trashBlocked": null,
             "updatedAt": 1800000540000
           }
         },
@@ -4450,6 +4719,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800000840000
     }
   ]

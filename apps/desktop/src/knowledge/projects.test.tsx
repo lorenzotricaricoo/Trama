@@ -79,6 +79,7 @@ const KICKOFF: SourceRow = {
   preview: null,
   status: 'ready',
   durationMs: 40 * 60_000,
+  trashBlocked: null,
 };
 const ROLES: SourceRow = {
   id: 'roles',
@@ -89,6 +90,7 @@ const ROLES: SourceRow = {
   preview: null,
   status: null,
   durationMs: null,
+  trashBlocked: null,
 };
 
 function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): Item {

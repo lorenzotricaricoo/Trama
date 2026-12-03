@@ -15,7 +15,7 @@ import { getMeeting } from './meetings/api';
 import { getNote } from './notes/api';
 import { Screen, citationOpener, itemOpener, trashFromPage } from './screens/screens';
 import { useSourceFormat } from './screens/sources';
-import { noteName, useMoveToTrash, type TrashTarget } from './trash/useTrash';
+import { useMoveToTrash, type TrashTarget } from './trash/useTrash';
 import { useStartupNotices } from './settings/useStartupNotices';
 import type { StartedOver } from './settings/api';
 import { StartedOverContext } from './settings/useStartedOver';
@@ -215,7 +215,7 @@ function Shell({
               meeting.title ||
               t('meeting-untitled', { date: format.date.format(meeting.occurredAt) }),
           }))
-        : getNote(id).then((note) => ({ id, kind, name: noteName(t, note.title, note.body) }));
+        : getNote(id).then((note) => ({ id, kind, name: note.name ?? t('note-untitled') }));
     target.then(trashFromPage(nav, moveToTrash)).catch((error: unknown) => {
       console.error('Cannot read the source to move to the trash', error);
       notice.show(t('trash-failed', { code: errorCode(error) }));

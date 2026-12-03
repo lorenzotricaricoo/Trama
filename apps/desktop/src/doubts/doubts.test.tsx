@@ -106,6 +106,7 @@ const SYNC: SourceRow = {
   preview: null,
   status: 'ready',
   durationMs: 32 * 60_000,
+  trashBlocked: null,
 };
 
 const SUBJECT: DoubtCard['subject'] = {
@@ -117,6 +118,7 @@ const SUBJECT: DoubtCard['subject'] = {
   projects: [],
   stale: false,
   quietSince: null,
+  quietDays: null,
   excluded: [],
   preselected: [],
 };
@@ -176,6 +178,7 @@ const BRIEF: SourceRow = {
   title: 'Orsa brief',
   occurredAt: new Date(2026, 9, 2, 9).getTime(),
   durationMs: null,
+  trashBlocked: null,
 };
 
 const quote = (sourceId: string, text: string, atMs: number | null) => ({
@@ -244,7 +247,9 @@ const STALE_ACTION = doubt({
     text: 'Prepare the press kit',
     itemKind: 'action',
     stale: true,
-    quietSince: Date.now() - 44 * 86_400_000,
+    // The days are the core's: the card does not count them from `quietSince`.
+    quietSince: Date.now(),
+    quietDays: 44,
   },
 });
 

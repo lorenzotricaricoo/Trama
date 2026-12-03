@@ -43,7 +43,7 @@ import { NoteEditor, type FormatAction, type NoteEditorHandle } from './NoteEdit
 import { NotePreview } from './NotePreview';
 import { useCuratorColumn } from './useCuratorColumn';
 import { SourceMenu } from '../trash/SourceMenu';
-import { noteName, type TrashTarget } from '../trash/useTrash';
+import type { TrashTarget } from '../trash/useTrash';
 
 interface NoteScreenProps {
   /** The note to open; undefined for a new note, created when the first text is saved. */
@@ -407,9 +407,7 @@ export default function NoteScreen({
           {statusText}
         </span>
         {noteId !== undefined && onTrash && (
-          <SourceMenu
-            onTrash={() => onTrash({ id: noteId, kind: 'note', name: noteName(t, title, body) })}
-          />
+          <SourceMenu onTrash={() => onTrash({ id: noteId, kind: 'note' })} />
         )}
       </header>
       {(knowledge.knowledge?.projects.length ?? 0) > 0 && (

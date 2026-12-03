@@ -62,6 +62,71 @@ pub struct HistoryEntry {
     /// For a change with a reason: the title of the source that caused it (or the start
     /// of its text), also while it is in the trash; `None` once it is deleted for good.
     pub reason_source: Option<String>,
+    /// The chip of the row, what kind of change it is: the interface shows it as
+    /// `history-tag-<tag>` (with the item's kind). See [`tag`].
+    pub tag: &'static str,
+    /// The keys of `fields` the row lists with their old and new value; the tag says the
+    /// rest (a closing, a reopening, who closed it).
+    pub shown_fields: Vec<&'static str>,
+}
+
+/// Whether a change opens an item again.
+fn reopens(fields: &[HistoryField]) -> bool {
+    fields
+        .iter()
+        .any(|field| field.key == "state" && field.after.as_deref() == Some("open"))
+}
+
+/// What kind of change a row is: `added`, `updated`, `closed`, `reopened`, `removed`,
+/// `merged`, `assigned`, `unassigned`, `note`, `note-edited`, `note-removed`,
+/// `project-created`, `project-renamed`, `project-changed`, `person-added` or
+/// `person-changed`.
+pub fn tag(operation: Operation, target_kind: TargetKind, fields: &[HistoryField]) -> &'static str {
+    match target_kind {
+        TargetKind::CuratorNote => match operation {
+            Operation::Remove => "note-removed",
+            Operation::Update => "note-edited",
+            _ => "note",
+        },
+        TargetKind::Assignment => match operation {
+            Operation::Unassign | Operation::Remove => "unassigned",
+            _ => "assigned",
+        },
+        TargetKind::Project => match operation {
+            Operation::Create => "project-created",
+            Operation::Merge => "merged",
+            Operation::Remove => "removed",
+            _ if fields.len() == 1 && fields[0].key == "name" => "project-renamed",
+            _ => "project-changed",
+        },
+        TargetKind::Person => match operation {
+            Operation::Create => "person-added",
+            Operation::Merge => "merged",
+            Operation::Remove => "removed",
+            _ => "person-changed",
+        },
+        TargetKind::Item => match operation {
+            Operation::Create => "added",
+            Operation::Close => "closed",
+            Operation::Merge => "merged",
+            Operation::Remove => "removed",
+            _ if reopens(fields) => "reopened",
+            _ => "updated",
+        },
+    }
+}
+
+/// The fields a row lists: none for a closing or a reopening, which the tag says; never
+/// who closed it.
+pub fn shown_fields(operation: Operation, fields: &[HistoryField]) -> Vec<&'static str> {
+    if operation == Operation::Close || reopens(fields) {
+        return Vec::new();
+    }
+    fields
+        .iter()
+        .map(|field| field.key)
+        .filter(|key| *key != "closedBy")
+        .collect()
 }
 
 const fn target_kind_str(kind: TargetKind) -> &'static str {
@@ -367,7 +432,10 @@ impl Records {
             _ => subject,
         };
 
+        let fields = self.fields_of(change);
         HistoryEntry {
+            tag: tag(change.operation, change.target_kind, &fields),
+            shown_fields: shown_fields(change.operation, &fields),
             id: change.id.to_string(),
             at: change.at,
             actor: change.actor.as_str(),
@@ -381,7 +449,7 @@ impl Records {
             subject,
             item_kind,
             about,
-            fields: self.fields_of(change),
+            fields,
             // A citation to a source in the trash is not shown.
             citation: citation.filter(|_| source.is_some()),
             source,

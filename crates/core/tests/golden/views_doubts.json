@@ -45,6 +45,7 @@
       "preview": "Roadmap",
       "status": null,
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001260000
     },
     "sources": [
@@ -56,6 +57,7 @@
         "preview": "Roadmap",
         "status": null,
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001260000
       }
     ],
@@ -78,6 +80,7 @@
         "name": "Lyra"
       },
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": null,
@@ -111,6 +114,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001080000
     },
     "sources": [],
@@ -126,6 +130,7 @@
       ],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": null,
@@ -168,6 +173,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001080000
     },
     "sources": [
@@ -179,6 +185,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001080000
       }
     ],
@@ -199,6 +206,7 @@
         "name": "Vega"
       },
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": null,
@@ -241,6 +249,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001080000
     },
     "sources": [
@@ -252,6 +261,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001080000
       }
     ],
@@ -263,6 +273,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": "Marco sends the keys",
@@ -318,6 +329,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001080000
     },
     "sources": [
@@ -329,6 +341,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001080000
       },
       {
@@ -339,6 +352,7 @@
         "preview": "We start Nova with the client in January.",
         "status": null,
         "title": "Weekly",
+        "trashBlocked": null,
         "updatedAt": 1800001140000
       }
     ],
@@ -350,6 +364,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": 1,
       "quietSince": 1800003600000,
       "stale": true,
       "text": "Marco sends the keys",
@@ -392,6 +407,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001080000
     },
     "sources": [
@@ -403,6 +419,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001080000
       }
     ],
@@ -414,6 +431,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": "When does the portal go live?",
@@ -456,6 +474,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001080000
     },
     "sources": [
@@ -467,6 +486,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001080000
       }
     ],
@@ -478,6 +498,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": "The portal goes live in May",
@@ -520,6 +541,7 @@
       "preview": "We start Nova with the client in January.",
       "status": null,
       "title": "Weekly",
+      "trashBlocked": null,
       "updatedAt": 1800001140000
     },
     "sources": [
@@ -531,6 +553,7 @@
         "preview": "We start Nova with the client in January.",
         "status": null,
         "title": "Weekly",
+        "trashBlocked": null,
         "updatedAt": 1800001140000
       }
     ],
@@ -542,6 +565,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": "We start",
@@ -584,6 +608,7 @@
       "preview": "Roadmap",
       "status": null,
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001260000
     },
     "sources": [
@@ -595,6 +620,7 @@
         "preview": "Roadmap",
         "status": null,
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001260000
       }
     ],
@@ -606,6 +632,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": "Shared login",
@@ -648,6 +675,7 @@
       "preview": "We start Nova with the client in January.",
       "status": null,
       "title": "Weekly",
+      "trashBlocked": null,
       "updatedAt": 1800001140000
     },
     "sources": [
@@ -659,6 +687,7 @@
         "preview": "We start Nova with the client in January.",
         "status": null,
         "title": "Weekly",
+        "trashBlocked": null,
         "updatedAt": 1800001140000
       }
     ],
@@ -677,6 +706,7 @@
         "name": "Nova"
       },
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": null,
@@ -719,6 +749,7 @@
       "preview": "Roadmap",
       "status": null,
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001260000
     },
     "sources": [
@@ -730,6 +761,7 @@
         "preview": "Roadmap",
         "status": null,
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001260000
       }
     ],
@@ -750,6 +782,7 @@
         "name": "Nova"
       },
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": null,
@@ -783,6 +816,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001080000
     },
     "sources": [],
@@ -801,6 +835,7 @@
         "name": "Nova"
       },
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": null,
@@ -850,6 +885,7 @@
         "name": "Nova"
       },
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": null,
@@ -880,6 +916,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": null,
@@ -922,6 +959,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001080000
     },
     "sources": [
@@ -933,6 +971,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001080000
       }
     ],
@@ -944,6 +983,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": "The portal goes live in April",
@@ -986,6 +1026,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001080000
     },
     "sources": [
@@ -997,6 +1038,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001080000
       }
     ],
@@ -1008,6 +1050,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": "The portal goes live",
@@ -1055,6 +1098,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001080000
     },
     "sources": [
@@ -1066,6 +1110,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001080000
       }
     ],
@@ -1081,6 +1126,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": "Marco B.",
@@ -1123,6 +1169,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": null,
@@ -1181,6 +1228,7 @@
       "preview": null,
       "status": "ready",
       "title": "",
+      "trashBlocked": null,
       "updatedAt": 1800001080000
     },
     "sources": [
@@ -1192,6 +1240,7 @@
         "preview": null,
         "status": "ready",
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001080000
       },
       {
@@ -1202,6 +1251,7 @@
         "preview": "We start Nova with the client in January.",
         "status": null,
         "title": "Weekly",
+        "trashBlocked": null,
         "updatedAt": 1800001140000
       },
       {
@@ -1212,6 +1262,7 @@
         "preview": "Roadmap",
         "status": null,
         "title": "",
+        "trashBlocked": null,
         "updatedAt": 1800001260000
       }
     ],
@@ -1269,6 +1320,7 @@
           ]
         }
       ],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": "Lyra",
@@ -1307,6 +1359,7 @@
       "preselected": [],
       "project": null,
       "projects": [],
+      "quietDays": null,
       "quietSince": null,
       "stale": false,
       "text": null,
