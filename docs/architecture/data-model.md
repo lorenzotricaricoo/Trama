@@ -534,9 +534,13 @@ Search by meaning (vectors with sqlite-vec) arrives with the chat in phase 3
 - **Trash**: a deleted source disappears from lists and search and can be restored for
   30 days. After that it is removed with its versions, segments, summaries, notes and
   tracks; the core returns the audio files to delete. A source in the trash does not
-  open as a live one: every command that takes a source id first asks the core for it
-  with `Library::live_source`, which answers "`meeting <id>` not found" or
-  "`note <id>` not found", as for an id it does not know ("`source <id>` not found").
+  open as a live one. `Library::live_source` answers "`meeting <id>` not found" or
+  "`note <id>` not found" for it, as for an id it does not know ("`source <id>` not
+  found"); the shell's commands that read or change a source by its id (meeting, note,
+  title, summary, transcribing again, recording notes, links to projects) check with
+  it first. Some keep their own form: `get_source_knowledge` and the links answer
+  `source_not_found`, saving a note is checked by the storage layer itself, and the
+  recording-note writes take the meeting being recorded, which can't be in the trash.
   `Library::trash` refuses a meeting that records or is transcribed (`SourceBusy`).
 - **Audio retention** ([information architecture](../design/information-architecture.md#audio-retention)):
   the audio of a meeting is removed according to the setting (`audio.retention`), and

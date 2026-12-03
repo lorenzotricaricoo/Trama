@@ -1,12 +1,14 @@
 //! The user's edits of the knowledge (`trama_core::knowledge::edits`): the rules the
 //! desktop shell used to hold (#229), with the tests that came with them.
 
+use std::sync::{Arc, Mutex};
+
 use serde_json::{Value, json};
 use trama_core::knowledge::edits::{self, EditError, MAX_ALIASES, MAX_NAME_CHARS};
 use trama_core::knowledge::{live_person, live_project};
 use trama_core::storage::{
-    Actor, EvidenceRole, Fields, Id, ItemFilter, ItemState, Library, NewChange, NewEvidence,
-    NewSegment, Operation, ProjectColor, Role, TargetKind, Version,
+    Actor, EvidenceRole, Fields, Id, ItemFilter, ItemState, KnowledgeKind, Library, NewChange,
+    NewEvidence, NewSegment, Operation, ProjectColor, Role, TargetKind, Version,
 };
 
 fn open() -> (tempfile::TempDir, Library) {
@@ -103,6 +105,33 @@ fn listed_people(library: &Library) -> usize {
 
 fn code<T: std::fmt::Debug>(result: Result<T, EditError>) -> String {
     result.unwrap_err().to_string()
+}
+
+/// Makes a later write fail: `trigger` is created from a second connection, as a full
+/// disk or a damaged database would refuse it.
+fn refuse(library: &Library, trigger: &str) {
+    rusqlite::Connection::open(library.root().join(trama_core::storage::DATABASE_FILE))
+        .unwrap()
+        .execute_batch(trigger)
+        .unwrap();
+}
+
+/// The knowledge events the library publishes from now on.
+fn observe(library: &mut Library) -> Arc<Mutex<Vec<Vec<KnowledgeKind>>>> {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let observed = Arc::clone(&events);
+    library
+        .observe_knowledge(move |_, kinds| observed.lock().unwrap().push(kinds))
+        .unwrap();
+    events
+}
+
+/// How many changes the library holds.
+fn changes(library: &Library) -> i64 {
+    rusqlite::Connection::open(library.root().join(trama_core::storage::DATABASE_FILE))
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM change", [], |row| row.get(0))
+        .unwrap()
 }
 
 #[test]
@@ -233,6 +262,114 @@ fn a_merge_and_its_aliases_are_one_transaction() {
     // Undoing the merge undoes the aliases with it.
     library.undo_change(merge.id).unwrap();
     assert!(library.project(atlas).unwrap().aliases.is_empty());
+}
+
+/// B14: when the aliases a project merge gives cannot be written, the merge is undone
+/// too, and no knowledge event is published.
+#[test]
+fn a_project_merge_whose_aliases_fail_is_rolled_back() {
+    let (_dir, mut library) = open();
+    let atlas = create(
+        &mut library,
+        Actor::User,
+        TargetKind::Project,
+        json!({"name": "Atlas"}),
+    );
+    let sso = create(
+        &mut library,
+        Actor::User,
+        TargetKind::Project,
+        json!({"name": "SSO"}),
+    );
+    let before = changes(&library);
+    refuse(
+        &library,
+        "CREATE TRIGGER test_refuse BEFORE INSERT ON project_alias
+         BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+    );
+    let events = observe(&mut library);
+
+    assert!(matches!(
+        edits::merge_project(&mut library, sso, atlas),
+        Err(EditError::Storage(_))
+    ));
+    assert_eq!(library.project(sso).unwrap().merged_into_id, None);
+    assert!(library.project(atlas).unwrap().aliases.is_empty());
+    assert_eq!(library.projects().unwrap().len(), 2);
+    assert_eq!(changes(&library), before);
+    assert!(events.lock().unwrap().is_empty());
+}
+
+/// B14: the same for a person merge.
+#[test]
+fn a_person_merge_whose_aliases_fail_is_rolled_back() {
+    let (_dir, mut library) = open();
+    let giulia = create(
+        &mut library,
+        Actor::User,
+        TargetKind::Person,
+        json!({"name": "Giulia Rossi"}),
+    );
+    let short = create(
+        &mut library,
+        Actor::User,
+        TargetKind::Person,
+        json!({"name": "G. Rossi"}),
+    );
+    let before = changes(&library);
+    refuse(
+        &library,
+        "CREATE TRIGGER test_refuse BEFORE INSERT ON person_alias
+         BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+    );
+    let events = observe(&mut library);
+
+    assert!(matches!(
+        edits::merge_person(&mut library, short, giulia),
+        Err(EditError::Storage(_))
+    ));
+    assert_eq!(library.person(short).unwrap().merged_into_id, None);
+    assert!(library.person(giulia).unwrap().aliases.is_empty());
+    assert_eq!(changes(&library), before);
+    assert!(events.lock().unwrap().is_empty());
+}
+
+/// B14: when the second assignment cannot be taken away, the first one comes back.
+#[test]
+fn an_unlink_whose_second_change_fails_is_rolled_back() {
+    let (_dir, mut library) = open();
+    let atlas = create(
+        &mut library,
+        Actor::User,
+        TargetKind::Project,
+        json!({"name": "Atlas"}),
+    );
+    let sso = create(
+        &mut library,
+        Actor::User,
+        TargetKind::Project,
+        json!({"name": "SSO"}),
+    );
+    let (kickoff, _) = meeting(&mut library, &["Hello"]);
+    edits::assign(&mut library, kickoff, atlas).unwrap();
+    edits::assign(&mut library, kickoff, sso).unwrap();
+    edits::merge_project(&mut library, sso, atlas).unwrap();
+    let before = changes(&library);
+    refuse(
+        &library,
+        "CREATE TRIGGER test_refuse BEFORE INSERT ON change
+         WHEN NEW.operation = 'unassign' AND NEW.depends_on_id IS NOT NULL
+         BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+    );
+    let events = observe(&mut library);
+
+    assert!(matches!(
+        edits::unassign(&mut library, kickoff, atlas),
+        Err(EditError::Storage(_))
+    ));
+    assert_eq!(library.assignments(kickoff).unwrap().len(), 2);
+    assert_eq!(changes(&library), before);
+    assert!(events.lock().unwrap().is_empty());
 }
 
 #[test]

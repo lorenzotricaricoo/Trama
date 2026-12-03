@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::sync::{Arc, Mutex};
+
 use common::library;
 use trama_core::storage::{CatalogEntry, Id, Library, ModelTask, NewProvider, setting_key};
 
@@ -123,4 +125,34 @@ fn a_refused_model_does_not_start_the_backlog() {
     );
     assert!(!library.curator_backlog_ready().unwrap());
     assert!(library.task_model(ModelTask::Extraction).unwrap().is_none());
+}
+
+/// B14: when the backlog can't be started, the model is not chosen either, and no
+/// knowledge event is published.
+#[test]
+fn a_backlog_that_cannot_start_leaves_the_model_unchosen() {
+    let (_dir, mut library, provider, _) = backlog_library(true);
+    rusqlite::Connection::open(library.root().join(trama_core::storage::DATABASE_FILE))
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TRIGGER test_refuse BEFORE INSERT ON setting
+             WHEN NEW.key = '{}'
+             BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+            setting_key::CURATOR_BACKLOG_READY
+        ))
+        .unwrap();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let observed = Arc::clone(&events);
+    library
+        .observe_knowledge(move |_, kinds| observed.lock().unwrap().push(kinds))
+        .unwrap();
+
+    assert!(
+        library
+            .choose_task_model(ModelTask::Extraction, Some((provider, "cheap")))
+            .is_err()
+    );
+    assert!(library.task_model(ModelTask::Extraction).unwrap().is_none());
+    assert!(!library.curator_backlog_ready().unwrap());
+    assert!(events.lock().unwrap().is_empty());
 }

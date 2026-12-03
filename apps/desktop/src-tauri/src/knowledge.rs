@@ -1159,4 +1159,76 @@ mod tests {
             .unwrap();
         assert_eq!(marco_row.open_actions, 1);
     }
+
+    /// The merge rules are the core's (`crates/core/tests/edits.rs`); here, how the pages
+    /// and the list read a merged project.
+    #[test]
+    fn a_merged_project_reads_as_the_one_it_went_into() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let atlas = create(
+            &mut library,
+            TargetKind::Project,
+            json!({"name": "Atlas", "aliases": ["Portal"]}),
+        );
+        let sso = create(
+            &mut library,
+            TargetKind::Project,
+            json!({"name": "SSO login", "aliases": ["Login"]}),
+        );
+        let (kickoff, _) = meeting(&mut library, &["Hello"]);
+        assign(&mut library, kickoff, sso);
+        create(
+            &mut library,
+            TargetKind::Item,
+            json!({"kind": "requirement", "text": "Company SSO only", "project_id": sso.to_string()}),
+        );
+
+        let merge = edits::merge_project(&mut library, sso, atlas).unwrap();
+        let page = project_page(&library, sso).unwrap();
+        assert_eq!(page.project.id, atlas.to_string());
+        assert_eq!(page.project.aliases, ["Login", "Portal", "SSO login"]);
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.sources.len(), 1);
+        assert_eq!(page.sources[0].id, kickoff.to_string());
+        let rows = project_rows(&library).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].project.id, atlas.to_string());
+        assert_eq!(rows[0].sources, 1);
+
+        library.undo_change(merge.id).unwrap();
+        assert_eq!(project_rows(&library).unwrap().len(), 2);
+        assert_eq!(
+            project_page(&library, sso).unwrap().project.id,
+            sso.to_string()
+        );
+    }
+
+    /// The same for a merged person.
+    #[test]
+    fn a_merged_person_reads_as_the_one_they_went_into() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let (call, version) = meeting(&mut library, &["Giulia agrees", "G. Rossi objects"]);
+        let quote = said(&library, &version, 0, EvidenceRole::Mentioned);
+        let giulia = mentioned(&mut library, "Giulia Rossi", quote);
+        let quote = said(&library, &version, 1, EvidenceRole::Mentioned);
+        let short = mentioned(&mut library, "G. Rossi", quote);
+
+        let merge = edits::merge_person(&mut library, short, giulia).unwrap();
+        let page = person_page(&library, short).unwrap();
+        assert_eq!(page.person.id, giulia.to_string());
+        assert_eq!(page.person.aliases, ["G. Rossi"]);
+        assert_eq!(page.mentions.len(), 2);
+        assert_eq!(page.sources.len(), 1);
+        assert_eq!(page.sources[0].id, call.to_string());
+        let rows = person_rows(&library).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].person.id, giulia.to_string());
+        assert_eq!(rows[0].mentions, 2);
+
+        library.undo_change(merge.id).unwrap();
+        assert_eq!(person_rows(&library).unwrap().len(), 2);
+        assert_eq!(person_page(&library, giulia).unwrap().mentions.len(), 1);
+    }
 }

@@ -236,8 +236,9 @@ fn parse_id(id: &str) -> Result<Id, String> {
     Id::parse_str(id).map_err(|_| format!("invalid note id {id:?}"))
 }
 
-/// A note that is not in the trash (`Library::live_source`): a meeting, or a source in
-/// the trash, is "note <id> not found".
+/// A note that is not in the trash (`Library::live_source`). A source in the trash is
+/// "<kind> <id> not found" ("meeting <id> not found" for a meeting), an unknown id
+/// "source <id> not found", and a meeting that is not in the trash "note <id> not found".
 fn live_note(library: &Library, id: Id) -> Result<Source, String> {
     let source = library.live_source(id).map_err(|err| err.to_string())?;
     if source.kind != SourceKind::Note {

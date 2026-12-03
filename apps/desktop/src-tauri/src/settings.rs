@@ -971,4 +971,41 @@ mod tests {
         always.audio_retention = AudioRetention::Always;
         assert!(store_library_settings(&mut library, &always, false).is_ok());
     }
+
+    /// B14: when the audio on hold can't be released, the new retention is not stored
+    /// either.
+    #[test]
+    fn a_retention_whose_holds_cannot_be_released_is_not_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = library_with_audio(dir.path());
+        let database =
+            rusqlite::Connection::open(dir.path().join(trama_core::storage::DATABASE_FILE))
+                .unwrap();
+        database
+            .execute_batch(
+                "UPDATE meeting SET audio_on_hold = 1;
+                 CREATE TRIGGER test_refuse BEFORE UPDATE OF audio_on_hold ON meeting
+                 BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+            )
+            .unwrap();
+
+        let mut days = library.library_settings().unwrap();
+        days.audio_retention = AudioRetention::Days30;
+        days.usage.currency = "JPY".into();
+        assert_eq!(
+            store_library_settings(&mut library, &days, true).unwrap_err(),
+            STORAGE_ERROR
+        );
+        let settings = library.library_settings().unwrap();
+        assert_eq!(settings.audio_retention, AudioRetention::Always);
+        assert_ne!(settings.usage.currency, "JPY");
+        let held: i64 = database
+            .query_row(
+                "SELECT COUNT(*) FROM meeting WHERE audio_on_hold = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(held, 1);
+    }
 }
