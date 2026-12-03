@@ -789,6 +789,71 @@ fn interrupting_stops_a_running_job_and_stores_nothing() {
     drop(runner);
 }
 
+/// A job queued while the worker is free is said to be queued before it is said to run,
+/// even when the thread that queued it is slow to pass its event on: the event is sent
+/// before the library is unlocked, so the worker cannot claim the job meanwhile (#225).
+/// Sent after the unlock, the interface could be told "queued" last and show a job that
+/// already ran, or finished, as waiting.
+#[test]
+fn a_job_is_said_to_be_queued_before_it_is_said_to_run() {
+    let (_dir, _, mut library) = library();
+    let target = meeting(&mut library);
+    let library = Arc::new(Mutex::new(library));
+    let seen = Arc::new((
+        Mutex::new(Vec::<JobEvent>::new()),
+        std::sync::Condvar::new(),
+    ));
+    let sink = {
+        let seen = Arc::clone(&seen);
+        move |event: JobEvent| {
+            let (events, changed) = &*seen;
+            let mut events = events.lock().unwrap();
+            if event.job.state == JobState::Queued && events.is_empty() {
+                // The thread that queued the job is slow to pass the event on: whatever
+                // the worker sends meanwhile goes first.
+                events = changed
+                    .wait_timeout_while(events, Duration::from_millis(500), |events| {
+                        events.is_empty()
+                    })
+                    .unwrap()
+                    .0;
+            }
+            events.push(event);
+            changed.notify_all();
+        }
+    };
+    let runner = Runner::start(
+        Arc::clone(&library),
+        vec![Arc::new(Steps {
+            gate: Arc::new(AtomicBool::new(true)),
+            pause_at: 10,
+            runs: Arc::new(AtomicU32::new(0)),
+        })],
+        Arc::new(sink),
+    );
+    let job = runner.enqueue(JobKind::Transcribe, target).unwrap();
+
+    let (events, changed) = &*seen;
+    let events = changed
+        .wait_timeout_while(events.lock().unwrap(), PATIENCE, |events| {
+            !events.iter().any(|e| e.job.state == JobState::Done)
+        })
+        .unwrap()
+        .0;
+    let states: Vec<_> = events
+        .iter()
+        .filter(|e| e.job.id == job.id && e.progress.is_none_or(|p| p == 0.0))
+        .map(|e| e.job.state)
+        .collect();
+    assert_eq!(
+        states,
+        [JobState::Queued, JobState::Running, JobState::Done],
+        "{events:#?}"
+    );
+    drop(events);
+    drop(runner);
+}
+
 /// A job interrupted after it was claimed but before its handler started is not run at
 /// all: a handler that calls a provider makes no call.
 #[test]
