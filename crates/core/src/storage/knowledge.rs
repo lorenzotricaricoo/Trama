@@ -634,14 +634,30 @@ pub struct ProposedChange {
     pub depends_on_id: Option<Id>,
 }
 
+/// The key of the answer "another person" or "another project" (#148): not one of a
+/// doubt's options, it carries the records the user chose ([`DoubtAnswer::other`]).
+pub const OTHER_OPTION: &str = "other";
+
+/// Why an answer is refused because the library changed since the card was read: the
+/// card is out of date, not the answer wrong.
+pub const DOUBT_ALREADY_ANSWERED: &str = "this doubt was already answered";
+pub const DOUBT_NO_LONGER_APPLIES: &str = "this doubt no longer applies";
+pub const CHOSEN_RECORD_REMOVED: &str = "the chosen person or project was removed";
+/// Why a new person or project of an answer is refused (#148): the name is someone's.
+pub const NAME_TAKEN: &str = "a person or project already goes by this name";
+
 /// The user's answer to a doubt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DoubtAnswer {
-    /// The key of the chosen option.
+    /// The key of the chosen option, or [`OTHER_OPTION`].
     pub option: String,
     /// For a new project: another name, icon or colour ("yes, but").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<ProjectOverrides>,
+    /// For [`OTHER_OPTION`]: the people or projects the user chose instead of the ones
+    /// the curator proposed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<OtherAnswer>,
 }
 
 impl DoubtAnswer {
@@ -650,8 +666,39 @@ impl DoubtAnswer {
         Self {
             option: option.into(),
             project: None,
+            other: None,
         }
     }
+
+    /// Another person or project than those proposed: existing ones (`ids`) and a new
+    /// one to create (`new_name`). A `same_person` or `same_project` doubt takes one
+    /// record; an `assignment` or `new_project` doubt one or more projects.
+    pub fn other(ids: Vec<Id>, new_name: Option<String>) -> Self {
+        Self {
+            option: OTHER_OPTION.to_owned(),
+            project: None,
+            other: Some(OtherAnswer {
+                ids,
+                new_name,
+                created_id: None,
+            }),
+        }
+    }
+}
+
+/// The records of an answer "another person" or "another project".
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OtherAnswer {
+    /// Existing people or projects. Once answered, each is the record it had been merged
+    /// into at that moment, if it had been merged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ids: Vec<Id>,
+    /// The name of a person or a project to create.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_name: Option<String>,
+    /// Set by the core: the record it created for `new_name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_id: Option<Id>,
 }
 
 /// What the user changes of a proposed project when accepting it.
@@ -729,7 +776,7 @@ fn opt_json_column<T: serde::de::DeserializeOwned>(
     .transpose()
 }
 
-fn to_json<T: Serialize>(value: &T) -> Result<String> {
+pub(super) fn to_json<T: Serialize>(value: &T) -> Result<String> {
     serde_json::to_string(value).map_err(|err| StorageError::Corrupt(err.to_string()))
 }
 
@@ -917,7 +964,7 @@ fn with_person_aliases(conn: &Connection, mut person: Person) -> Result<Person> 
     Ok(person)
 }
 
-fn load_project(conn: &Connection, id: Id) -> Result<Project> {
+pub(super) fn load_project(conn: &Connection, id: Id) -> Result<Project> {
     let project = conn
         .query_row(
             &format!("SELECT {PROJECT_COLUMNS} FROM project WHERE id = ?1"),
@@ -929,7 +976,7 @@ fn load_project(conn: &Connection, id: Id) -> Result<Project> {
     with_project_aliases(conn, project)
 }
 
-fn load_person(conn: &Connection, id: Id) -> Result<Person> {
+pub(super) fn load_person(conn: &Connection, id: Id) -> Result<Person> {
     let person = conn
         .query_row(
             &format!("SELECT {PERSON_COLUMNS} FROM person WHERE id = ?1"),
@@ -1007,7 +1054,7 @@ fn prefixed(columns: &str, alias: &str) -> String {
 }
 
 /// A name as compared across sources: its words, in lower case.
-fn folded(name: &str) -> String {
+pub(super) fn folded(name: &str) -> String {
     name.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
@@ -1519,12 +1566,43 @@ impl Library {
     /// Answers a doubt: applies the changes of the chosen option as changes by the user,
     /// with the doubt recorded on them, and returns those that changed something. For a
     /// new project, `answer.project` gives it another name, icon or colour.
-    pub fn answer_doubt(&mut self, id: Id, answer: DoubtAnswer) -> Result<Vec<Change>> {
+    ///
+    /// The answer [`OTHER_OPTION`] ([`DoubtAnswer::other`]) names other records than the
+    /// proposed ones (see [`super::doubts`]); one that names only a record an option
+    /// proposes is that option.
+    pub fn answer_doubt(&mut self, id: Id, mut answer: DoubtAnswer) -> Result<Vec<Change>> {
         let now = self.now();
         let tx = self.conn.savepoint()?;
         let doubt = load_doubt(&tx, id)?;
         if !matches!(doubt.state, DoubtState::Open | DoubtState::Skipped) {
-            return Err(StorageError::Invalid("this doubt was already answered"));
+            return Err(StorageError::Invalid(DOUBT_ALREADY_ANSWERED));
+        }
+        if answer.option == OTHER_OPTION {
+            let resolved = match super::doubts::resolve_other(&tx, &doubt, &answer) {
+                // What the doubt asks about is gone (merged or removed meanwhile): the
+                // doubt no longer applies, and leaves the queue as obsolete (#148).
+                Err(StorageError::Invalid(DOUBT_NO_LONGER_APPLIES)) => {
+                    tx.execute(
+                        "UPDATE doubt SET state = ?2 WHERE id = ?1",
+                        params![id.to_string(), DoubtState::Obsolete.as_str()],
+                    )?;
+                    tx.commit()?;
+                    return Err(StorageError::Invalid(DOUBT_NO_LONGER_APPLIES));
+                }
+                other => other?,
+            };
+            match resolved {
+                super::doubts::Other::Option(key) => answer = DoubtAnswer::choose(key),
+                super::doubts::Other::Records { ids, new_name } => {
+                    let changes = super::doubts::answer_other(&tx, now, &doubt, ids, new_name)?;
+                    tx.commit()?;
+                    return Ok(changes);
+                }
+            }
+        } else if answer.other.is_some() {
+            return Err(StorageError::Invalid(
+                "only the answer \"other\" names other records",
+            ));
         }
         let option = doubt
             .question
@@ -1865,7 +1943,7 @@ impl Library {
     fn close_doubt(&mut self, id: Id, state: DoubtState) -> Result<Doubt> {
         let doubt = load_doubt(&self.conn, id)?;
         if !matches!(doubt.state, DoubtState::Open | DoubtState::Skipped) {
-            return Err(StorageError::Invalid("this doubt was already answered"));
+            return Err(StorageError::Invalid(DOUBT_ALREADY_ANSWERED));
         }
         self.conn.execute(
             "UPDATE doubt SET state = ?2 WHERE id = ?1",

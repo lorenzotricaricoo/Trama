@@ -690,7 +690,13 @@ impl Refusal {
     /// The refusal a doubt records, if it is a yes-or-no question answered with something
     /// other than the proposal. A `same_person` or `new_project` answer is a choice, not
     /// a refusal.
-    fn of(doubt: &Doubt, subject: &str, text: &SourceText, known: &[KnownItem]) -> Option<Self> {
+    fn of(
+        doubt: &Doubt,
+        subject: &str,
+        text: &SourceText,
+        known: &[KnownItem],
+        project_root: impl Fn(Id) -> Id,
+    ) -> Option<Self> {
         if !matches!(
             doubt.kind,
             DoubtKind::Item
@@ -708,6 +714,25 @@ impl Refusal {
             .find(|option| option.key == doubt.question.proposal)?
             .changes
             .first()?;
+        // "Another project…" that keeps the proposed one besides others (#148) agrees with
+        // the proposal: no refusal of it.
+        if let (Some(other), Some(project)) = (
+            doubt
+                .answer
+                .as_ref()
+                .and_then(|answer| answer.other.as_ref()),
+            first
+                .after
+                .get("project_id")
+                .and_then(Value::as_str)
+                .and_then(|id| Id::parse_str(id).ok()),
+        ) && other
+            .ids
+            .iter()
+            .any(|&id| project_root(id) == project_root(project))
+        {
+            return None;
+        }
         let creates = first.operation == Operation::Create;
         // For an update of an item, without a text that is its own, as in [`subject`].
         let after = if (first.operation, first.target_kind) == (Operation::Update, TargetKind::Item)
@@ -1078,7 +1103,13 @@ impl<'a, 'l> Applier<'a, 'l> {
             let Some(subject) = subject(&doubt.question, input.known) else {
                 continue;
             };
-            refused.extend(Refusal::of(&doubt, &subject, input.text, input.known));
+            refused.extend(Refusal::of(
+                &doubt,
+                &subject,
+                input.text,
+                input.known,
+                |id| library.project_root(id).unwrap_or(id),
+            ));
             asked.entry(doubt.kind).or_default().insert(subject);
         }
         // Oldest first: a refusal the user gave again, in other words, in a later doubt is
@@ -2310,4 +2341,72 @@ fn moves(placed: &[Placed], pending: Option<Id>, to: Id) -> Vec<ProposedChange> 
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::storage::{DoubtAnswer, DoubtState};
+
+    /// "Does this note belong to Orion?", answered with other projects (#148).
+    fn assignment(orion: Id, ids: Vec<Id>) -> Doubt {
+        let after = json!({"source_id": new_id().to_string(), "project_id": orion.to_string()});
+        let Value::Object(after) = after else {
+            unreachable!("an object")
+        };
+        Doubt {
+            id: new_id(),
+            kind: DoubtKind::Assignment,
+            curation_id: None,
+            question: DoubtQuestion {
+                proposal: "yes".into(),
+                confidence: Some(0.6),
+                options: vec![
+                    DoubtOption {
+                        key: "yes".into(),
+                        changes: vec![ProposedChange {
+                            operation: Operation::Assign,
+                            target_kind: TargetKind::Assignment,
+                            target_id: None,
+                            after,
+                            evidence: vec![],
+                            depends_on: None,
+                            depends_on_id: None,
+                        }],
+                    },
+                    DoubtOption {
+                        key: "no".into(),
+                        changes: vec![],
+                    },
+                ],
+            },
+            evidence: vec![],
+            state: DoubtState::Answered,
+            answer: Some(DoubtAnswer::other(ids, None)),
+            created_at: 0,
+            answered_at: Some(0),
+        }
+    }
+
+    #[test]
+    fn other_projects_besides_the_proposed_one_are_no_refusal_of_it() {
+        let text = SourceText::from_text(SourceType::Note, "2026-12-03", "en", "Send the slides.");
+        let (orion, vega) = (new_id(), new_id());
+        let same = |id: Id| id;
+        let both = assignment(orion, vec![orion, vega]);
+        assert!(Refusal::of(&both, "", &text, &[], same).is_none());
+        let instead = assignment(orion, vec![vega]);
+        assert!(Refusal::of(&instead, "", &text, &[], same).is_some());
+
+        // Orion was merged into Orion 2 before the answer: the answer names Orion 2, and
+        // that is still the proposed project.
+        let orion_2 = new_id();
+        let merged = move |id: Id| if id == orion { orion_2 } else { id };
+        let both = assignment(orion, vec![orion_2, vega]);
+        assert!(Refusal::of(&both, "", &text, &[], merged).is_none());
+        let instead = assignment(orion, vec![vega]);
+        assert!(Refusal::of(&instead, "", &text, &[], merged).is_some());
+    }
 }

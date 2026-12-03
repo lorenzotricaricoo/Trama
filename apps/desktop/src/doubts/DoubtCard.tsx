@@ -199,9 +199,10 @@ export function CardBody({
       <div className={choices.length > 3 ? 'ds-opts ds-opts2' : 'ds-opts'}>
         {choices.map((choice, index) => (
           <Button
-            key={`${choice.option}-${String(choice.edit)}`}
+            key={`${choice.option}-${String(choice.edit)}-${String(choice.pick)}`}
             className="ds-opt"
             data-proposal={choice.proposal || undefined}
+            data-pick={choice.pick || undefined}
             isDisabled={!top}
             onPress={() => {
               onChoose(index);

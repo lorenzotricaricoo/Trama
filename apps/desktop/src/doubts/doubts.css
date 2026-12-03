@@ -545,6 +545,192 @@
   text-overflow: ellipsis;
 }
 
+/* ---------- "It's someone else…", "Another project…": the picker (#148) */
+
+.ds-pick-note {
+  margin: -4px 0 0;
+  color: var(--mute);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ds-pick-failed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+.ds-pick-failed svg {
+  flex: none;
+  font-size: 14px;
+}
+
+.ds-search {
+  height: 40px;
+  padding: 0 12px;
+}
+
+.ds-search .ds-input {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.ds-search-ic {
+  flex: none;
+  color: var(--faint);
+  font-size: 16px;
+}
+
+.ds-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ds-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 6px 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--acc-soft);
+  color: var(--acc-t);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.ds-chip svg {
+  font-size: 12px;
+}
+
+.ds-chip[data-hovered] {
+  background: color-mix(in oklch, var(--acc-soft), var(--acc) 14%);
+}
+
+.ds-chip[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
+}
+
+.ds-pick-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -6px;
+  padding: 2px 6px;
+  overflow-y: auto;
+  outline: none;
+}
+
+.ds-pick-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  outline: none;
+}
+
+.ds-pick-item[data-hovered],
+.ds-pick-item[data-focused] {
+  background: var(--panel-2);
+}
+
+.ds-pick-item[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
+
+.ds-pick-item[data-selected] {
+  background: var(--acc-soft);
+}
+
+.ds-pick-item .pj-big {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+
+.ds-pick-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ds-pick-name {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-pick-detail {
+  overflow: hidden;
+  color: var(--mute);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A tick on what is chosen, in a list where several can be. */
+.ds-pick-list[aria-multiselectable='true'] .ds-pick-item::after {
+  content: '';
+  flex: none;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--edge);
+  border-radius: 4px;
+}
+
+.ds-pick-list[aria-multiselectable='true'] .ds-pick-item[data-selected]::after {
+  border-color: var(--acc);
+  background: var(--acc)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+}
+
+.ds-pick-plus {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--edge);
+  border-radius: 50%;
+  color: var(--acc-t);
+  font-size: 13px;
+}
+
+.ds-pick-new .ds-pick-name {
+  color: var(--acc-t);
+}
+
+.ds-pick-empty {
+  padding: 18px 8px;
+  color: var(--mute);
+  font-size: 13px;
+  text-align: center;
+}
+
+.ds-pick-read {
+  flex: 1;
+}
+
 .kbd.ds-kbd-pri {
   background: oklch(0.2 0.02 270 / 0.16);
   color: inherit;

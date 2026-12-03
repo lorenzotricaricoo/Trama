@@ -751,6 +751,29 @@ pub(super) fn apply(
     Ok(outcome)
 }
 
+/// Applies changes inside the caller's transaction, then what follows from them once they
+/// are all in place: several assignments of one source give its items no project, where
+/// applying them one by one would give them the first ([`follow_source_project`]).
+pub(super) fn apply_together(
+    conn: &Connection,
+    now: Timestamp,
+    changes: Vec<NewChange>,
+    doubt_id: Option<Id>,
+) -> Result<Vec<ChangeOutcome>> {
+    let mut outcomes = Vec::with_capacity(changes.len());
+    for change in changes {
+        outcomes.push(write(conn, now, change, doubt_id, Guard::UsersFields)?);
+    }
+    if let Some(ChangeOutcome::Applied(last)) = outcomes
+        .iter()
+        .rev()
+        .find(|outcome| matches!(outcome, ChangeOutcome::Applied(_)))
+    {
+        follow_source_project(conn, now, last)?;
+    }
+    Ok(outcomes)
+}
+
 /// Which fields a change by the curator leaves alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Guard {
@@ -1296,6 +1319,14 @@ fn revert(conn: &Connection, now: Timestamp, change: &Change) -> Result<(Fields,
                 if current[key] == *value {
                     was.insert(key.clone(), value.clone());
                     now_is.insert(key.clone(), before.get(key).cloned().unwrap_or(Value::Null));
+                } else if key == ALIASES {
+                    // Aliases are a set: the names the change added go, the names it took
+                    // away come back, and the ones changed since stay as they are.
+                    let reverted = revert_aliases(&current[key], before.get(key), value)?;
+                    if reverted != current[key] {
+                        was.insert(key.clone(), current[key].clone());
+                        now_is.insert(key.clone(), reverted);
+                    }
                 }
             }
         }
@@ -1304,6 +1335,36 @@ fn revert(conn: &Connection, now: Timestamp, change: &Change) -> Result<(Fields,
         write_fields(conn, change.target_kind, change.target_id, &now_is, now)?;
     }
     Ok((was, now_is))
+}
+
+/// The aliases `current` without the names a change from `before` to `after` added, and
+/// with the names it took away, compared without case.
+fn revert_aliases(current: &Value, before: Option<&Value>, after: &Value) -> Result<Value> {
+    let names = |value: Option<&Value>| -> Vec<String> {
+        value
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|name| name.as_str().map(str::to_owned))
+            .collect()
+    };
+    let has = |list: &[String], name: &str| {
+        list.iter()
+            .any(|other| other.to_lowercase() == name.to_lowercase())
+    };
+    let (before, after) = (names(before), names(Some(after)));
+    let mut out: Vec<Value> = names(Some(current))
+        .into_iter()
+        .filter(|name| !has(&after, name) || has(&before, name))
+        .map(Value::from)
+        .collect();
+    out.extend(
+        before
+            .iter()
+            .filter(|name| !has(&after, name))
+            .map(|name| Value::from(name.as_str())),
+    );
+    normalize_aliases(&Value::Array(out))
 }
 
 /// Who undoes or redoes a chain: the user, or the curator because a source changed.

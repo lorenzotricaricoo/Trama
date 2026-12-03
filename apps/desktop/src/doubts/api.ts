@@ -43,6 +43,13 @@ export interface DoubtSubject {
   stale: boolean;
   /** For a stale action: when the newest source quoting it happened. */
   quietSince: number | null;
+  /**
+   * The people or projects the picker of another answer leaves out: those the question is
+   * about, and the projects the source already belongs to.
+   */
+  excluded: string[];
+  /** The projects the picker starts with ticked: for an assignment, the proposed one. */
+  preselected: string[];
 }
 
 export interface DoubtOption {
@@ -99,8 +106,36 @@ export function doubtCount(): Promise<number> {
   return invoke<number>('doubt_count');
 }
 
-export function answerDoubt(id: string, option: string, project?: ProjectOverrides): Promise<void> {
-  return invoke('answer_doubt', { id, option, project: project ?? null });
+/** The key of the answer naming another person or project than those proposed (#148). */
+export const OTHER_OPTION = 'other';
+
+/** Another person or project: existing ones by id, and the name of one to create. */
+export interface OtherAnswer {
+  ids: string[];
+  newName: string | null;
+}
+
+/**
+ * What `answer_doubt` says when the card is out of date: the doubt was answered, no longer
+ * applies, or a record chosen is gone. The list is read again.
+ */
+export const DOUBT_CHANGED = 'doubt_changed';
+/** What `answer_doubt` says when the name of a new person or project is someone's. */
+export const NAME_TAKEN = 'name_taken';
+
+/** Why an answer naming other records came back to the picker. */
+export interface PickRetry {
+  answer: OtherAnswer;
+  reason: 'failed' | 'nameTaken';
+}
+
+export function answerDoubt(
+  id: string,
+  option: string,
+  project?: ProjectOverrides,
+  other?: OtherAnswer,
+): Promise<void> {
+  return invoke('answer_doubt', { id, option, project: project ?? null, other: other ?? null });
 }
 
 export function skipDoubt(id: string): Promise<void> {

@@ -905,7 +905,7 @@ not sure of ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.
 | `question` | The options, as JSON: `{"proposal": <option key>, "confidence": …, "options": [{"key": "yes", "changes": […]}, {"key": "no", "changes": []}]}`. Each proposed change has an `operation`, a `target_kind`, a `target_id` (the id a new record will get, so later changes can point to it), the values `after`, its `evidence`, and `depends_on`, the index of an earlier change of the same option |
 | `evidence` | The quotes, as JSON, with their version and segment, so the card shows them with their minute |
 | `state` | `open`, `answered`, `skipped` or `obsolete` (the question no longer applies, for example because the user already merged those people) |
-| `answer` | The chosen option, as JSON: `{"option": <key>}`. For `new_project` it can carry `"project": {"name", "icon", "color"}`, applied to the project it creates ("yes, but") |
+| `answer` | The chosen option, as JSON: `{"option": <key>}`. For `new_project` it can carry `"project": {"name", "icon", "color"}`, applied to the project it creates ("yes, but"). The answer "another person or project" (#148) is `{"option": "other", "other": {"ids": […], "new_name": …, "created_id": …}}`: the records chosen, the name of the one to create, and the id it got. Old answers read as before: no migration |
 | `created_at`, `answered_at` | Bookkeeping |
 
 Answering applies the chosen changes as changes by the user, with `doubt_id` set and
@@ -918,6 +918,41 @@ the doubt's confidence. A skipped doubt can still be answered.
   accepted, every other source is assigned to it at the confidence of its own run, and
   its items move with it: changes by the curator, with that run and that doubt, which
   depend on the creation of the project.
+
+**Another person or project** (#148). Besides its options, a doubt can be answered with
+records the curator did not propose, existing or created by the answer (at most one, by
+name; it is a change by the user, `with_id`, and the other changes of the answer depend
+on it). A new name that a live person or project already has, as its name or an alias
+(archived projects too, compared as the curator compares names), is refused: that record
+is chosen instead.
+
+- `same_person`, `same_project`: one record. The person or project asked about is merged
+  into it, and its name and aliases become aliases of that record, so later sources that
+  say the wrong name find it (the curator matches names and aliases). A name another
+  live person or project already goes by is not added. Choosing the record an option
+  already proposes is that option.
+- `assignment`, `new_project`: one or more projects. The source is assigned to each, in
+  one go: with exactly one project its items follow it, with several they stay without a
+  project. The proposed project of a `new_project` is not created, and other sources
+  that proposed it keep their doubts. For an `assignment` the proposed project can be one
+  of those chosen ("it belongs to both"); left out, it is a refusal, so the curator does
+  not assign the source to it again. Choosing only the proposed project is "yes".
+
+A chosen record merged meanwhile stands for the record it joined; a removed one refuses
+the answer and the doubt stays open. When the record asked about is gone (merged or
+removed meanwhile), the answer is refused and the doubt becomes `obsolete`, so it leaves
+the queue. An `assignment` whose proposed project was merged before the answer counts
+the project it joined as the proposed one.
+
+Undo takes back the changes of the answer that are still in place, with the field rule
+of every undo, except for aliases, which are a set: the names the answer added go if
+they are still there, and names added since stay. A person or project created by any
+answer of the doubt (this one, or an earlier one whose undo kept it) is removed last,
+and only if nothing uses it once the rest is taken back: quotes, items, assignments,
+records merged into it, notes to the curator, a change the user made to it apart from
+these answers (a name, a role, a description, a style), or another doubt waiting that
+names it. A page the writer wrote on its own is not a use: the record is removed as by
+hand, and its page stays in the table but is shown nowhere. A record kept this way stays, and the doubt opens again.
 
 ### Curator note
 

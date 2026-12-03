@@ -9,6 +9,15 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Added
 
+- A doubt can be answered with a person or a project the curator did not propose
+  ([#148](https://github.com/lorenzotricaricoo/Trama/issues/148)). "It's someone else…"
+  picks another person, or adds one: the quote moves to them and the name heard stays as
+  another name of theirs. "Another project…" picks one or more projects, or creates one,
+  for a source or for a project that may be another; a source can keep the proposed
+  project and belong to others too. Undo takes the answer back and removes the other name
+  it added, keeping the ones added since. A person or project it created is removed too,
+  unless something now uses it, such as a note, a change you made to it, or another doubt.
+
 - Cancel a background job from the app
   ([#200](https://github.com/lorenzotricaricoo/Trama/issues/200)). Home and Settings list
   what runs or waits, each with *Cancel*; a meeting shows *Cancel* beside its

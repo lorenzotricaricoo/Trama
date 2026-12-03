@@ -1546,6 +1546,7 @@ fn answering_a_new_project_doubt_with_another_name_and_colour() {
             icon: Some("planet".into()),
             color: Some(ProjectColor::Pc5),
         }),
+        other: None,
     };
     let changes = library.answer_doubt(doubt.id, answer.clone()).unwrap();
     assert_eq!(changes.len(), 2);
@@ -1644,6 +1645,7 @@ fn answering_a_same_person_doubt_merges_them() {
                 DoubtAnswer {
                     option: "yes".into(),
                     project: Some(ProjectOverrides::default()),
+                    other: None,
                 }
             )
             .is_err()

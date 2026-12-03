@@ -1,5 +1,5 @@
 import type { Translate } from '../i18n/catalogs';
-import type { DoubtCard } from './api';
+import { OTHER_OPTION, type DoubtCard } from './api';
 
 /** An answer on a card: one of the doubt's options, or "yes, but" for a new project. */
 export interface Choice {
@@ -10,6 +10,33 @@ export interface Choice {
   proposal: boolean;
   /** "Yes, but": opens the editor of the new project before answering. */
   edit: boolean;
+  /** "It's someone else…", "Another project…": opens the picker before answering. */
+  pick: boolean;
+}
+
+/** What the picker of another answer chooses among, and whether several at once. */
+export interface PickKind {
+  records: 'person' | 'project';
+  multiple: boolean;
+}
+
+/**
+ * Whether a card can be answered with another person or project than those proposed
+ * (#148): two people or two projects that may be the same take one, an assignment or a
+ * new project one or more projects.
+ */
+export function pickKind(card: DoubtCard): PickKind | null {
+  switch (card.kind) {
+    case 'samePerson':
+      return { records: 'person', multiple: false };
+    case 'sameProject':
+      return { records: 'project', multiple: false };
+    case 'assignment':
+    case 'newProject':
+      return { records: 'project', multiple: true };
+    default:
+      return null;
+  }
 }
 
 const q = (text: string | null) => text ?? '';
@@ -93,6 +120,7 @@ function optionLabel(t: Translate, card: DoubtCard, key: string, many: boolean):
 /**
  * The answers a card offers, in order (keys 1 to 5): the doubt's options, the proposal
  * first as the curator sends it; a new project also offers "yes, but" right after "yes".
+ * A doubt about people or projects ends with "someone else" or "another project".
  */
 export function choices(t: Translate, card: DoubtCard): Choice[] {
   const many = card.options.filter((option) => option.person !== null).length > 1;
@@ -103,10 +131,27 @@ export function choices(t: Translate, card: DoubtCard): Choice[] {
       label: optionLabel(t, card, option.key, many),
       proposal: option.key === card.proposal,
       edit: false,
+      pick: false,
     });
     if (card.kind === 'newProject' && option.key === 'yes') {
-      list.push({ option: 'yes', label: t('doubt-a-yes-but'), proposal: false, edit: true });
+      list.push({
+        option: 'yes',
+        label: t('doubt-a-yes-but'),
+        proposal: false,
+        edit: true,
+        pick: false,
+      });
     }
+  }
+  const pick = pickKind(card);
+  if (pick) {
+    list.push({
+      option: OTHER_OPTION,
+      label: t(pick.records === 'person' ? 'doubt-a-someone-else' : 'doubt-a-other-project'),
+      proposal: false,
+      edit: false,
+      pick: true,
+    });
   }
   return list;
 }
@@ -135,7 +180,7 @@ export function dragOutcome(dx: number, vx: number): 'accept' | 'skip' | 'stay' 
 }
 
 /** A project name as the core compares them: lower case, words only. */
-const folded = (name: string) =>
+export const folded = (name: string) =>
   name
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word !== '')

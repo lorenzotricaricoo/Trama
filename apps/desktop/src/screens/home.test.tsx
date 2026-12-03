@@ -161,6 +161,8 @@ const DOUBT: DoubtCard = {
     projects: [],
     stale: false,
     quietSince: null,
+    excluded: [],
+    preselected: [],
   },
 };
 
@@ -223,7 +225,12 @@ describe('Home (phase 2)', () => {
     expect(await screen.findByText(/Does this source belong to .Hosting.\?/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Yes, it.s Hosting.*my proposal/ }));
     await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
-    expect(commands('answer_doubt')[0]?.args).toEqual({ id: 'd1', option: 'yes', project: null });
+    expect(commands('answer_doubt')[0]?.args).toEqual({
+      id: 'd1',
+      option: 'yes',
+      project: null,
+      other: null,
+    });
     await waitFor(() => expect(onNotice).toHaveBeenCalled());
     // The answer changes the knowledge: Home reads the doubts again from its event.
     const listed = commands('list_doubts').length;

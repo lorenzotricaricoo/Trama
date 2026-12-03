@@ -631,6 +631,7 @@ fn accepting_a_new_project_assigns_every_source_that_proposed_it() {
                     name: Some("Spring fair 2027".into()),
                     ..ProjectOverrides::default()
                 }),
+                other: None,
             },
         )
         .unwrap();

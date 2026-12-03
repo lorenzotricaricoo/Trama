@@ -28,24 +28,39 @@ import { spring } from '../motion';
 import { ArrowCounterClockwiseIcon, CheckIcon, SealQuestionIcon } from '../ui/icons';
 import { ReadFailed } from '../ui/ReadFailed';
 import {
+  DOUBT_CHANGED,
   DOUBT_KINDS,
+  NAME_TAKEN,
   answerDoubt,
   listDoubts,
   reopenDoubt,
   skipDoubt,
   unanswerDoubt,
   type DoubtCard,
+  type OtherAnswer,
+  type PickRetry,
   type ProjectOverrides,
 } from './api';
 import {
   answeredWith,
   choices as choicesOf,
   dragOutcome,
+  pickKind,
   proposalIndex,
   type Choice,
 } from './choices';
 import { CardBody, ProjectEditor } from './DoubtCard';
+import { RecordPicker } from './RecordPicker';
 import './doubts.css';
+
+/** What the top card shows instead of its answers. */
+type Mode = 'edit' | 'pick';
+
+/** The card being edited, and how. */
+interface Editing {
+  id: string;
+  mode: Mode;
+}
 
 /** The key that takes the last step back, shown on its buttons. */
 const UNDO_KEY = 'Z';
@@ -57,6 +72,14 @@ const STEPS_FIT = 20;
 type Direction = 1 | -1;
 
 const bySeq = (a: Step, b: Step) => a.seq - b.seq;
+
+/** A map without one key, the same map when it has none. */
+function without<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {
+  if (!map.has(key)) return map;
+  const next = new Map(map);
+  next.delete(key);
+  return next;
+}
 
 /** A step of the session that Undo takes back. */
 interface Step {
@@ -101,7 +124,10 @@ interface StackCardProps {
   index: number;
   choices: readonly Choice[];
   label: string;
-  editing: boolean;
+  /** The top card shows the editor of a new project, or the picker of another answer. */
+  editing: Mode | null;
+  /** For the picker: the choice of an answer that could not be saved. */
+  retry: PickRetry | null;
   flow: Flow;
   /** How far the top card is dragged, from 0 to 1: the cards below rise with it. */
   lift: MotionValue<number>;
@@ -110,6 +136,7 @@ interface StackCardProps {
   onSkip: (dragged?: boolean) => void;
   onEdit: (on: boolean) => void;
   onConfirmEdit: (overrides: ProjectOverrides) => void;
+  onConfirmPick: (answer: OtherAnswer, label: string) => void;
   onOpenSource: (source: SourceRow) => void;
   onOpenCitation: OpenCitation;
 }
@@ -120,6 +147,7 @@ function StackCard({
   choices,
   label,
   editing,
+  retry,
   flow,
   lift,
   reduced,
@@ -127,6 +155,7 @@ function StackCard({
   onSkip,
   onEdit,
   onConfirmEdit,
+  onConfirmPick,
   onOpenSource,
   onOpenCitation,
 }: StackCardProps) {
@@ -145,6 +174,7 @@ function StackCard({
   const liftY = useTransform(lift, (p) => (top ? 0 : -14 * p));
   const liftScale = useTransform(lift, (p) => (top ? 1 : 1 + 0.045 * p));
   const proposal = choices[proposalIndex(choices)];
+  const pick = pickKind(card);
 
   useEffect(() => {
     if (!top) return;
@@ -220,13 +250,23 @@ function StackCard({
               </motion.div>
             </>
           )}
-          {top && editing ? (
+          {top && editing === 'edit' ? (
             <ProjectEditor
               card={card}
               onBack={() => {
                 onEdit(false);
               }}
               onConfirm={onConfirmEdit}
+            />
+          ) : top && editing === 'pick' && pick ? (
+            <RecordPicker
+              card={card}
+              kind={pick}
+              initial={retry}
+              onBack={() => {
+                onEdit(false);
+              }}
+              onConfirm={onConfirmPick}
             />
           ) : (
             <CardBody
@@ -285,7 +325,9 @@ export default function DoubtsScreen({
   const [log, setLog] = useState<Step[]>([]);
   /** The doubts of this visit, in order, for the progress steps. */
   const [session, setSession] = useState<string[]>([]);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  /** The choices of answers naming other records that could not be saved, by doubt. */
+  const [retries, setRetries] = useState<ReadonlyMap<string, PickRetry>>(new Map());
   const [flow, setFlow] = useState<Flow>({ direction: 1, undo: false, reduced });
   const [status, setStatus] = useState('');
   const lift = useMotionValue(0);
@@ -316,7 +358,7 @@ export default function DoubtsScreen({
     // queue and the skipped ones. The doubts on their way to the core, and the card whose
     // project is being edited, keep what the user did with them.
     const { queue: queued, skipped: aside, editing: edited } = latest.current;
-    const busy = new Set([...pending.current.keys(), ...(edited === null ? [] : [edited])]);
+    const busy = new Set([...pending.current.keys(), ...(edited === null ? [] : [edited.id])]);
     const fresh = list.filter((card) => !busy.has(card.id));
     const listed = new Set(list.map((card) => card.id));
     const waiting = new Set([...queued, ...aside]);
@@ -367,17 +409,28 @@ export default function DoubtsScreen({
   const loadFailed = query.status === 'failed' && cards === null;
   const relistFailed = query.status === 'failed' && cards !== null;
 
-  /** Sends a step to the core after the others; on failure, `undo` puts it back. */
+  const relist = query.retry;
+  /**
+   * Sends a step to the core after the others; on failure, `undo` puts it back, told why.
+   * A card out of date (the doubt changed meanwhile) is read again rather than tried again;
+   * a name someone has is said in the picker, which comes back.
+   */
   const run = useCallback(
-    (ids: readonly string[], work: () => Promise<void>, undo: () => void) => {
+    (ids: readonly string[], work: () => Promise<void>, undo: (code: string | null) => void) => {
       const held = pending.current;
       for (const id of ids) held.set(id, (held.get(id) ?? 0) + 1);
       chain.current = chain.current
         .then(work)
         .catch((error: unknown) => {
           console.error('Cannot save the answer to a doubt', error);
-          undo();
-          onNotice(t('doubts-failed'));
+          const code = typeof error === 'string' ? error : null;
+          undo(code);
+          if (code === DOUBT_CHANGED) {
+            onNotice(t('doubts-changed'));
+            relist();
+          } else if (code !== NAME_TAKEN) {
+            onNotice(t('doubts-failed'));
+          }
         })
         .finally(() => {
           for (const id of ids) {
@@ -387,20 +440,22 @@ export default function DoubtsScreen({
           }
         });
     },
-    [onNotice, t],
+    [onNotice, relist, t],
   );
 
   const headId = queue[0];
   const head = headId === undefined ? undefined : cards?.get(headId);
   const headChoices = useMemo(() => (head ? choicesOf(t, head) : []), [head, t]);
 
-  // Focus follows the stack: after an answer, the question of the next card.
-  const refocus = useCallback(() => {
+  // Focus follows the stack: after an answer, the question of the next card; back from
+  // the picker, the answer that opened it.
+  const refocus = useCallback((target?: string) => {
     requestAnimationFrame(() => {
       const active = document.activeElement;
       if (active && active !== document.body && stage.current?.contains(active) !== true) return;
+      const wanted = target ? stage.current?.querySelector<HTMLElement>(target) : null;
       const heading = stage.current?.querySelector<HTMLElement>('[data-top] .ds-q');
-      (heading ?? stage.current)?.focus();
+      (wanted ?? heading ?? stage.current)?.focus();
     });
   }, []);
 
@@ -412,16 +467,31 @@ export default function DoubtsScreen({
     refocus();
   };
 
-  const choose = (index: number, overrides?: ProjectOverrides) => {
+  /**
+   * Answers the top card with a choice: "yes, but" with the `overrides` of the new
+   * project, another person or project with the records `other` (and their names, said
+   * to a screen reader). Without them, those two open their editor or picker instead.
+   */
+  const choose = (
+    index: number,
+    overrides?: ProjectOverrides,
+    other?: { answer: OtherAnswer; label: string },
+  ) => {
     if (!head) return;
     const choice = headChoices[index];
     if (!choice) return;
     if (choice.edit && overrides === undefined) {
-      setEditing(head.id);
+      setEditing({ id: head.id, mode: 'edit' });
+      return;
+    }
+    if (choice.pick && other === undefined) {
+      setEditing({ id: head.id, mode: 'pick' });
       return;
     }
     const { id } = head;
-    const together = cards ? answeredWith(head, [...queue, ...skipped], cards) : [];
+    // Another project for a new project is about this source only: the other sources
+    // that propose it keep their doubt.
+    const together = cards && !choice.pick ? answeredWith(head, [...queue, ...skipped], cards) : [];
     const gone = new Set(together);
     // Where the cards answered with it were, to put them back if the answer fails.
     const wasQueued = together.filter((other) => queue.includes(other));
@@ -432,17 +502,27 @@ export default function DoubtsScreen({
     setQueue((current) => current.filter((other) => !gone.has(other)));
     setSkipped((current) => current.filter((other) => !gone.has(other)));
     setLog((current) => [...current.filter((other) => !gone.has(other.id)), step]);
-    setStatus(t('doubts-announce-answered', { answer: overrides?.name ?? choice.label }));
+    setStatus(
+      t('doubts-announce-answered', { answer: other?.label ?? overrides?.name ?? choice.label }),
+    );
+    setRetries((current) => without(current, id));
     run(
       [id, ...together],
-      () => answerDoubt(id, choice.option, overrides),
-      () => {
+      () => answerDoubt(id, choice.option, overrides, other?.answer),
+      (code) => {
         const back = new Set([id, ...together]);
         setQueue((current) => [id, ...wasQueued, ...current.filter((other) => !back.has(other))]);
         setSkipped((current) => [...current.filter((other) => !back.has(other)), ...wasSkipped]);
         setLog((current) =>
           [...current.filter((other) => other.seq !== step.seq), ...dropped].sort(bySeq),
         );
+        // The card comes back with the picker open on the same choice; out of date, it
+        // comes back as the core has it now.
+        if (other && code !== DOUBT_CHANGED) {
+          const reason = code === NAME_TAKEN ? 'nameTaken' : 'failed';
+          setRetries((current) => new Map(current).set(id, { answer: other.answer, reason }));
+          setEditing((current) => current ?? { id, mode: 'pick' });
+        }
       },
     );
   };
@@ -663,7 +743,8 @@ export default function DoubtsScreen({
                     index={index}
                     choices={index === 0 ? headChoices : choicesOf(t, card)}
                     label={t('doubts-card', { current: current + index, total })}
-                    editing={editing === card.id}
+                    editing={editing?.id === card.id ? editing.mode : null}
+                    retry={retries.get(card.id) ?? null}
                     flow={flow}
                     lift={lift}
                     reduced={reduced}
@@ -672,13 +753,23 @@ export default function DoubtsScreen({
                     }}
                     onSkip={skip}
                     onEdit={(on) => {
-                      setEditing(on ? card.id : null);
-                      if (!on) refocus();
+                      const was = editing?.mode;
+                      setEditing(on ? { id: card.id, mode: 'edit' } : null);
+                      // Back from the picker: the choice that failed is let go.
+                      if (!on) setRetries((current) => without(current, card.id));
+                      if (!on) refocus(was === 'pick' ? '[data-top] [data-pick]' : undefined);
                     }}
                     onConfirmEdit={(overrides) => {
                       choose(
                         headChoices.findIndex((choice) => choice.edit),
                         overrides,
+                      );
+                    }}
+                    onConfirmPick={(answer, chosen) => {
+                      choose(
+                        headChoices.findIndex((choice) => choice.pick),
+                        undefined,
+                        { answer, label: chosen },
                       );
                     }}
                     onOpenSource={onOpenSource}

@@ -524,6 +524,8 @@ function DoubtTile({
           </p>
           <div className="home-hd-opts" role="group" aria-labelledby={`home-doubt-${card.id}`}>
             {choices(t, card)
+              // Another person or project needs the picker: it is in the queue.
+              .filter((choice) => !choice.pick)
               .slice(0, HOME_CHOICES)
               .map((choice) => (
                 <Button
