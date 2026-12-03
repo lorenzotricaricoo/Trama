@@ -50,8 +50,11 @@ release ([releasing](docs/development/releasing.md)).
 - Names that differ only in letters beyond ASCII sort together, whatever their case
   ([#230](https://github.com/lorenzotricaricoo/Trama/issues/230)). In the Projects and
   People lists, the sidebar, the people of a page, other names and the projects of a
-  source, `élodie` now comes before `Émile` (before, every name starting with a capital
-  accented letter came after the lowercase ones), and `Örn` after `öberg`.
+  source, `élodie` now comes before `Émile` and `öberg` before `Örn` (before, an accented
+  capital letter sorted before every lowercase accented letter, so `Émile` came first).
+  The lists of projects, people and other names the curator reads in its prompts follow
+  the same order. Only names whose first difference is a letter beyond ASCII move; which
+  other names count as the same name is unchanged (still regardless of ASCII case).
 
 ### For developers
 
