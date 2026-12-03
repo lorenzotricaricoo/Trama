@@ -11,7 +11,7 @@ import './jobs.css';
 /**
  * What the jobs of `ids` work on, read again when the set changes or on `retry`. Empty
  * outside the app and while it is read; `failed` when the last read failed, so the list
- * says so instead of rows that name nothing.
+ * says so above its rows, named by their task alone, which can still be cancelled.
  */
 function useJobTargets(ids: readonly string[]) {
   const key = [...new Set(ids)].sort().join(',');
@@ -55,7 +55,7 @@ function rowsOf(jobs: readonly Job[]) {
  *
  * Cancelling a row removes it once the core says the job is cancelled; the focus moves
  * to the *Cancel* of the row that takes its place, else of the row above, else to the
- * list's heading; also when the cancel was refused because the job had just finished and
+ * list's heading, never to a row that came after the press; also when the cancel was refused because the job had just finished and
  * its row goes all the same. With `hideWhenEmpty` the list is not shown while nothing
  * runs, except after the user emptied it here, so the focus has somewhere to go: until
  * another job comes, or the focus leaves the list.
@@ -75,8 +75,8 @@ export function ActivityList({
   const percent = useMemo(() => new Intl.NumberFormat(locale, { style: 'percent' }), [locale]);
   const heading = useRef<HTMLHeadingElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  // The row whose *Cancel* had the focus, and where it was, until the row goes.
-  const leaving = useRef<{ id: string; index: number } | null>(null);
+  // The row whose *Cancel* had the focus, and the rows there were then, until it goes.
+  const leaving = useRef<{ id: string; before: readonly string[] } | null>(null);
   const section = useRef<HTMLElement>(null);
   // The job of the last row the user cancelled here, while it was the only one.
   const [emptiedBy, setEmptiedBy] = useState<string | null>(null);
@@ -91,8 +91,17 @@ export function ActivityList({
     // Not if the user has moved on: only the focus the row took with it.
     const focused = document.activeElement;
     if (focused && focused !== document.body && !section.current?.contains(focused)) return;
-    const ids = rowIds === '' ? [] : rowIds.split(',');
-    const next = ids[Math.min(left.index, ids.length - 1)];
+    // Only to a row that was there when the user pressed: one that came since (the
+    // curator's reading queued by a cancelled summary) would be cancelled by a second
+    // Return the user meant for nothing.
+    const ids = new Set(rowIds === '' ? [] : rowIds.split(','));
+    const at = left.before.indexOf(left.id);
+    const after = left.before.slice(at + 1).find((id) => ids.has(id));
+    const before = left.before
+      .slice(0, at)
+      .reverse()
+      .find((id) => ids.has(id));
+    const next = after ?? before;
     const target = next === undefined ? heading.current : buttons.current.get(next);
     target?.focus();
   }, [rowIds]);
@@ -113,8 +122,10 @@ export function ActivityList({
       aria-labelledby={headingId}
       ref={section}
       onBlur={(event) => {
+        // Only when the focus goes somewhere else: a blur with nowhere to go is the
+        // focused button being removed (WebKit says so), before the heading takes it.
         const to = event.relatedTarget;
-        if (rows.length === 0 && !(to instanceof Node && event.currentTarget.contains(to))) {
+        if (rows.length === 0 && to instanceof Node && !event.currentTarget.contains(to)) {
           setEmptiedBy(null);
         }
       }}
@@ -122,13 +133,14 @@ export function ActivityList({
       <h2 className="mt-th" id={headingId} ref={heading} tabIndex={-1}>
         <span>{t('activity-title')}</span>
       </h2>
+      {rows.length > 0 && failed && (
+        <ReadFailed variant="line" title={t('activity-load-failed')} onRetry={retry} />
+      )}
       {rows.length === 0 ? (
         <p className="home-none">{t('activity-empty')}</p>
-      ) : failed ? (
-        <ReadFailed title={t('activity-load-failed')} onRetry={retry} />
       ) : (
         <ul className="act-list">
-          {rows.map((job, index) => {
+          {rows.map((job) => {
             const what = name(job);
             const label = what === null ? task(job.kind) : `${task(job.kind)} · ${what}`;
             const progress = job.state === 'running' && job.progress !== null ? job.progress : null;
@@ -153,7 +165,7 @@ export function ActivityList({
                   onPress={() => {
                     // Kept when the cancel fails: a job that had just finished goes all
                     // the same, and the focus must not go with its row.
-                    leaving.current = { id: job.id, index };
+                    leaving.current = { id: job.id, before: rows.map((row) => row.id) };
                     if (rows.length === 1) setEmptiedBy(job.id);
                   }}
                 />

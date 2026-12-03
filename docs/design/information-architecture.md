@@ -132,7 +132,8 @@ curator reading a source, and a page being written.
   *Queued*, and *Cancel* at the trailing edge. The tile is not shown while nothing runs;
   once the user stopped the last job there it stays, with "Nothing is running in the
   background.". After a cancel the focus goes to the row that takes its place, else the
-  row above, else the tile's heading.
+  row above, else the tile's heading; never to a row that came after the press (the
+  curator's reading queued by a cancelled summary), which a second Return would cancel.
 - **On the source.** A meeting shows *Cancel* beside the transcription's progress, and
   beside "Summarizing"; the tile of what the curator extracted shows it beside "The
   curator is reading this…". A page being written is cancelled from the activity tile.
@@ -152,7 +153,8 @@ curator reading a source, and a page being written.
 - **A failed cancel** (the job had just finished) says so beside the button, which keeps
   the focus; the row or the progress stay until the core says otherwise. When the row
   goes all the same, the focus moves as after a cancel.
-- **A failed read** of what the jobs work on takes the list's place, with *Try again*.
+- **A failed read** of what the jobs work on is one line above the rows, with *Try
+  again*; the rows stay, named by their task alone, and can still be cancelled.
 - The list emptied by the user hides again once another job came and went, or the
   focus left it.
 

@@ -88,10 +88,12 @@ fn curator_state(
         return Ok(if cancelled { "cancelled" } else { "none" });
     };
     let runs = library.curations(current.id).map_err(storage_error)?;
-    // Cancelled by the user (#200): its run wrote nothing. Unless the cancel came just
-    // after the run committed what it found: then the version is read, and says so.
-    if cancelled && !runs.iter().any(|run| run.state == CurationState::Done) {
-        return Ok("cancelled");
+    // Cancelled by the user (#200): its run wrote nothing, and is left failed. Unless the
+    // version was read all the same, by an earlier run (a read again cancelled) or by
+    // this one committing just before the cancel: then it says so, whatever run is last.
+    if cancelled {
+        let read = runs.iter().any(|run| run.state == CurationState::Done);
+        return Ok(if read { "done" } else { "cancelled" });
     }
     if let Some(run) = runs.last() {
         return Ok(match run.state {
@@ -541,6 +543,34 @@ mod tests {
 
         let page = source_knowledge(&library, kickoff).unwrap();
         assert_eq!(page.curator, "done");
+    }
+
+    #[test]
+    fn a_read_again_cancelled_keeps_saying_the_version_is_read() {
+        let (_dir, mut library) = open();
+        let (kickoff, _) = meeting(&mut library, &["Hello"]);
+        let version = library.current_version(kickoff).unwrap().unwrap().id;
+        let first = library.enqueue_job(JobKind::Curate, kickoff).unwrap();
+        library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+        let run = library
+            .start_curation(version, Some(first.id), "model", "curator-v4")
+            .unwrap();
+        library
+            .finish_curation(run.id, CurationState::Done)
+            .unwrap();
+        library.finish_job(first.id).unwrap();
+        // Read again (the pass after the backlog), cancelled: its run is left failed.
+        let again = library.enqueue_job(JobKind::Curate, kickoff).unwrap();
+        library.claim_job(&[JobKind::Curate]).unwrap().unwrap();
+        let run = library
+            .start_curation(version, Some(again.id), "model", "curator-v4")
+            .unwrap();
+        library.cancel_job(again.id).unwrap();
+        library
+            .finish_curation(run.id, CurationState::Failed)
+            .unwrap();
+
+        assert_eq!(source_knowledge(&library, kickoff).unwrap().curator, "done");
     }
 
     #[test]

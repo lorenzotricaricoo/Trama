@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -220,10 +220,15 @@ describe('ActivityList (#200)', () => {
     );
     update([]);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Activity' })).toHaveFocus());
+    // Something else on the page to go to.
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
     await user.tab();
+    expect(elsewhere).toHaveFocus();
     await waitFor(() =>
       expect(screen.queryByRole('region', { name: 'Activity' })).not.toBeInTheDocument(),
     );
+    elsewhere.remove();
   });
 
   it('keeps the focus in the list when a cancel is refused because the job just finished', async () => {
@@ -240,14 +245,51 @@ describe('ActivityList (#200)', () => {
     );
   });
 
-  it('says when what the jobs work on could not be read, and reads it again', async () => {
+  it('says when what the jobs work on could not be read, and keeps its rows', async () => {
     core.targetsFail = true;
     const { user } = show(JOBS);
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t read what is running.');
-    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    // The jobs are known: each row stays, named by its task, and can be cancelled.
+    expect(rows()).toEqual([
+      'Transcribing42%Cancel',
+      'Writing pageQueuedCancel',
+      'Curator readingQueuedCancel',
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Cancel, Transcribing' }));
+    expect(core.calls.filter((call) => call.cmd === 'cancel_job')).toHaveLength(1);
+
     core.targetsFail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(rows()).toHaveLength(3));
-    expect(rows()[0]).toBe('Transcribing · Design review42%Cancel');
+    await waitFor(() => expect(rows()[0]).toBe('Transcribing · Design review42%Cancel'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('never gives the focus to a row that came after the cancel', async () => {
+    const summary = job('summary', { kind: 'summarize', progress: null });
+    const { user, update } = show([summary]);
+    const cancel = await screen.findByRole('button', {
+      name: 'Cancel, Summarizing · Design review',
+    });
+    cancel.focus();
+    await user.keyboard('{Enter}');
+    // The cancelled summary lets the curator read the meeting: a new row, in its place.
+    update([job('curate', { kind: 'curate', state: 'queued', attempts: 0 })]);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Activity' })).toHaveFocus());
+    expect(
+      screen.getByRole('button', { name: 'Cancel, Curator reading · Design review' }),
+    ).not.toHaveFocus();
+  });
+
+  it('stays when the removed button blurs with nowhere to go', async () => {
+    const { user, update } = show([JOBS[1] as Job], true);
+    const cancel = await screen.findByRole('button', {
+      name: 'Cancel, Transcribing · Design review',
+    });
+    await user.click(cancel);
+    // As WebKit may: the focused button blurs, to nothing, as its row goes.
+    fireEvent.blur(cancel, { relatedTarget: null });
+    update([]);
+    expect(await screen.findByText('Nothing is running in the background.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Activity' })).toHaveFocus());
   });
 });
