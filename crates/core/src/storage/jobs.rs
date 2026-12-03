@@ -658,7 +658,8 @@ impl Library {
     /// Queues a failed or cancelled job again, with all its attempts and no error: what
     /// stopped it is in the past. An error kept would say why the job waits when it
     /// does not: [`JOB_ERROR_SOURCE_IN_TRASH`] would hide a job on a live source from
-    /// the interface, the budget's code would show it paused (#200). Like
+    /// the interface, the budget's code would show it paused (#200). On a source in the
+    /// trash, the job gets [`JOB_ERROR_SOURCE_IN_TRASH`]: it waits for the restore. Like
     /// [`enqueue_job`](Self::enqueue_job), refuses a transcription whose audio was deleted.
     pub fn retry_job(&mut self, id: Id) -> Result<Job> {
         let now = self.now();
@@ -671,11 +672,18 @@ impl Library {
         if let Some(target_id) = job.target_id {
             check_audio(&self.conn, job.kind, target_id)?;
         }
+        // A job on a source in the trash waits for it with the code that says so, which
+        // the restore clears: without it the job would look due, shown and counted as
+        // work to do (#200).
         let duplicate = self.conn.execute(
             "UPDATE job SET state = 'queued', attempts = 0, run_after = ?2, updated_at = ?2,
-                 finished_at = NULL, error_code = NULL, error_detail = NULL
+                 finished_at = NULL, error_detail = NULL,
+                 error_code = CASE WHEN EXISTS (SELECT 1 FROM source s
+                                                WHERE s.id = job.target_id
+                                                  AND s.deleted_at IS NOT NULL)
+                              THEN ?3 END
              WHERE id = ?1",
-            params![id.to_string(), now],
+            params![id.to_string(), now, JOB_ERROR_SOURCE_IN_TRASH],
         );
         match duplicate {
             Ok(_) => load_job(&self.conn, id),

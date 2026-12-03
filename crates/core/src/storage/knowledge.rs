@@ -1837,7 +1837,9 @@ impl Library {
 
     /// Notes whose current version is still open and was last edited at or before
     /// `idle_since`, with no curate job queued or running: the curator seals and reads
-    /// them (ADR 0009, "When it runs"). Notes in the trash are left out, and so are the
+    /// them (ADR 0009, "When it runs"). A note whose reading the user cancelled after
+    /// its last edit is left out until it is edited again, as a cancelled page write is
+    /// ([`Library::pages_to_write`]): the cancel left the version open (#200). Notes in the trash are left out, and so are the
     /// notes of the backlog the curator has not reached yet: they wait for their turn,
     /// oldest first ([`Library::next_backlog_source`]).
     pub fn idle_open_notes(&self, idle_since: Timestamp) -> Result<Vec<Id>> {
@@ -1850,6 +1852,8 @@ impl Library {
                AND v.sealed_at IS NULL AND v.edited_at <= ?1
                AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = 'curate' AND j.target_id = s.id
                                    AND j.state IN ('queued', 'running'))
+               AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = 'curate' AND j.target_id = s.id
+                                   AND j.state = 'cancelled' AND j.updated_at >= v.edited_at)
                AND (s.created_at >= ?2
                     OR EXISTS (SELECT 1 FROM job j WHERE j.kind = 'curate' AND j.target_id = s.id))
              ORDER BY v.edited_at, s.id",

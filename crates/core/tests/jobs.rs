@@ -420,6 +420,33 @@ fn a_retried_job_no_longer_says_why_it_waited() {
 }
 
 #[test]
+fn a_job_retried_on_a_source_in_the_trash_waits_for_it() {
+    let (_dir, _, mut library) = library();
+    let note = library.create_note("Note", "Some words").unwrap().id;
+    let job = library.enqueue_job(JobKind::Curate, note).unwrap();
+    library.cancel_job(job.id).unwrap();
+    library.trash(note).unwrap();
+
+    // It waits, and says so: not shown, not counted, not claimed (#200).
+    let retried = library.retry_job(job.id).unwrap();
+    assert_eq!(retried.state, JobState::Queued);
+    assert_eq!(
+        retried.error_code.as_deref(),
+        Some(JOB_ERROR_SOURCE_IN_TRASH)
+    );
+    assert!(library.active_jobs_outside_the_trash().unwrap().is_empty());
+    assert_eq!(library.claim_job(&[JobKind::Curate]).unwrap(), None);
+
+    // Restored, it is due.
+    library.restore(note).unwrap();
+    assert_eq!(library.job(job.id).unwrap().error_code, None);
+    assert_eq!(
+        library.claim_job(&[JobKind::Curate]).unwrap().map(|j| j.id),
+        Some(job.id)
+    );
+}
+
+#[test]
 fn permanent_failures_and_cancellation_stop_at_once() {
     let (_dir, _, mut library) = library();
     let target = meeting(&mut library);

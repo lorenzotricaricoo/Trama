@@ -713,6 +713,43 @@ fn a_cancelled_summary_is_not_stored() {
     assert_eq!(library.source(cancelled).unwrap().title, "");
     assert_eq!(library.job(job.id).unwrap().state, JobState::Cancelled);
     assert!(library.latest_summary(next).unwrap().is_some());
+    // There will be no summary: the curator reads the meeting all the same (#200).
+    assert!(
+        library
+            .jobs_for(cancelled)
+            .unwrap()
+            .iter()
+            .any(|j| j.kind == JobKind::Curate && j.is_active()),
+        "the curator reads the meeting whose summary was cancelled"
+    );
+}
+
+#[test]
+fn a_summary_cancelled_while_queued_lets_the_curator_read_the_meeting() {
+    let server = MockServer::start();
+    let (_dir, _clock, mut library, _summarize) = configured(&server, 100_000, None);
+    let (id, _) = meeting(&mut library, &short_transcript());
+    let library = Arc::new(Mutex::new(library));
+    let (sink, events) = Events::sink();
+    // No handler: the summary stays queued until it is cancelled.
+    let runner = Runner::start(Arc::clone(&library), vec![], sink);
+    let job = runner.enqueue(JobKind::Summarize, id).unwrap();
+    runner.cancel(job.id).unwrap();
+    let curate = events.wait_for(|e| e.job.kind == JobKind::Curate && e.job.target_id == Some(id));
+    assert_eq!(curate.last().unwrap().job.state, JobState::Queued);
+    runner.stop();
+
+    let library = lock(&library);
+    assert_eq!(library.job(job.id).unwrap().state, JobState::Cancelled);
+    let curations: Vec<Job> = library
+        .jobs_for(id)
+        .unwrap()
+        .into_iter()
+        .filter(|j| j.kind == JobKind::Curate)
+        .collect();
+    assert_eq!(curations.len(), 1);
+    assert_eq!(curations[0].state, JobState::Queued);
+    assert!(server.requests().is_empty(), "no model was called");
 }
 
 #[test]

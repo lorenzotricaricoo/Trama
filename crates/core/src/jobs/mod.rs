@@ -421,7 +421,7 @@ impl Runner {
 
     /// Cancels a job; if it is running, its handler is told to stop.
     pub fn cancel(&self, id: Id) -> Result<Job> {
-        let library = &mut lock(&self.shared.library);
+        let mut library = lock(&self.shared.library);
         let job = library.cancel_job(id)?;
         if let Some((running, flag)) = &*self
             .shared
@@ -433,6 +433,27 @@ impl Runner {
             flag.store(true, Ordering::SeqCst);
         }
         self.shared.emit(job.clone(), None);
+        // The curator reads a meeting after its summary, or once there will be none
+        // (ADR 0009, "When it runs"): a cancelled summary, running or queued, is the
+        // second case. The handler of a running one does not queue it once stopped, and
+        // a queued one never runs (#200). It does not need the summary, so a failure to
+        // queue it is only logged.
+        if job.kind == JobKind::Summarize
+            && let Some(meeting) = job.target_id
+        {
+            match library.enqueue_job(JobKind::Curate, meeting) {
+                Ok(curate) => {
+                    self.shared.emit(curate, None);
+                    drop(library);
+                    self.shared.notify();
+                }
+                Err(err) => crate::diagnostic!(
+                    "WARN",
+                    "cannot queue the curation of meeting {meeting}: {}",
+                    err.code()
+                ),
+            }
+        }
         Ok(job)
     }
 
