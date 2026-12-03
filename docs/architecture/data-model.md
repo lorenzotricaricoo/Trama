@@ -438,6 +438,9 @@ The model chosen for each task.
 | `updated_at` | Bookkeeping |
 
 A task without a model fails with `no_model_for_task`, which the interface translates.
+The user's choice goes through `Library::choose_task_model`: choosing the model of
+`extraction` also sets `curator.backlog_ready` when it is not set (#117), in the same
+transaction.
 
 ### Model usage
 
@@ -530,7 +533,15 @@ Search by meaning (vectors with sqlite-vec) arrives with the chat in phase 3
 
 - **Trash**: a deleted source disappears from lists and search and can be restored for
   30 days. After that it is removed with its versions, segments, summaries, notes and
-  tracks; the core returns the audio files to delete.
+  tracks; the core returns the audio files to delete. A source in the trash does not
+  open as a live one. `Library::live_source` answers "`meeting <id>` not found" or
+  "`note <id>` not found" for it, as for an id it does not know ("`source <id>` not
+  found"); the shell's commands that read or change a source by its id (meeting, note,
+  title, summary, transcribing again, recording notes, links to projects) check with
+  it first. Some keep their own form: `get_source_knowledge` and the links answer
+  `source_not_found`, saving a note is checked by the storage layer itself, and the
+  recording-note writes take the meeting being recorded, which can't be in the trash.
+  `Library::trash` refuses a meeting that records or is transcribed (`SourceBusy`).
 - **Audio retention** ([information architecture](../design/information-architecture.md#audio-retention)):
   the audio of a meeting is removed according to the setting (`audio.retention`), and
   `audio_deleted_at` records it. The transcript is the source, so removing audio loses nothing the curator
@@ -616,6 +627,17 @@ erDiagram
   by hand stays out.
 - **Everything the curator says points to a version** ([source version](#source-version)),
   so a source transcribed again is processed again and the two runs can be compared.
+- **The user's edits follow the core's rules** (`trama_core::knowledge::edits`, #229):
+  renaming and restyling a project, renaming a person and adding a name of theirs,
+  merging two projects or two people, closing an action by hand or opening it again,
+  the notes for the curator, linking a source to a project or taking it out, and the
+  user's profile. Each is a change by the user, returned so the interface can offer
+  *Undo*; a refusal is an `EditError` whose text is the code the interface translates
+  (`project_not_found`, `empty_name`, …). A merge and the aliases it gives the target
+  are one transaction, and so is taking a source out of a project and of those merged
+  into it. The desktop shell only turns the command arguments into these calls;
+  `knowledge::live_project` and `knowledge::live_person` follow a chain of merges for
+  every client.
 
 ### Project
 

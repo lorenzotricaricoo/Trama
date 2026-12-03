@@ -1134,9 +1134,10 @@ pub fn recording_notes(
     core: State<'_, Core>,
     meeting_id: String,
 ) -> Result<Vec<RecordingNotePayload>, String> {
-    let notes = lock(&core.library)
-        .recording_notes(parse_id(&meeting_id)?)
-        .map_err(storage_error)?;
+    let id = parse_id(&meeting_id)?;
+    let library = lock(&core.library);
+    library.live_source(id).map_err(|err| err.to_string())?;
+    let notes = library.recording_notes(id).map_err(storage_error)?;
     Ok(notes.iter().map(Into::into).collect())
 }
 

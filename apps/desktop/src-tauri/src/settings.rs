@@ -578,7 +578,8 @@ pub async fn set_library_settings(
 }
 
 /// Stores the library settings, applying the audio retention rules above. Returns the
-/// settings as stored, and whether the retention changed.
+/// settings as stored, and whether the retention changed. The settings and the release of
+/// the audio on hold are one transaction (B14): both are written, or neither.
 fn store_library_settings(
     library: &mut Library,
     settings: &LibrarySettings,
@@ -598,11 +599,18 @@ fn store_library_settings(
     {
         return Err(AUDIO_DELETION_UNCONFIRMED.to_owned());
     }
-    let stored = library
-        .set_library_settings(settings)
+    let (stored, released) = library
+        .transaction(|library| {
+            let stored = library.set_library_settings(settings)?;
+            let released = if changed {
+                library.release_audio_holds()?
+            } else {
+                0
+            };
+            Ok::<_, StorageError>((stored, released))
+        })
         .map_err(storage_code)?;
     if changed {
-        let released = library.release_audio_holds().map_err(storage_code)?;
         trama_core::diagnostic!(
             "INFO",
             "audio retention changed from {} to {}{}",
@@ -962,5 +970,42 @@ mod tests {
         let mut always = stored.clone();
         always.audio_retention = AudioRetention::Always;
         assert!(store_library_settings(&mut library, &always, false).is_ok());
+    }
+
+    /// B14: when the audio on hold can't be released, the new retention is not stored
+    /// either.
+    #[test]
+    fn a_retention_whose_holds_cannot_be_released_is_not_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = library_with_audio(dir.path());
+        let database =
+            rusqlite::Connection::open(dir.path().join(trama_core::storage::DATABASE_FILE))
+                .unwrap();
+        database
+            .execute_batch(
+                "UPDATE meeting SET audio_on_hold = 1;
+                 CREATE TRIGGER test_refuse BEFORE UPDATE OF audio_on_hold ON meeting
+                 BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+            )
+            .unwrap();
+
+        let mut days = library.library_settings().unwrap();
+        days.audio_retention = AudioRetention::Days30;
+        days.usage.currency = "JPY".into();
+        assert_eq!(
+            store_library_settings(&mut library, &days, true).unwrap_err(),
+            STORAGE_ERROR
+        );
+        let settings = library.library_settings().unwrap();
+        assert_eq!(settings.audio_retention, AudioRetention::Always);
+        assert_ne!(settings.usage.currency, "JPY");
+        let held: i64 = database
+            .query_row(
+                "SELECT COUNT(*) FROM meeting WHERE audio_on_hold = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(held, 1);
     }
 }

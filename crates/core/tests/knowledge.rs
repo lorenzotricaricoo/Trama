@@ -5,6 +5,7 @@ mod common;
 
 use common::{DAY, MINUTE, ManualClock, library};
 use serde_json::{Value, json};
+use trama_core::knowledge::edits;
 use trama_core::storage::*;
 
 fn fields(value: Value) -> Fields {
@@ -898,13 +899,15 @@ fn a_new_project_answered_again_brings_the_items_again() {
 fn curator_notes_are_written_edited_removed_and_undone() {
     let (_dir, clock, mut library) = library();
     let (atlas, _) = create_project(&mut library, "Atlas");
-    let added = library
-        .add_curator_note(
-            TargetKind::Project,
-            atlas.id,
-            "Marco left the project in October",
-        )
-        .unwrap();
+    let added = edits::add_note(
+        &mut library,
+        TargetKind::Project,
+        atlas.id,
+        "Marco left the project in October",
+    )
+    .unwrap()
+    .target_id;
+    let added = library.curator_note(added).unwrap();
     assert_eq!(
         library
             .curator_notes(TargetKind::Project, atlas.id)
@@ -917,11 +920,13 @@ fn curator_notes_are_written_edited_removed_and_undone() {
     assert_eq!(history[0].actor, Actor::User);
 
     clock.advance(MINUTE);
-    let edited = library
-        .edit_curator_note(added.id, "Marco left in November")
+    edits::edit_note(&mut library, added.id, "Marco left in November")
+        .unwrap()
         .unwrap();
+    let edited = library.curator_note(added.id).unwrap();
     assert_eq!(edited.text, "Marco left in November");
-    let removed = library.remove_curator_note(added.id).unwrap();
+    edits::remove_note(&mut library, added.id).unwrap();
+    let removed = library.curator_note(added.id).unwrap();
     assert!(removed.removed_at.is_some());
     assert!(
         library
@@ -958,21 +963,9 @@ fn curator_notes_are_written_edited_removed_and_undone() {
     );
 
     // A note is about a project, a person or an item that exists.
-    assert!(
-        library
-            .add_curator_note(TargetKind::Project, Id::now_v7(), "Nope")
-            .is_err()
-    );
-    assert!(
-        library
-            .add_curator_note(TargetKind::Assignment, atlas.id, "Nope")
-            .is_err()
-    );
-    assert!(
-        library
-            .add_curator_note(TargetKind::Project, atlas.id, "")
-            .is_err()
-    );
+    assert!(edits::add_note(&mut library, TargetKind::Project, Id::now_v7(), "Nope").is_err());
+    assert!(edits::add_note(&mut library, TargetKind::Assignment, atlas.id, "Nope").is_err());
+    assert!(edits::add_note(&mut library, TargetKind::Project, atlas.id, "").is_err());
 }
 
 #[test]
@@ -992,7 +985,7 @@ fn curator_notes_follow_merged_projects_and_people() {
     ];
     for (kind, id, text) in notes {
         clock.advance(MINUTE);
-        library.add_curator_note(kind, id, text).unwrap();
+        edits::add_note(&mut library, kind, id, text).unwrap();
     }
     let texts = |library: &Library, kind, id| -> Vec<String> {
         library

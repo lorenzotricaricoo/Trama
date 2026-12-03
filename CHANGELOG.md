@@ -37,6 +37,21 @@ release ([releasing](docs/development/releasing.md)).
   ([#225](https://github.com/lorenzotricaricoo/Trama/issues/225)). The news that it was
   queued could reach the window after the news that it ran; it now always comes first.
 
+- Merging two projects or two people, taking a source out of a project (and out of the
+  projects merged into it), choosing the extraction model, and changing the audio
+  retention each write all they change at once, or nothing
+  ([#229](https://github.com/lorenzotricaricoo/Trama/issues/229)). An error in between
+  could leave a merge without the other names it gives, a source still in some of the
+  merged projects, the model chosen without the sources from 0.1.0 queued for the
+  curator, or the new retention without the audio on hold released.
+
+### For developers
+
+- The rules of the user's edits (projects, people, actions, notes for the curator,
+  links to projects, the profile), the choice of a task's model and the check that a
+  source is not in the trash live in the core, with their tests
+  ([#229](https://github.com/lorenzotricaricoo/Trama/issues/229)).
+
 ## [0.2.3] - 2026-12-03
 
 A patch release that changes how the curator works: it asks only about people and

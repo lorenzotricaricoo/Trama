@@ -216,6 +216,18 @@ impl Library {
         load_source(&self.conn, id)
     }
 
+    /// A source that is not in the trash, of either kind: the one check of every command
+    /// that takes a source id. One in the trash is [`StorageError::NotFound`] with its
+    /// kind, "meeting <id> not found" or "note <id> not found", as an unknown id is
+    /// "source <id> not found".
+    pub fn live_source(&self, id: Id) -> Result<Source> {
+        let source = load_source(&self.conn, id)?;
+        if source.deleted_at.is_some() {
+            return Err(StorageError::not_found(source.kind.as_str(), id));
+        }
+        Ok(source)
+    }
+
     /// Sources not in the trash, newest first. `kind` filters by kind; `before` pages
     /// through older sources, after the last one of the previous page.
     pub fn list_sources(
