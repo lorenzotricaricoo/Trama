@@ -2,7 +2,7 @@
 //! many records in one statement, so a page or a list runs the same number of statements
 //! whatever the size of the library. Missing records are left out of the results.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{Connection, Row, params};
 
@@ -16,6 +16,31 @@ use super::{
     Assignment, Curation, CuratorNote, Evidence, Id, Item, ItemOrigin, Library, Person, Project,
     Result, Source, TargetKind, Timestamp, id_column, id_list,
 };
+
+/// A record that carries its other names: [`Project`] and [`Person`] both do, which lets
+/// [`Library::records_by_ids`] attach them in bulk after a directory's subset read.
+trait Aliased {
+    fn id(&self) -> Id;
+    fn set_aliases(&mut self, aliases: Vec<String>);
+}
+
+impl Aliased for Project {
+    fn id(&self) -> Id {
+        self.id
+    }
+    fn set_aliases(&mut self, aliases: Vec<String>) {
+        self.aliases = aliases;
+    }
+}
+
+impl Aliased for Person {
+    fn id(&self) -> Id {
+        self.id
+    }
+    fn set_aliases(&mut self, aliases: Vec<String>) {
+        self.aliases = aliases;
+    }
+}
 
 /// A source in place in a project: an assignment that is not removed, of a source that
 /// is not in the trash.
@@ -114,6 +139,62 @@ impl Library {
             .map(|mut person| {
                 person.aliases = aliases.remove(&person.id).unwrap_or_default();
                 person
+            })
+            .collect())
+    }
+
+    /// These projects, whatever their state, and every project they were merged into,
+    /// with their other names: the records a view needs to resolve them and their merges.
+    pub fn projects_by_ids(&self, ids: &[Id]) -> Result<Vec<Project>> {
+        self.records_by_ids(ids, "project", "project_alias", PROJECT_COLUMNS, project_row)
+    }
+
+    /// These people, whatever their state, and every person they were merged into, with
+    /// their other names: the records a view needs to resolve them and their merges.
+    pub fn people_by_ids(&self, ids: &[Id]) -> Result<Vec<Person>> {
+        self.records_by_ids(ids, "person", "person_alias", PERSON_COLUMNS, person_row)
+    }
+
+    /// The records of `table` whose id is in `ids` or reachable by following its
+    /// `merged_into_id` upward, with their other names: a view's directory needs them
+    /// to resolve the merges of exactly the records it looks up. Missing records are
+    /// left out.
+    fn records_by_ids<T: Aliased>(
+        &self,
+        ids: &[Id],
+        table: &str,
+        alias_table: &str,
+        columns: &str,
+        mut row: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
+    ) -> Result<Vec<T>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "WITH RECURSIVE anc(id) AS (
+                 SELECT value FROM json_each(?1)
+                 UNION
+                 SELECT t.merged_into_id FROM {table} t JOIN anc ON t.id = anc.id
+                 WHERE t.merged_into_id IS NOT NULL
+             )
+             SELECT {columns} FROM {table} WHERE id IN (SELECT id FROM anc)"
+        ))?;
+        let records = stmt
+            .query_map([id_list(ids)], &mut row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let loaded: HashSet<Id> = records.iter().map(Aliased::id).collect();
+        let id_column = match table {
+            "project" => "project_id",
+            _ => "person_id",
+        };
+        let mut aliases = all_aliases(&self.conn, alias_table, id_column)?;
+        aliases.retain(|id, _| loaded.contains(id));
+        Ok(records
+            .into_iter()
+            .map(|mut record| {
+                let id = record.id();
+                record.set_aliases(aliases.remove(&id).unwrap_or_default());
+                record
             })
             .collect())
     }

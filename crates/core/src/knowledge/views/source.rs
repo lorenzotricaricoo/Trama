@@ -2,6 +2,8 @@
 //! the projects it belongs to, the people it mentions, the items first said in it with
 //! their quotes, and where the curator stands on it.
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 
 use super::{
@@ -12,7 +14,6 @@ use crate::storage::{
     CurationState, Id, JOB_ERROR_BUDGET_EXCEEDED, JOB_ERROR_NO_MODEL, Job, JobKind, JobState,
     Library, Person, Result, compare_names,
 };
-
 /// A project the source belongs to.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -112,10 +113,44 @@ pub fn source_knowledge(library: &Library, id: Id) -> ViewResult<SourceKnowledge
         .live_source(id)
         .map_err(|_| ViewError::SourceNotFound)?;
     let source_id = id.to_string();
-    let directory = Directory::read(library)?;
+
+    // What the page shows, read first so the directory can be narrowed to it.
+    let assignments = library.assignments(id)?;
+    let found = library.items_from_source(id)?;
+    let source_people = library.source_people(id)?;
+    let ids: Vec<Id> = found.iter().map(|item| item.id).collect();
+    let mut evidence = library.items_evidence(&ids)?;
+    let mut citations = Citations::new();
+    citations.read(library, evidence.values().flatten())?;
+    let confident = confident_items(library, &found)?;
+
+    // The records this page resolves: the projects it and its items belong to, and the
+    // people its items or the source mention (`Directory::read_for` adds those they were
+    // merged into).
+    let mut project_ids: HashSet<Id> = HashSet::new();
+    for assignment in &assignments {
+        project_ids.insert(assignment.project_id);
+    }
+    for item in &found {
+        if let Some(project_id) = item.project_id {
+            project_ids.insert(project_id);
+        }
+    }
+    let mut person_ids: HashSet<Id> = HashSet::new();
+    for item in &found {
+        if let Some(owner) = item.owner_id {
+            person_ids.insert(owner);
+        }
+    }
+    person_ids.extend(source_people.iter().copied());
+    let directory = Directory::read_for(
+        library,
+        &project_ids.into_iter().collect::<Vec<_>>(),
+        &person_ids.into_iter().collect::<Vec<_>>(),
+    )?;
 
     let mut projects: Vec<LinkedProject> = Vec::new();
-    for assignment in library.assignments(id)? {
+    for assignment in &assignments {
         let Some(project) = directory.live_project(assignment.project_id) else {
             continue;
         };
@@ -144,12 +179,6 @@ pub fn source_knowledge(library: &Library, id: Id) -> ViewResult<SourceKnowledge
         compare_names(&a.project.name, &b.project.name).then(a.project.id.cmp(&b.project.id))
     });
 
-    let found = library.items_from_source(id)?;
-    let ids: Vec<Id> = found.iter().map(|item| item.id).collect();
-    let mut evidence = library.items_evidence(&ids)?;
-    let mut citations = Citations::new();
-    citations.read(library, evidence.values().flatten())?;
-    let confident = confident_items(library, &found)?;
     let mut items = Vec::new();
     let mut people: Vec<&Person> = Vec::new();
     for item in &found {
@@ -164,8 +193,8 @@ pub fn source_knowledge(library: &Library, id: Id) -> ViewResult<SourceKnowledge
         }
         items.push(view);
     }
-    for person in library.source_people(id)? {
-        if let Some(person) = directory.live_person(person)
+    for person in &source_people {
+        if let Some(person) = directory.live_person(*person)
             && !person.is_me
         {
             push_once(&mut people, person, |p| p.id);
