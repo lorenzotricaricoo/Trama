@@ -40,9 +40,7 @@ use super::prompt::in_language;
 use crate::jobs::JobError;
 use crate::providers::structured::is_placeholder;
 use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError, TaskModelClient};
-use crate::providers::{
-    budget, estimate_prompt_tokens, estimate_tokens, from_reply, reply_tokens, usable_room,
-};
+use crate::providers::{budget, estimate_prompt_tokens, estimate_tokens, from_reply, reply_tokens};
 use crate::storage::PageCitation;
 
 /// Version of the page-writing prompt, schema and input format. Any change to them needs
@@ -409,8 +407,8 @@ pub fn write_sections(
     let overhead = estimate_prompt_tokens(&[Message::system(system.clone())])
         .saturating_add(estimate_tokens(&schema.schema.to_string()))
         .saturating_add(budget::allowance::PAGE);
-    let room = context.saturating_sub(overhead).saturating_sub(output);
-    let input = fit(input, usable_room(room));
+    let room = super::input_room(context, overhead, output);
+    let input = fit(input, room);
 
     let mut labels = Labels::default();
     let labelled = labels.relabel(&input);
