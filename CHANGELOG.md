@@ -82,6 +82,18 @@ release ([releasing](docs/development/releasing.md)).
   source is not in the trash live in the core, with their tests
   ([#229](https://github.com/lorenzotricaricoo/Trama/issues/229)).
 
+- The desktop commands answer with one error type
+  ([#231](https://github.com/lorenzotricaricoo/Trama/issues/231)): `CommandError` in
+  `command.rs` crosses to the frontend as a code, a storage error becomes `not_found`,
+  `audio_missing`, `source_recording`, `source_transcribing`, `invalid_operation` or
+  `storage` (the details go to the log), and a wrong id is `invalid_id` everywhere. The
+  frontend tells a missing meeting or note by its code, not by matching English text.
+  Every command that reads or writes the library is async and runs it off the main
+  thread through `with_library` / `with_core`, which answer `storage` when no library is
+  open. The reads that fell back silently in the shell (the doubts notification, the
+  meeting-ready notification, the tray's meeting titles) log a failed read instead of
+  showing it as empty, and the doubts notification is skipped then.
+
 ## [0.2.3] - 2026-12-03
 
 A patch release that changes how the curator works: it asks only about people and
