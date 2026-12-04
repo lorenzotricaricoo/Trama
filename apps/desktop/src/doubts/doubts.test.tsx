@@ -137,6 +137,7 @@ function doubt(overrides: Partial<DoubtCard> & Pick<DoubtCard, 'id' | 'kind'>): 
       { key: 'no', person: null, project: null },
     ],
     subject: { ...SUBJECT },
+    together: [],
     ...overrides,
   };
 }
@@ -414,7 +415,7 @@ describe('Doubts (flow F5)', () => {
         project: { name: 'contract  RENEWALS', description: '', icon: null, color: null },
       },
     });
-    core.doubts = [NEW_PROJECT, other, SAME_PERSON];
+    core.doubts = [{ ...NEW_PROJECT, together: ['d3'] }, other, SAME_PERSON];
     core.together.set('d1', ['d3']);
     const { user } = renderScreen();
     await heading(/Create the project/);
@@ -458,9 +459,68 @@ describe('Doubts (flow F5)', () => {
     expect(await heading(/contract\s+RENEWALS/)).toBeInTheDocument();
   });
 
+  it('sets aside the cards an answer settles while it is on its way', async () => {
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd3', together: ['d1'] });
+    core.doubts = [{ ...NEW_PROJECT, together: ['d3'] }, SAME_PERSON, sibling];
+    core.together.set('d1', ['d3']);
+    core.holding = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    // The first answer is held: the sibling is not the next card, so it can't be answered.
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Marco B./ })).toBeNull());
+    expect(screen.queryByRole('heading', { name: /Create the project/ })).toBeNull();
+    act(() => core.held.splice(0).forEach((release) => release()));
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(2));
+    act(() => core.held.splice(0).forEach((release) => release()));
+    expect(commands('answer_doubt').map((call) => call.args.id)).toEqual(['d1', 'd2']);
+    expect(screen.queryByText(/doubt changed/)).toBeNull();
+  });
+
+  it('brings back a card set aside that the core did not answer after all', async () => {
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd3', together: ['d1'] });
+    core.doubts = [{ ...NEW_PROJECT, together: ['d3'] }, SAME_PERSON, sibling];
+    core.holding = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    // The core answers d1 alone: d3 waits again, after the cards in the queue.
+    core.holding = false;
+    act(() => core.held.splice(0).forEach((release) => release()));
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/Create the project/)).toBeInTheDocument();
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(2));
+    expect(commands('answer_doubt').map((call) => call.args.id)).toEqual(['d1', 'd2']);
+  });
+
+  it('keeps the step of a card answered while another answer was on its way', async () => {
+    // The core answers d3 with d1, but the cards did not say so (read before): the user
+    // answers d3 meanwhile, and that step stays to be undone.
+    const sibling = doubt({ ...SAME_PERSON, id: 'd3' });
+    core.doubts = [NEW_PROJECT, sibling];
+    core.together.set('d1', ['d3']);
+    core.holding = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    await user.keyboard('{ArrowRight}');
+    act(() => core.held.splice(0).forEach((release) => release()));
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(2));
+    act(() => core.held.splice(0).forEach((release) => release()));
+    core.holding = false;
+    await user.keyboard('z');
+    await waitFor(() => expect(commands('unanswer_doubt')[0]?.args).toEqual({ id: 'd3' }));
+  });
+
   it('drops the skip of a card the core answered with another', async () => {
-    const sibling = doubt({ ...NEW_PROJECT, id: 'd5' });
-    core.doubts = [sibling, NEW_PROJECT, SAME_PERSON];
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd5', together: ['d1'] });
+    core.doubts = [sibling, { ...NEW_PROJECT, together: ['d5'] }, SAME_PERSON];
     core.together.set('d1', ['d5']);
     const { user } = renderScreen();
     await heading(/Create the project/);

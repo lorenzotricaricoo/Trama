@@ -533,6 +533,87 @@ pub fn fixture() -> Fixture {
         vec![],
     );
 
+    // Unknown ids next to merge chains: the library refuses a merge into a record it does
+    // not have, so they come only in proposals, beside records merged once or twice.
+    let lost = b.create(
+        "lost",
+        Actor::Curator,
+        TargetKind::Project,
+        json!({"name": "Lost"}),
+    );
+    let nowhere = Id::now_v7();
+    b.name("nowhere", nowhere);
+    b.change(NewChange::merge(
+        Actor::User,
+        TargetKind::Project,
+        lost,
+        older,
+    ));
+    let lost_person = b.create(
+        "lost_person",
+        Actor::Curator,
+        TargetKind::Person,
+        json!({"name": "Lost Person"}),
+    );
+    let no_one = Id::now_v7();
+    b.name("no_one", no_one);
+    b.change(NewChange::merge(
+        Actor::User,
+        TargetKind::Person,
+        lost_person,
+        g_rossi,
+    ));
+    let quote = b.said(&kickoff, 0, EvidenceRole::Mentioned);
+    b.ask(
+        "d_assignment_lost",
+        DoubtKind::Assignment,
+        None,
+        vec![
+            option("yes", vec![assign(kickoff_id, lost)]),
+            option(
+                &format!("project:{nowhere}"),
+                vec![assign(kickoff_id, nowhere)],
+            ),
+            option(&format!("project:{elan}"), vec![assign(kickoff_id, elan)]),
+            option("no", vec![]),
+        ],
+        vec![quote],
+    );
+    b.ask(
+        "d_same_project_lost",
+        DoubtKind::SameProject,
+        None,
+        vec![
+            option(
+                &format!("project:{nowhere}"),
+                vec![merge(TargetKind::Project, lost, nowhere)],
+            ),
+            option(
+                &format!("project:{lost}"),
+                vec![merge(TargetKind::Project, nowhere, lost)],
+            ),
+            option("no", vec![]),
+        ],
+        vec![],
+    );
+    b.ask(
+        "d_same_person_lost",
+        DoubtKind::SamePerson,
+        None,
+        vec![
+            option(
+                &format!("person:{no_one}"),
+                vec![merge(TargetKind::Person, lost_person, no_one)],
+            ),
+            option(
+                &format!("person:{lost_person}"),
+                vec![merge(TargetKind::Person, no_one, lost_person)],
+            ),
+            option("no", vec![]),
+        ],
+        vec![],
+    );
+
     // Items: a new one, an update, an update of a removed one, an update without text.
     let quote = b.said(&kickoff, 2, EvidenceRole::Opened);
     b.ask(

@@ -656,7 +656,9 @@ erDiagram
   certain records. The doubt cards are a view too (`doubts`, pinned by
   `tests/views_doubts.rs`); answering a doubt or taking the answer back
   (`knowledge::doubts::{answer, unanswer}`) returns the ids of every doubt it touched,
-  the one answered and those answered with it. The screens' small rules are fields of
+  the one answered and those answered with it; each card names the waiting doubts an
+  answer to it settles too (`together`), so the screen sets them aside while the answer
+  is on its way and none of them can be answered meanwhile. The screens' small rules are fields of
   the payloads, never recomputed by the frontend: a project page's `lists` (ids of the
   decisions, requirements, actions and questions in force, split into `sure` and
   `unsure`) and `counts`; a history row's `tag` and `shownFields`; a source's

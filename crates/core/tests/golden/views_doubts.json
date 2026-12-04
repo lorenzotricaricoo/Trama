@@ -85,7 +85,8 @@
       "stale": false,
       "text": null,
       "updates": false
-    }
+    },
+    "together": []
   },
   "d_assignment_gone": {
     "confidence": 0.6,
@@ -135,7 +136,95 @@
       "stale": false,
       "text": null,
       "updates": false
-    }
+    },
+    "together": []
+  },
+  "d_assignment_lost": {
+    "confidence": 0.6,
+    "createdAt": 1800003120000,
+    "id": "d_assignment_lost",
+    "kind": "assignment",
+    "options": [
+      {
+        "key": "yes",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "project:nowhere",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "project:elan",
+        "person": null,
+        "project": "Élan"
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "yes",
+    "quotes": [
+      {
+        "atMs": 60000,
+        "charEnd": null,
+        "charStart": null,
+        "quote": "We start Nova with the client",
+        "role": "mentioned",
+        "sourceId": "kickoff"
+      }
+    ],
+    "source": {
+      "durationMs": null,
+      "id": "kickoff",
+      "kind": "meeting",
+      "occurredAt": 1800003600000,
+      "preview": null,
+      "status": "ready",
+      "title": "",
+      "trashBlocked": null,
+      "updatedAt": 1800001080000
+    },
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "trashBlocked": null,
+        "updatedAt": 1800001080000
+      }
+    ],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "lyra"
+      ],
+      "itemKind": null,
+      "other": null,
+      "preselected": [
+        "vega"
+      ],
+      "project": {
+        "color": "pc2",
+        "description": "The client portal",
+        "icon": "rocket",
+        "name": "Vega"
+      },
+      "projects": [],
+      "quietDays": null,
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    },
+    "together": []
   },
   "d_assignment_merged": {
     "confidence": 0.6,
@@ -211,11 +300,12 @@
       "stale": false,
       "text": null,
       "updates": false
-    }
+    },
+    "together": []
   },
   "d_close_action": {
     "confidence": 0.6,
-    "createdAt": 1800003120000,
+    "createdAt": 1800003540000,
     "id": "d_close_action",
     "kind": "closeAction",
     "options": [
@@ -278,11 +368,12 @@
       "stale": false,
       "text": "Marco sends the keys",
       "updates": false
-    }
+    },
+    "together": []
   },
   "d_close_action_stale": {
     "confidence": 0.6,
-    "createdAt": 1800003180000,
+    "createdAt": 1800003600000,
     "id": "d_close_action_stale",
     "kind": "closeAction",
     "options": [
@@ -369,11 +460,12 @@
       "stale": true,
       "text": "Marco sends the keys",
       "updates": false
-    }
+    },
+    "together": []
   },
   "d_item_new": {
     "confidence": 0.6,
-    "createdAt": 1800002880000,
+    "createdAt": 1800003300000,
     "id": "d_item_new",
     "kind": "item",
     "options": [
@@ -436,11 +528,12 @@
       "stale": false,
       "text": "When does the portal go live?",
       "updates": false
-    }
+    },
+    "together": []
   },
   "d_item_update": {
     "confidence": 0.6,
-    "createdAt": 1800002940000,
+    "createdAt": 1800003360000,
     "id": "d_item_update",
     "kind": "item",
     "options": [
@@ -503,11 +596,12 @@
       "stale": false,
       "text": "The portal goes live in May",
       "updates": true
-    }
+    },
+    "together": []
   },
   "d_item_update_bare": {
     "confidence": 0.6,
-    "createdAt": 1800003060000,
+    "createdAt": 1800003480000,
     "id": "d_item_update_bare",
     "kind": "item",
     "options": [
@@ -570,11 +664,12 @@
       "stale": false,
       "text": "We start",
       "updates": true
-    }
+    },
+    "together": []
   },
   "d_item_update_removed": {
     "confidence": 0.6,
-    "createdAt": 1800003000000,
+    "createdAt": 1800003420000,
     "id": "d_item_update_removed",
     "kind": "item",
     "options": [
@@ -637,7 +732,8 @@
       "stale": false,
       "text": "Shared login",
       "updates": true
-    }
+    },
+    "together": []
   },
   "d_new_project": {
     "confidence": 0.6,
@@ -711,7 +807,12 @@
       "stale": false,
       "text": null,
       "updates": false
-    }
+    },
+    "together": [
+      "d_new_project_roadmap",
+      "d_new_project_trashed",
+      "d_new_project_run"
+    ]
   },
   "d_new_project_roadmap": {
     "confidence": 0.6,
@@ -787,7 +888,12 @@
       "stale": false,
       "text": null,
       "updates": false
-    }
+    },
+    "together": [
+      "d_new_project",
+      "d_new_project_trashed",
+      "d_new_project_run"
+    ]
   },
   "d_new_project_run": {
     "confidence": 0.6,
@@ -840,7 +946,12 @@
       "stale": false,
       "text": null,
       "updates": false
-    }
+    },
+    "together": [
+      "d_new_project",
+      "d_new_project_roadmap",
+      "d_new_project_trashed"
+    ]
   },
   "d_new_project_trashed": {
     "confidence": 0.6,
@@ -890,11 +1001,16 @@
       "stale": false,
       "text": null,
       "updates": false
-    }
+    },
+    "together": [
+      "d_new_project",
+      "d_new_project_roadmap",
+      "d_new_project_run"
+    ]
   },
   "d_no_proposal": {
     "confidence": 0.6,
-    "createdAt": 1800003360000,
+    "createdAt": 1800003780000,
     "id": "d_no_proposal",
     "kind": "item",
     "options": [
@@ -921,11 +1037,12 @@
       "stale": false,
       "text": null,
       "updates": false
-    }
+    },
+    "together": []
   },
   "d_replace": {
     "confidence": 0.6,
-    "createdAt": 1800003240000,
+    "createdAt": 1800003660000,
     "id": "d_replace",
     "kind": "replaceDecision",
     "options": [
@@ -988,11 +1105,12 @@
       "stale": false,
       "text": "The portal goes live in April",
       "updates": false
-    }
+    },
+    "together": []
   },
   "d_replace_new": {
     "confidence": 0.6,
-    "createdAt": 1800003300000,
+    "createdAt": 1800003720000,
     "id": "d_replace_new",
     "kind": "replaceDecision",
     "options": [
@@ -1055,7 +1173,8 @@
       "stale": false,
       "text": "The portal goes live",
       "updates": false
-    }
+    },
+    "together": []
   },
   "d_same_person": {
     "confidence": 0.6,
@@ -1131,7 +1250,8 @@
       "stale": false,
       "text": "Marco B.",
       "updates": false
-    }
+    },
+    "together": []
   },
   "d_same_person_gone": {
     "confidence": 0.6,
@@ -1174,7 +1294,52 @@
       "stale": false,
       "text": null,
       "updates": false
-    }
+    },
+    "together": []
+  },
+  "d_same_person_lost": {
+    "confidence": 0.6,
+    "createdAt": 1800003240000,
+    "id": "d_same_person_lost",
+    "kind": "samePerson",
+    "options": [
+      {
+        "key": "person:no_one",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "person:lost_person",
+        "person": "Giulia Rossi",
+        "project": null
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "person:no_one",
+    "quotes": [],
+    "source": null,
+    "sources": [],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "giulia"
+      ],
+      "itemKind": null,
+      "other": null,
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietDays": null,
+      "quietSince": null,
+      "stale": false,
+      "text": "Giulia Rossi",
+      "updates": false
+    },
+    "together": []
   },
   "d_same_project": {
     "confidence": 0.6,
@@ -1325,7 +1490,8 @@
       "stale": false,
       "text": "Lyra",
       "updates": false
-    }
+    },
+    "together": []
   },
   "d_same_project_gone": {
     "confidence": 0.6,
@@ -1364,7 +1530,52 @@
       "stale": false,
       "text": null,
       "updates": false
-    }
+    },
+    "together": []
+  },
+  "d_same_project_lost": {
+    "confidence": 0.6,
+    "createdAt": 1800003180000,
+    "id": "d_same_project_lost",
+    "kind": "sameProject",
+    "options": [
+      {
+        "key": "project:nowhere",
+        "person": null,
+        "project": null
+      },
+      {
+        "key": "project:lost",
+        "person": null,
+        "project": "Vega"
+      },
+      {
+        "key": "no",
+        "person": null,
+        "project": null
+      }
+    ],
+    "proposal": "project:nowhere",
+    "quotes": [],
+    "source": null,
+    "sources": [],
+    "state": "open",
+    "subject": {
+      "excluded": [
+        "vega"
+      ],
+      "itemKind": null,
+      "other": null,
+      "preselected": [],
+      "project": null,
+      "projects": [],
+      "quietDays": null,
+      "quietSince": null,
+      "stale": false,
+      "text": null,
+      "updates": false
+    },
+    "together": []
   },
   "order": [
     "d_new_project",
@@ -1378,6 +1589,9 @@
     "d_same_person_gone",
     "d_same_project",
     "d_same_project_gone",
+    "d_assignment_lost",
+    "d_same_project_lost",
+    "d_same_person_lost",
     "d_item_new",
     "d_item_update",
     "d_item_update_removed",

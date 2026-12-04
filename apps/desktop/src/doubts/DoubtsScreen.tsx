@@ -481,26 +481,50 @@ export default function DoubtsScreen({
     }
     const { id } = head;
     const step: Step = { seq: ++seq.current, id, type: 'answer', direction: 1 };
+    // The cards the core says this answer settles too (the same new project, proposed for
+    // other sources) leave with it, so none of them can be answered while it is on its way.
+    const alongQueued = head.together.filter((other) => queue.includes(other));
+    const alongSkipped = head.together.filter((other) => skipped.includes(other));
+    const along = new Set([...alongQueued, ...alongSkipped]);
     leave(id, 1);
+    if (along.size > 0) {
+      setQueue((current) => current.filter((other) => !along.has(other)));
+      setSkipped((current) => current.filter((other) => !along.has(other)));
+    }
     setLog((current) => [...current, step]);
     setStatus(
       t('doubts-announce-answered', { answer: other?.label ?? overrides?.name ?? choice.label }),
     );
     setRetries((current) => without(current, id));
     run(
-      [id],
+      [id, ...along],
       async () => {
-        // The core may answer other cards with it (the same new project, proposed for
-        // other sources): it says which, and they leave too, with their skips.
         const answered = await answerDoubt(id, choice.option, overrides, other?.answer);
         const gone = new Set(answered.filter((other) => other !== id));
-        if (gone.size === 0) return;
-        setQueue((current) => current.filter((other) => !gone.has(other)));
-        setSkipped((current) => current.filter((other) => !gone.has(other)));
-        setLog((current) => current.filter((other) => !gone.has(other.id)));
+        // Set aside but not answered after all: they come back.
+        const backQueued = alongQueued.filter((other) => !gone.has(other));
+        const backSkipped = alongSkipped.filter((other) => !gone.has(other));
+        setQueue((current) => [
+          ...current.filter((other) => !gone.has(other) && !backQueued.includes(other)),
+          ...backQueued,
+        ]);
+        setSkipped((current) => [
+          ...current.filter((other) => !gone.has(other) && !backSkipped.includes(other)),
+          ...backSkipped,
+        ]);
+        // The steps taken on them before this answer no longer apply; a step taken since
+        // is the user's own, and stays to be undone.
+        setLog((current) =>
+          current.filter((other) => !(gone.has(other.id) && other.seq < step.seq)),
+        );
       },
       (code) => {
-        setQueue((current) => [id, ...current.filter((other) => other !== id)]);
+        setQueue((current) => [
+          id,
+          ...alongQueued,
+          ...current.filter((other) => other !== id && !along.has(other)),
+        ]);
+        setSkipped((current) => [...current.filter((other) => !along.has(other)), ...alongSkipped]);
         setLog((current) => current.filter((other) => other.seq !== step.seq));
         // The card comes back with the picker open on the same choice; out of date, it
         // comes back as the core has it now.

@@ -671,6 +671,22 @@ fn an_answer_and_its_undo_return_the_doubts_they_touched() {
         vec![],
     );
 
+    // Each card names the others an answer to it settles, as the answer then does.
+    let together = |id: Id| {
+        let mut ids = cards(&library)
+            .unwrap()
+            .into_iter()
+            .find(|card| card.id == id.to_string())
+            .unwrap()
+            .together;
+        ids.sort();
+        ids
+    };
+    let mut others = vec![first.id.to_string(), third.id.to_string()];
+    others.sort();
+    assert_eq!(together(second.id), others);
+    assert!(together(item.id).is_empty());
+
     // The same project proposed for three sources: one answer settles the three, skipped
     // or not, and says so.
     assert_eq!(

@@ -79,6 +79,11 @@ export interface DoubtCard {
   proposal: string;
   options: DoubtOption[];
   subject: DoubtSubject;
+  /**
+   * The other waiting cards an answer to this one settles too, as the core says (the same
+   * new project proposed for other sources).
+   */
+  together: string[];
 }
 
 /** "Yes, but": another name, icon or colour for a new project. */

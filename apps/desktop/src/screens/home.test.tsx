@@ -168,6 +168,7 @@ const DOUBT: DoubtCard = {
     excluded: [],
     preselected: [],
   },
+  together: [],
 };
 
 function showHome() {

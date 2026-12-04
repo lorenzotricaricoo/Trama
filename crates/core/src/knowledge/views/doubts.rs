@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::{CitationView, Citations, Directory, SourceRow, kind_str};
 use crate::storage::{
     Doubt, DoubtKind, DoubtOption, DoubtState, Evidence, Id, Item, Library, Operation,
-    ProposedChange, Result, Timestamp,
+    ProposedChange, Result, Timestamp, proposed_project_name,
 };
 
 /// A project as a doubt proposes it.
@@ -105,6 +105,10 @@ pub struct DoubtCardView {
     pub proposal: String,
     pub options: Vec<DoubtOptionView>,
     pub subject: DoubtSubjectView,
+    /// The other waiting doubts an answer to this one answers too (`new_project` doubts
+    /// proposing the same project for other sources), so the screen can set them aside
+    /// while the answer is on its way.
+    pub together: Vec<String>,
 }
 
 /// The name of a doubt's kind in the payloads.
@@ -480,6 +484,7 @@ impl Read {
                 .map(|option| self.option(option))
                 .collect(),
             subject,
+            together: Vec::new(),
         }
     }
 }
@@ -553,8 +558,32 @@ pub fn cards(library: &Library) -> Result<Vec<DoubtCardView>> {
         projects,
         now: library.now(),
     };
+    // The doubts answered together: `new_project` doubts proposing the same name, as
+    // `Library::answer_doubt` picks them among the waiting ones.
+    let names: Vec<Option<String>> = doubts
+        .iter()
+        .map(|doubt| {
+            (doubt.kind == DoubtKind::NewProject)
+                .then(|| proposed_project_name(&doubt.question))
+                .flatten()
+        })
+        .collect();
     Ok(doubts
         .iter()
-        .map(|doubt| read.card(doubt, run_version(doubt)))
+        .zip(&names)
+        .map(|(doubt, name)| {
+            let mut card = read.card(doubt, run_version(doubt));
+            if let Some(name) = name {
+                card.together = doubts
+                    .iter()
+                    .zip(&names)
+                    .filter(|(other, other_name)| {
+                        other.id != doubt.id && other_name.as_ref() == Some(name)
+                    })
+                    .map(|(other, _)| other.id.to_string())
+                    .collect();
+            }
+            card
+        })
         .collect())
 }
