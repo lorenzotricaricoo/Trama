@@ -120,19 +120,28 @@ fn publish_count(waiting: trama_core::storage::Result<u32>, send: impl FnOnce(u3
 }
 
 /// How many doubts a run asked and the title of its source, for the notification. A source
-/// that is gone, or has no title yet, gives none; a read that failed is returned, so the
-/// notification is not shown with a count or a name it could not read.
+/// that is gone, or has no title yet, gives none, and so does a title that could not be
+/// read (logged): the notification goes without the name, as the meeting-ready one does. A
+/// count that could not be read is returned, so no notification claims a count it does not
+/// know.
 fn notification_facts(
     asked: trama_core::storage::Result<u32>,
     source: Option<trama_core::storage::Result<Source>>,
 ) -> trama_core::storage::Result<(u32, Option<String>)> {
     let asked = asked?;
-    let title = source
-        .map(found)
-        .transpose()?
-        .flatten()
-        .map(|source| source.title)
-        .filter(|title| !title.is_empty());
+    let title = match source.map(found).transpose() {
+        Ok(source) => source.flatten(),
+        Err(err) => {
+            trama_core::diagnostic!(
+                "WARN",
+                "cannot read the title of the source with new doubts: {}",
+                err.code()
+            );
+            None
+        }
+    }
+    .map(|source| source.title)
+    .filter(|title| !title.is_empty());
     Ok((asked, title))
 }
 
@@ -249,10 +258,11 @@ mod tests {
             id: "x".into(),
         });
         assert_eq!(notification_facts(Ok(1), Some(gone)).unwrap(), (1, None));
-        // Before, a failed count read as 0 and a failed title as none.
+        // Before, a failed count read as 0: now it is an error, and nothing is notified.
         assert!(notification_facts(Err(StorageError::Corrupt("x".into())), None).is_err());
+        // A title that cannot be read only leaves the name out of the notification.
         let failed = Err(StorageError::Corrupt("x".into()));
-        assert!(notification_facts(Ok(1), Some(failed)).is_err());
+        assert_eq!(notification_facts(Ok(1), Some(failed)).unwrap(), (1, None));
     }
 
     #[test]

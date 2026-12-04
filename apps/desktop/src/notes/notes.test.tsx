@@ -16,8 +16,8 @@ const core = vi.hoisted(() => ({
   failingWrites: 0,
   /** While set, create_note waits for it, like a slow disk. */
   createGate: null as Promise<void> | null,
-  /** While set, get_note fails, as when the library can't be read. */
-  readFails: false,
+  /** While set, get_note answers this code, as the command does when it fails. */
+  readError: null as string | null,
 }));
 
 /** Fails if a write should fail now. */
@@ -72,7 +72,9 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'set_note_title':
         return write().then(() => String(args.title).trim());
       case 'get_note':
-        if (core.readFails) return Promise.reject(new Error('storage'));
+        // The command answers a code: `not_found` for a note that is not there.
+        if (core.readError !== null) return Promise.reject(core.readError);
+        if (!core.notes.has(String(args.id))) return Promise.reject('not_found');
         return Promise.resolve(noteOf(String(args.id)));
       case 'trash_source':
         return Promise.resolve();
@@ -157,7 +159,7 @@ beforeEach(() => {
   for (const name of core.handlers.keys()) if (name !== 'knowledge') core.handlers.delete(name);
   core.failingWrites = 0;
   core.createGate = null;
-  core.readFails = false;
+  core.readError = null;
   localStorage.clear();
 });
 
@@ -209,6 +211,26 @@ describe('Notes (flow F3)', () => {
     expect(commands('save_note')).toHaveLength(1);
   });
 
+  it.each([
+    ['not_found', 'It may have been moved to the trash.'],
+    ['invalid_id', 'It may have been moved to the trash.'],
+    ['storage', 'It could not be read just now.'],
+  ])('a note that answers %s when opened says why it can’t be', async (code, message) => {
+    const user = renderApp();
+    await user.keyboard('{Meta>}n{/Meta}');
+    await type('# Weekly sync');
+    await waitFor(() => expect(commands('create_note')).toHaveLength(1));
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    await user.click(within(nav).getByRole('link', { name: 'Sources' }));
+    const list = await screen.findByRole('grid', { name: 'Sources' });
+    core.readError = code;
+    await user.click(within(list).getByRole('row', { name: /Weekly sync/ }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'This note can’t be opened' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
   it('names a note with its title, and formats from the toolbar', async () => {
     const user = renderApp();
     await user.keyboard('{Meta>}n{/Meta}');
@@ -249,7 +271,7 @@ describe('Notes (flow F3)', () => {
     await waitFor(() => expect(title).toBeEnabled());
     await user.type(title, 'Piano Q1');
     await waitFor(() => expect(commands('create_note')).toHaveLength(1));
-    core.readFails = true;
+    core.readError = 'storage';
     await user.click(await screen.findByRole('button', { name: 'More actions' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Move to trash' }));
     await waitFor(() => expect(commands('trash_source')).toHaveLength(1));
