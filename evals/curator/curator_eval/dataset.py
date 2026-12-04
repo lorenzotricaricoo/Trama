@@ -178,6 +178,8 @@ def validate(data_dir: Path) -> list[str]:
                     problems.append(f"{sid}/{typ}[{i}]: missing evidence")
                 elif _squash(ev) not in text:
                     problems.append(f"{sid}/{typ}[{i}]: evidence not found verbatim: {ev!r}")
+                if "recap" in e:
+                    problems += _validate_recap(f"{sid}/{typ}[{i}]", typ, e, text)
                 key = "name" if typ == "people" else "text"
                 if not e.get(key):
                     problems.append(f"{sid}/{typ}[{i}]: missing {key}")
@@ -212,6 +214,22 @@ def validate(data_dir: Path) -> list[str]:
                     elif any(v is not None and v < s["date"] for v in accepted):
                         problems.append(f"{sid}/actions[{i}]: due_on before the source date")
     return problems
+
+
+def _validate_recap(where: str, typ: str, e: dict, text: str) -> list[str]:
+    """An item's ``recap`` (#235): where a long meeting says the item again later, as a
+    model would record its copy (``text``) with its quote (``evidence``). The quote is
+    verbatim, said once, and after the item's own quote. The mock provider and the Rust
+    fake one send it, to check that the copy is folded."""
+    recap = e["recap"]
+    if typ == "people" or not isinstance(recap, dict) or not recap.get("text") or not recap.get("evidence"):
+        return [f"{where}: 'recap' needs a text and an evidence, and only items have one"]
+    quote = _squash(recap["evidence"])
+    if text.count(quote) != 1:
+        return [f"{where}: recap evidence not found verbatim once: {recap['evidence']!r}"]
+    if e.get("evidence") and text.find(quote) <= text.find(_squash(e["evidence"])):
+        return [f"{where}: recap said before the item"]
+    return []
 
 
 def _validate_links(sources: list[dict]) -> list[str]:

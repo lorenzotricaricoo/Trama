@@ -45,6 +45,22 @@ release ([releasing](docs/development/releasing.md)).
   merged projects, the model chosen without the sources from 0.1.0 queued for the
   curator, or the new retention without the audio on hold released.
 
+- A long meeting records fewer copies of what it says twice
+  ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)). The curator reads a
+  long meeting in parts, so a recap at the end, or a fact recorded both as a decision and
+  as a requirement, became two items. After the filter, an item said later whose every
+  word is already in an earlier item of the same kind, in the same order (and with the
+  same owner, state, deadline, project and negation), is now folded into it, without
+  another model call. On the same quote, a decision that says the words of a requirement
+  folds into the requirement, and a requirement into the action that carries it out. The
+  item that stays has the more detailed text, the highest confidence of its kind and the
+  quote where the fact was first said. When in doubt both stay: copies in other words or
+  in another order remain. A known limit: a recap that drops a detail on purpose (a
+  revision said by omission, "pilota a Milano e Roma", later "pilota a Milano") is folded
+  into the detailed item, and the revision is lost. Sources read in one part are not
+  touched. A later reading of the meeting finds the item a copy was folded into, instead
+  of adding the copy back, and does not bring back a copy of an item the user undid.
+
 ### Changed
 
 - Names that differ only in letters beyond ASCII sort together, whatever their case
@@ -81,6 +97,11 @@ release ([releasing](docs/development/releasing.md)).
   links to projects, the profile), the choice of a task's model and the check that a
   source is not in the trash live in the core, with their tests
   ([#229](https://github.com/lorenzotricaricoo/Trama/issues/229)).
+
+- The curator evaluation counts the copies each model leaves (**Copies** in the summary),
+  S25's truth marks its recap, and the `curator_refold` example replays a recorded run
+  through the fold of the copies without calling a model
+  ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)).
 
 ## [0.2.3] - 2026-12-03
 

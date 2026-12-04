@@ -9,11 +9,16 @@
 //! - `assignment`: the projects and the set confidence (plus `new_project`, which the
 //!   evaluation ignores);
 //! - `extraction`: the candidates whose evidence was found, after the parts of a long
-//!   source are merged, in the evaluation's schema;
+//!   source are merged and the copies folded, in the evaluation's schema, with `folded`:
+//!   how many copies the fold took out, of the same kind and of another kind (#235);
 //! - `filter`: one verdict per action and requirement of that extraction, by index.
 //!
 //! A source that fails records `ok: false` for its steps. The example
 //! `curator_eval` runs this against a real provider; the tests run it against a fake one.
+//!
+//! [`refold`] replays recorded lines through the fold of the copies (#235) without calling
+//! anything: the extraction and the filter of a run made before the fold, folded as the
+//! pipeline folds them now (the example `curator_refold`).
 
 use std::collections::HashSet;
 use std::fs::OpenOptions;
@@ -24,7 +29,10 @@ use std::time::Instant;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Curation, KnownProject, Owner, SourceText, SourceType, curate};
+use super::{
+    AssignmentProposal, Curation, Folded, KnownProject, Owner, ProposedItem, SourceText,
+    SourceType, Verdict, curate, evidence, fold, is_date,
+};
 use crate::providers::TaskModelClient;
 use crate::storage::{ItemKind, ItemState};
 
@@ -162,12 +170,13 @@ pub fn run(
                         }
                     }
                     log(&format!(
-                        "{} r{repeat}: {} parts, {} candidates, {} kept, {} unsupported",
+                        "{} r{repeat}: {} parts, {} candidates, {} kept, {} unsupported, {} copies folded",
                         case.id,
                         curation.parts,
                         curation.candidates.len(),
                         curation.items().count(),
-                        curation.unsupported.len()
+                        curation.unsupported.len(),
+                        curation.folded.total()
                     ));
                     lines
                 }
@@ -281,11 +290,14 @@ pub fn lines(curation: &Curation, base: &Value) -> Vec<Value> {
     let (requirements, open_questions) =
         (texts(ItemKind::Requirement), texts(ItemKind::OpenQuestion));
     let has_candidates = !actions.is_empty() || !requirements.is_empty();
-    out.push(line(
+    let mut extraction = line(
         "extraction",
         json!({"people": people, "decisions": decisions, "actions": actions,
                "requirements": requirements, "open_questions": open_questions}),
-    ));
+    );
+    extraction["folded"] = json!({"same_kind": curation.folded.same_kind,
+                                  "other_kind": curation.folded.other_kind});
+    out.push(extraction);
 
     if has_candidates {
         let verdicts = |kind: ItemKind| -> Vec<Value> {
@@ -306,4 +318,155 @@ pub fn lines(curation: &Curation, base: &Value) -> Vec<Value> {
         ));
     }
     out
+}
+
+/// What [`refold`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Refolded {
+    /// Extractions replayed.
+    pub extractions: usize,
+    /// Copies folded away, of the same kind and of another kind.
+    pub folded: Folded,
+    /// Recorded items whose quote is no longer found in the source (left out).
+    pub unsupported: usize,
+}
+
+/// Replays the lines of `calls` (a `calls.jsonl` of a run made before the fold) through
+/// the fold of the copies, and writes them to `<out>/calls.jsonl`: the extraction and the
+/// filter of every successful source, folded as [`curate`] folds them now; the other lines
+/// as they were. The items are rebuilt from the recorded extraction (their quotes are
+/// looked for in the whole source, so a phrase said twice maps to its first place) with
+/// the filter's verdicts. No model is called.
+pub fn refold(cases: &Cases, calls: &Path, out: &Path) -> std::io::Result<Refolded> {
+    let recorded: Vec<Value> = BufReader::new(std::fs::File::open(calls)?)
+        .lines()
+        .map(|line| serde_json::from_str(&line?).map_err(std::io::Error::other))
+        .collect::<std::io::Result<_>>()?;
+    std::fs::create_dir_all(out)?;
+    let mut file = std::fs::File::create(out.join("calls.jsonl"))?;
+    let mut done = Refolded::default();
+    let key = |line: &Value| {
+        (
+            line["model"].clone(),
+            line["source_id"].clone(),
+            line["repeat"].clone(),
+        )
+    };
+    for line in &recorded {
+        let case = cases
+            .sources
+            .iter()
+            .find(|c| line["source_id"] == c.id.as_str());
+        let ok = line["ok"] == true;
+        if line["task"] == "filter" && ok && case.is_some() {
+            // Written with its extraction.
+            continue;
+        }
+        let (true, true, Some(case)) = (line["task"] == "extraction", ok, case) else {
+            writeln!(file, "{line}")?;
+            continue;
+        };
+        let filter = recorded
+            .iter()
+            .rev()
+            .find(|l| l["task"] == "filter" && l["ok"] == true && key(l) == key(line));
+        let source_type = SourceType::parse(&case.source_type).unwrap_or(SourceType::Note);
+        let source = SourceText::from_text(source_type, &case.date, &case.language, &case.text);
+        let (candidates, unsupported) = recorded_items(&source, &line["parsed"], filter);
+        let parts = usize::try_from(line["parts"].as_u64().unwrap_or(1)).unwrap_or(1);
+        let model = line["model"].as_str().unwrap_or_default();
+        let (candidates, folded) = fold::fold(candidates, parts, |kind| {
+            super::thresholds::review_threshold(model, super::thresholds::ReviewKind::Item(kind))
+        });
+        done.extractions += 1;
+        done.unsupported += unsupported;
+        done.folded.same_kind += folded.same_kind;
+        done.folded.other_kind += folded.other_kind;
+        let curation = Curation {
+            model: String::new(),
+            prompt_version: line["prompt_version"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            parts,
+            halvings: 0,
+            assignment: AssignmentProposal::default(),
+            people: Vec::new(),
+            candidates,
+            unsupported: Vec::new(),
+            folded,
+        };
+        let base = json!({"model": line["model"], "source_id": line["source_id"],
+                          "repeat": line["repeat"]});
+        // Without the assignment line, which is written as it was.
+        for mut new in lines(&curation, &base).into_iter().skip(1) {
+            if new["task"] == "extraction" {
+                // The people, the tokens, the cost and the time as recorded.
+                new["parsed"]["people"] = line["parsed"]["people"].clone();
+                for field in ["latency_s", "tokens_in", "tokens_out", "cost_usd"] {
+                    if let Some(value) = line.get(field) {
+                        new[field] = value.clone();
+                    }
+                }
+            }
+            writeln!(file, "{new}")?;
+        }
+    }
+    file.flush()?;
+    Ok(done)
+}
+
+/// The items of a recorded extraction, with the verdicts of its filter line, and how many
+/// were left out because their quote is not in the source.
+fn recorded_items(
+    source: &SourceText,
+    parsed: &Value,
+    filter: Option<&Value>,
+) -> (Vec<ProposedItem>, usize) {
+    let text = |value: &Value| value.as_str().map(str::trim).unwrap_or_default().to_owned();
+    let optional = |value: &Value| value.as_str().map(|s| s.trim().to_owned());
+    let mut items = Vec::new();
+    let mut unsupported = 0;
+    for (kind, name) in [
+        (ItemKind::Decision, "decisions"),
+        (ItemKind::Action, "actions"),
+        (ItemKind::Requirement, "requirements"),
+        (ItemKind::OpenQuestion, "open_questions"),
+    ] {
+        let verdicts = filter.and_then(|f| f["parsed"][name].as_array());
+        for (index, row) in parsed[name].as_array().into_iter().flatten().enumerate() {
+            let quote = row["evidence"].as_str().unwrap_or_default();
+            let Some(found) = evidence::find(source, quote) else {
+                unsupported += 1;
+                continue;
+            };
+            let verdict = verdicts
+                .and_then(|v| v.iter().find(|v| v["index"] == index))
+                .map(|v| Verdict {
+                    keep: v["keep"] != false,
+                    reason: text(&v["reason"]),
+                    confidence: v["confidence"].as_f64().unwrap_or(0.0),
+                });
+            items.push(ProposedItem {
+                kind,
+                text: text(&row["text"]),
+                state: if row["status"] == "closed" {
+                    ItemState::Done
+                } else {
+                    kind.initial_state()
+                },
+                owner: Owner::parse(row["owner"].as_str()),
+                due_on: optional(&row["due_on"]).filter(|d| is_date(d)),
+                decided_on: optional(&row["date"]),
+                reason: optional(&row["reason"]),
+                supersedes: optional(&row["supersedes"]),
+                project: optional(&row["project"]),
+                evidence: found,
+                confidence: row["confidence"].as_f64().unwrap_or(0.0),
+                verdict,
+                part: 0,
+            });
+        }
+    }
+    (items, unsupported)
 }

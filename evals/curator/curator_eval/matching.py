@@ -61,6 +61,7 @@ class TypeResult:
     pairs: list = field(default_factory=list)   # (pred_idx, truth_idx, score, strict_ok)
     unmatched_pred: list = field(default_factory=list)
     unmatched_truth: list = field(default_factory=list)
+    optional_pairs: list = field(default_factory=list)  # (pred_idx, truth_idx) of optional items
 
     def add_field(self, name: str, ok: bool) -> None:
         c = self.fields.setdefault(name, [0, 0])
@@ -124,6 +125,7 @@ def match_type(typ: str, preds: list[dict], truths: list[dict], roster: list[str
         p, t = preds[i], truths[j]
         if t.get("optional"):
             res.absorbed += 1
+            res.optional_pairs.append((i, j))
             continue
         strict_ok = True
         if typ == "people":

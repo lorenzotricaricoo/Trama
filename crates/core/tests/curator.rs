@@ -211,6 +211,30 @@ fn truth_items(truth: &Value, kind: &str) -> Vec<Value> {
         .collect()
 }
 
+/// The copies a model records of the truth items a long meeting says again in its recap
+/// (`recap` in the truth, #235): the recap's text and quote, the item's other fields, at a
+/// lower confidence.
+fn recap_copies(truth: &Value, kind: &str) -> Vec<Value> {
+    let recaps: Vec<&Value> = truth["entities"][kind]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["optional"] != true)
+        .map(|e| &e["recap"])
+        .collect();
+    truth_items(truth, kind)
+        .into_iter()
+        .zip(recaps)
+        .filter(|(_, recap)| recap.is_object())
+        .map(|(mut item, recap)| {
+            item["text"] = recap["text"].clone();
+            item["evidence"] = recap["evidence"].clone();
+            item["confidence"] = json!(0.8);
+            item
+        })
+        .collect()
+}
+
 const INVENTED: &str = "Questa frase non compare da nessuna parte nella fonte originale";
 const WISH: &str = "Prima o poi rifare tutto da capo";
 
@@ -243,9 +267,11 @@ fn truth_responder(
             .find(|(text, _)| part.lines().all(|line| text.contains(line)))
             .expect("a known source")
             .1;
+        // With the copies of the recap quoted in the part, which the curator folds.
         let quoted = |kind: &str| -> Vec<Value> {
             truth_items(truth, kind)
                 .into_iter()
+                .chain(recap_copies(truth, kind))
                 .filter(|item| part.contains(item["evidence"].as_str().unwrap()))
                 .collect()
         };
@@ -397,6 +423,27 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
             "{id}"
         );
         assert!(actions.iter().all(|a| a["evidence"] != INVENTED));
+        // The recap's copies are folded into the items said first, and nothing else is:
+        // the truth items of a source are never copies of one another (#235).
+        let mut recaps = 0;
+        for kind in ["decisions", "actions", "requirements", "open_questions"] {
+            for copy in recap_copies(truth, kind) {
+                recaps += 1;
+                let texts: Vec<&Value> = extraction[kind]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|i| &i["text"])
+                    .collect();
+                assert!(!texts.contains(&&copy["text"]), "{id}: {copy}");
+            }
+        }
+        let folded = &line("extraction")["folded"];
+        assert_eq!(folded["same_kind"], recaps, "{id}");
+        assert_eq!(folded["other_kind"], 0, "{id}");
+        if id == "S25" {
+            assert!(recaps >= 10);
+        }
         // Every deadline of the truth comes out as it went in.
         for expected in truth_items(truth, "actions") {
             let got = actions
