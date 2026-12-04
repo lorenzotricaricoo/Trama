@@ -50,9 +50,10 @@ release ([releasing](docs/development/releasing.md)).
   long meeting in parts, so a recap at the end, or a fact recorded both as a decision and
   as a requirement, became two items. After the filter, an item said later whose every
   word is already in an earlier item of the same kind (and with the same owner, state,
-  deadline, project, numbers and negation) is now folded into it, without another model
-  call; the item that stays has the more detailed text, the highest confidence and the
-  quote where the fact was first said. When in doubt both stay: copies in other words
+  deadline, project and negation) is now folded into it, and so is a decision that says
+  the words of a requirement on the same quote, without another model call; the item
+  that stays has the more detailed text, the highest confidence and the quote where the
+  fact was first said. When in doubt both stay: copies in other words
   remain. Sources read in one part are not touched. A later reading of the meeting finds
   the item a copy was folded into, instead of adding the copy back.
 

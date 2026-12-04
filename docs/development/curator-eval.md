@@ -63,7 +63,9 @@ search, before the call, is the app's job and is not measured here.
 Not measured yet: matching people to known people, and the evidence check (quotes are
 compared with the source by the matcher, not mapped to segments). Splitting is measured
 only by the Rust curator, on S21, S22, S23 and S25 (see [below](#running-the-rust-curator)): the
-Python runner sends every source whole.
+Python runner sends every source whole, and does not fold the copies across parts as the
+app does (#235): its numbers on the long meetings, recorded items and copies above all,
+are not comparable with those of the Rust curator.
 
 The thresholds of [ADR 0009](../adr/0009-curator-pipeline.md#calibration-record) were
 measured on 1–4 minute sources sent whole, in Italian, and the two long meetings failed
@@ -348,6 +350,8 @@ versioned as `curator-v4`, and writes `calls.jsonl` in the format above with
   parts are folded as in the app ([ADR 0009](../adr/0009-curator-pipeline.md), "Copies
   across parts", #235): the extraction line of `calls.jsonl` holds the items left, and
   its `folded` field how many were folded away (`same_kind`, `other_kind`), counts only.
+  A source read in one part is not folded. The fold is repeated until it folds nothing,
+  so folding its result again changes nothing.
   To run only the long meetings, S23 and S25 included:
 
   ```sh
@@ -503,8 +507,8 @@ paid and started by the maintainer, with the same preparation and commands as
   replies differ from the recorded ones, so compare the ranges, not one number)
 - [ ] Right items lost: read, against the transcript, every scored truth item that a
   repeat misses and the run of 3 December found; a fold that took a right item away shows
-  there (in the replay only S25-a7, whose kept copy named the owner "Marina Rosetti", a
-  matcher artifact)
+  there. Count the optional items too: in the replay, two optional items were "lost"
+  only because a copy of another fact had been matched to them before the fold
 - [ ] Update the record with the run, its date and cost; the thresholds change only if
   the precision by band says so
 
