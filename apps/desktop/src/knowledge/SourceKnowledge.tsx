@@ -1,4 +1,3 @@
-import { isTauri } from '@tauri-apps/api/core';
 import { motion } from 'motion/react';
 import { Button, MenuItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
@@ -41,10 +40,9 @@ const SOURCE_KNOWLEDGE: readonly KnowledgeKind[] = ['items', 'projects', 'people
  */
 export function useSourceKnowledge(sourceId: string | undefined, jobs: string) {
   const query = useCoreQuery(
-    () =>
-      isTauri() && sourceId !== undefined ? getSourceKnowledge(sourceId) : Promise.resolve(null),
+    () => (sourceId !== undefined ? getSourceKnowledge(sourceId) : Promise.resolve(null)),
     [sourceId],
-    { kinds: SOURCE_KNOWLEDGE },
+    { kinds: SOURCE_KNOWLEDGE, fallback: null },
   );
   useReadAgainOn(query, jobs);
   return {

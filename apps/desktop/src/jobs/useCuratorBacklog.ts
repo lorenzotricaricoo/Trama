@@ -1,4 +1,4 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
 import { useCoreQuery, useReadAgainOn } from '../knowledge/useCoreQuery';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import type { Job } from './useJobs';
@@ -63,9 +63,9 @@ const BACKLOG: readonly KnowledgeKind[] = ['sources'];
  */
 export function useCuratorBacklog(jobs: readonly Job[]): BacklogRead {
   const query = useCoreQuery(
-    () => (isTauri() ? invoke<CuratorBacklog>('curator_backlog_progress') : Promise.resolve(null)),
+    () => invoke<CuratorBacklog>('curator_backlog_progress'),
     [],
-    { kinds: BACKLOG },
+    { kinds: BACKLOG, fallback: null },
   );
   // A job's state is not knowledge: it reads again without dropping what is shown.
   useReadAgainOn(query, curateKey(jobs));
