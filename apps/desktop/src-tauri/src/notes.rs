@@ -3,12 +3,10 @@
 //! edit updates the open version and when it starts a new one.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::AppHandle;
 use trama_core::import::{ImportReport, MARKDOWN_EXTENSIONS, import_files};
-use trama_core::jobs::lock;
 use trama_core::knowledge::views::SourceRow;
 use trama_core::knowledge::views::trash::{self, SourceCounts};
 use trama_core::storage::{
@@ -16,7 +14,9 @@ use trama_core::storage::{
     SourceListItem, SourceResult, Timestamp, TitleOrigin, Version, title_line,
 };
 
-use crate::jobs::Core;
+use crate::command::{
+    CommandError, CommandResult, NOT_FOUND, blocking, parse_id, with_core, with_library,
+};
 
 /// Most sources returned by one call to [`list_sources`].
 const MAX_SOURCES: u32 = 500;
@@ -118,15 +118,13 @@ pub(crate) fn source_payload(item: &SourceListItem) -> SourcePayload {
 pub(crate) fn with_projects<'a>(
     library: &Library,
     sources: impl IntoIterator<Item = &'a mut SourcePayload>,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     let mut sources: Vec<&mut SourcePayload> = sources.into_iter().collect();
     let ids: Vec<Id> = sources
         .iter()
         .filter_map(|source| Id::parse_str(&source.id).ok())
         .collect();
-    let projects = library
-        .source_projects(&ids)
-        .map_err(|err| err.to_string())?;
+    let projects = library.source_projects(&ids)?;
     for source in &mut sources {
         let of_source = Id::parse_str(&source.id)
             .ok()
@@ -145,15 +143,21 @@ pub(crate) fn with_projects<'a>(
 fn project_filter(
     project: Option<String>,
     without_project: Option<bool>,
-) -> Result<ProjectFilter, String> {
+) -> CommandResult<ProjectFilter> {
     match (project, without_project.unwrap_or(false)) {
-        (Some(_), true) => Err("invalid_project_filter".to_owned()),
-        (Some(id), false) => Ok(ProjectFilter::In(
-            Id::parse_str(&id).map_err(|_| format!("invalid project id {id:?}"))?,
-        )),
+        (Some(_), true) => Err(CommandError::new("invalid_project_filter")),
+        (Some(id), false) => Ok(ProjectFilter::In(parse_id(&id)?)),
         (None, true) => Ok(ProjectFilter::Without),
         (None, false) => Ok(ProjectFilter::Any),
     }
+}
+
+/// A kind of source as the frontend sends it (`meeting` or `note`); `invalid_kind` if it
+/// is neither.
+fn source_kind(kind: Option<String>) -> CommandResult<Option<SourceKind>> {
+    kind.map(|kind| kind.parse::<SourceKind>())
+        .transpose()
+        .map_err(|_| CommandError::new("invalid_kind"))
 }
 
 fn hit_payload(hit: &SearchHit) -> HitPayload {
@@ -176,17 +180,12 @@ fn result_payload(result: &SourceResult) -> SearchResultPayload {
     }
 }
 
-fn parse_id(id: &str) -> Result<Id, String> {
-    Id::parse_str(id).map_err(|_| format!("invalid note id {id:?}"))
-}
-
-/// A note that is not in the trash (`Library::live_source`). A source in the trash is
-/// "<kind> <id> not found" ("meeting <id> not found" for a meeting), an unknown id
-/// "source <id> not found", and a meeting that is not in the trash "note <id> not found".
-fn live_note(library: &Library, id: Id) -> Result<Source, String> {
-    let source = library.live_source(id).map_err(|err| err.to_string())?;
+/// A note that is not in the trash (`Library::live_source`). A source in the trash, an
+/// unknown id and a meeting are all `not_found`.
+fn live_note(library: &Library, id: Id) -> CommandResult<Source> {
+    let source = library.live_source(id)?;
     if source.kind != SourceKind::Note {
-        return Err(format!("note {id} not found"));
+        return Err(CommandError::new(NOT_FOUND));
     }
     Ok(source)
 }
@@ -194,36 +193,37 @@ fn live_note(library: &Library, id: Id) -> Result<Source, String> {
 /// Creates a note with its first title and text, typed before the note existed. An empty
 /// title is left to the summary.
 #[tauri::command]
-pub fn create_note(
-    core: State<'_, Core>,
+pub async fn create_note(
+    app: AppHandle,
     title: Option<String>,
     body: String,
-) -> Result<NotePayload, String> {
-    let mut library = lock(&core.library);
+) -> CommandResult<NotePayload> {
     let title = title_line(title.as_deref().unwrap_or_default());
-    let source = library
-        .create_note(&title, &body)
-        .map_err(|err| err.to_string())?;
-    let version = library
-        .current_version(source.id)
-        .map_err(|err| err.to_string())?;
-    Ok(NotePayload::new(&source, version.as_ref()))
+    with_library(app, move |library| {
+        let source = library.create_note(&title, &body)?;
+        let version = library.current_version(source.id)?;
+        Ok(NotePayload::new(&source, version.as_ref()))
+    })
+    .await
 }
 
-/// Saves the text of a note (autosave). The write is committed before this returns.
+/// Saves the text of a note (autosave). The write is committed before this returns. The
+/// editor sends one save at a time (`notes/autosave.ts`), so saves land in order.
 #[tauri::command]
-pub fn save_note(core: State<'_, Core>, id: String, body: String) -> Result<SavedPayload, String> {
-    let version = lock(&core.library)
-        .save_note(parse_id(&id)?, &body)
-        .map_err(|err| err.to_string())?;
-    Ok(SavedPayload {
-        version_number: version.number,
-        saved_at: version.edited_at,
+pub async fn save_note(app: AppHandle, id: String, body: String) -> CommandResult<SavedPayload> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| {
+        let version = library.save_note(id, &body)?;
+        Ok(SavedPayload {
+            version_number: version.number,
+            saved_at: version.edited_at,
+        })
     })
+    .await
 }
 
 /// Renames a note. An empty title gives the title back to the summary.
-pub fn rename_note(library: &mut Library, id: Id, title: &str) -> Result<Source, String> {
+pub fn rename_note(library: &mut Library, id: Id, title: &str) -> CommandResult<Source> {
     live_note(library, id)?;
     let title = title_line(title);
     let renamed = if title.is_empty() {
@@ -231,25 +231,28 @@ pub fn rename_note(library: &mut Library, id: Id, title: &str) -> Result<Source,
     } else {
         library.set_title(id, &title, TitleOrigin::User)
     };
-    renamed.map_err(|err| err.to_string())
+    Ok(renamed?)
 }
 
 /// Sets the title of a note, as typed above its text; returns the title kept.
 #[tauri::command]
-pub fn set_note_title(core: State<'_, Core>, id: String, title: String) -> Result<String, String> {
+pub async fn set_note_title(app: AppHandle, id: String, title: String) -> CommandResult<String> {
     let id = parse_id(&id)?;
-    rename_note(&mut lock(&core.library), id, &title).map(|source| source.title)
+    with_library(app, move |library| {
+        Ok(rename_note(library, id, &title)?.title)
+    })
+    .await
 }
 
 /// Opens a link of a note's preview in the default browser or mail app. Only web and mail
 /// links: anything else could start a program.
 #[tauri::command]
-pub fn open_link(url: String) -> Result<(), String> {
+pub fn open_link(url: String) -> CommandResult<()> {
     let allowed = ["https://", "http://", "mailto:"]
         .iter()
         .any(|scheme| url.len() > scheme.len() && url[..scheme.len()].eq_ignore_ascii_case(scheme));
     if !allowed || url.chars().any(char::is_control) {
-        return Err("unsupported_link".to_owned());
+        return Err(CommandError::new("unsupported_link"));
     }
     #[cfg(target_os = "macos")]
     let opened = std::process::Command::new("/usr/bin/open")
@@ -263,19 +266,22 @@ pub fn open_link(url: String) -> Result<(), String> {
         Ok(status) if status.success() => Ok(()),
         _ => {
             trama_core::diagnostic!("WARN", "cannot open a link");
-            Err("link_not_opened".to_owned())
+            Err(CommandError::new("link_not_opened"))
         }
     }
 }
 
-/// A note with the text of its current version.
+/// A note with the text of its current version; `not_found` when it is unknown, in the
+/// trash or not a note.
 #[tauri::command]
-pub fn get_note(core: State<'_, Core>, id: String) -> Result<NotePayload, String> {
+pub async fn get_note(app: AppHandle, id: String) -> CommandResult<NotePayload> {
     let id = parse_id(&id)?;
-    let library = lock(&core.library);
-    let source = live_note(&library, id)?;
-    let version = library.current_version(id).map_err(|err| err.to_string())?;
-    Ok(NotePayload::new(&source, version.as_ref()))
+    with_library(app, move |library| {
+        let source = live_note(library, id)?;
+        let version = library.current_version(id)?;
+        Ok(NotePayload::new(&source, version.as_ref()))
+    })
+    .await
 }
 
 /// Sources not in the trash, newest first: all of them, or one `kind` (`meeting` or
@@ -283,21 +289,18 @@ pub fn get_note(core: State<'_, Core>, id: String) -> Result<NotePayload, String
 /// `project` keeps the sources of one project, `withoutProject` those of none. Each source
 /// comes with its projects. Used by the Sources screen.
 #[tauri::command]
-pub fn list_sources(
-    core: State<'_, Core>,
+pub async fn list_sources(
+    app: AppHandle,
     kind: Option<String>,
     before: Option<CursorPayload>,
     limit: Option<u32>,
     project: Option<String>,
     without_project: Option<bool>,
-) -> Result<SourcePagePayload, String> {
-    let kind = kind
-        .map(|kind| kind.parse::<SourceKind>())
-        .transpose()
-        .map_err(|err| err.to_string())?;
+) -> CommandResult<SourcePagePayload> {
+    let kind = source_kind(kind)?;
     let before = before
         .map(|cursor| {
-            Ok::<_, String>(SourceCursor {
+            Ok::<_, CommandError>(SourceCursor {
                 occurred_at: cursor.occurred_at,
                 id: parse_id(&cursor.id)?,
             })
@@ -305,52 +308,46 @@ pub fn list_sources(
         .transpose()?;
     let project = project_filter(project, without_project)?;
     let limit = limit.unwrap_or(MAX_SOURCES).clamp(1, MAX_SOURCES);
-    let library = lock(&core.library);
-    let items = library
-        .list_source_items_in(kind, project, before, limit)
-        .map_err(|err| err.to_string())?;
-    let mut page = page(&items, limit);
-    with_projects(&library, &mut page.sources)?;
-    Ok(page)
+    with_library(app, move |library| {
+        let items = library.list_source_items_in(kind, project, before, limit)?;
+        let mut page = page(&items, limit);
+        with_projects(library, &mut page.sources)?;
+        Ok(page)
+    })
+    .await
 }
 
 /// Sources containing every word of `query` (in the title, the text, the transcript or the
 /// notes typed while recording), best first, optionally of one `kind`, at most `limit`.
 /// Used by Sources and the command bar.
 #[tauri::command]
-pub fn search_sources(
-    core: State<'_, Core>,
+pub async fn search_sources(
+    app: AppHandle,
     query: String,
     kind: Option<String>,
     limit: Option<u32>,
-) -> Result<Vec<SearchResultPayload>, String> {
-    let kind = kind
-        .map(|kind| kind.parse::<SourceKind>())
-        .transpose()
-        .map_err(|err| err.to_string())?;
+) -> CommandResult<Vec<SearchResultPayload>> {
+    let kind = source_kind(kind)?;
     let query: String = query.chars().take(MAX_QUERY_CHARS).collect();
     let limit = limit.unwrap_or(MAX_RESULTS).clamp(1, MAX_RESULTS);
-    let library = lock(&core.library);
-    let results = library
-        .search_sources(&query, kind, limit)
-        .map_err(|err| err.to_string())?;
-    let mut results: Vec<SearchResultPayload> = results.iter().map(result_payload).collect();
-    with_projects(
-        &library,
-        results.iter_mut().map(|result| &mut result.source),
-    )?;
-    Ok(results)
+    with_library(app, move |library| {
+        let results = library.search_sources(&query, kind, limit)?;
+        let mut results: Vec<SearchResultPayload> = results.iter().map(result_payload).collect();
+        with_projects(library, results.iter_mut().map(|result| &mut result.source))?;
+        Ok(results)
+    })
+    .await
 }
 
 /// How many meetings and notes are not in the trash (of one `project`, when given), how
 /// many sources belong to no project, and how many are in the trash.
 #[tauri::command]
-pub fn source_counts(
-    core: State<'_, Core>,
-    project: Option<String>,
-) -> Result<SourceCounts, String> {
+pub async fn source_counts(app: AppHandle, project: Option<String>) -> CommandResult<SourceCounts> {
     let project = project_filter(project, None)?;
-    trash::source_counts(&lock(&core.library), project).map_err(|err| err.to_string())
+    with_library(app, move |library| {
+        Ok(trash::source_counts(library, project)?)
+    })
+    .await
 }
 
 /// A note created by an import.
@@ -410,24 +407,16 @@ fn import_payload(report: &ImportReport) -> ImportPayload {
 /// [`choose_notes_to_import`]. Runs away from the main thread; the library is held only
 /// while each batch is stored.
 #[tauri::command]
-pub async fn import_notes(
-    core: State<'_, Core>,
-    paths: Vec<String>,
-) -> Result<ImportPayload, String> {
-    let library = Arc::clone(&core.library);
+pub async fn import_notes(app: AppHandle, paths: Vec<String>) -> CommandResult<ImportPayload> {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    let report = tauri::async_runtime::spawn_blocking(move || import_files(&paths, &library))
-        .await
-        .map_err(|_| {
-            trama_core::diagnostic!("WARN", "the import did not finish");
-            crate::settings::INTERNAL_ERROR.to_owned()
-        })?
-        .map_err(|err| {
+    with_core(app, move |_, core| {
+        let report = import_files(&paths, &core.library).inspect_err(|err| {
             trama_core::diagnostic!("WARN", "cannot import notes: {}", err.code());
-            err.to_string()
         })?;
-    trama_core::import::queue_curations(&core.runner, &report);
-    Ok(import_payload(&report))
+        trama_core::import::queue_curations(&core.runner, &report);
+        Ok(import_payload(&report))
+    })
+    .await
 }
 
 /// Asks for Markdown files to import, in the system's open panel; empty when cancelled.
@@ -438,8 +427,8 @@ pub async fn choose_notes_to_import(
     app: AppHandle,
     title: String,
     filter: String,
-) -> Result<Vec<String>, String> {
-    crate::settings::blocking(app, move |app| {
+) -> CommandResult<Vec<String>> {
+    blocking(app, move |app| {
         use tauri_plugin_dialog::DialogExt;
         let picked = app
             .dialog()
@@ -551,6 +540,31 @@ mod tests {
         assert!(rename_note(&mut library, Id::now_v7(), "x").is_err());
     }
 
+    /// The note page tells a note that is gone from a read that failed by the code alone.
+    #[test]
+    fn a_note_that_is_not_there_is_not_found() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let not_found = Err(CommandError::new(NOT_FOUND));
+        assert_eq!(live_note(&library, Id::now_v7()).map(drop), not_found);
+        let meeting = library.create_meeting("it", 0).unwrap();
+        assert_eq!(live_note(&library, meeting.id).map(drop), not_found);
+        let note = library.create_note("Kickoff", "text").unwrap();
+        assert!(live_note(&library, note.id).is_ok());
+        library.trash(note.id).unwrap();
+        assert_eq!(live_note(&library, note.id).map(drop), not_found);
+
+        assert_eq!(
+            source_kind(Some("video".into())),
+            Err(CommandError::new("invalid_kind"))
+        );
+        assert_eq!(source_kind(Some("note".into())), Ok(Some(SourceKind::Note)));
+        assert_eq!(
+            project_filter(Some("nope".into()), None),
+            Err(CommandError::new("invalid_id"))
+        );
+    }
+
     #[test]
     fn only_web_and_mail_links_open() {
         for url in [
@@ -560,7 +574,10 @@ mod tests {
             "ssh://h",
             "x",
         ] {
-            assert_eq!(open_link(url.into()).unwrap_err(), "unsupported_link");
+            assert_eq!(
+                open_link(url.into()).unwrap_err().code(),
+                "unsupported_link"
+            );
         }
     }
 

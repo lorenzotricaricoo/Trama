@@ -260,6 +260,16 @@ fn work<R: Runtime>(app: &AppHandle<R>, icon: &TrayIcon<R>, updates: &Receiver<U
     }
 }
 
+/// The title of a meeting being processed: empty while it has none, or once it is gone; a
+/// read that failed is returned, to be logged.
+fn row_title(
+    read: trama_core::storage::Result<trama_core::storage::Source>,
+) -> trama_core::storage::Result<String> {
+    Ok(crate::command::found(read)?
+        .map(|source| source.title)
+        .unwrap_or_default())
+}
+
 /// Reads what the menu shows.
 fn read_model<R: Runtime>(app: &AppHandle<R>) -> Model {
     let state = app.state::<Activity>().state().clone();
@@ -284,10 +294,15 @@ fn read_model<R: Runtime>(app: &AppHandle<R>) -> Model {
     if let Some(core) = app.try_state::<crate::jobs::Core>() {
         let library = lock(&core.library);
         for row in &mut processing {
-            row.title = library
-                .source(row.meeting_id)
-                .map(|source| source.title)
-                .unwrap_or_default();
+            row.title = row_title(library.source(row.meeting_id)).unwrap_or_else(|err| {
+                trama_core::diagnostic!(
+                    "WARN",
+                    "cannot read the title of meeting {}: {}",
+                    row.meeting_id,
+                    err.code()
+                );
+                String::new()
+            });
         }
         match library.list_sources(Some(SourceKind::Meeting), None, LATEST_MEETINGS) {
             Ok(sources) => {
@@ -556,6 +571,21 @@ mod tests {
             title: title.to_owned(),
             job,
         }
+    }
+
+    /// A meeting that is gone has no title; a read that failed is not taken for that.
+    #[test]
+    fn a_failed_title_read_is_not_an_untitled_meeting() {
+        use trama_core::storage::{Library, StorageError};
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let meeting = library.create_meeting("it", 0).unwrap();
+        library
+            .set_title(meeting.id, "Weekly", trama_core::storage::TitleOrigin::User)
+            .unwrap();
+        assert_eq!(row_title(library.source(meeting.id)).unwrap(), "Weekly");
+        assert_eq!(row_title(library.source(Id::now_v7())).unwrap(), "");
+        assert!(row_title(Err(StorageError::Corrupt("x".into()))).is_err());
     }
 
     fn idle() -> Model {

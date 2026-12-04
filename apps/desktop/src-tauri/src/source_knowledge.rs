@@ -7,51 +7,53 @@
 //! removed (ADR 0009, "What the user can do"). Its rules are the core's
 //! (`trama_core::knowledge::edits`).
 
-use tauri::State;
-use trama_core::jobs::lock;
+use tauri::AppHandle;
 use trama_core::knowledge::edits;
 use trama_core::knowledge::views::source::{self, SourceKnowledge};
 use trama_core::storage::{Id, Library};
 
-use crate::jobs::Core;
-use crate::knowledge::{edit_error, parse_id, undo_id, view_error};
+use crate::command::{CommandResult, parse_id, with_library};
+use crate::knowledge::undo_id;
 
 /// Everything the meeting page and the note page show of the curator's work on a source:
 /// the core's read model (`trama_core::knowledge::views::source`).
-pub fn source_knowledge(library: &Library, id: Id) -> Result<SourceKnowledge, String> {
-    source::source_knowledge(library, id).map_err(view_error)
+pub fn source_knowledge(library: &Library, id: Id) -> CommandResult<SourceKnowledge> {
+    Ok(source::source_knowledge(library, id)?)
 }
 
 /// What the curator made of a source (`source_not_found` when it is in the trash).
 #[tauri::command]
-pub fn get_source_knowledge(core: State<'_, Core>, id: String) -> Result<SourceKnowledge, String> {
-    source_knowledge(&lock(&core.library), parse_id(&id)?)
+pub async fn get_source_knowledge(app: AppHandle, id: String) -> CommandResult<SourceKnowledge> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| source_knowledge(library, id)).await
 }
 
 /// Links a source to a project; returns the change to undo.
 #[tauri::command]
-pub fn assign_source_project(
-    core: State<'_, Core>,
+pub async fn assign_source_project(
+    app: AppHandle,
     source_id: String,
     project_id: String,
-) -> Result<Option<String>, String> {
+) -> CommandResult<Option<String>> {
     let (source_id, project_id) = (parse_id(&source_id)?, parse_id(&project_id)?);
-    edits::assign(&mut lock(&core.library), source_id, project_id)
-        .map(undo_id)
-        .map_err(edit_error)
+    with_library(app, move |library| {
+        Ok(undo_id(edits::assign(library, source_id, project_id)?))
+    })
+    .await
 }
 
 /// Takes a source out of a project; returns the change to undo.
 #[tauri::command]
-pub fn unassign_source_project(
-    core: State<'_, Core>,
+pub async fn unassign_source_project(
+    app: AppHandle,
     source_id: String,
     project_id: String,
-) -> Result<Option<String>, String> {
+) -> CommandResult<Option<String>> {
     let (source_id, project_id) = (parse_id(&source_id)?, parse_id(&project_id)?);
-    edits::unassign(&mut lock(&core.library), source_id, project_id)
-        .map(undo_id)
-        .map_err(edit_error)
+    with_library(app, move |library| {
+        Ok(undo_id(edits::unassign(library, source_id, project_id)?))
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -59,6 +61,7 @@ mod tests {
     //! The view itself is tested in the core (`crates/core/tests/views*.rs`); here, that
     //! the command returns the core's view, and its error codes.
     use super::*;
+    use crate::command::CommandError;
 
     #[test]
     fn the_command_returns_the_core_view() {
@@ -72,7 +75,7 @@ mod tests {
         library.trash(note).unwrap();
         assert_eq!(
             source_knowledge(&library, note),
-            Err("source_not_found".to_owned())
+            Err(CommandError::new("source_not_found"))
         );
     }
 }

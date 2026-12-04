@@ -12,7 +12,8 @@ use trama_core::storage::{
     check_provider_input,
 };
 
-use crate::settings::{INVALID_SETTING, blocking, storage_code};
+use crate::command::{CommandError, CommandResult, blocking, core};
+use crate::settings::{INVALID_SETTING, storage_code};
 
 /// A model of a provider, as the frontend sees it. Prices are per million tokens in
 /// millionths of the currency unit.
@@ -134,17 +135,19 @@ pub struct ModelSettingsInput {
 }
 
 /// A provider error as a code for the frontend and diagnostics.
-fn provider_code(err: ProviderError) -> String {
+fn provider_code(err: ProviderError) -> CommandError {
     trama_core::diagnostic!("WARN", "provider operation failed: {}", err.code());
-    err.code().to_owned()
+    CommandError::new(err.code())
 }
 
-fn parse_id(id: &str) -> Result<Id, String> {
-    Id::parse_str(id).map_err(|_| INVALID_SETTING.to_owned())
+/// An id of Settings: one that is not an id is a value that can't be saved
+/// (`invalid_setting`, which Settings translates).
+fn parse_id(id: &str) -> CommandResult<Id> {
+    crate::command::parse_id(id).map_err(|_| CommandError::new(INVALID_SETTING))
 }
 
-fn parse_task(task: &str) -> Result<ModelTask, String> {
-    task.parse().map_err(|_| INVALID_SETTING.to_owned())
+fn parse_task(task: &str) -> CommandResult<ModelTask> {
+    task.parse().map_err(|_| CommandError::new(INVALID_SETTING))
 }
 
 fn has_key(provider: &Provider) -> bool {
@@ -156,9 +159,9 @@ fn has_key(provider: &Provider) -> bool {
     })
 }
 
-fn provider_payload(app: &AppHandle, provider: &Provider) -> Result<ProviderPayload, String> {
+fn provider_payload(app: &AppHandle, provider: &Provider) -> CommandResult<ProviderPayload> {
     let models = {
-        let core = crate::jobs::core_state(app)?;
+        let core = core(app)?;
         let library = lock(&core.library);
         library.provider_models(provider.id).map_err(storage_code)?
     };
@@ -175,10 +178,10 @@ fn provider_payload(app: &AppHandle, provider: &Provider) -> Result<ProviderPayl
 
 /// Every provider with its models.
 #[tauri::command]
-pub async fn list_providers(app: AppHandle) -> Result<Vec<ProviderPayload>, String> {
+pub async fn list_providers(app: AppHandle) -> CommandResult<Vec<ProviderPayload>> {
     blocking(app, |app| {
         let providers = {
-            let core = crate::jobs::core_state(app)?;
+            let core = core(app)?;
             let library = lock(&core.library);
             library.providers().map_err(storage_code)?
         };
@@ -192,13 +195,13 @@ pub async fn list_providers(app: AppHandle) -> Result<Vec<ProviderPayload>, Stri
 
 /// Adds a provider; its key, if typed, goes to the Keychain.
 #[tauri::command]
-pub async fn add_provider(app: AppHandle, input: ProviderInput) -> Result<ProviderPayload, String> {
+pub async fn add_provider(app: AppHandle, input: ProviderInput) -> CommandResult<ProviderPayload> {
     blocking(app, move |app| {
         if let Some(code) = check_provider_input(&input.name, &input.base_url) {
-            return Err(code.to_owned());
+            return Err(CommandError::new(code));
         }
         let provider = {
-            let core = crate::jobs::core_state(app)?;
+            let core = core(app)?;
             let mut library = lock(&core.library);
             let new = NewProvider {
                 name: input.name.clone(),
@@ -221,14 +224,14 @@ pub async fn update_provider(
     app: AppHandle,
     id: String,
     input: ProviderInput,
-) -> Result<ProviderPayload, String> {
+) -> CommandResult<ProviderPayload> {
     blocking(app, move |app| {
         let id = parse_id(&id)?;
         if let Some(code) = check_provider_input(&input.name, &input.base_url) {
-            return Err(code.to_owned());
+            return Err(CommandError::new(code));
         }
         let provider = {
-            let core = crate::jobs::core_state(app)?;
+            let core = core(app)?;
             let mut library = lock(&core.library);
             providers::update_provider(
                 &mut library,
@@ -247,10 +250,10 @@ pub async fn update_provider(
 
 /// Removes a provider, its models, its task choices and its Keychain item.
 #[tauri::command]
-pub async fn remove_provider(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn remove_provider(app: AppHandle, id: String) -> CommandResult<()> {
     blocking(app, move |app| {
         let id = parse_id(&id)?;
-        let core = crate::jobs::core_state(app)?;
+        let core = core(app)?;
         let mut library = lock(&core.library);
         providers::remove_provider(&mut library, &Keychain, id).map_err(provider_code)
     })
@@ -259,10 +262,10 @@ pub async fn remove_provider(app: AppHandle, id: String) -> Result<(), String> {
 
 /// Tests the connection by reading the provider's model catalogue, and stores it.
 #[tauri::command]
-pub async fn test_provider(app: AppHandle, id: String) -> Result<ProviderPayload, String> {
+pub async fn test_provider(app: AppHandle, id: String) -> CommandResult<ProviderPayload> {
     blocking(app, move |app| {
         let id = parse_id(&id)?;
-        let library = crate::jobs::core_state(app)?.library.clone();
+        let library = core(app)?.library.clone();
         // A quick answer matters more than retries while the user waits.
         let config = ClientConfig {
             timeout: std::time::Duration::from_secs(20),
@@ -284,10 +287,10 @@ pub async fn test_provider(app: AppHandle, id: String) -> Result<ProviderPayload
 pub async fn set_model_settings(
     app: AppHandle,
     input: ModelSettingsInput,
-) -> Result<ModelPayload, String> {
+) -> CommandResult<ModelPayload> {
     blocking(app, move |app| {
         let provider_id = parse_id(&input.provider_id)?;
-        let core = crate::jobs::core_state(app)?;
+        let core = core(app)?;
         let mut library = lock(&core.library);
         library
             .set_model_overrides(
@@ -331,9 +334,9 @@ pub fn recommended_models() -> Vec<RecommendedModelPayload> {
 
 /// The model chosen for each task that has one.
 #[tauri::command]
-pub async fn task_models(app: AppHandle) -> Result<Vec<TaskModelPayload>, String> {
+pub async fn task_models(app: AppHandle) -> CommandResult<Vec<TaskModelPayload>> {
     blocking(app, |app| {
-        let core = crate::jobs::core_state(app)?;
+        let core = core(app)?;
         let choices = lock(&core.library).task_models().map_err(storage_code)?;
         Ok(choices
             .into_iter()
@@ -354,10 +357,10 @@ pub async fn set_task_model(
     app: AppHandle,
     task: String,
     choice: Option<TaskModelPayload>,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     blocking(app, move |app| {
         let task = parse_task(&task)?;
-        let core = crate::jobs::core_state(app)?;
+        let core = core(app)?;
         let chosen = choice.is_some();
         let choice = match &choice {
             Some(choice) => Some((parse_id(&choice.provider_id)?, choice.model_id.as_str())),

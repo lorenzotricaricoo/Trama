@@ -473,7 +473,7 @@ describe('Meeting page: when it cannot be read', () => {
   });
 
   it('says the meeting is missing only when the core does not find it', async () => {
-    core.meetingError = `source ${MEETING_ID} not found`;
+    core.meetingError = 'not_found';
     show();
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Meeting not found' }),
@@ -482,7 +482,7 @@ describe('Meeting page: when it cannot be read', () => {
   });
 
   it('offers to try again when reading fails, and shows the meeting once it works', async () => {
-    core.meetingError = 'database is locked';
+    core.meetingError = 'storage';
     const { user } = show();
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByText('Cannot open this meeting')).toBeInTheDocument();
@@ -500,7 +500,7 @@ describe('Meeting page: when it cannot be read', () => {
     const { onNotice } = showWithJobs([transcribing('running')]);
     await screen.findByRole('heading', { level: 1, name: 'Roadmap sync' });
 
-    core.meetingError = 'database is locked';
+    core.meetingError = 'storage';
     await changed('sources');
     await waitFor(() =>
       expect(onNotice).toHaveBeenLastCalledWith('Cannot read the meeting again.', {
@@ -521,7 +521,7 @@ describe('Meeting page: when it cannot be read', () => {
   });
 
   it('goes back to the meeting when a read finds it again after it was missing', async () => {
-    core.meetingError = `source ${MEETING_ID} not found`;
+    core.meetingError = 'not_found';
     showWithJobs([transcribing('queued')]);
     await screen.findByRole('heading', { level: 1, name: 'Meeting not found' });
 

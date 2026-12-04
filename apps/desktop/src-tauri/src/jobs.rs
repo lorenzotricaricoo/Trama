@@ -4,20 +4,11 @@
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
-use trama_core::jobs::{JobEvent, Runner, SharedLibrary, lock};
-use trama_core::storage::{Id, Job, KnowledgeKind, Library, PageSubject, StorageError};
+use tauri::{AppHandle, Emitter, Runtime};
+use trama_core::jobs::{JobEvent, Runner, SharedLibrary};
+use trama_core::storage::{Id, Job, KnowledgeKind, Library, PageSubject};
 
-/// A refused job as the frontend reads it: the code of the missing audio, which the
-/// meeting page translates, or the error's text as before.
-pub(crate) fn job_storage_error(err: trama_core::storage::StorageError) -> String {
-    match err {
-        trama_core::storage::StorageError::MeetingAudioDeleted => {
-            trama_core::transcription::error_code::AUDIO_MISSING.to_owned()
-        }
-        other => other.to_string(),
-    }
-}
+use crate::command::{CommandResult, found, parse_id, with_core, with_library};
 
 /// Name of the event sent to the frontend for every job change.
 pub const JOB_EVENT: &str = "job";
@@ -30,15 +21,6 @@ pub const JOBS_CHANGED_EVENT: &str = "jobs-changed";
 pub struct Core {
     pub library: SharedLibrary,
     pub runner: Runner,
-}
-
-/// Code of a command that needs the library when none could be opened at start.
-pub const NO_LIBRARY: &str = "storage";
-
-/// The library and the runner; `storage` if no library could be opened at start, so a
-/// command fails with a code instead of a panic.
-pub fn core_state<R: Runtime>(app: &AppHandle<R>) -> Result<State<'_, Core>, String> {
-    app.try_state::<Core>().ok_or_else(|| NO_LIBRARY.to_owned())
 }
 
 /// A job as the frontend sees it.
@@ -149,10 +131,6 @@ pub fn event_sink<R: Runtime>(app: AppHandle<R>) -> Arc<dyn trama_core::jobs::Ev
     Arc::new(DesktopEvents(app))
 }
 
-fn parse_id(id: &str) -> Result<Id, String> {
-    Id::parse_str(id).map_err(|_| format!("invalid job id {id:?}"))
-}
-
 /// Tells the frontend to read [`active_jobs`] again: a source went to the trash or came
 /// back, and the jobs that wait for it with it are shown or hidden (#171). No job event
 /// says so, since the jobs themselves did not change.
@@ -165,22 +143,24 @@ pub fn jobs_changed<R: Runtime>(app: &AppHandle<R>) {
 /// Queued and running jobs, to show progress after the window opens. Jobs that wait
 /// for their source in the trash are left out.
 #[tauri::command]
-pub fn active_jobs(core: State<'_, Core>) -> Result<Vec<JobPayload>, String> {
-    let jobs = lock(&core.library)
-        .active_jobs_outside_the_trash()
-        .map_err(|err| err.to_string())?;
-    Ok(jobs.iter().map(|job| JobPayload::new(job, None)).collect())
+pub async fn active_jobs(app: AppHandle) -> CommandResult<Vec<JobPayload>> {
+    with_library(app, |library| {
+        let jobs = library.active_jobs_outside_the_trash()?;
+        Ok(jobs.iter().map(|job| JobPayload::new(job, None)).collect())
+    })
+    .await
 }
 
 /// Queues a failed or cancelled job again. A transcription whose audio was deleted is
 /// refused with `audio_missing`.
 #[tauri::command]
-pub fn retry_job(core: State<'_, Core>, id: String) -> Result<JobPayload, String> {
-    let job = core
-        .runner
-        .retry(parse_id(&id)?)
-        .map_err(job_storage_error)?;
-    Ok(JobPayload::new(&job, None))
+pub async fn retry_job(app: AppHandle, id: String) -> CommandResult<JobPayload> {
+    let id = parse_id(&id)?;
+    with_core(app, move |_, core| {
+        let job = core.runner.retry(id)?;
+        Ok(JobPayload::new(&job, None))
+    })
+    .await
 }
 
 /// What a job works on, as the activity list names it (#200): a source, with the
@@ -212,14 +192,7 @@ pub fn job_targets_in(
     library: &Library,
     ids: &[Id],
 ) -> trama_core::storage::Result<Vec<JobTargetPayload>> {
-    /// `None` when it is gone: only that may be left out.
-    fn found<T>(read: trama_core::storage::Result<T>) -> trama_core::storage::Result<Option<T>> {
-        match read {
-            Ok(value) => Ok(Some(value)),
-            Err(StorageError::NotFound { .. }) => Ok(None),
-            Err(err) => Err(err),
-        }
-    }
+    // `found`: `None` when it is gone; only that may be left out.
     let mut targets = Vec::with_capacity(ids.len());
     for &id in ids {
         if let Some(item) = library.source_items(&[id])?.first() {
@@ -255,26 +228,24 @@ pub fn job_targets_in(
 
 /// What the jobs of `ids` (their `targetId`) work on, for the activity list (#200).
 #[tauri::command]
-pub fn job_targets(
-    core: State<'_, Core>,
-    ids: Vec<String>,
-) -> Result<Vec<JobTargetPayload>, String> {
+pub async fn job_targets(app: AppHandle, ids: Vec<String>) -> CommandResult<Vec<JobTargetPayload>> {
     let ids = ids
         .iter()
         .map(|id| parse_id(id))
-        .collect::<Result<Vec<_>, _>>()?;
-    job_targets_in(&lock(&core.library), &ids).map_err(|err| err.to_string())
+        .collect::<CommandResult<Vec<_>>>()?;
+    with_library(app, move |library| Ok(job_targets_in(library, &ids)?)).await
 }
 
 /// Cancels a queued or running job. Its last event says it was cancelled: a running one
 /// stops at its next check and stores nothing (#200).
 #[tauri::command]
-pub fn cancel_job(core: State<'_, Core>, id: String) -> Result<JobPayload, String> {
-    let job = core
-        .runner
-        .cancel(parse_id(&id)?)
-        .map_err(|err| err.to_string())?;
-    Ok(JobPayload::new(&job, None))
+pub async fn cancel_job(app: AppHandle, id: String) -> CommandResult<JobPayload> {
+    let id = parse_id(&id)?;
+    with_core(app, move |_, core| {
+        let job = core.runner.cancel(id)?;
+        Ok(JobPayload::new(&job, None))
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -389,6 +360,9 @@ mod tests {
     #[test]
     fn retry_refusal_for_deleted_audio_keeps_the_transcription_code() {
         let err = trama_core::storage::StorageError::MeetingAudioDeleted;
-        assert_eq!(job_storage_error(err), "audio_missing");
+        assert_eq!(
+            crate::command::CommandError::from(err).code(),
+            "audio_missing"
+        );
     }
 }

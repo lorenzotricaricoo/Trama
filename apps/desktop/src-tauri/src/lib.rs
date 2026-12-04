@@ -6,6 +6,7 @@
 mod activity;
 mod background;
 mod backlog;
+mod command;
 mod dock_icon;
 mod doubts;
 mod history;

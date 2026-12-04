@@ -11,6 +11,8 @@ use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+use crate::command::{CommandError, CommandResult};
+
 /// Error codes of this module; the interface translates them.
 pub mod error_code {
     /// macOS or Trama already uses the shortcut.
@@ -83,7 +85,7 @@ impl GlobalShortcut {
 }
 
 /// Registers `shortcut` to start and stop recording.
-fn register<R: Runtime>(app: &AppHandle<R>, shortcut: &str) -> Result<(), String> {
+fn register<R: Runtime>(app: &AppHandle<R>, shortcut: &str) -> CommandResult<()> {
     app.global_shortcut()
         .on_shortcut(shortcut, |app, _, event| {
             if event.state == ShortcutState::Pressed {
@@ -92,7 +94,7 @@ fn register<R: Runtime>(app: &AppHandle<R>, shortcut: &str) -> Result<(), String
         })
         .map_err(|_| {
             trama_core::diagnostic!("WARN", "cannot register the global shortcut");
-            error_code::TAKEN.to_owned()
+            CommandError::new(error_code::TAKEN)
         })
 }
 
@@ -115,10 +117,10 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, shortcut: &str) {
 pub fn replace<R: Runtime>(
     app: &AppHandle<R>,
     shortcut: &str,
-    save: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
+    save: impl FnOnce() -> CommandResult<()>,
+) -> CommandResult<()> {
     if is_reserved(shortcut) {
-        return Err(error_code::RESERVED.to_owned());
+        return Err(CommandError::new(error_code::RESERVED));
     }
     let state = app.state::<GlobalShortcut>();
     let current = state.registered();

@@ -5,35 +5,21 @@
 //!
 //! A meeting that is recording or being transcribed can't be moved to the trash: its
 //! audio is still being written or read. The core refuses it (`SourceBusy`) and the
-//! command maps that to [`SOURCE_RECORDING`] or [`SOURCE_TRANSCRIBING`]; stopping the
-//! recording, or cancelling the transcription, makes it possible.
+//! command answers `source_recording` or `source_transcribing` (see `command.rs`);
+//! stopping the recording, or cancelling the transcription, makes it possible.
 
-use tauri::{AppHandle, Runtime, State};
+use tauri::{AppHandle, Runtime};
 use trama_core::jobs::{SharedLibrary, lock};
 use trama_core::knowledge::views::trash::{self, TrashedSource};
-use trama_core::storage::{Id, Library, SourceBusy, StorageError};
+use trama_core::storage::{Id, Library, StorageError};
 
-use crate::jobs::Core;
-use crate::knowledge::storage_error;
-
-/// Code of a meeting that can't go to the trash while it records.
-pub const SOURCE_RECORDING: &str = "source_recording";
-/// Code of a meeting that can't go to the trash while it is transcribed.
-pub const SOURCE_TRANSCRIBING: &str = "source_transcribing";
-
-fn parse_id(id: &str) -> Result<Id, String> {
-    Id::parse_str(id).map_err(|_| format!("invalid source id {id:?}"))
-}
+use crate::command::{CommandResult, parse_id, with_core, with_library};
 
 /// Moves a source to the trash. The core refuses a meeting that is recording, or being
-/// transcribed by a job, with a typed error; it becomes [`SOURCE_RECORDING`] or
-/// [`SOURCE_TRANSCRIBING`]. A source already in the trash stays there.
-pub fn move_to_trash(library: &mut Library, id: Id) -> Result<(), String> {
-    library.trash(id).map_err(|err| match err {
-        StorageError::SourceBusy(SourceBusy::Recording) => SOURCE_RECORDING.to_owned(),
-        StorageError::SourceBusy(SourceBusy::Transcribing) => SOURCE_TRANSCRIBING.to_owned(),
-        other => storage_error(other),
-    })
+/// transcribed by a job, with a typed error; it becomes `source_recording` or
+/// `source_transcribing`. A source already in the trash stays there.
+pub fn move_to_trash(library: &mut Library, id: Id) -> CommandResult<()> {
+    Ok(library.trash(id)?)
 }
 
 /// Deletes the audio of purged meetings that is still on disk, and keeps what could not
@@ -76,8 +62,8 @@ pub fn delete_pending_audio(library: &SharedLibrary) {
 
 /// Deletes a source in the trash for good, now. Its audio is queued for deletion with the
 /// rows; [`delete_pending_audio`] removes it.
-pub fn delete_for_good(library: &mut Library, id: Id) -> Result<(), String> {
-    library.delete_for_good(id).map_err(storage_error)?;
+pub fn delete_for_good(library: &mut Library, id: Id) -> CommandResult<()> {
+    library.delete_for_good(id)?;
     Ok(())
 }
 
@@ -91,8 +77,8 @@ pub fn purge_expired(library: &mut Library) -> Result<usize, StorageError> {
 
 /// The sources in the trash, most recently trashed first: the core's read model
 /// (`trama_core::knowledge::views::trash`).
-pub fn trash_list(library: &Library) -> Result<Vec<TrashedSource>, String> {
-    trash::trash_list(library).map_err(storage_error)
+pub fn trash_list(library: &Library) -> CommandResult<Vec<TrashedSource>> {
+    Ok(trash::trash_list(library)?)
 }
 
 /// Tells the menu bar item, which lists the latest meetings, that the sources changed,
@@ -102,44 +88,51 @@ fn sources_changed<R: Runtime>(app: &AppHandle<R>) {
     crate::jobs::jobs_changed(app);
 }
 
-/// Moves a meeting or a note to the trash. Refused with [`SOURCE_RECORDING`] or
-/// [`SOURCE_TRANSCRIBING`] for a meeting that is not done.
+/// Moves a meeting or a note to the trash. Refused with `source_recording` or
+/// `source_transcribing` for a meeting that is not done.
 #[tauri::command]
-pub fn trash_source(app: AppHandle, core: State<'_, Core>, id: String) -> Result<(), String> {
-    move_to_trash(&mut lock(&core.library), parse_id(&id)?)?;
-    sources_changed(&app);
-    Ok(())
+pub async fn trash_source(app: AppHandle, id: String) -> CommandResult<()> {
+    let id = parse_id(&id)?;
+    with_core(app, move |app, core| {
+        move_to_trash(&mut lock(&core.library), id)?;
+        sources_changed(app);
+        Ok(())
+    })
+    .await
 }
 
 /// Takes a source out of the trash; what trashing it hid comes back.
 #[tauri::command]
-pub fn restore_source(app: AppHandle, core: State<'_, Core>, id: String) -> Result<(), String> {
-    lock(&core.library)
-        .restore(parse_id(&id)?)
-        .map_err(storage_error)?;
-    // Jobs on the source waited while it was in the trash.
-    core.runner.notify();
-    sources_changed(&app);
-    Ok(())
+pub async fn restore_source(app: AppHandle, id: String) -> CommandResult<()> {
+    let id = parse_id(&id)?;
+    with_core(app, move |app, core| {
+        lock(&core.library).restore(id)?;
+        // Jobs on the source waited while it was in the trash.
+        core.runner.notify();
+        sources_changed(app);
+        Ok(())
+    })
+    .await
 }
 
-/// Deletes a source in the trash for good, now. It can't be undone.
+/// Deletes a source in the trash for good, now. It can't be undone. Its audio folders are
+/// deleted after the library is unlocked.
 #[tauri::command]
-pub fn delete_source_for_good(
-    app: AppHandle,
-    core: State<'_, Core>,
-    id: String,
-) -> Result<(), String> {
-    delete_for_good(&mut lock(&core.library), parse_id(&id)?)?;
-    delete_pending_audio(&core.library);
-    sources_changed(&app);
-    Ok(())
+pub async fn delete_source_for_good(app: AppHandle, id: String) -> CommandResult<()> {
+    let id = parse_id(&id)?;
+    with_core(app, move |app, core| {
+        delete_for_good(&mut lock(&core.library), id)?;
+        delete_pending_audio(&core.library);
+        sources_changed(app);
+        Ok(())
+    })
+    .await
 }
 
 /// The sources in the trash, for the Trash filter of Sources.
 #[tauri::command]
-pub fn list_trash(core: State<'_, Core>) -> Result<Vec<TrashedSource>, String> {
-    trash_list(&lock(&core.library))
+pub async fn list_trash(app: AppHandle) -> CommandResult<Vec<TrashedSource>> {
+    with_library(app, |library| trash_list(library)).await
 }
 
 /// The daily purge, run by the job runner when it is idle: at its first idle moment and
@@ -172,6 +165,7 @@ pub fn run_purge<R: Runtime>(app: &AppHandle<R>, library: &SharedLibrary) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::command::CommandError;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -230,7 +224,7 @@ mod tests {
         let meeting = library.create_meeting("it", 1_000).unwrap();
         assert_eq!(
             move_to_trash(&mut library, meeting.id),
-            Err(SOURCE_RECORDING.to_owned())
+            Err(CommandError::new("source_recording"))
         );
         library
             .set_meeting_status(meeting.id, MeetingStatus::Processing, Some(60_000))
@@ -240,7 +234,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             move_to_trash(&mut library, meeting.id),
-            Err(SOURCE_TRANSCRIBING.to_owned())
+            Err(CommandError::new("source_transcribing"))
         );
         assert!(library.list_trash().unwrap().is_empty());
 
@@ -259,7 +253,10 @@ mod tests {
     fn only_a_source_in_the_trash_is_deleted_for_good() {
         let (_dir, _clock, mut library) = open();
         let note = library.create_note("Draft", "To delete").unwrap();
-        assert!(delete_for_good(&mut library, note.id).is_err());
+        assert_eq!(
+            delete_for_good(&mut library, note.id),
+            Err(CommandError::new("invalid_operation"))
+        );
         assert!(library.source(note.id).is_ok());
 
         move_to_trash(&mut library, note.id).unwrap();

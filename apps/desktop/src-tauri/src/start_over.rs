@@ -17,9 +17,10 @@ use trama_core::storage::{
     Job, JobState, Library, LibraryContents, SourceBusy, StorageError, move_to_system_trash,
 };
 
-use crate::jobs::{Core, core_state};
+use crate::command::{CommandError, CommandResult, STORAGE, blocking, core};
+use crate::jobs::Core;
 use crate::recording::Recorder;
-use crate::settings::{STORAGE_ERROR, blocking, path_text};
+use crate::settings::path_text;
 
 /// A meeting is being recorded: its audio is still being written.
 pub const LIBRARY_RECORDING: &str = "library_recording";
@@ -78,7 +79,7 @@ impl StartOverState {
 /// A core error as a code the interface translates; the kind goes to the log, with how
 /// many files are not the library's, never their names (#195). After a failed *Delete
 /// the library* the core logs where the old library is in the Trash.
-fn error_code(err: StorageError) -> String {
+fn error_code(err: StorageError) -> CommandError {
     match &err {
         StorageError::OtherFiles { count, .. } => trama_core::diagnostic!(
             "WARN",
@@ -87,19 +88,19 @@ fn error_code(err: StorageError) -> String {
         _ => trama_core::diagnostic!("WARN", "cannot start the library over: {}", err.code()),
     }
     match err {
-        StorageError::LibraryBusy(busy) => busy_code(busy).to_owned(),
-        StorageError::OtherFiles { .. } => LIBRARY_OTHER_FILES.to_owned(),
-        StorageError::LibraryIsLink(..) => LIBRARY_IS_LINK.to_owned(),
-        StorageError::TrashFailed { reopened: true, .. } => TRASH_FAILED.to_owned(),
+        StorageError::LibraryBusy(busy) => CommandError::new(busy_code(busy)),
+        StorageError::OtherFiles { .. } => CommandError::new(LIBRARY_OTHER_FILES),
+        StorageError::LibraryIsLink(..) => CommandError::new(LIBRARY_IS_LINK),
+        StorageError::TrashFailed { reopened: true, .. } => CommandError::new(TRASH_FAILED),
         StorageError::TrashFailed {
             reopened: false, ..
-        } => TRASH_FAILED_CLOSED.to_owned(),
-        StorageError::PutBack { reopened: true, .. } => LIBRARY_PUT_BACK.to_owned(),
+        } => CommandError::new(TRASH_FAILED_CLOSED),
+        StorageError::PutBack { reopened: true, .. } => CommandError::new(LIBRARY_PUT_BACK),
         StorageError::PutBack {
             reopened: false, ..
-        } => LIBRARY_PUT_BACK_CLOSED.to_owned(),
-        StorageError::NotRecreated { .. } => LIBRARY_NOT_RECREATED.to_owned(),
-        _ => STORAGE_ERROR.to_owned(),
+        } => CommandError::new(LIBRARY_PUT_BACK_CLOSED),
+        StorageError::NotRecreated { .. } => CommandError::new(LIBRARY_NOT_RECREATED),
+        _ => CommandError::new(STORAGE),
     }
 }
 
@@ -112,7 +113,7 @@ fn busy_code(busy: SourceBusy) -> &'static str {
 
 /// Why the library can't start over now: a recording the app is starting, running or
 /// stopping, then what the core sees.
-fn busy(recording: bool, library: &Library) -> Result<Option<&'static str>, String> {
+fn busy(recording: bool, library: &Library) -> CommandResult<Option<&'static str>> {
     if recording {
         return Ok(Some(LIBRARY_RECORDING));
     }
@@ -128,11 +129,11 @@ fn start_over<T>(
     core: &Core,
     recording: bool,
     work: impl FnOnce(&mut Library) -> Result<T, StorageError>,
-) -> Result<T, String> {
+) -> CommandResult<T> {
     let (value, gone) = {
         let mut library = lock(&core.library);
         if let Some(code) = busy(recording, &library)? {
-            return Err(code.to_owned());
+            return Err(CommandError::new(code));
         }
         let before = library.active_jobs().map_err(error_code)?;
         let value = work(&mut library).map_err(error_code)?;
@@ -166,9 +167,9 @@ fn is_recording<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 /// What starting over would remove, and why it can't be done now, if so.
 #[tauri::command]
-pub async fn start_over_state(app: AppHandle) -> Result<StartOverState, String> {
+pub async fn start_over_state(app: AppHandle) -> CommandResult<StartOverState> {
     blocking(app, |app| {
-        let core = core_state(app)?;
+        let core = core(app)?;
         let library = lock(&core.library);
         let contents = library.library_contents().map_err(error_code)?;
         let busy = busy(is_recording(app), &library)?;
@@ -184,9 +185,9 @@ pub async fn start_over_state(app: AppHandle) -> Result<StartOverState, String> 
 /// Removes everything the curator made and queues every source for it again. Returns
 /// how many sources it will read.
 #[tauri::command]
-pub async fn clear_curator_knowledge(app: AppHandle) -> Result<u32, String> {
+pub async fn clear_curator_knowledge(app: AppHandle) -> CommandResult<u32> {
     blocking(app, |app| {
-        let core: State<'_, Core> = core_state(app)?;
+        let core: State<'_, Core> = core(app)?;
         let events = crate::jobs::event_sink(app.clone());
         start_over(&events, &core, is_recording(app), |library| {
             library.clear_curator_knowledge()
@@ -198,9 +199,9 @@ pub async fn clear_curator_knowledge(app: AppHandle) -> Result<u32, String> {
 /// Moves the library folder to the Trash and creates a new empty library in its place.
 /// Returns where the old library went, or `null` when the Trash did not say.
 #[tauri::command]
-pub async fn delete_library(app: AppHandle) -> Result<Option<String>, String> {
+pub async fn delete_library(app: AppHandle) -> CommandResult<Option<String>> {
     blocking(app, |app| {
-        let core: State<'_, Core> = core_state(app)?;
+        let core: State<'_, Core> = core(app)?;
         let events = crate::jobs::event_sink(app.clone());
         delete(&events, &core, is_recording(app), &move_to_system_trash)
     })
@@ -213,7 +214,7 @@ fn delete(
     core: &Core,
     recording: bool,
     trash: trama_core::storage::MoveToTrash<'_>,
-) -> Result<Option<String>, String> {
+) -> CommandResult<Option<String>> {
     let trashed = start_over(events, core, recording, |library| {
         library.delete_library(trash)
     })?;
@@ -345,10 +346,7 @@ mod tests {
                 LIBRARY_NOT_RECREATED,
             ),
             // Any other failure of the disk is not taken for the Trash's.
-            (
-                StorageError::Io(std::io::Error::other("disk")),
-                STORAGE_ERROR,
-            ),
+            (StorageError::Io(std::io::Error::other("disk")), STORAGE),
         ];
         for (err, code) in codes {
             assert_eq!(error_code(err), code);

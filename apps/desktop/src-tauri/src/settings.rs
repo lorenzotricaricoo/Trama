@@ -14,15 +14,13 @@ use trama_core::storage::{
     SettingsError, StorageError, UsageSettings,
 };
 
-/// Code of a library that could not be read or written.
-pub const STORAGE_ERROR: &str = "storage";
+use crate::command::{CommandError, CommandResult, INTERNAL, STORAGE, blocking, core};
+
 /// Code of a setting the core refused.
 pub const INVALID_SETTING: &str = "invalid_setting";
 /// Code of a change of audio retention that would delete existing audio and that the
 /// user has not confirmed.
 pub const AUDIO_DELETION_UNCONFIRMED: &str = "audio_deletion_unconfirmed";
-/// Code of a command whose work did not finish (a panic): a bug.
-pub const INTERNAL_ERROR: &str = "internal";
 
 /// The app configuration and where the library is, owned by the app for its whole life.
 pub struct Settings {
@@ -70,16 +68,16 @@ impl Settings {
     pub fn update(
         &self,
         change: impl FnOnce(&mut AppConfig) -> Result<(), &'static str>,
-    ) -> Result<AppConfig, String> {
+    ) -> CommandResult<AppConfig> {
         let mut config = self.config();
         let mut next = config.clone();
         change(&mut next)?;
         if self.save_blocked {
-            return Err(config_error::CONFIG_WRITE.to_owned());
+            return Err(CommandError::new(config_error::CONFIG_WRITE));
         }
         next.save(&self.path).map_err(|_| {
             trama_core::diagnostic!("WARN", "cannot save application settings");
-            config_error::CONFIG_WRITE.to_owned()
+            CommandError::new(config_error::CONFIG_WRITE)
         })?;
         *config = next.clone();
         Ok(next)
@@ -167,26 +165,13 @@ fn payload(settings: &Settings, shortcut_error: Option<&'static str>) -> AppSett
     }
 }
 
-/// Runs `work` on a blocking thread: the library, the Keychain and the network must not
-/// hold up the main thread.
-pub async fn blocking<T: Send + 'static>(
-    app: AppHandle,
-    work: impl FnOnce(&AppHandle) -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(move || work(&app))
-        .await
-        .map_err(|_| {
-            trama_core::diagnostic!("WARN", "a settings command did not finish");
-            INTERNAL_ERROR.to_owned()
-        })?
-}
-
-/// A storage error as a code; its kind goes to the log.
-pub fn storage_code(err: StorageError) -> String {
+/// A storage error of a setting as a code: one the core refused is `invalid_setting`,
+/// anything else `storage`; its kind goes to the log.
+pub fn storage_code(err: StorageError) -> CommandError {
     trama_core::diagnostic!("WARN", "settings storage error: {}", err.code());
     match err {
-        StorageError::Invalid(_) => INVALID_SETTING.to_owned(),
-        _ => STORAGE_ERROR.to_owned(),
+        StorageError::Invalid(_) => CommandError::new(INVALID_SETTING),
+        _ => CommandError::new(STORAGE),
     }
 }
 
@@ -206,11 +191,11 @@ pub fn set_interface_language<R: Runtime>(
     app: AppHandle<R>,
     settings: State<'_, Settings>,
     language: Option<String>,
-) -> Result<String, String> {
+) -> CommandResult<String> {
     settings.update(|config| config.set_interface_language(language.as_deref()))?;
     crate::apply_locale(&app).map_err(|_| {
         trama_core::diagnostic!("WARN", "cannot translate the menus again");
-        INTERNAL_ERROR.to_owned()
+        CommandError::new(INTERNAL)
     })
 }
 
@@ -221,7 +206,7 @@ pub fn set_appearance(
     settings: State<'_, Settings>,
     theme: String,
     accent: String,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     let config = settings.update(|config| config.set_appearance(&theme, &accent))?;
     app.set_theme(native_theme(&config.theme));
     crate::dock_icon::show(&app, &config.accent);
@@ -240,7 +225,7 @@ pub fn native_theme(theme: &str) -> Option<tauri::Theme> {
 
 /// Keeps the window opaque even when macOS keeps transparency on.
 #[tauri::command]
-pub fn set_reduce_transparency(settings: State<'_, Settings>, enabled: bool) -> Result<(), String> {
+pub fn set_reduce_transparency(settings: State<'_, Settings>, enabled: bool) -> CommandResult<()> {
     settings
         .update(|config| {
             config.reduce_transparency = enabled;
@@ -251,7 +236,7 @@ pub fn set_reduce_transparency(settings: State<'_, Settings>, enabled: bool) -> 
 
 /// Turns transitions off even when macOS keeps motion on.
 #[tauri::command]
-pub fn set_reduce_motion(settings: State<'_, Settings>, enabled: bool) -> Result<(), String> {
+pub fn set_reduce_motion(settings: State<'_, Settings>, enabled: bool) -> CommandResult<()> {
     settings
         .update(|config| {
             config.reduce_motion = enabled;
@@ -262,7 +247,7 @@ pub fn set_reduce_motion(settings: State<'_, Settings>, enabled: bool) -> Result
 
 /// Turns the notification of new doubts on or off.
 #[tauri::command]
-pub fn set_notify_doubts(settings: State<'_, Settings>, enabled: bool) -> Result<(), String> {
+pub fn set_notify_doubts(settings: State<'_, Settings>, enabled: bool) -> CommandResult<()> {
     settings
         .update(|config| {
             config.notify_doubts = enabled;
@@ -273,7 +258,7 @@ pub fn set_notify_doubts(settings: State<'_, Settings>, enabled: bool) -> Result
 
 /// Sets the microphone (`None` follows the system default). The recording flow reads it.
 #[tauri::command]
-pub fn set_microphone(settings: State<'_, Settings>, device: Option<String>) -> Result<(), String> {
+pub fn set_microphone(settings: State<'_, Settings>, device: Option<String>) -> CommandResult<()> {
     settings
         .update(|config| {
             config.microphone = device.filter(|id| !id.is_empty());
@@ -290,9 +275,9 @@ pub fn set_global_shortcut<R: Runtime>(
     app: AppHandle<R>,
     settings: State<'_, Settings>,
     shortcut: String,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     if !trama_core::config::is_valid_shortcut(&shortcut) {
-        return Err(config_error::INVALID_SHORTCUT.to_owned());
+        return Err(CommandError::new(config_error::INVALID_SHORTCUT));
     }
     crate::shortcut::replace(&app, &shortcut, || {
         settings
@@ -321,19 +306,19 @@ pub struct InputDevices {
 
 /// The microphones connected now. Fails with a capture error code.
 #[tauri::command]
-pub async fn input_devices(app: AppHandle) -> Result<InputDevices, String> {
+pub async fn input_devices(app: AppHandle) -> CommandResult<InputDevices> {
     blocking(app, |_| list_input_devices()).await
 }
 
 #[cfg(target_os = "macos")]
-fn list_input_devices() -> Result<InputDevices, String> {
+fn list_input_devices() -> CommandResult<InputDevices> {
     use trama_core::capture::macos::MacBackend;
     use trama_core::capture::{CaptureBackend, Source};
 
     let backend = MacBackend::new();
     let to_code = |err: trama_core::capture::CaptureError| {
         trama_core::diagnostic!("WARN", "cannot list the microphones");
-        err.code.to_owned()
+        CommandError::new(err.code)
     };
     let devices = backend.input_devices().map_err(to_code)?;
     let default_id = backend
@@ -353,7 +338,7 @@ fn list_input_devices() -> Result<InputDevices, String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn list_input_devices() -> Result<InputDevices, String> {
+fn list_input_devices() -> CommandResult<InputDevices> {
     Ok(InputDevices::default())
 }
 
@@ -388,7 +373,7 @@ fn check_folder(settings: &Settings, path: &Path) -> ChosenFolder {
 /// Asks for a folder for the library with the system dialog and checks it; nothing is
 /// saved. `None` if the user cancelled.
 #[tauri::command]
-pub async fn choose_library_folder(app: AppHandle) -> Result<Option<ChosenFolder>, String> {
+pub async fn choose_library_folder(app: AppHandle) -> CommandResult<Option<ChosenFolder>> {
     blocking(app, |app| {
         use tauri_plugin_dialog::DialogExt;
         let settings = app.state::<Settings>();
@@ -416,16 +401,16 @@ pub async fn choose_library_folder(app: AppHandle) -> Result<Option<ChosenFolder
 pub fn set_library_location(
     settings: State<'_, Settings>,
     path: Option<String>,
-) -> Result<LibraryLocation, String> {
+) -> CommandResult<LibraryLocation> {
     set_location(&settings, path)
 }
 
-fn set_location(settings: &Settings, path: Option<String>) -> Result<LibraryLocation, String> {
+fn set_location(settings: &Settings, path: Option<String>) -> CommandResult<LibraryLocation> {
     let dir = match path {
         Some(path) => {
             let checked =
                 trama_core::config::check_library_dir(Path::new(&path), settings.home.as_deref())
-                    .map_err(str::to_owned)?;
+                    .map_err(CommandError::new)?;
             // The default location is stored as "no choice", so it follows the app.
             let default = resolve_path(&settings.default_library);
             (checked.path != default).then_some(checked.path)
@@ -448,23 +433,23 @@ pub fn startup_notices(settings: State<'_, Settings>) -> Vec<StartupNotice> {
 
 /// Shows the open library in the Finder.
 #[tauri::command]
-pub fn reveal_library(settings: State<'_, Settings>) -> Result<(), String> {
+pub fn reveal_library(settings: State<'_, Settings>) -> CommandResult<()> {
     show_folder(&settings.open_library)
 }
 
 /// Shows the folder of the diagnostic log in the Finder, creating it if nothing was
 /// logged yet (#195).
 #[tauri::command]
-pub fn reveal_logs() -> Result<(), String> {
-    let path = trama_core::diagnostics::directory().ok_or_else(|| INTERNAL_ERROR.to_owned())?;
+pub fn reveal_logs() -> CommandResult<()> {
+    let path = trama_core::diagnostics::directory().ok_or_else(|| CommandError::new(INTERNAL))?;
     std::fs::create_dir_all(path).map_err(|err| {
         trama_core::diagnostic!("WARN", "cannot create the log folder: io:{:?}", err.kind());
-        INTERNAL_ERROR.to_owned()
+        CommandError::new(INTERNAL)
     })?;
     show_folder(path)
 }
 
-fn show_folder(path: &Path) -> Result<(), String> {
+fn show_folder(path: &Path) -> CommandResult<()> {
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("/usr/bin/open")
@@ -478,13 +463,13 @@ fn show_folder(path: &Path) -> Result<(), String> {
                     "cannot show a folder in the Finder: io:{:?}",
                     err.kind()
                 );
-                INTERNAL_ERROR.to_owned()
+                CommandError::new(INTERNAL)
             })
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = path;
-        Err(INTERNAL_ERROR.to_owned())
+        Err(CommandError::new(INTERNAL))
     }
 }
 
@@ -516,13 +501,13 @@ impl From<LibrarySettings> for LibrarySettingsPayload {
 }
 
 impl TryFrom<LibrarySettingsPayload> for LibrarySettings {
-    type Error = String;
+    type Error = CommandError;
 
     fn try_from(payload: LibrarySettingsPayload) -> Result<Self, Self::Error> {
         let audio_retention: AudioRetention = payload
             .audio_retention
             .parse()
-            .map_err(|_| INVALID_SETTING.to_owned())?;
+            .map_err(|_| CommandError::new(INVALID_SETTING))?;
         Ok(Self {
             meeting_language: payload.meeting_language,
             audio_retention,
@@ -538,9 +523,9 @@ impl TryFrom<LibrarySettingsPayload> for LibrarySettings {
 
 /// The settings kept in the library.
 #[tauri::command]
-pub async fn library_settings(app: AppHandle) -> Result<LibrarySettingsPayload, String> {
+pub async fn library_settings(app: AppHandle) -> CommandResult<LibrarySettingsPayload> {
     blocking(app, |app| {
-        let core = crate::jobs::core_state(app)?;
+        let core = core(app)?;
         let settings = lock(&core.library)
             .library_settings()
             .map_err(storage_code)?;
@@ -560,10 +545,10 @@ pub async fn set_library_settings(
     app: AppHandle,
     settings: LibrarySettingsPayload,
     confirm_audio_deletion: Option<bool>,
-) -> Result<LibrarySettingsPayload, String> {
+) -> CommandResult<LibrarySettingsPayload> {
     blocking(app, move |app| {
         let settings = LibrarySettings::try_from(settings)?;
-        let core = crate::jobs::core_state(app)?;
+        let core = core(app)?;
         let (stored, retention_changed) = store_library_settings(
             &mut lock(&core.library),
             &settings,
@@ -583,11 +568,13 @@ fn store_library_settings(
     library: &mut Library,
     settings: &LibrarySettings,
     confirmed: bool,
-) -> Result<(LibrarySettings, bool), String> {
+) -> CommandResult<(LibrarySettings, bool)> {
     library
         .store_library_settings(settings, confirmed)
         .map_err(|err| match err {
-            SettingsError::AudioDeletionUnconfirmed => AUDIO_DELETION_UNCONFIRMED.to_owned(),
+            SettingsError::AudioDeletionUnconfirmed => {
+                CommandError::new(AUDIO_DELETION_UNCONFIRMED)
+            }
             SettingsError::Storage(err) => storage_code(err),
         })
 }
@@ -620,11 +607,12 @@ impl RetentionImpactPayload {
 pub async fn audio_retention_impact(
     app: AppHandle,
     retention: String,
-) -> Result<RetentionImpactPayload, String> {
+) -> CommandResult<RetentionImpactPayload> {
     blocking(app, move |app| {
-        let retention: AudioRetention =
-            retention.parse().map_err(|_| INVALID_SETTING.to_owned())?;
-        let core = crate::jobs::core_state(app)?;
+        let retention: AudioRetention = retention
+            .parse()
+            .map_err(|_| CommandError::new(INVALID_SETTING))?;
+        let core = core(app)?;
         let impact = lock(&core.library)
             .audio_retention_impact(retention)
             .map_err(storage_code)?;
@@ -642,7 +630,7 @@ pub struct HeldAudioPayload {
     pub impact: RetentionImpactPayload,
 }
 
-fn held_payload(library: &Library) -> Result<HeldAudioPayload, String> {
+fn held_payload(library: &Library) -> CommandResult<HeldAudioPayload> {
     let HeldAudio { count, impact } = library.held_audio().map_err(storage_code)?;
     let retention = library
         .library_settings()
@@ -656,9 +644,9 @@ fn held_payload(library: &Library) -> Result<HeldAudioPayload, String> {
 
 /// The audio on hold, and what the current setting would delete of it.
 #[tauri::command]
-pub async fn held_audio(app: AppHandle) -> Result<HeldAudioPayload, String> {
+pub async fn held_audio(app: AppHandle) -> CommandResult<HeldAudioPayload> {
     blocking(app, |app| {
-        let core = crate::jobs::core_state(app)?;
+        let core = core(app)?;
         held_payload(&lock(&core.library))
     })
     .await
@@ -667,9 +655,9 @@ pub async fn held_audio(app: AppHandle) -> Result<HeldAudioPayload, String> {
 /// Applies the audio retention to the audio on hold, after the user confirmed; returns
 /// what is left on hold (nothing).
 #[tauri::command]
-pub async fn apply_retention_to_held_audio(app: AppHandle) -> Result<HeldAudioPayload, String> {
+pub async fn apply_retention_to_held_audio(app: AppHandle) -> CommandResult<HeldAudioPayload> {
     blocking(app, |app| {
-        let core = crate::jobs::core_state(app)?;
+        let core = core(app)?;
         let held = {
             let mut library = lock(&core.library);
             let released = library.release_audio_holds().map_err(storage_code)?;
@@ -723,9 +711,9 @@ impl From<BudgetStatus> for BudgetPayload {
 
 /// The month's spend on language models against the budget.
 #[tauri::command]
-pub async fn budget_status(app: AppHandle) -> Result<BudgetPayload, String> {
+pub async fn budget_status(app: AppHandle) -> CommandResult<BudgetPayload> {
     blocking(app, |app| {
-        let core = crate::jobs::core_state(app)?;
+        let core = core(app)?;
         let status = lock(&core.library).budget_status().map_err(storage_code)?;
         Ok(status.into())
     })
@@ -960,7 +948,7 @@ mod tests {
         days.usage.currency = "JPY".into();
         assert_eq!(
             store_library_settings(&mut library, &days, true).unwrap_err(),
-            STORAGE_ERROR
+            STORAGE
         );
         let settings = library.library_settings().unwrap();
         assert_eq!(settings.audio_retention, AudioRetention::Always);

@@ -24,7 +24,8 @@ use tauri::{AppHandle, State};
 use trama_core::capture::{CaptureBackend, PermissionState};
 use trama_core::config::ONBOARDING_DONE;
 
-use crate::settings::{INTERNAL_ERROR, Settings, blocking};
+use crate::command::{CommandError, CommandResult, INTERNAL, blocking};
+use crate::settings::Settings;
 
 /// The step stored for a new install.
 pub const FIRST_STEP: &str = "welcome";
@@ -78,7 +79,7 @@ pub fn onboarding_state(settings: State<'_, Settings>) -> OnboardingState {
 
 /// Records the step reached, or `"done"` when the onboarding is finished or skipped.
 #[tauri::command]
-pub fn set_onboarding_step(settings: State<'_, Settings>, step: String) -> Result<(), String> {
+pub fn set_onboarding_step(settings: State<'_, Settings>, step: String) -> CommandResult<()> {
     settings
         .update(|config| config.set_onboarding(&step))
         .map(drop)
@@ -208,7 +209,7 @@ pub fn microphone_permission(permissions: State<'_, Permissions>) -> &'static st
 
 /// Asks for the microphone if macOS has not asked yet, and waits for the answer.
 #[tauri::command]
-pub async fn request_microphone_permission(app: AppHandle) -> Result<&'static str, String> {
+pub async fn request_microphone_permission(app: AppHandle) -> CommandResult<&'static str> {
     use tauri::Manager;
     blocking(app, |app| {
         Ok(permission_name(
@@ -221,7 +222,7 @@ pub async fn request_microphone_permission(app: AppHandle) -> Result<&'static st
 /// Checks system audio with the inaudible probe (about a second). The first time, macOS
 /// asks the user; until they answer the result is not `granted`.
 #[tauri::command]
-pub async fn check_system_audio_permission(app: AppHandle) -> Result<&'static str, String> {
+pub async fn check_system_audio_permission(app: AppHandle) -> CommandResult<&'static str> {
     use tauri::Manager;
     blocking(app, |app| {
         Ok(permission_name(
@@ -247,9 +248,9 @@ fn privacy_pane(pane: &str) -> Option<&'static str> {
 
 /// Opens the pane of System Settings where a permission is changed.
 #[tauri::command]
-pub fn open_privacy_settings(pane: String) -> Result<(), String> {
+pub fn open_privacy_settings(pane: String) -> CommandResult<()> {
     let Some(url) = privacy_pane(&pane) else {
-        return Err(INTERNAL_ERROR.to_owned());
+        return Err(CommandError::new(INTERNAL));
     };
     #[cfg(target_os = "macos")]
     {
@@ -259,13 +260,13 @@ pub fn open_privacy_settings(pane: String) -> Result<(), String> {
             .map(drop)
             .map_err(|_| {
                 trama_core::diagnostic!("WARN", "cannot open System Settings");
-                INTERNAL_ERROR.to_owned()
+                CommandError::new(INTERNAL)
             })
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = url;
-        Err(INTERNAL_ERROR.to_owned())
+        Err(CommandError::new(INTERNAL))
     }
 }
 

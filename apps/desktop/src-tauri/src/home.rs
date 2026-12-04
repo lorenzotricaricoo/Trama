@@ -3,26 +3,26 @@
 //! The latest meetings and notes still come from the Sources list, the doubts from the
 //! Doubts queue.
 
-use tauri::State;
-use trama_core::jobs::lock;
+use tauri::AppHandle;
 use trama_core::knowledge::views::home::{self, Home};
 use trama_core::storage::{Library, Timestamp};
 
-use crate::jobs::Core;
-use crate::knowledge::storage_error;
+use crate::command::{CommandResult, with_library};
 
 /// What the knowledge tiles of Home show: the core's read model
 /// (`trama_core::knowledge::views::home`).
-pub fn home(library: &Library, week_start: Timestamp, now: Timestamp) -> Result<Home, String> {
-    home::home(library, week_start, now).map_err(storage_error)
+pub fn home(library: &Library, week_start: Timestamp, now: Timestamp) -> CommandResult<Home> {
+    Ok(home::home(library, week_start, now)?)
 }
 
 /// The phase 2 tiles of Home; `week_start` is the start of this week in the user's zone.
 #[tauri::command]
-pub fn get_home(core: State<'_, Core>, week_start: i64) -> Result<Home, String> {
-    let library = lock(&core.library);
-    let now = library.now();
-    home(&library, week_start, now)
+pub async fn get_home(app: AppHandle, week_start: i64) -> CommandResult<Home> {
+    with_library(app, move |library| {
+        let now = library.now();
+        home(library, week_start, now)
+    })
+    .await
 }
 
 #[cfg(test)]
