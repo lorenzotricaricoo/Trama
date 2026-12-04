@@ -36,7 +36,7 @@ use sha2::{Digest, Sha256};
 
 pub use job::WritePage;
 
-use super::prompt::{FORMAT_HINT, in_language};
+use super::prompt::in_language;
 use crate::jobs::JobError;
 use crate::providers::structured::is_placeholder;
 use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError, TaskModelClient};
@@ -231,7 +231,7 @@ impl Labels {
 
 /// The system prompt, in the language of the page.
 pub fn system_prompt(language: &str) -> String {
-    in_language(&PAGE_PROMPT.replace("{format_hint}", FORMAT_HINT), language)
+    super::prompt::system_prompt(PAGE_PROMPT, language)
 }
 
 /// The reply schema, in the language of the page.
