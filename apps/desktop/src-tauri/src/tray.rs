@@ -8,6 +8,7 @@
 //! Updates go through one worker thread: job events can arrive while the job runner holds
 //! the library, and menu changes wait for the main thread, so the event sink never waits.
 
+use std::collections::BTreeSet;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 
@@ -260,6 +261,32 @@ fn work<R: Runtime>(app: &AppHandle<R>, icon: &TrayIcon<R>, updates: &Receiver<U
     }
 }
 
+/// The title of a meeting being processed: empty while it has none, or once it is gone; a
+/// read that failed is returned, to be logged.
+fn row_title(
+    read: trama_core::storage::Result<trama_core::storage::Source>,
+) -> trama_core::storage::Result<String> {
+    Ok(crate::command::found(read)?
+        .map(|source| source.title)
+        .unwrap_or_default())
+}
+
+/// The meetings whose title could not be read, so a failure that lasts is logged once and
+/// not at every refresh; a meeting leaves the set when its title is read again.
+static UNREADABLE_TITLES: Mutex<BTreeSet<Id>> = Mutex::new(BTreeSet::new());
+
+/// Whether a failed title read of this meeting is new, and so worth logging; `failed`
+/// false records that it was read again.
+fn first_failure(seen: &Mutex<BTreeSet<Id>>, meeting_id: Id, failed: bool) -> bool {
+    let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+    if failed {
+        seen.insert(meeting_id)
+    } else {
+        seen.remove(&meeting_id);
+        false
+    }
+}
+
 /// Reads what the menu shows.
 fn read_model<R: Runtime>(app: &AppHandle<R>) -> Model {
     let state = app.state::<Activity>().state().clone();
@@ -284,10 +311,18 @@ fn read_model<R: Runtime>(app: &AppHandle<R>) -> Model {
     if let Some(core) = app.try_state::<crate::jobs::Core>() {
         let library = lock(&core.library);
         for row in &mut processing {
-            row.title = library
-                .source(row.meeting_id)
-                .map(|source| source.title)
-                .unwrap_or_default();
+            let read = row_title(library.source(row.meeting_id));
+            if first_failure(&UNREADABLE_TITLES, row.meeting_id, read.is_err())
+                && let Err(err) = &read
+            {
+                trama_core::diagnostic!(
+                    "WARN",
+                    "cannot read the title of meeting {}: {}",
+                    row.meeting_id,
+                    err.code()
+                );
+            }
+            row.title = read.unwrap_or_default();
         }
         match library.list_sources(Some(SourceKind::Meeting), None, LATEST_MEETINGS) {
             Ok(sources) => {
@@ -556,6 +591,33 @@ mod tests {
             title: title.to_owned(),
             job,
         }
+    }
+
+    /// A meeting that is gone has no title; a read that failed is not taken for that.
+    #[test]
+    fn a_failed_title_read_is_not_an_untitled_meeting() {
+        use trama_core::storage::{Library, StorageError};
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let meeting = library.create_meeting("it", 0).unwrap();
+        library
+            .set_title(meeting.id, "Weekly", trama_core::storage::TitleOrigin::User)
+            .unwrap();
+        assert_eq!(row_title(library.source(meeting.id)).unwrap(), "Weekly");
+        assert_eq!(row_title(library.source(Id::now_v7())).unwrap(), "");
+        assert!(row_title(Err(StorageError::Corrupt("x".into()))).is_err());
+    }
+
+    #[test]
+    fn a_title_that_stays_unreadable_is_logged_once() {
+        let seen = Mutex::new(BTreeSet::new());
+        let (meeting, other) = (Id::now_v7(), Id::now_v7());
+        assert!(first_failure(&seen, meeting, true));
+        assert!(!first_failure(&seen, meeting, true));
+        assert!(first_failure(&seen, other, true));
+        // Read again, then failing again: a new failure, logged again.
+        assert!(!first_failure(&seen, meeting, false));
+        assert!(first_failure(&seen, meeting, true));
     }
 
     fn idle() -> Model {

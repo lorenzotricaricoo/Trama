@@ -3,12 +3,13 @@
 //! `recording.rs`, and transcription progress from the `job` event.
 
 use serde::Serialize;
-use tauri::State;
+use tauri::AppHandle;
 use trama_core::jobs::{SharedLibrary, lock};
 use trama_core::knowledge::views;
 use trama_core::storage::{Id, Job, JobKind, Library, Meeting, Segment, Source, Timestamp, Track};
 
-use crate::jobs::{Core, JobPayload};
+use crate::command::{CommandResult, parse_id, with_core, with_library};
+use crate::jobs::JobPayload;
 
 /// A stretch of the transcript.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -120,11 +121,11 @@ fn playable(library: &Library, meeting: &Meeting, tracks: &[Track]) -> Vec<Audio
         .collect()
 }
 
-/// Reads a meeting; one in the trash is "not found", as a note in the trash is
+/// Reads a meeting; one in the trash is `not_found`, as a note in the trash is
 /// (`Library::live_source`).
-fn read(library: &Library, id: Id) -> Result<MeetingPayload, String> {
-    library.live_source(id).map_err(|err| err.to_string())?;
-    read_stored(library, id).map_err(|err| err.to_string())
+fn read(library: &Library, id: Id) -> CommandResult<MeetingPayload> {
+    library.live_source(id)?;
+    Ok(read_stored(library, id)?)
 }
 
 fn read_stored(library: &Library, id: Id) -> trama_core::storage::Result<MeetingPayload> {
@@ -140,33 +141,32 @@ fn read_stored(library: &Library, id: Id) -> trama_core::storage::Result<Meeting
 
 /// A meeting with its current transcript.
 #[tauri::command]
-pub fn get_meeting(core: State<'_, Core>, id: String) -> Result<MeetingPayload, String> {
-    let id = Id::parse_str(&id).map_err(|_| format!("invalid meeting id {id:?}"))?;
-    read(&lock(&core.library), id)
+pub async fn get_meeting(app: AppHandle, id: String) -> CommandResult<MeetingPayload> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| read(library, id)).await
 }
 
 /// Transcribes a meeting again from its audio, after a failure without a job to retry
 /// (the app stopped while recording, for example). Returns the queued job. A meeting
 /// whose audio was deleted is refused with `audio_missing` and keeps its transcript.
 #[tauri::command]
-pub fn retranscribe(core: State<'_, Core>, id: String) -> Result<JobPayload, String> {
-    let id = Id::parse_str(&id).map_err(|_| format!("invalid meeting id {id:?}"))?;
-    enqueue_transcription(&core.library, id, |id| {
-        core.runner
-            .enqueue(JobKind::Transcribe, id)
-            .map_err(crate::jobs::job_storage_error)
+pub async fn retranscribe(app: AppHandle, id: String) -> CommandResult<JobPayload> {
+    let id = parse_id(&id)?;
+    with_core(app, move |_, core| {
+        enqueue_transcription(&core.library, id, |id| {
+            core.runner.enqueue(JobKind::Transcribe, id)
+        })
     })
+    .await
 }
 
 /// Queues the transcription with `enqueue`, unless the meeting is in the trash.
 fn enqueue_transcription(
     library: &SharedLibrary,
     id: Id,
-    enqueue: impl FnOnce(Id) -> Result<Job, String>,
-) -> Result<JobPayload, String> {
-    lock(library)
-        .live_source(id)
-        .map_err(|err| err.to_string())?;
+    enqueue: impl FnOnce(Id) -> trama_core::storage::Result<Job>,
+) -> CommandResult<JobPayload> {
+    lock(library).live_source(id)?;
     let job = enqueue(id)?;
     Ok(JobPayload::new(&job, None))
 }
@@ -227,16 +227,16 @@ mod tests {
             .unwrap();
         library.trash(source.id).unwrap();
 
-        // The frontend recognises the missing meeting by the ending " not found".
+        // The frontend recognises the missing meeting by its code.
         let err = read(&library, source.id).unwrap_err();
-        assert_eq!(err, format!("meeting {} not found", source.id));
+        assert_eq!(err.code(), "not_found");
 
         let shared: SharedLibrary = std::sync::Arc::new(std::sync::Mutex::new(library));
         let err = enqueue_transcription(&shared, source.id, |_| {
             panic!("a meeting in the trash must not be queued")
         })
         .unwrap_err();
-        assert!(err.ends_with(" not found"));
+        assert_eq!(err.code(), "not_found");
 
         // Restored, it opens and queues again.
         lock(&shared).restore(source.id).unwrap();
@@ -244,7 +244,7 @@ mod tests {
         let queued = std::cell::Cell::new(false);
         let _ = enqueue_transcription(&shared, source.id, |_| {
             queued.set(true);
-            Err("stop".to_owned())
+            Err(trama_core::storage::StorageError::Invalid("stop"))
         });
         assert!(queued.get());
     }
@@ -264,12 +264,13 @@ mod tests {
         let shared: SharedLibrary = std::sync::Arc::new(std::sync::Mutex::new(library));
         // The command's own mapping, on the core's refusal.
         let err = enqueue_transcription(&shared, source.id, |id| {
-            lock(&shared)
-                .enqueue_job(JobKind::Transcribe, id)
-                .map_err(crate::jobs::job_storage_error)
+            lock(&shared).enqueue_job(JobKind::Transcribe, id)
         })
         .unwrap_err();
-        assert_eq!(err, trama_core::transcription::error_code::AUDIO_MISSING);
+        assert_eq!(
+            err.code(),
+            trama_core::transcription::error_code::AUDIO_MISSING
+        );
         let payload = read(&lock(&shared), source.id).unwrap();
         assert_eq!(payload.status, "ready");
         assert!(lock(&shared).active_jobs().unwrap().is_empty());

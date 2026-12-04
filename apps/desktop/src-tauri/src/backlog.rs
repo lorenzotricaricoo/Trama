@@ -7,11 +7,10 @@
 //! after every `job` event of a `curate` job.
 
 use serde::Serialize;
-use tauri::State;
-use trama_core::jobs::lock;
+use tauri::AppHandle;
 use trama_core::storage::{BacklogPause, CuratorBacklog};
 
-use crate::jobs::Core;
+use crate::command::{CommandResult, with_library};
 
 /// The backlog as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -58,11 +57,11 @@ impl From<&CuratorBacklog> for CuratorBacklogPayload {
 
 /// Progress of the curator's backlog.
 #[tauri::command]
-pub fn curator_backlog_progress(core: State<'_, Core>) -> Result<CuratorBacklogPayload, String> {
-    let backlog = lock(&core.library)
-        .curator_backlog()
-        .map_err(|err| err.to_string())?;
-    Ok(CuratorBacklogPayload::from(&backlog))
+pub async fn curator_backlog_progress(app: AppHandle) -> CommandResult<CuratorBacklogPayload> {
+    with_library(app, |library| {
+        Ok(CuratorBacklogPayload::from(&library.curator_backlog()?))
+    })
+    .await
 }
 
 #[cfg(test)]

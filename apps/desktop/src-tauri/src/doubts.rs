@@ -3,27 +3,21 @@
 //! curator asks new doubts.
 
 use fluent_bundle::FluentArgs;
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_notification::NotificationExt;
 use trama_core::i18n::Localizer;
 use trama_core::jobs::lock;
-use trama_core::knowledge::doubts::{self, DoubtError, OtherAnswerInput, ProjectOverridesInput};
+use trama_core::knowledge::doubts::{self, OtherAnswerInput, ProjectOverridesInput};
 use trama_core::knowledge::views::doubts::{DoubtCardView, cards};
-use trama_core::storage::{Job, JobKind, JobState};
+use trama_core::storage::{Job, JobKind, JobState, Source};
 
+use crate::command::{CommandResult, found, parse_id, with_library};
 use crate::jobs::Core;
-use crate::knowledge::{parse_id, storage_error};
 use crate::settings::Settings;
 
 /// Sent to the frontend when the doubts waiting change outside its own actions (the
 /// curator asked new ones), with how many are waiting.
 pub const DOUBTS_EVENT: &str = "doubts";
-
-/// An answer the core refused, as the code the interface translates (`doubt_changed`,
-/// `name_taken`, `empty_name`, …; see `trama_core::knowledge::doubts::DoubtError`).
-fn doubt_error(err: DoubtError) -> String {
-    err.to_string()
-}
 
 fn ids(ids: Vec<trama_core::storage::Id>) -> Vec<String> {
     ids.iter().map(ToString::to_string).collect()
@@ -31,65 +25,64 @@ fn ids(ids: Vec<trama_core::storage::Id>) -> Vec<String> {
 
 /// The doubts waiting, as cards.
 #[tauri::command]
-pub fn list_doubts(core: State<'_, Core>) -> Result<Vec<DoubtCardView>, String> {
-    cards(&lock(&core.library)).map_err(storage_error)
+pub async fn list_doubts(app: AppHandle) -> CommandResult<Vec<DoubtCardView>> {
+    with_library(app, |library| Ok(cards(library)?)).await
 }
 
 /// How many doubts are waiting, for the sidebar.
 #[tauri::command]
-pub fn doubt_count(core: State<'_, Core>) -> Result<u32, String> {
-    lock(&core.library)
-        .pending_doubt_count()
-        .map_err(storage_error)
+pub async fn doubt_count(app: AppHandle) -> CommandResult<u32> {
+    with_library(app, |library| Ok(library.pending_doubt_count()?)).await
 }
 
 /// Answers a doubt with one of its options; for a new project, maybe with another name,
 /// icon or colour. The option `other` names other people or projects (#148). Returns the
-/// doubts answered: this one and those answered with it.
+/// doubts answered: this one and those answered with it. A refusal is the core's code
+/// (`doubt_changed`, `name_taken`, `empty_name`, …; see
+/// `trama_core::knowledge::doubts::DoubtError`).
 #[tauri::command]
-pub fn answer_doubt(
-    core: State<'_, Core>,
+pub async fn answer_doubt(
+    app: AppHandle,
     id: String,
     option: String,
     project: Option<ProjectOverridesInput>,
     other: Option<OtherAnswerInput>,
-) -> Result<Vec<String>, String> {
-    doubts::answer(
-        &mut lock(&core.library),
-        parse_id(&id)?,
-        &option,
-        project,
-        other,
-    )
-    .map(ids)
-    .map_err(doubt_error)
+) -> CommandResult<Vec<String>> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| {
+        Ok(ids(doubts::answer(library, id, &option, project, other)?))
+    })
+    .await
 }
 
 /// Puts a doubt aside; it keeps waiting.
 #[tauri::command]
-pub fn skip_doubt(core: State<'_, Core>, id: String) -> Result<(), String> {
-    lock(&core.library)
-        .skip_doubt(parse_id(&id)?)
-        .map_err(storage_error)
-        .map(drop)
+pub async fn skip_doubt(app: AppHandle, id: String) -> CommandResult<()> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| {
+        library.skip_doubt(id)?;
+        Ok(())
+    })
+    .await
 }
 
 /// Opens a skipped doubt again (undoing a skip, or reviewing the skipped ones).
 #[tauri::command]
-pub fn reopen_doubt(core: State<'_, Core>, id: String) -> Result<(), String> {
-    lock(&core.library)
-        .reopen_doubt(parse_id(&id)?)
-        .map_err(storage_error)
-        .map(drop)
+pub async fn reopen_doubt(app: AppHandle, id: String) -> CommandResult<()> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| {
+        library.reopen_doubt(id)?;
+        Ok(())
+    })
+    .await
 }
 
 /// Takes an answer back: its changes are undone and the doubt is open again. Returns the
 /// doubts opened again: this one and those answered with it.
 #[tauri::command]
-pub fn unanswer_doubt(core: State<'_, Core>, id: String) -> Result<Vec<String>, String> {
-    doubts::unanswer(&mut lock(&core.library), parse_id(&id)?)
-        .map(ids)
-        .map_err(doubt_error)
+pub async fn unanswer_doubt(app: AppHandle, id: String) -> CommandResult<Vec<String>> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| Ok(ids(doubts::unanswer(library, id)?))).await
 }
 
 /// The title and body of the new-doubts notification: how many, and from which source.
@@ -126,6 +119,32 @@ fn publish_count(waiting: trama_core::storage::Result<u32>, send: impl FnOnce(u3
     }
 }
 
+/// How many doubts a run asked and the title of its source, for the notification. A source
+/// that is gone, or has no title yet, gives none, and so does a title that could not be
+/// read (logged): the notification goes without the name, as the meeting-ready one does. A
+/// count that could not be read is returned, so no notification claims a count it does not
+/// know.
+fn notification_facts(
+    asked: trama_core::storage::Result<u32>,
+    source: Option<trama_core::storage::Result<Source>>,
+) -> trama_core::storage::Result<(u32, Option<String>)> {
+    let asked = asked?;
+    let title = match source.map(found).transpose() {
+        Ok(source) => source.flatten(),
+        Err(err) => {
+            trama_core::diagnostic!(
+                "WARN",
+                "cannot read the title of the source with new doubts: {}",
+                err.code()
+            );
+            None
+        }
+    }
+    .map(|source| source.title)
+    .filter(|title| !title.is_empty());
+    Ok((asked, title))
+}
+
 /// Called for every job change: when a run of the curator or a maintenance pass ends,
 /// tells the frontend how many doubts are waiting and, if a run asked new ones while the
 /// window is in the background, shows a notification (unless turned off in Settings).
@@ -141,15 +160,14 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
         let Some(core) = app.try_state::<Core>() else {
             return;
         };
-        let (waiting, new, title) = {
+        let (waiting, facts) = {
             let library = lock(&core.library);
             let waiting = library.pending_doubt_count();
-            let new = library.open_doubts_of_job(job_id).unwrap_or(0);
-            let title = source_id
-                .and_then(|id| library.source(id).ok())
-                .map(|source| source.title)
-                .filter(|title| !title.is_empty());
-            (waiting, new, title)
+            let facts = notification_facts(
+                library.open_doubts_of_job(job_id),
+                source_id.map(|id| library.source(id)),
+            );
+            (waiting, facts)
         };
         publish_count(waiting, |count| {
             if app.emit(DOUBTS_EVENT, count).is_err() {
@@ -163,6 +181,17 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
             .get_webview_window("main")
             .and_then(|window| window.is_focused().ok())
             .unwrap_or(false);
+        let (new, title) = match facts {
+            Ok(facts) => facts,
+            Err(err) => {
+                trama_core::diagnostic!(
+                    "WARN",
+                    "cannot read the new doubts to notify: {}",
+                    err.code()
+                );
+                return;
+            }
+        };
         if new == 0 || !enabled || focused {
             return;
         }
@@ -196,6 +225,44 @@ mod tests {
         assert_eq!(shown, 3);
         publish_count(Ok(0), |n| shown = n);
         assert_eq!(shown, 0);
+    }
+
+    /// A read that fails is not taken for "no new doubts" or "no title": the notification
+    /// is not shown, and the failure is logged.
+    #[test]
+    fn a_failed_read_is_not_a_notification_without_doubts() {
+        use trama_core::storage::{SourceKind, StorageError, TitleOrigin};
+        let source = |title: &str| Source {
+            id: Id::now_v7(),
+            kind: SourceKind::Note,
+            title: title.into(),
+            title_origin: TitleOrigin::User,
+            language: None,
+            occurred_at: 0,
+            created_at: 0,
+            updated_at: 0,
+            deleted_at: None,
+        };
+        assert_eq!(
+            notification_facts(Ok(2), Some(Ok(source("Weekly sync")))).unwrap(),
+            (2, Some("Weekly sync".into()))
+        );
+        assert_eq!(notification_facts(Ok(1), None).unwrap(), (1, None));
+        assert_eq!(
+            notification_facts(Ok(1), Some(Ok(source("")))).unwrap(),
+            (1, None)
+        );
+        // A source deleted for good meanwhile: the notification goes without its name.
+        let gone = Err(StorageError::NotFound {
+            kind: "source",
+            id: "x".into(),
+        });
+        assert_eq!(notification_facts(Ok(1), Some(gone)).unwrap(), (1, None));
+        // Before, a failed count read as 0: now it is an error, and nothing is notified.
+        assert!(notification_facts(Err(StorageError::Corrupt("x".into())), None).is_err());
+        // A title that cannot be read only leaves the name out of the notification.
+        let failed = Err(StorageError::Corrupt("x".into()));
+        assert_eq!(notification_facts(Ok(1), Some(failed)).unwrap(), (1, None));
     }
 
     #[test]

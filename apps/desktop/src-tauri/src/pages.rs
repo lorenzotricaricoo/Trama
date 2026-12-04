@@ -4,55 +4,42 @@
 //! A statement cites items and quotes; the frontend gets them as citations it can open,
 //! each item as the quotes it has (a meeting at the minute, a note at the passage).
 
-use tauri::State;
-use trama_core::jobs::lock;
-use trama_core::knowledge::views::ViewError;
+use tauri::AppHandle;
 use trama_core::knowledge::views::pages::{self, PageVersionRow, PageVersionView};
 use trama_core::storage::{Id, Library};
 
-use crate::jobs::Core;
-
-fn view_error(err: ViewError) -> String {
-    match err {
-        ViewError::Storage(err) | ViewError::Page(err) => {
-            trama_core::diagnostic!("WARN", "cannot read the pages: {}", err.code());
-            "storage".to_owned()
-        }
-        other => other.to_string(),
-    }
-}
-
-fn parse_id(id: &str) -> Result<Id, String> {
-    Id::parse_str(id).map_err(|_| format!("invalid id {id:?}"))
-}
+use crate::command::{CommandResult, parse_id, with_library};
 
 /// The versions of a page, the newest first: the core's read model
 /// (`trama_core::knowledge::views::pages`).
-pub fn page_versions(library: &Library, page_id: Id) -> Result<Vec<PageVersionRow>, String> {
-    pages::page_versions(library, page_id).map_err(|err| view_error(err.into()))
+pub fn page_versions(library: &Library, page_id: Id) -> CommandResult<Vec<PageVersionRow>> {
+    Ok(pages::page_versions(library, page_id)?)
 }
 
-/// One version of a page, with the sources it cites.
-pub fn page_version(library: &Library, version_id: Id) -> Result<PageVersionView, String> {
-    pages::page_version(library, version_id).map_err(view_error)
+/// One version of a page, with the sources it cites (`page_version_not_found` when it is
+/// unknown).
+pub fn page_version(library: &Library, version_id: Id) -> CommandResult<PageVersionView> {
+    Ok(pages::page_version(library, version_id)?)
 }
 
 /// The versions of a page, for its history.
 #[tauri::command]
-pub fn list_page_versions(
-    core: State<'_, Core>,
+pub async fn list_page_versions(
+    app: AppHandle,
     page_id: String,
-) -> Result<Vec<PageVersionRow>, String> {
-    page_versions(&lock(&core.library), parse_id(&page_id)?)
+) -> CommandResult<Vec<PageVersionRow>> {
+    let id = parse_id(&page_id)?;
+    with_library(app, move |library| page_versions(library, id)).await
 }
 
 /// A past version of a page.
 #[tauri::command]
-pub fn get_page_version(
-    core: State<'_, Core>,
+pub async fn get_page_version(
+    app: AppHandle,
     version_id: String,
-) -> Result<PageVersionView, String> {
-    page_version(&lock(&core.library), parse_id(&version_id)?)
+) -> CommandResult<PageVersionView> {
+    let id = parse_id(&version_id)?;
+    with_library(app, move |library| page_version(library, id)).await
 }
 
 #[cfg(test)]
@@ -60,6 +47,7 @@ mod tests {
     //! The view itself is tested in the core (`crates/core/tests/views*.rs`); here, that
     //! the command returns the core's view, and its error codes.
     use super::*;
+    use crate::command::CommandError;
 
     #[test]
     fn the_commands_return_the_core_views() {
@@ -69,8 +57,8 @@ mod tests {
         assert_eq!(page_versions(&library, unknown), Ok(Vec::new()));
         assert_eq!(
             page_version(&library, unknown),
-            Err("page_version_not_found".to_owned())
+            Err(CommandError::new("page_version_not_found"))
         );
-        assert_eq!(parse_id("x"), Err("invalid id \"x\"".to_owned()));
+        assert_eq!(parse_id("x"), Err(CommandError::new("invalid_id")));
     }
 }

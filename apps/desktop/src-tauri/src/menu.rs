@@ -14,6 +14,7 @@ use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use trama_core::i18n::Localizer;
 
+use crate::command::{CommandError, CommandResult, INTERNAL};
 use crate::quit;
 
 /// Event sent to the main window when a shell command is chosen in the menu. The payload is
@@ -360,7 +361,7 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
 /// Updates the shell commands of the menu: which can run, and the labels that depend on
 /// the state (Record Meeting or Stop Recording, Show or Hide Sidebar).
 #[tauri::command]
-pub fn set_menu_state<R: Runtime>(app: AppHandle<R>, state: MenuState) -> Result<(), String> {
+pub fn set_menu_state<R: Runtime>(app: AppHandle<R>, state: MenuState) -> CommandResult<()> {
     let shell = app.state::<ShellMenu<R>>();
     let previous = std::mem::replace(
         &mut *shell.state.lock().unwrap_or_else(PoisonError::into_inner),
@@ -386,7 +387,7 @@ pub fn set_menu_state<R: Runtime>(app: AppHandle<R>, state: MenuState) -> Result
         });
         if result.is_err() {
             trama_core::diagnostic!("WARN", "cannot update the menu item {}", command.id());
-            return Err(crate::settings::INTERNAL_ERROR.to_owned());
+            return Err(CommandError::new(INTERNAL));
         }
     }
     Ok(())

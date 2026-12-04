@@ -12,22 +12,18 @@
 //! queued for the curator (#87); without a model for `extraction` they wait.
 
 use serde::Serialize;
-use tauri::State;
+use tauri::AppHandle;
 use trama_core::jobs::lock;
 use trama_core::knowledge::edits;
 use trama_core::knowledge::views::PersonView;
 use trama_core::storage::Library;
 
-use crate::jobs::Core;
-use crate::knowledge::{edit_error, undo_id};
-
-fn storage_error(err: impl std::fmt::Display) -> String {
-    err.to_string()
-}
+use crate::command::{CommandResult, with_core, with_library};
+use crate::knowledge::undo_id;
 
 /// The user, as Settings › Profile shows them.
-pub fn profile(library: &Library) -> Result<PersonView, String> {
-    Ok(PersonView::from(&library.me().map_err(storage_error)?))
+pub fn profile(library: &Library) -> CommandResult<PersonView> {
+    Ok(PersonView::from(&library.me()?))
 }
 
 /// Whether the phase 2 welcome is shown at start.
@@ -39,39 +35,45 @@ pub struct CuratorWelcomePayload {
 
 /// The user's profile.
 #[tauri::command]
-pub fn get_profile(core: State<'_, Core>) -> Result<PersonView, String> {
-    profile(&lock(&core.library))
+pub async fn get_profile(app: AppHandle) -> CommandResult<PersonView> {
+    with_library(app, |library| profile(library)).await
 }
 
 /// Saves the user's profile; returns the change to undo.
 #[tauri::command]
-pub fn update_profile_details(
-    core: State<'_, Core>,
+pub async fn update_profile_details(
+    app: AppHandle,
     name: String,
     role: String,
     aliases: Vec<String>,
-) -> Result<Option<String>, String> {
-    edits::update_profile(&mut lock(&core.library), &name, &role, &aliases)
-        .map(undo_id)
-        .map_err(edit_error)
+) -> CommandResult<Option<String>> {
+    with_library(app, move |library| {
+        Ok(undo_id(edits::update_profile(
+            library, &name, &role, &aliases,
+        )?))
+    })
+    .await
 }
 
 /// Whether to show the phase 2 welcome (a library upgraded from 0.1.0).
 #[tauri::command]
-pub fn curator_welcome_state(core: State<'_, Core>) -> Result<CuratorWelcomePayload, String> {
-    let needed = lock(&core.library)
-        .needs_curator_welcome()
-        .map_err(storage_error)?;
-    Ok(CuratorWelcomePayload { needed })
+pub async fn curator_welcome_state(app: AppHandle) -> CommandResult<CuratorWelcomePayload> {
+    with_library(app, |library| {
+        Ok(CuratorWelcomePayload {
+            needed: library.needs_curator_welcome()?,
+        })
+    })
+    .await
 }
 
 /// The welcome was answered or skipped: it is not shown again, and the sources from
 /// phase 1 may be queued for the curator.
 #[tauri::command]
-pub fn finish_curator_welcome(core: State<'_, Core>) -> Result<(), String> {
-    lock(&core.library)
-        .set_curator_backlog_ready()
-        .map_err(storage_error)?;
-    core.runner.request_sweep();
-    Ok(())
+pub async fn finish_curator_welcome(app: AppHandle) -> CommandResult<()> {
+    with_core(app, |_, core| {
+        lock(&core.library).set_curator_backlog_ready()?;
+        core.runner.request_sweep();
+        Ok(())
+    })
+    .await
 }

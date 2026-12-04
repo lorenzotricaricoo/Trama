@@ -2,13 +2,11 @@
 //! items whose names or text contain what is typed, each with what a click opens (see
 //! `docs/design/information-architecture.md`, the command bar).
 
-use tauri::State;
-use trama_core::jobs::lock;
+use tauri::AppHandle;
 use trama_core::knowledge::views::search::{self, KnowledgeHits};
 use trama_core::storage::{KnowledgeResults, Library};
 
-use crate::jobs::Core;
-use crate::knowledge::storage_error;
+use crate::command::{CommandResult, with_library};
 
 /// Results of each kind returned when the caller does not say.
 const DEFAULT_RESULTS: u32 = 5;
@@ -24,26 +22,26 @@ const MAX_QUERY_CHARS: usize = 200;
 pub fn results_payload(
     library: &Library,
     results: &KnowledgeResults,
-) -> Result<KnowledgeHits, String> {
-    search::knowledge_hits(library, results).map_err(storage_error)
+) -> CommandResult<KnowledgeHits> {
+    Ok(search::knowledge_hits(library, results)?)
 }
 
 /// Projects, people and items whose name, other name or text contains every word of
 /// `query` (ignoring case and accents), best first, at most `limit` of each kind. Used by
 /// the command bar.
 #[tauri::command]
-pub fn search_knowledge(
-    core: State<'_, Core>,
+pub async fn search_knowledge(
+    app: AppHandle,
     query: String,
     limit: Option<u32>,
-) -> Result<KnowledgeHits, String> {
+) -> CommandResult<KnowledgeHits> {
     let query: String = query.chars().take(MAX_QUERY_CHARS).collect();
     let limit = limit.unwrap_or(DEFAULT_RESULTS).clamp(1, MAX_RESULTS);
-    let library = lock(&core.library);
-    let results = library
-        .search_knowledge(&query, limit)
-        .map_err(|err| err.to_string())?;
-    results_payload(&library, &results)
+    with_library(app, move |library| {
+        let results = library.search_knowledge(&query, limit)?;
+        results_payload(library, &results)
+    })
+    .await
 }
 
 #[cfg(test)]

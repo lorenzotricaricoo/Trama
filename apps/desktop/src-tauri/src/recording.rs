@@ -34,6 +34,9 @@ use trama_core::storage::{
     Id, Job, JobKind, JobState, MeetingStatus, RecordingNote, StorageError, Timestamp,
 };
 
+use crate::command::{
+    CommandError, CommandResult, INTERNAL, found, parse_id, with_core, with_library,
+};
 use crate::jobs::Core;
 
 /// Label of the recording panel; the frontend picks the panel view from it.
@@ -495,24 +498,26 @@ impl<R: Runtime> CaptureObserver for Forwarder<R> {
     }
 }
 
-fn storage_error(err: StorageError) -> String {
+/// A storage error of the recording: `storage_failed`, which the panel and the meeting page
+/// translate; its kind goes to the log.
+fn storage_error(err: StorageError) -> CommandError {
     trama_core::diagnostic!("WARN", "recording: storage error: {}", err.code());
-    error_code::STORAGE_FAILED.to_owned()
+    CommandError::new(error_code::STORAGE_FAILED)
 }
 
-fn capture_error(err: &CaptureError) -> String {
+fn capture_error(err: &CaptureError) -> CommandError {
     trama_core::diagnostic!("WARN", "capture failed: {}", err.code);
-    err.code.to_owned()
+    CommandError::new(err.code)
 }
 
 #[cfg(target_os = "macos")]
-fn backend() -> Result<Arc<dyn CaptureBackend>, String> {
+fn backend() -> CommandResult<Arc<dyn CaptureBackend>> {
     Ok(Arc::new(trama_core::capture::macos::MacBackend::new()))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn backend() -> Result<Arc<dyn CaptureBackend>, String> {
-    Err(error_code::UNSUPPORTED.to_owned())
+fn backend() -> CommandResult<Arc<dyn CaptureBackend>> {
+    Err(CommandError::new(error_code::UNSUPPORTED))
 }
 
 /// Opens the panel at the top right of the main screen, or shows it again.
@@ -583,12 +588,12 @@ fn emit_state<R: Runtime>(app: &AppHandle<R>, payload: RecordingStatePayload) {
 /// `stopped_at_start`: the panel says what was saved. A failure inside
 /// `Recording::start` fails the start like any other start error (nothing is kept).
 #[tauri::command]
-pub async fn start_recording<R: Runtime>(app: AppHandle<R>) -> Result<RecordingStatus, String> {
+pub async fn start_recording<R: Runtime>(app: AppHandle<R>) -> CommandResult<RecordingStatus> {
     let recorder = app.state::<Recorder>();
     {
         let mut phase = recorder.phase();
         if !matches!(*phase, Phase::Idle) {
-            return Err(error_code::ALREADY_RECORDING.to_owned());
+            return Err(CommandError::new(error_code::ALREADY_RECORDING));
         }
         *phase = Phase::Starting;
         // The panel no longer reports the last recording's failure.
@@ -623,7 +628,7 @@ pub async fn start_recording<R: Runtime>(app: AppHandle<R>) -> Result<RecordingS
             trama_core::capture::error_code::CAPTURE_FAILED,
         )
         .await;
-        return Err(error_code::STOPPED_AT_START.to_owned());
+        return Err(CommandError::new(error_code::STOPPED_AT_START));
     }
     Ok(status)
 }
@@ -641,12 +646,12 @@ fn announce(recorder: &Recorder, meeting_id: Id) -> Option<Box<Active>> {
     announce_in(&mut recorder.phase(), meeting_id)
 }
 
-async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
+async fn start<R: Runtime>(app: &AppHandle<R>) -> CommandResult<Active> {
     let backend = backend()?;
     // Without a library (it could not be opened at start) there is nowhere to record.
     let core = app
         .try_state::<Core>()
-        .ok_or_else(|| error_code::STORAGE_FAILED.to_owned())?;
+        .ok_or_else(|| CommandError::new(error_code::STORAGE_FAILED))?;
     let (meeting_id, started_at, root) = {
         let mut library = lock(&core.library);
         let language = library.meeting_language().map_err(storage_error)?;
@@ -679,7 +684,7 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
             }
             return Err(match failed {
                 Ok(Err(err)) => capture_error(&err),
-                _ => trama_core::capture::error_code::INTERNAL.to_owned(),
+                _ => CommandError::new(trama_core::capture::error_code::INTERNAL),
             });
         }
     };
@@ -687,7 +692,7 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
         // Without its tracks the meeting cannot be transcribed: stop at once.
         let code = storage_error(err);
         let _ = recording.stop();
-        if let Err(err) = lock(&core.library).set_meeting_failed(meeting_id, &code) {
+        if let Err(err) = lock(&core.library).set_meeting_failed(meeting_id, code.code()) {
             trama_core::diagnostic!(
                 "WARN",
                 "cannot mark meeting {meeting_id} as failed: {}",
@@ -707,15 +712,15 @@ async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Active, String> {
 
 /// Takes the running recording, leaving the recorder stopping. One not announced yet
 /// (see [`announce`]) is taken only when the app quits (`any`).
-fn take_active(recorder: &Recorder, any: bool) -> Result<Box<Active>, String> {
-    take_in(&mut recorder.phase(), any).ok_or_else(|| error_code::NOT_RECORDING.to_owned())
+fn take_active(recorder: &Recorder, any: bool) -> CommandResult<Box<Active>> {
+    take_in(&mut recorder.phase(), any).ok_or_else(|| CommandError::new(error_code::NOT_RECORDING))
 }
 
 /// Stores the outcome of a stopped recording and queues its transcription. If that cannot
 /// be stored, the meeting is marked failed, with its duration, so it is not left
 /// `recording` with no recording: it keeps its audio, which its page offers to transcribe
 /// again.
-fn finish(core: &Core, meeting_id: Id, stopped: Result<u64, CaptureError>) -> Result<(), String> {
+fn finish(core: &Core, meeting_id: Id, stopped: Result<u64, CaptureError>) -> CommandResult<()> {
     match stopped {
         Ok(duration_ms) => {
             let duration = i64::try_from(duration_ms).unwrap_or(i64::MAX);
@@ -727,7 +732,7 @@ fn finish(core: &Core, meeting_id: Id, stopped: Result<u64, CaptureError>) -> Re
                         MeetingStatus::Failed,
                         Some(duration),
                     )?;
-                    library.set_meeting_failed(meeting_id, &code)
+                    library.set_meeting_failed(meeting_id, code.code())
                 });
                 if let Err(err) = failed {
                     trama_core::diagnostic!(
@@ -743,7 +748,7 @@ fn finish(core: &Core, meeting_id: Id, stopped: Result<u64, CaptureError>) -> Re
         Err(err) => {
             let code = capture_error(&err);
             lock(&core.library)
-                .set_meeting_failed(meeting_id, &code)
+                .set_meeting_failed(meeting_id, code.code())
                 .map_err(storage_error)?;
             Err(code)
         }
@@ -753,7 +758,7 @@ fn finish(core: &Core, meeting_id: Id, stopped: Result<u64, CaptureError>) -> Re
 /// Stops the recording, closes the panel and queues the transcription. Returns the id of
 /// the meeting, to open its page.
 #[tauri::command]
-pub async fn stop_recording<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
+pub async fn stop_recording<R: Runtime>(app: AppHandle<R>) -> CommandResult<String> {
     let active = take_active(&app.state::<Recorder>(), false)?;
     let meeting_id = active.meeting_id;
     let stopped = tauri::async_runtime::spawn_blocking(move || {
@@ -872,9 +877,9 @@ pub fn recording_failure(recorder: State<'_, Recorder>) -> Option<FailedPayload>
 pub fn close_recording_panel<R: Runtime>(
     app: AppHandle<R>,
     recorder: State<'_, Recorder>,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     if !recorder.is_idle() {
-        return Err(error_code::ALREADY_RECORDING.to_owned());
+        return Err(CommandError::new(error_code::ALREADY_RECORDING));
     }
     *recorder.failure() = None;
     close_panel(&app);
@@ -945,11 +950,11 @@ pub fn recording_status(recorder: State<'_, Recorder>) -> Option<RecordingStatus
 pub fn show_recording_panel<R: Runtime>(
     app: AppHandle<R>,
     recorder: State<'_, Recorder>,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     if !matches!(*recorder.phase(), Phase::Recording(_)) {
-        return Err(error_code::NOT_RECORDING.to_owned());
+        return Err(CommandError::new(error_code::NOT_RECORDING));
     }
-    open_panel(&app).map_err(|err| err.to_string())
+    open_panel(&app).map_err(|_| window_error("cannot show the recording panel"))
 }
 
 /// Shrinks the panel to a pill, or brings it back to its full size. The top right corner
@@ -958,7 +963,7 @@ pub fn show_recording_panel<R: Runtime>(
 pub fn set_recording_panel_compact<R: Runtime>(
     app: AppHandle<R>,
     compact: bool,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     let Some(window) = app.get_webview_window(RECORDING_WINDOW) else {
         return Ok(());
     };
@@ -973,39 +978,47 @@ pub fn set_recording_panel_compact<R: Runtime>(
             position.y,
         ))
     };
-    resize().map_err(|err| err.to_string())
+    resize().map_err(|_| window_error("cannot resize the recording panel"))
 }
 
-fn parse_id(id: &str) -> Result<Id, String> {
-    Id::parse_str(id).map_err(|_| format!("invalid id {id:?}"))
+/// A window of the panel that could not be shown or resized: `internal`, logged.
+fn window_error(what: &str) -> CommandError {
+    trama_core::diagnostic!("WARN", "{what}");
+    CommandError::new(INTERNAL)
 }
 
 /// A note as typed: trimmed and at most [`MAX_NOTE_CHARS`] long.
-fn clean_note(text: &str) -> Result<String, String> {
+fn clean_note(text: &str) -> CommandResult<String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err(error_code::EMPTY_NOTE.to_owned());
+        return Err(CommandError::new(error_code::EMPTY_NOTE));
     }
     Ok(text.chars().take(MAX_NOTE_CHARS).collect())
 }
 
 /// Adds a note pinned to the current moment of the recording.
+///
+/// The note commands run on a blocking thread, as every command that locks the library
+/// ([`with_core`]): the order of the locks inside is the same as it was on the main
+/// thread, and the panel sends one change at a time (`recording/useRecordingNotes.ts`).
 #[tauri::command]
-pub fn add_recording_note(
-    core: State<'_, Core>,
-    recorder: State<'_, Recorder>,
+pub async fn add_recording_note<R: Runtime>(
+    app: AppHandle<R>,
     text: String,
-) -> Result<RecordingNotePayload, String> {
+) -> CommandResult<RecordingNotePayload> {
     let text = clean_note(&text)?;
-    let (meeting_id, at_ms) = match &*recorder.phase() {
-        Phase::Recording(active) => (active.meeting_id, active.elapsed_ms()),
-        _ => return Err(error_code::NOT_RECORDING.to_owned()),
-    };
-    let at_ms = i64::try_from(at_ms).unwrap_or(i64::MAX);
-    let note = lock(&core.library)
-        .add_recording_note(meeting_id, at_ms, &text)
-        .map_err(storage_error)?;
-    Ok((&note).into())
+    with_core(app, move |app, core| {
+        let (meeting_id, at_ms) = match &*app.state::<Recorder>().phase() {
+            Phase::Recording(active) => (active.meeting_id, active.elapsed_ms()),
+            _ => return Err(CommandError::new(error_code::NOT_RECORDING)),
+        };
+        let at_ms = i64::try_from(at_ms).unwrap_or(i64::MAX);
+        let note = lock(&core.library)
+            .add_recording_note(meeting_id, at_ms, &text)
+            .map_err(storage_error)?;
+        Ok((&note).into())
+    })
+    .await
 }
 
 /// The meeting being recorded. The note commands call it with the library already locked,
@@ -1018,24 +1031,26 @@ pub fn add_recording_note(
 /// first moments is filed to that meeting, which keeps it whether the recording goes on
 /// or is finished after a failure; once the recording is taken to stop, notes are refused
 /// and the panel keeps the text.
-fn recording_meeting(recorder: &Recorder) -> Result<Id, String> {
+fn recording_meeting(recorder: &Recorder) -> CommandResult<Id> {
     match &*recorder.phase() {
         Phase::Recording(active) => Ok(active.meeting_id),
-        _ => Err(error_code::NOT_RECORDING.to_owned()),
+        _ => Err(CommandError::new(error_code::NOT_RECORDING)),
     }
 }
 
 /// Changes the text of a note of the meeting being recorded; its moment stays.
 #[tauri::command]
-pub fn update_recording_note(
-    core: State<'_, Core>,
-    recorder: State<'_, Recorder>,
+pub async fn update_recording_note<R: Runtime>(
+    app: AppHandle<R>,
     id: String,
     text: String,
-) -> Result<RecordingNotePayload, String> {
-    let mut library = lock(&core.library);
-    let meeting_id = recording_meeting(&recorder)?;
-    edit_note(&mut library, meeting_id, &id, &text)
+) -> CommandResult<RecordingNotePayload> {
+    with_core(app, move |app, core| {
+        let mut library = lock(&core.library);
+        let meeting_id = recording_meeting(&app.state::<Recorder>())?;
+        edit_note(&mut library, meeting_id, &id, &text)
+    })
+    .await
 }
 
 fn edit_note(
@@ -1043,7 +1058,7 @@ fn edit_note(
     meeting_id: Id,
     id: &str,
     text: &str,
-) -> Result<RecordingNotePayload, String> {
+) -> CommandResult<RecordingNotePayload> {
     let text = clean_note(text)?;
     let note = library
         .update_recording_note(meeting_id, parse_id(id)?, &text)
@@ -1054,14 +1069,14 @@ fn edit_note(
 /// Deletes a note of the meeting being recorded. [`undo_delete_recording_note`] brings it
 /// back until the recording stops.
 #[tauri::command]
-pub fn delete_recording_note(
-    core: State<'_, Core>,
-    recorder: State<'_, Recorder>,
-    id: String,
-) -> Result<(), String> {
-    let mut library = lock(&core.library);
-    let meeting_id = recording_meeting(&recorder)?;
-    delete_note(&mut library, &recorder, meeting_id, &id)
+pub async fn delete_recording_note<R: Runtime>(app: AppHandle<R>, id: String) -> CommandResult<()> {
+    with_core(app, move |app, core| {
+        let mut library = lock(&core.library);
+        let recorder = app.state::<Recorder>();
+        let meeting_id = recording_meeting(&recorder)?;
+        delete_note(&mut library, &recorder, meeting_id, &id)
+    })
+    .await
 }
 
 fn delete_note(
@@ -1069,7 +1084,7 @@ fn delete_note(
     recorder: &Recorder,
     meeting_id: Id,
     id: &str,
-) -> Result<(), String> {
+) -> CommandResult<()> {
     let id = parse_id(id)?;
     forget_other_meeting(recorder, meeting_id);
     let note = library
@@ -1082,14 +1097,17 @@ fn delete_note(
 /// Brings back the note deleted last, with its id, moment and text, while its meeting is
 /// still recording.
 #[tauri::command]
-pub fn undo_delete_recording_note(
-    core: State<'_, Core>,
-    recorder: State<'_, Recorder>,
+pub async fn undo_delete_recording_note<R: Runtime>(
+    app: AppHandle<R>,
     id: String,
-) -> Result<RecordingNotePayload, String> {
-    let mut library = lock(&core.library);
-    let meeting_id = recording_meeting(&recorder)?;
-    undo_delete(&mut library, &recorder, meeting_id, &id)
+) -> CommandResult<RecordingNotePayload> {
+    with_core(app, move |app, core| {
+        let mut library = lock(&core.library);
+        let recorder = app.state::<Recorder>();
+        let meeting_id = recording_meeting(&recorder)?;
+        undo_delete(&mut library, &recorder, meeting_id, &id)
+    })
+    .await
 }
 
 /// A note deleted in another recording can never come back: it is let go.
@@ -1108,7 +1126,7 @@ fn undo_delete(
     recorder: &Recorder,
     meeting_id: Id,
     id: &str,
-) -> Result<RecordingNotePayload, String> {
+) -> CommandResult<RecordingNotePayload> {
     let id = parse_id(id)?;
     forget_other_meeting(recorder, meeting_id);
     let mut deleted = recorder.deleted_note();
@@ -1117,7 +1135,7 @@ fn undo_delete(
         .filter(|note| note.id == id && note.meeting_id == meeting_id)
     else {
         trama_core::diagnostic!("WARN", "recording: no deleted note {id} to bring back");
-        return Err(error_code::STORAGE_FAILED.to_owned());
+        return Err(CommandError::new(error_code::STORAGE_FAILED));
     };
     library
         .restore_recording_note(note)
@@ -1130,15 +1148,17 @@ fn undo_delete(
 
 /// The notes of a meeting, in order of time.
 #[tauri::command]
-pub fn recording_notes(
-    core: State<'_, Core>,
+pub async fn recording_notes(
+    app: AppHandle,
     meeting_id: String,
-) -> Result<Vec<RecordingNotePayload>, String> {
+) -> CommandResult<Vec<RecordingNotePayload>> {
     let id = parse_id(&meeting_id)?;
-    let library = lock(&core.library);
-    library.live_source(id).map_err(|err| err.to_string())?;
-    let notes = library.recording_notes(id).map_err(storage_error)?;
-    Ok(notes.iter().map(Into::into).collect())
+    with_library(app, move |library| {
+        library.live_source(id)?;
+        let notes = library.recording_notes(id).map_err(storage_error)?;
+        Ok(notes.iter().map(Into::into).collect())
+    })
+    .await
 }
 
 /// What a job change means for a meeting stopped in this session.
@@ -1161,6 +1181,17 @@ fn outcome(job: &Job) -> Option<Outcome> {
     }
 }
 
+/// The title the "meeting ready" notification names: `None` when the meeting has none yet,
+/// or is gone meanwhile; a read that failed is returned, to be logged (the notification
+/// then says its generic text).
+fn meeting_title(
+    read: trama_core::storage::Result<trama_core::storage::Source>,
+) -> trama_core::storage::Result<Option<String>> {
+    Ok(found(read)?
+        .map(|source| source.title)
+        .filter(|title| !title.is_empty()))
+}
+
 /// Called for every job change: notifies when a meeting stopped in this session is ready
 /// or its transcription failed.
 pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
@@ -1181,11 +1212,14 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
         let (title, body) = match outcome {
             Outcome::Ready => {
                 let name = app.try_state::<Core>().and_then(|core| {
-                    lock(&core.library)
-                        .source(meeting_id)
-                        .ok()
-                        .map(|source| source.title)
-                        .filter(|title| !title.is_empty())
+                    meeting_title(lock(&core.library).source(meeting_id)).unwrap_or_else(|err| {
+                        trama_core::diagnostic!(
+                            "WARN",
+                            "cannot read the title of meeting {meeting_id}: {}",
+                            err.code()
+                        );
+                        None
+                    })
                 });
                 (
                     texts.ready_title.clone(),
@@ -1212,6 +1246,25 @@ mod tests {
     use super::*;
     use trama_core::capture::Source;
     use trama_core::storage::Library;
+
+    #[test]
+    fn a_failed_title_read_is_not_an_untitled_meeting() {
+        use trama_core::storage::{StorageError, TitleOrigin};
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let untitled = library.create_meeting("it", 0).unwrap();
+        let titled = library.create_meeting("it", 0).unwrap();
+        library
+            .set_title(titled.id, "Weekly", TitleOrigin::User)
+            .unwrap();
+        assert_eq!(
+            meeting_title(library.source(titled.id)).unwrap().as_deref(),
+            Some("Weekly")
+        );
+        assert_eq!(meeting_title(library.source(untitled.id)).unwrap(), None);
+        assert_eq!(meeting_title(library.source(Id::now_v7())).unwrap(), None);
+        assert!(meeting_title(Err(StorageError::Corrupt("x".into()))).is_err());
+    }
 
     #[test]
     fn payloads_use_the_frontend_names() {

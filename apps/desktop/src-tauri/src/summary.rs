@@ -3,11 +3,12 @@
 //! so its progress and failures arrive through the `job` event (see `jobs.rs`).
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::AppHandle;
 use trama_core::jobs::lock;
 use trama_core::storage::{Id, KeyPoint, Library, Source, Summary, TitleOrigin};
 
-use crate::jobs::{Core, JobPayload};
+use crate::command::{CommandResult, parse_id, with_core, with_library};
+use crate::jobs::JobPayload;
 
 /// A key point as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -78,33 +79,32 @@ impl From<&Source> for TitlePayload {
     }
 }
 
-fn parse_id(id: &str) -> Result<Id, String> {
-    Id::parse_str(id).map_err(|_| format!("invalid source id {id:?}"))
-}
-
 /// The newest summary of the source's current version, if there is one. A source in the
-/// trash is "not found" (`Library::live_source`), as for every command here.
+/// trash is `not_found` (`Library::live_source`), as for every command here.
 #[tauri::command]
-pub fn source_summary(
-    core: State<'_, Core>,
+pub async fn source_summary(
+    app: AppHandle,
     source_id: String,
-) -> Result<Option<SummaryPayload>, String> {
+) -> CommandResult<Option<SummaryPayload>> {
     let id = parse_id(&source_id)?;
-    let library = lock(&core.library);
-    library.live_source(id).map_err(|err| err.to_string())?;
-    let summary = library.latest_summary(id).map_err(|err| err.to_string())?;
-    Ok(summary.as_ref().map(Into::into))
+    with_library(app, move |library| {
+        library.live_source(id)?;
+        let summary = library.latest_summary(id)?;
+        Ok(summary.as_ref().map(Into::into))
+    })
+    .await
 }
 
 /// Generates the summary again; the job reports its progress through the `job` event.
 #[tauri::command]
-pub fn regenerate_summary(core: State<'_, Core>, source_id: String) -> Result<JobPayload, String> {
+pub async fn regenerate_summary(app: AppHandle, source_id: String) -> CommandResult<JobPayload> {
     let id = parse_id(&source_id)?;
-    lock(&core.library)
-        .live_source(id)
-        .map_err(|err| err.to_string())?;
-    let job = trama_core::summary::regenerate(&core.runner, id).map_err(|err| err.to_string())?;
-    Ok(JobPayload::new(&job, None))
+    with_core(app, move |_, core| {
+        lock(&core.library).live_source(id)?;
+        let job = trama_core::summary::regenerate(&core.runner, id)?;
+        Ok(JobPayload::new(&job, None))
+    })
+    .await
 }
 
 /// A key point as the user edited it.
@@ -118,48 +118,48 @@ pub struct KeyPointInput {
 /// Stores the user's edit of the summary and its key points. Empty key points are
 /// dropped; the generated summary stays in the history.
 #[tauri::command]
-pub fn edit_summary(
-    core: State<'_, Core>,
+pub async fn edit_summary(
+    app: AppHandle,
     source_id: String,
     body: String,
     key_points: Vec<KeyPointInput>,
-) -> Result<SummaryPayload, String> {
+) -> CommandResult<SummaryPayload> {
     let points: Vec<(String, Option<i64>)> = key_points
         .into_iter()
         .map(|point| (point.text, point.at_ms))
         .collect();
     let (body, points) = trama_core::summary::edited(&body, &points);
     let id = parse_id(&source_id)?;
-    let mut library = lock(&core.library);
-    library.live_source(id).map_err(|err| err.to_string())?;
-    let summary = library
-        .edit_summary(id, &body, &points)
-        .map_err(|err| err.to_string())?;
-    Ok((&summary).into())
+    with_library(app, move |library| {
+        library.live_source(id)?;
+        let summary = library.edit_summary(id, &body, &points)?;
+        Ok((&summary).into())
+    })
+    .await
 }
 
 /// Sets the title written by the user, which summaries never replace. An empty title
 /// gives the title back to the summaries.
 #[tauri::command]
-pub fn set_source_title(
-    core: State<'_, Core>,
+pub async fn set_source_title(
+    app: AppHandle,
     source_id: String,
     title: String,
-) -> Result<TitlePayload, String> {
-    rename_source(&mut lock(&core.library), parse_id(&source_id)?, &title)
+) -> CommandResult<TitlePayload> {
+    let id = parse_id(&source_id)?;
+    with_library(app, move |library| rename_source(library, id, &title)).await
 }
 
 /// Sets the title of a source that is not in the trash (see [`set_source_title`]).
-fn rename_source(library: &mut Library, id: Id, title: &str) -> Result<TitlePayload, String> {
-    library.live_source(id).map_err(|err| err.to_string())?;
+fn rename_source(library: &mut Library, id: Id, title: &str) -> CommandResult<TitlePayload> {
+    library.live_source(id)?;
     // On one line and as long as any title at most.
     let title = trama_core::storage::title_line(title);
     let source = if title.is_empty() {
         library.reset_title(id)
     } else {
         library.set_title(id, &title, TitleOrigin::User)
-    }
-    .map_err(|err| err.to_string())?;
+    }?;
     Ok((&source).into())
 }
 
@@ -198,7 +198,7 @@ mod tests {
 
         library.trash(note.id).unwrap();
         let err = rename_source(&mut library, note.id, "Altro").map(|_| ());
-        assert_eq!(err, Err(format!("note {} not found", note.id)));
+        assert_eq!(err, Err(crate::command::CommandError::new("not_found")));
         assert_eq!(library.source(note.id).unwrap().title, "Nuovo");
     }
 

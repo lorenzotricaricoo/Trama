@@ -8,6 +8,8 @@
 
 use tauri::{AppHandle, Manager, Runtime};
 
+use crate::command::{CommandError, CommandResult};
+
 /// Label of the main window.
 pub const MAIN_WINDOW: &str = "main";
 
@@ -81,17 +83,17 @@ pub fn hide_main<R: Runtime>(app: &AppHandle<R>) {
 
 /// Whether Trama opens at login.
 #[tauri::command]
-pub fn open_at_login<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
+pub fn open_at_login<R: Runtime>(app: AppHandle<R>) -> CommandResult<bool> {
     use tauri_plugin_autostart::ManagerExt;
     app.autolaunch().is_enabled().map_err(|_| {
         trama_core::diagnostic!("WARN", "cannot read the login item");
-        LOGIN_ITEM_FAILED.to_owned()
+        CommandError::new(LOGIN_ITEM_FAILED)
     })
 }
 
 /// Makes Trama open at login, in the menu bar, or stops it.
 #[tauri::command]
-pub fn set_open_at_login<R: Runtime>(app: AppHandle<R>, enabled: bool) -> Result<(), String> {
+pub fn set_open_at_login<R: Runtime>(app: AppHandle<R>, enabled: bool) -> CommandResult<()> {
     use tauri_plugin_autostart::ManagerExt;
     let launcher = app.autolaunch();
     let result = if enabled {
@@ -101,7 +103,7 @@ pub fn set_open_at_login<R: Runtime>(app: AppHandle<R>, enabled: bool) -> Result
     };
     result.map_err(|_| {
         trama_core::diagnostic!("WARN", "cannot change the login item");
-        LOGIN_ITEM_FAILED.to_owned()
+        CommandError::new(LOGIN_ITEM_FAILED)
     })
 }
 

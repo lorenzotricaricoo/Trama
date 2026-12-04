@@ -34,6 +34,8 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 workspace = true
 
 [dev-dependencies]
+# `tauri::test::mock_app`, for the command helpers (`command.rs`); no other crate.
+tauri = { version = "2.12.7", features = ["test"] }
 muda = { version = "0.22", default-features = false }
 rusqlite = { version = "0.43", features = ["bundled"] }
 tempfile = "3"

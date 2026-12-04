@@ -5,38 +5,13 @@
 //!
 //! Every edit returns the id of the change it made, so the interface can offer *Undo*.
 
-use tauri::State;
-use trama_core::jobs::lock;
-use trama_core::knowledge::edits::{self, EditError};
-use trama_core::knowledge::views::ViewError;
+use tauri::AppHandle;
+use trama_core::knowledge::edits;
 use trama_core::knowledge::views::lists::{self, PersonRow, ProjectRow};
 use trama_core::knowledge::views::pages::{self, PersonPage, ProjectPage};
 use trama_core::storage::{Change, Id, Library};
 
-use crate::jobs::Core;
-
-pub(crate) fn parse_id(id: &str) -> Result<Id, String> {
-    Id::parse_str(id).map_err(|_| "invalid_id".to_owned())
-}
-
-pub(crate) fn storage_error(err: impl std::fmt::Display) -> String {
-    err.to_string()
-}
-
-/// A read model the core could not give, as the code the interface translates
-/// (`project_not_found`, …; see `trama_core::knowledge::views::ViewError`).
-pub(crate) fn view_error(err: ViewError) -> String {
-    if let ViewError::Page(cause) = &err {
-        trama_core::diagnostic!("WARN", "cannot read the pages: {}", cause.code());
-    }
-    err.to_string()
-}
-
-/// An edit the core refused, as the code the interface translates (see
-/// `trama_core::knowledge::edits::EditError`).
-pub(crate) fn edit_error(err: EditError) -> String {
-    err.to_string()
-}
+use crate::command::{CommandResult, parse_id, with_library};
 
 /// The change an edit made, the one *Undo* undoes.
 pub(crate) fn change_id(change: Change) -> String {
@@ -49,127 +24,136 @@ pub(crate) fn undo_id(change: Option<Change>) -> Option<String> {
 }
 
 /// The Projects list: the core's read model (`trama_core::knowledge::views::lists`).
-pub fn project_rows(library: &Library) -> Result<Vec<ProjectRow>, String> {
-    lists::project_rows(library).map_err(storage_error)
+pub fn project_rows(library: &Library) -> CommandResult<Vec<ProjectRow>> {
+    Ok(lists::project_rows(library)?)
 }
 
 /// The People list.
-pub fn person_rows(library: &Library) -> Result<Vec<PersonRow>, String> {
-    lists::person_rows(library).map_err(storage_error)
+pub fn person_rows(library: &Library) -> CommandResult<Vec<PersonRow>> {
+    Ok(lists::person_rows(library)?)
 }
 
 /// The page of a project: the core's read model (`trama_core::knowledge::views::pages`).
-pub fn project_page(library: &Library, id: Id) -> Result<ProjectPage, String> {
-    pages::project_page(library, id).map_err(view_error)
+/// A page that can't be read is `project_not_found`, `storage`, … (see
+/// `trama_core::knowledge::views::ViewError`).
+pub fn project_page(library: &Library, id: Id) -> CommandResult<ProjectPage> {
+    Ok(pages::project_page(library, id)?)
 }
 
 /// The page of a person.
-pub fn person_page(library: &Library, id: Id) -> Result<PersonPage, String> {
-    pages::person_page(library, id).map_err(view_error)
+pub fn person_page(library: &Library, id: Id) -> CommandResult<PersonPage> {
+    Ok(pages::person_page(library, id)?)
 }
 
 /// Projects for the sidebar and the Projects list.
 #[tauri::command]
-pub fn list_projects(core: State<'_, Core>) -> Result<Vec<ProjectRow>, String> {
-    project_rows(&lock(&core.library))
+pub async fn list_projects(app: AppHandle) -> CommandResult<Vec<ProjectRow>> {
+    with_library(app, |library| project_rows(library)).await
 }
 
 /// The page of a project.
 #[tauri::command]
-pub fn get_project_page(core: State<'_, Core>, id: String) -> Result<ProjectPage, String> {
-    project_page(&lock(&core.library), parse_id(&id)?)
+pub async fn get_project_page(app: AppHandle, id: String) -> CommandResult<ProjectPage> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| project_page(library, id)).await
 }
 
-/// Renames a project or changes its icon or colour; returns the change to undo.
+/// Renames a project or changes its icon or colour; returns the change to undo. A refusal
+/// is the core's code (see `trama_core::knowledge::edits::EditError`).
 #[tauri::command]
-pub fn update_project_details(
-    core: State<'_, Core>,
+pub async fn update_project_details(
+    app: AppHandle,
     id: String,
     name: Option<String>,
     icon: Option<String>,
     color: Option<String>,
-) -> Result<Option<String>, String> {
+) -> CommandResult<Option<String>> {
     let id = parse_id(&id)?;
-    let edit = edits::update_project(
-        &mut lock(&core.library),
-        id,
-        name.as_deref(),
-        icon.as_deref(),
-        color.as_deref(),
-    );
-    edit.map(undo_id).map_err(edit_error)
+    with_library(app, move |library| {
+        let change = edits::update_project(
+            library,
+            id,
+            name.as_deref(),
+            icon.as_deref(),
+            color.as_deref(),
+        )?;
+        Ok(undo_id(change))
+    })
+    .await
 }
 
 /// Merges a project into another one; returns the change to undo.
 #[tauri::command]
-pub fn merge_projects(core: State<'_, Core>, id: String, into: String) -> Result<String, String> {
+pub async fn merge_projects(app: AppHandle, id: String, into: String) -> CommandResult<String> {
     let (id, into) = (parse_id(&id)?, parse_id(&into)?);
-    edits::merge_project(&mut lock(&core.library), id, into)
-        .map(change_id)
-        .map_err(edit_error)
+    with_library(app, move |library| {
+        Ok(change_id(edits::merge_project(library, id, into)?))
+    })
+    .await
 }
 
 /// Undoes a change made by the user (from the *Undo* of a notice).
 #[tauri::command]
-pub fn undo_change(core: State<'_, Core>, change_id: String) -> Result<(), String> {
+pub async fn undo_change(app: AppHandle, change_id: String) -> CommandResult<()> {
     let id = parse_id(&change_id)?;
-    lock(&core.library)
-        .undo_change(id)
-        .map(|_| ())
-        .map_err(storage_error)
+    with_library(app, move |library| {
+        library.undo_change(id)?;
+        Ok(())
+    })
+    .await
 }
 
 /// People for the People list.
 #[tauri::command]
-pub fn list_people(core: State<'_, Core>) -> Result<Vec<PersonRow>, String> {
-    person_rows(&lock(&core.library))
+pub async fn list_people(app: AppHandle) -> CommandResult<Vec<PersonRow>> {
+    with_library(app, |library| person_rows(library)).await
 }
 
 /// The page of a person.
 #[tauri::command]
-pub fn get_person_page(core: State<'_, Core>, id: String) -> Result<PersonPage, String> {
-    person_page(&lock(&core.library), parse_id(&id)?)
+pub async fn get_person_page(app: AppHandle, id: String) -> CommandResult<PersonPage> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| person_page(library, id)).await
 }
 
 /// Renames a person or changes their role; returns the change to undo.
 #[tauri::command]
-pub fn update_person_details(
-    core: State<'_, Core>,
+pub async fn update_person_details(
+    app: AppHandle,
     id: String,
     name: Option<String>,
     role: Option<String>,
-) -> Result<Option<String>, String> {
+) -> CommandResult<Option<String>> {
     let id = parse_id(&id)?;
-    edits::update_person(
-        &mut lock(&core.library),
-        id,
-        name.as_deref(),
-        role.as_deref(),
-    )
-    .map(undo_id)
-    .map_err(edit_error)
+    with_library(app, move |library| {
+        let change = edits::update_person(library, id, name.as_deref(), role.as_deref())?;
+        Ok(undo_id(change))
+    })
+    .await
 }
 
 /// Adds another name of a person; returns the change to undo.
 #[tauri::command]
-pub fn add_person_name(
-    core: State<'_, Core>,
+pub async fn add_person_name(
+    app: AppHandle,
     id: String,
     alias: String,
-) -> Result<Option<String>, String> {
+) -> CommandResult<Option<String>> {
     let id = parse_id(&id)?;
-    edits::add_person_alias(&mut lock(&core.library), id, &alias)
-        .map(undo_id)
-        .map_err(edit_error)
+    with_library(app, move |library| {
+        Ok(undo_id(edits::add_person_alias(library, id, &alias)?))
+    })
+    .await
 }
 
 /// Merges a person into another one; returns the change to undo.
 #[tauri::command]
-pub fn merge_people(core: State<'_, Core>, id: String, into: String) -> Result<String, String> {
+pub async fn merge_people(app: AppHandle, id: String, into: String) -> CommandResult<String> {
     let (id, into) = (parse_id(&id)?, parse_id(&into)?);
-    edits::merge_person(&mut lock(&core.library), id, into)
-        .map(change_id)
-        .map_err(edit_error)
+    with_library(app, move |library| {
+        Ok(change_id(edits::merge_person(library, id, into)?))
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -177,6 +161,7 @@ mod tests {
     //! The views themselves are tested in the core (`crates/core/tests/views*.rs`); here,
     //! that each command returns the core's view, and its error codes.
     use super::*;
+    use crate::command::CommandError;
     use serde_json::json;
     use trama_core::storage::{Actor, NewChange, TargetKind};
 
@@ -220,12 +205,12 @@ mod tests {
         }
         assert_eq!(
             project_page(&library, atlas),
-            Err("project_not_found".to_owned())
+            Err(CommandError::new("project_not_found"))
         );
         assert_eq!(
             person_page(&library, giulia),
-            Err("person_not_found".to_owned())
+            Err(CommandError::new("person_not_found"))
         );
-        assert_eq!(parse_id("x"), Err("invalid_id".to_owned()));
+        assert_eq!(parse_id("x"), Err(CommandError::new("invalid_id")));
     }
 }

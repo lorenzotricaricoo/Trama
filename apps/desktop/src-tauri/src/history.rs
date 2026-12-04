@@ -4,105 +4,111 @@
 //! (`trama_core::knowledge::edits`). Every action is a change, so it shows in the history
 //! and can be undone.
 
-use tauri::State;
-use trama_core::jobs::lock;
+use tauri::AppHandle;
 use trama_core::knowledge::edits;
 use trama_core::knowledge::views::history::{self, HistoryEntry};
 use trama_core::storage::{Id, Library, TargetKind};
 
-use crate::jobs::Core;
-use crate::knowledge::{change_id, edit_error, parse_id, storage_error, undo_id, view_error};
+use crate::command::{CommandError, CommandResult, parse_id, with_library};
+use crate::knowledge::{change_id, undo_id};
 
 /// The history of a project page, newest first: the core's read model
 /// (`trama_core::knowledge::views::history`).
-pub fn project_history(library: &Library, id: Id) -> Result<Vec<HistoryEntry>, String> {
-    history::project_history(library, id).map_err(view_error)
+pub fn project_history(library: &Library, id: Id) -> CommandResult<Vec<HistoryEntry>> {
+    Ok(history::project_history(library, id)?)
 }
 
 /// The history of a person page.
-pub fn person_history(library: &Library, id: Id) -> Result<Vec<HistoryEntry>, String> {
-    history::person_history(library, id).map_err(view_error)
+pub fn person_history(library: &Library, id: Id) -> CommandResult<Vec<HistoryEntry>> {
+    Ok(history::person_history(library, id)?)
 }
 
 /// What a note is about, as the frontend names it.
-fn note_target(kind: &str) -> Result<TargetKind, String> {
+fn note_target(kind: &str) -> CommandResult<TargetKind> {
     match kind {
         "project" => Ok(TargetKind::Project),
         "person" => Ok(TargetKind::Person),
         "item" => Ok(TargetKind::Item),
-        _ => Err("invalid_target".to_owned()),
+        _ => Err(CommandError::new("invalid_target")),
     }
 }
 
 /// The history of a project page.
 #[tauri::command]
-pub fn get_project_history(core: State<'_, Core>, id: String) -> Result<Vec<HistoryEntry>, String> {
-    project_history(&lock(&core.library), parse_id(&id)?)
+pub async fn get_project_history(app: AppHandle, id: String) -> CommandResult<Vec<HistoryEntry>> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| project_history(library, id)).await
 }
 
 /// The history of a person page.
 #[tauri::command]
-pub fn get_person_history(core: State<'_, Core>, id: String) -> Result<Vec<HistoryEntry>, String> {
-    person_history(&lock(&core.library), parse_id(&id)?)
+pub async fn get_person_history(app: AppHandle, id: String) -> CommandResult<Vec<HistoryEntry>> {
+    let id = parse_id(&id)?;
+    with_library(app, move |library| person_history(library, id)).await
 }
 
 /// Redoes an undone change (from the history, or the *Redo* of a notice).
 #[tauri::command]
-pub fn redo_change(core: State<'_, Core>, change_id: String) -> Result<(), String> {
+pub async fn redo_change(app: AppHandle, change_id: String) -> CommandResult<()> {
     let id = parse_id(&change_id)?;
-    lock(&core.library)
-        .redo_change(id)
-        .map(|_| ())
-        .map_err(storage_error)
+    with_library(app, move |library| {
+        library.redo_change(id)?;
+        Ok(())
+    })
+    .await
 }
 
 /// Closes an action by hand, or opens it again; returns the change to undo.
 #[tauri::command]
-pub fn set_action_closed(
-    core: State<'_, Core>,
+pub async fn set_action_closed(
+    app: AppHandle,
     id: String,
     closed: bool,
-) -> Result<Option<String>, String> {
+) -> CommandResult<Option<String>> {
     let id = parse_id(&id)?;
-    edits::close_action(&mut lock(&core.library), id, closed)
-        .map(undo_id)
-        .map_err(edit_error)
+    with_library(app, move |library| {
+        Ok(undo_id(edits::close_action(library, id, closed)?))
+    })
+    .await
 }
 
 /// Writes a note for the curator; returns the change to undo.
 #[tauri::command]
-pub fn add_curator_note(
-    core: State<'_, Core>,
+pub async fn add_curator_note(
+    app: AppHandle,
     target_kind: String,
     target_id: String,
     text: String,
-) -> Result<String, String> {
+) -> CommandResult<String> {
     let (kind, id) = (note_target(&target_kind)?, parse_id(&target_id)?);
-    edits::add_note(&mut lock(&core.library), kind, id, &text)
-        .map(change_id)
-        .map_err(edit_error)
+    with_library(app, move |library| {
+        Ok(change_id(edits::add_note(library, kind, id, &text)?))
+    })
+    .await
 }
 
 /// Changes the text of a note for the curator; returns the change to undo.
 #[tauri::command]
-pub fn edit_curator_note(
-    core: State<'_, Core>,
+pub async fn edit_curator_note(
+    app: AppHandle,
     id: String,
     text: String,
-) -> Result<Option<String>, String> {
+) -> CommandResult<Option<String>> {
     let id = parse_id(&id)?;
-    edits::edit_note(&mut lock(&core.library), id, &text)
-        .map(undo_id)
-        .map_err(edit_error)
+    with_library(app, move |library| {
+        Ok(undo_id(edits::edit_note(library, id, &text)?))
+    })
+    .await
 }
 
 /// Removes a note for the curator; returns the change to undo.
 #[tauri::command]
-pub fn remove_curator_note(core: State<'_, Core>, id: String) -> Result<String, String> {
+pub async fn remove_curator_note(app: AppHandle, id: String) -> CommandResult<String> {
     let id = parse_id(&id)?;
-    edits::remove_note(&mut lock(&core.library), id)
-        .map(change_id)
-        .map_err(edit_error)
+    with_library(app, move |library| {
+        Ok(change_id(edits::remove_note(library, id)?))
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -136,7 +142,6 @@ mod tests {
             person_history(&library, giulia).unwrap(),
             history::person_history(&library, giulia).unwrap()
         );
-        // The codes the interface translates.
         for (kind, id) in [(TargetKind::Project, atlas), (TargetKind::Person, giulia)] {
             library
                 .apply_change(NewChange::remove(Actor::User, kind, id))
@@ -144,12 +149,15 @@ mod tests {
         }
         assert_eq!(
             project_history(&library, atlas),
-            Err("project_not_found".to_owned())
+            Err(CommandError::new("project_not_found"))
         );
         assert_eq!(
             person_history(&library, giulia),
-            Err("person_not_found".to_owned())
+            Err(CommandError::new("person_not_found"))
         );
-        assert_eq!(note_target("source"), Err("invalid_target".to_owned()));
+        assert_eq!(
+            note_target("source"),
+            Err(CommandError::new("invalid_target"))
+        );
     }
 }

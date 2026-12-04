@@ -24,13 +24,10 @@ export function meetingErrorMessage(code: string | null, retryable = true): stri
 }
 
 /**
- * Whether reading a meeting failed because it does not exist (a wrong id, or it is in the
- * trash): the core's `NotFound` error reads "<kind> <id> not found". Anything else is a
- * failure worth trying again.
+ * Whether reading a meeting or a note failed because it does not exist (a wrong id, or it
+ * is in the trash): the command answers `not_found` or `invalid_id`. Anything else, such
+ * as `storage`, is a failure worth trying again.
  */
 export function isMissingError(error: unknown): boolean {
-  return (
-    typeof error === 'string' &&
-    (/ not found$/.test(error) || error.startsWith('invalid meeting id'))
-  );
+  return error === 'not_found' || error === 'invalid_id';
 }
