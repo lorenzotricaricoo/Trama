@@ -5,7 +5,12 @@ All notable changes to Trama are listed here. Versions follow
 [Conventional Commits](https://www.conventionalcommits.org/) merged since the previous
 release ([releasing](docs/development/releasing.md)).
 
-## [Unreleased]
+## [0.2.4] - 2026-12-04
+
+A patch release that adds two things you can do yourself: answer a doubt with a person or
+a project the curator did not propose, and cancel a background job. A long meeting also
+records fewer copies of what it says twice. The library is not upgraded: 0.2.3 can still
+open it.
 
 ### Added
 
@@ -476,6 +481,7 @@ the menu bar and audio retention are not there yet.
   providers (keys kept in the macOS Keychain) and data.
 - **App shell** with sidebar and command bar, in Italian and English.
 
+[0.2.4]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.4
 [0.2.3]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.3
 [0.2.2]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.2
 [0.2.1]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.1
