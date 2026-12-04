@@ -996,19 +996,25 @@ fn merge_items(items: Vec<ProposedItem>) -> Vec<ProposedItem> {
 /// confident copy stays, with a role if any copy has one.
 fn merge_people(people: Vec<ProposedPerson>) -> Vec<ProposedPerson> {
     let mut merged: Vec<ProposedPerson> = Vec::with_capacity(people.len());
+    // Index in `merged` of the kept entry for each folded name, so a person is
+    // matched in O(1) instead of scanning the whole merged list each time (which
+    // is O(n²) overall, checking every kept name on every call).
+    let mut by_name: HashMap<String, usize> = HashMap::with_capacity(people.len());
     for person in people {
-        match merged
-            .iter_mut()
-            .find(|kept| fold_name(&kept.name) == fold_name(&person.name))
-        {
-            Some(kept) => {
+        let folded = fold_name(&person.name);
+        match by_name.get(&folded).copied() {
+            Some(index) => {
+                let kept = &mut merged[index];
                 let role = kept.role.clone().or_else(|| person.role.clone());
                 if person.confidence > kept.confidence {
                     *kept = person;
                 }
                 kept.role = kept.role.clone().or(role);
             }
-            None => merged.push(person),
+            None => {
+                by_name.insert(folded, merged.len());
+                merged.push(person);
+            }
         }
     }
     merged
