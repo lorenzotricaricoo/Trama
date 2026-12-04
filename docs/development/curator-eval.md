@@ -42,7 +42,11 @@ On top of that the summary shows:
   extraction of a source that another repeat has (a run stopped half way) is left out, and
   the **Repeats** column says so ("1 of 2"); a failed extraction is not missing, it
   recorded nothing. Run one source with `--sources` (or score a folder that holds only its
-  calls) for its own numbers;
+  calls) for its own numbers. **Copies** (#235) counts, among the recorded items that are
+  not right, those that say again a truth item another recorded item of the source took
+  (its text matches that item's, of any kind, optional ones included): a recap, a
+  rewording, the same fact as another kind. It is approximate, as lenient as the matcher,
+  and shows how many copies a run left;
 - **threshold calibration**: the share at or above each threshold from 0.5 to 0.9, and
   the precision of those, for every step;
 - **degenerate replies**: valid JSON matching the schema, but with empty texts or
@@ -59,7 +63,9 @@ search, before the call, is the app's job and is not measured here.
 Not measured yet: matching people to known people, and the evidence check (quotes are
 compared with the source by the matcher, not mapped to segments). Splitting is measured
 only by the Rust curator, on S21, S22, S23 and S25 (see [below](#running-the-rust-curator)): the
-Python runner sends every source whole.
+Python runner sends every source whole, and does not fold the copies across parts as the
+app does (#235): its numbers on the long meetings, recorded items and copies above all,
+are not comparable with those of the Rust curator.
 
 The thresholds of [ADR 0009](../adr/0009-curator-pipeline.md#calibration-record) were
 measured on 1–4 minute sources sent whole, in Italian, and the two long meetings failed
@@ -141,7 +147,11 @@ questions have `keywords` used by the matcher. Decisions and actions have an `id
 borderline: predicting them is neither right nor wrong. In a source with more than one
 project, every decision, action, requirement and open question also has a `project`:
 the id of the project it is about, or `null` when it is about none or several of them
-(the extraction is asked for the same, and scored on it as `items.project`).
+(the extraction is asked for the same, and scored on it as `items.project`). An item a
+long meeting says again later has `"recap": {"text": …, "evidence": …}`: how a model
+would record the copy, and its quote, verbatim, said once and after the item's own. It
+is not scored; the mock and the Rust fake provider send it as a copy, to check that the
+copies are counted and folded. S25 has 14.
 
 An action whose source says a deadline has `due_on`: the calendar date, worked out from
 the date of the source with the conventions of the extraction prompt (a week ends on its
@@ -169,7 +179,8 @@ python3 -I evaluate.py score out/mock            # score recorded calls again, n
 ```
 
 The mock provider answers from the ground truth with controlled noise (missed items,
-extra actions and requirements, wrong owners, wrong links, degenerate replies). Its
+extra actions and requirements, wrong owners, wrong links, degenerate replies, and the
+recap copies of S25, which the Python runner does not fold). Its
 numbers test the pipeline and the scoring; they say nothing about real models. Every
 run writes `calls.jsonl` (every call and reply), `scores.json` and `summary.md` to its
 output folder.
@@ -335,8 +346,13 @@ versioned as `curator-v4`, and writes `calls.jsonl` in the format above with
   S22 (48 minutes) in 4, S23 (24 minutes) in 2 and S25 (50 minutes) in 5, with one
   assignment each; the log line and the `parts`
   field of `calls.jsonl` say how many. A reply cut at the output limit fails as
-  `truncated`, never as `schema_mismatch` (#140). To run only the long meetings, S23 and
-  S25 included:
+  `truncated`, never as `schema_mismatch` (#140). After the filter the copies across
+  parts are folded as in the app ([ADR 0009](../adr/0009-curator-pipeline.md), "Copies
+  across parts", #235): the extraction line of `calls.jsonl` holds the items left, and
+  its `folded` field how many were folded away (`same_kind`, `other_kind`), counts only.
+  A source read in one part is not folded. The fold is repeated until it folds nothing,
+  so folding its result again changes nothing.
+  To run only the long meetings, S23 and S25 included:
 
   ```sh
   cargo run -p trama-core --example curator_eval -- \
@@ -344,6 +360,29 @@ versioned as `curator-v4`, and writes `calls.jsonl` in the format above with
     --model claude-haiku-5-5 --context 128000 --sources S21,S22,S23,S25 --repeats 3 \
     --price-in 0.11 --price-out 0.55 --max-cost-usd 1
   ```
+
+### Replaying a run through the fold
+
+A run recorded before the fold (#235) can be folded without calling anything: the
+`curator_refold` example rebuilds each source's items from its recorded extraction and
+filter, folds them as the pipeline does now, and writes a new `calls.jsonl` with the
+extraction and filter lines replaced (with their `folded` counts) and every other line
+as it was. A quote said twice maps to its first place in the source, as in a live run of
+one part. Score both folders to compare:
+
+```sh
+python3 -I evals/curator/evaluate.py cases --out evals/curator/out/cases.json
+cargo run -p trama-core --example curator_refold -- \
+  --cases evals/curator/out/cases.json \
+  --calls evals/curator/out/split-haiku-S25/calls.jsonl \
+  --out evals/curator/out/split-haiku-S25-folded
+python3 -I evals/curator/evaluate.py score evals/curator/out/split-haiku-S25-folded
+```
+
+This is how the numbers of the [calibration
+record](../adr/0009-curator-pipeline.md#copies-folded-across-parts-4-december-2026-235)
+were made, from the run of 3 December 2026. Like `out/`, the replayed folders hold the
+raw replies and stay local.
 
 ## Languages
 
@@ -441,10 +480,37 @@ of `calls.jsonl` must say 3 parts for S21, 4 for S22, 2 for S23 and 5 for S25.
   `--sources S24 --repeats 3`, same command, folder `split-haiku-S24`
 - [ ] Measure the links on split sources: the Rust example would need a linking step, or
   the linking cases of S23 and S25 run through `evaluate.py run --tasks linking`
-- [ ] Measure again after copies across parts and kinds are merged (recaps, a fact
-  recorded as a decision and as a requirement): the precision at or above 0.8 should
-  approach the ~90% of the items left after removing the copies by hand
+- [x] Measure again after copies across parts and kinds are folded: replayed without a
+  call (#235, [record](../adr/0009-curator-pipeline.md#copies-folded-across-parts-4-december-2026-235));
+  a real run is [below](#to-measure-copies-folded-across-parts-235)
 - [ ] `claude-opus-5-5` on the split sources: not run
+
+## To measure: copies folded across parts (#235)
+
+The fold was measured by replaying the run of 3 December 2026
+([above](#replaying-a-run-through-the-fold)), not by a new run. The replay rebuilds the
+items from the recorded replies, so it measures the fold exactly but not one difference
+of a live run: there an item keeps the place of its quote in its own part, so a phrase
+said twice in the meeting maps to the place the model read. A real run checks it. It is
+paid and started by the maintainer, with the same preparation and commands as
+[above](#to-measure-split-sources-and-english-177), into new folders
+(`split-haiku-folded-$s`, `split-sonnet-folded-$s`).
+
+- [ ] `claude-haiku-5-5`, 3 repeats, S21, S22, S23, S25 and S24 (about 0.45 USD in the
+  run of 3 December). In each `summary.md`, under **Recorded items**, write down
+  recorded, right, at or above, right at or above, borderline, **Copies** and **Copies
+  at or above**; and the `folded` counts of the extraction lines (`same_kind`,
+  `other_kind`) per source
+- [ ] `claude-sonnet-5-5`, 1 repeat, S21, S22, S23 and S25 (about 1.55 USD)
+- [ ] Compare with the replay in the [record](../adr/0009-curator-pipeline.md#copies-folded-across-parts-4-december-2026-235):
+  the precision at or above 0.8 and the copies left should be close to it (a run's
+  replies differ from the recorded ones, so compare the ranges, not one number)
+- [ ] Right items lost: read, against the transcript, every scored truth item that a
+  repeat misses and the run of 3 December found; a fold that took a right item away shows
+  there. Count the optional items too: in the replay, two optional items were "lost"
+  only because a copy of another fact had been matched to them before the fold
+- [ ] Update the record with the run, its date and cost; the thresholds change only if
+  the precision by band says so
 
 ## Page writing
 

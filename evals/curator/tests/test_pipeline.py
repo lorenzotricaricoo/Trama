@@ -287,9 +287,10 @@ class RecordedItemsTests(unittest.TestCase):
         return s, [r["recorded"] for r in s["per_repeat"]]
 
     @staticmethod
-    def counts(recorded, right, above, right_above, borderline=0):
+    def counts(recorded, right, above, right_above, borderline=0, copies=0, copies_above=0):
         return {"recorded": recorded, "right": right, "recorded_at_or_above": above,
-                "right_at_or_above": right_above, "borderline": borderline}
+                "right_at_or_above": right_above, "borderline": borderline, "copies": copies,
+                "copies_at_or_above": copies_above}
 
     def test_items_and_the_threshold(self):
         """People are not items; open questions are; no confidence is below the threshold."""
@@ -346,7 +347,7 @@ class RecordedItemsTests(unittest.TestCase):
         self.assertEqual(s["agg"]["recorded_repeats"], {"complete": 1, "total": 2})
         self.assertEqual(s["agg"]["recorded"]["recorded"], (2, 2, 2))
         md = scoring.markdown_summary({"m": s})
-        self.assertIn("| m | 0.8 | 1 of 2 | 2 | 2 | 2 | 2 | 0 | 0 |", md)
+        self.assertIn("| m | 0.8 | 1 of 2 | 2 | 2 | 2 | 2 | 0 | 0 | 0 | 0 |", md)
 
     def test_the_summary(self):
         calls = [self.extraction("X1", 0, actions=[dict(self.ACTION, confidence=0.9), dict(self.WISH, confidence=0.7),
@@ -356,7 +357,28 @@ class RecordedItemsTests(unittest.TestCase):
         self.assertIn("### Recorded items (ADR 0010)", md)
         self.assertIn("| Model | Threshold | Repeats | Recorded | Right | At or above | Right at or above | "
                       "Right below | Borderline |", md)
-        self.assertIn("| m | 0.8 | 2 | 1.5 (1–2) | 1 | 0.5 (0–1) | 0.5 (0–1) | 0.5 (0–1) | 0.5 (0–1) |", md)
+        self.assertIn("| m | 0.8 | 2 | 1.5 (1–2) | 1 | 0.5 (0–1) | 0.5 (0–1) | 0.5 (0–1) | 0.5 (0–1) | 0 | 0 |", md)
+        self.assertIn("Borderline | Copies | Copies at or above |", md)
+
+    def test_copies(self):
+        """#235: a recap of a right item, the same fact as another kind and a copy of an
+        optional item are copies; an unrelated wrong item is not; a copy of an item nobody
+        recorded is not either."""
+        recap = {"text": "Preparare la stima per il pilota", "owner": "Marco Bellini", "status": "open",
+                 "evidence": "la stima la prepara Marco"}
+        as_requirement = {"text": "Preparare la stima dell'effort per il pilota",
+                          "evidence": "riesci a preparare una stima"}
+        calls = [self.extraction(actions=[dict(self.ACTION, confidence=0.9), dict(recap, confidence=0.85),
+                                          dict(self.WISH, confidence=0.9), dict(self.WIKI, confidence=0.9),
+                                          dict(self.WIKI, text="Aggiornare il wiki con le regole nuove",
+                                               confidence=0.7)],
+                                 requirements=[dict(as_requirement, confidence=0.95)])]
+        _, recs = self.recorded(calls)
+        # recorded: action, recap, wish, wiki copy, requirement (the wiki is borderline)
+        self.assertEqual(recs, [self.counts(5, 1, 4, 1, borderline=1, copies=3, copies_above=2)])
+        alone = [self.extraction(actions=[dict(recap, confidence=0.85)])]
+        _, recs = self.recorded(alone)
+        self.assertEqual(recs[0]["copies"], 0, "the only copy of an item is that item, matched or not")
 
 
 class DatasetTests(unittest.TestCase):
@@ -427,6 +449,32 @@ class DatasetTests(unittest.TestCase):
         self.assertTrue(any("bad due_on" in p for p in problems), problems)
         self.assertTrue(any("before the source date" in p for p in problems), problems)
         self.assertTrue(any("only for actions" in p for p in problems), problems)
+
+    def test_bad_recaps_are_refused(self):
+        """#235: a recap quotes the source once, after the item it repeats."""
+        with tempfile.TemporaryDirectory() as d:
+            data = Path(d)
+            (data / "truth").mkdir()
+            (data / "sources").mkdir()
+            (data / "projects.json").write_text('{"projects": []}', encoding="utf-8")
+            (data / "sources" / "S01.md").write_text(
+                "Lo mando io. Poi altro. Ricapitolando: lo mando io, e lo mando presto.", encoding="utf-8")
+
+            def action(n, recap):
+                return {"id": f"S01-a{n}", "text": "Mandarlo", "keywords": ["mandare"], "owner": "Io",
+                        "status": "open", "evidence": "Poi altro.", "recap": recap}
+            truth = {"id": "S01", "type": "note", "date": "2026-09-07", "file": "sources/S01.md",
+                     "projects": [], "entities": {"actions": [
+                         action(1, {"text": "Mandarlo", "evidence": "e lo mando presto"}),
+                         action(2, {"text": "Mandarlo", "evidence": "lo mando"}),  # twice
+                         action(3, {"text": "Mandarlo", "evidence": "Lo mando io."}),
+                         action(4, {"text": "Mandarlo"}),
+                         action(5, {"text": "Mandarlo", "evidence": "non detto"})]}}
+            (data / "truth" / "S01.json").write_text(json.dumps(truth), encoding="utf-8")
+            problems = [p for p in dataset.validate(data) if "recap" in p]
+        self.assertEqual(len(problems), 4, problems)
+        self.assertFalse(any("actions[0]" in p for p in problems), problems)
+        self.assertTrue(any("actions[2]" in p and "before the item" in p for p in problems), problems)
 
     def test_long_meetings(self):
         import re
@@ -543,12 +591,14 @@ class MockRunTests(unittest.TestCase):
             # The mock is seeded per model, source and repeat: its recorded items are fixed.
             def rec(recorded, right, above, right_above, borderline):
                 return {"recorded": recorded, "right": right, "recorded_at_or_above": above,
-                        "right_at_or_above": right_above, "borderline": borderline}
+                        "right_at_or_above": right_above, "borderline": borderline, "copies": 0,
+                        "copies_at_or_above": 0}
             self.assertEqual([r["recorded"] for r in scores["mock-good"]["per_repeat"]],
                              [rec(16, 15, 4, 4, 1), rec(17, 14, 3, 3, 1)])
             self.assertEqual([r["recorded"] for r in scores["mock-bad"]["per_repeat"]],
                              [rec(11, 5, 6, 2, 0), rec(14, 6, 10, 2, 1)])
-            self.assertIn("| mock-good | 0.9 | 2 | 16.5 (16–17) | 14.5 (14–15) | 3.5 (3–4) | 3.5 (3–4) | 11 | 1 |", md)
+            self.assertIn("| mock-good | 0.9 | 2 | 16.5 (16–17) | 14.5 (14–15) | 3.5 (3–4) | 3.5 (3–4) | 11 | 1 | 0 "
+                          "| 0 |", md)
             # ADR 0010: items are recorded whatever their confidence, so the summary says how
             # right those at or above the threshold are, not how many would go to review.
             self.assertNotIn("review", md.lower())
@@ -580,6 +630,28 @@ class MockRunTests(unittest.TestCase):
             self.assertGreater(good["filter"][typ]["p"][0], good["types"][typ]["p"][0])
         self.assertGreater(good["linking"]["f1"][0], scores["mock-bad"]["agg"]["linking"]["f1"][0])
         self.assertGreater(sum(scores["mock-bad"]["degenerate"].values()), 0)  # counted, not hidden
+
+    def test_the_recap_of_a_long_meeting_is_counted_as_copies(self):
+        """#235: the mock records S25's recap as copies of its items, as the models do, and
+        the summary counts them; the sources without a recap have none."""
+        projects = dataset.load_projects(DATA)
+        sources = dataset.load_sources(DATA, ["S24", "S25"])
+        kit = PromptKit(ROOT, projects)
+        pricing = Pricing(ROOT / "prices.json")
+        recaps = {(t, e["recap"]["evidence"]) for t in scoring.ITEM_TYPES
+                  for e in sources[1]["truth"]["entities"][t] if "recap" in e}
+        self.assertGreaterEqual(len(recaps), 10)
+        with tempfile.TemporaryDirectory() as d:
+            runner.run(MockClient(sources, [p["id"] for p in projects]), sources, projects, kit, pricing,
+                       ["mock-good"], 1, Path(d), tasks=["extraction", "filter"], is_mock=True, log=quiet)
+            calls = runner.load_calls(Path(d))
+        extraction = next(c for c in calls if c["source_id"] == "S25" and c["task"] == "extraction")
+        sent = {(t, e["evidence"]) for t in scoring.ITEM_TYPES for e in extraction["parsed"][t]}
+        self.assertGreaterEqual(len(recaps & sent), 10)
+        copies = {s["id"]: scoring.score_run([c for c in calls if c["source_id"] == s["id"]], [s])
+                  ["mock-good"]["agg"]["recorded"]["copies"][0] for s in sources}
+        self.assertEqual(copies["S24"], 0)
+        self.assertGreaterEqual(copies["S25"], 8)
 
     def test_external_calls_minimal_format(self):
         """Another implementation (the Rust curator, #78) only has to write the minimal

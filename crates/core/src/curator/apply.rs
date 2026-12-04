@@ -71,9 +71,12 @@ use std::ops::Range;
 
 use serde_json::Value;
 
+use super::fold::{self, Facts};
 use super::linking::{KnownItem, Link, Relation};
 use super::thresholds::{ReviewKind, applies_on_its_own};
-use super::{Curation, Evidence, Owner, ProposedItem, SourceText, SourceType, evidence, fold_name};
+use super::{
+    Curation, Evidence, Owner, ProposedItem, SourceText, SourceType, evidence, fold_name, labels,
+};
 use crate::storage::{
     Actor, ChangeOutcome, ChangeReason, ChangeState, Doubt, DoubtKind, DoubtOption, DoubtQuestion,
     EvidenceRole, Fields, Id, Item, ItemKind, ItemState, Library, NewChange, NewDoubt, NewEvidence,
@@ -135,6 +138,8 @@ pub struct Report {
     /// Requests split in two because their reply was still cut after the raises
     /// ([`super::Curation::halvings`], and linking's); the job sets it.
     pub halvings: u32,
+    /// Copies the curation folded away ([`super::Curation::folded`]); the job sets it.
+    pub folded: super::Folded,
 }
 
 /// Applies a run of the curator to the library. See the module documentation.
@@ -166,6 +171,9 @@ struct Previous {
     project: Option<Id>,
     /// The quotes from where it was first said.
     quotes: Vec<String>,
+    /// What the fold compares of it, as it is now and as it was created (#235); empty
+    /// when none of its quotes is in the text read now.
+    facts: Vec<Facts>,
 }
 
 /// The share of words two texts have in common, out of all their words.
@@ -272,6 +280,9 @@ struct Applier<'a, 'l> {
     previous_items: Vec<Previous>,
     /// Items of earlier runs on the source that the user undid, by kind and folded text.
     undone: HashSet<(ItemKind, String)>,
+    /// The same items, with what the fold compares of them: a copy of one of them is
+    /// not made again either (#235).
+    undone_items: Vec<Previous>,
     /// Items of other sources that earlier runs on the source closed or updated, still
     /// in effect: their kind and the folded quotes those runs added.
     acted_on: Vec<(ItemKind, Vec<String>)>,
@@ -1134,18 +1145,40 @@ impl<'a, 'l> Applier<'a, 'l> {
                 .into_iter()
                 .filter(|e| e.role == EvidenceRole::Opened)
                 .map(|e| e.quote)
-                .collect();
+                .collect::<Vec<_>>();
+            let facts = previous_facts(library, &item, &quotes, input.text)?;
             previous_items.push(Previous {
                 id: item.id,
                 kind: item.kind,
                 text: item.text,
                 project: item.project_id,
                 quotes,
+                facts,
             });
         }
         let mut undone = HashSet::new();
+        let mut undone_items = Vec::new();
         for item in library.undone_items_from_source(input.source_id)? {
             undone.extend(item_keys(library, &item)?);
+            // Undone, its quotes are no longer shown: those its creation added.
+            let quotes: Vec<String> = match library.history(TargetKind::Item, item.id)?.first() {
+                Some(created) => library
+                    .change_evidence(created.id)?
+                    .into_iter()
+                    .filter(|e| e.role == EvidenceRole::Opened)
+                    .map(|e| e.quote)
+                    .collect(),
+                None => Vec::new(),
+            };
+            let facts = previous_facts(library, &item, &quotes, input.text)?;
+            undone_items.push(Previous {
+                id: item.id,
+                kind: item.kind,
+                text: item.text,
+                project: item.project_id,
+                quotes,
+                facts,
+            });
         }
         let mut acted_on = Vec::new();
         for (change, quotes) in
@@ -1267,6 +1300,7 @@ impl<'a, 'l> Applier<'a, 'l> {
             previous,
             previous_items,
             undone,
+            undone_items,
             acted_on,
             people,
         })
@@ -1735,9 +1769,15 @@ impl<'a, 'l> Applier<'a, 'l> {
             .collect();
         // What an earlier run on the source already closed or updated: the item is no
         // longer open, so nothing links to it, but it is not a new item either.
+        // A copy the fold took away on an earlier run is looked for only in a source read
+        // in parts, and only for an item linked to nothing (#235).
+        let linked: HashSet<usize> = input.links.iter().map(|l| l.candidate).collect();
+        let copy = |index: usize| input.curation.parts > 1 && !linked.contains(&index);
         let done_before: HashSet<usize> = unlinked
             .iter()
-            .filter(|(_, item)| self.find_previous(item).is_none() && self.acted_on_before(item))
+            .filter(|(index, item)| {
+                self.find_previous(plan, item, copy(*index)).is_none() && self.acted_on_before(item)
+            })
             .map(|(index, _)| *index)
             .collect();
         let own: Vec<(usize, &ProposedItem)> = unlinked
@@ -1748,10 +1788,20 @@ impl<'a, 'l> Applier<'a, 'l> {
         // The earlier items each new one finds again.
         let mut again: HashMap<usize, (Id, Option<Id>)> = HashMap::new();
         for &(index, item) in &own {
-            if let Some(found) = self.find_previous(item) {
+            if let Some(found) = self.find_previous(plan, item, copy(index)) {
                 again.insert(index, found);
             }
         }
+        // A copy of an item the user undid, the recap read alone: not again either.
+        let undone_copies: HashSet<usize> = own
+            .iter()
+            .filter(|(index, item)| {
+                copy(*index)
+                    && !again.contains_key(index)
+                    && self.copy_of(plan, item, &self.undone_items).is_some()
+            })
+            .map(|(index, _)| *index)
+            .collect();
         let found: HashSet<Id> = again.values().map(|(id, _)| *id).collect();
         // The earlier items not found again: kept while their quote is still there.
         let mut unsaid = Vec::new();
@@ -1845,6 +1895,9 @@ impl<'a, 'l> Applier<'a, 'l> {
                 _ => {
                     let placement = if let Some(previous) = reworded.get(&index) {
                         self.reword(plan, item, previous)?
+                    } else if undone_copies.contains(&index) {
+                        self.report.refused += 1;
+                        None
                     } else {
                         self.create(plan, item, link, again.get(&index).copied())?
                     };
@@ -1859,8 +1912,15 @@ impl<'a, 'l> Applier<'a, 'l> {
     }
 
     /// The item of an earlier run that a new one is: the same text or quote, or a quote
-    /// that holds the other.
-    fn find_previous(&self, item: &ProposedItem) -> Option<(Id, Option<Id>)> {
+    /// that holds the other. With `copy`, else the one item the fold would have folded it
+    /// into ([`Self::copy_of`], #235), so a copy an earlier run folded away does not come
+    /// back as a new item.
+    fn find_previous(
+        &self,
+        plan: &Plan,
+        item: &ProposedItem,
+        copy: bool,
+    ) -> Option<(Id, Option<Id>)> {
         let quote = fold_name(&item.evidence.quote);
         let keys = [
             (item.kind, fold_name(&item.text)),
@@ -1869,10 +1929,66 @@ impl<'a, 'l> Applier<'a, 'l> {
         if let Some(found) = keys.iter().find_map(|key| self.previous.get(key)) {
             return Some(*found);
         }
-        self.previous_items
+        if let Some(found) = self
+            .previous_items
             .iter()
             .find(|p| p.kind == item.kind && p.quotes.iter().any(|q| holds(&fold_name(q), &quote)))
+        {
+            return Some((found.id, found.project));
+        }
+        if !copy {
+            return None;
+        }
+        self.copy_of(plan, item, &self.previous_items)
             .map(|p| (p.id, p.project))
+    }
+
+    /// The one item of `among`, of the same kind, the fold would have folded `item` into:
+    /// every word of `item` is a word of it, in the same order, nothing else tells them
+    /// apart (owner, state, deadline, project, negation), and it is the closest such item;
+    /// with two equally close, none.
+    fn copy_of<'p>(
+        &self,
+        plan: &Plan,
+        item: &ProposedItem,
+        among: &'p [Previous],
+    ) -> Option<&'p Previous> {
+        // Projects are compared by their real ids, below.
+        let facts = Facts::of(
+            &ProposedItem {
+                project: None,
+                ..item.clone()
+            },
+            usize::MAX,
+        );
+        let project = plan.project_of(item);
+        let mut best: Option<(usize, &'p Previous)> = None;
+        let mut tied = false;
+        for previous in among {
+            let two_projects =
+                project.is_some() && previous.project.is_some() && project != previous.project;
+            if previous.kind != item.kind || two_projects {
+                continue;
+            }
+            let Some(extra) = previous
+                .facts
+                .iter()
+                .filter(|f| fold::covers(f, &facts))
+                .map(|f| fold::extra_words(f, &facts))
+                .min()
+            else {
+                continue;
+            };
+            match best {
+                Some((closest, _)) if extra > closest => {}
+                Some((closest, _)) if extra == closest => tied = true,
+                _ => {
+                    best = Some((extra, previous));
+                    tied = false;
+                }
+            }
+        }
+        best.filter(|_| !tied).map(|(_, p)| p)
     }
 
     /// Whether an earlier run on the source closed or updated an item of another source
@@ -2297,6 +2413,67 @@ impl<'a, 'l> Applier<'a, 'l> {
             quotes,
         )
     }
+}
+
+/// What the fold compares of an item an earlier run on the source found, as it is now and
+/// as it was created (the user may have edited it since), placed where its first quote
+/// still in `text` is. Empty when none is.
+fn previous_facts(
+    library: &Library,
+    item: &Item,
+    quotes: &[String],
+    text: &SourceText,
+) -> Result<Vec<Facts>> {
+    let Some((quote, span)) = quotes
+        .iter()
+        .find_map(|q| evidence::find(text, q).map(|found| (q, found.span)))
+    else {
+        return Ok(Vec::new());
+    };
+    let owner = |id: Option<Id>| -> Option<Vec<Vec<String>>> {
+        let person = library.person(id?).ok()?;
+        if person.is_me {
+            return Some(vec![fold::name_words(labels::ME)]);
+        }
+        Some(
+            std::iter::once(&person.name)
+                .chain(&person.aliases)
+                .map(|name| fold::name_words(name))
+                .collect(),
+        )
+    };
+    let facts = |text: &str, owner_id: Option<Id>, due_on: Option<String>, state: ItemState| {
+        Facts::new(
+            item.kind,
+            text,
+            owner(owner_id),
+            due_on,
+            state == ItemState::Done,
+            None,
+            span.clone(),
+            quote,
+            0,
+        )
+    };
+    let mut all = vec![facts(
+        &item.text,
+        item.owner_id,
+        item.due_on.clone(),
+        item.state,
+    )];
+    if let Some(created) = library.history(TargetKind::Item, item.id)?.first() {
+        let field = |name: &str| created.after.get(name).and_then(Value::as_str);
+        let state = field("state")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(item.state);
+        all.push(facts(
+            field("text").unwrap_or(&item.text),
+            field("owner_id").and_then(|id| Id::parse_str(id).ok()),
+            field("due_on").map(str::to_owned),
+            state,
+        ));
+    }
+    Ok(all)
 }
 
 /// How an item of an earlier run is recognised when the source is processed again: by
