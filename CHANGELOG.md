@@ -108,7 +108,8 @@ release ([releasing](docs/development/releasing.md)).
   thread through `with_library` / `with_core`, which answer `storage` when no library is
   open. The reads that fell back silently in the shell (the doubts notification, the
   meeting-ready notification, the tray's meeting titles) log a failed read instead of
-  showing it as empty, and the doubts notification is skipped then.
+  showing it as empty, and the doubts notification is skipped when its count can't be
+  read.
 
 - The curator evaluation counts the copies each model leaves (**Copies** in the summary),
   S25's truth marks its recap, and the `curator_refold` example replays a recorded run
