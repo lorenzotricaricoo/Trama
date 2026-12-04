@@ -141,7 +141,9 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   is of the highest kind (action, requirement, decision), with the most detailed text of
   that kind, the highest confidence of the copies of that kind (a copy of another kind
   never lifts it), the quote said first, and a deadline, reason or earlier decision a
-  copy of its kind has and it lacks; its project stays its own. Items the filter dropped
+  copy of its kind has and it lacks; its project stays its own. Two kinds are not folded
+  when a copy is at or above its review threshold and no copy of the kind that stays is:
+  both stay. Items the filter dropped
   are not compared. The fold is repeated until it folds nothing; an item that stands for
   copies takes in another only when every copy of both is the same fact as every other,
   so a repeat never chains two items that are not. A source read in one part is left
@@ -493,8 +495,8 @@ all repeats, the truth items (scored, then optional) matched before and not afte
   copy an item stands for, gave up 11 true copies of the replay ("Luca è owner dei dati
   di magazzino" after "L'owner dei dati di magazzino è Luca…"; a recap that matches the
   item another recap went into, but not that recap). The 52 folds left are folds of the
-  previous rule into the same items; one requirement folded into an action now keeps the
-  action's lower confidence.
+  previous rule into the same items; one decision folded into a requirement now keeps the
+  requirement's confidence (0.45, not the decision's 0.5).
 - **What is left.** Folding these needs the meaning of the words, that is a model call,
   which this change does not add. With the truth as it is, removing every copy by hand
   would give 83–86% at or above 0.8 for Haiku and 69–78% for Sonnet on S21, S22 and S25
@@ -520,9 +522,9 @@ all repeats, the truth items (scored, then optional) matched before and not afte
   - a negation is read only in Italian and English, and only by the word right after it:
     a source in another language, or a negation that reaches further ("non è Postgres il
     database"), is compared as words;
-  - a requirement folds into an action on the same quote whose words it shares: the
-    action stays, and the requirement as a standing constraint is not recorded on its
-    own.
+  - a requirement folds into an action on the same quote whose words it shares (unless
+    the requirement is at or above the threshold and the action below it): the action
+    stays, and the requirement as a standing constraint is not recorded on its own.
 
 The thresholds stay at 0.8. To measure the fold on a real run, see
 [curator-eval.md](../development/curator-eval.md#to-measure-copies-folded-across-parts-235).

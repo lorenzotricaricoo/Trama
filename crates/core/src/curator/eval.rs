@@ -374,7 +374,10 @@ pub fn refold(cases: &Cases, calls: &Path, out: &Path) -> std::io::Result<Refold
         let source = SourceText::from_text(source_type, &case.date, &case.language, &case.text);
         let (candidates, unsupported) = recorded_items(&source, &line["parsed"], filter);
         let parts = usize::try_from(line["parts"].as_u64().unwrap_or(1)).unwrap_or(1);
-        let (candidates, folded) = fold::fold(candidates, parts);
+        let model = line["model"].as_str().unwrap_or_default();
+        let (candidates, folded) = fold::fold(candidates, parts, |kind| {
+            super::thresholds::review_threshold(model, super::thresholds::ReviewKind::Item(kind))
+        });
         done.extractions += 1;
         done.unsupported += unsupported;
         done.folded.same_kind += folded.same_kind;

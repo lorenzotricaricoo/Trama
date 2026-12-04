@@ -41,6 +41,9 @@
 //! the most detailed text of that kind, the highest confidence of the copies of that kind
 //! (a copy of another kind never lifts it), the quote said first, and the deadline, reason
 //! and earlier decision of a copy of its kind when it has none; its project stays its own.
+//! Two kinds are not folded when a copy is at or above the review threshold of its kind
+//! and no copy of the kind that stays is: a fact the model was sure of never becomes an
+//! uncertain item.
 //! Items the filter rejected are left as they are, and are not compared. The fold is
 //! repeated until it folds nothing; an item that stands for copies takes in another only
 //! when every copy of both is the same fact as every other, so a repeat never chains two
@@ -336,8 +339,17 @@ fn rank(kind: ItemKind) -> u8 {
 
 /// The candidates without the copies of the items the filter kept, in their order, and
 /// what was taken out (see the module documentation). A source read in one part
-/// (`parts`) is returned as it is.
-pub(crate) fn fold(candidates: Vec<ProposedItem>, parts: usize) -> (Vec<ProposedItem>, Folded) {
+/// (`parts`) is returned as it is. `threshold` is the review threshold of the run's model
+/// for an item of a kind.
+///
+/// Run it once per curation, on the items as the extraction and the filter gave them:
+/// its result no longer says which copies an item stands for, so folding it again can
+/// merge items this fold kept apart.
+pub(crate) fn fold(
+    candidates: Vec<ProposedItem>,
+    parts: usize,
+    threshold: impl Fn(ItemKind) -> f64,
+) -> (Vec<ProposedItem>, Folded) {
     let mut total = Folded::default();
     if parts <= 1 {
         return (candidates, total);
@@ -356,7 +368,7 @@ pub(crate) fn fold(candidates: Vec<ProposedItem>, parts: usize) -> (Vec<Proposed
     let mut members: Vec<Vec<Facts>> = facts.into_iter().map(|f| vec![f]).collect();
     let mut items = candidates;
     loop {
-        let (next, next_members, folded) = fold_once(items, members);
+        let (next, next_members, folded) = fold_once(items, members, &threshold);
         items = next;
         members = next_members;
         total.same_kind += folded.same_kind;
@@ -372,6 +384,7 @@ pub(crate) fn fold(candidates: Vec<ProposedItem>, parts: usize) -> (Vec<Proposed
 fn fold_once(
     candidates: Vec<ProposedItem>,
     members: Vec<Vec<Facts>>,
+    threshold: &impl Fn(ItemKind) -> f64,
 ) -> (Vec<ProposedItem>, Vec<Vec<Facts>>, Folded) {
     let kept: Vec<usize> = (0..candidates.len())
         .filter(|&i| candidates[i].kept())
@@ -396,11 +409,23 @@ fn fold_once(
             .then(facts[a].span.start.cmp(&facts[b].span.start))
             .then(a.cmp(&b))
     });
+    // A fact the model was sure of as one kind never becomes an uncertain item of
+    // another: no group has a copy at or above its kind's threshold unless the kind that
+    // stays has one too.
+    let sure = |i: usize| candidates[i].confidence >= threshold(candidates[i].kind);
+    let lowers = |group: &[usize], index: usize| {
+        let all = || group.iter().copied().chain([index]);
+        let kind = all()
+            .map(|i| candidates[i].kind)
+            .max_by_key(|&k| rank(k))
+            .expect("a group has items");
+        all().any(sure) && !all().any(|i| candidates[i].kind == kind && sure(i))
+    };
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for index in order {
         match groups
             .iter_mut()
-            .find(|group| group.iter().all(|&member| same(member, index)))
+            .find(|group| group.iter().all(|&member| same(member, index)) && !lowers(group, index))
         {
             Some(group) => group.push(index),
             None => groups.push(vec![index]),

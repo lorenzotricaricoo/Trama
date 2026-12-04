@@ -481,7 +481,10 @@ impl Run<'_> {
             self.filter_part(&header, lines, index, &mut candidates, budget)?;
             step();
         }
-        let (candidates, folded) = fold::fold(candidates, count);
+        let model = &self.asker.model.model.model_id;
+        let (candidates, folded) = fold::fold(candidates, count, |kind| {
+            thresholds::review_threshold(model, thresholds::ReviewKind::Item(kind))
+        });
 
         let mut unsupported = extracted.unsupported;
         let assignment = self.merge_assignments(assignments, &mut unsupported);

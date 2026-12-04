@@ -9,6 +9,14 @@ use super::*;
 /// Parts of a long source: the fold runs.
 const LONG: usize = 3;
 
+/// The review threshold of the calibrated models, for every kind.
+const THRESHOLD: f64 = 0.8;
+
+/// [`super::fold`] with the threshold of a calibrated model.
+fn fold(items: Vec<ProposedItem>, parts: usize) -> (Vec<ProposedItem>, Folded) {
+    super::fold(items, parts, |_| THRESHOLD)
+}
+
 fn item(kind: ItemKind, text: &str, span: Range<usize>, confidence: f64) -> ProposedItem {
     ProposedItem {
         kind,
@@ -373,7 +381,7 @@ fn a_copy_of_another_kind_never_lifts_the_confidence() {
         ItemKind::Requirement,
         "Servono i portatili nuovi per il team mobile",
         100..150,
-        0.95,
+        0.7,
     );
     let order = action("Servono i portatili nuovi", "Tommaso", 100..150, 0.4);
     let (items, folded) = fold_twice(vec![requirement, order]);
@@ -381,6 +389,35 @@ fn a_copy_of_another_kind_never_lifts_the_confidence() {
     assert_eq!(items[0].kind, ItemKind::Action);
     assert_eq!(items[0].confidence, 0.4);
     assert_eq!(folded.other_kind, 1);
+}
+
+#[test]
+fn a_sure_copy_never_becomes_an_uncertain_item_of_another_kind() {
+    let requirement = item(
+        ItemKind::Requirement,
+        "Servono i portatili nuovi per il team mobile",
+        100..150,
+        0.95,
+    );
+    let order = action("Servono i portatili nuovi", "Tommaso", 100..150, 0.4);
+    let (items, folded) = fold_twice(vec![requirement.clone(), order.clone()]);
+    assert_eq!(items, [requirement.clone(), order.clone()], "both stay");
+    assert_eq!(folded.total(), 0);
+
+    // A copy of the uncertain kind is still folded; the sure one stays.
+    let mut recap = action("Servono i portatili", "Tommaso", 800..850, 0.5);
+    recap.part = 2;
+    let (items, folded) = fold_twice(vec![requirement.clone(), order, recap]);
+    let kinds: Vec<ItemKind> = items.iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, [ItemKind::Requirement, ItemKind::Action]);
+    assert_eq!(items[0], requirement);
+    assert_eq!(
+        folded,
+        Folded {
+            same_kind: 1,
+            other_kind: 0
+        }
+    );
 }
 
 #[test]
