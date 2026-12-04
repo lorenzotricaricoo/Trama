@@ -84,6 +84,17 @@ pub mod error_code {
         KEY_REQUIRED_FOR_NEW_URL,
         PRICE_MISSING,
     ];
+
+    /// The codes of a bad reply to a structured call: empty, not JSON, off the schema, or
+    /// degenerate (matched the schema but was empty or placeholder text). The source of
+    /// truth for "bad content" used by [`super::ProviderError::is_bad_content`] and
+    /// [`super::bad_content_is_final`]: adding a kind here covers both.
+    pub const BAD_CONTENT: &[&str] = &[
+        EMPTY_REPLY,
+        INVALID_JSON,
+        SCHEMA_MISMATCH,
+        DEGENERATE_OUTPUT,
+    ];
 }
 
 /// What went wrong.
@@ -210,13 +221,7 @@ impl ProviderError {
 
     /// Whether a structured call asks again for a better reply.
     pub(crate) fn is_bad_content(&self) -> bool {
-        matches!(
-            self.kind,
-            ErrorKind::EmptyReply
-                | ErrorKind::InvalidJson
-                | ErrorKind::SchemaMismatch
-                | ErrorKind::Degenerate { .. }
-        )
+        error_code::BAD_CONTENT.contains(&self.code())
     }
 }
 
@@ -242,15 +247,7 @@ impl From<ProviderError> for JobError {
 /// for the same calls once more with the same prompt. For jobs whose every model call is
 /// structured, like `summarize`, `curate` and `write_page`.
 pub fn bad_content_is_final(mut err: JobError) -> JobError {
-    use error_code::*;
-    if [
-        EMPTY_REPLY,
-        INVALID_JSON,
-        SCHEMA_MISMATCH,
-        DEGENERATE_OUTPUT,
-    ]
-    .contains(&err.code.as_str())
-    {
+    if error_code::BAD_CONTENT.contains(&err.code.as_str()) {
         err.retryable = false;
     }
     err
