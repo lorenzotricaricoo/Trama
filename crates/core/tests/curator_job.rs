@@ -1402,9 +1402,29 @@ fn a_new_run_never_redoes_what_the_user_undid_nor_rewrites_what_they_edited() {
 
 const RECAP: &str = "Ricapitolando: Paola Neri prepara il piano di comunicazione.";
 
-/// The fake model for a meeting on Orsa that ends with a recap: the first extraction
-/// finds the action and its recap; once `recap_only` is set, only the recap.
+/// A meeting on Orsa long enough to be read in parts, that ends with a recap.
+fn recapped_meeting() -> Vec<String> {
+    let mut lines = vec![PLAN.to_owned(), DATE.to_owned()];
+    lines.extend((0..300).map(|i| {
+        format!("Altro punto {i}: si parla del traffico, del meteo e delle ferie di dicembre, senza decidere.")
+    }));
+    lines.push(RECAP.to_owned());
+    lines
+}
+
+/// The fake model for [`recapped_meeting`]: each part gets the items quoted in it, the
+/// action in the first and its recap in the last; once `recap_only` is set, only the
+/// recap.
 fn recapped(request: &Recorded, recap_only: &AtomicBool) -> Reply {
+    let in_part = |items: Vec<Value>| -> Value {
+        let user = user(request);
+        Value::Array(
+            items
+                .into_iter()
+                .filter(|i| user.contains(i["evidence"].as_str().unwrap()))
+                .collect(),
+        )
+    };
     let recap = action(
         "Preparare il piano di comunicazione",
         "Paola Neri",
@@ -1416,15 +1436,13 @@ fn recapped(request: &Recorded, recap_only: &AtomicBool) -> Reply {
     match step(request).as_str() {
         "meeting_summary" => summary(),
         "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
-        "extraction" if recap_only.load(Ordering::SeqCst) => extraction(
-            json!([person("Paola Neri", "Sono Paola Neri")]),
-            json!([]),
-            json!([recap]),
-        ),
+        "extraction" if recap_only.load(Ordering::SeqCst) => {
+            extraction(json!([]), json!([]), in_part(vec![recap]))
+        }
         "extraction" => extraction(
-            json!([person("Paola Neri", "Sono Paola Neri")]),
+            in_part(vec![person("Paola Neri", "Sono Paola Neri")]),
             json!([]),
-            json!([
+            in_part(vec![
                 action(
                     "Preparare il piano di comunicazione di Orsa",
                     "Paola Neri",
@@ -1453,7 +1471,9 @@ fn a_recap_is_folded_and_a_later_read_of_it_alone_does_not_bring_it_back() {
     let (orsa, source) = {
         let mut library = setup.lib();
         let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
-        let source = meeting(&mut library, ManualClock::START, &[PLAN, DATE, RECAP]);
+        let lines = recapped_meeting();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let source = meeting(&mut library, ManualClock::START, &lines);
         (orsa, source)
     };
     let (runner, events) = setup.start();
@@ -1493,7 +1513,12 @@ fn a_recap_is_folded_and_a_later_read_of_it_alone_does_not_bring_it_back() {
 
     // A later read finds only the recap: it is the same action, found again.
     recap_only.store(true, Ordering::SeqCst);
-    read_again(&setup, source, &[PLAN, DATE, RECAP]);
+    let lines = recapped_meeting();
+    read_again(
+        &setup,
+        source,
+        &lines.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
     let library = setup.lib();
     let found = actions(&library);
     assert_eq!(found.len(), 1, "not brought back: {found:#?}");
@@ -1506,6 +1531,113 @@ fn a_recap_is_folded_and_a_later_read_of_it_alone_does_not_bring_it_back() {
         })
         .unwrap();
     assert_eq!(all.len(), 1, "no item outside the project either: {all:#?}");
+}
+
+#[test]
+fn a_meeting_read_in_one_part_keeps_its_copies() {
+    let server =
+        MockServer::start_with(|request: &Recorded| recapped(request, &AtomicBool::new(false)));
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, source) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let source = meeting(&mut library, ManualClock::START, &[PLAN, DATE, RECAP]);
+        (orsa, source)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, source).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+    let actions = setup
+        .lib()
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(ItemKind::Action),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    // The fold runs only on a source read in parts (#235): both stay, as before.
+    assert_eq!(actions.len(), 2, "{actions:#?}");
+}
+
+const IOS: &str = "Per Orsa: rilasciamo la app iOS al cliente Acme venerdì.";
+const ANDROID: &str = "Per Orsa: rilasciamo la app iOS al cliente Acme venerdì.\n\
+    E rilasciamo anche la app Android al cliente Acme venerdì.";
+
+/// The fake model for a note on Orsa: the first version takes the iOS release; once the
+/// user adds the Android one, the extraction returns only that.
+fn releases(request: &Recorded) -> Reply {
+    let edited = user(request).contains("Android");
+    match step(request).as_str() {
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+        "extraction" if edited => extraction(
+            json!([]),
+            json!([decision(
+                "Rilasciamo la app Android al cliente Acme venerdì",
+                "rilasciamo anche la app Android al cliente Acme venerdì",
+                0.95,
+                Value::Null
+            )]),
+            json!([]),
+        ),
+        "extraction" => extraction(
+            json!([]),
+            json!([decision(
+                "Rilasciamo la app iOS al cliente Acme venerdì",
+                "rilasciamo la app iOS al cliente Acme venerdì",
+                0.95,
+                Value::Null
+            )]),
+            json!([]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => chat(&json!({"links": []})),
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+#[test]
+fn a_new_item_of_a_short_note_is_never_taken_for_an_earlier_one() {
+    let server = MockServer::start_with(releases);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (orsa, note) = {
+        let mut library = setup.lib();
+        let orsa = user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let note = library
+            .import_note("Orsa", IOS, ManualClock::START)
+            .unwrap()
+            .unwrap()
+            .id;
+        (orsa, note)
+    };
+    let (runner, events) = setup.start();
+    trama_core::curator::job::enqueue(&runner, note).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    setup.lib().save_note(note, ANDROID).unwrap();
+    setup.clock.advance(10 * MINUTE);
+    trama_core::curator::job::enqueue(&runner, note).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let library = setup.lib();
+    let mut texts: Vec<String> = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(ItemKind::Decision),
+            ..ItemFilter::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|i| i.item.text)
+        .collect();
+    texts.sort();
+    assert_eq!(
+        texts,
+        [
+            "Rilasciamo la app Android al cliente Acme venerdì",
+            "Rilasciamo la app iOS al cliente Acme venerdì"
+        ]
+    );
 }
 
 const NOTE_V1: &str = "Per Orsa: Paola Neri prepara il piano entro venerdì.\n\

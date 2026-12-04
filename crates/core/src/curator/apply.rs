@@ -1745,9 +1745,15 @@ impl<'a, 'l> Applier<'a, 'l> {
             .collect();
         // What an earlier run on the source already closed or updated: the item is no
         // longer open, so nothing links to it, but it is not a new item either.
+        // A copy the fold took away on an earlier run is looked for only in a source read
+        // in parts, and only for an item linked to nothing (#235).
+        let linked: HashSet<usize> = input.links.iter().map(|l| l.candidate).collect();
+        let copy = |index: usize| input.curation.parts > 1 && !linked.contains(&index);
         let done_before: HashSet<usize> = unlinked
             .iter()
-            .filter(|(_, item)| self.find_previous(item).is_none() && self.acted_on_before(item))
+            .filter(|(index, item)| {
+                self.find_previous(plan, item, copy(*index)).is_none() && self.acted_on_before(item)
+            })
             .map(|(index, _)| *index)
             .collect();
         let own: Vec<(usize, &ProposedItem)> = unlinked
@@ -1758,7 +1764,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         // The earlier items each new one finds again.
         let mut again: HashMap<usize, (Id, Option<Id>)> = HashMap::new();
         for &(index, item) in &own {
-            if let Some(found) = self.find_previous(item) {
+            if let Some(found) = self.find_previous(plan, item, copy(index)) {
                 again.insert(index, found);
             }
         }
@@ -1868,10 +1874,18 @@ impl<'a, 'l> Applier<'a, 'l> {
         Ok(placed)
     }
 
-    /// The item of an earlier run that a new one is: the same text or quote, a quote
-    /// that holds the other, or else one the fold would have folded it into (#235): a
-    /// copy that an earlier run folded away does not come back as a new item.
-    fn find_previous(&self, item: &ProposedItem) -> Option<(Id, Option<Id>)> {
+    /// The item of an earlier run that a new one is: the same text or quote, or a quote
+    /// that holds the other. With `copy`, else the one item of the same kind the fold
+    /// would have folded it into (#235), so a copy an earlier run folded away does not
+    /// come back as a new item: every word of the new item is a word of it, nothing else
+    /// tells them apart (owner, state, deadline, project, negation), and it is the closest
+    /// such item; with two equally close, none.
+    fn find_previous(
+        &self,
+        plan: &Plan,
+        item: &ProposedItem,
+        copy: bool,
+    ) -> Option<(Id, Option<Id>)> {
         let quote = fold_name(&item.evidence.quote);
         let keys = [
             (item.kind, fold_name(&item.text)),
@@ -1887,11 +1901,45 @@ impl<'a, 'l> Applier<'a, 'l> {
         {
             return Some((found.id, found.project));
         }
-        let facts = Facts::of(item, usize::MAX);
-        self.previous_items
-            .iter()
-            .find(|p| p.facts.iter().any(|f| fold::same_fact(f, &facts)))
-            .map(|p| (p.id, p.project))
+        if !copy {
+            return None;
+        }
+        // Projects are compared by their real ids, below.
+        let facts = Facts::of(
+            &ProposedItem {
+                project: None,
+                ..item.clone()
+            },
+            usize::MAX,
+        );
+        let project = plan.project_of(item);
+        let mut best: Option<(usize, &Previous)> = None;
+        let mut tied = false;
+        for previous in &self.previous_items {
+            let two_projects =
+                project.is_some() && previous.project.is_some() && project != previous.project;
+            if previous.kind != item.kind || two_projects {
+                continue;
+            }
+            let Some(extra) = previous
+                .facts
+                .iter()
+                .filter(|f| fold::covers(f, &facts))
+                .map(|f| fold::extra_words(f, &facts))
+                .min()
+            else {
+                continue;
+            };
+            match best {
+                Some((closest, _)) if extra > closest => {}
+                Some((closest, _)) if extra == closest => tied = true,
+                _ => {
+                    best = Some((extra, previous));
+                    tied = false;
+                }
+            }
+        }
+        best.filter(|_| !tied).map(|(_, p)| (p.id, p.project))
     }
 
     /// Whether an earlier run on the source closed or updated an item of another source

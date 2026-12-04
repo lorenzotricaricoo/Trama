@@ -373,7 +373,8 @@ pub fn refold(cases: &Cases, calls: &Path, out: &Path) -> std::io::Result<Refold
         let source_type = SourceType::parse(&case.source_type).unwrap_or(SourceType::Note);
         let source = SourceText::from_text(source_type, &case.date, &case.language, &case.text);
         let (candidates, unsupported) = recorded_items(&source, &line["parsed"], filter);
-        let (candidates, folded) = fold::fold(candidates);
+        let parts = usize::try_from(line["parts"].as_u64().unwrap_or(1)).unwrap_or(1);
+        let (candidates, folded) = fold::fold(candidates, parts);
         done.extractions += 1;
         done.unsupported += unsupported;
         done.folded.same_kind += folded.same_kind;
@@ -384,7 +385,7 @@ pub fn refold(cases: &Cases, calls: &Path, out: &Path) -> std::io::Result<Refold
                 .as_str()
                 .unwrap_or_default()
                 .to_owned(),
-            parts: usize::try_from(line["parts"].as_u64().unwrap_or(1)).unwrap_or(1),
+            parts,
             halvings: 0,
             assignment: AssignmentProposal::default(),
             people: Vec::new(),

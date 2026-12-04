@@ -481,7 +481,7 @@ impl Run<'_> {
             self.filter_part(&header, lines, index, &mut candidates, budget)?;
             step();
         }
-        let (candidates, folded) = fold::fold(candidates);
+        let (candidates, folded) = fold::fold(candidates, count);
 
         let mut unsupported = extracted.unsupported;
         let assignment = self.merge_assignments(assignments, &mut unsupported);
