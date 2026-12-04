@@ -115,33 +115,43 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   source, with no model call (`curator::fold`). Dropping a true item is worse than
   keeping a copy, so the rule folds only what it is sure of:
   - two items of the **same kind** are one when every word of the one said later is a
-    word of the earlier one (at least two words). Words are compared lower case, without
-    accents and the commonest Italian and English words (not those that mean something
-    in the other language, such as "it" for the IT department, nor those that change a
-    scope, such as "solo", "prima", "ogni"), numbers as written ("2.1", "1.500"), and
-    without the ending of an infinitive or the last vowel ("manda" and "mandare",
-    "contratti" and "contratto" are one word; "contratto" and "contrasto" two);
+    word of the earlier one, in the same order (at least two words): "da Postgres a
+    MySQL" is not "da MySQL a Postgres", "Marco sostituisce Luca" is not "Luca sostituisce
+    Marco". Words are compared lower case, without accents and the commonest Italian and
+    English words (not those that mean something in the other language, such as "it" for
+    the IT department, nor those that change a scope, such as "solo", "prima", "ogni"),
+    numbers as written ("2.1", "1.500"), and without the ending of an infinitive or the
+    last vowel of a word longer than five letters ("ordina" and "ordinare", "contratti"
+    and "contratto" are one word; "contratto" and "contrasto", "porta" and "porto",
+    "news" and "new" two);
   - a **requirement and a decision or an action** are one when they quote the same
     stretch of the source, say the same numbers, and the words of one are all words of
-    the other. Never an action and a decision (a decision and the action that carries it
-    out are two items), and never an open question (its answer is another item);
+    the other, in the same order. The higher kind stays (see below): a requirement folds
+    into the action that carries it out, a decision into the requirement it restates.
+    Never an action and a decision (a decision and the action that carries it out are two
+    items), and never an open question (its answer is another item);
   - both stay, however alike, when they are actions of two owners (a name and a longer
     form of it are one owner, unless the short name is part of two names of the source;
     an owner and none are two), done and open, or with two deadlines; when they are about
     two projects; when one is negated ("non", "né", "neanche", "mica", "not", "won't",
-    "cannot", "nobody"…).
+    "cannot", "nobody"…), or both are and negate two words ("non usiamo Postgres ma
+    MySQL" and "usiamo Postgres, non MySQL").
 
   Every item of a group of copies is the same fact as every other. The item that stays
   is of the highest kind (action, requirement, decision), with the most detailed text of
-  that kind, the highest confidence of the group, the quote said first, and a deadline,
-  reason or earlier decision a copy of its kind has and it lacks; its project stays its
-  own. Items the filter dropped are not compared. The fold is repeated until it folds
-  nothing, so folding its result again changes nothing. A source read in one part is left
+  that kind, the highest confidence of the copies of that kind (a copy of another kind
+  never lifts it), the quote said first, and a deadline, reason or earlier decision a
+  copy of its kind has and it lacks; its project stays its own. Items the filter dropped
+  are not compared. The fold is repeated until it folds nothing; an item that stands for
+  copies takes in another only when every copy of both is the same fact as every other,
+  so a repeat never chains two items that are not. A source read in one part is left
   exactly as the model gave it. The run's log line counts the copies folded, never their
   content. A later run on a source read in parts finds the item a copy was folded into
   (edited by the user or not) when the new item is linked to nothing and is of the same
-  kind, every word of it is a word of that item, nothing else tells them apart, and no
-  other earlier item is as close; otherwise it is a new item. The kinds rank as they
+  kind, every word of it is a word of that item in the same order, nothing else tells
+  them apart, and no other earlier item is as close; otherwise it is a new item. A new
+  item found that way in an item of an earlier run the user undid is not made again
+  either. The kinds rank as they
   do because of the hand review of the run of #177: of the same fact recorded as two
   kinds on one quote, the action was the right kind against a requirement 6 times out of
   6, and the requirement against a decision 3 out of 3. The measurement is in the
@@ -458,13 +468,13 @@ all repeats, the truth items (scored, then optional) matched before and not afte
 | Model | Source | Recorded | Right | At or above 0.8 | Right at or above | Precision at or above | Borderline | Copies (at or above) | Right lost | Optional lost |
 |---|---|---|---|---|---|---|---|---|---|---|
 | `claude-haiku-5-5` ×3 | S21 | 57.3 → 54.3 | 24.7 → 24.7 | 27.7 → 26.3 | 16 → 16.3 | 58% → 62% | 15 → 15 | 28.7 (9.3) → 25.7 (7.7) | 0 | 0 |
-| `claude-haiku-5-5` ×3 | S22 | 63.3 → 57.7 | 26.7 → 26.7 | 31.7 → 30 | 19.7 → 20.7 | 62% → 69% | 8.7 → 8.7 | 27.7 (10) → 22.3 (7.3) | 0 | 0 |
-| `claude-haiku-5-5` ×3 | S25 | 88 → 85 | 36 → 36 | 35.3 → 34 | 23 → 23 | 65% → 68% | 18.7 → 18.3 | 43.3 (10.7) → 40.7 (9.3) | 0 | 1 |
+| `claude-haiku-5-5` ×3 | S22 | 63.3 → 59.3 | 26.7 → 26.7 | 31.7 → 30.3 | 19.7 → 20 | 62% → 66% | 8.7 → 8.7 | 27.7 (10) → 24 (8.3) | 0 | 0 |
+| `claude-haiku-5-5` ×3 | S25 | 88 → 85.3 | 36 → 36 | 35.3 → 34 | 23 → 23 | 65% → 68% | 18.7 → 18.3 | 43.3 (10.7) → 41 (9.3) | 0 | 1 |
 | `claude-haiku-5-5` ×3 | S23 | 38.3 → 38.3 | 26.3 → 26.3 | 23.7 → 23.7 | 22.3 → 22.3 | 94% → 94% | 0.7 → 0.7 | 8.3 (1.3) → 8.3 (1.3) | 0 | 0 |
 | `claude-haiku-5-5` ×3 | S24 | 7.3 → 7.3 | 7 → 7 | 7 → 7 | 7 → 7 | 100% → 100% | 0 → 0 | 0.3 (0) → 0.3 (0) | 0 | 0 |
-| `claude-sonnet-5-5` ×1 | S21 | 52 → 47 | 25 → 25 | 46 → 41 | 25 → 25 | 54% → 61% | 17 → 16 | 25 (20) → 20 (15) | 0 | 1 |
-| `claude-sonnet-5-5` ×1 | S22 | 56 → 49 | 28 → 28 | 44 → 39 | 27 → 27 | 61% → 69% | 16 → 16 | 23 (14) → 16 (9) | 0 | 0 |
-| `claude-sonnet-5-5` ×1 | S25 | 88 → 74 | 38 → 38 | 68 → 56 | 36 → 36 | 53% → 64% | 18 → 18 | 44 (28) → 30 (16) | 0 | 0 |
+| `claude-sonnet-5-5` ×1 | S21 | 52 → 49 | 25 → 25 | 46 → 43 | 25 → 25 | 54% → 58% | 17 → 16 | 25 (20) → 22 (17) | 0 | 1 |
+| `claude-sonnet-5-5` ×1 | S22 | 56 → 50 | 28 → 28 | 44 → 39 | 27 → 27 | 61% → 69% | 16 → 16 | 23 (14) → 17 (9) | 0 | 0 |
+| `claude-sonnet-5-5` ×1 | S25 | 88 → 76 | 38 → 38 | 68 → 58 | 36 → 36 | 53% → 62% | 18 → 18 | 44 (28) → 32 (18) | 0 | 0 |
 | `claude-sonnet-5-5` ×1 | S23 | 36 → 36 | 28 → 28 | 32 → 32 | 28 → 28 | 88% → 88% | 1 → 1 | 6 (3) → 6 (3) | 0 | 0 |
 
 - **No scored item is lost.** The two optional items lost are matcher artifacts: before
@@ -474,22 +484,45 @@ all repeats, the truth items (scored, then optional) matched before and not afte
   fact. The ground truth folded through the same rule, optional items included, loses
   nothing on any source: a unit test checks it, and the Rust test of the evaluation set
   checks that the 14 copies of S25's recap are folded.
-- **The fold is cautious.** It takes out 63 copies in the 13 replayed repeats, against
+- **The fold is cautious.** It takes out 52 copies in the 13 replayed repeats, against
   124 for the first rule of this change, which also folded distinct items in constructed
-  cases (another platform, another day, a negation in another form, "IT" read as "it").
-  Every fold of the replay was read: each is a shorter restatement of the item it went
-  into, or a decision restating a requirement on the same quote.
-- **What is left**: copies in other words ("il buddy entra nella valutazione" and "chi
-  fa il buddy viene valutato"), recaps with a word of their own, and the same fact as an
-  open question and as the action that answers it. Folding those needs the meaning of the
-  words, that is a model call, which this change does not add. With the truth as it is,
-  removing every copy by hand would give 83–86% at or above 0.8 for Haiku and 69–78% for
-  Sonnet on S21, S22 and S25 (the "about 90%" above also counted the real items missing
-  from the truth as right).
-- **A known risk**: a recap later in the meeting that drops a detail is folded into the
-  detailed item and keeps its text; if the meeting dropped the detail on purpose (a
-  revision said by omission, "pilota a Milano e Roma", later "pilota a Milano"), the
-  revision is lost. A revision said with a word of its own ("solo a Milano") is kept.
+  cases (another platform, another day, a negation in another form, "IT" read as "it",
+  the same words in another order). Every fold of the replay was read: each is a shorter
+  restatement of the item it went into, or a decision restating a requirement on the
+  same quote. Asking for the same order of words, and that a repeated fold compare every
+  copy an item stands for, gave up 11 true copies of the replay ("Luca è owner dei dati
+  di magazzino" after "L'owner dei dati di magazzino è Luca…"; a recap that matches the
+  item another recap went into, but not that recap). The 52 folds left are folds of the
+  previous rule into the same items; one requirement folded into an action now keeps the
+  action's lower confidence.
+- **What is left.** Folding these needs the meaning of the words, that is a model call,
+  which this change does not add. With the truth as it is, removing every copy by hand
+  would give 83–86% at or above 0.8 for Haiku and 69–78% for Sonnet on S21, S22 and S25
+  (the "about 90%" above also counted the real items missing from the truth as right).
+  Copies that stay:
+  - copies in other words ("il buddy entra nella valutazione" and "chi fa il buddy viene
+    valutato"), or in another order of the same words;
+  - recaps with a word of their own, and words the comparison does not join: irregular
+    forms ("fa" and "fare", "ordered" and "order"), the ending of a word of five letters
+    or fewer ("costo" and "costi"), a name spelled two ways (two owners);
+  - the same fact as an open question and as the action that answers it;
+  - a copy that matches the item another copy went into but not that copy (the group
+    must be the same fact two by two);
+  - on a later run, a new item as close to two earlier items, or one linked to an item;
+    a copy, in other words, of an item the user undid comes back as a new item.
+- **Known risks** (the fold may take out what it should keep):
+  - a recap later in the meeting that drops a detail is folded into the detailed item
+    and keeps its text; if the meeting dropped the detail on purpose (a revision said by
+    omission, "pilota a Milano e Roma", later "pilota a Milano"), the revision is lost. A
+    revision said with a word of its own ("solo a Milano") is kept;
+  - two words longer than five letters that differ only in their last vowel are one
+    word ("foglio" and "foglia", "modello" and "modella");
+  - a negation is read only in Italian and English, and only by the word right after it:
+    a source in another language, or a negation that reaches further ("non è Postgres il
+    database"), is compared as words;
+  - a requirement folds into an action on the same quote whose words it shares: the
+    action stays, and the requirement as a standing constraint is not recorded on its
+    own.
 
 The thresholds stay at 0.8. To measure the fold on a real run, see
 [curator-eval.md](../development/curator-eval.md#to-measure-copies-folded-across-parts-235).

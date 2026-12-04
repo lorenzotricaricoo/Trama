@@ -164,6 +164,93 @@ fn words_that_only_look_alike_are_two_words() {
 }
 
 #[test]
+fn the_same_words_in_another_order_are_another_item() {
+    for (one, two) in [
+        (
+            "Migriamo i dati da Postgres a MySQL",
+            "Migriamo i dati da MySQL a Postgres",
+        ),
+        (
+            "Migrate the data from Postgres to MySQL",
+            "Migrate the data from MySQL to Postgres",
+        ),
+        ("Marco sostituisce Luca", "Luca sostituisce Marco"),
+        ("Usiamo Postgres, non MySQL", "Usiamo MySQL, non Postgres"),
+        (
+            "Rilasciamo in staging, non in produzione",
+            "Rilasciamo in produzione, non in staging",
+        ),
+    ] {
+        assert!(kept_apart(one, two), "{one} / {two}");
+        assert!(kept_apart(two, one), "{two} / {one}");
+    }
+    // Of two kinds on one stretch too.
+    let requirement = item(
+        ItemKind::Requirement,
+        "I dati vanno migrati da Postgres a MySQL",
+        100..150,
+        0.9,
+    );
+    let decided = item(
+        ItemKind::Decision,
+        "Migrati da MySQL a Postgres",
+        100..150,
+        0.9,
+    );
+    let (items, _) = fold_twice(vec![requirement, decided]);
+    assert_eq!(items.len(), 2);
+}
+
+#[test]
+fn a_word_said_twice_is_in_order_where_either_is_said() {
+    let (items, _) = fold_twice(vec![
+        decision(
+            "Il primo giorno degli ingressi di gennaio è mercoledì 13 gennaio, non più lunedì 11",
+            100..180,
+        ),
+        decision(
+            "Il primo giorno è mercoledì 13 gennaio, non più lunedì 11",
+            800..850,
+        ),
+    ]);
+    assert_eq!(items.len(), 1);
+}
+
+#[test]
+fn two_items_that_negate_two_words_are_two_items() {
+    for (one, two) in [
+        ("Non usiamo Postgres ma MySQL", "Usiamo Postgres, non MySQL"),
+        (
+            "We do not use Postgres but MySQL",
+            "We use Postgres, not MySQL",
+        ),
+    ] {
+        assert!(kept_apart(one, two), "{one} / {two}");
+        assert!(kept_apart(two, one), "{two} / {one}");
+    }
+    // The same word negated is the same negation.
+    let (items, _) = fold_twice(vec![
+        decision("Non usiamo Postgres per il portale clienti", 100..150),
+        decision("Non usiamo Postgres per il portale", 800..850),
+    ]);
+    assert_eq!(items.len(), 1);
+}
+
+#[test]
+fn a_short_word_keeps_its_ending() {
+    for (one, two) in [
+        (
+            "Consegna dei pacchi alla porta del magazzino",
+            "Consegna dei pacchi al porto del magazzino",
+        ),
+        ("Publish the news page", "Publish the new page"),
+    ] {
+        assert!(kept_apart(one, two), "{one} / {two}");
+        assert!(kept_apart(two, one), "{two} / {one}");
+    }
+}
+
+#[test]
 fn a_word_of_another_language_is_not_a_common_word() {
     // "IT", the department, is not the English "it".
     assert!(kept_apart(
@@ -275,7 +362,52 @@ fn a_requirement_and_a_decision_on_one_stretch_are_one_item() {
         ["Il portatile deve arrivare a casa tre giorni lavorativi prima"]
     );
     assert_eq!(items[0].kind, ItemKind::Requirement);
+    // The decision's confidence does not lift the requirement's.
+    assert_eq!(items[0].confidence, 0.8);
+    assert_eq!(folded.other_kind, 1);
+}
+
+#[test]
+fn a_copy_of_another_kind_never_lifts_the_confidence() {
+    let requirement = item(
+        ItemKind::Requirement,
+        "Servono i portatili nuovi per il team mobile",
+        100..150,
+        0.95,
+    );
+    let order = action("Servono i portatili nuovi", "Tommaso", 100..150, 0.4);
+    let (items, folded) = fold_twice(vec![requirement, order]);
+    assert_eq!(texts(&items), ["Servono i portatili nuovi"]);
+    assert_eq!(items[0].kind, ItemKind::Action);
+    assert_eq!(items[0].confidence, 0.4);
+    assert_eq!(folded.other_kind, 1);
+}
+
+#[test]
+fn a_repeated_fold_never_chains_two_items_that_are_not_one_fact() {
+    // The decision is the requirement, the action is the requirement, but a decision is
+    // never an action: once the decision is in the requirement, the action may not take
+    // the requirement in a later pass.
+    let requirement = item(
+        ItemKind::Requirement,
+        "Servono i portatili nuovi per il team mobile",
+        100..150,
+        0.95,
+    );
+    let decided = item(
+        ItemKind::Decision,
+        "Portatili nuovi per il team mobile",
+        100..150,
+        0.9,
+    );
+    let order = action("Servono i portatili nuovi", "Tommaso", 100..150, 0.6);
+    // Folding the result again would compare the requirement alone: the fold runs once
+    // on a curation's candidates.
+    let (items, folded) = fold(vec![requirement, decided, order], LONG);
+    let kinds: Vec<ItemKind> = items.iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, [ItemKind::Requirement, ItemKind::Action]);
     assert_eq!(items[0].confidence, 0.95);
+    assert_eq!(items[1].confidence, 0.6);
     assert_eq!(folded.other_kind, 1);
 }
 

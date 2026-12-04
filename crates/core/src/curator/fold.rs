@@ -12,35 +12,39 @@
 //! sure of. Two items are the same fact ([`same_fact`]) when:
 //!
 //! - **of the same kind**, every word of the one said later (by where its quote starts)
-//!   is a word of the earlier one, and they share at least [`MIN_SHARED`]. A recap
+//!   is a word of the earlier one, in the same order ("da Postgres a MySQL" is not "da
+//!   MySQL a Postgres", "Marco sostituisce Luca" is not "Luca sostituisce Marco"), and
+//!   they share at least [`MIN_SHARED`]. A recap
 //!   restates with fewer details; a later item with a word of its own (another platform,
 //!   another day, "firmato") is another item;
 //! - **of two kinds**, a requirement with a decision or with an action: they quote the
 //!   same stretch of the source, say the same numbers, and the words of one are all words
-//!   of the other. Never an action and a decision (a decision and the action that carries
+//!   of the other, in the same order. Never an action and a decision (a decision and the action that carries
 //!   it out are two items), and never an open question (the answer is another item).
 //!
 //! Words are compared lower case, without accents, without the commonest Italian and
 //! English words, numbers as written ("2.1", "1.500") or as digits ("tre" is "3"), with
 //! the last vowel of an Italian word and the ending of an infinitive left out
-//! ("contratti" and "contratto", "manda" and "mandare" are one word; "contratto" and
-//! "contrasto", "fattura" and "fatturato" are two). Both items stay, however alike their
-//! words, when:
+//! ("contratti" and "contratto", "ordina" and "ordinare" are one word; "contratto" and
+//! "contrasto", "fattura" and "fatturato", "porta" and "porto" are two). Both items stay,
+//! however alike their words, when:
 //!
 //! - they are actions of two owners (a name and a longer form of it are one owner, unless
 //!   the short name could be two people of the source), or one has an owner and the other
 //!   none, or one is done and the other open, or they have two deadlines;
 //! - they are about two projects;
 //! - one is negated and the other is not ("non", "né", "neanche", "not", "won't",
-//!   "cannot", "nobody"…).
+//!   "cannot", "nobody"…), or they negate two words ("non Postgres" and "non MySQL").
 //!
 //! The copies of one fact are a group in which every item is the same fact as every
 //! other. The item that stays is of the highest kind (action, requirement, decision), with
-//! the most detailed text of that kind, the highest confidence of the group, the quote
-//! said first, and the deadline, reason and earlier decision of a copy of its kind when it
-//! has none; its project stays its own. Items the filter rejected are left as they are,
-//! and are not compared. The fold is repeated until it folds nothing, so folding its
-//! result again changes nothing.
+//! the most detailed text of that kind, the highest confidence of the copies of that kind
+//! (a copy of another kind never lifts it), the quote said first, and the deadline, reason
+//! and earlier decision of a copy of its kind when it has none; its project stays its own.
+//! Items the filter rejected are left as they are, and are not compared. The fold is
+//! repeated until it folds nothing; an item that stands for copies takes in another only
+//! when every copy of both is the same fact as every other, so a repeat never chains two
+//! items that are not.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -147,8 +151,13 @@ impl Folded {
 pub(crate) struct Facts {
     kind: ItemKind,
     words: BTreeSet<String>,
+    /// The words in the order the text says them, each time it says them: who does what
+    /// to whom, from what to what.
+    sequence: Vec<String>,
     numbers: BTreeSet<String>,
     negated: bool,
+    /// The first word after each negation: what is negated.
+    negated_words: BTreeSet<String>,
     /// The owner's names (a person may have several), each as folded words; an owner
     /// with no name is the same as nobody else.
     owner: Option<Vec<Vec<String>>>,
@@ -195,11 +204,20 @@ impl Facts {
         order: usize,
     ) -> Self {
         let tokens = tokens(text);
+        let sequence: Vec<String> = tokens.iter().filter_map(|t| word(t)).collect();
+        let negated_words = tokens
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| NEGATIONS.contains(&t.as_str()))
+            .filter_map(|(at, _)| tokens[at + 1..].iter().find_map(|t| word(t)))
+            .collect();
         Self {
             kind,
-            words: tokens.iter().filter_map(|t| word(t)).collect(),
+            words: sequence.iter().cloned().collect(),
+            sequence,
             numbers: tokens.iter().filter_map(|t| number(t)).collect(),
             negated: tokens.iter().any(|t| NEGATIONS.contains(&t.as_str())),
+            negated_words,
             owner,
             due_on,
             done,
@@ -225,7 +243,10 @@ pub(crate) fn name_words(name: &str) -> Vec<String> {
 /// projects and, for actions, the same owner, state and deadline.
 fn compatible(a: &Facts, b: &Facts) -> bool {
     let two_projects = a.project.is_some() && b.project.is_some() && a.project != b.project;
-    if a.negated != b.negated || two_projects || a.done != b.done {
+    if a.negated != b.negated || a.negated_words != b.negated_words {
+        return false;
+    }
+    if two_projects || a.done != b.done {
         return false;
     }
     let actions = a.kind == ItemKind::Action || b.kind == ItemKind::Action;
@@ -236,12 +257,20 @@ fn compatible(a: &Facts, b: &Facts) -> bool {
 }
 
 /// Whether `later`, of the same kind as `earlier`, says nothing `earlier` does not: every
-/// word of it is a word of `earlier`, and nothing else tells them apart.
+/// word of it is a word of `earlier`, in the same order, and nothing else tells them
+/// apart.
 pub(crate) fn covers(earlier: &Facts, later: &Facts) -> bool {
     earlier.kind == later.kind
         && compatible(earlier, later)
         && later.words.len() >= MIN_SHARED
-        && later.words.is_subset(&earlier.words)
+        && within(later, earlier)
+}
+
+/// Whether every word of `short` is a word of `long`, said in the same order ("da
+/// Postgres a MySQL" is not within "da MySQL a Postgres").
+fn within(short: &Facts, long: &Facts) -> bool {
+    let mut rest = long.sequence.iter();
+    short.sequence.iter().all(|word| rest.any(|w| w == word))
 }
 
 /// How many words `earlier` has that `later` does not: the closer, the fewer.
@@ -265,7 +294,7 @@ pub(crate) fn same_fact(a: &Facts, b: &Facts) -> bool {
         && a.numbers == b.numbers
         && same_stretch(a, b)
         && shared >= MIN_SHARED
-        && (a.words.is_subset(&b.words) || b.words.is_subset(&a.words))
+        && (within(a, b) || within(b, a))
 }
 
 /// Whether two quotes are on the same stretch of the source: their places overlap, or
@@ -313,10 +342,23 @@ pub(crate) fn fold(candidates: Vec<ProposedItem>, parts: usize) -> (Vec<Proposed
     if parts <= 1 {
         return (candidates, total);
     }
+    let mut facts: Vec<Facts> = candidates
+        .iter()
+        .enumerate()
+        .map(|(order, item)| Facts::of(item, order))
+        .collect();
+    let kept: Vec<usize> = (0..candidates.len())
+        .filter(|&i| candidates[i].kept())
+        .collect();
+    forget_ambiguous_owners(&mut facts, &kept);
+    // The facts of every item an item stands for: a later pass compares them all, so an
+    // item never takes in one its copies are not the same fact as.
+    let mut members: Vec<Vec<Facts>> = facts.into_iter().map(|f| vec![f]).collect();
     let mut items = candidates;
     loop {
-        let (next, folded) = fold_once(items);
+        let (next, next_members, folded) = fold_once(items, members);
         items = next;
+        members = next_members;
         total.same_kind += folded.same_kind;
         total.other_kind += folded.other_kind;
         if folded.total() == 0 {
@@ -325,17 +367,25 @@ pub(crate) fn fold(candidates: Vec<ProposedItem>, parts: usize) -> (Vec<Proposed
     }
 }
 
-/// One pass of [`fold`].
-fn fold_once(candidates: Vec<ProposedItem>) -> (Vec<ProposedItem>, Folded) {
+/// One pass of [`fold`]: `members` holds the facts of the items each candidate stands
+/// for.
+fn fold_once(
+    candidates: Vec<ProposedItem>,
+    members: Vec<Vec<Facts>>,
+) -> (Vec<ProposedItem>, Vec<Vec<Facts>>, Folded) {
     let kept: Vec<usize> = (0..candidates.len())
         .filter(|&i| candidates[i].kept())
         .collect();
-    let mut facts: Vec<Facts> = candidates
+    let facts: Vec<Facts> = candidates
         .iter()
         .enumerate()
         .map(|(order, item)| Facts::of(item, order))
         .collect();
-    forget_ambiguous_owners(&mut facts, &kept);
+    let same = |a: usize, b: usize| {
+        members[a]
+            .iter()
+            .all(|x| members[b].iter().all(|y| same_fact(x, y)))
+    };
     // The most confident first, then the one said first: each item joins the first group
     // all of whose items it is the same fact as.
     let mut order = kept.clone();
@@ -348,11 +398,10 @@ fn fold_once(candidates: Vec<ProposedItem>) -> (Vec<ProposedItem>, Folded) {
     });
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for index in order {
-        match groups.iter_mut().find(|group| {
-            group
-                .iter()
-                .all(|&member| same_fact(&facts[member], &facts[index]))
-        }) {
+        match groups
+            .iter_mut()
+            .find(|group| group.iter().all(|&member| same(member, index)))
+        {
             Some(group) => group.push(index),
             None => groups.push(vec![index]),
         }
@@ -361,6 +410,7 @@ fn fold_once(candidates: Vec<ProposedItem>) -> (Vec<ProposedItem>, Folded) {
     let mut folded = Folded::default();
     let mut dropped = vec![false; candidates.len()];
     let mut replaced: Vec<Option<ProposedItem>> = vec![None; candidates.len()];
+    let mut members = members;
     for group in groups.iter().filter(|g| g.len() > 1) {
         let kind = group
             .iter()
@@ -393,12 +443,16 @@ fn fold_once(candidates: Vec<ProposedItem>) -> (Vec<ProposedItem>, Folded) {
         let mut item = candidates[stays].clone();
         item.evidence = candidates[first].evidence.clone();
         item.part = candidates[first].part;
+        // A copy of another kind never lifts the confidence of the item that stays.
         item.confidence = group
             .iter()
+            .filter(|&&i| candidates[i].kind == kind)
             .map(|&i| candidates[i].confidence)
             .fold(item.confidence, f64::max);
         for &copy in group.iter().filter(|&&i| i != stays) {
             dropped[copy] = true;
+            let theirs = std::mem::take(&mut members[copy]);
+            members[stays].extend(theirs);
             let other = &candidates[copy];
             if other.kind != item.kind {
                 folded.other_kind += 1;
@@ -411,14 +465,20 @@ fn fold_once(candidates: Vec<ProposedItem>) -> (Vec<ProposedItem>, Folded) {
         }
         replaced[stays] = Some(item);
     }
-    let items = candidates
+    let mut items = Vec::new();
+    let mut kept_members = Vec::new();
+    for (((item, replaced), dropped), facts) in candidates
         .into_iter()
         .zip(replaced)
         .zip(dropped)
-        .filter(|(_, dropped)| !dropped)
-        .map(|((item, replaced), _)| replaced.unwrap_or(item))
-        .collect();
-    (items, folded)
+        .zip(members)
+    {
+        if !dropped {
+            items.push(replaced.unwrap_or(item));
+            kept_members.push(facts);
+        }
+    }
+    (items, kept_members, folded)
 }
 
 /// An owner whose name is part of two longer names that are not one another ("Marco",
@@ -516,8 +576,9 @@ fn word(token: &str) -> Option<String> {
 }
 
 /// A word without the ending of an Italian infinitive ("-are", "-ere", "-ire"), then
-/// without its last vowel, or an English word without a plural "s": "mandare" and
-/// "manda", "contratti" and "contratto" are one word.
+/// without its last vowel, or an English word without a plural "s": "ordinare" and
+/// "ordina", "contratti" and "contratto" are one word. A short word keeps its ending:
+/// "porta" and "porto", "news" and "new" are two words.
 fn stem(word: &str) -> String {
     let len = word.chars().count();
     let mut out = word.to_owned();
@@ -525,8 +586,8 @@ fn stem(word: &str) -> String {
         out.truncate(out.len() - 3);
         return out;
     }
-    let vowel = len > 4 && out.ends_with(['a', 'e', 'i', 'o']);
-    let plural = len > 3 && out.ends_with('s') && !out.ends_with("ss");
+    let vowel = len > 5 && out.ends_with(['a', 'e', 'i', 'o']);
+    let plural = len > 4 && out.ends_with('s') && !out.ends_with("ss");
     if vowel || plural {
         out.pop();
     }

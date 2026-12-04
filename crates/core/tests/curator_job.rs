@@ -1534,6 +1534,158 @@ fn a_recap_is_folded_and_a_later_read_of_it_alone_does_not_bring_it_back() {
 }
 
 #[test]
+fn a_later_read_of_the_recap_alone_does_not_bring_back_an_item_the_user_undid() {
+    let recap_only = Arc::new(AtomicBool::new(false));
+    let server = MockServer::start_with({
+        let recap_only = recap_only.clone();
+        move |request| recapped(request, &recap_only)
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let source = {
+        let mut library = setup.lib();
+        user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let lines = recapped_meeting();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        meeting(&mut library, ManualClock::START, &lines)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, source).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let actions = |library: &Library| {
+        library
+            .items(&ItemFilter {
+                kind: Some(ItemKind::Action),
+                ..ItemFilter::default()
+            })
+            .unwrap()
+    };
+    {
+        let mut library = setup.lib();
+        let found = actions(&library);
+        assert_eq!(found.len(), 1, "the recap is folded: {found:#?}");
+        // The user undoes it.
+        let created = library.history(TargetKind::Item, found[0].item.id).unwrap()[0].id;
+        library.undo_change(created).unwrap();
+        assert!(actions(&library).is_empty());
+    }
+
+    // A later read finds only the recap: a copy of what the user undid, not made again.
+    recap_only.store(true, Ordering::SeqCst);
+    let lines = recapped_meeting();
+    read_again(
+        &setup,
+        source,
+        &lines.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    let found = actions(&setup.lib());
+    assert!(found.is_empty(), "not brought back: {found:#?}");
+}
+
+const POSTGRES_TO_MYSQL: &str = "Per Orsa migriamo i dati da Postgres a MySQL entro gennaio.";
+const MYSQL_TO_POSTGRES: &str = "Poi, a febbraio, migriamo i dati da MySQL a Postgres.";
+
+/// A meeting on Orsa long enough to be read in parts, with two migrations in the same
+/// words, the other way round.
+fn migrations_meeting() -> Vec<String> {
+    let mut lines = vec![POSTGRES_TO_MYSQL.to_owned()];
+    lines.extend((0..300).map(|i| {
+        format!("Altro punto {i}: si parla del traffico, del meteo e delle ferie di dicembre, senza decidere.")
+    }));
+    lines.push(MYSQL_TO_POSTGRES.to_owned());
+    lines
+}
+
+/// The fake model for [`migrations_meeting`]: the first read finds the first migration,
+/// a later one (once `later` is set) only the second.
+fn migrations(request: &Recorded, later: &AtomicBool) -> Reply {
+    let in_part = |items: Vec<Value>| -> Value {
+        let user = user(request);
+        Value::Array(
+            items
+                .into_iter()
+                .filter(|i| user.contains(i["evidence"].as_str().unwrap()))
+                .collect(),
+        )
+    };
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+        "extraction" if later.load(Ordering::SeqCst) => extraction(
+            json!([]),
+            in_part(vec![decision(
+                "Migriamo i dati da MySQL a Postgres",
+                "migriamo i dati da MySQL a Postgres",
+                0.9,
+                Value::Null,
+            )]),
+            json!([]),
+        ),
+        "extraction" => extraction(
+            json!([]),
+            in_part(vec![decision(
+                "Migriamo i dati da Postgres a MySQL entro gennaio",
+                "migriamo i dati da Postgres a MySQL entro gennaio",
+                0.9,
+                Value::Null,
+            )]),
+            json!([]),
+        ),
+        "filter" => keep_all(request),
+        "linking" => chat(&json!({"links": []})),
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+#[test]
+fn a_later_item_with_the_same_words_in_another_order_is_a_new_item() {
+    let later = Arc::new(AtomicBool::new(false));
+    let server = MockServer::start_with({
+        let later = later.clone();
+        move |request| migrations(request, &later)
+    });
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let source = {
+        let mut library = setup.lib();
+        user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let lines = migrations_meeting();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        meeting(&mut library, ManualClock::START, &lines)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, source).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    later.store(true, Ordering::SeqCst);
+    let lines = migrations_meeting();
+    read_again(
+        &setup,
+        source,
+        &lines.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    let mut texts: Vec<String> = setup
+        .lib()
+        .items(&ItemFilter {
+            kind: Some(ItemKind::Decision),
+            ..ItemFilter::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|i| i.item.text)
+        .collect();
+    texts.sort();
+    assert_eq!(
+        texts,
+        [
+            "Migriamo i dati da MySQL a Postgres",
+            "Migriamo i dati da Postgres a MySQL entro gennaio"
+        ]
+    );
+}
+
+#[test]
 fn a_meeting_read_in_one_part_keeps_its_copies() {
     let server =
         MockServer::start_with(|request: &Recorded| recapped(request, &AtomicBool::new(false)));
