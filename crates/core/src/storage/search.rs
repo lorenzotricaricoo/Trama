@@ -1,7 +1,7 @@
 //! Full-text search over transcripts, notes, notes typed while recording and titles, and
 //! over the knowledge: project and person names (and their other names) and item text.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::params;
 
@@ -267,12 +267,39 @@ impl Library {
         let mut order: Vec<Id> = Vec::new();
         let mut hits: HashMap<Id, Vec<SearchHit>> = HashMap::new();
 
-        let mut stmt = self.conn.prepare_cached(
+        // Push the title match down to the database: only the sources whose title could
+        // match are read, instead of loading and examining every title on each search.
+        // The FTS5 table indexes transcript and note text, not titles, so title matching
+        // stays a `LIKE` over the folded terms; `title_excerpt` still runs on the few
+        // remaining candidates to keep the exact word-prefix match and the excerpt.
+        let folded_words: Vec<String> = terms
+            .iter()
+            .map(|term| {
+                term.chars()
+                    .take_while(|c| c.is_alphanumeric())
+                    .map(fold)
+                    .collect()
+            })
+            .collect();
+        let filter: String = (0..folded_words.len())
+            .map(|i| format!(" AND title LIKE ?{}", 2 + i))
+            .collect();
+        let sql = format!(
             "SELECT id, title FROM source
-             WHERE deleted_at IS NULL AND title != '' AND (?1 IS NULL OR kind = ?1)
-             ORDER BY occurred_at DESC, id DESC",
-        )?;
-        let titles = stmt.query_map(params![kind.map(SourceKind::as_str)], |row| {
+             WHERE deleted_at IS NULL AND title != '' AND (?1 IS NULL OR kind = ?1){filter}
+             ORDER BY occurred_at DESC, id DESC"
+        );
+        let mut args: Vec<rusqlite::types::Value> =
+            Vec::with_capacity(1 + folded_words.len());
+        args.push(match kind.map(SourceKind::as_str) {
+            Some(s) => rusqlite::types::Value::Text(s.into()),
+            None => rusqlite::types::Value::Null,
+        });
+        args.extend(folded_words.iter().map(|word| {
+            rusqlite::types::Value::Text(format!("%{word}%"))
+        }));
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let titles = stmt.query_map(rusqlite::params_from_iter(args), |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
         for row in titles {
@@ -376,23 +403,39 @@ impl Library {
             });
         }
 
-        // The records found, read in bulk (#230): every project and person, and the items
-        // found with those they were merged into.
+        // The records actually referenced by the matches, read in bulk (#230): only the
+        // projects, people and items the FTS query found, plus (for projects and people)
+        // the records they were merged into, so `live` can follow merges as before.
+        let mut project_ids: Vec<Id> = Vec::new();
+        let mut person_ids: Vec<Id> = Vec::new();
+        let mut missing: Vec<Id> = Vec::new();
+        for entry in &entries {
+            let id = parse_id(&entry.reference)?;
+            match entry.kind.as_str() {
+                "project" => project_ids.push(id),
+                "person" => person_ids.push(id),
+                "item" => missing.push(id),
+                _ => {}
+            }
+        }
+        project_ids.sort_unstable();
+        project_ids.dedup();
+        person_ids.sort_unstable();
+        person_ids.dedup();
+        missing.sort_unstable();
+        missing.dedup();
+
         let projects: HashMap<Id, Project> = self
-            .all_projects()?
+            .projects_by_ids(&project_ids)?
             .into_iter()
             .map(|project| (project.id, project))
             .collect();
         let people: HashMap<Id, Person> = self
-            .all_people()?
+            .people_by_ids(&person_ids)?
             .into_iter()
             .map(|person| (person.id, person))
             .collect();
         let mut items: HashMap<Id, Item> = HashMap::new();
-        let mut missing: Vec<Id> = Vec::new();
-        for entry in entries.iter().filter(|entry| entry.kind == "item") {
-            missing.push(parse_id(&entry.reference)?);
-        }
         for _ in 0..=MAX_MERGE_DEPTH {
             if missing.is_empty() {
                 break;
@@ -407,6 +450,9 @@ impl Library {
         }
 
         let limit = limit as usize;
+        let mut seen_projects: HashSet<Id> = HashSet::new();
+        let mut seen_people: HashSet<Id> = HashSet::new();
+        let mut seen_items: HashSet<Id> = HashSet::new();
         for entry in entries {
             let id = parse_id(&entry.reference)?;
             match entry.kind.as_str() {
@@ -414,23 +460,42 @@ impl Library {
                     if let Some(project) = live(&projects, id, |p: &Project| {
                         (p.removed_at.is_some(), p.merged_into_id)
                     }) {
-                        keep(&mut results.projects, project.clone(), &entry, limit, |p| {
-                            p.id
-                        });
+                        keep(
+                            &mut results.projects,
+                            &mut seen_projects,
+                            project.clone(),
+                            &entry,
+                            limit,
+                            |p| p.id,
+                        );
                     }
                 }
                 "person" => {
                     if let Some(person) = live(&people, id, |p: &Person| {
                         (p.removed_at.is_some(), p.merged_into_id)
                     }) {
-                        keep(&mut results.people, person.clone(), &entry, limit, |p| p.id);
+                        keep(
+                            &mut results.people,
+                            &mut seen_people,
+                            person.clone(),
+                            &entry,
+                            limit,
+                            |p| p.id,
+                        );
                     }
                 }
                 "item" => {
                     if let Some(item) = live(&items, id, |i: &Item| {
                         (i.removed_at.is_some(), i.merged_into_id)
                     }) {
-                        keep(&mut results.items, item.clone(), &entry, limit, |i| i.id);
+                        keep(
+                            &mut results.items,
+                            &mut seen_items,
+                            item.clone(),
+                            &entry,
+                            limit,
+                            |i| i.id,
+                        );
                     }
                 }
                 other => {
@@ -463,17 +528,24 @@ fn live<T>(
 }
 
 /// Adds a record found by the knowledge search, once: a record already found keeps its
-/// best entry, except that its name replaces another name found first.
+/// best entry, except that its name replaces another name found first. `seen` holds the
+/// ids already kept, so finding them again is O(1).
 fn keep<T>(
     found: &mut Vec<KnowledgeMatch<T>>,
+    seen: &mut HashSet<Id>,
     record: T,
     entry: &KnowledgeEntry,
     limit: usize,
     id: impl Fn(&T) -> Id,
 ) {
     let key = id(&record);
-    if let Some(known) = found.iter_mut().find(|known| id(&known.record) == key) {
-        if known.field == MatchedField::Alias && entry.field == MatchedField::Name {
+    if !seen.insert(key) {
+        // Already found: a later name can replace an earlier other name.
+        if let Some(known) = found
+            .iter_mut()
+            .find(|known| id(&known.record) == key)
+            .filter(|known| known.field == MatchedField::Alias && entry.field == MatchedField::Name)
+        {
             known.field = MatchedField::Name;
             known.excerpt = entry.excerpt.clone();
         }
