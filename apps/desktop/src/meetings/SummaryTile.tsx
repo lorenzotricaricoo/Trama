@@ -3,6 +3,7 @@ import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { JobAction } from '../jobs/JobAction';
 import { formatClock } from '../recording/format';
+import { IconButton } from '../ui/IconButton';
 import { PlusIcon, XIcon } from '../ui/icons';
 import { USER_SUMMARY_MODEL, type KeyPoint, type Summary } from './api';
 
@@ -197,13 +198,11 @@ export function SummaryTile({
               />
               <span className="mt-kp-end">
                 {point.atMs !== null && <span className="mt-ts">{formatClock(point.atMs)}</span>}
-                <Button
-                  className="icon-btn"
-                  aria-label={t('meeting-key-point-remove')}
+                <IconButton
+                  icon={XIcon}
+                  label={t('meeting-key-point-remove')}
                   onPress={() => removePoint(point.key)}
-                >
-                  <XIcon aria-hidden />
-                </Button>
+                />
               </span>
             </li>
           ))}

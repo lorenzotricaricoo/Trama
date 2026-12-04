@@ -1,6 +1,6 @@
 import { motion, type Variants } from 'motion/react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Button, ToggleButton, ToggleButtonGroup, Toolbar, type Key } from 'react-aria-components';
+import { ToggleButton, ToggleButtonGroup, Toolbar, type Key } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
 import type { Citation, Project } from '../knowledge/api';
@@ -18,6 +18,7 @@ import { duration, ease } from '../motion';
 import type { NotePassage } from '../shell/navigation';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
+import { IconButton } from '../ui/IconButton';
 import {
   CheckSquareIcon,
   CodeIcon,
@@ -450,14 +451,12 @@ export default function NoteScreen({
                 shortcut={tool.shortcut}
                 placement="bottom"
               >
-                <Button
-                  className="icon-btn"
-                  aria-label={t(tool.label)}
+                <IconButton
+                  icon={tool.icon}
+                  label={t(tool.label)}
                   isDisabled={!ready || mode === 'read'}
                   onPress={() => editor.current?.format(tool.action)}
-                >
-                  <tool.icon aria-hidden />
-                </Button>
+                />
               </Hint>
             ),
           )}
