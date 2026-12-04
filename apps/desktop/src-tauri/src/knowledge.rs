@@ -7,14 +7,11 @@
 
 use tauri::State;
 use trama_core::jobs::lock;
+use trama_core::knowledge::edits::{self, EditError};
 use trama_core::knowledge::views::ViewError;
 use trama_core::knowledge::views::lists::{self, PersonRow, ProjectRow};
 use trama_core::knowledge::views::pages::{self, PersonPage, ProjectPage};
-use trama_core::knowledge::{
-    self,
-    edits::{self, EditError},
-};
-use trama_core::storage::{Change, Id, Library, Person, Project};
+use trama_core::storage::{Change, Id, Library};
 
 use crate::jobs::Core;
 
@@ -49,16 +46,6 @@ pub(crate) fn change_id(change: Change) -> String {
 /// The change an edit made, or `None` when the values were already in place.
 pub(crate) fn undo_id(change: Option<Change>) -> Option<String> {
     change.map(change_id)
-}
-
-/// The project a merged one now lives in, or `None` if it was removed.
-pub(crate) fn live_project(library: &Library, id: Id) -> Result<Option<Project>, String> {
-    knowledge::live_project(library, id).map_err(storage_error)
-}
-
-/// The person a merged one now is, or `None` if they were removed.
-pub(crate) fn live_person(library: &Library, id: Id) -> Result<Option<Person>, String> {
-    knowledge::live_person(library, id).map_err(storage_error)
 }
 
 /// The Projects list: the core's read model (`trama_core::knowledge::views::lists`).

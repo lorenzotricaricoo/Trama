@@ -122,6 +122,17 @@ impl Library {
         source_of_doubt(&self.conn, doubt)
     }
 
+    /// The other `new_project` doubts answered together with this one (the same project,
+    /// proposed for other sources): those [`Library::answer_doubt`] answered with it, and
+    /// [`Library::unanswer_doubt`] takes back with it. Empty unless it is answered.
+    pub fn doubts_answered_with(&self, id: Id) -> Result<Vec<Id>> {
+        let doubt = load_doubt(&self.conn, id)?;
+        if doubt.state != DoubtState::Answered {
+            return Ok(Vec::new());
+        }
+        answered_with(&self.conn, &doubt)
+    }
+
     /// Opens a skipped doubt again, to answer it now.
     pub fn reopen_doubt(&mut self, id: Id) -> Result<Doubt> {
         let doubt = load_doubt(&self.conn, id)?;

@@ -89,6 +89,35 @@ pub fn enqueue_after_transcription(ctx: &JobContext, meeting_id: Id) -> Result<J
     ctx.enqueue(JobKind::Summarize, meeting_id)
 }
 
+/// Longest summary the user can write, in characters.
+pub const MAX_SUMMARY_CHARS: usize = 20_000;
+
+/// Most key points kept of the user's edit.
+pub const MAX_KEY_POINTS: usize = 50;
+
+/// The user's edit of a summary as it is stored: the text trimmed and cut at
+/// [`MAX_SUMMARY_CHARS`]; each key point on one line, empty ones dropped, at most
+/// [`MAX_KEY_POINTS`], a moment before the start read as the start.
+pub fn edited(body: &str, points: &[(String, Option<i64>)]) -> (String, Vec<KeyPoint>) {
+    let body: String = body.trim().chars().take(MAX_SUMMARY_CHARS).collect();
+    let points = points
+        .iter()
+        .map(|(text, at_ms)| {
+            (
+                text.split_whitespace().collect::<Vec<_>>().join(" "),
+                *at_ms,
+            )
+        })
+        .filter(|(text, _)| !text.is_empty())
+        .take(MAX_KEY_POINTS)
+        .map(|(text, at_ms)| match at_ms {
+            Some(at) => KeyPoint::at(text, at.max(0)),
+            None => KeyPoint::new(text),
+        })
+        .collect();
+    (body, points)
+}
+
 /// Generates the summary of a source again, on the user's request. If a summary job is
 /// already queued or running for it, returns that one.
 pub fn regenerate(runner: &Runner, source_id: Id) -> Result<Job, StorageError> {
@@ -530,6 +559,25 @@ fn clean_title(title: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_edit_is_stored_tidy() {
+        let long = "x".repeat(MAX_SUMMARY_CHARS + 10);
+        let mut points = vec![
+            ("  Data\n fissata  ".to_owned(), Some(65_000)),
+            (" \n ".to_owned(), Some(1)),
+            ("Prezzo".to_owned(), None),
+            ("Prima".to_owned(), Some(-5)),
+        ];
+        points.extend((0..60).map(|n| (format!("p{n}"), None)));
+        let (body, kept) = edited(&format!("  {long}  "), &points);
+        assert_eq!(body.chars().count(), MAX_SUMMARY_CHARS);
+        assert_eq!(kept.len(), MAX_KEY_POINTS);
+        assert_eq!(kept[0], KeyPoint::at("Data fissata", 65_000));
+        assert_eq!(kept[1], KeyPoint::new("Prezzo"));
+        assert_eq!(kept[2], KeyPoint::at("Prima", 0));
+        assert_eq!(edited(" Testo \n", &[]).0, "Testo");
+    }
+
     use super::*;
     use crate::i18n::{Localizer, SUPPORTED_LOCALES};
     use crate::storage::MAX_TITLE_CHARS;

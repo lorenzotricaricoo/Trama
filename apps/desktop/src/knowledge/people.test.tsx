@@ -67,6 +67,7 @@ const meeting = (id: string, title: string, day: number): SourceRow => ({
   preview: null,
   status: 'ready',
   durationMs: 30 * 60_000,
+  trashBlocked: null,
 });
 const KICKOFF = meeting('kickoff', 'Atlas kickoff', 12);
 const REVIEW = meeting('review', 'Hosting review', 20);

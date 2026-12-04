@@ -39,7 +39,7 @@ import { isMissingError, meetingErrorMessage } from './errors';
 import { MeetingTitle } from './MeetingTitle';
 import { SummaryTile, Timestamp } from './SummaryTile';
 import { SourceMenu } from '../trash/SourceMenu';
-import { trashBlocked, type TrashTarget } from '../trash/useTrash';
+import type { TrashTarget } from '../trash/useTrash';
 
 interface MeetingScreenProps {
   meetingId: string;
@@ -400,12 +400,9 @@ export default function MeetingScreen({
       );
   };
 
-  // A failure the job can retry, or one the audio still on disk can recover from.
-  const canTranscribeAgain =
-    !failedTranscription &&
-    meeting.errorCode !== 'audio_missing' &&
-    !meeting.audioDeleted &&
-    hasAudio;
+  // A failure the job can retry, or one the audio still on disk can recover from (the
+  // core says which).
+  const canTranscribeAgain = !failedTranscription && meeting.canRetranscribe;
 
   // A failed meeting tried again shows its transcription waiting or running at once,
   // before the job itself marks it `processing`.
@@ -571,7 +568,7 @@ export default function MeetingScreen({
           )}
           {onTrash && (
             <SourceMenu
-              blocked={trashBlocked(meeting.status)}
+              blocked={meeting.trashBlocked}
               onTrash={() => onTrash({ id: meeting.id, kind: 'meeting', name: shownTitle })}
             />
           )}

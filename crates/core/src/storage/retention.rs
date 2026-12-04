@@ -12,7 +12,9 @@
 
 use rusqlite::{OptionalExtension, Row, params};
 
-use super::{AudioRetention, Id, Library, Result, Timestamp, id_column};
+use super::{
+    AudioRetention, Id, Library, LibrarySettings, Result, StorageError, Timestamp, id_column,
+};
 
 /// Milliseconds in a day: the unit of the retention periods, and of every count of days.
 pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
@@ -195,6 +197,63 @@ impl Library {
             params![],
         )?)
     }
+
+    /// Stores the settings kept in the library, applying the audio retention rules:
+    /// a change of retention that would delete audio the user already has is refused with
+    /// [`SettingsError::AudioDeletionUnconfirmed`] unless `confirmed`; once stored, a new
+    /// retention applies to the audio on hold too. The settings and the release of the
+    /// audio on hold are one transaction (B14): both are written, or neither. Returns the
+    /// settings as stored, and whether the retention changed (the runner then looks for
+    /// audio to delete).
+    pub fn store_library_settings(
+        &mut self,
+        settings: &LibrarySettings,
+        confirmed: bool,
+    ) -> std::result::Result<(LibrarySettings, bool), SettingsError> {
+        let current = self.library_settings()?.audio_retention;
+        let changed = current != settings.audio_retention;
+        if changed
+            && !confirmed
+            && !self
+                .audio_retention_impact(settings.audio_retention)?
+                .is_empty()
+        {
+            return Err(SettingsError::AudioDeletionUnconfirmed);
+        }
+        let (stored, released) = self.transaction(|library| {
+            let stored = library.set_library_settings(settings)?;
+            let released = if changed {
+                library.release_audio_holds()?
+            } else {
+                0
+            };
+            Ok::<_, StorageError>((stored, released))
+        })?;
+        if changed {
+            crate::diagnostic!(
+                "INFO",
+                "audio retention changed from {} to {}{}",
+                current.as_str(),
+                stored.audio_retention.as_str(),
+                if released > 0 {
+                    format!("; it now applies to {released} meetings recorded before")
+                } else {
+                    String::new()
+                }
+            );
+        }
+        Ok((stored, changed))
+    }
+}
+
+/// Why library settings were not stored ([`Library::store_library_settings`]).
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    /// The new audio retention would delete audio the user has, and they did not confirm.
+    #[error("audio_deletion_unconfirmed")]
+    AudioDeletionUnconfirmed,
+    #[error(transparent)]
+    Storage(#[from] StorageError),
 }
 
 #[cfg(test)]

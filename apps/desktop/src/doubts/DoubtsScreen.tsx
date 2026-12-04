@@ -41,14 +41,7 @@ import {
   type PickRetry,
   type ProjectOverrides,
 } from './api';
-import {
-  answeredWith,
-  choices as choicesOf,
-  dragOutcome,
-  pickKind,
-  proposalIndex,
-  type Choice,
-} from './choices';
+import { choices as choicesOf, dragOutcome, pickKind, proposalIndex, type Choice } from './choices';
 import { CardBody, ProjectEditor } from './DoubtCard';
 import { RecordPicker } from './RecordPicker';
 import './doubts.css';
@@ -73,6 +66,20 @@ type Direction = 1 | -1;
 
 const bySeq = (a: Step, b: Step) => a.seq - b.seq;
 
+/**
+ * `list` with `ids` back where they stood in `before`: each just before the first card
+ * that followed it then and is still in the list, or at the end.
+ */
+function putBack(list: readonly string[], ids: readonly string[], before: readonly string[]) {
+  let out = list.filter((id) => !ids.includes(id));
+  for (const id of ids) {
+    const after = before.slice(before.indexOf(id) + 1);
+    const at = out.findIndex((other) => after.includes(other));
+    out = at === -1 ? [...out, id] : [...out.slice(0, at), id, ...out.slice(at)];
+  }
+  return out;
+}
+
 /** A map without one key, the same map when it has none. */
 function without<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {
   if (!map.has(key)) return map;
@@ -88,8 +95,6 @@ interface Step {
   id: string;
   type: 'answer' | 'skip';
   direction: Direction;
-  /** The cards answered with this one (the same new project), back with it on undo. */
-  with: string[];
 }
 
 /** How cards come and go: the direction of the last move, and whether it was an undo. */
@@ -325,6 +330,11 @@ export default function DoubtsScreen({
   const [log, setLog] = useState<Step[]>([]);
   /** The doubts of this visit, in order, for the progress steps. */
   const [session, setSession] = useState<string[]>([]);
+  /**
+   * The cards an answer on its way may settle too, set aside until the core says, with
+   * where they were: still to do or skipped.
+   */
+  const [aside, setAside] = useState<ReadonlyMap<string, 'todo' | 'skip'>>(new Map());
   const [editing, setEditing] = useState<Editing | null>(null);
   /** The choices of answers naming other records that could not be saved, by doubt. */
   const [retries, setRetries] = useState<ReadonlyMap<string, PickRetry>>(new Map());
@@ -339,9 +349,9 @@ export default function DoubtsScreen({
   const pending = useRef(new Map<string, number>());
   const seq = useRef(0);
   // What the queue holds now, and the card being edited, for a re-list.
-  const latest = useRef({ queue, skipped, editing });
+  const latest = useRef({ queue, skipped, editing, aside });
   useEffect(() => {
-    latest.current = { queue, skipped, editing };
+    latest.current = { queue, skipped, editing, aside };
   });
 
   const merge = useCallback((list: DoubtCard[], initial: boolean) => {
@@ -357,17 +367,19 @@ export default function DoubtsScreen({
     // curator) leave it, and a card skipped or opened again elsewhere moves between the
     // queue and the skipped ones. The doubts on their way to the core, and the card whose
     // project is being edited, keep what the user did with them.
-    const { queue: queued, skipped: aside, editing: edited } = latest.current;
+    const { queue: queued, skipped: putAside, editing: edited } = latest.current;
     const busy = new Set([...pending.current.keys(), ...(edited === null ? [] : [edited.id])]);
     const fresh = list.filter((card) => !busy.has(card.id));
     const listed = new Set(list.map((card) => card.id));
-    const waiting = new Set([...queued, ...aside]);
+    const waiting = new Set([...queued, ...putAside]);
     const withdrawn = new Set([...waiting].filter((id) => !busy.has(id) && !listed.has(id)));
     const opened = new Set(
       fresh.filter((card) => card.state === 'open' && !queued.includes(card.id)).map((c) => c.id),
     );
     const put = new Set(
-      fresh.filter((card) => card.state === 'skipped' && !aside.includes(card.id)).map((c) => c.id),
+      fresh
+        .filter((card) => card.state === 'skipped' && !putAside.includes(card.id))
+        .map((c) => c.id),
     );
     setCards((current) => {
       const next = new Map(current ?? []);
@@ -416,7 +428,7 @@ export default function DoubtsScreen({
    * a name someone has is said in the picker, which comes back.
    */
   const run = useCallback(
-    (ids: readonly string[], work: () => Promise<void>, undo: (code: string | null) => void) => {
+    (ids: readonly string[], work: () => Promise<unknown>, undo: (code: string | null) => void) => {
       const held = pending.current;
       for (const id of ids) held.set(id, (held.get(id) ?? 0) + 1);
       chain.current = chain.current
@@ -489,33 +501,74 @@ export default function DoubtsScreen({
       return;
     }
     const { id } = head;
-    // Another project for a new project is about this source only: the other sources
-    // that propose it keep their doubt.
-    const together = cards && !choice.pick ? answeredWith(head, [...queue, ...skipped], cards) : [];
-    const gone = new Set(together);
-    // Where the cards answered with it were, to put them back if the answer fails.
-    const wasQueued = together.filter((other) => queue.includes(other));
-    const wasSkipped = together.filter((other) => skipped.includes(other));
-    const dropped = log.filter((step) => gone.has(step.id));
-    const step: Step = { seq: ++seq.current, id, type: 'answer', direction: 1, with: together };
+    const step: Step = { seq: ++seq.current, id, type: 'answer', direction: 1 };
+    // The cards the core says this answer settles too (the same new project, proposed for
+    // other sources) leave with it, so none of them can be answered while it is on its way.
+    const alongQueued = head.together.filter((other) => queue.includes(other));
+    const alongSkipped = head.together.filter((other) => skipped.includes(other));
+    const along = new Set([...alongQueued, ...alongSkipped]);
+    // Where they were, to put back those the core does not answer after all.
+    const queueBefore = queue;
+    const skippedBefore = skipped;
     leave(id, 1);
-    setQueue((current) => current.filter((other) => !gone.has(other)));
-    setSkipped((current) => current.filter((other) => !gone.has(other)));
-    setLog((current) => [...current.filter((other) => !gone.has(other.id)), step]);
+    if (along.size > 0) {
+      setQueue((current) => current.filter((other) => !along.has(other)));
+      setSkipped((current) => current.filter((other) => !along.has(other)));
+      setAside((current) => {
+        const next = new Map(current);
+        for (const other of alongQueued) next.set(other, 'todo');
+        for (const other of alongSkipped) next.set(other, 'skip');
+        return next;
+      });
+    }
+    const unset = () => {
+      if (along.size === 0) return;
+      setAside((current) => new Map([...current].filter(([other]) => !along.has(other))));
+    };
+    setLog((current) => [...current, step]);
     setStatus(
       t('doubts-announce-answered', { answer: other?.label ?? overrides?.name ?? choice.label }),
     );
     setRetries((current) => without(current, id));
     run(
-      [id, ...together],
-      () => answerDoubt(id, choice.option, overrides, other?.answer),
-      (code) => {
-        const back = new Set([id, ...together]);
-        setQueue((current) => [id, ...wasQueued, ...current.filter((other) => !back.has(other))]);
-        setSkipped((current) => [...current.filter((other) => !back.has(other)), ...wasSkipped]);
-        setLog((current) =>
-          [...current.filter((other) => other.seq !== step.seq), ...dropped].sort(bySeq),
+      [id, ...along],
+      async () => {
+        const answered = await answerDoubt(id, choice.option, overrides, other?.answer);
+        const gone = new Set(answered.filter((other) => other !== id));
+        // Set aside but not answered after all: they come back.
+        const backQueued = alongQueued.filter((other) => !gone.has(other));
+        const backSkipped = alongSkipped.filter((other) => !gone.has(other));
+        if (backQueued.length > 0 && latest.current.queue.length === 0) refocus();
+        unset();
+        setQueue((current) =>
+          putBack(
+            current.filter((other) => !gone.has(other)),
+            backQueued,
+            queueBefore,
+          ),
         );
+        setSkipped((current) =>
+          putBack(
+            current.filter((other) => !gone.has(other)),
+            backSkipped,
+            skippedBefore,
+          ),
+        );
+        // The steps taken on them before this answer no longer apply; a step taken since
+        // is the user's own, and stays to be undone.
+        setLog((current) =>
+          current.filter((other) => !(gone.has(other.id) && other.seq < step.seq)),
+        );
+      },
+      (code) => {
+        unset();
+        setQueue((current) => [
+          id,
+          ...alongQueued,
+          ...current.filter((other) => other !== id && !along.has(other)),
+        ]);
+        setSkipped((current) => putBack(current, alongSkipped, skippedBefore));
+        setLog((current) => current.filter((other) => other.seq !== step.seq));
         // The card comes back with the picker open on the same choice; out of date, it
         // comes back as the core has it now.
         if (other && code !== DOUBT_CHANGED) {
@@ -530,7 +583,7 @@ export default function DoubtsScreen({
   const skip = () => {
     if (!head) return;
     const { id } = head;
-    const step: Step = { seq: ++seq.current, id, type: 'skip', direction: -1, with: [] };
+    const step: Step = { seq: ++seq.current, id, type: 'skip', direction: -1 };
     leave(id, -1);
     setSkipped((current) => [...current, id]);
     setLog((current) => [...current, step]);
@@ -539,9 +592,11 @@ export default function DoubtsScreen({
       [id],
       () => skipDoubt(id),
       () => {
+        setLog((current) => current.filter((other) => other.seq !== step.seq));
+        // Set aside by an answer on its way: it comes back through that answer.
+        if (latest.current.aside.has(id)) return;
         setSkipped((current) => current.filter((other) => other !== id));
         setQueue((current) => [id, ...current.filter((other) => other !== id)]);
-        setLog((current) => current.filter((other) => other.seq !== step.seq));
       },
     );
   };
@@ -553,18 +608,31 @@ export default function DoubtsScreen({
     setFlow({ direction: last.direction, undo: true, reduced });
     setEditing(null);
     setSkipped((current) => current.filter((id) => id !== last.id));
-    // The cards answered with it open again too, right after it.
-    const back = [last.id, ...last.with];
-    setQueue((current) => [...back, ...current.filter((id) => !back.includes(id))]);
+    setQueue((current) => [last.id, ...current.filter((id) => id !== last.id)]);
     setStatus(t('doubts-announce-undone'));
     refocus();
     run(
-      back,
-      () => (last.type === 'answer' ? unanswerDoubt(last.id) : reopenDoubt(last.id)),
+      [last.id],
+      async () => {
+        if (last.type === 'skip') return reopenDoubt(last.id);
+        // The cards the core answered with it open again too, right after it.
+        const opened = await unanswerDoubt(last.id);
+        const others = opened.filter((id) => id !== last.id);
+        if (others.length === 0) return;
+        const back = new Set(others);
+        setSkipped((current) => current.filter((id) => !back.has(id)));
+        setQueue((current) => {
+          const rest = current.filter((id) => !back.has(id));
+          const at = rest.indexOf(last.id) + 1;
+          return [...rest.slice(0, at), ...others, ...rest.slice(at)];
+        });
+      },
       () => {
-        setQueue((current) => current.filter((id) => !back.includes(id)));
-        if (last.type === 'skip') setSkipped((current) => [...current, last.id]);
         setLog((current) => [...current, last].sort(bySeq));
+        // Set aside by an answer on its way: it comes back through that answer.
+        if (latest.current.aside.has(last.id)) return;
+        setQueue((current) => current.filter((id) => id !== last.id));
+        if (last.type === 'skip') setSkipped((current) => [...current, last.id]);
       },
     );
   };
@@ -645,7 +713,13 @@ export default function DoubtsScreen({
   const steps = session
     .filter((id) => cards?.has(id))
     .map((id) =>
-      id === headId ? 'cur' : queue.includes(id) ? 'todo' : skipped.includes(id) ? 'skip' : 'done',
+      id === headId
+        ? 'cur'
+        : queue.includes(id)
+          ? 'todo'
+          : skipped.includes(id)
+            ? 'skip'
+            : (aside.get(id) ?? 'done'),
     );
   const total = steps.length;
   const done = steps.filter((step) => step === 'done').length;

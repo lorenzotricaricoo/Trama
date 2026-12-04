@@ -26,6 +26,10 @@ const core = vi.hoisted(() => ({
   /** Answers that wait until the test lets them reach the core. */
   holding: false,
   held: [] as (() => void)[],
+  /** `skip_doubt` waits in `held`, then fails. */
+  skipFailsLater: false,
+  /** The doubts the core answers together with one (the same new project). */
+  together: new Map<string, string[]>(),
   /** What `list_people` and `list_projects` give the picker. */
   people: [] as Record<string, unknown>[],
   projects: [] as Record<string, unknown>[],
@@ -47,18 +51,19 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'list_doubts':
         return Promise.resolve([...core.doubts]);
       case 'answer_doubt': {
-        // An answered doubt is no longer waiting.
+        // An answered doubt is no longer waiting, nor those answered with it.
+        const answered = [String(args.id), ...(core.together.get(String(args.id)) ?? [])];
         const answer = () => {
-          core.doubts = core.doubts.filter((doubt) => doubt.id !== args.id);
+          core.doubts = core.doubts.filter((doubt) => !answered.includes(doubt.id));
         };
         if (!core.holding) {
           answer();
-          return Promise.resolve();
+          return Promise.resolve(answered);
         }
-        return new Promise<void>((resolve) =>
+        return new Promise<string[]>((resolve) =>
           core.held.push(() => {
             answer();
-            resolve();
+            resolve(answered);
           }),
         );
       }
@@ -67,9 +72,15 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'list_projects':
         return Promise.resolve([...core.projects]);
       case 'skip_doubt':
-      case 'reopen_doubt':
-      case 'unanswer_doubt':
+        if (core.skipFailsLater)
+          return new Promise((_, reject) =>
+            core.held.push(() => reject(new Error('skip_doubt failed'))),
+          );
         return Promise.resolve();
+      case 'reopen_doubt':
+        return Promise.resolve();
+      case 'unanswer_doubt':
+        return Promise.resolve([String(args.id), ...(core.together.get(String(args.id)) ?? [])]);
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));
     }
@@ -102,6 +113,7 @@ const SYNC: SourceRow = {
   preview: null,
   status: 'ready',
   durationMs: 32 * 60_000,
+  trashBlocked: null,
 };
 
 const SUBJECT: DoubtCard['subject'] = {
@@ -113,6 +125,7 @@ const SUBJECT: DoubtCard['subject'] = {
   projects: [],
   stale: false,
   quietSince: null,
+  quietDays: null,
   excluded: [],
   preselected: [],
 };
@@ -131,6 +144,7 @@ function doubt(overrides: Partial<DoubtCard> & Pick<DoubtCard, 'id' | 'kind'>): 
       { key: 'no', person: null, project: null },
     ],
     subject: { ...SUBJECT },
+    together: [],
     ...overrides,
   };
 }
@@ -172,6 +186,7 @@ const BRIEF: SourceRow = {
   title: 'Orsa brief',
   occurredAt: new Date(2026, 9, 2, 9).getTime(),
   durationMs: null,
+  trashBlocked: null,
 };
 
 const quote = (sourceId: string, text: string, atMs: number | null) => ({
@@ -240,7 +255,9 @@ const STALE_ACTION = doubt({
     text: 'Prepare the press kit',
     itemKind: 'action',
     stale: true,
-    quietSince: Date.now() - 44 * 86_400_000,
+    // The days are the core's: the card does not count them from `quietSince`.
+    quietSince: Date.now(),
+    quietDays: 44,
   },
 });
 
@@ -312,9 +329,11 @@ beforeEach(() => {
   core.failing = new Set();
   core.holding = false;
   core.held = [];
+  core.skipFailsLater = false;
   core.people = PEOPLE;
   core.projects = PROJECTS;
   core.codes = new Map();
+  core.together = new Map();
 });
 
 describe('Doubts (flow F5)', () => {
@@ -404,7 +423,8 @@ describe('Doubts (flow F5)', () => {
         project: { name: 'contract  RENEWALS', description: '', icon: null, color: null },
       },
     });
-    core.doubts = [NEW_PROJECT, other, SAME_PERSON];
+    core.doubts = [{ ...NEW_PROJECT, together: ['d3'] }, other, SAME_PERSON];
+    core.together.set('d1', ['d3']);
     const { user } = renderScreen();
     await heading(/Create the project/);
     expect(screen.getByText('1 of 3')).toBeInTheDocument();
@@ -425,6 +445,179 @@ describe('Doubts (flow F5)', () => {
     expect(await heading(/Marco B./)).toBeInTheDocument();
     await waitFor(() => expect(commands('answer_doubt')).toHaveLength(2));
     expect(commands('answer_doubt').map((call) => call.args.id)).toEqual(['d1', 'd1']);
+  });
+
+  it('leaves a card the core did not answer with the one answered, whatever its name', async () => {
+    // The same name, but the core answers only the card answered: the other stays.
+    const other = doubt({
+      ...NEW_PROJECT,
+      id: 'd3',
+      subject: {
+        ...NEW_PROJECT.subject,
+        project: { name: 'contract  RENEWALS', description: '', icon: null, color: null },
+      },
+    });
+    core.doubts = [NEW_PROJECT, SAME_PERSON, other];
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/contract\s+RENEWALS/)).toBeInTheDocument();
+  });
+
+  it('sets aside the cards an answer settles while it is on its way', async () => {
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd3', together: ['d1'] });
+    core.doubts = [{ ...NEW_PROJECT, together: ['d3'] }, SAME_PERSON, sibling];
+    core.together.set('d1', ['d3']);
+    core.holding = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    // The first answer is held: the sibling is not the next card, so it can't be answered.
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Marco B./ })).toBeNull());
+    expect(screen.queryByRole('heading', { name: /Create the project/ })).toBeNull();
+    act(() => core.held.splice(0).forEach((release) => release()));
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(2));
+    act(() => core.held.splice(0).forEach((release) => release()));
+    expect(commands('answer_doubt').map((call) => call.args.id)).toEqual(['d1', 'd2']);
+    expect(screen.queryByText(/doubt changed/)).toBeNull();
+  });
+
+  it('brings back a card set aside that the core did not answer, where it was', async () => {
+    // d3 comes before d2: answered alone, d1 gives it back its place, ahead of d2.
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd3', together: ['d1'] });
+    core.doubts = [{ ...NEW_PROJECT, together: ['d3'] }, sibling, SAME_PERSON];
+    core.holding = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    // While the answer waits, d3 is not counted as done.
+    const bar = screen.getByRole('progressbar', { name: 'Progress' });
+    expect(bar.querySelectorAll('[data-step="done"]')).toHaveLength(1);
+    core.holding = false;
+    act(() => core.held.splice(0).forEach((release) => release()));
+    expect(await heading(/Create the project/)).toBeInTheDocument();
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(2));
+    expect(commands('answer_doubt').map((call) => call.args.id)).toEqual(['d1', 'd3']);
+  });
+
+  it('focuses a card that comes back into an empty queue', async () => {
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd3', together: ['d1'] });
+    core.doubts = [{ ...NEW_PROJECT, together: ['d3'] }, sibling];
+    core.holding = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    // The queue is empty for a while: the focus has settled on the stage.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    act(() => core.held.splice(0).forEach((release) => release()));
+    const back = await heading(/Create the project/);
+    await waitFor(() => expect(back).toHaveFocus());
+  });
+
+  it('puts the cards set aside back in place when the answer fails', async () => {
+    // d5 was skipped, d3 still to do: both settle with d1, whose answer fails.
+    const skippedSibling = doubt({ ...NEW_PROJECT, id: 'd5', together: ['d1', 'd3'] });
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd3', together: ['d1', 'd5'] });
+    core.doubts = [
+      skippedSibling,
+      { ...NEW_PROJECT, together: ['d3', 'd5'] },
+      SAME_PERSON,
+      sibling,
+    ];
+    core.failing.add('answer_doubt');
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(commands('skip_doubt')).toHaveLength(1));
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    // d1 is back on top, d3 right after it, then d2; d5 is skipped again.
+    expect(await heading(/Create the project/)).toBeInTheDocument();
+    const bar = screen.getByRole('progressbar', { name: 'Progress' });
+    await waitFor(() => expect(bar.querySelectorAll('[data-step="skip"]')).toHaveLength(1));
+    core.failing.clear();
+    await user.keyboard('{ArrowLeft}');
+    expect(await heading(/Create the project/)).toBeInTheDocument();
+    await user.keyboard('{ArrowLeft}');
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    await waitFor(() => expect(commands('skip_doubt')).toHaveLength(3));
+    expect(commands('skip_doubt').map((call) => call.args.id)).toEqual(['d5', 'd1', 'd3']);
+  });
+
+  it('leaves a card set aside by an answer when its skip fails meanwhile', async () => {
+    // d3 is skipped, then d1 answered at once: the skip fails while the answer waits.
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd3', together: ['d1'] });
+    core.doubts = [sibling, { ...NEW_PROJECT, together: ['d3'] }, SAME_PERSON];
+    core.together.set('d1', ['d3']);
+    core.skipFailsLater = true;
+    core.holding = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(commands('skip_doubt')).toHaveLength(1));
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    // The skip fails while d1's answer is still on its way: d3 stays aside, d2 on top.
+    act(() => core.held.splice(0).forEach((release) => release()));
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    await user.keyboard('{ArrowRight}');
+    core.holding = false;
+    act(() => core.held.splice(0).forEach((release) => release()));
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(2));
+    expect(commands('answer_doubt').map((call) => call.args.id)).toEqual(['d1', 'd2']);
+  });
+
+  it('undoes an answer whose cards were set aside, all of them back on top', async () => {
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd3', together: ['d1'] });
+    core.doubts = [{ ...NEW_PROJECT, together: ['d3'] }, SAME_PERSON, sibling];
+    core.together.set('d1', ['d3']);
+    core.holding = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    // Undo while the answer waits: d1 is back at once, d3 with it once the core says.
+    await user.keyboard('z');
+    expect(await heading(/Create the project/)).toBeInTheDocument();
+    core.holding = false;
+    act(() => core.held.splice(0).forEach((release) => release()));
+    await waitFor(() => expect(commands('unanswer_doubt')[0]?.args).toEqual({ id: 'd1' }));
+    await user.keyboard('{ArrowLeft}');
+    expect(await heading(/Create the project/)).toBeInTheDocument();
+    await user.keyboard('{ArrowLeft}');
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    await waitFor(() => expect(commands('skip_doubt')).toHaveLength(2));
+    expect(commands('skip_doubt').map((call) => call.args.id)).toEqual(['d1', 'd3']);
+  });
+
+  it('drops the skip of a card the core answered with another', async () => {
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd5', together: ['d1'] });
+    core.doubts = [sibling, { ...NEW_PROJECT, together: ['d5'] }, SAME_PERSON];
+    core.together.set('d1', ['d5']);
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(commands('skip_doubt')).toHaveLength(1));
+    await user.keyboard('{ArrowRight}');
+    expect(await heading(/Marco B./)).toBeInTheDocument();
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    // Answered with d1, d5 is no longer skipped: Undo takes back the answer, then nothing.
+    await user.keyboard('z');
+    await waitFor(() => expect(commands('unanswer_doubt')[0]?.args).toEqual({ id: 'd1' }));
+    expect(await heading(/Create the project/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Undo/ })).toBeDisabled());
+    expect(commands('reopen_doubt')).toHaveLength(0);
   });
 
   it('creates a new project with another name, icon and colour', async () => {
@@ -655,7 +848,7 @@ describe('Doubts listed again, and answers that fail', () => {
     expect(undoButton()).toBeDisabled();
   });
 
-  it('puts the cards answered together back as they were when the answer fails', async () => {
+  it('leaves the other cards where they were when the answer fails', async () => {
     const sibling = doubt({
       ...NEW_PROJECT,
       id: 'd5',
@@ -1060,6 +1253,25 @@ describe('Another person or project (#148)', () => {
       project: null,
       other: { ids: ['website'], newName: 'Contracts 2027' },
     });
+  });
+
+  it('brings back the cards set aside when another project settles nothing else', async () => {
+    // Moved to an existing project, d1 answers no new project: the core settles d1 alone.
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd3', together: ['d1'] });
+    core.doubts = [{ ...NEW_PROJECT, together: ['d3'] }, sibling, SAME_PERSON];
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('4');
+    const group = await picker('Which projects does this source belong to?');
+    await user.keyboard('web{Enter}');
+    await user.keyboard('{Meta>}{Enter}{/Meta}');
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    expect(commands('answer_doubt')[0]?.args.other).toEqual({ ids: ['website'], newName: null });
+    // d3 is back in its place, before d2: the next answer is d3's.
+    await waitFor(() => expect(group).not.toBeInTheDocument());
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(2));
+    expect(commands('answer_doubt').map((call) => call.args.id)).toEqual(['d1', 'd3']);
   });
 
   it('takes a project out again with its chip', async () => {

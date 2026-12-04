@@ -5,6 +5,7 @@
 use serde::Serialize;
 use tauri::State;
 use trama_core::jobs::{SharedLibrary, lock};
+use trama_core::knowledge::views;
 use trama_core::storage::{Id, Job, JobKind, Library, Meeting, Segment, Source, Timestamp, Track};
 
 use crate::jobs::{Core, JobPayload};
@@ -64,6 +65,11 @@ pub struct MeetingPayload {
     pub audio: Vec<AudioTrackPayload>,
     /// The audio was deleted (audio retention).
     pub audio_deleted: bool,
+    /// It can be transcribed again from its audio (see
+    /// `trama_core::knowledge::views::can_retranscribe`).
+    pub can_retranscribe: bool,
+    /// Why it can't go to the trash now: `recording`, `transcribing` or `None`.
+    pub trash_blocked: Option<&'static str>,
 }
 
 impl MeetingPayload {
@@ -82,6 +88,12 @@ impl MeetingPayload {
             duration_ms: meeting.duration_ms,
             error_code: meeting.error_code.clone(),
             segments: segments.iter().map(Into::into).collect(),
+            can_retranscribe: views::can_retranscribe(
+                meeting.error_code.as_deref(),
+                meeting.audio_deleted_at.is_some(),
+                !audio.is_empty(),
+            ),
+            trash_blocked: views::trash_blocked(Some(meeting.status)),
             audio,
             audio_deleted: meeting.audio_deleted_at.is_some(),
         }
@@ -172,6 +184,9 @@ mod tests {
         let payload = read(&library, source.id).unwrap();
         assert_eq!(payload.status, "recording");
         assert!(payload.segments.is_empty());
+        // Recording: it can't go to the trash, and there is no audio to transcribe again.
+        assert_eq!(payload.trash_blocked, Some("recording"));
+        assert!(!payload.can_retranscribe);
 
         library
             .set_meeting_status(source.id, MeetingStatus::Processing, Some(90_000))
@@ -198,6 +213,8 @@ mod tests {
         // No track was recorded: nothing to play.
         assert_eq!(json["audio"], serde_json::json!([]));
         assert_eq!(json["audioDeleted"], false);
+        assert_eq!(json["canRetranscribe"], false);
+        assert_eq!(json["trashBlocked"], serde_json::Value::Null);
     }
 
     #[test]

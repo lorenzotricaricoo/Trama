@@ -41,14 +41,19 @@ pub struct NotePayload {
     pub occurred_at: Timestamp,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Its name as lists show it (see `trama_core::knowledge::views::note_name`); `None`
+    /// for an untitled note without text.
+    pub name: Option<String>,
 }
 
 impl NotePayload {
     fn new(source: &Source, version: Option<&Version>) -> Self {
+        let body = version.and_then(|v| v.body.clone()).unwrap_or_default();
         Self {
             id: source.id.to_string(),
+            name: trama_core::knowledge::views::note_name(&source.title, &body),
             title: source.title.clone(),
-            body: version.and_then(|v| v.body.clone()).unwrap_or_default(),
+            body,
             version_number: version.map_or(0, |v| v.number),
             occurred_at: source.occurred_at,
             created_at: source.created_at,
@@ -421,12 +426,7 @@ pub async fn import_notes(
             trama_core::diagnostic!("WARN", "cannot import notes: {}", err.code());
             err.to_string()
         })?;
-    // Imported notes are sealed: the curator reads them right away (ADR 0009).
-    for note in &report.imported {
-        if trama_core::curator::job::enqueue(&core.runner, note.id).is_err() {
-            trama_core::diagnostic!("WARN", "cannot queue the curation of note {}", note.id);
-        }
-    }
+    trama_core::import::queue_curations(&core.runner, &report);
     Ok(import_payload(&report))
 }
 
@@ -584,9 +584,11 @@ mod tests {
             status: Some("ready"),
             duration_ms: Some(60_000),
             project_ids: Some(vec!["p".into()]),
+            trash_blocked: Some("transcribing"),
         })
         .unwrap();
         assert_eq!(source["durationMs"], 60_000);
+        assert_eq!(source["trashBlocked"], "transcribing");
         assert_eq!(source["projectIds"][0], "p");
         assert_eq!(source["status"], "ready");
         assert_eq!(source["occurredAt"], 1);
@@ -657,6 +659,7 @@ mod tests {
         let payload = NotePayload::new(&library.source(note.id).unwrap(), version.as_ref());
         assert_eq!(payload.body, "# First\n\nmore");
         assert_eq!(payload.version_number, 1);
+        assert_eq!(payload.name.as_deref(), Some("First"));
         let items = library.list_source_items(None, None, 10).unwrap();
         let row = source_payload(&items[0]);
         assert_eq!(row.kind, "note");

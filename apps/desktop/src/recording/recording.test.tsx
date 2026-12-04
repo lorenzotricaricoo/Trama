@@ -167,6 +167,8 @@ function meeting(overrides: Partial<Meeting> = {}): Meeting {
     language: null,
     audio: [],
     audioDeleted: false,
+    canRetranscribe: false,
+    trashBlocked: null,
     ...overrides,
   };
 }

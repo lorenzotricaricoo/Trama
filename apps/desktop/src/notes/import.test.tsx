@@ -76,6 +76,7 @@ vi.mock('@tauri-apps/api/core', () => ({
           preview: null,
           status: null,
           durationMs: null,
+          trashBlocked: null,
         }));
         return Promise.resolve({ sources: args.kind === 'meeting' ? [] : rows, next: null });
       }

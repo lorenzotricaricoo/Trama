@@ -15,8 +15,8 @@ use super::{
 use crate::curator::pages::{PERSON_SECTIONS, PROJECT_SECTIONS, parse_body};
 use crate::knowledge::{live_person, live_project};
 use crate::storage::{
-    CuratorNote, Id, ItemFilter, ItemKind, ItemWithEvidence, Library, ModelTask, Page,
-    PageCitation, PageSubject, PageVersion, Person, Project, Result, TargetKind, Timestamp,
+    CuratorNote, Id, Item, ItemFilter, ItemKind, ItemState, ItemWithEvidence, Library, ModelTask,
+    Page, PageCitation, PageSubject, PageVersion, Person, Project, Result, TargetKind, Timestamp,
     compare_names,
 };
 
@@ -147,6 +147,84 @@ pub struct ProjectPage {
     pub overview_status: &'static str,
     /// With no overview to show, the versions the page had: absent when it never had one.
     pub overview_versions: Option<OverviewVersionsView>,
+    /// The items in force in each list of the page (see [`in_force`]), as ids of `items`:
+    /// what the page shows and what the brief for an assistant says.
+    pub lists: ProjectLists,
+    /// The counts the tiles of the page show: those of the confident items in force.
+    pub counts: ProjectCounts,
+}
+
+/// The items of a list in force, the confident ones apart from the less certain ones
+/// folded under them (ADR 0010), oldest first.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfidenceSplit {
+    pub sure: Vec<String>,
+    pub unsure: Vec<String>,
+}
+
+/// The lists of a project page.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectLists {
+    pub decisions: ConfidenceSplit,
+    pub requirements: ConfidenceSplit,
+    pub actions: ConfidenceSplit,
+    pub questions: ConfidenceSplit,
+}
+
+/// The counts of a project page's tiles: confident items in force.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectCounts {
+    pub decisions: u32,
+    pub requirements: u32,
+    /// Actions still open, then those done or dropped.
+    pub open_actions: u32,
+    pub closed_actions: u32,
+    pub questions: u32,
+}
+
+/// Whether an item is in force in its list: a decision not replaced, a requirement not
+/// dropped, an open question not answered; every action, open or closed.
+pub fn in_force(kind: ItemKind, state: ItemState) -> bool {
+    match kind {
+        ItemKind::Decision | ItemKind::Requirement => state == ItemState::Active,
+        ItemKind::OpenQuestion => state == ItemState::Open,
+        ItemKind::Action => true,
+    }
+}
+
+/// The lists and the counts of a project page, from its items (oldest first).
+fn project_lists(items: &[(&Item, bool)]) -> (ProjectLists, ProjectCounts) {
+    let mut lists = ProjectLists::default();
+    let mut counts = ProjectCounts::default();
+    for (item, confident) in items {
+        if !in_force(item.kind, item.state) {
+            continue;
+        }
+        let split = match item.kind {
+            ItemKind::Decision => &mut lists.decisions,
+            ItemKind::Requirement => &mut lists.requirements,
+            ItemKind::Action => &mut lists.actions,
+            ItemKind::OpenQuestion => &mut lists.questions,
+        };
+        let id = item.id.to_string();
+        if !confident {
+            split.unsure.push(id);
+            continue;
+        }
+        split.sure.push(id);
+        let count = match (item.kind, item.state) {
+            (ItemKind::Decision, _) => &mut counts.decisions,
+            (ItemKind::Requirement, _) => &mut counts.requirements,
+            (ItemKind::Action, ItemState::Open) => &mut counts.open_actions,
+            (ItemKind::Action, _) => &mut counts.closed_actions,
+            (ItemKind::OpenQuestion, _) => &mut counts.questions,
+        };
+        *count += 1;
+    }
+    (lists, counts)
 }
 
 /// The citations of every statement of `body`: the quotes of the items it cites and the
@@ -522,6 +600,12 @@ pub fn project_page(library: &Library, id: Id) -> ViewResult<ProjectPage> {
 
     let history = library.project_history(project.id)?.len();
     let notes = page_notes(library, TargetKind::Project, project.id, &entries)?;
+    let (lists, counts) = project_lists(
+        &entries
+            .iter()
+            .map(|entry| (&entry.item, confident.contains(&entry.item.id)))
+            .collect::<Vec<_>>(),
+    );
 
     Ok(ProjectPage {
         project: ProjectView::from(&project),
@@ -533,6 +617,8 @@ pub fn project_page(library: &Library, id: Id) -> ViewResult<ProjectPage> {
         overview,
         overview_status,
         overview_versions,
+        lists,
+        counts,
     })
 }
 

@@ -179,33 +179,10 @@ export function dragOutcome(dx: number, vx: number): 'accept' | 'skip' | 'stay' 
   return 'stay';
 }
 
-/** A project name as the core compares them: lower case, words only. */
+/** A name as the core compares them: lower case, words only (the picker's typed name). */
 export const folded = (name: string) =>
   name
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word !== '')
     .map((word) => word.toLowerCase())
     .join(' ');
-
-/**
- * The cards among `ids` that the core answers together with `card`: new-project doubts
- * proposing the same project for other sources, so one answer settles them all.
- */
-export function answeredWith(
-  card: DoubtCard,
-  ids: readonly string[],
-  cards: ReadonlyMap<string, DoubtCard>,
-): string[] {
-  const proposed = card.kind === 'newProject' ? card.subject.project : null;
-  const name = proposed ? folded(proposed.name) : '';
-  if (name === '') return [];
-  return ids.filter((id) => {
-    const other = cards.get(id);
-    return (
-      id !== card.id &&
-      other?.kind === 'newProject' &&
-      other.subject.project !== null &&
-      folded(other.subject.project.name) === name
-    );
-  });
-}

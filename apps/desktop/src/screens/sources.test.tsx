@@ -109,12 +109,19 @@ function row(overrides: Partial<SourceRow> & Pick<SourceRow, 'id' | 'kind'>): So
     preview: null,
     status: overrides.kind === 'meeting' ? 'ready' : null,
     durationMs: null,
+    trashBlocked: null,
     ...overrides,
   };
 }
 
 const SYNC = row({ id: 'm1', kind: 'meeting', title: 'Roadmap sync', durationMs: 48 * 60_000 });
-const BUSY = row({ id: 'm2', kind: 'meeting', title: 'Weekly', status: 'processing' });
+const BUSY = row({
+  id: 'm2',
+  kind: 'meeting',
+  title: 'Weekly',
+  status: 'processing',
+  trashBlocked: 'transcribing',
+});
 const NOTE = row({ id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
 
 const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);

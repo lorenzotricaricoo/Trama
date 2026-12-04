@@ -8,7 +8,8 @@ use std::time::{Duration, UNIX_EPOCH};
 use common::{MINUTE, library};
 use tempfile::TempDir;
 use trama_core::import::{
-    MAX_FILE_BYTES, SkipReason, collect_files, import_files, import_into, read_markdown, title_of,
+    MAX_FILE_BYTES, SkipReason, collect_files, import_files, import_into, queue_curations,
+    read_markdown, title_of,
 };
 use trama_core::storage::*;
 
@@ -244,4 +245,40 @@ fn a_byte_order_mark_is_not_part_of_the_text() {
         MAY_2025,
     );
     assert_eq!(read_markdown(&path).unwrap().body, "# Titolo");
+}
+
+struct NoEvents;
+
+impl trama_core::jobs::EventSink for NoEvents {
+    fn send(&self, _event: trama_core::jobs::JobEvent) {}
+}
+
+#[test]
+fn an_import_queues_the_curation_of_each_note_it_stored() {
+    let dir = TempDir::new().unwrap();
+    let files = TempDir::new().unwrap();
+    let plan = write(files.path(), "Plan.md", b"# Plan", MAY_2025);
+    let notes = write(files.path(), "Notes.md", b"Notes", MAY_2025);
+    let shared = Arc::new(Mutex::new(Library::open(dir.path()).unwrap()));
+    let first = import_files(std::slice::from_ref(&plan), &shared).unwrap();
+    // No handlers: the queued jobs wait, as in a build that cannot run them.
+    let runner = trama_core::jobs::Runner::start(Arc::clone(&shared), vec![], Arc::new(NoEvents));
+    queue_curations(&runner, &first);
+    // The same file again is a duplicate: nothing stored, nothing queued.
+    let again = import_files(&[plan, notes], &shared).unwrap();
+    queue_curations(&runner, &again);
+    runner.stop();
+    let library = trama_core::jobs::lock(&shared);
+    let mut curated: Vec<Id> = library
+        .active_jobs()
+        .unwrap()
+        .into_iter()
+        .filter(|job| job.kind == JobKind::Curate)
+        .map(|job| job.target().unwrap())
+        .collect();
+    curated.sort();
+    let mut imported = vec![first.imported[0].id, again.imported[0].id];
+    imported.sort();
+    assert_eq!(curated, imported);
+    assert_eq!(again.imported.len(), 1);
 }

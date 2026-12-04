@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use super::*;
 use crate::knowledge::edits;
 use crate::storage::{
-    Actor, EvidenceRole, Fields, JobKind, NewChange, NewEvidence, NewSegment, ProjectFilter, Role,
-    TargetKind,
+    Actor, DoubtKind, DoubtOption, DoubtQuestion, EvidenceRole, Fields, JobKind, NewChange,
+    NewDoubt, NewEvidence, NewSegment, Operation, ProjectFilter, ProposedChange, Role, TargetKind,
 };
 
 fn fields(value: Value) -> Fields {
@@ -36,7 +36,7 @@ struct Subjects {
 
 /// Adds `n` of everything: projects (one merged into the first), people mentioned in
 /// meetings, items confident and less certain with their quotes, notes to the curator,
-/// a source in the trash.
+/// a source in the trash, doubts of every kind.
 fn grow(library: &mut Library, n: usize, subjects: &mut Option<Subjects>) {
     for i in 0..n {
         let project = create(
@@ -105,6 +105,7 @@ fn grow(library: &mut Library, n: usize, subjects: &mut Option<Subjects>) {
             .start_curation(version.id, None, "claude-haiku-5-5", "test")
             .unwrap()
             .id;
+        let mut items = Vec::new();
         for (text, confidence) in [("sure", 0.95), ("unsure", 0.3)] {
             let item = library
                 .apply_change(
@@ -126,7 +127,18 @@ fn grow(library: &mut Library, n: usize, subjects: &mut Option<Subjects>) {
                 .unwrap()
                 .target_id;
             edits::add_note(library, TargetKind::Item, item, "Check it").unwrap();
+            items.push(item);
         }
+        ask_doubts(
+            library,
+            run,
+            &items,
+            person,
+            project,
+            first,
+            meeting.id,
+            &quote(EvidenceRole::Mentioned, 1),
+        );
         library
             .finish_curation(run, crate::storage::CurationState::Done)
             .unwrap();
@@ -187,6 +199,131 @@ fn grow(library: &mut Library, n: usize, subjects: &mut Option<Subjects>) {
     }
 }
 
+/// A change a doubt proposes.
+fn proposed(
+    operation: Operation,
+    kind: TargetKind,
+    id: Option<Id>,
+    after: Value,
+) -> ProposedChange {
+    ProposedChange {
+        operation,
+        target_kind: kind,
+        target_id: id,
+        after: fields(after),
+        evidence: vec![],
+        depends_on: None,
+        depends_on_id: None,
+    }
+}
+
+/// One doubt of every kind about the records of one meeting, quoting it, and one of the
+/// maintenance pass without quotes.
+#[allow(clippy::too_many_arguments)]
+fn ask_doubts(
+    library: &mut Library,
+    run: Id,
+    items: &[Id],
+    person: Id,
+    project: Id,
+    first: Option<Id>,
+    source: Id,
+    quote: &NewEvidence,
+) {
+    let into = first.unwrap_or(project);
+    let merge = |kind, id: Id| {
+        proposed(
+            Operation::Merge,
+            kind,
+            Some(id),
+            json!({"merged_into_id": into.to_string()}),
+        )
+    };
+    let update =
+        |id: Id, after: Value| proposed(Operation::Update, TargetKind::Item, Some(id), after);
+    let kinds = [
+        (
+            DoubtKind::NewProject,
+            vec![proposed(
+                Operation::Create,
+                TargetKind::Project,
+                Some(Id::now_v7()),
+                json!({"name": "New one"}),
+            )],
+        ),
+        (
+            DoubtKind::Assignment,
+            vec![proposed(
+                Operation::Assign,
+                TargetKind::Assignment,
+                None,
+                json!({"source_id": source.to_string(), "project_id": into.to_string()}),
+            )],
+        ),
+        (
+            DoubtKind::SamePerson,
+            vec![merge(TargetKind::Person, person)],
+        ),
+        (
+            DoubtKind::SameProject,
+            vec![merge(TargetKind::Project, project)],
+        ),
+        (
+            DoubtKind::Item,
+            vec![update(items[0], json!({"text": "Changed"}))],
+        ),
+        (
+            DoubtKind::CloseAction,
+            vec![update(items[1], json!({"state": "done"}))],
+        ),
+        (
+            DoubtKind::ReplaceDecision,
+            vec![update(
+                items[0],
+                json!({"replaced_by_id": items[1].to_string()}),
+            )],
+        ),
+    ];
+    for (kind, changes) in kinds {
+        library
+            .add_doubt(NewDoubt {
+                kind,
+                curation_id: Some(run),
+                question: DoubtQuestion {
+                    proposal: format!("project:{into}"),
+                    confidence: Some(0.5),
+                    options: vec![
+                        DoubtOption {
+                            key: format!("project:{into}"),
+                            changes,
+                        },
+                        DoubtOption {
+                            key: format!("person:{person}"),
+                            changes: vec![],
+                        },
+                    ],
+                },
+                evidence: vec![quote.clone()],
+            })
+            .unwrap();
+    }
+    library
+        .add_doubt(NewDoubt {
+            kind: DoubtKind::CloseAction,
+            curation_id: Some(run),
+            question: DoubtQuestion {
+                proposal: "yes".into(),
+                confidence: None,
+                options: vec![DoubtOption {
+                    key: "yes".into(),
+                    changes: vec![update(items[0], json!({"state": "done"}))],
+                }],
+            },
+            evidence: vec![],
+        })
+        .unwrap();
+}
+
 /// The statements each view runs.
 fn statements(library: &mut Library, subjects: &Subjects) -> Vec<(&'static str, usize)> {
     let now = library.now();
@@ -228,6 +365,9 @@ fn statements(library: &mut Library, subjects: &Subjects) -> Vec<(&'static str, 
     });
     count("source_counts", &|l| {
         trash::source_counts(l, ProjectFilter::Any).unwrap();
+    });
+    count("doubts", &|l| {
+        assert!(!doubts::cards(l).unwrap().is_empty());
     });
     counts
 }

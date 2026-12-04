@@ -411,3 +411,26 @@ fn trashed_meetings_wait_until_restored() {
     library.restore(id).unwrap();
     assert_eq!(library.audio_due_for_deletion().unwrap(), [id]);
 }
+
+#[test]
+fn a_retention_that_deletes_audio_is_stored_only_once_confirmed() {
+    let (_dir, _clock, mut library) = library();
+    set_retention(&mut library, AudioRetention::Always);
+    transcribed(&mut library);
+    let mut never = library.library_settings().unwrap();
+    never.audio_retention = AudioRetention::Never;
+    assert!(matches!(
+        library.store_library_settings(&never, false),
+        Err(SettingsError::AudioDeletionUnconfirmed)
+    ));
+    assert_eq!(
+        library.library_settings().unwrap().audio_retention,
+        AudioRetention::Always
+    );
+    let (stored, changed) = library.store_library_settings(&never, true).unwrap();
+    assert!(changed);
+    assert_eq!(stored.audio_retention, AudioRetention::Never);
+    // The same retention again: nothing changed, nothing to confirm.
+    let (_, changed) = library.store_library_settings(&never, false).unwrap();
+    assert!(!changed);
+}

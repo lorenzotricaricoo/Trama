@@ -11,7 +11,7 @@ use trama_core::config::{AppConfig, config_error, resolve_path};
 use trama_core::jobs::lock;
 use trama_core::storage::{
     AudioRetention, BudgetStatus, HeldAudio, Library, LibrarySettings, RetentionImpact,
-    StorageError, UsageSettings,
+    SettingsError, StorageError, UsageSettings,
 };
 
 /// Code of a library that could not be read or written.
@@ -577,53 +577,19 @@ pub async fn set_library_settings(
     .await
 }
 
-/// Stores the library settings, applying the audio retention rules above. Returns the
-/// settings as stored, and whether the retention changed. The settings and the release of
-/// the audio on hold are one transaction (B14): both are written, or neither.
+/// Stores the library settings with the core's audio retention rules
+/// (`Library::store_library_settings`), as the codes the interface translates.
 fn store_library_settings(
     library: &mut Library,
     settings: &LibrarySettings,
     confirmed: bool,
 ) -> Result<(LibrarySettings, bool), String> {
-    let current = library
-        .library_settings()
-        .map_err(storage_code)?
-        .audio_retention;
-    let changed = current != settings.audio_retention;
-    if changed
-        && !confirmed
-        && !library
-            .audio_retention_impact(settings.audio_retention)
-            .map_err(storage_code)?
-            .is_empty()
-    {
-        return Err(AUDIO_DELETION_UNCONFIRMED.to_owned());
-    }
-    let (stored, released) = library
-        .transaction(|library| {
-            let stored = library.set_library_settings(settings)?;
-            let released = if changed {
-                library.release_audio_holds()?
-            } else {
-                0
-            };
-            Ok::<_, StorageError>((stored, released))
+    library
+        .store_library_settings(settings, confirmed)
+        .map_err(|err| match err {
+            SettingsError::AudioDeletionUnconfirmed => AUDIO_DELETION_UNCONFIRMED.to_owned(),
+            SettingsError::Storage(err) => storage_code(err),
         })
-        .map_err(storage_code)?;
-    if changed {
-        trama_core::diagnostic!(
-            "INFO",
-            "audio retention changed from {} to {}{}",
-            current.as_str(),
-            stored.audio_retention.as_str(),
-            if released > 0 {
-                format!("; it now applies to {released} meetings recorded before")
-            } else {
-                String::new()
-            }
-        );
-    }
-    Ok((stored, changed))
 }
 
 /// What a retention setting would delete of the audio that exists now.

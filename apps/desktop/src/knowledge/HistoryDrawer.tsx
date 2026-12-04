@@ -229,39 +229,9 @@ function HistoryRows({
   );
 }
 
-/** The chip of a row: what kind of change it is. */
+/** The chip of a row: what kind of change it is, as the core tags it. */
 export function historyTag(t: Translate, entry: HistoryEntry): string {
-  const kind = entry.itemKind ?? 'other';
-  switch (entry.targetKind) {
-    case 'curatorNote':
-      if (entry.operation === 'remove') return t('history-tag-note-removed');
-      if (entry.operation === 'update') return t('history-tag-note-edited');
-      return t('history-tag-note');
-    case 'assignment':
-      return entry.operation === 'unassign' || entry.operation === 'remove'
-        ? t('history-tag-unassigned')
-        : t('history-tag-assigned');
-    case 'project':
-      if (entry.operation === 'create') return t('history-tag-project-created');
-      if (entry.operation === 'merge') return t('history-tag-merged');
-      if (entry.operation === 'remove') return t('history-tag-removed', { kind: 'other' });
-      if (entry.fields.length === 1 && entry.fields[0]?.key === 'name')
-        return t('history-tag-project-renamed');
-      return t('history-tag-project-changed');
-    case 'person':
-      if (entry.operation === 'create') return t('history-tag-person-added');
-      if (entry.operation === 'merge') return t('history-tag-merged');
-      if (entry.operation === 'remove') return t('history-tag-removed', { kind: 'other' });
-      return t('history-tag-person-changed');
-    case 'item':
-      if (entry.operation === 'create') return t('history-tag-added', { kind });
-      if (entry.operation === 'close') return t('history-tag-closed');
-      if (entry.operation === 'merge') return t('history-tag-merged');
-      if (entry.operation === 'remove') return t('history-tag-removed', { kind });
-      if (entry.fields.some((field) => field.key === 'state' && field.after === 'open'))
-        return t('history-tag-reopened');
-      return t('history-tag-updated', { kind });
-  }
+  return t(`history-tag-${entry.tag}`, { kind: entry.itemKind ?? 'other' });
 }
 
 /**
@@ -278,9 +248,7 @@ export function historyReason(t: Translate, entry: HistoryEntry): string | null 
 
 /** The fields a row lists with their old and new value; the tag already says the rest. */
 function shownFields(entry: HistoryEntry): HistoryField[] {
-  if (entry.operation === 'close') return [];
-  if (entry.fields.some((field) => field.key === 'state' && field.after === 'open')) return [];
-  return entry.fields.filter((field) => field.key !== 'closedBy');
+  return entry.fields.filter((field) => entry.shownFields.includes(field.key));
 }
 
 function HistoryRow({

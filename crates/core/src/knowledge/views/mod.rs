@@ -10,11 +10,13 @@
 //! - [`source`]: what the curator made of one source.
 //! - [`search`]: what the command bar finds in the knowledge.
 //! - [`trash`]: the sources in the trash, and the counts of the Sources filters.
+//! - [`doubts`]: the cards of the Doubts screen.
 //!
 //! Each view reads its records in bulk ([`crate::storage`]'s `*_by_ids`, `items_evidence`,
 //! `mentions`, …) and then builds the payload in memory with a [`Directory`] of every
 //! project and person and the [`Citations`] of the quotes it shows.
 
+pub mod doubts;
 pub mod history;
 pub mod home;
 pub mod lists;
@@ -29,8 +31,8 @@ use serde::Serialize;
 
 use crate::curator::confidence;
 use crate::storage::{
-    Actor, CuratorNote, Evidence, Id, Item, ItemKind, Library, MAX_MERGE_DEPTH, Person, Project,
-    ProjectColor, Result, SourceListItem, StorageError, Timestamp,
+    Actor, CuratorNote, Evidence, Id, Item, ItemKind, Library, MAX_MERGE_DEPTH, MeetingStatus,
+    Person, Project, ProjectColor, Result, SourceListItem, StorageError, Timestamp,
 };
 
 /// Why a view can't be read. The text of each variant is the code the interface
@@ -224,6 +226,46 @@ pub struct SourceRow {
     /// search results.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_ids: Option<Vec<String>>,
+    /// Why it can't go to the trash now: see [`trash_blocked`].
+    pub trash_blocked: Option<&'static str>,
+}
+
+/// Why a source can't go to the trash now, as the interface names it: `recording` while a
+/// meeting records, `transcribing` while it is processed; `None` when it can. The trash
+/// itself refuses a meeting being processed only while its transcription is queued or
+/// running ([`Library::trash`]); the menus offer it once that is over.
+pub fn trash_blocked(status: Option<MeetingStatus>) -> Option<&'static str> {
+    match status? {
+        MeetingStatus::Recording => Some("recording"),
+        MeetingStatus::Processing => Some("transcribing"),
+        _ => None,
+    }
+}
+
+/// Whether a meeting can be transcribed again from its audio: some is still on disk, it
+/// was not deleted by the audio retention, and the last failure was not that it was
+/// missing ([`crate::transcription::error_code::AUDIO_MISSING`]). A failed transcription
+/// job is retried instead; the interface knows the jobs.
+pub fn can_retranscribe(error_code: Option<&str>, audio_deleted: bool, has_audio: bool) -> bool {
+    error_code != Some(crate::transcription::error_code::AUDIO_MISSING)
+        && !audio_deleted
+        && has_audio
+}
+
+/// The name of a note as lists show it: its title, else its first line of text without
+/// the Markdown marks that open it; `None` for a note with neither ("Untitled note").
+pub fn note_name(title: &str, body: &str) -> Option<String> {
+    let title = title.trim();
+    if !title.is_empty() {
+        return Some(title.to_owned());
+    }
+    body.split('\n')
+        .map(|line| {
+            line.trim_start_matches(|c: char| c.is_whitespace() || "#>*+-".contains(c))
+                .trim()
+        })
+        .find(|line| !line.is_empty())
+        .map(str::to_owned)
 }
 
 impl From<&SourceListItem> for SourceRow {
@@ -239,6 +281,7 @@ impl From<&SourceListItem> for SourceRow {
             status: item.meeting.map(|meeting| meeting.status.as_str()),
             duration_ms: item.meeting.and_then(|meeting| meeting.duration_ms),
             project_ids: None,
+            trash_blocked: trash_blocked(item.meeting.map(|meeting| meeting.status)),
         }
     }
 }

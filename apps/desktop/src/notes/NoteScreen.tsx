@@ -43,7 +43,7 @@ import { NoteEditor, type FormatAction, type NoteEditorHandle } from './NoteEdit
 import { NotePreview } from './NotePreview';
 import { useCuratorColumn } from './useCuratorColumn';
 import { SourceMenu } from '../trash/SourceMenu';
-import { noteName, type TrashTarget } from '../trash/useTrash';
+import type { TrashTarget } from '../trash/useTrash';
 
 interface NoteScreenProps {
   /** The note to open; undefined for a new note, created when the first text is saved. */
@@ -88,6 +88,8 @@ interface Opened {
   title: string;
   body: string;
   occurredAt: number;
+  /** The name the core gave the note when it was read (null for a new note). */
+  name: string | null;
 }
 
 /** Write: the text alone; split: text and preview side by side; read: the preview alone. */
@@ -211,9 +213,16 @@ export default function NoteScreen({
     () =>
       afterLeftScreens(opened.entry).then(async (createdId): Promise<Opened> => {
         const id = opened.noteId ?? createdId;
-        if (id === undefined) return { id, title: '', body: '', occurredAt: Date.now() };
+        if (id === undefined)
+          return { id, title: '', body: '', occurredAt: Date.now(), name: null };
         const note = await getNote(id);
-        return { id, title: note.title, body: note.body, occurredAt: note.occurredAt };
+        return {
+          id,
+          title: note.title,
+          body: note.body,
+          occurredAt: note.occurredAt,
+          name: note.name,
+        };
       }),
     [opened],
     { kinds: READ_ONCE },
@@ -408,7 +417,9 @@ export default function NoteScreen({
         </span>
         {noteId !== undefined && onTrash && (
           <SourceMenu
-            onTrash={() => onTrash({ id: noteId, kind: 'note', name: noteName(t, title, body) })}
+            onTrash={() =>
+              onTrash({ id: noteId, kind: 'note', shownName: title.trim() || loaded?.name })
+            }
           />
         )}
       </header>

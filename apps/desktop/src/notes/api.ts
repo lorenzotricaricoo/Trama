@@ -12,6 +12,8 @@ export interface Note {
   occurredAt: number;
   createdAt: number;
   updatedAt: number;
+  /** Its name as lists show it: the title, else its first line; null for neither. */
+  name: string | null;
 }
 
 /** What a save stored. */
@@ -35,7 +37,12 @@ export interface SourceRow {
   durationMs: number | null;
   /** The projects it belongs to, by name; only in the Sources list and its search. */
   projectIds?: string[];
+  /** Why it can't go to the trash now: a meeting that records or is transcribed. */
+  trashBlocked: TrashBlock | null;
 }
+
+/** Why a source can't go to the trash now (see `knowledge/views/mod.rs`). */
+export type TrashBlock = 'recording' | 'transcribing';
 
 /** Where a search found the words, in a source. */
 export interface SearchHit {

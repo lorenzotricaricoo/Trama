@@ -26,7 +26,7 @@ export interface ProjectSide extends ProposedProject {
   quotes: Citation[];
 }
 
-/** What a doubt is about (see `src-tauri/src/doubts.rs`). */
+/** What a doubt is about (see `crates/core/src/knowledge/views/doubts.rs`). */
 export interface DoubtSubject {
   /** The statement, the person or the action the question is about. */
   text: string | null;
@@ -43,6 +43,8 @@ export interface DoubtSubject {
   stale: boolean;
   /** For a stale action: when the newest source quoting it happened. */
   quietSince: number | null;
+  /** For a stale action: whole days since then, at least one. */
+  quietDays: number | null;
   /**
    * The people or projects the picker of another answer leaves out: those the question is
    * about, and the projects the source already belongs to.
@@ -77,6 +79,11 @@ export interface DoubtCard {
   proposal: string;
   options: DoubtOption[];
   subject: DoubtSubject;
+  /**
+   * The other waiting cards an answer to this one settles too, as the core says (the same
+   * new project proposed for other sources).
+   */
+  together: string[];
 }
 
 /** "Yes, but": another name, icon or colour for a new project. */
@@ -129,13 +136,22 @@ export interface PickRetry {
   reason: 'failed' | 'nameTaken';
 }
 
+/**
+ * Answers a doubt; resolves with the doubts the core answered: this one, then those
+ * answered with it (the same new project, proposed for other sources).
+ */
 export function answerDoubt(
   id: string,
   option: string,
   project?: ProjectOverrides,
   other?: OtherAnswer,
-): Promise<void> {
-  return invoke('answer_doubt', { id, option, project: project ?? null, other: other ?? null });
+): Promise<string[]> {
+  return invoke<string[]>('answer_doubt', {
+    id,
+    option,
+    project: project ?? null,
+    other: other ?? null,
+  });
 }
 
 export function skipDoubt(id: string): Promise<void> {
@@ -146,6 +162,8 @@ export function reopenDoubt(id: string): Promise<void> {
   return invoke('reopen_doubt', { id });
 }
 
-export function unanswerDoubt(id: string): Promise<void> {
-  return invoke('unanswer_doubt', { id });
+/** Takes an answer back; resolves with the doubts open again: this one, then those
+ * answered with it. */
+export function unanswerDoubt(id: string): Promise<string[]> {
+  return invoke<string[]>('unanswer_doubt', { id });
 }

@@ -113,6 +113,9 @@ function meeting(overrides: Partial<Meeting> = {}): Meeting {
     ],
     audio: [],
     audioDeleted: false,
+    // What the core says of it: given by each test that needs another value.
+    canRetranscribe: false,
+    trashBlocked: null,
     ...overrides,
   };
 }
@@ -280,6 +283,7 @@ describe('Meeting page (flow F4)', () => {
       errorCode: 'recording_interrupted',
       segments: [],
       audio: [{ role: 'me', path: '/lib/audio/m/me.wav' }],
+      canRetranscribe: true,
     });
     const { user } = show();
     expect(await screen.findByRole('alert')).toHaveTextContent('The app closed while recording');
@@ -294,6 +298,7 @@ describe('Meeting page (flow F4)', () => {
       errorCode: 'storage_failed',
       segments: [],
       audio: [{ role: 'me', path: '/lib/audio/m/me.wav' }],
+      canRetranscribe: true,
     });
     const { user } = show();
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -331,6 +336,21 @@ describe('Meeting page (flow F4)', () => {
     await user.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'job-1' } }]);
     expect(commands('retranscribe')).toHaveLength(0);
+  });
+
+  it('offers to transcribe again only when the core says the audio allows it', async () => {
+    core.summary = null;
+    // Audio on disk, but the core says no: no Try again.
+    core.meeting = meeting({
+      status: 'failed',
+      errorCode: 'storage_failed',
+      segments: [],
+      audio: [{ role: 'me', path: '/lib/audio/m/me.wav' }],
+      canRetranscribe: false,
+    });
+    show();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
   it('offers no retry once the audio is missing', async () => {
@@ -636,7 +656,12 @@ describe('Meeting page: cancelling a job (#200)', () => {
 
   it('cancels the transcription beside its progress, then offers Try again in its place', async () => {
     core.summary = null;
-    core.meeting = meeting({ status: 'processing', segments: [], audio: AUDIO });
+    core.meeting = meeting({
+      status: 'processing',
+      segments: [],
+      audio: AUDIO,
+      trashBlocked: 'transcribing',
+    });
     const { user, update } = showJobs([job()]);
     expect(await screen.findByText('42%')).toBeInTheDocument();
     const cancel = screen.getByRole('button', { name: 'Cancel, Transcribing' });
@@ -676,7 +701,12 @@ describe('Meeting page: cancelling a job (#200)', () => {
   it('says when the cancel failed, and keeps Cancel and its focus to try again', async () => {
     core.summary = null;
     core.cancelFails = true;
-    core.meeting = meeting({ status: 'processing', segments: [], audio: AUDIO });
+    core.meeting = meeting({
+      status: 'processing',
+      segments: [],
+      audio: AUDIO,
+      trashBlocked: 'transcribing',
+    });
     const { user } = showJobs([job()]);
     const cancel = await screen.findByRole('button', { name: 'Cancel, Transcribing' });
     await user.click(cancel);
@@ -697,6 +727,7 @@ describe('Meeting page: cancelling a job (#200)', () => {
       errorCode: 'transcription_cancelled',
       segments: [],
       audio: AUDIO,
+      canRetranscribe: true,
     });
     const { user } = showJobs([]);
     await user.click(

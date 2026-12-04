@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
-import type { Translate } from '../i18n/catalogs';
 import type { SourceRow } from '../notes/api';
+import { getNote } from '../notes/api';
 import { flushAll } from '../notes/flush';
 import { errorCode } from '../recording/errors';
 import type { ShowNotice } from '../shell/Notice';
@@ -11,7 +11,14 @@ import { restoreSource, trashSource } from './api';
 export interface TrashTarget {
   id: string;
   kind: SourceRow['kind'];
-  name: string;
+  /** How the notice names it; for a note left out, its name once its edits are saved. */
+  name?: string;
+  /**
+   * The name the page has for a note left unnamed (its title as typed, else the name the
+   * core gave it when the page read it): the notice uses it if the saved note can't be
+   * read. A name is never a reason not to move it.
+   */
+  shownName?: string | null;
 }
 
 /** Error codes of a meeting that can't go to the trash (see `src-tauri/src/trash.rs`). */
@@ -20,35 +27,25 @@ const REFUSED: Record<string, string> = {
   source_transcribing: 'trash-refused-transcribing',
 };
 
-/**
- * Why a source can't go to the trash right now, as a message id: a meeting that records or
- * is transcribed. `null` when it can.
- */
-export function trashBlocked(status: SourceRow['status'] | undefined): string | null {
-  if (status === 'recording') return 'trash-blocked-recording';
-  if (status === 'processing') return 'trash-blocked-transcribing';
-  return null;
-}
-
-/**
- * The name of a note as lists show it: its title, else its first line of text without the
- * Markdown marks that open it, else "Untitled note".
- */
-export function noteName(t: Translate, title: string, body: string): string {
-  if (title.trim()) return title.trim();
-  const line = body
-    .split('\n')
-    .map((text) => text.replace(/^[\s#>*+-]+/, '').trim())
-    .find((text) => text.length > 0);
-  return line ?? t('note-untitled');
-}
-
 /** Moves a source to the trash; resolves to whether it went. `onRestored` runs after an
  * undo, for example to open the source again. */
 export type MoveToTrash = (
   target: TrashTarget,
   options?: { onRestored?: () => void },
 ) => Promise<boolean>;
+
+/**
+ * A note named after its saved title or text, as the core names it; if the note can't be
+ * read, the name the page has.
+ */
+async function savedName(target: TrashTarget): Promise<string | null> {
+  try {
+    return (await getNote(target.id)).name;
+  } catch (error: unknown) {
+    console.error('Cannot read the name of the note', error);
+    return target.shownName ?? null;
+  }
+}
 
 /**
  * Moves a source to the trash and says so, with *Undo* (= restore). Pending edits are
@@ -59,9 +56,10 @@ export function useMoveToTrash(show: ShowNotice): MoveToTrash {
   const { t } = useI18n();
   return useCallback(
     async (target, options): Promise<boolean> => {
-      const args = { name: target.name, kind: target.kind };
+      const args = { name: target.name ?? '', kind: target.kind };
       try {
         await flushAll();
+        args.name = target.name ?? (await savedName(target)) ?? t('note-untitled');
         await trashSource(target.id);
       } catch (error: unknown) {
         const code = errorCode(error);

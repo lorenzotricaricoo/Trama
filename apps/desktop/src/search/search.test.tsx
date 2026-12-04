@@ -215,6 +215,7 @@ describe('Opening an item found', () => {
       preview: null,
       status: null,
       durationMs: null,
+      trashBlocked: null,
     };
     const citation = {
       sourceId: 'n1',

@@ -1068,8 +1068,9 @@ pub(super) fn folded(name: &str) -> String {
         .join(" ")
 }
 
-/// The name of the project a `new_project` doubt proposes, folded.
-pub(super) fn proposed_project_name(question: &DoubtQuestion) -> Option<String> {
+/// The name of the project a `new_project` doubt proposes, folded: the doubts that
+/// propose the same name are answered together.
+pub fn proposed_project_name(question: &DoubtQuestion) -> Option<String> {
     question
         .options
         .iter()

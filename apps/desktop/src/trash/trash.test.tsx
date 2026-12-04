@@ -13,7 +13,7 @@ import { Notice, useNotice } from '../shell/Notice';
 import type { TrashedSource } from './api';
 import { SourceMenu } from './SourceMenu';
 import { TrashList, daysLeft } from './TrashList';
-import { noteName, trashBlocked, useMoveToTrash } from './useTrash';
+import { useMoveToTrash } from './useTrash';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.now();
@@ -30,6 +30,10 @@ const core = vi.hoisted(() => ({
   holdRestore: false,
   /** restore_source waits for these, by id (the request stays in flight). */
   held: new Map<string, () => void>(),
+  /** The name `get_note` gives each note, as the core names it. */
+  noteNames: new Map<string, string | null>(),
+  /** `get_note` fails, as when the library can't be read. */
+  noteReadFails: false,
 }));
 
 vi.mock('@tauri-apps/api/event', () => ({
@@ -96,6 +100,18 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'list_trash':
         if (core.listFails) return Promise.reject('storage');
         return Promise.resolve(core.trash);
+      case 'get_note':
+        if (core.noteReadFails) return Promise.reject('storage');
+        return Promise.resolve({
+          id,
+          title: '',
+          body: 'not read for its name',
+          versionNumber: 1,
+          occurredAt: NOW,
+          createdAt: NOW,
+          updatedAt: NOW,
+          name: core.noteNames.get(id) ?? null,
+        });
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));
     }
@@ -110,13 +126,20 @@ function row(overrides: Partial<SourceRow> & Pick<SourceRow, 'id' | 'kind'>): So
     preview: null,
     status: overrides.kind === 'meeting' ? 'ready' : null,
     durationMs: null,
+    trashBlocked: null,
     projectIds: [],
     ...overrides,
   };
 }
 
 const SYNC = row({ id: 'm1', kind: 'meeting', title: 'Roadmap sync' });
-const BUSY = row({ id: 'm2', kind: 'meeting', title: 'Weekly', status: 'processing' });
+const BUSY = row({
+  id: 'm2',
+  kind: 'meeting',
+  title: 'Weekly',
+  status: 'processing',
+  trashBlocked: 'transcribing',
+});
 const NOTE = row({ id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
 
 const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
@@ -129,6 +152,8 @@ beforeEach(() => {
   core.listFails = false;
   core.holdRestore = false;
   core.held.clear();
+  core.noteNames.clear();
+  core.noteReadFails = false;
 });
 
 /** Sources with the notice and the trash wired as in the app. */
@@ -345,7 +370,7 @@ describe('The "…" menu of a page', () => {
 
     rerender(
       <I18nProvider locale="en">
-        <SourceMenu onTrash={onTrash} blocked="trash-blocked-recording" />
+        <SourceMenu onTrash={onTrash} blocked="recording" />
       </I18nProvider>,
     );
     await user.click(screen.getByRole('button', { name: 'More actions' }));
@@ -360,6 +385,55 @@ describe('The "…" menu of a page', () => {
 });
 
 describe('Moving the source of a page to the trash (its menu and ⌘K)', () => {
+  /** A note page's menu: it moves the note with the name the page read, if any. */
+  function NotePage({ shownName }: { shownName?: string | null }) {
+    const notice = useNotice();
+    const moveToTrash = useMoveToTrash(notice.show);
+    return (
+      <>
+        <SourceMenu onTrash={() => void moveToTrash({ id: 'n1', kind: 'note', shownName })} />
+        <Notice notice={notice.notice} onDismiss={notice.dismiss} />
+      </>
+    );
+  }
+
+  it.each([
+    ['Launch ideas', '“Launch ideas” moved to the trash'],
+    [null, '“Untitled note” moved to the trash'],
+  ])('names a note %s as the core does once its edits are saved', async (name, said) => {
+    core.noteNames.set('n1', name);
+    const user = userEvent.setup();
+    render(
+      <I18nProvider locale="en">
+        <NotePage />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Move to trash' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(said);
+    expect(core.calls.map((call) => call.cmd)).toEqual(['get_note', 'trash_source']);
+  });
+
+  it.each([
+    ['Old title', '“Old title” moved to the trash'],
+    [null, '“Untitled note” moved to the trash'],
+  ])(
+    'moves a note whose name can not be read, named %s as the page has it',
+    async (shownName, said) => {
+      core.noteReadFails = true;
+      const user = userEvent.setup();
+      render(
+        <I18nProvider locale="en">
+          <NotePage shownName={shownName} />
+        </I18nProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: 'More actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Move to trash' }));
+      expect(await screen.findByRole('status')).toHaveTextContent(said);
+      expect(core.calls.map((call) => call.cmd)).toEqual(['get_note', 'trash_source']);
+    },
+  );
+
   it('leaves the page, and Undo opens it again', async () => {
     const nav = { canGoBack: true, back: vi.fn(), navigate: vi.fn() } as unknown as Navigation;
     let restored: (() => void) | undefined;
@@ -393,20 +467,10 @@ describe('Helpers', () => {
   const t = createTranslate(createBundle('en'));
   const it_ = createTranslate(createBundle('it'));
 
-  it('counts the days left and blocks busy meetings', () => {
+  it('counts the days left', () => {
     expect(daysLeft(NOW + 30 * DAY, NOW)).toBe(30);
     expect(daysLeft(NOW + DAY / 2, NOW)).toBe(1);
     expect(daysLeft(NOW - DAY, NOW)).toBe(0);
-    expect(trashBlocked('recording')).toBe('trash-blocked-recording');
-    expect(trashBlocked('processing')).toBe('trash-blocked-transcribing');
-    expect(trashBlocked('ready')).toBeNull();
-    expect(trashBlocked(null)).toBeNull();
-  });
-
-  it('names a note like the lists do', () => {
-    expect(noteName(t, 'Plan', '# Ignored')).toBe('Plan');
-    expect(noteName(t, '', '\n## Launch ideas\nmore')).toBe('Launch ideas');
-    expect(noteName(t, ' ', '')).toBe('Untitled note');
   });
 
   it('agrees in Italian with the kind of source', () => {

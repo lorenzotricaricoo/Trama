@@ -1,10 +1,12 @@
-//! The knowledge as its clients use it: the user's edits ([`edits`]) and how a project or
-//! a person is found again after a merge.
+//! The knowledge as its clients use it: the user's edits ([`edits`]), the answers to the
+//! doubts ([`doubts`]), the read models ([`views`]) and how a project or a person is found
+//! again after a merge.
 //!
 //! The storage layer ([`crate::storage`]) holds the rows and the changes; this module
 //! holds the rules every client follows when the user changes them, so the desktop
 //! shell, and later the CLI and the MCP server, only translate (principle A1).
 
+pub mod doubts;
 pub mod edits;
 pub mod views;
 
