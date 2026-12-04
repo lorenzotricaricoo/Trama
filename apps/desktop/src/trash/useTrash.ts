@@ -14,8 +14,9 @@ export interface TrashTarget {
   /** How the notice names it; for a note left out, its name once its edits are saved. */
   name?: string;
   /**
-   * The name the page already has, for a note left unnamed: the notice uses it if the
-   * saved note can't be read. A name is never a reason not to move it.
+   * The name the page has for a note left unnamed (its title as typed, else the name the
+   * core gave it when the page read it): the notice uses it if the saved note can't be
+   * read. A name is never a reason not to move it.
    */
   shownName?: string | null;
 }

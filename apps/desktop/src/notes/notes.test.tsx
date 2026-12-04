@@ -16,6 +16,8 @@ const core = vi.hoisted(() => ({
   failingWrites: 0,
   /** While set, create_note waits for it, like a slow disk. */
   createGate: null as Promise<void> | null,
+  /** While set, get_note fails, as when the library can't be read. */
+  readFails: false,
 }));
 
 /** Fails if a write should fail now. */
@@ -70,7 +72,10 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'set_note_title':
         return write().then(() => String(args.title).trim());
       case 'get_note':
+        if (core.readFails) return Promise.reject(new Error('storage'));
         return Promise.resolve(noteOf(String(args.id)));
+      case 'trash_source':
+        return Promise.resolve();
       case 'list_sources': {
         const rows: SourceRow[] = [...core.notes.entries()].reverse().map(([id, note]) => ({
           id,
@@ -152,6 +157,7 @@ beforeEach(() => {
   for (const name of core.handlers.keys()) if (name !== 'knowledge') core.handlers.delete(name);
   core.failingWrites = 0;
   core.createGate = null;
+  core.readFails = false;
   localStorage.clear();
 });
 
@@ -234,6 +240,22 @@ describe('Notes (flow F3)', () => {
     await user.click(screen.getByRole('radio', { name: 'Side by side' }));
     expect(await editor()).toBeVisible();
     expect(screen.getByText('idea', { selector: 'strong' })).toBeVisible();
+  });
+
+  it('names a note moved to the trash by its title on the page if it can’t be read', async () => {
+    const user = renderApp();
+    await user.keyboard('{Meta>}n{/Meta}');
+    const title = await screen.findByRole('textbox', { name: 'Note title' });
+    await waitFor(() => expect(title).toBeEnabled());
+    await user.type(title, 'Piano Q1');
+    await waitFor(() => expect(commands('create_note')).toHaveLength(1));
+    core.readFails = true;
+    await user.click(await screen.findByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Move to trash' }));
+    await waitFor(() => expect(commands('trash_source')).toHaveLength(1));
+    expect(
+      await screen.findByText('“Piano Q1” moved to the trash', { exact: false }),
+    ).toBeInTheDocument();
   });
 
   it('writes at once when the editor loses focus, without waiting for the pause', async () => {

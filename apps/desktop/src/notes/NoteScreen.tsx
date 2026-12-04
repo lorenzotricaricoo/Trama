@@ -417,7 +417,9 @@ export default function NoteScreen({
         </span>
         {noteId !== undefined && onTrash && (
           <SourceMenu
-            onTrash={() => onTrash({ id: noteId, kind: 'note', shownName: loaded?.name })}
+            onTrash={() =>
+              onTrash({ id: noteId, kind: 'note', shownName: title.trim() || loaded?.name })
+            }
           />
         )}
       </header>
