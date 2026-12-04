@@ -13,6 +13,11 @@ export interface TrashTarget {
   kind: SourceRow['kind'];
   /** How the notice names it; for a note left out, its name once its edits are saved. */
   name?: string;
+  /**
+   * The name the page already has, for a note left unnamed: the notice uses it if the
+   * saved note can't be read. A name is never a reason not to move it.
+   */
+  shownName?: string | null;
 }
 
 /** Error codes of a meeting that can't go to the trash (see `src-tauri/src/trash.rs`). */
@@ -29,6 +34,19 @@ export type MoveToTrash = (
 ) => Promise<boolean>;
 
 /**
+ * A note named after its saved title or text, as the core names it; if the note can't be
+ * read, the name the page has.
+ */
+async function savedName(target: TrashTarget): Promise<string | null> {
+  try {
+    return (await getNote(target.id)).name;
+  } catch (error: unknown) {
+    console.error('Cannot read the name of the note', error);
+    return target.shownName ?? null;
+  }
+}
+
+/**
  * Moves a source to the trash and says so, with *Undo* (= restore). Pending edits are
  * saved first, so a note goes with its last words. The lists read again on the
  * `knowledge` event the move and the undo send.
@@ -40,8 +58,7 @@ export function useMoveToTrash(show: ShowNotice): MoveToTrash {
       const args = { name: target.name ?? '', kind: target.kind };
       try {
         await flushAll();
-        // A note named after its saved title or text, as the core names it.
-        args.name = target.name ?? (await getNote(target.id)).name ?? t('note-untitled');
+        args.name = target.name ?? (await savedName(target)) ?? t('note-untitled');
         await trashSource(target.id);
       } catch (error: unknown) {
         const code = errorCode(error);

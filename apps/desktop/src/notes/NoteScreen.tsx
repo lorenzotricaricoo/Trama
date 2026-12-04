@@ -88,6 +88,8 @@ interface Opened {
   title: string;
   body: string;
   occurredAt: number;
+  /** The name the core gave the note when it was read (null for a new note). */
+  name: string | null;
 }
 
 /** Write: the text alone; split: text and preview side by side; read: the preview alone. */
@@ -211,9 +213,16 @@ export default function NoteScreen({
     () =>
       afterLeftScreens(opened.entry).then(async (createdId): Promise<Opened> => {
         const id = opened.noteId ?? createdId;
-        if (id === undefined) return { id, title: '', body: '', occurredAt: Date.now() };
+        if (id === undefined)
+          return { id, title: '', body: '', occurredAt: Date.now(), name: null };
         const note = await getNote(id);
-        return { id, title: note.title, body: note.body, occurredAt: note.occurredAt };
+        return {
+          id,
+          title: note.title,
+          body: note.body,
+          occurredAt: note.occurredAt,
+          name: note.name,
+        };
       }),
     [opened],
     { kinds: READ_ONCE },
@@ -407,7 +416,9 @@ export default function NoteScreen({
           {statusText}
         </span>
         {noteId !== undefined && onTrash && (
-          <SourceMenu onTrash={() => onTrash({ id: noteId, kind: 'note' })} />
+          <SourceMenu
+            onTrash={() => onTrash({ id: noteId, kind: 'note', shownName: loaded?.name })}
+          />
         )}
       </header>
       {(knowledge.knowledge?.projects.length ?? 0) > 0 && (

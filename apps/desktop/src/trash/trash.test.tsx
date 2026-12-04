@@ -32,6 +32,8 @@ const core = vi.hoisted(() => ({
   held: new Map<string, () => void>(),
   /** The name `get_note` gives each note, as the core names it. */
   noteNames: new Map<string, string | null>(),
+  /** `get_note` fails, as when the library can't be read. */
+  noteReadFails: false,
 }));
 
 vi.mock('@tauri-apps/api/event', () => ({
@@ -99,6 +101,7 @@ vi.mock('@tauri-apps/api/core', () => ({
         if (core.listFails) return Promise.reject('storage');
         return Promise.resolve(core.trash);
       case 'get_note':
+        if (core.noteReadFails) return Promise.reject('storage');
         return Promise.resolve({
           id,
           title: '',
@@ -150,6 +153,7 @@ beforeEach(() => {
   core.holdRestore = false;
   core.held.clear();
   core.noteNames.clear();
+  core.noteReadFails = false;
 });
 
 /** Sources with the notice and the trash wired as in the app. */
@@ -381,13 +385,13 @@ describe('The "…" menu of a page', () => {
 });
 
 describe('Moving the source of a page to the trash (its menu and ⌘K)', () => {
-  /** A note page's menu: it moves the note without naming it. */
-  function NotePage() {
+  /** A note page's menu: it moves the note with the name the page read, if any. */
+  function NotePage({ shownName }: { shownName?: string | null }) {
     const notice = useNotice();
     const moveToTrash = useMoveToTrash(notice.show);
     return (
       <>
-        <SourceMenu onTrash={() => void moveToTrash({ id: 'n1', kind: 'note' })} />
+        <SourceMenu onTrash={() => void moveToTrash({ id: 'n1', kind: 'note', shownName })} />
         <Notice notice={notice.notice} onDismiss={notice.dismiss} />
       </>
     );
@@ -409,6 +413,26 @@ describe('Moving the source of a page to the trash (its menu and ⌘K)', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(said);
     expect(core.calls.map((call) => call.cmd)).toEqual(['get_note', 'trash_source']);
   });
+
+  it.each([
+    ['Old title', '“Old title” moved to the trash'],
+    [null, '“Untitled note” moved to the trash'],
+  ])(
+    'moves a note whose name can not be read, named %s as the page has it',
+    async (shownName, said) => {
+      core.noteReadFails = true;
+      const user = userEvent.setup();
+      render(
+        <I18nProvider locale="en">
+          <NotePage shownName={shownName} />
+        </I18nProvider>,
+      );
+      await user.click(screen.getByRole('button', { name: 'More actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Move to trash' }));
+      expect(await screen.findByRole('status')).toHaveTextContent(said);
+      expect(core.calls.map((call) => call.cmd)).toEqual(['get_note', 'trash_source']);
+    },
+  );
 
   it('leaves the page, and Undo opens it again', async () => {
     const nav = { canGoBack: true, back: vi.fn(), navigate: vi.fn() } as unknown as Navigation;
