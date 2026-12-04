@@ -1,31 +1,18 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
+import { usePersistedValue } from '../ui/usePersistedValue';
 
 const KEY = 'trama.sidebar.collapsed';
 
-function load(): boolean {
-  try {
-    return localStorage.getItem(KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function save(collapsed: boolean) {
-  try {
-    localStorage.setItem(KEY, String(collapsed));
-  } catch {
-    // Storage unavailable: the sidebar simply opens expanded next time.
-  }
-}
-
 /** Whether the sidebar is collapsed to the icon rail; remembered across launches. */
 export function useSidebarCollapsed(): [boolean, () => void] {
-  const [collapsed, setCollapsed] = useState(load);
+  const [collapsed, setCollapsed] = usePersistedValue<boolean>(
+    KEY,
+    (raw) => raw === 'true',
+    (collapsed) => String(collapsed),
+    false,
+  );
   const toggle = useCallback(() => {
-    setCollapsed((current) => {
-      save(!current);
-      return !current;
-    });
-  }, []);
+    setCollapsed(!collapsed);
+  }, [collapsed, setCollapsed]);
   return [collapsed, toggle];
 }
