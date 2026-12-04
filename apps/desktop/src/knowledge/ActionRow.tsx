@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Button, Checkbox, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { Button, Checkbox, MenuItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
 import { formatClock } from '../recording/format';
@@ -9,8 +9,8 @@ import {
   ArrowSquareOutIcon,
   ChatTeardropTextIcon,
   CheckIcon,
-  DotsThreeIcon,
 } from '../ui/icons';
+import { MenuButton } from '../ui/MenuButton';
 import type { ShowNotice } from '../shell/Notice';
 import { setActionClosed, type Item, type Person } from './api';
 import type { OpenCitation } from './Citations';
@@ -170,40 +170,37 @@ function ActionMenu({ item, handlers }: { item: Item; handlers: ActionHandlers }
       ? formatClock(citation.atMs)
       : null;
   return (
-    <MenuTrigger>
-      <Button className="icon-btn pj-imore" aria-label={t('action-menu')}>
-        <DotsThreeIcon aria-hidden />
-      </Button>
-      <Popover className="set-popover pj-menu-pop" placement="bottom end">
-        <Menu
-          className="set-listbox"
-          aria-label={t('action-menu')}
-          onAction={(key) => {
-            if (key === 'toggle') handlers.onToggle(item, !closed);
-            if (key === 'note') handlers.onNote(item);
-            if (key === 'source' && citation && source) handlers.onOpenCitation(citation, source);
-          }}
-          disabledKeys={source ? [] : ['source']}
-        >
-          <MenuItem id="toggle" className="set-option pj-menu-item">
-            {closed ? <ArrowCounterClockwiseIcon aria-hidden /> : <CheckIcon aria-hidden />}
-            {closed ? t('action-reopen') : t('action-close')}
-          </MenuItem>
-          <MenuItem id="note" className="set-option pj-menu-item">
-            <ChatTeardropTextIcon aria-hidden />
-            {t('action-note')}
-          </MenuItem>
-          <MenuItem
-            id="source"
-            className="set-option pj-menu-item"
-            textValue={t('action-open-source')}
-          >
-            <ArrowSquareOutIcon aria-hidden />
-            <span className="pj-menu-text">{t('action-open-source')}</span>
-            {source && <span className="pj-menu-meta">{at ?? format.name(source)}</span>}
-          </MenuItem>
-        </Menu>
-      </Popover>
-    </MenuTrigger>
+    <MenuButton
+      ariaLabel={t('action-menu')}
+      buttonClassName="icon-btn pj-imore"
+      popoverClassName="pj-menu-pop"
+      menuProps={{
+        'aria-label': t('action-menu'),
+        disabledKeys: source ? [] : ['source'],
+        onAction: (key) => {
+          if (key === 'toggle') handlers.onToggle(item, !closed);
+          if (key === 'note') handlers.onNote(item);
+          if (key === 'source' && citation && source) handlers.onOpenCitation(citation, source);
+        },
+      }}
+    >
+      <MenuItem id="toggle" className="set-option pj-menu-item">
+        {closed ? <ArrowCounterClockwiseIcon aria-hidden /> : <CheckIcon aria-hidden />}
+        {closed ? t('action-reopen') : t('action-close')}
+      </MenuItem>
+      <MenuItem id="note" className="set-option pj-menu-item">
+        <ChatTeardropTextIcon aria-hidden />
+        {t('action-note')}
+      </MenuItem>
+      <MenuItem
+        id="source"
+        className="set-option pj-menu-item"
+        textValue={t('action-open-source')}
+      >
+        <ArrowSquareOutIcon aria-hidden />
+        <span className="pj-menu-text">{t('action-open-source')}</span>
+        {source && <span className="pj-menu-meta">{at ?? format.name(source)}</span>}
+      </MenuItem>
+    </MenuButton>
   );
 }

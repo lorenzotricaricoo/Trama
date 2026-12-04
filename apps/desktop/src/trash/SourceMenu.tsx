@@ -1,9 +1,9 @@
-import { Button, Menu, MenuItem, MenuTrigger, Popover, Text } from 'react-aria-components';
+import { MenuItem, Text } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { TrashBlock } from '../notes/api';
 import '../settings/settings.css';
-import { Hint } from '../ui/Hint';
-import { DotsThreeIcon, TrashIcon } from '../ui/icons';
+import { TrashIcon } from '../ui/icons';
+import { MenuButton } from '../ui/MenuButton';
 import './trash.css';
 
 /**
@@ -20,34 +20,30 @@ export function SourceMenu({
 }) {
   const { t } = useI18n();
   return (
-    <MenuTrigger>
-      <Hint label={t('source-menu')} placement="bottom">
-        <Button className="icon-btn trash-more" aria-label={t('source-menu')}>
-          <DotsThreeIcon aria-hidden />
-        </Button>
-      </Hint>
-      <Popover className="set-popover trash-menu-pop" placement="bottom end">
-        <Menu
-          className="set-listbox"
-          aria-label={t('source-menu')}
-          disabledKeys={blocked ? ['trash'] : []}
-          onAction={(key) => {
-            if (key === 'trash') onTrash();
-          }}
-        >
-          <MenuItem id="trash" className="set-option trash-menu-item" textValue={t('trash-move')}>
-            <TrashIcon aria-hidden />
-            <span className="trash-menu-text">
-              <Text slot="label">{t('trash-move')}</Text>
-              {blocked && (
-                <Text slot="description" className="trash-menu-why">
-                  {t(`trash-blocked-${blocked}`)}
-                </Text>
-              )}
-            </span>
-          </MenuItem>
-        </Menu>
-      </Popover>
-    </MenuTrigger>
+    <MenuButton
+      ariaLabel={t('source-menu')}
+      hint={t('source-menu')}
+      buttonClassName="icon-btn trash-more"
+      popoverClassName="trash-menu-pop"
+      menuProps={{
+        'aria-label': t('source-menu'),
+        disabledKeys: blocked ? ['trash'] : [],
+        onAction: (key) => {
+          if (key === 'trash') onTrash();
+        },
+      }}
+    >
+      <MenuItem id="trash" className="set-option trash-menu-item" textValue={t('trash-move')}>
+        <TrashIcon aria-hidden />
+        <span className="trash-menu-text">
+          <Text slot="label">{t('trash-move')}</Text>
+          {blocked && (
+            <Text slot="description" className="trash-menu-why">
+              {t(`trash-blocked-${blocked}`)}
+            </Text>
+          )}
+        </span>
+      </MenuItem>
+    </MenuButton>
   );
 }
