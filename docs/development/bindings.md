@@ -20,11 +20,29 @@ TRAMA_WRITE_BINDINGS=1 cargo test -p trama-desktop --lib bindings
 Then run `npm run typecheck` in `apps/desktop`: a renamed field or a changed argument
 fails there, at every place that uses it.
 
-Without `TRAMA_WRITE_BINDINGS` the same test compares the file with what the code
-generates and fails when they differ. CI runs it in the `Rust` job (*Check the TypeScript
-bindings*), so a pull request that changes a type without regenerating the file does not
-pass. A second test checks that every error code the shell or the core can reject with is
-in the `CommandError` union.
+The doc comments (`///`) of the commands, of the types and of their fields are copied
+into `bindings.ts`, so editing one also needs a regenerate.
+
+Without `TRAMA_WRITE_BINDINGS=1` the same test compares the file with what the code
+generates (ignoring `\r`, for a Windows clone) and fails when they differ. CI runs it in
+the `Rust` job (*Check the TypeScript bindings*), so a pull request that changes a type
+without regenerating the file does not pass. The same job checks the app as it ships
+(`cargo check -p trama-desktop`), with the `specta` feature off.
+
+Two more tests keep the error codes honest:
+
+- every code the shell or the core can reject with is in the `CommandError` union. The
+  shell's codes are named `pub const`s listed there, and each core error enum is walked
+  by a `match` with no `_` arm, so a new variant does not compile until it is listed;
+- no `CommandError::new("…")` (or `from`, `code_of`) is written with a literal outside a
+  module's tests: give a new code a `pub const` and add it to the list.
+
+The bindings' features are on in test builds only, so switching between
+`npm run dev:app` (or `tauri dev`) and `cargo test` recompiles tauri, the core and the
+shell each time.
+
+Lint stops a direct `invoke` import from `@tauri-apps/api/core` outside tests
+(`no-restricted-imports`): a command is called through `commands`.
 
 ## How it is wired
 

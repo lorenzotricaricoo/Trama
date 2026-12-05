@@ -127,7 +127,7 @@ const GIULIA_PAGE: PersonPage = {
     ],
     sentences: [],
   },
-  overviewVersions: { pageId: 'page-giulia', versionId: 'pv1', versions: 1 },
+  overviewVersions: null,
   overviewStatus: 'ready',
   projects: [
     project('atlas', 'Atlas', 'globe-hemisphere-west'),
