@@ -6,6 +6,8 @@
 mod activity;
 mod background;
 mod backlog;
+#[cfg(test)]
+mod bindings;
 mod command;
 mod dock_icon;
 mod doubts;

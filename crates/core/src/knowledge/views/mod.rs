@@ -84,6 +84,7 @@ pub fn preview(body: &str) -> Option<String> {
 
 /// A project as the sidebar and the pages show it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectView {
     pub id: String,
@@ -117,6 +118,7 @@ impl From<&Project> for ProjectView {
 
 /// A person, as lists show them.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PersonView {
     pub id: String,
@@ -142,6 +144,7 @@ impl From<&Person> for PersonView {
 /// Where a statement was said: a quote, with the moment of a meeting or the passage of a
 /// note.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CitationView {
     pub source_id: String,
@@ -157,6 +160,7 @@ pub struct CitationView {
 
 /// A decision, an action, a requirement or an open question.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ItemView {
     pub id: String,
@@ -181,6 +185,7 @@ pub struct ItemView {
 
 /// A note the user wrote to the curator.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CuratorNoteView {
     pub id: String,
@@ -207,6 +212,7 @@ impl From<&CuratorNote> for CuratorNoteView {
 
 /// A row of the Sources list.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SourceRow {
     pub id: String,

@@ -47,12 +47,14 @@ pub fn person_page(library: &Library, id: Id) -> CommandResult<PersonPage> {
 
 /// Projects for the sidebar and the Projects list.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn list_projects(app: AppHandle) -> CommandResult<Vec<ProjectRow>> {
     with_library(app, |library| project_rows(library)).await
 }
 
 /// The page of a project.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_project_page(app: AppHandle, id: String) -> CommandResult<ProjectPage> {
     let id = parse_id(&id)?;
     with_library(app, move |library| project_page(library, id)).await
@@ -61,6 +63,7 @@ pub async fn get_project_page(app: AppHandle, id: String) -> CommandResult<Proje
 /// Renames a project or changes its icon or colour; returns the change to undo. A refusal
 /// is the core's code (see `trama_core::knowledge::edits::EditError`).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn update_project_details(
     app: AppHandle,
     id: String,
@@ -84,6 +87,7 @@ pub async fn update_project_details(
 
 /// Merges a project into another one; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn merge_projects(app: AppHandle, id: String, into: String) -> CommandResult<String> {
     let (id, into) = (parse_id(&id)?, parse_id(&into)?);
     with_library(app, move |library| {
@@ -94,6 +98,7 @@ pub async fn merge_projects(app: AppHandle, id: String, into: String) -> Command
 
 /// Undoes a change made by the user (from the *Undo* of a notice).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn undo_change(app: AppHandle, change_id: String) -> CommandResult<()> {
     let id = parse_id(&change_id)?;
     with_library(app, move |library| {
@@ -105,12 +110,14 @@ pub async fn undo_change(app: AppHandle, change_id: String) -> CommandResult<()>
 
 /// People for the People list.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn list_people(app: AppHandle) -> CommandResult<Vec<PersonRow>> {
     with_library(app, |library| person_rows(library)).await
 }
 
 /// The page of a person.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_person_page(app: AppHandle, id: String) -> CommandResult<PersonPage> {
     let id = parse_id(&id)?;
     with_library(app, move |library| person_page(library, id)).await
@@ -118,6 +125,7 @@ pub async fn get_person_page(app: AppHandle, id: String) -> CommandResult<Person
 
 /// Renames a person or changes their role; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn update_person_details(
     app: AppHandle,
     id: String,
@@ -134,6 +142,7 @@ pub async fn update_person_details(
 
 /// Adds another name of a person; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn add_person_name(
     app: AppHandle,
     id: String,
@@ -148,6 +157,7 @@ pub async fn add_person_name(
 
 /// Merges a person into another one; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn merge_people(app: AppHandle, id: String, into: String) -> CommandResult<String> {
     let (id, into) = (parse_id(&id)?, parse_id(&into)?);
     with_library(app, move |library| {

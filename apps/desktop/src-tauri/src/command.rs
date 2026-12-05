@@ -23,6 +23,7 @@ use crate::jobs::Core;
 /// plain string (`not_found`, `storage`, `project_not_found`, …) for it to translate.
 /// Never a sentence, a path or a stored value: the detail goes to the diagnostic log.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(specta::Type))]
 pub struct CommandError(Cow<'static, str>);
 
 /// What a command returns.
