@@ -7,6 +7,7 @@ import type { HomeOverview, Project } from '../knowledge/api';
 import type { SourceRow } from '../notes/api';
 import { HomeScreen, weekStart } from './HomeScreen';
 import { changed, commands, fakeCore, unexpected } from '../test/core';
+import { sourceRow } from '../test/fixtures';
 
 /** A core in memory, behind the commands Home reads (`home.rs`, `doubts.rs`, `notes.rs`). */
 const core = {
@@ -74,18 +75,13 @@ const ATLAS: Project = {
   updatedAt: 0,
 };
 
-const KICKOFF: SourceRow = {
+const KICKOFF = sourceRow(NOW - 60_000, {
   id: 'm1',
   kind: 'meeting',
   title: 'Atlas kickoff',
-  occurredAt: NOW - 60_000,
-  updatedAt: NOW - 60_000,
-  preview: null,
-  status: 'ready',
   durationMs: 42 * 60_000,
-  trashBlocked: null,
   projectIds: ['p1'],
-};
+});
 
 function overview(overrides: Partial<HomeOverview> = {}): HomeOverview {
   return {

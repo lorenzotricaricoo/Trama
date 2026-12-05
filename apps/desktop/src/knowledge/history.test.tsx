@@ -2,10 +2,10 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
-import type { SourceRow } from '../notes/api';
 import type { CuratorNote, HistoryEntry, Item, ProjectPage } from './api';
 import ProjectScreen from './ProjectScreen';
 import { commands, fakeCore, unexpected } from '../test/core';
+import { sourceRow } from '../test/fixtures';
 
 /** A core in memory, behind the same commands as `knowledge.rs` and `history.rs`. */
 const core = {
@@ -50,17 +50,12 @@ fakeCore(core, (cmd) => {
 
 const at = (hour: number) => new Date(2026, 10, 27, hour, 5).getTime();
 
-const KICKOFF: SourceRow = {
+const KICKOFF = sourceRow(at(9), {
   id: 'kickoff',
   kind: 'meeting',
   title: 'Atlas kickoff',
-  occurredAt: at(9),
-  updatedAt: at(9),
-  preview: null,
-  status: 'ready',
   durationMs: 40 * 60_000,
-  trashBlocked: null,
-};
+});
 
 function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): Item {
   return {

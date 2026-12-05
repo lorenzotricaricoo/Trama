@@ -5,10 +5,12 @@ import { I18nProvider } from '../i18n/I18nProvider';
 import { createBundle, createTranslate } from '../i18n/catalogs';
 import type { SourceRow } from '../notes/api';
 import { Sidebar } from '../shell/Sidebar';
+import type { PersonRow, ProjectRow } from '../knowledge/api';
 import type { DoubtCard } from './api';
 import { choices, dragOutcome, question } from './choices';
 import DoubtsScreen from './DoubtsScreen';
 import { type Call, changed, commands, fakeCore, listener, unexpected } from '../test/core';
+import { personRow, projectRow } from '../test/fixtures';
 
 vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
 vi.mock('@tauri-apps/api/event', () => import('../test/core').then((m) => m.eventModule));
@@ -34,8 +36,8 @@ const core = {
   /** The doubts the core answers together with one (the same new project). */
   together: new Map<string, string[]>(),
   /** What `list_people` and `list_projects` give the picker. */
-  people: [] as Record<string, unknown>[],
-  projects: [] as Record<string, unknown>[],
+  people: [] as PersonRow[],
+  projects: [] as ProjectRow[],
 };
 
 fakeCore(
@@ -253,43 +255,18 @@ const STALE_ACTION = doubt({
   },
 });
 
-const person = (id: string, name: string, role = '', aliases: string[] = []) => ({
-  id,
-  name,
-  role,
-  isMe: false,
-  aliases,
-  openActions: 0,
-  mentions: 0,
-});
-
 const PEOPLE = [
-  person('marco', 'Marco Bassi', 'Sales'),
-  person('mb', 'Marco B.'),
-  person('anna', 'Anna Rossi', 'Design lead', ['Annina']),
-  person('luca', 'Luca Verdi', 'Engineering'),
+  personRow('marco', 'Marco Bassi', 'Sales'),
+  personRow('mb', 'Marco B.'),
+  personRow('anna', 'Anna Rossi', 'Design lead', ['Annina']),
+  personRow('luca', 'Luca Verdi', 'Engineering'),
 ];
 
-const project = (id: string, name: string, archived = false) => ({
-  id,
-  name,
-  description: '',
-  icon: 'cube',
-  color: 'pc3',
-  aliases: [],
-  archived,
-  createdAt: 1,
-  updatedAt: 1,
-  decisions: 0,
-  openActions: 0,
-  sources: 0,
-});
-
 const PROJECTS = [
-  project('orsa', 'Orsa'),
-  project('website', 'Website'),
-  project('legal', 'Legal review'),
-  project('old', 'Old intranet', true),
+  projectRow(1, { id: 'orsa', name: 'Orsa', icon: 'cube', color: 'pc3' }),
+  projectRow(1, { id: 'website', name: 'Website', icon: 'cube', color: 'pc3' }),
+  projectRow(1, { id: 'legal', name: 'Legal review', icon: 'cube', color: 'pc3' }),
+  projectRow(1, { id: 'old', name: 'Old intranet', icon: 'cube', color: 'pc3', archived: true }),
 ];
 
 /** The same-person card, with the people it is about left out of the picker. */

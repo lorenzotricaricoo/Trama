@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { createBundle, createTranslate } from '../i18n/catalogs';
-import type { SourceRow } from '../notes/api';
 import { findPassage } from '../notes/NoteScreen';
 import { citationOpener } from '../screens/screens';
 import type { Navigation } from '../shell/navigation';
@@ -14,6 +13,7 @@ import ProjectScreen from './ProjectScreen';
 import { ProjectsScreen } from './ProjectsScreen';
 import { useProjects } from './useProjects';
 import { commands, fakeCore, unexpected } from '../test/core';
+import { sourceRow } from '../test/fixtures';
 
 /** A core in memory, behind the same commands as `knowledge.rs`. */
 const core = {
@@ -69,28 +69,13 @@ fakeCore(core, (cmd, args) => {
 
 const NOV = (day: number) => Date.UTC(2026, 10, day, 10, 0);
 
-const KICKOFF: SourceRow = {
+const KICKOFF = sourceRow(NOV(12), {
   id: 'kickoff',
   kind: 'meeting',
   title: 'Atlas kickoff',
-  occurredAt: NOV(12),
-  updatedAt: NOV(12),
-  preview: null,
-  status: 'ready',
   durationMs: 40 * 60_000,
-  trashBlocked: null,
-};
-const ROLES: SourceRow = {
-  id: 'roles',
-  kind: 'note',
-  title: 'Notes on roles',
-  occurredAt: NOV(20),
-  updatedAt: NOV(20),
-  preview: null,
-  status: null,
-  durationMs: null,
-  trashBlocked: null,
-};
+});
+const ROLES = sourceRow(NOV(20), { id: 'roles', kind: 'note', title: 'Notes on roles' });
 
 function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): Item {
   return {

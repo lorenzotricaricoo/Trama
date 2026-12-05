@@ -15,6 +15,7 @@ import { SourceMenu } from './SourceMenu';
 import { TrashList, daysLeft } from './TrashList';
 import { useMoveToTrash } from './useTrash';
 import { commands, fakeCore, unexpected } from '../test/core';
+import { sourceRow } from '../test/fixtures';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.now();
@@ -124,29 +125,21 @@ fakeCore(core, (cmd, args) => {
   }
 });
 
-function row(overrides: Partial<SourceRow> & Pick<SourceRow, 'id' | 'kind'>): SourceRow {
-  return {
-    title: '',
-    occurredAt: NOW,
-    updatedAt: NOW,
-    preview: null,
-    status: overrides.kind === 'meeting' ? 'ready' : null,
-    durationMs: null,
-    trashBlocked: null,
-    projectIds: [],
-    ...overrides,
-  };
-}
-
-const SYNC = row({ id: 'm1', kind: 'meeting', title: 'Roadmap sync' });
-const BUSY = row({
+const SYNC = sourceRow(NOW, { projectIds: [], id: 'm1', kind: 'meeting', title: 'Roadmap sync' });
+const BUSY = sourceRow(NOW, {
+  projectIds: [],
   id: 'm2',
   kind: 'meeting',
   title: 'Weekly',
   status: 'processing',
   trashBlocked: 'transcribing',
 });
-const NOTE = row({ id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
+const NOTE = sourceRow(NOW, {
+  projectIds: [],
+  id: 'n1',
+  kind: 'note',
+  preview: 'Ideas for the launch',
+});
 
 beforeEach(() => {
   core.calls.length = 0;

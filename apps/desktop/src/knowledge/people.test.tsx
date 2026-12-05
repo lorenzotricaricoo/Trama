@@ -3,9 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
-import type { PersonPage, PersonRow, Project } from './api';
+import type { PersonPage } from './api';
 import PeopleScreen from './PeopleScreen';
 import { changed, commands, fakeCore, unexpected } from '../test/core';
+import { personRow, project, sourceRow } from '../test/fixtures';
 
 /** A core in memory, behind the same commands as `knowledge.rs`. */
 const core = {
@@ -47,41 +48,10 @@ fakeCore(
 /** Announces a change of the knowledge, as the core does after a write. */
 const NOV = (day: number) => Date.UTC(2026, 10, day, 10, 0);
 
-const meeting = (id: string, title: string, day: number): SourceRow => ({
-  id,
-  kind: 'meeting',
-  title,
-  occurredAt: NOV(day),
-  updatedAt: NOV(day),
-  preview: null,
-  status: 'ready',
-  durationMs: 30 * 60_000,
-  trashBlocked: null,
-});
+const meeting = (id: string, title: string, day: number): SourceRow =>
+  sourceRow(NOV(day), { id, kind: 'meeting', title, durationMs: 30 * 60_000 });
 const KICKOFF = meeting('kickoff', 'Atlas kickoff', 12);
 const REVIEW = meeting('review', 'Hosting review', 20);
-
-const project = (id: string, name: string, icon: string): Project => ({
-  id,
-  name,
-  description: '',
-  icon,
-  color: 'pc2',
-  aliases: [],
-  archived: false,
-  createdAt: NOV(1),
-  updatedAt: NOV(1),
-});
-
-const row = (id: string, name: string, role = ''): PersonRow => ({
-  id,
-  name,
-  role,
-  isMe: false,
-  aliases: [],
-  openActions: 0,
-  mentions: 0,
-});
 
 const GIULIA_PAGE: PersonPage = {
   person: { id: 'giulia', name: 'Giulia Rossi', role: 'Acme', isMe: false, aliases: ['Giuli'] },
@@ -118,8 +88,8 @@ const GIULIA_PAGE: PersonPage = {
   },
   overviewStatus: 'ready',
   projects: [
-    project('atlas', 'Atlas', 'globe-hemisphere-west'),
-    project('hosting', 'Hosting move', 'cloud-arrow-up'),
+    project(NOV(1), { id: 'atlas', name: 'Atlas', icon: 'globe-hemisphere-west', color: 'pc2' }),
+    project(NOV(1), { id: 'hosting', name: 'Hosting move', icon: 'cloud-arrow-up', color: 'pc2' }),
   ],
   actions: [
     {
@@ -193,7 +163,7 @@ function renderPeople(personId?: string, focusItemId?: string) {
 
 beforeEach(() => {
   core.calls = [];
-  core.people = [row('giulia', 'Giulia Rossi', 'Acme'), row('marco', 'Marco Ferri')];
+  core.people = [personRow('giulia', 'Giulia Rossi', 'Acme'), personRow('marco', 'Marco Ferri')];
   core.pages = { giulia: GIULIA_PAGE, marco: MARCO_PAGE };
   core.fails.clear();
 });
@@ -318,7 +288,7 @@ describe('People: reads that follow the knowledge (#198)', () => {
     );
 
     core.fails.clear();
-    core.people = [...core.people, row('anna', 'Anna Bianchi')];
+    core.people = [...core.people, personRow('anna', 'Anna Bianchi')];
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('option', { name: /Anna Bianchi/ })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -469,7 +439,7 @@ describe('People', () => {
   });
 
   it('shows no overview on the page of the user', async () => {
-    core.people = [{ ...row('me', 'Lia'), isMe: true }];
+    core.people = [{ ...personRow('me', 'Lia'), isMe: true }];
     core.pages = {
       me: { ...MARCO_PAGE, person: { id: 'me', name: 'Lia', role: '', isMe: true, aliases: [] } },
     };
