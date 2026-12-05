@@ -93,6 +93,13 @@ function renderApp() {
 
 const nav = () => screen.getByRole('navigation', { name: 'Main' });
 
+// Home comes in with a fade (motion's entrance starts at opacity 0): what is on it is
+// visible once that is over, and under load the animation frames come late.
+async function visible(element: HTMLElement | Promise<HTMLElement>) {
+  const found = await element;
+  await waitFor(() => expect(found).toBeVisible());
+}
+
 afterEach(() => {
   clearMocks();
 });
@@ -117,8 +124,8 @@ describe('Starting over, in the window', () => {
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: confirm }),
     );
 
-    expect(await screen.findByText(notice)).toBeVisible();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
+    await visible(screen.findByText(notice));
+    await visible(screen.findByRole('heading', { level: 1, name: 'Overview' }));
     expect(within(nav()).getByRole('link', { name: 'Home' })).toHaveAttribute(
       'aria-current',
       'page',

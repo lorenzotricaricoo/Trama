@@ -320,6 +320,9 @@ describe('Recording panel', () => {
       within(screen.getByRole('list', { name: 'Notes' }))
         .getAllByRole('listitem')
         .map((row) => row.textContent);
+    /** Waits until the change of the note in the field `name` is over, whatever it did. */
+    const saveOver = (name: string) =>
+      waitFor(() => expect(screen.getByRole('textbox', { name })).not.toHaveAttribute('aria-busy'));
     /** A button of the window once it can be pressed: one change of a note at a time. */
     const button = (name: string) =>
       waitFor(() => {
@@ -606,8 +609,8 @@ describe('Recording panel', () => {
       await user.click(await button('Stop'));
       await waitFor(() => expect(commands('stop_recording')).toHaveLength(1));
       expect(commands('update_recording_note')).toHaveLength(1);
-      // The window is closing: no "try again".
-      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      // The window is closing: no "try again", once the failed save is over.
+      await saveOver('Note at 00:01');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(commands('stop_recording')).toHaveLength(1);
     });
@@ -634,7 +637,7 @@ describe('Recording panel', () => {
         // The save returns at last, failed: the stop already went, so nothing shows.
         core.failChange = true;
         await act(async () => release());
-        await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+        await saveOver('Note at 00:01');
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         expect(commands('stop_recording')).toHaveLength(1);
       } finally {
@@ -659,7 +662,7 @@ describe('Recording panel', () => {
       await waitFor(() => expect(commands('stop_recording')).toHaveLength(1));
       // The save that comes back afterwards is ignored: the field stays as it was.
       await act(async () => release());
-      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      await saveOver('Note at 00:01');
       expect(screen.getByRole('textbox', { name: 'Note at 00:01' })).toHaveValue('Draft approved');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(commands('stop_recording')).toHaveLength(1);
@@ -679,7 +682,8 @@ describe('Recording panel', () => {
       });
       await waitFor(() => expect(rows()).toEqual(['00:02Kickoff']));
       await act(async () => release());
-      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      // Over once the notes of this recording can change again.
+      await button('Edit the note at 00:02');
       expect(rows()).toEqual(['00:02Kickoff']);
       expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
       expect(screen.getByRole('status')).toBeEmptyDOMElement();
@@ -809,6 +813,7 @@ describe('Recording panel', () => {
     try {
       let release = () => {};
       core.notes.push({ id: 'n1', meetingId: MEETING_ID, atMs: 1_000, text: 'Draft' });
+      core.notes.push({ id: 'm1', meetingId: 'meeting-2', atMs: 2_000, text: 'Kickoff' });
       const user = renderWith(<RecordingPanel />);
       await user.click(await screen.findByRole('button', { name: 'Edit the note at 00:01' }));
       await user.keyboard(' approved');
@@ -834,7 +839,10 @@ describe('Recording panel', () => {
         vi.advanceTimersByTime(2_000);
       });
       await act(async () => release());
-      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      // The save is over once the notes of the new recording can change again.
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Edit the note at 00:02' })).toBeEnabled(),
+      );
       expect(commands('stop_recording')).toHaveLength(0);
       expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
     } finally {
@@ -851,11 +859,18 @@ describe('Recording panel', () => {
       transcribing: true,
     };
     core.failureLate = true;
-    renderWith(<RecordingPanel />);
-    expect(await screen.findByRole('textbox', { name: 'Note' })).toBeInTheDocument();
-    await waitFor(() => expect(commands('recording_failure')).toHaveLength(1));
-    // Let the late read land.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      renderWith(<RecordingPanel />);
+      expect(await screen.findByRole('textbox', { name: 'Note' })).toBeInTheDocument();
+      await waitFor(() => expect(commands('recording_failure')).toHaveLength(1));
+      // The late read lands, and what it starts is over: each async step of the fake
+      // clock runs in a task of its own, after the promises queued before it.
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+    } finally {
+      vi.useRealTimers();
+    }
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('timer')).toHaveTextContent('01:01');
     // Dropped, not kept for later: it does not show when this recording stops either.

@@ -164,6 +164,17 @@ async function sections() {
   return list;
 }
 
+/**
+ * Waits until `element` is visible. The body of Settings rises in from opacity 0 on its
+ * first animation frames: an element found as soon as it is in the page can still be
+ * transparent when the frames come late, as in a loaded full run, where a one-off
+ * `toBeVisible` failed now and then.
+ */
+async function visible(element: HTMLElement | Promise<HTMLElement>) {
+  const found = await element;
+  await waitFor(() => expect(found).toBeVisible());
+}
+
 afterEach(() => {
   clearMocks();
 });
@@ -185,7 +196,7 @@ describe('SettingsScreen', () => {
     expect(screen.queryByRole('tab', { name: 'Claude (MCP)' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Data and privacy' }));
-    expect(await screen.findByRole('radiogroup', { name: 'Keep meeting audio' })).toBeVisible();
+    await visible(screen.findByRole('radiogroup', { name: 'Keep meeting audio' }));
     expect(screen.getByText(appSettings.library.current)).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Transcription' }));
@@ -320,9 +331,9 @@ describe('SettingsScreen', () => {
     await sections();
 
     await user.click(screen.getByRole('tab', { name: 'Data and privacy' }));
-    expect(
-      await screen.findByText(/^4 recordings from before this update still have their audio/),
-    ).toBeVisible();
+    await visible(
+      screen.findByText(/^4 recordings from before this update still have their audio/),
+    );
     await user.click(screen.getByRole('button', { name: 'Apply the setting to them' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(
@@ -553,7 +564,7 @@ describe('Starting over', () => {
     const calls = mockShell({ start_over_state: () => ({ ...startOverState, busy }) });
     const user = renderSettings();
     const library = await openLibrary(user);
-    expect(await within(library).findByText(reason)).toBeVisible();
+    await visible(within(library).findByText(reason));
     expect(
       within(library).getByRole('button', { name: 'Clear what the curator knows…' }),
     ).toBeDisabled();
@@ -578,22 +589,22 @@ describe('Starting over', () => {
         name: 'Move to Trash',
       }),
     );
-    expect(
-      await within(library).findByText(
+    await visible(
+      within(library).findByText(
         "The library couldn't be moved to the Trash. Nothing was deleted.",
       ),
-    ).toBeVisible();
+    );
 
     // A recording started since the section was read: no confirmation, the reason instead.
     busy = 'library_recording';
     await user.click(
       within(library).getByRole('button', { name: 'Clear what the curator knows…' }),
     );
-    expect(
-      await within(library).findByText(
+    await visible(
+      within(library).findByText(
         'Not while a meeting is being recorded: stop the recording first.',
       ),
-    ).toBeVisible();
+    );
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 

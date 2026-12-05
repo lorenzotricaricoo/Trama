@@ -240,8 +240,9 @@ const WISH: &str = "Prima o poi rifare tutto da capo";
 
 /// The source text a request carries: the whole source, or a part of a long one.
 fn request_text(user: &str) -> &str {
-    let (_, rest) = user.split_once("\n-----\n").expect("a source");
-    rest.split_once("\n-----").map_or(rest, |(text, _)| text)
+    let (_, rest) = user.split_once("\n<source_text>\n").expect("a source");
+    rest.split_once("\n</source_text>")
+        .map_or(rest, |(text, _)| text)
 }
 
 /// A fake model that answers from the ground truth, plus two wrong actions in every
@@ -594,7 +595,7 @@ fn a_meeting_from_the_library_is_curated_with_anchored_evidence() {
     )
     .unwrap();
     assert_eq!(curation.model, MODEL);
-    assert_eq!(curation.prompt_version, "curator-v4");
+    assert_eq!(curation.prompt_version, "curator-v5");
     assert_eq!(curation.parts, 1);
     assert_eq!(progress.lock().unwrap().last(), Some(&1.0));
 

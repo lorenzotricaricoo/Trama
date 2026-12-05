@@ -153,9 +153,14 @@ impl Summarize {
         Self { secrets, config }
     }
 
-    /// Summarizes the current transcription of a meeting and stores the summary, holding
-    /// the library throughout. The job does the same without holding it during the
-    /// provider calls.
+    /// Test support, not used by the app: summarizes the current transcription of a
+    /// meeting and stores the summary, holding the library throughout, so the tests of
+    /// the prompt, the splitting and the stored summary need no runner. The app goes
+    /// through the job ([`JobHandler::run`]), which shares everything else but keeps the
+    /// library free during the provider calls, records the usage of each call, checks
+    /// the budget before each, and queues the curation after it: tests of those go
+    /// through the runner.
+    #[doc(hidden)]
     pub fn summarize_now(&self, library: &mut Library, source_id: Id) -> Result<Summary, JobError> {
         let prepared = self.prepare(library, source_id)?;
         let summary = generate(&prepared, &|_| {}, &|| false)?;

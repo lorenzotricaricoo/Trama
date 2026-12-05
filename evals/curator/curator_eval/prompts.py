@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 
 from .dataset import ENTITY_TYPES, FILTER_TYPES
@@ -73,7 +74,7 @@ class PromptKit:
         if task == "linking":
             user = linking_user_message(header, context)
         else:
-            user = f"{header}\n-----\n{source['text'].strip()}\n-----"
+            user = f"{header}\n<source_text>\n{fenced(source['text'].strip())}\n</source_text>"
             if task == "filter":
                 user += "\n\nCANDIDATES\n" + json.dumps(filter_candidates_view(context), ensure_ascii=False, indent=1)
         return [{"role": "system", "content": system}, {"role": "user", "content": user}]
@@ -86,6 +87,23 @@ class PromptKit:
         if fmt == "json_object":
             return {"type": "json_object"}
         return None
+
+
+# A tag the source writes that a model could read as one of the tags it sits between: `<`,
+# spaces, an optional `/`, spaces, `source` and `text` joined by `_`, `-` or spaces, not
+# followed by a letter, digit, `_` or `-`, then anything but `<` up to the next `>`. Spaces
+# are ASCII ones and the non-breaking ones; letters are ASCII in any case. Look-alike
+# characters (fullwidth, Cyrillic) are left as they are. As the app's `tag_space` and
+# `fenced` (crates/core/src/curator/prompt.rs); both run tests/fenced_cases.json.
+_S = "[ \t\n\f\r  ]"
+_SOURCE_TAG = re.compile(rf"<{_S}*/?{_S}*source(?:[_-]|{_S}+)text(?![a-z0-9_-])[^<>]*>",
+                         re.IGNORECASE | re.ASCII)
+
+
+def fenced(text: str) -> str:
+    """The source text with every such tag made harmless, its ``<`` and ``>`` turned into
+    ``‹`` and ``›``, so that it cannot close the tags it sits between (#250)."""
+    return _SOURCE_TAG.sub(lambda m: "‹" + m.group(0)[1:-1] + "›", text)
 
 
 def language_name_is_italian(language: str) -> bool:

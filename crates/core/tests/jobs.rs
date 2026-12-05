@@ -834,27 +834,37 @@ fn cancelling_stops_a_running_job() {
 #[test]
 fn interrupting_stops_a_running_job_and_stores_nothing() {
     let (_dir, _, mut library) = library();
-    let first = meeting(&mut library);
-    let second = meeting(&mut library);
+    let targets: Vec<Id> = (0..4).map(|_| meeting(&mut library)).collect();
     let library = Arc::new(Mutex::new(library));
     let (sink, events) = Events::sink();
     let runs = Arc::new(AtomicU32::new(0));
+    let gate = Arc::new(AtomicBool::new(false));
     let runner = Runner::start(
         Arc::clone(&library),
         vec![Arc::new(Steps {
-            gate: Arc::new(AtomicBool::new(false)),
+            gate: Arc::clone(&gate),
             pause_at: 2,
             runs: Arc::clone(&runs),
         })],
         sink,
     );
-    let job = runner.enqueue(JobKind::Transcribe, first).unwrap();
+    let job = runner.enqueue(JobKind::Transcribe, targets[0]).unwrap();
     events.wait_for(|e| e.job.id == job.id && e.progress == Some(0.2));
-    let next = runner.enqueue(JobKind::Transcribe, second).unwrap();
-    // Another job's id does nothing: the first one keeps running.
+    let next = runner.enqueue(JobKind::Transcribe, targets[1]).unwrap();
+    // Another job's id does nothing: the first one keeps running, and once its gate
+    // opens it is stored as done, which an interrupted job never is.
     runner.interrupt(next.id);
-    std::thread::sleep(Duration::from_millis(50));
     assert_eq!(runs.load(Ordering::SeqCst), 1);
+    gate.store(true, Ordering::SeqCst);
+    events.wait_for(state_is(job.id, JobState::Done));
+    events.wait_for(state_is(next.id, JobState::Done));
+    assert_eq!(runs.load(Ordering::SeqCst), 2);
+    gate.store(false, Ordering::SeqCst);
+    assert!(runner.wait_idle(PATIENCE));
+
+    let job = runner.enqueue(JobKind::Transcribe, targets[2]).unwrap();
+    events.wait_for(|e| e.job.id == job.id && e.progress == Some(0.2));
+    let next = runner.enqueue(JobKind::Transcribe, targets[3]).unwrap();
 
     // For a job whose row is gone (the library started over): its handler stops, the
     // next job runs, and nothing is stored or announced for the interrupted one.
@@ -977,7 +987,7 @@ fn a_job_interrupted_before_it_starts_is_not_run() {
     *open.lock().unwrap() = true;
     opened.notify_all();
 
-    std::thread::sleep(Duration::from_millis(200));
+    assert!(runner.wait_idle(PATIENCE));
     assert_eq!(runs.load(Ordering::SeqCst), 0, "the handler ran");
     // Nothing stored for it: still as claimed.
     assert_eq!(lock(&library).job(job.id).unwrap().state, JobState::Running);

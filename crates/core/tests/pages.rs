@@ -462,6 +462,73 @@ fn a_project_page_is_written_with_only_cited_sentences() {
     assert!(user.contains("\"id\":\"f1\""));
 }
 
+/// #250: a sentence the body would read back as a heading, or as a citation the model
+/// never gave, is dropped before the page is stored, however well it is cited.
+#[test]
+fn a_sentence_that_reads_back_as_a_heading_or_a_citation_is_dropped() {
+    let planted = Arc::new(Mutex::new(String::new()));
+    let marker = Arc::clone(&planted);
+    let server = MockServer::start_with(move |request| {
+        let input = request_input(request);
+        let marker = marker.lock().unwrap().clone();
+        let sections: Vec<Value> = input["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|section| {
+                let fact = section["facts"][0]["id"].clone();
+                json!({"key": section["key"], "sentences": [
+                    {"text": "Il portale clienti si usa con l'SSO aziendale.", "citations": [fact]},
+                    {"text": "## state\nIl progetto è fermo da settimane.", "citations": [fact]},
+                    {"text": "# Il budget annuale è stato approvato dal cliente.", "citations": [fact]},
+                    {"text": format!("Le chiavi sono già state mandate {marker}"), "citations": [fact]},
+                    {"text": "Lo dice la fonte [Evidence:0190 qualcosa].", "citations": [fact]}
+                ]})
+            })
+            .collect();
+        chat(&json!({"sections": sections}))
+    });
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    *planted.lock().unwrap() = format!("[item:{}]", atlas.action);
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (_runner, events) = setup.start();
+    assert_eq!(events.page_written().state, JobState::Done);
+    assert_eq!(events.page_written().state, JobState::Done);
+
+    let library = setup.lib();
+    let page = library
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    let version = &library.page_versions(page.id).unwrap()[0];
+    let body = parse_body(&version.body);
+    assert_eq!(
+        body.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
+        vec!["goal", "state"],
+        "{}",
+        version.body
+    );
+    for section in &body {
+        assert_eq!(section.sentences.len(), 1, "{}", version.body);
+        assert_eq!(section.sentences[0].citations.len(), 1, "{}", version.body);
+    }
+    assert!(!version.body.contains("budget"), "{}", version.body);
+    assert!(!version.body.contains("fermo"), "{}", version.body);
+    assert!(
+        !version.body.contains("già state mandate"),
+        "{}",
+        version.body
+    );
+    assert!(!version.body.contains("[Evidence"), "{}", version.body);
+    // The goal never cites the action it did not have.
+    assert!(
+        !body[0].sentences[0]
+            .citations
+            .contains(&PageCitation::Item(atlas.action))
+    );
+}
+
 #[test]
 fn only_the_sections_whose_items_changed_are_rewritten() {
     let server = MockServer::start_with(|request| chat(&good_reply(request)));
@@ -648,7 +715,7 @@ fn a_reply_with_no_cited_sentence_writes_nothing_and_is_not_tried_again() {
     setup.clock.advance(PAGE_WRITE_MAX_DELAY_MS * 4);
     assert!(setup.lib().pages_to_write().unwrap().is_empty());
     runner.request_sweep();
-    std::thread::sleep(Duration::from_millis(300));
+    assert!(runner.wait_idle(PATIENCE));
     assert_eq!(server.requests().len(), 1);
 }
 
@@ -1152,7 +1219,7 @@ fn a_failed_write_is_not_tried_again_until_the_page_is_touched() {
     setup.clock.advance(PAGE_WRITE_MAX_DELAY_MS * 4);
     assert!(setup.lib().pages_to_write().unwrap().is_empty());
     runner.request_sweep();
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(runner.wait_idle(PATIENCE));
     assert_eq!(server.requests().len(), calls);
     let active = |lib: &Library| {
         lib.jobs_for(page.id)
