@@ -84,7 +84,7 @@ fakeCore(
         return Promise.resolve({ sources: args.kind === 'meeting' ? [] : rows, next: null });
       }
       case 'source_counts':
-        return Promise.resolve({ meetings: 0, notes: core.notes.length });
+        return Promise.resolve({ meetings: 0, notes: core.notes.length, trashRetentionDays: 30 });
       default:
         return unexpected(cmd);
     }

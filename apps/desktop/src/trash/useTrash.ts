@@ -64,7 +64,7 @@ export function useMoveToTrash(show: ShowNotice): MoveToTrash {
       } catch (error: unknown) {
         const code = errorCode(error);
         console.error('Cannot move the source to the trash', error);
-        show(t(REFUSED[code] ?? 'trash-failed', { code }));
+        show(t(REFUSED[code] ?? 'trash-failed', { code, kind: target.kind }));
         return false;
       }
       const undo = () => {
@@ -75,7 +75,7 @@ export function useMoveToTrash(show: ShowNotice): MoveToTrash {
           })
           .catch((error: unknown) => {
             console.error('Cannot restore the source', error);
-            show(t('trash-restore-failed', { code: errorCode(error) }));
+            show(t('trash-restore-failed', { code: errorCode(error), kind: target.kind }));
           });
       };
       show(t('trash-moved', args), { label: t('trash-undo'), run: undo });

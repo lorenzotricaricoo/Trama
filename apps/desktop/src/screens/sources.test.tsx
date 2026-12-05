@@ -63,6 +63,7 @@ fakeCore(
           meetings: rows.filter((row) => row.kind === 'meeting').length,
           notes: rows.filter((row) => row.kind === 'note').length,
           withoutProject: core.rows.filter((row) => (row.projectIds ?? []).length === 0).length,
+          trashRetentionDays: 30,
         });
       }
       case 'search_sources':

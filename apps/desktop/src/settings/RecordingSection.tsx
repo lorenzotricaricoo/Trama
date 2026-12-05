@@ -1,61 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Radio, RadioGroup } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
-import type { Translate } from '../i18n/catalogs';
+import { formatShortcut, shortcutFromEvent } from '../shell/shortcuts';
 import { ArrowsClockwiseIcon, MicrophoneIcon } from '../ui/icons';
 import { api, errorCode, type AppSettings, type InputDevices } from './api';
-import { ErrorText, Group, Row } from './ui';
+import { ErrorText } from './ui';
+import { Group, Row } from '../ui/Fields';
+import './settings.css';
+import '../ui/controls.css';
 
 const SYSTEM_DEFAULT = '';
-
-/** Modifiers of a stored shortcut, in order, with their macOS symbols. */
-const MODIFIERS = [
-  { name: 'Control', symbol: '⌃', pressed: (e: KeyboardEvent) => e.ctrlKey },
-  { name: 'Alt', symbol: '⌥', pressed: (e: KeyboardEvent) => e.altKey },
-  { name: 'Shift', symbol: '⇧', pressed: (e: KeyboardEvent) => e.shiftKey },
-  { name: 'Super', symbol: '⌘', pressed: (e: KeyboardEvent) => e.metaKey },
-] as const;
-
-const PUNCTUATION: Record<string, string> = {
-  Minus: '-',
-  Equal: '=',
-  BracketLeft: '[',
-  BracketRight: ']',
-  Backslash: '\\',
-  Semicolon: ';',
-  Quote: "'",
-  Comma: ',',
-  Period: '.',
-  Slash: '/',
-  Backquote: '`',
-};
-
-/** The shortcut of a key event as the core stores it (`Alt+Super+KeyR`), or `null` for a lone modifier. */
-export function shortcutFromEvent(event: KeyboardEvent): string | null {
-  const code = event.code;
-  const isKey =
-    /^Key[A-Z]$/.test(code) ||
-    /^Digit[0-9]$/.test(code) ||
-    /^F([1-9]|1[0-9]|20)$/.test(code) ||
-    code === 'Space' ||
-    code in PUNCTUATION;
-  if (!isKey) return null;
-  const modifiers = MODIFIERS.filter((m) => m.pressed(event)).map((m) => m.name);
-  return [...modifiers, code].join('+');
-}
-
-/** A stored shortcut written with the macOS symbols, for example ⌥⌘R. */
-export function formatShortcut(shortcut: string, t: Translate): string {
-  const parts = shortcut.split('+');
-  const key = parts.pop() ?? '';
-  const symbols = MODIFIERS.filter((m) => parts.includes(m.name)).map((m) => m.symbol);
-  const label =
-    key.match(/^Key([A-Z])$/)?.[1] ??
-    key.match(/^Digit([0-9])$/)?.[1] ??
-    PUNCTUATION[key] ??
-    (key === 'Space' ? t('settings-key-space') : key);
-  return [...symbols, label].join('');
-}
 
 interface Props {
   app: AppSettings;

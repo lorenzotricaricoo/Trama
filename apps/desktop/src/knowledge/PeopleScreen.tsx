@@ -4,10 +4,10 @@ import { Button, ListBox, ListBoxItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle';
 import { errorCode } from '../recording/errors';
-import { formatClock } from '../recording/format';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
 import { ArrowsMergeIcon, PencilSimpleIcon, TagIcon, UsersIcon } from '../ui/icons';
+import { EmptyState } from '../ui/EmptyState';
 import { ReadFailed } from '../ui/ReadFailed';
 import {
   addPersonAlias,
@@ -23,7 +23,7 @@ import { ActionRow, useActionHandlers } from './ActionRow';
 import { AliasDialog } from './AliasDialog';
 import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes } from './CuratorNotes';
-import { initials, personName, quoteText, useDay } from './format';
+import { initials, personName, quoteText } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
 import { LessCertainRow, splitByConfidence, useFolds } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
@@ -36,6 +36,7 @@ import { useItemFocus } from './useItemFocus';
 import { useKnowledgePage } from './useKnowledgePage';
 import type { KnowledgeKind } from './useKnowledgeRevision';
 import './knowledge.css';
+import { formatClock, useDay } from '../i18n/dates';
 
 /** The list shows the people: their names, roles and who is "you". */
 const PEOPLE: readonly KnowledgeKind[] = ['people'];
@@ -97,13 +98,13 @@ export default function PeopleScreen({
       )}
       {rows !== null &&
         (rows.length === 0 ? (
-          <motion.section className="empty" variants={rise} aria-label={t('people-empty-title')}>
-            <span className="empty-ic" aria-hidden>
-              <UsersIcon />
-            </span>
-            <h2 className="empty-title">{t('people-empty-title')}</h2>
-            <p className="empty-body">{t('people-empty-body')}</p>
-          </motion.section>
+          <EmptyState
+            variants={rise}
+            label={t('people-empty-title')}
+            icon={<UsersIcon />}
+            title={t('people-empty-title')}
+            body={t('people-empty-body')}
+          />
         ) : (
           <motion.div className="pp-layout" variants={rise}>
             <ListBox

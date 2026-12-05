@@ -39,6 +39,8 @@ const core = {
   /** restore_source and delete_source_for_good reject with this code while set. */
   restoreFails: null as string | null,
   deleteFails: null as string | null,
+  /** How many days the core keeps a source in the trash. */
+  retentionDays: 30,
 };
 
 // Not the shared `eventModule`: the core itself announces each move in or out of the trash,
@@ -67,6 +69,7 @@ fakeCore(core, (cmd, args) => {
         notes: core.rows.filter((row) => row.kind === 'note').length,
         withoutProject: core.rows.length,
         trash: core.trash.length,
+        trashRetentionDays: core.retentionDays,
       });
     case 'trash_source': {
       if (core.refuse) return Promise.reject(core.refuse);
@@ -147,6 +150,7 @@ beforeEach(() => {
   core.trash = [];
   core.refuse = null;
   core.listFails = false;
+  core.retentionDays = 30;
   core.holdRestore = false;
   core.held.clear();
   core.noteNames.clear();
@@ -277,6 +281,48 @@ describe('The Trash filter', () => {
     expect(screen.getByRole('status')).toHaveTextContent('“Kickoff” is back in Sources');
     // One read of the trash per restore, from the change the core announces (FE-19).
     expect(commands('list_trash')).toHaveLength(listed + 1);
+  });
+
+  it('says how many days the core keeps a source in the trash', async () => {
+    core.retentionDays = 14;
+    const { user } = showSources();
+    await user.click(await screen.findByRole('radio', { name: /^Trash\s*2$/ }));
+    expect(await screen.findByText(/stay in the trash for 14 days/)).toBeInTheDocument();
+  });
+
+  it('keeps the note, without a number, while the days are not known', async () => {
+    render(
+      <I18nProvider locale="en">
+        <TrashList onNotice={() => {}} />
+      </I18nProvider>,
+    );
+    const note = await screen.findByText(/stay in the trash for a while/);
+    expect(note.textContent).not.toMatch(/\d/);
+  });
+
+  it('empties and disables the search in the trash', async () => {
+    const { user } = showSources();
+    const search = await screen.findByRole('searchbox', { name: 'Search sources' });
+    await user.type(search, 'plan');
+    await user.click(screen.getByRole('radio', { name: /^Trash\s*2$/ }));
+    await waitFor(() => expect(search).toBeDisabled());
+    expect(search).toHaveValue('');
+
+    // Out of the trash, the search is free again and has nothing left from before.
+    await user.click(screen.getByRole('radio', { name: /^All/ }));
+    await waitFor(() => expect(search).toBeEnabled());
+    expect(search).toHaveValue('');
+  });
+
+  it('moves the focus of the search to the Trash filter, not to nothing', async () => {
+    const { user } = showSources();
+    const search = await screen.findByRole('searchbox', { name: 'Search sources' });
+    await user.click(search);
+    const trash = screen.getByRole('radio', { name: /^Trash\s*2$/ });
+    // A click that leaves the focus where it was, as a shortcut would.
+    fireEvent.click(trash);
+    await waitFor(() => expect(search).toBeDisabled());
+    expect(trash).toHaveFocus();
   });
 
   it('deletes for good only after a confirmation that says it cannot be undone', async () => {

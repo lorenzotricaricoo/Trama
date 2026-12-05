@@ -1,8 +1,8 @@
 import type { Translate } from '../i18n/catalogs';
 import type { SourceRow } from '../notes/api';
-import { formatClock } from '../recording/format';
 import type { Citation, Item, ProjectPage } from './api';
 import { citationNumber, distinctCitations, personName, projectLists } from './format';
+import { formatClock } from '../i18n/dates';
 
 interface BriefFormat {
   t: Translate;

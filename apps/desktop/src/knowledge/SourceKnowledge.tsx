@@ -3,10 +3,10 @@ import { Button, MenuItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
 import { JobAction, useFocusHandoff } from '../jobs/JobAction';
-import { formatClock } from '../recording/format';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
 import { MenuButton } from '../ui/MenuButton';
+import { ProjectChip } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
 import { PlusIcon, XIcon } from '../ui/icons';
 import {
@@ -26,6 +26,9 @@ import { rise } from './Tile';
 import { useChangeNotice } from './useChangeNotice';
 import { useCoreQuery, useReadAgainOn } from './useCoreQuery';
 import type { KnowledgeKind } from './useKnowledgeRevision';
+import { formatClock } from '../i18n/dates';
+import './knowledge.css';
+import '../ui/controls.css';
 
 /**
  * What a source's curator column shows: it reads again when one of them changes. Not
@@ -211,24 +214,6 @@ function CitationJump({
       onPress={() => onCite(citation)}
     >
       {t('history-passage')}
-    </Button>
-  );
-}
-
-/** A project chip that opens the project page. */
-export function ProjectChip({
-  project,
-  onOpen,
-}: {
-  project: Pick<Project, 'id' | 'name' | 'icon' | 'color'>;
-  onOpen: (projectId: string) => void;
-}) {
-  return (
-    <Button className="chip src-pchip sk-chip" onPress={() => onOpen(project.id)}>
-      <span className={`src-pic ${projectColorClass(project.color)}`} aria-hidden>
-        <ProjectIcon name={project.icon} />
-      </span>
-      <span className="src-pname">{project.name}</span>
     </Button>
   );
 }

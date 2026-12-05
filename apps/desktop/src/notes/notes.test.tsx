@@ -100,7 +100,7 @@ fakeCore(
         });
       }
       case 'source_counts':
-        return Promise.resolve({ meetings: 0, notes: core.notes.size });
+        return Promise.resolve({ meetings: 0, notes: core.notes.size, trashRetentionDays: 30 });
       // Nothing the curator did yet: no backlog, no knowledge of the note.
       case 'quit_ready':
       case 'quit_cancelled':

@@ -834,6 +834,10 @@ button {
   visibility: hidden;
 }
 
+.src-find[data-disabled] {
+  opacity: 0.5;
+}
+
 .src-frow {
   display: flex;
   flex-wrap: wrap;
@@ -1987,6 +1991,10 @@ button {
   padding: 28px;
   color: var(--mute);
   text-align: center;
+}
+
+.cmd-empty p {
+  margin: 0;
 }
 
 .cmd-empty-title {

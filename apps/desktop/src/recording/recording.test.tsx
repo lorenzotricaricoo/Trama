@@ -6,9 +6,10 @@ import { I18nProvider } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
 import type { Meeting } from '../meetings/api';
 import type { RecordingFailure, RecordingNote, RecordingState, RecordingStatus } from './api';
-import { formatClock, meterFill } from './format';
+import { meterFill } from './format';
 import { RecordingPanel } from './RecordingPanel';
 import { commands, emit, fakeCore, unexpected } from '../test/core';
+import { formatClock } from '../i18n/dates';
 
 /** A core in memory, behind the same commands as `src-tauri/src/recording.rs`. */
 const core = {

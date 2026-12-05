@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
+import { localMidnight, useDateFormats, useLocalDay } from '../i18n/dates';
 import { useI18n } from '../i18n/I18nProvider';
-import { localMidnight, useLocalDay } from '../knowledge/format';
 import type { SourceRow } from '../notes/api';
 
 /** Marks around a match in a search excerpt (see `HitPayload` in `src-tauri/src/notes.rs`). */
@@ -37,18 +37,9 @@ export const plainExcerpt = (text: string) =>
  * or the date.
  */
 export function useSourceFormat() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const today = useLocalDay();
-  const formats = useMemo(
-    () => ({
-      date: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }),
-      dayMonth: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }),
-      time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }),
-      weekday: new Intl.DateTimeFormat(locale, { weekday: 'short' }),
-      relative: new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }),
-    }),
-    [locale],
-  );
+  const formats = useDateFormats();
 
   const name = useCallback(
     (row: SourceRow) =>

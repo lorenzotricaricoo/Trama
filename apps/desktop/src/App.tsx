@@ -26,7 +26,6 @@ import { useFlushBeforeQuit } from './notes/flush';
 import { importMessage, useNoteImport } from './notes/importNotes';
 import { showRecordingPanel, startRecording, stopRecording } from './recording/api';
 import { errorCode, recordingErrorMessage } from './recording/errors';
-import { formatClock } from './recording/format';
 import { useElapsed, useRecordingState } from './recording/useRecordingState';
 import { Notice, useNotice } from './shell/Notice';
 import {
@@ -52,6 +51,7 @@ import {
 import { useAppearance } from './appearance';
 import { useThemeClasses } from './useThemeClasses';
 import { useDoubtCount } from './doubts/useDoubtCount';
+import { formatClock } from './i18n/dates';
 
 // Screens leave quickly towards where they came from and enter from the direction of travel.
 const stage: Variants = {
@@ -218,7 +218,7 @@ function Shell({
         : getNote(id).then((note) => ({ id, kind, name: note.name ?? t('note-untitled') }));
     target.then(trashFromPage(nav, moveToTrash)).catch((error: unknown) => {
       console.error('Cannot read the source to move to the trash', error);
-      notice.show(t('trash-failed', { code: errorCode(error) }));
+      notice.show(t('trash-failed', { code: errorCode(error), kind }));
     });
   };
 

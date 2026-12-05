@@ -2,7 +2,7 @@ import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { RecordingFailure } from './api';
 import { recordingFailureMessage } from './errors';
-import { formatClock } from './format';
+import { formatClock } from '../i18n/dates';
 
 /**
  * The panel after the recording stopped by itself (a capture thread failed, see

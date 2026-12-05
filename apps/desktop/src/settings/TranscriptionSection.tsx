@@ -15,7 +15,11 @@ import {
 } from './api';
 import { languageName } from './GeneralSection';
 import type { UpdateLibrary } from './SettingsScreen';
-import { ConfirmDialog, ErrorText, Group, SelectField } from './ui';
+import { ErrorText } from './ui';
+import { Group, SelectField } from '../ui/Fields';
+import { ConfirmDialog } from '../ui/Dialog';
+import './settings.css';
+import '../ui/controls.css';
 
 /**
  * Languages the transcription model handles (Parakeet v3: 25 European languages), offered

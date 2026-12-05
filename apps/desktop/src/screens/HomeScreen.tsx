@@ -15,13 +15,7 @@ import {
   type Project,
 } from '../knowledge/api';
 import type { OpenCitation } from '../knowledge/Citations';
-import {
-  citationHint,
-  initials,
-  localMidnight,
-  personName,
-  useLocalDay,
-} from '../knowledge/format';
+import { citationHint, initials, personName } from '../knowledge/format';
 import { historyTag } from '../knowledge/HistoryDrawer';
 import { LessCertainRow } from '../knowledge/LessCertain';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
@@ -33,13 +27,16 @@ import { duration, ease } from '../motion';
 import { listSources, type SourceRow } from '../notes/api';
 import { SetupTile } from '../onboarding/SetupTile';
 import type { Step } from '../onboarding/steps';
-import { formatClock, minutes } from '../recording/format';
+import { minutes } from '../recording/format';
 import type { ShowNotice } from '../shell/Notice';
 import { SHORTCUTS } from '../shell/shortcuts';
 import { CheckIcon, HouseIcon, NotePencilIcon } from '../ui/icons';
+import { EmptyState } from '../ui/EmptyState';
+import { ProjectChips } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
 import { useSourceFormat } from './sources';
-import { ProjectChips } from './SourcesScreen';
+import { dateFormats, formatClock, localMidnight, useLocalDay } from '../i18n/dates';
+import '../knowledge/knowledge.css';
 
 interface HomeScreenProps {
   /** The background jobs: those the user can stop are listed with *Cancel* (#200). */
@@ -151,13 +148,7 @@ export function HomeScreen({
   const doubts = doubtsQuery.data ?? null;
   const [answering, setAnswering] = useState<string | null>(null);
   // Today's date, at the top: a new one at midnight, with the window left open.
-  const todayLine = useMemo(
-    () =>
-      new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(
-        today,
-      ),
-    [locale, today],
-  );
+  const todayLine = dateFormats(locale).today.format(today);
   const projectMap = useMemo(
     () => new Map((projects ?? []).map((project) => [project.id, project])),
     [projects],
@@ -325,12 +316,13 @@ export function HomeScreen({
           onRetry={retryAll}
         />
       ) : empty ? (
-        <motion.section className="empty" variants={rise} aria-label={t('home-empty-title')}>
-          <span className="empty-ic" aria-hidden>
-            <HouseIcon />
-          </span>
-          <h2 className="empty-title">{t('home-empty-title')}</h2>
-          <p className="empty-body">{t('home-empty-body')}</p>
+        <EmptyState
+          variants={rise}
+          label={t('home-empty-title')}
+          icon={<HouseIcon />}
+          title={t('home-empty-title')}
+          body={t('home-empty-body')}
+        >
           <div className="home-empty-acts">
             <Button className="btn" onPress={onNewNote}>
               <NotePencilIcon aria-hidden />
@@ -340,7 +332,7 @@ export function HomeScreen({
               </kbd>
             </Button>
           </div>
-        </motion.section>
+        </EmptyState>
       ) : (
         <div className="home-grid">
           <motion.section
@@ -644,10 +636,12 @@ const ChangesTile = memo(function ChangesTile({
       {!failed &&
         changes !== null &&
         (changes.length === 0 && uncertainCount === 0 ? (
-          <div className="home-empty">
-            <p className="home-empty-title">{t('home-changes-empty-title')}</p>
-            <p>{t('home-changes-empty-body')}</p>
-          </div>
+          <EmptyState
+            variant="tile"
+            prefix="home"
+            title={t('home-changes-empty-title')}
+            body={t('home-changes-empty-body')}
+          />
         ) : (
           <ul className="home-changes">
             {changes.map((entry) => row(entry, false))}
