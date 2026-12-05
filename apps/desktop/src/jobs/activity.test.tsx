@@ -5,14 +5,15 @@ import { I18nProvider } from '../i18n/I18nProvider';
 import { ActivityList } from './ActivityList';
 import type { JobTarget } from './api';
 import type { Job } from './useJobs';
+import { fakeCore, unexpected } from '../test/core';
 
-const core = vi.hoisted(() => ({
+const core = {
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   /** `cancel_job` fails while set. */
   cancelFails: false,
   /** `job_targets` fails while set. */
   targetsFail: false,
-}));
+};
 
 const TARGETS: JobTarget[] = [
   {
@@ -52,25 +53,23 @@ const TARGETS: JobTarget[] = [
   },
 ];
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => true,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
-    switch (cmd) {
-      case 'job_targets':
-        if (core.targetsFail) return Promise.reject(new Error('database is locked'));
-        return Promise.resolve(
-          TARGETS.filter((target) => (args.ids as string[]).includes(target.id)),
-        );
-      case 'cancel_job':
-        return core.cancelFails
-          ? Promise.reject(new Error('only queued or running jobs can be cancelled'))
-          : Promise.resolve({ id: args.id, state: 'cancelled' });
-      default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
-    }
-  }),
-}));
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
+
+fakeCore(core, (cmd, args) => {
+  switch (cmd) {
+    case 'job_targets':
+      if (core.targetsFail) return Promise.reject(new Error('database is locked'));
+      return Promise.resolve(
+        TARGETS.filter((target) => (args.ids as string[]).includes(target.id)),
+      );
+    case 'cancel_job':
+      return core.cancelFails
+        ? Promise.reject(new Error('only queued or running jobs can be cancelled'))
+        : Promise.resolve({ id: args.id, state: 'cancelled' });
+    default:
+      return unexpected(cmd);
+  }
+});
 
 function job(id: string, overrides: Partial<Job> = {}): Job {
   return {

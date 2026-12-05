@@ -6,51 +6,22 @@
 //! The file was written by the desktop shell's cards before they moved to the core, and
 //! the core's give the same payloads. `TRAMA_UPDATE_GOLDEN=1` writes the file again.
 
+mod common;
+
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::AtomicI64;
 
+use common::check_golden;
+use common::knowledge::{fields, proposed};
+use common::{T0, Ticking};
 use serde_json::{Value, json};
 use trama_core::knowledge::views::doubts;
 use trama_core::storage::{
-    Actor, Clock, DoubtAnswer, DoubtKind, DoubtOption, DoubtQuestion, EvidenceRole, Fields, Id,
-    Library, NewChange, NewDoubt, NewEvidence, NewSegment, Operation, ProposedChange, Role,
-    TargetKind, Timestamp, Version,
+    Actor, DoubtAnswer, DoubtKind, DoubtOption, DoubtQuestion, EvidenceRole, Id, Library,
+    NewChange, NewDoubt, NewEvidence, NewSegment, Operation, ProposedChange, Role, TargetKind,
+    Timestamp, Version,
 };
-
-const T0: Timestamp = 1_800_000_000_000;
-
-struct Ticking(Arc<AtomicI64>);
-
-impl Clock for Ticking {
-    fn now(&self) -> Timestamp {
-        self.0.fetch_add(60_000, Ordering::SeqCst)
-    }
-}
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
-
-fn proposed(
-    operation: Operation,
-    kind: TargetKind,
-    id: Option<Id>,
-    after: Value,
-) -> ProposedChange {
-    ProposedChange {
-        operation,
-        target_kind: kind,
-        target_id: id,
-        after: fields(after),
-        evidence: vec![],
-        depends_on: None,
-        depends_on_id: None,
-    }
-}
 
 fn option(key: &str, changes: Vec<ProposedChange>) -> DoubtOption {
     DoubtOption {
@@ -886,22 +857,6 @@ fn named(value: Value, names: &HashMap<Id, String>) -> Value {
         }
     }
     walk(value, names, &mut HashMap::new())
-}
-
-/// Compares the payloads with the golden file, or writes it.
-fn check_golden(path: &std::path::Path, payloads: Value) {
-    let text = serde_json::to_string_pretty(&payloads).unwrap() + "\n";
-    if std::env::var_os("TRAMA_UPDATE_GOLDEN").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-        return;
-    }
-    let golden = std::fs::read_to_string(path).expect("the golden file exists");
-    let golden: Value = serde_json::from_str(&golden).unwrap();
-    for (key, expected) in golden.as_object().unwrap() {
-        assert_eq!(&payloads[key], expected, "payload {key}");
-    }
-    assert_eq!(payloads, golden);
 }
 
 #[test]

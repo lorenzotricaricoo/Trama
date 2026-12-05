@@ -62,11 +62,11 @@ mod tests {
     //! the command returns the core's view, and its error codes.
     use super::*;
     use crate::command::CommandError;
+    use crate::test_support::test_library;
 
     #[test]
     fn the_command_returns_the_core_view() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let note = library.create_note("Notes", "Hello").unwrap().id;
         assert_eq!(
             source_knowledge(&library, note).unwrap(),

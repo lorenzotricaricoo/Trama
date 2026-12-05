@@ -6,6 +6,8 @@ const tauri = vi.hoisted(() => ({
   handlers: new Map<string, (event: { payload: unknown }) => void>(),
 }));
 
+// Not the shared fake core (`test/core.ts`): the hook sends no command, a listener goes away
+// when it stops listening, and `emit` fails when nobody listens.
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
 
 vi.mock('@tauri-apps/api/event', () => ({

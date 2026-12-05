@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { I18nProvider } from '../i18n/I18nProvider';
+import { visible } from '../test/dom';
 import type { AppSettings, LibrarySettings, StartOverState } from './api';
 
 const appSettings: AppSettings = {
@@ -95,11 +96,6 @@ const nav = () => screen.getByRole('navigation', { name: 'Main' });
 
 // Home comes in with a fade (motion's entrance starts at opacity 0): what is on it is
 // visible once that is over, and under load the animation frames come late.
-async function visible(element: HTMLElement | Promise<HTMLElement>) {
-  const found = await element;
-  await waitFor(() => expect(found).toBeVisible());
-}
-
 afterEach(() => {
   clearMocks();
 });

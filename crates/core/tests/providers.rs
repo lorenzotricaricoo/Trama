@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::http::{MockServer, Reply};
+use common::llm::sent_limits;
 use serde_json::json;
 use trama_core::providers::{
     ChatRequest, Client, ClientConfig, ErrorKind, JsonSchema, Message, RetryPolicy, Secret,
@@ -441,14 +442,6 @@ fn used(content: &str, finish_reason: &str, completion_tokens: u32) -> Reply {
         })
         .to_string(),
     )
-}
-
-fn sent_limits(server: &MockServer) -> Vec<u64> {
-    server
-        .requests()
-        .iter()
-        .map(|r| r.json()["max_tokens"].as_u64().unwrap())
-        .collect()
 }
 
 #[test]

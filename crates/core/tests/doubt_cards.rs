@@ -1,12 +1,16 @@
 //! The cards of the Doubts screen and the answers to them, one kind of doubt at a time
 //! (ADR 0009, "Doubts"; moved from the desktop shell with the cards, #230).
 
-use serde_json::{Value, json};
+mod common;
+
+use common::knowledge::{ask, fields, proposed};
+use common::open;
+use serde_json::json;
 use trama_core::knowledge::doubts::{self, OtherAnswerInput, ProjectOverridesInput};
 use trama_core::knowledge::views::doubts::cards;
 use trama_core::storage::{
-    Actor, Doubt, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, EvidenceRole, Fields, Id,
-    Library, NewChange, NewDoubt, NewEvidence, Operation, ProjectColor, ProposedChange, TargetKind,
+    Actor, Doubt, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, EvidenceRole, Id, Library,
+    NewChange, NewDoubt, NewEvidence, Operation, ProjectColor, ProposedChange, TargetKind,
 };
 
 const DOUBT_CHANGED: &str = "doubt_changed";
@@ -21,56 +25,6 @@ fn answer(
     other: Option<OtherAnswerInput>,
 ) -> Result<Vec<Id>, String> {
     doubts::answer(library, id, option, project, other).map_err(|err| err.to_string())
-}
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
-
-fn open() -> (tempfile::TempDir, Library) {
-    let dir = tempfile::tempdir().unwrap();
-    let library = Library::open(dir.path()).unwrap();
-    (dir, library)
-}
-
-fn proposed(
-    operation: Operation,
-    kind: TargetKind,
-    id: Option<Id>,
-    after: Value,
-) -> ProposedChange {
-    ProposedChange {
-        operation,
-        target_kind: kind,
-        target_id: id,
-        after: fields(after),
-        evidence: vec![],
-        depends_on: None,
-        depends_on_id: None,
-    }
-}
-
-fn ask(
-    library: &mut Library,
-    kind: DoubtKind,
-    options: Vec<DoubtOption>,
-    evidence: Vec<NewEvidence>,
-) -> Doubt {
-    library
-        .add_doubt(NewDoubt {
-            kind,
-            curation_id: None,
-            question: DoubtQuestion {
-                proposal: options[0].key.clone(),
-                confidence: Some(0.6),
-                options,
-            },
-            evidence,
-        })
-        .unwrap()
 }
 
 fn yes_no(yes: Vec<ProposedChange>) -> Vec<DoubtOption> {

@@ -223,6 +223,7 @@ Tests that need the transcription model are ignored by default; see
 - [Transcription](docs/architecture/transcription.md) — the local engine, how both tracks become one timeline, the background job and its tests
 - [Releasing](docs/development/releasing.md) — versions, how a release is built and published, manual checks
 - [Curator evaluation](docs/development/curator-eval.md) — the synthetic test set, the mock run in CI and a real run with a budget
+- [Test helpers](docs/development/testing.md) — where the shared fixtures and the fake core of the tests live
 - [Principles](docs/principles.md) — rules for process and architecture
 - [Architecture Decision Records](docs/adr/) — decisions and their reasons
 

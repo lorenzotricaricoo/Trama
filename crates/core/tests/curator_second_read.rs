@@ -7,77 +7,29 @@
 mod common;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
+use common::events::Events;
 use common::http::{MockServer, Recorded, Reply};
+use common::knowledge::{DATE, PLAN, PLAN_WIDER, fields, quotes_of, user_creates};
+use common::llm::{
+    MODEL, chat, config, context_window, keep_all, linking_list, links, mock_provider, person,
+    prompt_id, step, summary, user,
+};
 use common::{DAY, MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::{Curate, Report};
-use trama_core::jobs::{EventSink, JobEvent, JobHandler, Runner, SharedLibrary, lock};
-use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::jobs::{JobHandler, Runner, SharedLibrary, lock};
+use trama_core::providers::MemorySecrets;
 use trama_core::storage::*;
 use trama_core::summary::Summarize;
 
 const KEY: &str = "sk-test-curator-second-read-0123";
-/// Not calibrated: the review threshold is 0.9.
-const MODEL: &str = "cheap-model";
 /// Below the threshold: a doubt.
 const UNSURE: f64 = 0.85;
 /// Above it: applied on its own.
 const SURE: f64 = 0.95;
-const PATIENCE: Duration = Duration::from_secs(15);
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
-
-/// Events from a runner, and a way to wait for a curation to finish.
-struct Events(Receiver<JobEvent>);
-
-impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
-    #[track_caller]
-    fn curation_settles(&self) -> Job {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("event not received; seen: {seen:#?}");
-            };
-            let done = event.job.kind == JobKind::Curate
-                && event.progress.is_none()
-                && match event.job.state {
-                    JobState::Done | JobState::Failed => true,
-                    JobState::Queued => event.job.error_code.is_some(),
-                    _ => false,
-                };
-            if done {
-                return event.job;
-            }
-            seen.push(event);
-        }
-    }
-}
 
 /// A library whose summary and extraction tasks use `MODEL` on the mock server, and a
 /// runner on it.
@@ -95,29 +47,14 @@ impl Setup {
     fn new(server: &MockServer) -> Self {
         let (dir, clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
-        let provider = providers::add_provider(
+        let provider = mock_provider(
             &mut library,
-            secrets.as_ref(),
-            &NewProvider {
-                name: "Mock".into(),
-                base_url: server.url(),
-                needs_key: true,
-            },
-            Some(&Secret::new(KEY)),
-        )
-        .unwrap();
-        library
-            .replace_catalog(
-                provider.id,
-                &[CatalogEntry {
-                    model_id: MODEL.into(),
-                    limits: ModelLimits {
-                        context_tokens: Some(100_000),
-                        max_output_tokens: None,
-                    },
-                }],
-            )
-            .unwrap();
+            &secrets,
+            server,
+            KEY,
+            &[MODEL],
+            context_window(100_000),
+        );
         for task in [ModelTask::Summary, ModelTask::Extraction] {
             library.set_task_model(task, provider.id, MODEL).unwrap();
         }
@@ -171,19 +108,6 @@ impl Setup {
     }
 }
 
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
-}
-
-fn create(library: &mut Library, kind: TargetKind, value: Value) -> Id {
-    library
-        .apply_change(NewChange::create(Actor::User, kind, fields(value)))
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
-}
-
 fn transcribe(library: &mut Library, id: Id, lines: &[&str]) {
     let segments: Vec<NewSegment> = lines
         .iter()
@@ -198,75 +122,6 @@ fn transcribe(library: &mut Library, id: Id, lines: &[&str]) {
     library
         .add_transcription(id, "fake-engine", &segments)
         .unwrap();
-}
-
-fn chat(content: &Value) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": "m",
-            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 400, "completion_tokens": 80}
-        })
-        .to_string(),
-    )
-}
-
-/// The schema a request asks for, without the `curator_` prefix.
-fn step(request: &Recorded) -> String {
-    request.json()["response_format"]["json_schema"]["name"]
-        .as_str()
-        .unwrap_or_default()
-        .trim_start_matches("curator_")
-        .to_owned()
-}
-
-fn user(request: &Recorded) -> String {
-    request.json()["messages"][1]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-fn system(request: &Recorded) -> String {
-    request.json()["messages"][0]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-fn summary() -> Reply {
-    chat(&json!({
-        "title": "Riunione",
-        "summary": "Il team fa il punto sul lavoro della settimana e sulle prossime scadenze.",
-        "key_points": [{"text": "Punto della situazione.", "time": "00:00:01"}]
-    }))
-}
-
-/// The filter keeps every candidate.
-fn keep_all(request: &Recorded) -> Reply {
-    let user = user(request);
-    let (_, list) = user.split_once("\nCANDIDATES\n").unwrap();
-    let candidates: Value = serde_json::from_str(list).unwrap();
-    let verdicts = |kind: &str| -> Vec<Value> {
-        candidates[kind]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| json!({"index": c["index"], "keep": true, "reason": "Impegno chiaro con un responsabile.", "confidence": 0.9}))
-            .collect()
-    };
-    chat(&json!({"actions": verdicts("actions"), "requirements": verdicts("requirements")}))
-}
-
-/// The id the assignment prompt gives the project called `name` (`p1`…).
-fn prompt_id(request: &Recorded, name: &str) -> String {
-    let system = system(request);
-    let line = system
-        .lines()
-        .find(|l| l.starts_with("- p") && l.contains(&format!(": {name}")))
-        .unwrap_or_else(|| panic!("{name} is not listed:\n{system}"));
-    line[2..].split(':').next().unwrap().to_owned()
 }
 
 fn assignment(projects: &[(String, f64)]) -> Reply {
@@ -291,10 +146,6 @@ fn extraction_with_decisions(people: Value, decisions: Value, actions: Value) ->
     }))
 }
 
-fn person(name: &str, evidence: &str) -> Value {
-    json!({"name": name, "role": null, "evidence": evidence, "confidence": 0.95})
-}
-
 fn person_with_role(name: &str, role: &str, evidence: &str) -> Value {
     json!({"name": name, "role": role, "evidence": evidence, "confidence": 0.95})
 }
@@ -307,16 +158,6 @@ fn decision(text: &str, evidence: &str, confidence: f64) -> Value {
 fn action(text: &str, owner: &str, status: &str, evidence: &str, confidence: f64) -> Value {
     json!({"text": text, "owner": owner, "status": status, "due_on": null, "evidence": evidence,
            "confidence": confidence, "project": null})
-}
-
-/// The JSON list after a heading of the linking request.
-fn linking_list(request: &Recorded, heading: &str) -> Value {
-    let user = user(request);
-    let start = user.find(heading).unwrap() + heading.len();
-    let rest = &user[start..];
-    let rest = rest.split_once('\n').unwrap().1;
-    let end = rest.find("\n\n").unwrap_or(rest.len());
-    serde_json::from_str(&rest[..end]).unwrap()
 }
 
 fn id_of(list: &Value, text: &str) -> String {
@@ -340,15 +181,6 @@ fn id_exact(list: &Value, text: &str) -> String {
         .as_str()
         .unwrap()
         .to_owned()
-}
-
-fn links(rows: &[(&str, &str, &str, f64)]) -> Reply {
-    let links: Vec<Value> = rows
-        .iter()
-        .map(|(new, known, relation, confidence)| json!({"new_id": new, "known_id": known, "relation": relation,
-                                                          "confidence": confidence, "reason": "È la stessa attività."}))
-        .collect();
-    chat(&json!({"links": links}))
 }
 
 /// The confidence the fake model gives: unsure until `sure` is set.
@@ -385,7 +217,7 @@ fn actions_with_text(library: &Library, text: &str) -> Vec<Item> {
 }
 
 fn project(library: &mut Library, name: &str) -> Id {
-    create(
+    user_creates(
         library,
         TargetKind::Project,
         json!({"name": name, "description": "Lancio del nuovo prodotto."}),
@@ -722,7 +554,6 @@ fn a_close_action_with_another_owner_is_left_out() {
     assert!(library.open_doubts().unwrap().is_empty());
 }
 
-const PLAN: &str = "Sono Paola Neri, preparo io il piano di comunicazione di Orsa entro venerdì.";
 const PLAN_TEXT: &str = "Preparare il piano di comunicazione di Orsa";
 
 /// The first meeting of the plan: Paola opens the action, sure of it.
@@ -835,7 +666,6 @@ fn a_closing_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
     assert!(library.open_doubts().unwrap().is_empty());
 }
 
-const PLAN_WIDER: &str = "Paola: il piano di comunicazione di Orsa va esteso anche alla stampa.";
 const PLAN_PRINT: &str = "Preparare il piano di comunicazione di Orsa anche per la stampa";
 const PLAN_PRINT_REWORDED: &str = "Preparare il piano di comunicazione di Orsa con la stampa";
 
@@ -1505,7 +1335,6 @@ fn a_rewording_refused_on_a_doubt_is_not_applied_on_its_own_by_a_later_read() {
     assert!(library.open_doubts().unwrap().is_empty());
 }
 
-const DATE: &str = "Il lancio di Orsa è fissato al 12 maggio.";
 const NEW_DATE: &str = "Il lancio di Orsa slitta al 19 maggio per il collaudo.";
 
 /// X-02 for a replacement: the new decision is sure, replacing the old one is not; "no"
@@ -1650,12 +1479,12 @@ fn a_name_two_people_go_by_makes_one_new_person_however_often_it_is_read() {
     let setup = Setup::new(&server);
     let (rossi, ids) = {
         let mut library = setup.lib();
-        let rossi = create(
+        let rossi = user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Rossi", "aliases": ["Marco"]}),
         );
-        create(
+        user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Bianchi", "aliases": ["Marco"]}),
@@ -1726,7 +1555,7 @@ fn a_second_read_does_not_give_a_longer_name_to_a_person_it_mentioned() {
     let setup = Setup::new(&server);
     let (rossi, id) = {
         let mut library = setup.lib();
-        let rossi = create(
+        let rossi = user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Rossi", "aliases": ["Marco"]}),
@@ -1767,7 +1596,7 @@ fn a_second_read_does_not_give_a_shared_name_to_someone_it_names_otherwise() {
     let id = {
         let mut library = setup.lib();
         for name in ["Marco Rossi", "Marco Bianchi"] {
-            create(
+            user_creates(
                 &mut library,
                 TargetKind::Person,
                 json!({"name": name, "aliases": ["Marco"]}),
@@ -1813,12 +1642,12 @@ fn an_owner_named_like_two_people(answer_is_rossi: bool) {
     let setup = Setup::new(&server);
     let (rossi, id) = {
         let mut library = setup.lib();
-        let rossi = create(
+        let rossi = user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Rossi", "aliases": ["Marco"]}),
         );
-        create(
+        user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Bianchi", "aliases": ["Marco"]}),
@@ -1880,12 +1709,12 @@ fn the_users_answer_about_a_name_holds_when_the_meeting_also_says_the_full_name(
     let setup = Setup::new(&server);
     let (rossi, id) = {
         let mut library = setup.lib();
-        let rossi = create(
+        let rossi = user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Rossi", "aliases": ["Marco"]}),
         );
-        create(
+        user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Bianchi", "aliases": ["Marco"]}),
@@ -2048,12 +1877,12 @@ fn an_owner_another_source_handed_over_to_is_not_named_by_this_one() {
     let (bianchi, ids) = {
         let mut library = setup.lib();
         project(&mut library, "Orsa");
-        create(
+        user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Rossi", "aliases": ["Marco"]}),
         );
-        let bianchi = create(
+        let bianchi = user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Bianchi", "aliases": ["Marco"]}),
@@ -2180,7 +2009,7 @@ fn a_person_the_user_removed_stays_removed_when_the_model_changes_the_role() {
 
     // Read again with the first role, once someone else goes by "Giulia": the name gets
     // no alias this time.
-    create(
+    user_creates(
         &mut setup.lib(),
         TargetKind::Person,
         json!({"name": "Giulia Neri", "aliases": ["Giulia"]}),
@@ -2223,16 +2052,6 @@ fn a_person_the_user_removed_stays_removed_when_the_model_changes_the_role() {
     );
 }
 
-/// The quotes of a person, as their page shows them.
-fn quotes_of(library: &Library, person: Id) -> Vec<String> {
-    library
-        .person_evidence(person)
-        .unwrap()
-        .into_iter()
-        .map(|e| e.quote)
-        .collect()
-}
-
 const OPENS: &str = "Marco Rossi apre la riunione con Luca Bianchi del fornitore.";
 const CLOSES: &str = "Marco Rossi chiude la riunione e Luca Bianchi conferma.";
 
@@ -2256,7 +2075,7 @@ fn undoing_a_mention_refuses_it_from_that_source_only() {
     let setup = Setup::new(&server);
     let (rossi, bianchi, ids) = {
         let mut library = setup.lib();
-        let rossi = create(
+        let rossi = user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Rossi"}),
@@ -3020,7 +2839,7 @@ fn decision_said_to_stand(setup: &Setup, orsa: Id, meeting: Id) -> Id {
         .unwrap()
         .item
         .id;
-    let newer = create(
+    let newer = user_creates(
         &mut library,
         TargetKind::Item,
         json!({"kind": "decision", "text": "Il lancio di Orsa è a giugno",
@@ -3987,7 +3806,7 @@ fn an_update_quoted_across_a_refused_one_is_recorded_not_dropped() {
     let meeting = {
         let mut library = setup.lib();
         project(&mut library, "Orsa");
-        create(
+        user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Luca Bianchi"}),
@@ -4061,12 +3880,12 @@ fn a_short_name_beside_a_surname(surname_first: bool) {
     let setup = Setup::new(&server);
     let (rossi, id) = {
         let mut library = setup.lib();
-        let rossi = create(
+        let rossi = user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Rossi", "aliases": ["Marco"]}),
         );
-        create(
+        user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Bianchi", "aliases": ["Marco"]}),
@@ -4820,12 +4639,12 @@ fn a_person_answered_as_someone_else_is_found_by_that_name_afterwards() {
     let setup = Setup::new(&server);
     let (rossi, ids) = {
         let mut library = setup.lib();
-        create(
+        user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Anna Bianchi"}),
         );
-        let rossi = create(
+        let rossi = user_creates(
             &mut library,
             TargetKind::Person,
             json!({"name": "Marco Rossi"}),

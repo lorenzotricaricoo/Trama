@@ -8,9 +8,11 @@ import type { SearchResult, SourceRow } from '../notes/api';
 import { CommandBar, type CommandBarState } from '../shell/CommandBar';
 import { HomeScreen } from './HomeScreen';
 import { SourcesScreen } from './SourcesScreen';
+import { changed, commands, fakeCore, unexpected } from '../test/core';
+import { project, sourceRow } from '../test/fixtures';
 
 /** A core in memory, behind the same commands as `notes.rs`. */
-const core = vi.hoisted(() => ({
+const core = {
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   rows: [] as SourceRow[],
   results: [] as SearchResult[],
@@ -23,12 +25,14 @@ const core = vi.hoisted(() => ({
   /** A page after the first fails while set. */
   failMore: false,
   handlers: new Map<string, (event: { payload: unknown }) => void>(),
-}));
+};
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => true,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
+vi.mock('@tauri-apps/api/event', () => import('../test/core').then((m) => m.eventModule));
+
+fakeCore(
+  core,
+  (cmd, args) => {
     if (core.fails.has(cmd)) return Promise.reject(new Error(`${cmd} failed`));
     switch (cmd) {
       case 'list_sources': {
@@ -81,51 +85,29 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'list_doubts':
         return Promise.resolve([]);
       default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
+        return unexpected(cmd);
     }
-  }),
-}));
-
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
-    core.handlers.set(name, handler);
-    return Promise.resolve(() => {});
-  }),
-}));
+  },
+  { listeners: core.handlers },
+);
 
 /** Announces a change of the knowledge, as the core does after a write. */
-let revision = 0;
-function changed(kinds: string[]) {
-  revision += 1;
-  act(() => core.handlers.get('knowledge')?.({ payload: { revision, kinds } }));
-}
-
 const NOW = Date.now();
 
-function row(overrides: Partial<SourceRow> & Pick<SourceRow, 'id' | 'kind'>): SourceRow {
-  return {
-    title: '',
-    occurredAt: NOW,
-    updatedAt: NOW,
-    preview: null,
-    status: overrides.kind === 'meeting' ? 'ready' : null,
-    durationMs: null,
-    trashBlocked: null,
-    ...overrides,
-  };
-}
-
-const SYNC = row({ id: 'm1', kind: 'meeting', title: 'Roadmap sync', durationMs: 48 * 60_000 });
-const BUSY = row({
+const SYNC = sourceRow(NOW, {
+  id: 'm1',
+  kind: 'meeting',
+  title: 'Roadmap sync',
+  durationMs: 48 * 60_000,
+});
+const BUSY = sourceRow(NOW, {
   id: 'm2',
   kind: 'meeting',
   title: 'Weekly',
   status: 'processing',
   trashBlocked: 'transcribing',
 });
-const NOTE = row({ id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
-
-const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+const NOTE = sourceRow(NOW, { id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
 
 beforeEach(() => {
   core.calls.length = 0;
@@ -137,23 +119,9 @@ beforeEach(() => {
   core.failMore = false;
 });
 
-function project(id: string, name: string, color: Project['color']): Project {
-  return {
-    id,
-    name,
-    description: '',
-    icon: 'rocket-launch',
-    color,
-    aliases: [],
-    archived: false,
-    createdAt: NOW,
-    updatedAt: NOW,
-  };
-}
-
-const ATLAS = project('atlas', 'Atlas', 'pc2');
-const ORION = project('orion', 'Orion', 'pc4');
-const VEGA = project('vega', 'Vega', 'pc5');
+const ATLAS = project(NOW, { id: 'atlas', name: 'Atlas', icon: 'rocket-launch', color: 'pc2' });
+const ORION = project(NOW, { id: 'orion', name: 'Orion', icon: 'rocket-launch', color: 'pc4' });
+const VEGA = project(NOW, { id: 'vega', name: 'Vega', icon: 'rocket-launch', color: 'pc5' });
 
 function showSources(jobs: Job[] = [], projects: Project[] | null = null) {
   const user = userEvent.setup();
@@ -412,7 +380,7 @@ describe('Sources', () => {
     const list = await screen.findByRole('grid', { name: 'Sources' });
     expect(within(list).getAllByRole('row')).toHaveLength(3);
     const listed = commands('list_sources').length;
-    core.rows = [...core.rows, row({ id: 'n2', kind: 'note', preview: 'A new idea' })];
+    core.rows = [...core.rows, sourceRow(NOW, { id: 'n2', kind: 'note', preview: 'A new idea' })];
     // A change of the items only does not concern the list.
     changed(['items']);
     expect(commands('list_sources')).toHaveLength(listed);
@@ -451,9 +419,9 @@ describe('Sources: Show more', () => {
     SYNC,
     BUSY,
     NOTE,
-    row({ id: 'n2', kind: 'note', preview: 'A second idea' }),
-    row({ id: 'm3', kind: 'meeting', title: 'Retro' }),
-    row({ id: 'n3', kind: 'note', preview: 'A third idea' }),
+    sourceRow(NOW, { id: 'n2', kind: 'note', preview: 'A second idea' }),
+    sourceRow(NOW, { id: 'm3', kind: 'meeting', title: 'Retro' }),
+    sourceRow(NOW, { id: 'n3', kind: 'note', preview: 'A third idea' }),
   ];
   const listed = () =>
     within(screen.getByRole('grid', { name: 'Sources' }))

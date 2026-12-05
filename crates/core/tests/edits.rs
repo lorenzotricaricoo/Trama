@@ -1,86 +1,19 @@
 //! The user's edits of the knowledge (`trama_core::knowledge::edits`): the rules the
 //! desktop shell used to hold (#229), with the tests that came with them.
 
+mod common;
+
 use std::sync::{Arc, Mutex};
 
-use serde_json::{Value, json};
+use common::knowledge::{create, meeting, mentioned, said};
+use common::open;
+use serde_json::json;
 use trama_core::knowledge::edits::{self, EditError, MAX_ALIASES, MAX_NAME_CHARS};
 use trama_core::knowledge::{live_person, live_project};
 use trama_core::storage::{
-    Actor, EvidenceRole, Fields, Id, ItemFilter, ItemState, KnowledgeKind, Library, NewChange,
-    NewEvidence, NewSegment, Operation, ProjectColor, Role, TargetKind, Version,
+    Actor, EvidenceRole, Id, ItemFilter, ItemState, KnowledgeKind, Library, NewChange, Operation,
+    ProjectColor, TargetKind,
 };
-
-fn open() -> (tempfile::TempDir, Library) {
-    let dir = tempfile::TempDir::new().unwrap();
-    let library = Library::open(dir.path()).unwrap();
-    (dir, library)
-}
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
-
-fn create(library: &mut Library, actor: Actor, kind: TargetKind, values: Value) -> Id {
-    library
-        .apply_change(NewChange::create(actor, kind, fields(values)))
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
-}
-
-/// A meeting transcribed into the given lines, a minute apart, with its version.
-fn meeting(library: &mut Library, lines: &[&str]) -> (Id, Version) {
-    let source = library.create_meeting("en", 1_000).unwrap();
-    let segments: Vec<NewSegment> = lines
-        .iter()
-        .enumerate()
-        .map(|(i, text)| NewSegment {
-            role: Role::Others,
-            start_ms: 60_000 * (i as i64 + 1),
-            end_ms: 60_000 * (i as i64 + 1) + 900,
-            text: (*text).to_owned(),
-        })
-        .collect();
-    let version = library
-        .complete_transcription(source.id, "test", &segments)
-        .unwrap();
-    (source.id, version)
-}
-
-fn said(library: &Library, version: &Version, line: usize, role: EvidenceRole) -> NewEvidence {
-    let segment = &library.segments(version.id).unwrap()[line];
-    NewEvidence {
-        role,
-        version_id: version.id,
-        segment_id: Some(segment.id),
-        recording_note_id: None,
-        char_start: None,
-        char_end: None,
-        quote: segment.text.clone(),
-    }
-}
-
-/// A person created by the curator with a quote that mentions them.
-fn mentioned(library: &mut Library, name: &str, quote: NewEvidence) -> Id {
-    library
-        .apply_change(
-            NewChange::create(
-                Actor::Curator,
-                TargetKind::Person,
-                fields(json!({ "name": name })),
-            )
-            .with_evidence(vec![quote]),
-        )
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
-}
 
 /// How many items a project has, the items of those merged into it included.
 fn project_items(library: &Library, project: Id) -> usize {

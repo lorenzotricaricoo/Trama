@@ -7,9 +7,10 @@ import type { Project, SourceKnowledge } from '../knowledge/api';
 import type { RecordingNote } from '../recording/api';
 import type { KeyPoint, Meeting, Summary } from './api';
 import MeetingScreen from './MeetingScreen';
+import { changed as notify, commands, fakeCore, listener, unexpected } from '../test/core';
 
 /** A core in memory, behind the same commands as `meetings.rs` and `summary.rs`. */
-const core = vi.hoisted(() => ({
+const core = {
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   meeting: null as Meeting | null,
   summary: null as Summary | null,
@@ -21,81 +22,69 @@ const core = vi.hoisted(() => ({
   meetingError: null as string | null,
   /** `cancel_job` fails while set. */
   cancelFails: false,
-  /** The `knowledge` listener: once for the whole window, so it outlives each test. */
-  listener: undefined as
-    ((event: { payload: { revision: number; kinds: string[] } }) => void) | undefined,
-  revision: 0,
-}));
+};
 
 const MEETING_ID = 'meeting-1';
 
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn((event: string, handler: NonNullable<typeof core.listener>) => {
-    if (event === 'knowledge') core.listener = handler;
-    return Promise.resolve(() => {});
-  }),
-}));
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
+vi.mock('@tauri-apps/api/event', () => import('../test/core').then((m) => m.eventModule));
 
-/** The core commits a change of `kinds`, as a job or the curator does. */
+/**
+ * The core commits a change of `kinds`, as a job or the curator does, once the screen listens.
+ * The `knowledge` listener is once for the whole window, so it outlives each test.
+ */
 const changed = async (...kinds: string[]) => {
-  await waitFor(() => expect(core.listener).toBeDefined());
-  act(() => core.listener?.({ payload: { revision: ++core.revision, kinds } }));
+  await waitFor(() => expect(listener('knowledge')).toBeDefined());
+  notify(kinds);
 };
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => true,
-  convertFileSrc: (path: string) => `asset://localhost${path}`,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
-    switch (cmd) {
-      case 'get_meeting':
-        return core.meetingError === null
-          ? Promise.resolve(core.meeting)
-          : Promise.reject(core.meetingError);
-      case 'source_summary':
-        return Promise.resolve(core.summary);
-      case 'recording_notes':
-        return Promise.resolve([...core.notes]);
-      case 'library_settings':
-        return Promise.resolve({ audioRetention: 'never' });
-      case 'set_source_title': {
-        const title = String(args.title);
-        return Promise.resolve({
-          sourceId: MEETING_ID,
-          title: title || 'Generated title',
-          titleOrigin: title ? 'user' : 'auto',
-        });
-      }
-      case 'edit_summary':
-        return Promise.resolve({
-          ...core.summary,
-          body: args.body,
-          keyPoints: (args.keyPoints as KeyPoint[]).filter((point) => point.text.trim()),
-          model: 'user',
-        });
-      case 'retranscribe':
-      case 'retry_job':
-        return Promise.resolve({ id: 'job-2' });
-      case 'cancel_job':
-        return core.cancelFails
-          ? Promise.reject(new Error('only queued or running jobs can be cancelled'))
-          : Promise.resolve({ id: args.id, state: 'cancelled' });
-      case 'get_source_knowledge':
-        return core.knowledgeFails
-          ? Promise.reject(new Error('storage'))
-          : Promise.resolve(core.knowledge);
-      case 'assign_source_project':
-      case 'unassign_source_project':
-        return Promise.resolve('change-1');
-      case 'undo_change':
-        return Promise.resolve(null);
-      default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
+fakeCore(core, (cmd, args) => {
+  switch (cmd) {
+    case 'get_meeting':
+      return core.meetingError === null
+        ? Promise.resolve(core.meeting)
+        : Promise.reject(core.meetingError);
+    case 'source_summary':
+      return Promise.resolve(core.summary);
+    case 'recording_notes':
+      return Promise.resolve([...core.notes]);
+    case 'library_settings':
+      return Promise.resolve({ audioRetention: 'never' });
+    case 'set_source_title': {
+      const title = String(args.title);
+      return Promise.resolve({
+        sourceId: MEETING_ID,
+        title: title || 'Generated title',
+        titleOrigin: title ? 'user' : 'auto',
+      });
     }
-  }),
-}));
-
-const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+    case 'edit_summary':
+      return Promise.resolve({
+        ...core.summary,
+        body: args.body,
+        keyPoints: (args.keyPoints as KeyPoint[]).filter((point) => point.text.trim()),
+        model: 'user',
+      });
+    case 'retranscribe':
+    case 'retry_job':
+      return Promise.resolve({ id: 'job-2' });
+    case 'cancel_job':
+      return core.cancelFails
+        ? Promise.reject(new Error('only queued or running jobs can be cancelled'))
+        : Promise.resolve({ id: args.id, state: 'cancelled' });
+    case 'get_source_knowledge':
+      return core.knowledgeFails
+        ? Promise.reject(new Error('storage'))
+        : Promise.resolve(core.knowledge);
+    case 'assign_source_project':
+    case 'unassign_source_project':
+      return Promise.resolve('change-1');
+    case 'undo_change':
+      return Promise.resolve(null);
+    default:
+      return unexpected(cmd);
+  }
+});
 
 function meeting(overrides: Partial<Meeting> = {}): Meeting {
   return {

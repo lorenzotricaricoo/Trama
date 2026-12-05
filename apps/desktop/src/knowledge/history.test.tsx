@@ -2,12 +2,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
-import type { SourceRow } from '../notes/api';
 import type { CuratorNote, HistoryEntry, Item, ProjectPage } from './api';
 import ProjectScreen from './ProjectScreen';
+import { commands, fakeCore, unexpected } from '../test/core';
+import { sourceRow } from '../test/fixtures';
 
 /** A core in memory, behind the same commands as `knowledge.rs` and `history.rs`. */
-const core = vi.hoisted(() => ({
+const core = {
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   page: null as unknown,
   history: [] as unknown[],
@@ -15,55 +16,46 @@ const core = vi.hoisted(() => ({
   failing: new Set<string>(),
   /** When set, undos wait here until the test lets them finish. */
   held: null as (() => void)[] | null,
-}));
+};
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => true,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
-    if (core.failing.has(cmd)) return Promise.reject(new Error(`${cmd} failed`));
-    switch (cmd) {
-      case 'get_project_page':
-        return Promise.resolve(core.page);
-      case 'get_project_history':
-        return Promise.resolve(core.history);
-      case 'set_action_closed':
-        return Promise.resolve('close-1');
-      case 'add_curator_note':
-        return Promise.resolve('note-1');
-      case 'edit_curator_note':
-        return Promise.resolve('edit-1');
-      case 'remove_curator_note':
-        return Promise.resolve('remove-1');
-      case 'undo_change':
-        if (core.held) {
-          const held = core.held;
-          return new Promise<void>((resolve) => held.push(resolve));
-        }
-        return Promise.resolve();
-      case 'redo_change':
-        return Promise.resolve();
-      default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
-    }
-  }),
-}));
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
 
-const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+fakeCore(core, (cmd) => {
+  if (core.failing.has(cmd)) return Promise.reject(new Error(`${cmd} failed`));
+  switch (cmd) {
+    case 'get_project_page':
+      return Promise.resolve(core.page);
+    case 'get_project_history':
+      return Promise.resolve(core.history);
+    case 'set_action_closed':
+      return Promise.resolve('close-1');
+    case 'add_curator_note':
+      return Promise.resolve('note-1');
+    case 'edit_curator_note':
+      return Promise.resolve('edit-1');
+    case 'remove_curator_note':
+      return Promise.resolve('remove-1');
+    case 'undo_change':
+      if (core.held) {
+        const held = core.held;
+        return new Promise<void>((resolve) => held.push(resolve));
+      }
+      return Promise.resolve();
+    case 'redo_change':
+      return Promise.resolve();
+    default:
+      return unexpected(cmd);
+  }
+});
 
 const at = (hour: number) => new Date(2026, 10, 27, hour, 5).getTime();
 
-const KICKOFF: SourceRow = {
+const KICKOFF = sourceRow(at(9), {
   id: 'kickoff',
   kind: 'meeting',
   title: 'Atlas kickoff',
-  occurredAt: at(9),
-  updatedAt: at(9),
-  preview: null,
-  status: 'ready',
   durationMs: 40 * 60_000,
-  trashBlocked: null,
-};
+});
 
 function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): Item {
   return {

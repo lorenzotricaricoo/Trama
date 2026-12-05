@@ -5,20 +5,25 @@ import { I18nProvider } from '../i18n/I18nProvider';
 import { createBundle, createTranslate } from '../i18n/catalogs';
 import type { SourceRow } from '../notes/api';
 import { Sidebar } from '../shell/Sidebar';
+import type { PersonRow, ProjectRow } from '../knowledge/api';
 import type { DoubtCard } from './api';
 import { choices, dragOutcome, question } from './choices';
 import DoubtsScreen from './DoubtsScreen';
+import { type Call, changed, commands, fakeCore, listener, unexpected } from '../test/core';
+import { personRow, projectRow } from '../test/fixtures';
 
-/** A core in memory, behind the same commands as `doubts.rs`. */
-const core = vi.hoisted(() => ({
-  calls: [] as { cmd: string; args: Record<string, unknown> }[],
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
+vi.mock('@tauri-apps/api/event', () => import('../test/core').then((m) => m.eventModule));
+
+/**
+ * A core in memory, behind the same commands as `doubts.rs`. The `knowledge` listener is
+ * once for the whole window, so it outlives each test.
+ */
+const core = {
+  calls: [] as Call[],
   doubts: [] as { id: string; state?: string }[],
   /** Whether the screen runs as in the app, listening to the `knowledge` event. */
   tauri: false,
-  /** The `knowledge` listener: once for the whole window, so it outlives each test. */
-  knowledge: undefined as
-    ((event: { payload: { revision: number; kinds: string[] } }) => void) | undefined,
-  revision: 0,
   /** Commands that fail, as `cmd` or `cmd:id`. */
   failing: new Set<string>(),
   /** Commands that fail once with an error code, as the core says it. */
@@ -31,14 +36,13 @@ const core = vi.hoisted(() => ({
   /** The doubts the core answers together with one (the same new project). */
   together: new Map<string, string[]>(),
   /** What `list_people` and `list_projects` give the picker. */
-  people: [] as Record<string, unknown>[],
-  projects: [] as Record<string, unknown>[],
-}));
+  people: [] as PersonRow[],
+  projects: [] as ProjectRow[],
+};
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => core.tauri,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
+fakeCore(
+  core,
+  (cmd, args) => {
     if (core.failing.has(cmd) || core.failing.has(`${cmd}:${String(args.id)}`)) {
       return Promise.reject(new Error(`${cmd} failed`));
     }
@@ -82,25 +86,15 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'unanswer_doubt':
         return Promise.resolve([String(args.id), ...(core.together.get(String(args.id)) ?? [])]);
       default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
+        return unexpected(cmd);
     }
-  }),
-}));
+  },
+  { tauri: () => core.tauri },
+);
 
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn((event: string, handler: NonNullable<typeof core.knowledge>) => {
-    if (event === 'knowledge') core.knowledge = handler;
-    return Promise.resolve(() => {});
-  }),
-}));
-
-/** The core says the knowledge changed, as at the end of a run of the curator. */
-const changed = (...kinds: string[]) =>
-  act(() => core.knowledge?.({ payload: { revision: ++core.revision, kinds } }));
-const doubtsChanged = () => changed('doubts');
-const listening = () => waitFor(() => expect(core.knowledge).toBeDefined());
-
-const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+/** The core says the doubts changed, as at the end of a run of the curator. */
+const doubtsChanged = () => changed(['doubts']);
+const listening = () => waitFor(() => expect(listener('knowledge')).toBeDefined());
 
 const t = createTranslate(createBundle('en'));
 
@@ -261,43 +255,18 @@ const STALE_ACTION = doubt({
   },
 });
 
-const person = (id: string, name: string, role = '', aliases: string[] = []) => ({
-  id,
-  name,
-  role,
-  isMe: false,
-  aliases,
-  openActions: 0,
-  mentions: 0,
-});
-
 const PEOPLE = [
-  person('marco', 'Marco Bassi', 'Sales'),
-  person('mb', 'Marco B.'),
-  person('anna', 'Anna Rossi', 'Design lead', ['Annina']),
-  person('luca', 'Luca Verdi', 'Engineering'),
+  personRow('marco', 'Marco Bassi', 'Sales'),
+  personRow('mb', 'Marco B.'),
+  personRow('anna', 'Anna Rossi', 'Design lead', ['Annina']),
+  personRow('luca', 'Luca Verdi', 'Engineering'),
 ];
 
-const project = (id: string, name: string, archived = false) => ({
-  id,
-  name,
-  description: '',
-  icon: 'cube',
-  color: 'pc3',
-  aliases: [],
-  archived,
-  createdAt: 1,
-  updatedAt: 1,
-  decisions: 0,
-  openActions: 0,
-  sources: 0,
-});
-
 const PROJECTS = [
-  project('orsa', 'Orsa'),
-  project('website', 'Website'),
-  project('legal', 'Legal review'),
-  project('old', 'Old intranet', true),
+  projectRow(1, { id: 'orsa', name: 'Orsa', icon: 'cube', color: 'pc3' }),
+  projectRow(1, { id: 'website', name: 'Website', icon: 'cube', color: 'pc3' }),
+  projectRow(1, { id: 'legal', name: 'Legal review', icon: 'cube', color: 'pc3' }),
+  projectRow(1, { id: 'old', name: 'Old intranet', icon: 'cube', color: 'pc3', archived: true }),
 ];
 
 /** The same-person card, with the people it is about left out of the picker. */
@@ -754,7 +723,7 @@ describe('Doubts listed again, and answers that fail', () => {
       },
     });
     core.doubts = [renamed, SAME_PERSON];
-    changed('projects');
+    changed(['projects']);
     expect(await heading('Create the project “Renewals”?')).toBeInTheDocument();
     expect(screen.getByText('1 of 2')).toBeInTheDocument();
   });

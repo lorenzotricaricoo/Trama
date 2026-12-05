@@ -3,19 +3,23 @@
 //! The real files are checked by the `#[ignore]`d tests at the end:
 //! `cargo test -p trama-core --test models -- --ignored`.
 
+mod common;
+
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use common::events::Events;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use trama_core::models::*;
 
+/// How long to wait for an event here: this file kept its own wait, not
+/// `common::events::PATIENCE` (15 s), when the event helpers were shared.
 const PATIENCE: Duration = Duration::from_secs(10);
 const PLENTY: u64 = u64::MAX / 2;
 
@@ -629,36 +633,6 @@ fn removing_deletes_the_model_and_partial_files() {
 
 // --- Manager -----------------------------------------------------------------------
 
-struct Events(Receiver<ModelStatus>);
-
-impl Events {
-    fn sink() -> (Arc<dyn ModelEventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |status: ModelStatus| {
-            let _ = tx.lock().unwrap().send(status);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
-    #[track_caller]
-    fn wait_for(&self, want: impl Fn(&ModelStatus) -> bool) -> Vec<ModelStatus> {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(status) = self.0.recv_timeout(left) else {
-                panic!("status not received; seen: {seen:#?}");
-            };
-            let done = want(&status);
-            seen.push(status);
-            if done {
-                return seen;
-            }
-        }
-    }
-}
-
 fn is(state: ModelState) -> impl Fn(&ModelStatus) -> bool {
     move |status| status.state == state
 }
@@ -667,7 +641,7 @@ fn is(state: ModelState) -> impl Fn(&ModelStatus) -> bool {
 fn the_manager_downloads_in_the_background() {
     let fx = fixture();
     fx.server.with(|s| s.hold_after = Some(100_000));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::model_sink(PATIENCE);
     let manager = ModelManager::new(fx.store(), sink);
     assert_eq!(manager.status().unwrap().state, ModelState::Missing);
 
@@ -697,7 +671,7 @@ fn the_manager_downloads_in_the_background() {
 fn the_manager_cancels_and_resumes() {
     let fx = fixture();
     fx.server.with(|s| s.hold_after = Some(300_000));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::model_sink(PATIENCE);
     let manager = ModelManager::new(fx.store(), sink);
 
     manager.download().unwrap();
@@ -727,7 +701,7 @@ fn the_manager_reports_a_failed_download() {
     fx.server.with(|s| {
         s.files.remove("/small.txt");
     });
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::model_sink(PATIENCE);
     let manager = ModelManager::new(fx.store(), sink);
 
     manager.download().unwrap();
@@ -742,7 +716,7 @@ fn the_manager_reports_a_failed_download() {
 fn the_manager_removes_the_model_even_while_downloading() {
     let fx = fixture();
     fx.server.with(|s| s.hold_after = Some(100_000));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::model_sink(PATIENCE);
     let manager = ModelManager::new(fx.store(), sink);
 
     manager.download().unwrap();
@@ -763,7 +737,7 @@ fn the_manager_removes_the_model_even_while_downloading() {
 #[test]
 fn the_manager_verifies_the_model() {
     let fx = fixture();
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::model_sink(PATIENCE);
     let manager = ModelManager::new(fx.store(), sink);
     manager.download().unwrap();
     events.wait_for(is(ModelState::Ready));
@@ -787,14 +761,14 @@ fn a_fast_failure_is_the_last_event() {
     for _ in 0..50 {
         let fx = fixture();
         let store = ModelStore::new(&fx.root, fx.spec.clone()).with_free_space(|_| Ok(0));
-        let (sink, events) = Events::sink();
+        let (sink, events) = Events::model_sink(PATIENCE);
         let manager = ModelManager::new(store, sink);
 
         manager.download().unwrap();
         let seen = events.wait_for(|s| s.state != ModelState::Downloading);
         assert_eq!(seen.last().unwrap().error_code, Some("not_enough_space"));
         assert!(
-            events.0.recv_timeout(Duration::from_millis(5)).is_err(),
+            events.next_within(Duration::from_millis(5)).is_none(),
             "an event arrived after the outcome"
         );
         assert_eq!(
@@ -808,7 +782,7 @@ fn a_fast_failure_is_the_last_event() {
 fn concurrent_removals_both_delete_the_model() {
     let fx = fixture();
     fx.server.with(|s| s.hold_after = Some(100_000));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::model_sink(PATIENCE);
     let manager = Arc::new(ModelManager::new(fx.store(), sink));
     manager.download().unwrap();
     events.wait_for(|s| s.downloaded_bytes >= 100_000);
@@ -836,7 +810,7 @@ fn concurrent_removals_both_delete_the_model() {
 fn a_panic_in_the_download_is_reported_and_not_stuck() {
     let fx = fixture();
     let panicked = Arc::new(AtomicBool::new(false));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::model_sink(PATIENCE);
     let flag = Arc::clone(&panicked);
     let panicking: Arc<dyn ModelEventSink> = Arc::new(move |status: ModelStatus| {
         if status.state == ModelState::Downloading

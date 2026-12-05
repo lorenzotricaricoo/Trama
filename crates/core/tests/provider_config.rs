@@ -4,14 +4,12 @@
 mod common;
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use common::http::{MockServer, Reply};
+use common::llm::config_default_cap;
 use common::{MINUTE, library};
 use serde_json::json;
-use trama_core::providers::{
-    self, ClientConfig, ErrorKind, MemorySecrets, Message, RetryPolicy, Secret, SecretStore,
-};
+use trama_core::providers::{self, ErrorKind, MemorySecrets, Message, Secret, SecretStore};
 use trama_core::storage::{
     CatalogEntry, Library, ModelLimits, ModelTask, NewProvider, PROVIDER_KEY_SERVICE_PREFIX,
     SCHEMA_VERSION, StorageError,
@@ -33,17 +31,6 @@ fn entry(id: &str, context: Option<u32>, output: Option<u32>) -> CatalogEntry {
         limits: ModelLimits {
             context_tokens: context,
             max_output_tokens: output,
-        },
-    }
-}
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            ..RetryPolicy::default()
         },
     }
 }
@@ -415,7 +402,8 @@ fn refreshing_the_catalogue_reads_the_provider_and_stores_it() {
     .unwrap();
     let library = Arc::new(Mutex::new(library));
 
-    let models = providers::refresh_catalog(&library, &secrets, provider.id, config()).unwrap();
+    let models =
+        providers::refresh_catalog(&library, &secrets, provider.id, config_default_cap()).unwrap();
     assert_eq!(models.len(), 2);
     assert_eq!(models[0].model_id, "claude-haiku-5-5");
     assert_eq!(models[0].limits().max_output_tokens, Some(64_000));
@@ -444,7 +432,8 @@ fn a_failed_refresh_keeps_the_previous_catalogue() {
         .unwrap();
     let library = Arc::new(Mutex::new(library));
 
-    let err = providers::refresh_catalog(&library, &secrets, provider.id, config()).unwrap_err();
+    let err = providers::refresh_catalog(&library, &secrets, provider.id, config_default_cap())
+        .unwrap_err();
     assert_eq!(err.kind, ErrorKind::AuthFailed);
     let library = library.lock().unwrap();
     assert!(library.provider_model(provider.id, "kept").unwrap().listed);
@@ -454,7 +443,8 @@ fn a_failed_refresh_keeps_the_previous_catalogue() {
 fn a_task_without_a_usable_model_fails_with_a_code() {
     let (_dir, _clock, mut library) = library();
     let secrets = MemorySecrets::new();
-    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config()).unwrap_err();
+    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+        .unwrap_err();
     assert_eq!(err.code(), "no_model_for_task");
     assert!(!err.is_retryable());
 
@@ -472,7 +462,8 @@ fn a_task_without_a_usable_model_fails_with_a_code() {
     library
         .set_task_model(ModelTask::Summary, provider.id, "m")
         .unwrap();
-    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config()).unwrap_err();
+    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+        .unwrap_err();
     assert_eq!(err.code(), "limits_unknown");
 
     library
@@ -485,11 +476,13 @@ fn a_task_without_a_usable_model_fails_with_a_code() {
             },
         )
         .unwrap();
-    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config()).unwrap_err();
+    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+        .unwrap_err();
     assert_eq!(err.code(), "missing_key");
 
     providers::set_api_key(&secrets, &provider, &Secret::new(KEY)).unwrap();
-    let task = providers::task_client(&library, &secrets, ModelTask::Summary, config()).unwrap();
+    let task = providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+        .unwrap();
     assert_eq!(task.limits().context_tokens, Some(16_000));
 }
 
@@ -517,7 +510,8 @@ fn a_configured_task_calls_its_model() {
         .set_task_model(ModelTask::Summary, provider.id, "cheap")
         .unwrap();
 
-    let task = providers::task_client(&library, &secrets, ModelTask::Summary, config()).unwrap();
+    let task = providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+        .unwrap();
     let schema = providers::JsonSchema {
         name: "summary".into(),
         strict: true,
