@@ -1,31 +1,22 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useEffect, useState } from 'react';
+import { commands, type JobKind, type JobPayload } from '../bindings';
+import { allValues } from '../lib/values';
 
-export const JOB_KINDS = [
+export type { JobKind } from '../bindings';
+
+export const JOB_KINDS = allValues<JobKind>()([
   'transcribe',
   'summarize',
   'delete_audio',
   'curate',
   'maintain',
   'write_page',
-] as const;
-export type JobKind = (typeof JOB_KINDS)[number];
+]);
 
 /** A background job, as sent by the core (see `src-tauri/src/jobs.rs`). */
-export interface Job {
-  id: string;
-  kind: JobKind;
-  /** The source (or page, for `write_page`) the job works on; `null` for the curator's maintenance pass. */
-  targetId: string | null;
-  state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
-  attempts: number;
-  maxAttempts: number;
-  /** Error code, translated by the interface. */
-  errorCode: string | null;
-  /** Progress of a running job, from 0 to 1, when known. */
-  progress: number | null;
-}
+export type Job = JobPayload;
 
 /** Event the core sends for every job change. */
 export const JOB_EVENT = 'job';
@@ -40,7 +31,12 @@ export const JOBS_CHANGED_EVENT = 'jobs-changed';
 export const SOURCE_IN_TRASH = 'source_in_trash';
 
 /** The kinds of job the user can cancel from the interface (#200); the others are short or run on their own. */
-export const CANCELLABLE_KINDS = ['transcribe', 'summarize', 'curate', 'write_page'] as const;
+export const CANCELLABLE_KINDS = [
+  'transcribe',
+  'summarize',
+  'curate',
+  'write_page',
+] as const satisfies readonly JobKind[];
 export type CancellableKind = (typeof CANCELLABLE_KINDS)[number];
 
 /** A queued or running job. */
@@ -138,7 +134,8 @@ export function useJobs(): Job[] {
       updated = new Set<string>(),
     ) => {
       reads.add(updated);
-      return invoke<Job[]>('active_jobs')
+      return commands
+        .activeJobs()
         .then((read) => {
           if (!active) return;
           setJobs((current) => merge(current, read, updated));

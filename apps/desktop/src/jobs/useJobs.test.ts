@@ -130,7 +130,7 @@ describe('useJobs', () => {
     await waitFor(() => {
       expect(result.current).toHaveLength(1);
     });
-    expect(tauri.invoke).toHaveBeenCalledWith('active_jobs');
+    expect(tauri.invoke).toHaveBeenCalledWith('active_jobs', undefined, undefined);
 
     emit(job({ state: 'running', attempts: 1, progress: 0 }));
     emit(job({ state: 'running', attempts: 1, progress: 0.62 }));

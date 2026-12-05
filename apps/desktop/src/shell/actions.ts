@@ -1,6 +1,7 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useEffect, useState } from 'react';
+import { commands, type MenuState as CoreMenuState } from '../bindings';
 import { SHORTCUTS, useShortcuts, type ShortcutId } from './shortcuts';
 
 /**
@@ -141,18 +142,14 @@ export function useShellActions(
 }
 
 /** What the native menu shows for the shell commands (see `set_menu_state`). */
-export interface MenuState {
-  enabled: ActionId[];
-  recording: boolean;
-  sidebarCollapsed: boolean;
-}
+export type MenuState = Omit<CoreMenuState, 'enabled'> & { enabled: ActionId[] };
 
 /** Keeps the native menu in step: disabled items, Record or Stop, Show or Hide Sidebar. */
 export function useMenuState(state: MenuState) {
   const key = JSON.stringify(state);
   useEffect(() => {
     if (!isTauri()) return;
-    invoke('set_menu_state', { state: JSON.parse(key) as MenuState }).catch((error: unknown) => {
+    commands.setMenuState(JSON.parse(key) as MenuState).catch((error: unknown) => {
       console.error('Cannot update the menu', error);
     });
   }, [key]);

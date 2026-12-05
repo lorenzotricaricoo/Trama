@@ -72,7 +72,7 @@ describe('useCuratorBacklog', () => {
     await waitFor(() => {
       expect(result.current.backlog?.done).toBe(33);
     });
-    expect(tauri.invoke).toHaveBeenCalledWith('curator_backlog_progress');
+    expect(tauri.invoke).toHaveBeenCalledWith('curator_backlog_progress', undefined, undefined);
 
     // Progress steps and other kinds of jobs don't change it.
     rerender({ jobs: [job({ progress: 0.4 }), job({ id: 'job-2', kind: 'summarize' })] });

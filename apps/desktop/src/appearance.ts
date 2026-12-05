@@ -1,12 +1,15 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '@tauri-apps/api/core';
 import { useSyncExternalStore } from 'react';
+import { commands, type Accent, type Theme } from './bindings';
+import { allValues } from './lib/values';
+
+export type { Accent, Theme } from './bindings';
 
 /** Themes of Settings › General; `system` follows macOS. */
-export const THEMES = ['system', 'light', 'dark'] as const;
-export type Theme = (typeof THEMES)[number];
+export const THEMES = allValues<Theme>()(['system', 'light', 'dark']);
 
 /** Accents of the visual direction (`.acc-<name>` in docs/design/tokens.css). */
-export const ACCENTS = [
+export const ACCENTS = allValues<Accent>()([
   'lime',
   'blue',
   'purple',
@@ -16,8 +19,7 @@ export const ACCENTS = [
   'yellow',
   'green',
   'graphite',
-] as const;
-export type Accent = (typeof ACCENTS)[number];
+]);
 
 export interface Appearance {
   theme: Theme;
@@ -76,12 +78,8 @@ export async function loadAppearance(): Promise<void> {
     return;
   }
   try {
-    const saved = await invoke<{
-      theme: unknown;
-      accent: unknown;
-      reduceTransparency: unknown;
-      reduceMotion: unknown;
-    }>('app_settings');
+    // Checked again here: a value the core no longer knows must not reach the classes.
+    const saved = await commands.appSettings();
     publish({
       theme: isTheme(saved.theme) ? saved.theme : DEFAULT.theme,
       accent: isAccent(saved.accent) ? saved.accent : DEFAULT.accent,

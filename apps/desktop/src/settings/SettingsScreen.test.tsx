@@ -237,7 +237,10 @@ describe('SettingsScreen', () => {
     await waitFor(() =>
       expect(calls).toContainEqual({
         cmd: 'set_library_settings',
-        args: { settings: { ...librarySettings, audioRetention: '30_days' } },
+        args: {
+          settings: { ...librarySettings, audioRetention: '30_days' },
+          confirmAudioDeletion: null,
+        },
       }),
     );
   });
@@ -309,7 +312,10 @@ describe('SettingsScreen', () => {
     await waitFor(() =>
       expect(calls).toContainEqual({
         cmd: 'set_library_settings',
-        args: { settings: { ...librarySettings, audioRetention: 'always' } },
+        args: {
+          settings: { ...librarySettings, audioRetention: 'always' },
+          confirmAudioDeletion: null,
+        },
       }),
     );
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
