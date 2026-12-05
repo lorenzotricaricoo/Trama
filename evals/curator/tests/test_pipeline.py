@@ -698,6 +698,34 @@ class DatasetTests(unittest.TestCase):
         self.assertTrue(any("must look like" in p for p in problems))
 
 
+class EvaluateCommandTests(unittest.TestCase):
+    def test_cases_creates_the_output_folder(self):
+        import evaluate
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out" / "cases.json"
+            evaluate.main(["cases", "--out", str(out)])
+            self.assertIn("sources", json.loads(out.read_text(encoding="utf-8")))
+
+    def test_copies_cost_sums_the_copies_lines_per_model(self):
+        import evaluate
+        calls = [
+            {"model": "a", "source_id": "S21", "task": "copies", "ok": True,
+             "tokens_in": 100, "tokens_out": 10, "cost_usd": 0.5},
+            {"model": "a", "source_id": "S22", "task": "copies", "ok": False,
+             "tokens_in": 50, "tokens_out": 0},
+            {"model": "b", "source_id": "S21", "task": "copies", "ok": True,
+             "tokens_in": 7, "tokens_out": 3, "cost_usd": 0.25},
+            {"model": "a", "source_id": "S21", "task": "extraction", "ok": True,
+             "tokens_in": 9999, "tokens_out": 9999, "cost_usd": 9.0},
+        ]
+        rows = evaluate.copies_cost(calls)
+        self.assertEqual(rows["a"], {"calls": 2, "failed": 1, "tokens_in": 150, "tokens_out": 10,
+                                     "cost_usd": 0.5, "missing": 1, "sources": 2})
+        self.assertEqual(rows["all"]["tokens_in"], 157)
+        self.assertAlmostEqual(rows["all"]["cost_usd"], 0.75)
+        self.assertEqual(evaluate.copies_cost(calls[3:]), {})
+
+
 class BudgetTests(unittest.TestCase):
     def test_budget_cap(self):
         b = Budget(1.0)

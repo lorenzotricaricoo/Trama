@@ -275,7 +275,7 @@ reference: an implementation that changes them should change them here too, so t
    order (id, type, date, file, text) and, for every source with something to link, the
    linking input: `known` (decisions in force and open actions, with id, type, text,
    owner, status, deadline, source and date) and `new` (the source's decisions and actions). The
-   expected links are not in it.
+   expected links are not in it. `cases` creates the folder of `--out` when it is missing.
 
    ```sh
    python3 -I evaluate.py cases --out out/cases.json
@@ -600,7 +600,13 @@ cargo run -p trama-core --example curator_eval -- \
   --model claude-sonnet-5-5 --label claude-sonnet-5-5 --context 128000 \
   --sources S21,S22,S23,S25 --repeats 1 --price-in 2.20 --price-out 11.00 --max-cost-usd 3
 python3 -I evals/curator/evaluate.py score evals/curator/out/copies-sonnet
+python3 -I evals/curator/evaluate.py copies-cost evals/curator/out/copies-haiku
+python3 -I evals/curator/evaluate.py copies-cost evals/curator/out/copies-sonnet
 ```
+
+`copies-cost` reads only `calls.jsonl` and calls nothing: per model, the `copies` lines'
+calls, failures, sources, input and output tokens and cost (and how many lines have no
+`cost_usd`).
 
 **Done when** (#235), per source and per model, from **Precision at or above the
 threshold per source** in `summary.md`: the precision at or above 0.8 of S21, S22 and S25
@@ -625,7 +631,7 @@ no right item is gone. Write down, per model:
 - [ ] Copies after the step: compare with the fold's replay in the
   [record](../adr/0009-curator-pipeline.md#copies-folded-across-parts-4-december-2026-235)
   (25.7 → ?, 24 → ?, 8.3 → ?, 41 → ? for Haiku), and the precision at or above 0.8
-- [ ] The cost and tokens of the `copies` lines against the estimate above, and the
+- [ ] The cost and tokens of the `copies` lines (`copies-cost`) against the estimate above, and the
   items per request against the bound of 150
 - [ ] Update the record with the run, its date and cost; then set `COPIES_THRESHOLD`
   (0.9, provisional) from the bands: the lowest band whose folds are all right
