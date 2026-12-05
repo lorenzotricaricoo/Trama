@@ -25,5 +25,26 @@ export default defineConfig([
     plugins: { local: { rules: { 'no-literal-ui-text': noLiteralUiText } } },
     rules: { 'local/no-literal-ui-text': 'error' },
   },
+  {
+    // Commands are called through their generated wrappers, typed from Rust
+    // (docs/development/bindings.md). Tests and their mocks may still reach `invoke`.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@tauri-apps/api/core',
+              importNames: ['invoke'],
+              message:
+                'Call the command through `commands` from `src/bindings.ts`, typed from Rust (docs/development/bindings.md).',
+            },
+          ],
+        },
+      ],
+    },
+  },
   prettier,
 ]);
