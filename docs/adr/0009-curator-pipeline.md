@@ -208,8 +208,14 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   - **kinds**: the same kind, or a requirement with a decision or an action (never an
     action and a decision, never an open question with another kind);
   - **conflict**, against the item that stays and every copy already accepted into it,
-    by the fold's `compatible`: the same negation and the same negated word (a reversal
-    never folds); no two projects; for two actions the same owner (an owner and none are
+    by the fold's `compatible` read in negative concord (`compatible_in_concord`): the
+    same negation and the same negated word (a reversal never folds), where a negative
+    word repeating the clause's "non" ("Non serve nessuna modifica", "Non facciamo nessun
+    test") is not a second negated word, so two such wordings of one fact may fold here.
+    Only here: the fold, and the match of a later read, keep the strict reading, so "Non
+    serve nessuna modifica al contratto" and "Non serve il contratto" stay two there, and
+    the fold is what shipped in 0.2.4 (the run of 3 December replayed through it gives the
+    same output byte for byte); no two projects; for two actions the same owner (an owner and none are
     two), the same state and no two deadlines;
   - **chain**: the same, and no two projects, between every item either side stands for:
     it and the items the fold or this step folded into it before. "Aggiornare la
@@ -252,7 +258,10 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
     count only within three words of a word of time or a number ("approvato by Marco",
     "al fine di", "end users" say none), and "march" only as a month ("in March", "12
     March"). "Entro venerdì" is not "venerdì prossimo", "fine mese" is not "la settimana
-    prossima". A copy with no word of time may drop it;
+    prossima". A copy with no word of time may drop it. A word that says a time only near
+    one, said with none on both sides, is compared too: "il prossimo sprint" is not "lo
+    scorso sprint", "next release" not "last release", "fine sprint" not "inizio
+    sprint";
   - **change_words**: both say the same changes, by class, or none. The classes:
     postpone ("rimand", "rinvi", "posticip", "slitt", "spost", "postpone", "delay"…),
     advance ("anticip"…), cancel ("annull", "cancell", "revoc", "cancel"…), suspend,
@@ -275,8 +284,21 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   item: says_more refuses that copy; a copy's different reason is dropped). An earlier
   item keeps its own quote, by which a later read finds it. It keeps the quotes of its
   copies as more places the source says it, attached once when it is an earlier item
-  found again: they stay visible, and a later read whose model finds one of those copies
-  again, unfolded, finds this item by its quote instead of making a new one. The earlier
+  found again (never to an item the user edited): they stay visible, and a later read
+  whose model finds one of those copies again, unfolded, finds this item by its quote
+  instead of making a new one. A quote is attached once: one the item has, or one the
+  source holds at an overlapping place (the same sentence cut at other bounds on another
+  read), adds no change. A copy's quote is short and held by many sentences, so a later
+  read finds an item through it only when nothing tells the two apart: the fold's
+  `compatible` (strict), and the new item says no number, name, word of time, scope or
+  change the item lacks, nor another project. "Mandare il preventivo entro lunedì", after
+  a correction, is not the item "… entro venerdì" that carries the recap quote "Marco
+  manda il preventivo", and "Aggiornare la documentazione di Beta" is not the item of
+  Alpha that carries "aggiorno la documentazione". Only the item's own quotes keep it
+  said: a copy's quote still in the source does not stop a reworded item from being
+  rewritten. The new item's folded copies are not looked up: the fold keeps no quote of
+  what it folds, and a copy whose quote finds an earlier item is that item, pinned
+  before the step, so it is never folded into another. The earlier
   items are read only when the step is about to call; if they cannot be read the step
   makes no call (`earlier_items`). Replies are kept like the other steps' (a retried run asks nothing again) and
   counted in the usage and the budget. There is no call on a source read in one part,
@@ -298,7 +320,10 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   it (a test pins this); and another object said with common nouns (above). A copy
   of another kind folded away on one read and not proposed on a later one comes back as
   a new item, since only copies of the same kind are found by their quote (a test pins
-  this). The cost per long meeting is in
+  this). Undoing a change that only added a copy's quote to an item (no field changed)
+  makes the item the user's, as undoing any of the curator's changes does
+  (`item_is_users`): no later read adds a copy's quote to it again, so the copies of it
+  that a later read does not fold, and whose quotes it does not have, are recorded anew. The cost per long meeting is in
   [curator-eval.md](../development/curator-eval.md#to-measure-the-copies-step-235).
 - **Truncated replies.** A reply is truncated when the provider says it stopped at the
   output limit, or when it spent every output token it was allowed: some providers

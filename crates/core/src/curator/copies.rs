@@ -85,8 +85,11 @@
 //! earlier decision a copy of its kind has and it lacks (never into an earlier item:
 //! says_more refuses that copy). The quotes of the copies are kept with it
 //! ([`ProposedItem::also_said`]), and attached to it when it is an earlier item found
-//! again, once: what the source said there is still shown, and a later read that finds one
-//! of those copies again finds this item.
+//! again, once (never to an item the user edited): what the source said there is still
+//! shown, and a later read that finds one of those copies again finds this item, but only
+//! when nothing tells them apart (`apply`, `strictly_the_same`): a copy's quote is short,
+//! and held by sentences about other deadlines or objects. Only an item's own quotes keep
+//! it said.
 //!
 //! Limits, left to the model: another object or a reversal said with common nouns (above);
 //! a change said with words outside these lists (an antonym the lists lack, "da remoto"
@@ -94,7 +97,8 @@
 //! carries its copies with it; an item the user undid, found again, swallows the copies
 //! folded into it, which stay undone with it; a copy's reason is taken only when the item
 //! that stays has none, so a different reason is dropped with the copy; a copy of another
-//! kind is found again on a later read only among the items of its kind.
+//! kind is found again on a later read only among the items of its kind; undoing a change
+//! that only added a copy's quote makes the item the user's, so no later read adds one.
 //!
 //! The step is skipped, with no call, on a source read in one part, when there is nothing
 //! to compare (fewer than two kept items of a kind, and no requirement with a decision or
