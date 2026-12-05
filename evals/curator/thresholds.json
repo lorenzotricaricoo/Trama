@@ -1,6 +1,6 @@
 {
   "_comment": "Review thresholds of ADR 0009: an item with a confidence at or above the threshold is applied on its own, one below it becomes a doubt. 'calibrated' holds the models calibrated on this evaluation set (runs of November 2026: see 'Calibration record' in ADR 0009) with the prompt named in 'prompt', which a test checks against PROMPT_VERSION: a prompt change fails it until the thresholds are measured again or the field is bumped on purpose; every other model uses 'default'. A trailing '*' that some gateways add to model ids is ignored when looking a model up. Kept equal to crates/core/src/curator/thresholds.rs by a test; one number per model, no per-kind thresholds.",
-  "prompt": "curator-v4",
+  "prompt": "curator-v5",
   "default": 0.9,
   "calibrated": {
     "claude-haiku-5-5": 0.8,

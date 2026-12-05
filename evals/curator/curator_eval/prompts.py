@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 
 from .dataset import ENTITY_TYPES, FILTER_TYPES
@@ -73,7 +74,7 @@ class PromptKit:
         if task == "linking":
             user = linking_user_message(header, context)
         else:
-            user = f"{header}\n-----\n{source['text'].strip()}\n-----"
+            user = f"{header}\n<source_text>\n{fenced(source['text'].strip())}\n</source_text>"
             if task == "filter":
                 user += "\n\nCANDIDATES\n" + json.dumps(filter_candidates_view(context), ensure_ascii=False, indent=1)
         return [{"role": "system", "content": system}, {"role": "user", "content": user}]
@@ -86,6 +87,17 @@ class PromptKit:
         if fmt == "json_object":
             return {"type": "json_object"}
         return None
+
+
+# A `<source_text>` or `</source_text>` the source writes itself, in any case and with ASCII
+# spaces inside the brackets (the same characters as Rust's `is_ascii_whitespace`).
+_SOURCE_TAG = re.compile(r"<[ \t\n\f\r]*/?[ \t\n\f\r]*source_text[ \t\n\f\r]*>", re.IGNORECASE | re.ASCII)
+
+
+def fenced(text: str) -> str:
+    """The source text with every tag it writes itself turned into ``<source-text>``, so
+    that it cannot close the tags it sits between (#250), as the app's ``fenced`` does."""
+    return _SOURCE_TAG.sub(lambda m: m.group(0).replace("_", "-"), text)
 
 
 def language_name_is_italian(language: str) -> bool:

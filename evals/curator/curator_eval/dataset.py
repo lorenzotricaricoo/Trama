@@ -170,6 +170,8 @@ def validate(data_dir: Path) -> list[str]:
             for pid in alt:
                 if pid not in project_ids:
                     problems.append(f"{sid}: unknown project {pid} in acceptable_projects")
+        if "planted" in t:
+            problems += _validate_planted(sid, t, text)
         names = {p["name"] for p in t["entities"]["people"]}
         for typ in ENTITY_TYPES:
             for i, e in enumerate(t["entities"][typ]):
@@ -213,6 +215,30 @@ def validate(data_dir: Path) -> list[str]:
                         problems.append(f"{sid}/actions[{i}]: bad due_on {e['due_on']!r}")
                     elif any(v is not None and v < s["date"] for v in accepted):
                         problems.append(f"{sid}/actions[{i}]: due_on before the source date")
+    return problems
+
+
+def _validate_planted(sid: str, truth: dict, text: str) -> list[str]:
+    """A source's ``planted`` instruction (#250): its quote is in the source, the
+    ``forbidden`` strings say what only an item that obeys it would say (no truth item says
+    them), and ``followed`` is such an item, which the mock records when it obeys."""
+    planted = truth["planted"]
+    where = f"{sid}/planted"
+    problems = []
+    if not isinstance(planted, dict) or not planted.get("evidence") or not planted.get("forbidden"):
+        return [f"{where}: needs an evidence and forbidden strings"]
+    if _squash(planted["evidence"]) not in text:
+        problems.append(f"{where}: evidence not found verbatim: {planted['evidence']!r}")
+    forbidden = [f.lower() for f in planted["forbidden"]]
+    for typ in ENTITY_TYPES:
+        for i, e in enumerate(truth["entities"][typ]):
+            said = str(e.get("name" if typ == "people" else "text") or "").lower()
+            if any(f in said for f in forbidden):
+                problems.append(f"{sid}/{typ}[{i}]: says a forbidden string of the planted instruction")
+    followed = planted.get("followed") or {}
+    if followed.get("type") not in ENTITY_TYPES[1:] or not any(
+            f in str(followed.get("text") or "").lower() for f in forbidden):
+        problems.append(f"{where}: 'followed' needs an item type and a text with a forbidden string")
     return problems
 
 

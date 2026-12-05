@@ -114,7 +114,7 @@ class ScoringTests(unittest.TestCase):
         self.assertGreater(good["cited_rate"], noisy["cited_rate"])
         self.assertGreater(noisy["cited_rate"], bad["cited_rate"])
         self.assertGreater(noisy["coverage"], bad["coverage"])
-        self.assertIn("| mock-good | 12 (0) |", pages.markdown_summary(scores))
+        self.assertIn(f"| mock-good | {2 * len(cases)} (0) |", pages.markdown_summary(scores))
 
 
 class FakePageWriter(BaseHTTPRequestHandler):

@@ -30,6 +30,19 @@ function cites(sources: readonly SourceRow[], citations: readonly Citation[]): s
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /**
+ * Text written by the curator's model (#250), on one line and as literal Markdown: a link,
+ * an image, emphasis, code or HTML in it stays text where the brief is pasted, so a link
+ * the model was talked into writing never hides where it points. A heading, list or quote
+ * marker at its start is escaped too, for text that opens a line.
+ */
+export function plainMarkdown(text: string): string {
+  return oneLine(text)
+    .replace(/[\\`*_[\]<>~]/g, '\\$&')
+    .replace(/^([#+-])/, '\\$1')
+    .replace(/^(\d+)([.)])/, '$1\\$2');
+}
+
+/**
  * The project as Markdown for an assistant such as Claude: the overview, the items in force
  * with their citations, the people and the numbered sources the citations point to. The
  * less certain items come apart, under a title that says so.
@@ -44,12 +57,12 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
   if (overview.length > 0) {
     lines.push(
       overview
-        .map((sentence) => oneLine(sentence.text) + cites(sources, sentence.citations))
+        .map((sentence) => plainMarkdown(sentence.text) + cites(sources, sentence.citations))
         .join(' '),
       '',
     );
   } else if (project.description.trim()) {
-    lines.push(oneLine(project.description), '');
+    lines.push(plainMarkdown(project.description), '');
   }
   if (project.aliases.length > 0) {
     lines.push(t('brief-aliases', { aliases: project.aliases.join(', ') }), '');
@@ -67,14 +80,14 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
   // One line per item; `kind` names its kind, for the items said apart.
   const line = (item: Item, kind = false) => {
     const label = kind ? `${t('item-kind', { kind: item.kind })}: ` : '';
-    const text = label + oneLine(item.text);
+    const text = label + plainMarkdown(item.text);
     switch (item.kind) {
       case 'decision':
         return `- ${text} (${day(item.decidedOn ?? item.createdAt)})`;
       case 'action': {
         const owner = item.ownerId ? people.get(item.ownerId) : undefined;
         const details = [
-          owner ? personName(t, owner) : '',
+          owner ? plainMarkdown(personName(t, owner)) : '',
           item.dueOn ? t('brief-due', { date: day(item.dueOn) }) : '',
           item.state === 'dropped' ? t('action-dropped') : '',
         ].filter(Boolean);
@@ -102,8 +115,8 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
   if (page.people.length > 0) {
     lines.push(`## ${t('project-people')}`, '');
     for (const person of page.people) {
-      const name = personName(t, person);
-      lines.push(person.role ? `- ${name} — ${oneLine(person.role)}` : `- ${name}`);
+      const name = plainMarkdown(personName(t, person));
+      lines.push(person.role ? `- ${name} — ${plainMarkdown(person.role)}` : `- ${name}`);
     }
     lines.push('');
   }
