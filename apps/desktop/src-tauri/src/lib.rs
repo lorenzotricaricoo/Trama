@@ -29,6 +29,8 @@ mod shortcut;
 mod source_knowledge;
 mod start_over;
 mod summary;
+#[cfg(test)]
+mod test_support;
 mod trash;
 mod tray;
 

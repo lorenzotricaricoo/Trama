@@ -1,20 +1,19 @@
 //! The cited overview of a page and its past versions, as the core's read models give them
 //! (#230; moved from the desktop shell).
 
-use serde_json::{Value, json};
+mod common;
+
+use common::knowledge::fields;
+use serde_json::json;
 
 use trama_core::knowledge::views::Citations;
 use trama_core::knowledge::views::pages::{
     overview_status, overview_versions, page_version, page_versions,
 };
 use trama_core::storage::{
-    Actor, EvidenceRole, Fields, Id, Library, ModelTask, NewChange, NewEvidence, NewPageVersion,
+    Actor, EvidenceRole, Id, Library, ModelTask, NewChange, NewEvidence, NewPageVersion,
     NewProvider, NewSegment, PageCitation, PageSubject, Role, TargetKind,
 };
-
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
-}
 
 fn library() -> (tempfile::TempDir, Library) {
     let dir = tempfile::TempDir::new().unwrap();

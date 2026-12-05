@@ -1,68 +1,18 @@
 //! What the curator made of one source, as the core's read model gives it (#230; moved
 //! from the desktop shell).
 
-use serde_json::{Value, json};
+mod common;
+
+use common::knowledge::{create, fields, meeting, said};
+use common::open;
+use serde_json::json;
 
 use trama_core::knowledge::edits;
 use trama_core::knowledge::views::source::source_knowledge;
 use trama_core::storage::{
-    Actor, CurationState, EvidenceRole, Fields, Id, JOB_ERROR_NO_MODEL, JobKind, Library,
-    NewChange, NewEvidence, NewSegment, Role, TargetKind, Version,
+    Actor, CurationState, EvidenceRole, JOB_ERROR_NO_MODEL, JobKind, NewChange, NewEvidence,
+    TargetKind,
 };
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
-
-fn create(library: &mut Library, actor: Actor, kind: TargetKind, values: Value) -> Id {
-    library
-        .apply_change(NewChange::create(actor, kind, fields(values)))
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
-}
-
-fn open() -> (tempfile::TempDir, Library) {
-    let dir = tempfile::TempDir::new().unwrap();
-    let library = Library::open(dir.path()).unwrap();
-    (dir, library)
-}
-
-/// A meeting transcribed into the given lines, a minute apart.
-fn meeting(library: &mut Library, lines: &[&str]) -> (Id, Version) {
-    let source = library.create_meeting("en", 1_000).unwrap();
-    let segments: Vec<NewSegment> = lines
-        .iter()
-        .enumerate()
-        .map(|(i, text)| NewSegment {
-            role: Role::Others,
-            start_ms: 60_000 * (i as i64 + 1),
-            end_ms: 60_000 * (i as i64 + 1) + 900,
-            text: (*text).to_owned(),
-        })
-        .collect();
-    let version = library
-        .complete_transcription(source.id, "test", &segments)
-        .unwrap();
-    (source.id, version)
-}
-
-fn said(library: &Library, version: &Version, line: usize, role: EvidenceRole) -> NewEvidence {
-    let segment = &library.segments(version.id).unwrap()[line];
-    NewEvidence {
-        role,
-        version_id: version.id,
-        segment_id: Some(segment.id),
-        recording_note_id: None,
-        char_start: None,
-        char_end: None,
-        quote: segment.text.clone(),
-    }
-}
 
 #[test]
 fn a_meeting_shows_its_projects_people_and_items_with_the_minute() {

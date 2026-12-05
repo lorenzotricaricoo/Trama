@@ -5,49 +5,20 @@ mod common;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use common::events::Events;
 use common::{DAY, ManualClock, library};
 use tempfile::TempDir;
 use trama_core::jobs::*;
 use trama_core::storage::*;
 
+/// How long to wait for an event here: this file kept its own wait, not
+/// `common::events::PATIENCE` (15 s), when the event helpers were shared.
 const PATIENCE: Duration = Duration::from_secs(10);
 
 fn meeting(library: &mut Library) -> Id {
     library.create_meeting("it", ManualClock::START).unwrap().id
-}
-
-/// Events from a runner, and a way to wait for one.
-struct Events(Receiver<JobEvent>);
-
-impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
-    /// Waits for an event matching `want`, returning every event seen up to it.
-    #[track_caller]
-    fn wait_for(&self, want: impl Fn(&JobEvent) -> bool) -> Vec<JobEvent> {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("event not received; seen: {seen:#?}");
-            };
-            let done = want(&event);
-            seen.push(event);
-            if done {
-                return seen;
-            }
-        }
-    }
 }
 
 fn state_is(id: Id, state: JobState) -> impl Fn(&JobEvent) -> bool {
@@ -637,7 +608,7 @@ fn a_transcription_cut_short_on_its_last_attempt_fails_its_meeting() {
 fn stopping_a_recording_writes_its_status_and_its_transcription_together() {
     let (_dir, _, library) = library();
     let library = Arc::new(Mutex::new(library));
-    let (sink, _events) = Events::sink();
+    let (sink, _events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(Arc::clone(&library), vec![], sink);
 
     let id = meeting(&mut lock(&library));
@@ -676,7 +647,7 @@ fn jobs_survive_stopping_the_core_mid_way() {
     let (targets, jobs) = {
         let library = Arc::new(Mutex::new(Library::open(dir.path()).unwrap()));
         let targets: Vec<Id> = (0..3).map(|_| meeting(&mut lock(&library))).collect();
-        let (sink, events) = Events::sink();
+        let (sink, events) = Events::sink_with(PATIENCE);
         let runner = Runner::start(
             Arc::clone(&library),
             vec![Arc::new(Steps {
@@ -711,7 +682,7 @@ fn jobs_survive_stopping_the_core_mid_way() {
 
     // Restart: everything completes.
     let library = Arc::new(Mutex::new(Library::open(dir.path()).unwrap()));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(
         Arc::clone(&library),
         vec![Arc::new(Steps {
@@ -747,7 +718,7 @@ fn runner_retries_after_the_backoff() {
     let target = meeting(&mut library);
     let library = Arc::new(Mutex::new(library));
     let runs = Arc::new(AtomicU32::new(0));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(
         Arc::clone(&library),
         vec![Arc::new(Flaky {
@@ -778,7 +749,7 @@ fn errors_are_never_silent() {
     let a = meeting(&mut library);
     let library = Arc::new(Mutex::new(library));
 
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(
         Arc::clone(&library),
         vec![Arc::new(Flaky {
@@ -796,7 +767,7 @@ fn errors_are_never_silent() {
     drop(runner);
 
     let retried = lock(&library).retry_job(job.id).unwrap();
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(Arc::clone(&library), vec![Arc::new(Panics)], sink);
     runner.notify();
     let failed = events.wait_for(state_is(retried.id, JobState::Failed));
@@ -810,7 +781,7 @@ fn cancelling_stops_a_running_job() {
     let (_dir, _, mut library) = library();
     let target = meeting(&mut library);
     let library = Arc::new(Mutex::new(library));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(
         Arc::clone(&library),
         vec![Arc::new(Steps {
@@ -836,7 +807,7 @@ fn interrupting_stops_a_running_job_and_stores_nothing() {
     let (_dir, _, mut library) = library();
     let targets: Vec<Id> = (0..4).map(|_| meeting(&mut library)).collect();
     let library = Arc::new(Mutex::new(library));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runs = Arc::new(AtomicU32::new(0));
     let gate = Arc::new(AtomicBool::new(false));
     let runner = Runner::start(
@@ -1032,7 +1003,7 @@ fn delete_audio_removes_files_and_keeps_the_transcript() {
         .unwrap();
 
     let library = Arc::new(Mutex::new(library));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(Arc::clone(&library), vec![Arc::new(DeleteAudio)], sink);
     let job = runner.enqueue(JobKind::DeleteAudio, target).unwrap();
     events.wait_for(state_is(job.id, JobState::Done));

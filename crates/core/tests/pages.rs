@@ -7,69 +7,38 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use common::events::{Events, PATIENCE};
 use common::http::{MockServer, Recorded, Reply};
+use common::knowledge::fields;
+use common::llm::{chat_reply, config, context_window, mock_provider};
 use common::{MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::pages::{self, PAGE_PROMPT_VERSION, WritePage, parse_body};
-use trama_core::jobs::{EventSink, JobEvent, JobHandler, Runner, SharedLibrary, lock};
-use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::jobs::{JobHandler, Runner, SharedLibrary, lock};
+use trama_core::providers::{self, MemorySecrets};
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-pages-0123";
 const WRITER: &str = "strong-model";
-const PATIENCE: Duration = Duration::from_secs(15);
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
-
-struct Events(Receiver<JobEvent>);
 
 impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
     /// Waits until a `write_page` job is over (done, failed or back in the queue).
     #[track_caller]
     fn page_written(&self) -> Job {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("write_page did not finish; seen: {seen:#?}");
-            };
-            let over = event.job.kind == JobKind::WritePage
+        let seen = self.wait_until("write_page did not finish", |event| {
+            event.job.kind == JobKind::WritePage
                 && event.progress.is_none()
                 && match event.job.state {
                     JobState::Done | JobState::Failed => true,
                     JobState::Queued => event.job.error_code.is_some(),
                     _ => false,
-                };
-            if over {
-                return event.job;
-            }
-            seen.push(event.job);
-        }
+                }
+        });
+        seen.last().unwrap().job.clone()
     }
 }
 
@@ -86,29 +55,14 @@ impl Setup {
     fn new(server: &MockServer, writer: bool) -> Self {
         let (dir, clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
-        let provider = providers::add_provider(
+        let provider = mock_provider(
             &mut library,
-            secrets.as_ref(),
-            &NewProvider {
-                name: "Mock".into(),
-                base_url: server.url(),
-                needs_key: true,
-            },
-            Some(&Secret::new(KEY)),
-        )
-        .unwrap();
-        library
-            .replace_catalog(
-                provider.id,
-                &[CatalogEntry {
-                    model_id: WRITER.into(),
-                    limits: ModelLimits {
-                        context_tokens: Some(100_000),
-                        max_output_tokens: None,
-                    },
-                }],
-            )
-            .unwrap();
+            &secrets,
+            server,
+            KEY,
+            &[WRITER],
+            context_window(100_000),
+        );
         if writer {
             library
                 .set_task_model(ModelTask::PageWriting, provider.id, WRITER)
@@ -137,10 +91,6 @@ impl Setup {
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
         lock(&self.library)
     }
-}
-
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
 }
 
 fn create(library: &mut Library, kind: TargetKind, values: Value) -> Id {
@@ -262,16 +212,10 @@ fn atlas(library: &mut Library) -> Atlas {
     }
 }
 
+/// A chat completion with `content` as JSON. Not the shared `llm::chat`: the page
+/// writer's replies name `WRITER` and report their own token counts (900 in, 120 out).
 fn chat(content: &Value) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": WRITER,
-            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 900, "completion_tokens": 120}
-        })
-        .to_string(),
-    )
+    chat_reply(WRITER, &content.to_string(), "stop", 900, 120)
 }
 
 /// The page input a request carries.
@@ -1150,7 +1094,7 @@ fn a_cancelled_write_stores_no_version() {
     setup.clock.advance(PAGE_WRITE_DELAY_MS);
     let (runner, events) = setup.start();
     let running = loop {
-        let event = events.0.recv_timeout(PATIENCE).expect("no page job ran");
+        let event = events.next_within(PATIENCE).expect("no page job ran");
         if event.job.kind == JobKind::WritePage && event.job.state == JobState::Running {
             break event.job;
         }

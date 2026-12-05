@@ -1265,14 +1265,14 @@ pub fn on_job<R: Runtime>(app: &AppHandle<R>, job: &Job) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::test_library;
     use trama_core::capture::Source;
     use trama_core::storage::Library;
 
     #[test]
     fn a_failed_title_read_is_not_an_untitled_meeting() {
         use trama_core::storage::{StorageError, TitleOrigin};
-        let dir = tempfile::tempdir().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let untitled = library.create_meeting("it", 0).unwrap();
         let titled = library.create_meeting("it", 0).unwrap();
         library
@@ -1467,10 +1467,8 @@ mod tests {
 
     #[test]
     fn a_stop_that_cannot_be_stored_fails_the_meeting_and_keeps_its_audio() {
-        let dir = tempfile::tempdir().unwrap();
-        let library = Arc::new(Mutex::new(
-            trama_core::storage::Library::open(dir.path()).unwrap(),
-        ));
+        let (_dir, library) = test_library();
+        let library = Arc::new(Mutex::new(library));
         let sink: Arc<dyn trama_core::jobs::EventSink> =
             Arc::new(|_: trama_core::jobs::JobEvent| {});
         let runner = trama_core::jobs::Runner::start(Arc::clone(&library), vec![], sink);
@@ -1538,8 +1536,7 @@ mod tests {
 
     #[test]
     fn a_note_edited_while_recording_keeps_its_moment() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let meeting = library.create_meeting("it", 0).unwrap();
         let id = library
             .add_recording_note(meeting.id, 65_000, "bozza")
@@ -1580,8 +1577,7 @@ mod tests {
 
     #[test]
     fn a_deleted_note_comes_back_once_in_its_place() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let recorder = Recorder::default();
         let meeting = library.create_meeting("it", 0).unwrap();
         let mut add = |at_ms, text| {
@@ -1634,8 +1630,7 @@ mod tests {
 
     #[test]
     fn a_failed_undo_can_be_tried_again() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let recorder = Recorder::default();
         let meeting = library.create_meeting("it", 0).unwrap();
         let note = library

@@ -1,49 +1,38 @@
 //! What the command bar finds in the knowledge, as the core's read model gives it (#230;
 //! moved from the desktop shell).
 
+mod common;
+
+use common::knowledge::user_creates;
+use common::open;
 use serde_json::{Value, json};
 
 use trama_core::knowledge::views::search::{ItemPlace, knowledge_hits};
-use trama_core::storage::{Actor, ChangeOutcome, Fields, Id, Library, NewChange, TargetKind};
-
-fn create(library: &mut Library, kind: TargetKind, values: Value) -> Id {
-    let Value::Object(fields) = values else {
-        panic!("fields are an object");
-    };
-    let fields: Fields = fields;
-    match library
-        .apply_change(NewChange::create(Actor::User, kind, fields))
-        .unwrap()
-    {
-        ChangeOutcome::Applied(change) => change.target_id,
-        ChangeOutcome::Skipped(reason) => panic!("skipped: {reason:?}"),
-    }
-}
+use trama_core::storage::{Actor, Id, NewChange, TargetKind};
 
 #[test]
 fn each_item_opens_where_it_is_shown() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let mut library = Library::open(dir.path()).unwrap();
+    let (_dir, mut library) = open();
     let note = library
         .create_note("Weekly", "Budget: si decide il budget del lancio.")
         .unwrap();
     let version = library.current_version(note.id).unwrap().unwrap();
-    let atlas = create(
+    let atlas = user_creates(
         &mut library,
         TargetKind::Project,
         json!({"name": "Atlas", "aliases": ["ATL"]}),
     );
-    let sara = create(
+    let sara = user_creates(
         &mut library,
         TargetKind::Person,
         json!({"name": "Sara Neri", "aliases": ["Sarina"]}),
     );
-    let in_project = create(
+    let in_project = user_creates(
         &mut library,
         TargetKind::Item,
         json!({"kind": "decision", "text": "Budget del lancio approvato", "project_id": atlas.to_string()}),
     );
-    let owned = create(
+    let owned = user_creates(
         &mut library,
         TargetKind::Item,
         json!({"kind": "action", "text": "Budget da rivedere", "owner_id": sara.to_string()}),
@@ -72,7 +61,7 @@ fn each_item_opens_where_it_is_shown() {
         .applied()
         .unwrap()
         .target_id;
-    create(
+    user_creates(
         &mut library,
         TargetKind::Item,
         json!({"kind": "open_question", "text": "Budget senza fonte?"}),
@@ -134,8 +123,7 @@ fn each_item_opens_where_it_is_shown() {
 /// the lists read.
 #[test]
 fn search_finds_the_less_certain_items_and_marks_them() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let mut library = Library::open(dir.path()).unwrap();
+    let (_dir, mut library) = open();
     let meeting = library.create_meeting("it", 1_000).unwrap();
     let version = library
         .complete_transcription(
@@ -153,7 +141,7 @@ fn search_finds_the_less_certain_items_and_marks_them() {
         .start_curation(version.id, None, "claude-haiku-5-5", "test")
         .unwrap()
         .id;
-    let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+    let atlas = user_creates(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
     let mut item = |text: &str, confidence: f64| {
         let Value::Object(fields) =
             json!({"kind": "action", "text": text, "project_id": atlas.to_string()})

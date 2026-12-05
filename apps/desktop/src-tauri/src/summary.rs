@@ -175,12 +175,12 @@ fn rename_source(library: &mut Library, id: Id, title: &str) -> CommandResult<Ti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::test_library;
     use trama_core::storage::SourceKind;
 
     #[test]
     fn a_meeting_title_has_the_same_character_limit_as_a_note() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let meeting = library.create_meeting("it", 7).unwrap();
         let allowed = "🎧".repeat(200);
         let title = format!("  {allowed}x  ");
@@ -195,8 +195,7 @@ mod tests {
 
     #[test]
     fn a_source_in_the_trash_cannot_be_renamed() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let note = library.create_note("Kickoff", "x").unwrap();
         assert_eq!(
             rename_source(&mut library, note.id, " Nuovo ")

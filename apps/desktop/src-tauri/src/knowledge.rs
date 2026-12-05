@@ -172,13 +172,13 @@ mod tests {
     //! that each command returns the core's view, and its error codes.
     use super::*;
     use crate::command::CommandError;
+    use crate::test_support::test_library;
     use serde_json::json;
     use trama_core::storage::{Actor, NewChange, TargetKind};
 
     #[test]
     fn the_commands_return_the_core_views() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let create = |library: &mut Library, kind, name: &str| {
             let fields = json!({ "name": name }).as_object().unwrap().clone();
             library

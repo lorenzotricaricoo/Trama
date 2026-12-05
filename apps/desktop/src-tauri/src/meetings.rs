@@ -183,12 +183,12 @@ fn enqueue_transcription(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::test_library;
     use trama_core::storage::{MeetingStatus, NewSegment, Role};
 
     #[test]
     fn a_meeting_reads_with_its_transcript() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let source = library.create_meeting("it", 1_000).unwrap();
         let payload = read(&library, source.id).unwrap();
         assert_eq!(payload.status, "recording");
@@ -228,8 +228,7 @@ mod tests {
 
     #[test]
     fn a_meeting_in_the_trash_is_not_found_and_not_transcribed() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let source = library.create_meeting("it", 1_000).unwrap();
         library
             .set_meeting_status(source.id, MeetingStatus::Failed, Some(1_000))
@@ -260,8 +259,7 @@ mod tests {
 
     #[test]
     fn transcribing_again_without_the_audio_is_refused_with_its_code() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let source = library.create_meeting("it", 1_000).unwrap();
         library
             .set_meeting_status(source.id, MeetingStatus::Processing, Some(1_000))
@@ -287,8 +285,7 @@ mod tests {
 
     #[test]
     fn only_audio_still_on_disk_is_playable() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (dir, mut library) = test_library();
         let source = library.create_meeting("it", 1_000).unwrap();
         let audio_dir = Library::meeting_audio_dir(source.id);
         for role in [Role::Me, Role::Others] {

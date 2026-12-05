@@ -1,36 +1,16 @@
 //! The history drawer of a page, as the core's read model gives it (#230; moved from the
 //! desktop shell).
 
-use serde_json::{Value, json};
+mod common;
+
+use common::knowledge::{create, fields};
+use common::open;
+use serde_json::json;
 
 use trama_core::knowledge::edits;
 use trama_core::knowledge::views::history::{HistoryField, person_history, project_history};
 use trama_core::knowledge::views::pages::{person_page, project_page};
-use trama_core::storage::{
-    Actor, EvidenceRole, Fields, Id, Library, NewChange, NewEvidence, TargetKind,
-};
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
-
-fn create(library: &mut Library, actor: Actor, kind: TargetKind, values: Value) -> Id {
-    library
-        .apply_change(NewChange::create(actor, kind, fields(values)))
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
-}
-
-fn open() -> (tempfile::TempDir, Library) {
-    let dir = tempfile::TempDir::new().unwrap();
-    let library = Library::open(dir.path()).unwrap();
-    (dir, library)
-}
+use trama_core::storage::{Actor, EvidenceRole, Id, NewChange, NewEvidence, TargetKind};
 
 #[test]
 fn closing_an_action_by_hand_shows_in_the_history_and_can_be_undone() {

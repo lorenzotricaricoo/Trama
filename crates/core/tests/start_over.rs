@@ -10,9 +10,11 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use common::events::observe_knowledge;
+use common::knowledge::{applied, fields};
 use common::{DAY, ManualClock};
 use rusqlite::Connection;
-use serde_json::{Value, json};
+use serde_json::json;
 use tempfile::TempDir;
 use trama_core::storage::*;
 
@@ -52,20 +54,6 @@ const KEPT: &[&str] = &[
     "track",
     "transcript_segment",
 ];
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
-
-fn applied(outcome: ChangeOutcome) -> Change {
-    match outcome {
-        ChangeOutcome::Applied(change) => *change,
-        ChangeOutcome::Skipped(reason) => panic!("change skipped: {reason:?}"),
-    }
-}
 
 /// The library's folder inside an app data folder that also holds the app's own files,
 /// as on a Mac: `settings.json` and the downloaded models must survive.
@@ -1259,24 +1247,12 @@ fn when_the_trash_does_not_say_where_no_path_is_given() {
     );
 }
 
-/// What the library reports to the `knowledge` event of the app, in order.
-type Seen = std::sync::Arc<std::sync::Mutex<Vec<(u64, Vec<KnowledgeKind>)>>>;
-
-fn observe(library: &mut Library) -> Seen {
-    let seen = Seen::default();
-    let sink = std::sync::Arc::clone(&seen);
-    library
-        .observe_knowledge(move |revision, kinds| sink.lock().unwrap().push((revision, kinds)))
-        .unwrap();
-    seen
-}
-
 /// The clear says it changed everything, once, with its commit.
 #[test]
 fn clearing_tells_every_screen_once() {
     let mut setup = Setup::new();
     fill(&mut setup.library, &setup.clock);
-    let seen = observe(&mut setup.library);
+    let seen = observe_knowledge(&mut setup.library);
 
     setup.library.clear_curator_knowledge().unwrap();
 
@@ -1292,7 +1268,7 @@ fn a_clear_that_is_refused_tells_nothing() {
         .library
         .create_meeting("it", setup.clock.now())
         .unwrap();
-    let seen = observe(&mut setup.library);
+    let seen = observe_knowledge(&mut setup.library);
 
     assert!(setup.library.clear_curator_knowledge().is_err());
     assert!(seen.lock().unwrap().is_empty());
@@ -1302,7 +1278,7 @@ fn a_clear_that_is_refused_tells_nothing() {
 fn deleting_the_library_tells_every_screen_and_the_new_one_is_watched() {
     let mut setup = Setup::new();
     fill(&mut setup.library, &setup.clock);
-    let seen = observe(&mut setup.library);
+    let seen = observe_knowledge(&mut setup.library);
     let trash = setup.trash();
 
     setup.library.delete_library(&trash).unwrap();
@@ -1323,7 +1299,7 @@ fn deleting_the_library_tells_every_screen_and_the_new_one_is_watched() {
 fn a_library_opened_again_after_a_failed_move_is_still_watched() {
     let mut setup = Setup::new();
     fill(&mut setup.library, &setup.clock);
-    let seen = observe(&mut setup.library);
+    let seen = observe_knowledge(&mut setup.library);
     let trash =
         |_: &Path| -> std::io::Result<Option<PathBuf>> { Err(std::io::Error::other("refused")) };
 

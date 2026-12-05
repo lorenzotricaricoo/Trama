@@ -6,9 +6,10 @@ import { App } from '../App';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { Note, SourceRow } from './api';
 import { QUIT_REQUESTED_EVENT } from './flush';
+import { commands, fakeCore, unexpected } from '../test/core';
 
 /** A core in memory, behind the same commands as `src-tauri/src/notes.rs`. */
-const core = vi.hoisted(() => ({
+const core = {
   notes: new Map<string, { body: string; createdAt: number }>(),
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   handlers: new Map<string, (event: { payload: unknown }) => void>(),
@@ -18,7 +19,7 @@ const core = vi.hoisted(() => ({
   createGate: null as Promise<void> | null,
   /** While set, get_note answers this code, as the command does when it fails. */
   readError: null as string | null,
-}));
+};
 
 /** Fails if a write should fail now. */
 function write(): Promise<void> {
@@ -45,10 +46,12 @@ function noteOf(id: string): Note {
   };
 }
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => true,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
+vi.mock('@tauri-apps/api/event', () => import('../test/core').then((m) => m.eventModule));
+
+fakeCore(
+  core,
+  (cmd, args) => {
     switch (cmd) {
       case 'active_jobs':
         return Promise.resolve([]);
@@ -111,17 +114,11 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'doubt_count':
         return Promise.resolve(0);
       default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
+        return unexpected(cmd);
     }
-  }),
-}));
-
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
-    core.handlers.set(name, handler);
-    return Promise.resolve(() => {});
-  }),
-}));
+  },
+  { listeners: core.handlers },
+);
 
 function renderApp() {
   const user = userEvent.setup();
@@ -133,7 +130,6 @@ function renderApp() {
   return user;
 }
 
-const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
 const editor = () => screen.findByRole('textbox', { name: 'Note text' });
 
 /** Types at the end of the note, as the user would. */

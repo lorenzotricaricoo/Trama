@@ -16,6 +16,8 @@ const tauri = vi.hoisted(() => ({
   invoke: vi.fn<(cmd: string, args?: unknown) => Promise<null>>(() => Promise.resolve(null)),
 }));
 
+// Not the shared fake core (`test/core.ts`): every command answers null and the tests check
+// the spy, and a listener goes away when the hook stops listening.
 vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
   invoke: tauri.invoke,

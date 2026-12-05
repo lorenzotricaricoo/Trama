@@ -568,6 +568,7 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::test_library;
 
     fn l10n(locale: &str) -> Localizer {
         Localizer::new(&[locale], crate::CATALOGS).unwrap()
@@ -596,9 +597,8 @@ mod tests {
     /// A meeting that is gone has no title; a read that failed is not taken for that.
     #[test]
     fn a_failed_title_read_is_not_an_untitled_meeting() {
-        use trama_core::storage::{Library, StorageError};
-        let dir = tempfile::tempdir().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        use trama_core::storage::StorageError;
+        let (_dir, mut library) = test_library();
         let meeting = library.create_meeting("it", 0).unwrap();
         library
             .set_title(meeting.id, "Weekly", trama_core::storage::TitleOrigin::User)

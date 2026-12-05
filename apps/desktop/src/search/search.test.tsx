@@ -9,29 +9,26 @@ import { itemOpener } from '../screens/screens';
 import { CommandBar, type CommandBarState } from '../shell/CommandBar';
 import { useNavigation, type Navigation } from '../shell/navigation';
 import type { ItemHit, KnowledgeResults } from './api';
+import { commands, fakeCore, unexpected } from '../test/core';
 
 /** A core in memory, behind the same commands as `search.rs` and `notes.rs`. */
-const core = vi.hoisted(() => ({
+const core = {
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   knowledge: { projects: [], people: [], items: [] } as KnowledgeResults,
-}));
+};
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => true,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
-    switch (cmd) {
-      case 'search_sources':
-        return Promise.resolve([]);
-      case 'search_knowledge':
-        return Promise.resolve(core.knowledge);
-      default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
-    }
-  }),
-}));
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
 
-const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+fakeCore(core, (cmd) => {
+  switch (cmd) {
+    case 'search_sources':
+      return Promise.resolve([]);
+    case 'search_knowledge':
+      return Promise.resolve(core.knowledge);
+    default:
+      return unexpected(cmd);
+  }
+});
 
 const NOW = Date.UTC(2026, 10, 20, 10, 0);
 

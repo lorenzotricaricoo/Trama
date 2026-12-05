@@ -490,11 +490,11 @@ fn page(items: &[SourceListItem], limit: u32) -> SourcePagePayload {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::test_library;
 
     #[test]
     fn search_results_say_where_each_hit_is() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let meeting = library.create_meeting("it", 0).unwrap();
         library
             .add_recording_note(meeting.id, 42_000, "budget")
@@ -519,8 +519,7 @@ mod tests {
     fn sources_come_with_their_projects() {
         use trama_core::storage::{Actor, ChangeOutcome, NewChange, TargetKind};
 
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let kickoff = library.create_note("Kickoff", "").unwrap();
         library.create_note("Ideas", "").unwrap();
         let mut fields = serde_json::Map::new();
@@ -558,8 +557,7 @@ mod tests {
 
     #[test]
     fn renaming_a_note_and_clearing_the_title() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let note = library.create_note("", "text").unwrap();
         let renamed = rename_note(&mut library, note.id, "  Piano Q1 ").unwrap();
         assert_eq!(renamed.title, "Piano Q1");
@@ -573,8 +571,7 @@ mod tests {
     /// The note page tells a note that is gone from a read that failed by the code alone.
     #[test]
     fn a_note_that_is_not_there_is_not_found() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let not_found = Err(CommandError::new(NOT_FOUND));
         assert_eq!(live_note(&library, Id::now_v7()).map(drop), not_found);
         let meeting = library.create_meeting("it", 0).unwrap();
@@ -645,8 +642,7 @@ mod tests {
 
     #[test]
     fn pages_end_with_a_cursor_until_the_last() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         for i in 0..3 {
             library.create_note("", &format!("note {i}")).unwrap();
         }
@@ -673,8 +669,7 @@ mod tests {
         std::fs::write(&note, "testo").unwrap();
         let image = files.path().join("foto.png");
         std::fs::write(&image, "png").unwrap();
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let report = trama_core::import::import_into(&mut library, &[note, image]).unwrap();
         let json = serde_json::to_value(import_payload(&report)).unwrap();
         assert_eq!(json["imported"][0]["title"], "Piano");
@@ -698,8 +693,7 @@ mod tests {
 
     #[test]
     fn notes_round_trip_through_the_payloads() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let note = library.create_note("", "# First").unwrap();
         library.save_note(note.id, "# First\n\nmore").unwrap();
         let version = library.current_version(note.id).unwrap();
