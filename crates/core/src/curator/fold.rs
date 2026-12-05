@@ -85,7 +85,7 @@ const NEGATIONS: &[&str] = &[
 /// Numbers written as words, as digits. "un", "una", "uno" and "primo" are a word like
 /// any other for the numbers a text says ([`Facts::numbers`]), since they are mostly
 /// articles.
-const NUMBERS: &[(&str, &str)] = &[
+pub(crate) const NUMBERS: &[(&str, &str)] = &[
     ("un", "1"),
     ("uno", "1"),
     ("una", "1"),
@@ -239,21 +239,6 @@ impl Facts {
     /// How detailed the text is: its words, each once.
     pub(crate) fn detail(&self) -> usize {
         self.words.len()
-    }
-
-    /// The words of the text, as compared.
-    pub(crate) fn words(&self) -> &BTreeSet<String> {
-        &self.words
-    }
-
-    /// The numbers the text says.
-    pub(crate) fn numbers(&self) -> &BTreeSet<String> {
-        &self.numbers
-    }
-
-    /// The owner's names, each as folded words.
-    pub(crate) fn owner_names(&self) -> impl Iterator<Item = &Vec<String>> {
-        self.owner.iter().flatten()
     }
 }
 
@@ -509,6 +494,12 @@ fn fold_once(
             dropped[copy] = true;
             let theirs = std::mem::take(&mut members[copy]);
             members[stays].extend(theirs);
+            // The copy and the items it stood for go with the item that stays, for the
+            // copies step to compare (#235).
+            let mut gone = candidates[copy].clone();
+            let before = std::mem::take(&mut gone.folded);
+            item.folded.push(gone);
+            item.folded.extend(before);
             let other = &candidates[copy];
             if other.kind != item.kind {
                 folded.other_kind += 1;

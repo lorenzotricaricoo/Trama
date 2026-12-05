@@ -105,8 +105,9 @@ def check_calls(calls: list[dict], source_ids: set[str], project_ids: set[str]) 
             problems.append(f"{where}: wrong type for {', '.join(bad)}")
             continue
         if c["task"] == "copies" and not _copies_line_ok(c):
-            problems.append(f"{where}: a copies line needs 'labels' ({{label: [type, index]}}) and "
-                            "'applied' ([{copy, into, confidence}])")
+            problems.append(f"{where}: a copies line needs 'labels' ({{label: [type, index]}}), "
+                            "'applied' ([{copy, into, confidence}]), 'refused' ([{copy, into, guard}]) "
+                            "when it has them, and 'skipped' as a string when it has one")
             continue
         c = dict(c)
         if c["ok"]:
@@ -127,13 +128,18 @@ def _ref_ok(x) -> bool:
 
 def _copies_line_ok(c: dict) -> bool:
     """The copies step's line of the Rust curator (``curator::eval::copies_line``): the item
-    of each label, and the copies folded away, named ``[type, index]`` in the extraction
-    line as the filter names them."""
-    labels, applied = c.get("labels"), c.get("applied")
+    of each label, the copies folded away and those a check refused (with the check's
+    name), named ``[type, index]`` in the extraction line as the filter names them. A line
+    of a source the step made no call on has no labels and says why (``skipped``)."""
+    labels, applied, refused = c.get("labels"), c.get("applied"), c.get("refused", [])
     if not isinstance(labels, dict) or not all(_ref_ok(v) for v in labels.values()):
         return False
-    return isinstance(applied, list) and all(
-        isinstance(a, dict) and _ref_ok(a.get("copy")) and _ref_ok(a.get("into")) for a in applied)
+    if c.get("skipped") is not None and not isinstance(c["skipped"], str):
+        return False
+    pairs_ok = lambda xs: isinstance(xs, list) and all(  # noqa: E731
+        isinstance(a, dict) and _ref_ok(a.get("copy")) and _ref_ok(a.get("into")) for a in xs)
+    return (pairs_ok(applied) and pairs_ok(refused)
+            and all(isinstance(r.get("guard"), str) for r in refused))
 
 
 def filter_candidates(extraction_call: dict) -> dict | None:

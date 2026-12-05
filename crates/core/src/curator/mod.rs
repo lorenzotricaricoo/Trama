@@ -289,6 +289,10 @@ pub struct ProposedItem {
     /// [`Self::evidence`]: kept with the item, so what the source said there stays shown,
     /// and a later read that finds one of those copies finds this item.
     pub also_said: Vec<Evidence>,
+    /// The copies the fold ([`fold`]) or the copies step folded into it, as they were:
+    /// the copies step compares a new copy with each of them too, so two passes never
+    /// chain items that are not one fact. Not stored.
+    pub folded: Vec<ProposedItem>,
     /// Index of the part it was found in.
     part: usize,
 }
@@ -885,6 +889,7 @@ impl Extracted {
                 confidence: clamp(confidence),
                 verdict: None,
                 also_said: Vec::new(),
+                folded: Vec::new(),
                 part,
             })
         };
@@ -1196,6 +1201,7 @@ mod tests {
             confidence,
             verdict: None,
             also_said: Vec::new(),
+            folded: Vec::new(),
             part,
         }
     }

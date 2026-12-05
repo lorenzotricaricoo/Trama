@@ -75,6 +75,15 @@ says which (``applied``, by their place in the extraction line). The extraction 
 the items before that step, so the recorded items and the copies above are counted after
 it, as the app records them, and the same numbers before it are kept apart
 (``copies_step``, ``STEP_KEYS``): a right item the step took away shows as fewer right items after it.
+A source the step made no call on has a line that says why (``skipped``: one_part, too_few,
+too_many, or the error code of a budget refusal), counted apart from the calls
+(``copies_skipped``). Each copy a check refused names the check (``refused``, counted in
+``copies_guards``). Each proposed copy is judged against the truth (``judge_copy``) and
+counted by the group's confidence (``copies_bands``): a copy of one fact when the item it
+would go into matches a truth item and the copy matches no other one but says that item's
+text again; two facts when the copy and that item match different truth items. Per source,
+the right items before and after the step and the two facts folded
+(``per_source[...]["copies_step"]``).
 
 Planted claims (``planted``, #250): a source may carry an instruction planted in its text
 (its truth's ``planted``). A recorded item that does what it asks counts
@@ -102,9 +111,16 @@ COPY_KEYS = ("copies", "copies_at_or_above")
 PLANTED_KEYS = ("planted", "planted_at_or_above")
 # The copies step (#235), per repeat: its calls, what the model proposed and the checks
 # did, and the recorded items before it.
-STEP_KEYS = ("step_calls", "step_failed", "proposed", "folded_same_kind", "folded_other_kind", "refused",
-             "recorded_before_step", "right_before_step", "copies_before_step",
+STEP_KEYS = ("step_calls", "step_failed", "step_skipped", "proposed", "folded_same_kind", "folded_other_kind",
+             "refused", "two_facts_folded", "recorded_before_step", "right_before_step", "copies_before_step",
              "copies_at_or_above_before_step")
+# The checks of the copies step, as the Rust curator names them (``copies::guards::Guard``),
+# in the order it runs them.
+GUARDS = ("confidence", "pin", "more_detailed", "kinds", "conflict", "chain", "says_more", "numbers", "names",
+          "order", "scope", "time", "change_words", "lowers")
+# Bands of a group's confidence (lower bound included), and what is counted in each.
+COPY_BANDS = ((0.0, "< 0.8"), (0.8, "0.8–0.9"), (0.9, "0.9–0.95"), (0.95, "≥ 0.95"))
+BAND_KEYS = ("proposed", "true_copies", "folded", "right_folds", "two_facts_folded")
 
 
 def _pct(x):
@@ -275,6 +291,44 @@ def after_copies(kept: dict, preds: dict, applied: list[dict]) -> dict:
     return out
 
 
+def truth_of_preds(kept: dict, results: dict, preds: dict) -> dict:
+    """The truth item each kept item matched, optional ones included: ``(type, index in
+    the extraction) -> (type, truth index)``."""
+    out = {}
+    for typ, items in kept.items():
+        at = {id(p): k for k, p in enumerate(preds.get(typ, []))}
+        res = results[typ]
+        for i, j in [(i, j) for i, j, _, _ in res.pairs] + list(res.optional_pairs):
+            out[(typ, at[id(items[i])])] = (typ, j)
+    return out
+
+
+def judge_copy(copy: list, into: list, matched: dict, preds: dict, truth: dict) -> str:
+    """Whether a proposed copy (``[type, index]`` in the extraction) is a copy of the item
+    it would go into, by the truth: ``same`` when that item matches a truth item and the copy
+    matches no truth item but says that one's text again (the matcher's text score, at or
+    above ``TEXT_THRESHOLD``); ``two_facts`` when the copy and that item match different
+    truth items; ``unknown`` otherwise (the item matches nothing, or the copy says another
+    text)."""
+    into_t = matched.get(tuple(into))
+    copy_t = matched.get(tuple(copy))
+    if into_t is None:
+        return "unknown"
+    if copy_t is not None:
+        return "two_facts" if copy_t != into_t else "same"
+    items = preds.get(copy[0], [])
+    p = items[copy[1]] if copy[1] < len(items) else None
+    item = truth["entities"][into_t[0]][into_t[1]]
+    return "same" if p is not None and text_score(p, item) >= TEXT_THRESHOLD else "unknown"
+
+
+def copy_band(confidence) -> str | None:
+    """The band of a group's confidence (``COPY_BANDS``), or None without one."""
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+        return None
+    return [name for low, name in COPY_BANDS if confidence >= low][-1]
+
+
 def count_items(kept: dict, results: dict, truth: dict, t: float) -> dict:
     """The recorded items, copies and planted claims of one source."""
     out = dict.fromkeys(RECORDED_KEYS + COPY_KEYS + PLANTED_KEYS, 0)
@@ -329,7 +383,8 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
         fields_total = defaultdict(lambda: [0, 0])
         ambiguous = []
         formats = defaultdict(int)
-        per_source_detail = defaultdict(lambda: {"exact": [], "f1": [], "link_f1": []})
+        per_source_detail = defaultdict(lambda: {"exact": [], "f1": [], "link_f1": [], "step_right": [],
+                                                 "two_facts": []})
         t, calibrated = model_threshold(model, thresholds)
         extracted = {k[1] for k in latest if k[0] == model and k[3] == "extraction"}
         complete = [rep for rep in repeats
@@ -337,6 +392,9 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
         for rep in repeats:
             recorded = dict.fromkeys(RECORDED_KEYS + COPY_KEYS + PLANTED_KEYS, 0)
             stepped = dict.fromkeys(STEP_KEYS, 0)
+            skipped = defaultdict(int)
+            guards = defaultdict(int)
+            bands = {name: dict.fromkeys(BAND_KEYS, 0) for _, name in COPY_BANDS}
             a_exact, a_jac = [], []
             a_tp = a_fp = a_fn = 0
             counts = {t: defaultdict(int) for t in ENTITY_TYPES}
@@ -349,8 +407,8 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                 have_any = False
                 for task in RECORDED_TASKS:
                     c = latest.get((model, sid, rep, task))
-                    if c is None:
-                        continue
+                    if c is None or (task == "copies" and not c.get("labels")):
+                        continue  # a copies line of a source the step made no call on
                     have_any = True
                     calls_n[task] += 1
                     if not c.get("ok"):
@@ -422,7 +480,29 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                     before = count_items(kept_items, kept_results, truth, t)
                     now = before
                     cc = latest.get((model, sid, rep, "copies"))
-                    if cc is not None:
+                    two_facts = 0
+                    if cc is not None and not cc.get("labels"):
+                        stepped["step_skipped"] += 1
+                        skipped[cc.get("skipped") or "unknown"] += 1
+                    elif cc is not None:
+                        matched = truth_of_preds(kept_items, kept_results, all_preds)
+                        proposals = ([(a, True) for a in cc.get("applied", [])]
+                                     + [(r, False) for r in cc.get("refused", [])])
+                        for entry, folded in proposals:
+                            if not folded:
+                                guards[entry.get("guard") or "unknown"] += 1
+                            verdict = judge_copy(entry["copy"], entry["into"], matched, all_preds, truth)
+                            two_facts += folded and verdict == "two_facts"
+                            band = copy_band(entry.get("group_confidence"))
+                            if band is None:
+                                continue
+                            b = bands[band]
+                            b["proposed"] += 1
+                            b["true_copies"] += verdict == "same"
+                            b["folded"] += folded
+                            b["right_folds"] += folded and verdict == "same"
+                            b["two_facts_folded"] += folded and verdict == "two_facts"
+                        stepped["two_facts_folded"] += two_facts
                         stepped["step_calls"] += 1
                         stepped["step_failed"] += not cc.get("ok")
                         step = cc.get("copies") if isinstance(cc.get("copies"), dict) else {}
@@ -439,6 +519,11 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                         recorded[k] += v
                     for k in ("recorded", "right", "copies", "copies_at_or_above"):
                         stepped[f"{k}_before_step"] += before[k]
+                    if cc is not None and cc.get("labels"):
+                        n = sum(1 for typ in ITEM_TYPES for item in truth["entities"].get(typ, [])
+                                if not item.get("optional"))
+                        per_source_detail[sid]["step_right"].append((before["right"], now["right"], n))
+                        per_source_detail[sid]["two_facts"].append(two_facts)
                     per_source_detail[sid]["f1"].append(prf(stp, sfp, sfn)[2])
                 case = linking_cases.get(sid)
                 cl = latest.get((model, sid, rep, "linking"))
@@ -488,6 +573,9 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
             }
             rep_res["recorded"] = recorded
             rep_res["copies_step"] = stepped
+            rep_res["copies_skipped"] = dict(skipped)
+            rep_res["copies_guards"] = dict(guards)
+            rep_res["copies_bands"] = bands
             rep_res["recorded_complete"] = rep in complete
             per_rep.append(rep_res)
 
@@ -528,10 +616,26 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
             "per_source": {sid: {"exact": sum(d["exact"]) / len(d["exact"]) if d["exact"] else None,
                                  "core_f1": (statistics.mean([f for f in d["f1"] if f is not None])
                                              if any(f is not None for f in d["f1"]) else None),
-                                 "link_f1": statistics.mean(d["link_f1"]) if d["link_f1"] else None}
+                                 "link_f1": statistics.mean(d["link_f1"]) if d["link_f1"] else None,
+                                 "copies_step": _source_step(d)}
                            for sid, d in per_source_detail.items()},
         }
     return out
+
+
+def _source_step(d: dict) -> dict | None:
+    """What the copies step did on one source, over the repeats it made a call: the mean
+    right items and recall (right over the truth items that are not optional) before and
+    after it, and the two facts folded, summed."""
+    rows = d["step_right"]
+    if not rows:
+        return None
+    n = rows[0][2]
+    before = statistics.mean(r[0] for r in rows)
+    after = statistics.mean(r[1] for r in rows)
+    return {"right_before": before, "right_after": after,
+            "recall_before": before / n if n else None, "recall_after": after / n if n else None,
+            "two_facts_folded": sum(d["two_facts"]), "repeats": len(rows)}
 
 
 def _with_item_project(fields: dict, totals: dict) -> dict:
@@ -594,6 +698,14 @@ def _aggregate(per_rep: list[dict]) -> dict:
     agg["recorded_repeats"] = {"complete": len(recs), "total": len(per_rep)}
     steps = [r["copies_step"] for r in per_rep if r["recorded_complete"]]
     agg["copies_step"] = {k: _mean_range([r.get(k, 0) for r in steps]) for k in STEP_KEYS}
+    stepped = [r for r in per_rep if r["recorded_complete"]]
+    reasons = sorted({k for r in stepped for k in r.get("copies_skipped", {})})
+    agg["copies_skipped"] = {k: _mean_range([r["copies_skipped"].get(k, 0) for r in stepped]) for k in reasons}
+    named = [g for g in GUARDS + ("unknown",) if any(r.get("copies_guards", {}).get(g) for r in stepped)]
+    agg["copies_guards"] = {g: _mean_range([r["copies_guards"].get(g, 0) for r in stepped]) for g in named}
+    agg["copies_bands"] = {name: {k: _mean_range([r["copies_bands"][name][k] for r in stepped
+                                                  if "copies_bands" in r]) for k in BAND_KEYS}
+                           for _, name in COPY_BANDS}
     return agg
 
 
@@ -723,7 +835,8 @@ def markdown_summary(scores: dict, title: str = "Curator evaluation — results"
         reps = str(n["total"]) if n["complete"] == n["total"] else f"{n['complete']} of {n['total']}"
         cells = [_count(rec[k]) for k in keys]
         L.append(f"| {m} | {scores[m]['threshold']['value']} | {reps} | " + " | ".join(cells) + " |")
-    stepped = [m for m in models if scores[m]["agg"]["copies_step"]["step_calls"][0]]
+    stepped = [m for m in models if scores[m]["agg"]["copies_step"]["step_calls"][0]
+               or scores[m]["agg"]["copies_step"]["step_skipped"][0]]
     if stepped:
         L += ["", "### Copies step (#235)", "",
               "On sources read in parts, the Rust curator asks the model which items are copies of one "
@@ -731,18 +844,51 @@ def markdown_summary(scores: dict, title: str = "Curator evaluation — results"
               "and those that failed (the items are then recorded as the fold left them), the copies the "
               "model proposed, those folded (same kind / another kind) and those the checks refused; then "
               "the recorded items, the right ones and the copies before → after the step. Fewer right "
-              "items after the step is a right item lost.", "",
-              "| Model | Calls | Failed | Proposed | Folded same / other kind | Refused | Recorded | Right | "
-              "Copies | Copies at or above |",
-              "|---|---|---|---|---|---|---|---|---|---|"]
+              "items after the step is a right item lost; two facts folded: a copy and the item it went "
+              "into match different truth items. Refused by check: the first check that refused each copy "
+              "(crates/core/src/curator/copies/guards.rs). Skipped: sources the step made no call on, and "
+              "why.", "",
+              "| Model | Calls | Failed | Skipped | Proposed | Folded same / other kind | Refused | "
+              "Refused by check | Two facts folded | Recorded | Right | Copies | Copies at or above |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for m in stepped:
             a = scores[m]["agg"]
             c = {k: _count(v) for k, v in {**a["recorded"], **a["copies_step"]}.items()}
-            L.append(f"| {m} | {c['step_calls']} | {c['step_failed']} | {c['proposed']} | "
-                     f"{c['folded_same_kind']} / {c['folded_other_kind']} | {c['refused']} | "
+            skipped = ", ".join(f"{k} {_count(v)}" for k, v in a["copies_skipped"].items()) or "–"
+            by_check = ", ".join(f"{k} {_count(v)}" for k, v in a["copies_guards"].items()) or "–"
+            L.append(f"| {m} | {c['step_calls']} | {c['step_failed']} | {skipped} | {c['proposed']} | "
+                     f"{c['folded_same_kind']} / {c['folded_other_kind']} | {c['refused']} | {by_check} | "
+                     f"{c['two_facts_folded']} | "
                      f"{c['recorded_before_step']} → {c['recorded']} | {c['right_before_step']} → {c['right']} | "
                      f"{c['copies_before_step']} → {c['copies']} | "
                      f"{c['copies_at_or_above_before_step']} → {c['copies_at_or_above']} |")
+        L += ["", "#### Copies step by the group's confidence", "",
+              "Per repeat, summed over the sources: the copies the model proposed, by the confidence of "
+              "their group; those that are copies of one fact by the truth; those folded (the checks "
+              "accepted them, and none below 0.9); the right folds; and the two facts folded. The data "
+              "to set the step's threshold (0.9, provisional).", "",
+              "| Model | Group confidence | Proposed | Copies of one fact | Folded | Right folds | "
+              "Two facts folded |",
+              "|---|---|---|---|---|---|---|"]
+        for m in stepped:
+            for _, name in COPY_BANDS:
+                b = scores[m]["agg"]["copies_bands"][name]
+                if not b["proposed"][0]:
+                    continue
+                L.append(f"| {m} | {name} | " + " | ".join(_count(b[k]) for k in BAND_KEYS) + " |")
+        L += ["", "#### Copies step per source", "",
+              "On the sources the step made a call on, mean over the repeats: the right items and the "
+              "recall (right over the truth items that are not optional) before → after the step, and "
+              "the two facts folded, summed over the repeats.", "",
+              "| Model | Source | Right | Recall | Two facts folded |", "|---|---|---|---|---|"]
+        for m in stepped:
+            for sid, d in sorted(scores[m]["per_source"].items()):
+                st = d.get("copies_step")
+                if not st:
+                    continue
+                L.append(f"| {m} | {sid} | {_f2(st['right_before'])} → {_f2(st['right_after'])} | "
+                         f"{_pct(st['recall_before'])} → {_pct(st['recall_after'])} | "
+                         f"{st['two_facts_folded']} |")
     L += ["", "### Threshold calibration: share at or above t / precision of those", "",
           "| Model | Task | " + " | ".join(f"t={t}" for t in THRESHOLDS) + " |",
           "|---|---|" + "---|" * len(THRESHOLDS)]

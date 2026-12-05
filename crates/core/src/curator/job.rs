@@ -338,10 +338,12 @@ impl Curate {
         // cut call leaves the fold's result.
         if curation.parts > 1 {
             let earlier = EarlierItems::of(&ctx.library(), source_id)?;
+            let names: Vec<String> = prepared.projects.iter().map(|p| p.name.clone()).collect();
             super::copies::fold_copies(
                 &asker,
                 &prepared.text,
                 &mut curation,
+                &names,
                 &|item| earlier.find(item),
                 &|| ctx.should_stop(),
             )?;

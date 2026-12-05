@@ -183,7 +183,7 @@ pub fn run(
                     }
                     let started = Instant::now();
                     let mut after = curation.clone();
-                    let run = copies_step(model, &source, &mut after);
+                    let run = copies_step(model, &source, &projects, &mut after);
                     if let Some(mut line) = copies_line(curation, &after, &run, &base) {
                         let latency = started.elapsed().as_secs_f64();
                         line["latency_s"] = json!((latency * 1000.0).round() / 1000.0);
@@ -356,14 +356,20 @@ pub fn lines(curation: &Curation, base: &Value) -> Vec<Value> {
 }
 
 /// Runs the copies step on `curation` as the job does, with no earlier read.
-fn copies_step(model: &TaskModelClient, source: &SourceText, curation: &mut Curation) -> CopiesRun {
+fn copies_step(
+    model: &TaskModelClient,
+    source: &SourceText,
+    projects: &[KnownProject],
+    curation: &mut Curation,
+) -> CopiesRun {
+    let names: Vec<String> = projects.iter().map(|p| p.name.clone()).collect();
     let asker = Asker {
         model,
         replies: &NoReplies,
         halvings: &Cell::new(0),
     };
     // Only a stop is an error, and nothing stops this run.
-    fold_copies(&asker, source, curation, &|_| None, &|| false).unwrap_or_default()
+    fold_copies(&asker, source, curation, &names, &|_| None, &|| false).unwrap_or_default()
 }
 
 /// The name of a kind in the evaluation's schema.
@@ -376,12 +382,15 @@ fn type_name(kind: ItemKind) -> &'static str {
     }
 }
 
-/// The line of the copies step, when it made a request: `before` is the curation as the
-/// extraction line records it, `after` the same after the step. Items are named as the
-/// filter line names them: `[type, index]` in the extraction line's list of their type.
-/// `labels` gives the item of each label of the request, `parsed` the reply, `applied`
-/// each copy folded away with the item it went into and that item's confidence after the
-/// step, and `copies` the counts (#235).
+/// The line of the copies step (#235): `before` is the curation as the extraction line
+/// records it, `after` the same after the step. Items are named as the filter line names
+/// them: `[type, index]` in the extraction line's list of their type. `labels` gives the
+/// item of each label of the request, `parsed` the reply, `applied` each copy folded away
+/// with the item it went into, that item's confidence after the step and the group's,
+/// `refused` each copy the checks refused with the check (`guard`) and the group's
+/// confidence, and `copies` the counts. When the step made no request, the line says why
+/// in `skipped` (`one_part`, `too_few`, `too_many`, or the code of a limit it could not
+/// read), with `ok: false`; `None` only when the step says nothing.
 pub fn copies_line(
     before: &Curation,
     after: &Curation,
@@ -389,7 +398,17 @@ pub fn copies_line(
     base: &Value,
 ) -> Option<Value> {
     if run.labels.is_empty() {
-        return None;
+        let skipped = after.copies.skipped.as_ref()?;
+        let mut line = base.clone();
+        line["task"] = json!("copies");
+        line["ok"] = json!(false);
+        line["skipped"] = json!(skipped.as_str());
+        line["prompt_version"] = json!(before.prompt_version);
+        line["parts"] = json!(before.parts);
+        line["labels"] = json!({});
+        line["applied"] = json!([]);
+        line["refused"] = json!([]);
+        return Some(line);
     }
     let reference = |index: usize| {
         let kind = before.candidates[index].kind;
@@ -408,7 +427,18 @@ pub fn copies_line(
     let applied: Vec<Value> = run
         .applied
         .iter()
-        .map(|a| json!({"copy": reference(a.copy), "into": reference(a.into), "confidence": a.confidence}))
+        .map(|a| {
+            json!({"copy": reference(a.copy), "into": reference(a.into), "confidence": a.confidence,
+                   "group_confidence": a.group_confidence})
+        })
+        .collect();
+    let refused: Vec<Value> = run
+        .refused
+        .iter()
+        .map(|r| {
+            json!({"copy": reference(r.copy), "into": reference(r.into), "guard": r.guard.as_str(),
+                   "group_confidence": r.group_confidence})
+        })
         .collect();
     let copies = &after.copies;
     let mut line = base.clone();
@@ -418,6 +448,7 @@ pub fn copies_line(
     line["parts"] = json!(before.parts);
     line["labels"] = Value::Object(labels);
     line["applied"] = json!(applied);
+    line["refused"] = json!(refused);
     line["copies"] = json!({"proposed": copies.proposed, "same_kind": copies.folded.same_kind,
                             "other_kind": copies.folded.other_kind, "refused": copies.refused});
     match &run.reply {
@@ -573,6 +604,7 @@ fn recorded_items(
                 confidence: row["confidence"].as_f64().unwrap_or(0.0),
                 verdict,
                 also_said: Vec::new(),
+                folded: Vec::new(),
                 part: 0,
             });
         }

@@ -78,7 +78,7 @@ fn meeting_lines() -> Vec<String> {
 const A_PLAN: &str = "Preparare il piano di comunicazione di Orsa";
 const A_PLAN_RECAP: &str = "Paola cura il piano";
 const D_POSTGRES: &str = "Per il database di Orsa usiamo Postgres";
-const D_POSTGRES_AGAIN: &str = "Postgres confermato per il database di Orsa";
+const D_POSTGRES_AGAIN: &str = "Orsa resta su Postgres";
 const A_BACKUP: &str = "Configurare il backup notturno del database di Orsa";
 const R_BACKUP: &str = "Serve un backup notturno del database";
 const D_MAILCHIMP: &str = "Per la newsletter di Orsa usiamo Mailchimp";
@@ -623,6 +623,11 @@ fn a_second_read_folds_the_same_and_brings_nothing_back() {
     let report = app.reports.lock().unwrap().last().unwrap().clone();
     assert_eq!(report.retracted, 0, "{report:?}");
     assert_eq!(app.copies_requests(), 3);
+    // Known limit (ADR 0009): a copy of another kind is found again only among the
+    // items of its kind, so the requirement the action carried out comes back as a new
+    // item when the model does not propose it again.
+    assert_eq!(app.texts(ItemKind::Requirement), [R_BACKUP]);
+    assert_eq!(report.applied, 1, "{report:?}");
 }
 
 // --- When the step makes no call, or its call fails ---

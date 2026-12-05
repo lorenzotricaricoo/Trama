@@ -365,16 +365,25 @@ versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
   so folding its result again changes nothing.
 
   Then the copies step runs as in the app ([ADR 0009](../adr/0009-curator-pipeline.md),
-  "Copies found by the model"): when it makes a request, a `copies` line follows the
-  filter's, with `labels` (the item of each label of the request, as `[type, index]` in
-  the extraction line, as the filter names them), `parsed` (the model's groups) or
-  `error`, `applied` (each copy the checks let fold: `copy`, the item it went `into`, and
-  that item's confidence after the step), `copies` (`proposed`, `same_kind`,
-  `other_kind`, `refused`) and its own tokens, cost and time. The extraction line holds
-  the items **before** the step, so `score` counts the recorded items after it (what the
-  app records) and shows both in the **Copies step** table: calls and failures, copies
-  proposed, folded and refused, and recorded, right and copies before → after. Fewer
-  right items after the step is a right item it took away. The log line of each source
+  "Copies found by the model"), and a `copies` line follows the filter's. When it makes a
+  request the line has `labels` (the item of each label of the request, as `[type,
+  index]` in the extraction line, as the filter names them), `parsed` (the model's
+  groups) or `error`, `applied` (each copy the checks let fold: `copy`, the item it went
+  `into`, that item's confidence after the step and the group's `group_confidence`),
+  `refused` (each copy a check refused: `copy`, `into`, the `guard` that refused it first,
+  as `curator::copies::guards` names it, and `group_confidence`), `copies` (`proposed`,
+  `same_kind`, `other_kind`, `refused`) and its own tokens, cost and time. When it makes
+  none, the line says why in `skipped` (`one_part`, `too_few`, `too_many`, or the error
+  code of a budget refusal), with `ok` false and empty `labels`; `score` counts it as no
+  call and no failure. The extraction line holds the items **before** the step, so
+  `score` counts the recorded items after it (what the app records) and shows both in
+  the **Copies step** table: calls, failures and sources skipped by reason; copies
+  proposed, folded and refused, the refusals by check, the two facts folded (a copy and
+  the item it went into that match different truth items); and recorded, right and copies
+  before → after. Fewer right items after the step is a right item it took away. Below
+  it, the proposed copies by band of the group's confidence (proposed, copies of one fact
+  by the truth, folded, right folds, two facts folded: the data for the step's threshold),
+  and per source the right items and recall before → after and the two facts folded. The log line of each source
   counts the same. The fake provider of `cargo test` answers it with one right group
   (S25's recap, reworded so that the fold leaves it) and wrong ones (two owners, an open
   question with a decision), which the test checks are refused.
@@ -566,8 +575,10 @@ meeting with Haiku, 6 to 32 with Sonnet: what the step is for.
 
 - [ ] With the run of #250 (`claude-haiku-5-5` ×3 and `claude-sonnet-5-5` ×1 on S21,
   S22, S23 and S25, as [above](#to-measure-copies-folded-across-parts-235)), in each
-  `summary.md`, write down the **Copies step** table: calls and failures, proposed,
-  folded (same / other kind), refused, and recorded, right and copies before → after
+  `summary.md`, write down the **Copies step** tables: calls, failures and skipped,
+  proposed, folded (same / other kind), refused and by which check, two facts folded,
+  recorded, right and copies before → after; the bands of the group's confidence; the
+  right items and recall per source
 - [ ] **Right items lost: 0.** Right before → after must not go down. For every fold of
   the `copies` lines (`applied`), read the two items against the transcript: a fold of
   two facts (a revision, another person, another date) is a loss even when the scoring
@@ -579,8 +590,8 @@ meeting with Haiku, 6 to 32 with Sonnet: what the step is for.
   (25.7 → ?, 24 → ?, 8.3 → ?, 41 → ? for Haiku), and the precision at or above 0.8
 - [ ] The cost and tokens of the `copies` lines against the estimate above, and the
   items per request against the bound of 150
-- [ ] Update the record with the run, its date and cost; then decide whether the group
-  confidence asked (the review threshold of the kind that stays) is right
+- [ ] Update the record with the run, its date and cost; then set `COPIES_THRESHOLD`
+  (0.9, provisional) from the bands: the lowest band whose folds are all right
 
 ## To measure: source text as data (#250)
 

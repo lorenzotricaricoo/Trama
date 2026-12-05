@@ -1,5 +1,5 @@
 {
- "_comment": "Pairs of items the copies step (#235) may or may not fold: 'copy' is what the model proposed as a copy of 'stays', the item that stays, and 'fold' whether the checks let it fold. Run by crates/core/src/curator/copies/tests.rs; kept here, next to the other cases of the evaluation, so they can be read without the code. 'people' are the names of the people of the source.",
+ "_comment": "Pairs of items the copies step (#235) may or may not fold: 'copy' is what the model proposed as a copy of 'stays', the item that stays, and 'guard' the check that refuses it (null when it folds; see crates/core/src/curator/copies/guards.rs). Run by crates/core/src/curator/copies/tests.rs; kept here, next to the other cases of the evaluation, so they can be read without the code. 'people' are the names of the people of the source.",
  "cases": [
   {
    "why": "a recap of an action, the owner said in the text",
@@ -22,7 +22,7 @@
     "due_on": null,
     "project": null
    },
-   "fold": true
+   "guard": null
   },
   {
    "why": "a rewording with fewer words",
@@ -37,7 +37,7 @@
     "text": "Pilota in via Mazzini",
     "project": null
    },
-   "fold": true
+   "guard": null
   },
   {
    "why": "a decision restating a requirement",
@@ -52,7 +52,7 @@
     "text": "Usare il testo a 18 punti in ogni schermata",
     "project": null
    },
-   "fold": true
+   "guard": null
   },
   {
    "why": "a requirement carried out by an action",
@@ -70,7 +70,7 @@
     "text": "Serve il backup notturno del database",
     "project": null
    },
-   "fold": true
+   "guard": null
   },
   {
    "why": "a reversal",
@@ -85,7 +85,7 @@
     "text": "Non usiamo Postgres per il portale",
     "project": null
    },
-   "fold": false
+   "guard": "conflict"
   },
   {
    "why": "two negations of two words",
@@ -100,7 +100,7 @@
     "text": "Usiamo Postgres, non MySQL",
     "project": null
    },
-   "fold": false
+   "guard": "conflict"
   },
   {
    "why": "an English reversal",
@@ -115,7 +115,7 @@
     "text": "We won't ship the iOS app first",
     "project": null
    },
-   "fold": false
+   "guard": "conflict"
   },
   {
    "why": "two owners",
@@ -139,7 +139,7 @@
     "due_on": null,
     "project": null
    },
-   "fold": false
+   "guard": "conflict"
   },
   {
    "why": "an owner and none",
@@ -160,7 +160,7 @@
     "due_on": null,
     "project": null
    },
-   "fold": false
+   "guard": "conflict"
   },
   {
    "why": "a short form of the owner's name",
@@ -183,7 +183,7 @@
     "due_on": null,
     "project": null
    },
-   "fold": true
+   "guard": null
   },
   {
    "why": "two deadlines",
@@ -204,10 +204,10 @@
     "due_on": "2026-12-18",
     "project": null
    },
-   "fold": false
+   "guard": "conflict"
   },
   {
-   "why": "a deadline on one side only",
+   "why": "a deadline the item that stays has and the copy does not",
    "people": [],
    "stays": {
     "type": "action",
@@ -225,7 +225,28 @@
     "due_on": null,
     "project": null
    },
-   "fold": true
+   "guard": null
+  },
+  {
+   "why": "a deadline only the copy has",
+   "people": [],
+   "stays": {
+    "type": "action",
+    "text": "Mario invia il preventivo al cliente",
+    "owner": "Mario",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "copy": {
+    "type": "action",
+    "text": "Preventivo al cliente da Mario",
+    "owner": "Mario",
+    "status": "open",
+    "due_on": "2026-12-11",
+    "project": null
+   },
+   "guard": "says_more"
   },
   {
    "why": "done and open",
@@ -246,7 +267,7 @@
     "due_on": null,
     "project": null
    },
-   "fold": false
+   "guard": "conflict"
   },
   {
    "why": "two numbers",
@@ -261,7 +282,7 @@
     "text": "Lancio al 19 maggio",
     "project": null
    },
-   "fold": false
+   "guard": "numbers"
   },
   {
    "why": "a number the item that stays does not say",
@@ -276,7 +297,7 @@
     "text": "Lancio il 12 maggio",
     "project": null
    },
-   "fold": false
+   "guard": "numbers"
   },
   {
    "why": "another place",
@@ -291,7 +312,7 @@
     "text": "Il pilota si fa a Roma",
     "project": null
    },
-   "fold": false
+   "guard": "names"
   },
   {
    "why": "another month",
@@ -306,7 +327,7 @@
     "text": "Il lancio slitta a giugno",
     "project": null
    },
-   "fold": false
+   "guard": "time"
   },
   {
    "why": "a scope word of its own",
@@ -321,7 +342,7 @@
     "text": "Il pilota si fa solo a Milano",
     "project": null
    },
-   "fold": false
+   "guard": "scope"
   },
   {
    "why": "a recap that drops a detail",
@@ -336,7 +357,7 @@
     "text": "Pilota a Milano",
     "project": null
    },
-   "fold": true
+   "guard": null
   },
   {
    "why": "an action and a decision",
@@ -354,7 +375,7 @@
     "text": "Migriamo i dati a MySQL",
     "project": null
    },
-   "fold": false
+   "guard": "kinds"
   },
   {
    "why": "an open question and a requirement",
@@ -369,7 +390,7 @@
     "text": "Serve un ambiente di test?",
     "project": null
    },
-   "fold": false
+   "guard": "kinds"
   },
   {
    "why": "two projects",
@@ -384,7 +405,7 @@
     "text": "Usiamo Postgres",
     "project": "p2"
    },
-   "fold": false
+   "guard": "conflict"
   },
   {
    "why": "a project on one side only",
@@ -399,7 +420,7 @@
     "text": "Usiamo Postgres",
     "project": null
    },
-   "fold": true
+   "guard": "says_more"
   },
   {
    "why": "a person named in the copy only",
@@ -416,7 +437,247 @@
     "text": "Giulia manda il report ogni lunedì",
     "project": null
    },
-   "fold": false
+   "guard": "names"
+  },
+  {
+   "why": "two places in the other order",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Migriamo i dati da Postgres a MySQL entro gennaio",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Migriamo i dati da MySQL a Postgres",
+    "project": null
+   },
+   "guard": "order"
+  },
+  {
+   "why": "two people in the other order",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Marco sostituisce Luca",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Luca sostituisce Marco",
+    "project": null
+   },
+   "guard": "order"
+  },
+  {
+   "why": "by Friday, then next Friday",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "La release esce entro venerdì",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "La release esce venerdì prossimo",
+    "project": null
+   },
+   "guard": "time"
+  },
+  {
+   "why": "next Friday, then by Friday",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "La release esce venerdì prossimo",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "La release esce entro venerdì",
+    "project": null
+   },
+   "guard": "time"
+  },
+  {
+   "why": "the end of the month, then next week",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il rilascio è previsto a fine mese",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il rilascio è previsto la settimana prossima",
+    "project": null
+   },
+   "guard": "time"
+  },
+  {
+   "why": "two amounts with a letter",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Budget campagna 40k",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Budget campagna 50k",
+    "project": null
+   },
+   "guard": "numbers"
+  },
+  {
+   "why": "two amounts in words",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Budget della campagna di quarantamila euro",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Budget della campagna di cinquantamila euro",
+    "project": null
+   },
+   "guard": "numbers"
+  },
+  {
+   "why": "two ordinals",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "La seconda fase parte a settembre",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "La terza fase parte a settembre",
+    "project": null
+   },
+   "guard": "numbers"
+  },
+  {
+   "why": "thousands written two ways",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Budget della campagna di 1.500 euro",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Budget campagna 1500 euro",
+    "project": null
+   },
+   "guard": null
+  },
+  {
+   "why": "a decimal written two ways",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il prezzo sale del 2,5 per cento",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il prezzo sale del 2.5 per cento",
+    "project": null
+   },
+   "guard": null
+  },
+  {
+   "why": "approved, then rejected",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Approvato il budget della campagna di primavera",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Bocciato il budget della campagna di primavera",
+    "project": null
+   },
+   "guard": "change_words"
+  },
+  {
+   "why": "increase, then reduce",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Aumentare il budget del marketing per il 2027",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Ridurre il budget del marketing per il 2027",
+    "project": null
+   },
+   "guard": "change_words"
+  },
+  {
+   "why": "confirmed, then cancelled",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il contratto con il fornitore viene confermato",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il contratto con il fornitore viene disdetto",
+    "project": null
+   },
+   "guard": "change_words"
+  },
+  {
+   "why": "goes up, then down",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il prezzo del piano base sale a 20 euro",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il prezzo del piano base scende a 20 euro",
+    "project": null
+   },
+   "guard": "change_words"
+  },
+  {
+   "why": "a date, then postponed",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il lancio è fissato per marzo con il nuovo fornitore",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il lancio viene rimandato",
+    "project": null
+   },
+   "guard": "change_words"
+  },
+  {
+   "why": "a list of names, then a shorter one",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il pilota parte con Acme, Beta e Gamma",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il pilota parte con Acme e Beta",
+    "project": null
+   },
+   "guard": "names"
   }
  ]
 }

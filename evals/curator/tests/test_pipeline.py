@@ -424,28 +424,38 @@ class RecordedItemsTests(unittest.TestCase):
         extraction = self.extraction(actions=[dict(self.ACTION, confidence=0.7), dict(recap, confidence=0.85),
                                               dict(self.WISH, confidence=0.9)])
 
-        def line(applied, ok=True):
+        def line(applied, ok=True, refused=None):
+            refused = refused if refused is not None else [
+                {"copy": ["actions", 2], "into": ["actions", 0], "guard": "conflict", "group_confidence": 0.9}]
             out = {"model": "m", "source_id": "X1", "repeat": 0, "task": "copies", "ok": ok,
                    "labels": {"i1": ["actions", 0], "i2": ["actions", 1], "i3": ["actions", 2]},
-                   "applied": applied,
+                   "applied": applied, "refused": refused,
                    "copies": {"proposed": 2, "same_kind": len(applied), "other_kind": 0, "refused": 1}}
             if ok:
                 out["parsed"] = {"groups": [{"labels": ["i1", "i2", "i3"], "confidence": 0.9, "reason": "stessa"}]}
             return out
 
         checked, problems = runner.check_calls([extraction, line([{"copy": ["actions", 1], "into": ["actions", 0],
-                                                                   "confidence": 0.85}])], {"X1"}, set())
+                                                                   "confidence": 0.85, "group_confidence": 0.9}])],
+                                               {"X1"}, set())
         self.assertEqual(problems, [])
         s, recs = self.recorded(checked)
         # after: the right action, now at 0.85 (above the threshold), and the wish
         self.assertEqual(recs, [self.counts(2, 1, 2, 1)])
         self.assertEqual(s["per_repeat"][0]["copies_step"],
-                         {"step_calls": 1, "step_failed": 0, "proposed": 2, "folded_same_kind": 1,
-                          "folded_other_kind": 0, "refused": 1, "recorded_before_step": 3, "right_before_step": 1,
-                          "copies_before_step": 1, "copies_at_or_above_before_step": 1})
+                         {"step_calls": 1, "step_failed": 0, "step_skipped": 0, "proposed": 2,
+                          "folded_same_kind": 1, "folded_other_kind": 0, "refused": 1, "two_facts_folded": 0,
+                          "recorded_before_step": 3, "right_before_step": 1, "copies_before_step": 1,
+                          "copies_at_or_above_before_step": 1})
+        # the recap folded is a copy of the action's fact; the wish refused is not
+        self.assertEqual(s["per_repeat"][0]["copies_guards"], {"conflict": 1})
+        self.assertEqual(s["per_repeat"][0]["copies_bands"]["0.9–0.95"],
+                         {"proposed": 2, "true_copies": 1, "folded": 1, "right_folds": 1, "two_facts_folded": 0})
         md = scoring.markdown_summary({"m": s})
         self.assertIn("### Copies step (#235)", md)
-        self.assertIn("| m | 1 | 0 | 2 | 1 / 0 | 1 | 3 → 2 | 1 → 1 | 1 → 0 | 1 → 0 |", md)
+        self.assertIn("| m | 1 | 0 | – | 2 | 1 / 0 | 1 | conflict 1 | 0 | 3 → 2 | 1 → 1 | 1 → 0 | 1 → 0 |", md)
+        self.assertIn("| m | 0.9–0.95 | 2 | 1 | 1 | 1 | 0 |", md)
+        self.assertIn("| m | X1 | 1.00 → 1.00 | 100% → 100% | 0 |", md)
         self.assertIn("copies 1", md)
 
         # the right item folded into another fact: one right item lost
@@ -461,8 +471,51 @@ class RecordedItemsTests(unittest.TestCase):
         s, _ = self.recorded([extraction])
         self.assertNotIn("### Copies step", scoring.markdown_summary({"m": s}))
 
-        # a line that does not name its items is not used
+        # a line that does not name its items, or a refused copy without its check, is not used
         _, problems = runner.check_calls([dict(line([]), applied=[{"copy": "i2", "into": "i1"}])], {"X1"}, set())
+        self.assertEqual(len(problems), 1)
+        bad = line([], refused=[{"copy": ["actions", 2], "into": ["actions", 0]}])
+        self.assertEqual(len(runner.check_calls([bad], {"X1"}, set())[1]), 1)
+
+    def test_two_facts_folded_by_the_copies_step(self):
+        """#235: a copy and the item it went into that match two truth items are two facts
+        folded: counted in all, by the group's confidence and per source, with the right
+        items before and after."""
+        extraction = self.extraction(actions=[dict(self.ACTION, confidence=0.9), dict(self.WIKI, confidence=0.9)])
+        line = {"model": "m", "source_id": "X1", "repeat": 0, "task": "copies", "ok": True,
+                "labels": {"i1": ["actions", 0], "i2": ["actions", 1]},
+                "applied": [{"copy": ["actions", 1], "into": ["actions", 0], "confidence": 0.9,
+                             "group_confidence": 0.97}],
+                "refused": [], "parsed": {"groups": [{"labels": ["i1", "i2"], "confidence": 0.97, "reason": "x"}]},
+                "copies": {"proposed": 1, "same_kind": 1, "other_kind": 0, "refused": 0}}
+        checked, problems = runner.check_calls([extraction, line], {"X1"}, set())
+        self.assertEqual(problems, [])
+        s, _ = self.recorded(checked)
+        self.assertEqual(s["per_repeat"][0]["copies_step"]["two_facts_folded"], 1)
+        self.assertEqual(s["per_repeat"][0]["copies_bands"]["≥ 0.95"],
+                         {"proposed": 1, "true_copies": 0, "folded": 1, "right_folds": 0, "two_facts_folded": 1})
+        self.assertEqual(s["per_source"]["X1"]["copies_step"]["two_facts_folded"], 1)
+        self.assertIn("| m | X1 | 1.00 → 1.00 | 100% → 100% | 1 |", scoring.markdown_summary({"m": s}))
+
+    def test_a_source_the_copies_step_made_no_call_on(self):
+        """#235: the line of a source the step made no call on says why; it is neither a call
+        nor a failure, and the Copies step table counts it by reason."""
+        extraction = self.extraction(actions=[dict(self.ACTION, confidence=0.9)])
+        line = {"model": "m", "source_id": "X1", "repeat": 0, "task": "copies", "ok": False,
+                "skipped": "one_part", "labels": {}, "applied": [], "refused": []}
+        checked, problems = runner.check_calls([extraction, line], {"X1"}, set())
+        self.assertEqual(problems, [])
+        s, recs = self.recorded(checked)
+        self.assertEqual(recs, [self.counts(1, 1, 1, 1)])
+        self.assertNotIn("copies", s["calls"])
+        self.assertNotIn("copies", s["failures"])
+        step = s["per_repeat"][0]["copies_step"]
+        self.assertEqual((step["step_calls"], step["step_skipped"]), (0, 1))
+        self.assertEqual(s["per_repeat"][0]["copies_skipped"], {"one_part": 1})
+        self.assertIsNone(s["per_source"]["X1"]["copies_step"])
+        md = scoring.markdown_summary({"m": s})
+        self.assertIn("| m | 0 | 0 | one_part 1 | 0 | 0 / 0 | 0 | – | 0 |", md)
+        _, problems = runner.check_calls([dict(line, skipped=3)], {"X1"}, set())
         self.assertEqual(len(problems), 1)
 
 

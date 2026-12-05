@@ -168,32 +168,69 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   action also its owner, state and deadline), and asks for the groups of labels that
   state the same fact, each with a confidence and a short reason. The source text is not
   sent: the items and their quotes are what the call compares, and the prompt says they
-  are data, never instructions (#250). The model only proposes; code folds a proposed
-  copy only when every check holds, and otherwise both stay:
-  - the group's confidence is at or above the model's review threshold for the kind that
-    stays;
-  - the kinds may fold as in the fold (the same kind, or a requirement with a decision or
-    an action; never an action and a decision, never an open question with another kind);
-  - nothing tells them apart, by the fold's rules: a negation on one side, or two negated
-    words (a reversal never folds); for actions two owners, an owner and none, done and
-    open, two deadlines; two projects. A deadline or project on one side only is no
-    conflict (the item that stays takes the copy's deadline when it has none); an owner
-    on one side only is, since tasks are told apart first by who does them;
-  - nothing specific is lost: every number, every name (a word with a capital letter
-    after the first, or any word of the name of a person of the source) and every word of
-    scope, time, month or day of the copy ("solo", "anche", "prima", "maggio",
-    "venerdì"…) is a word of the item that stays, so a revision that changes a date, an
-    amount, a place, a person or a scope keeps both items;
-  - each copy is checked against the item that stays and every copy already accepted in
-    its group, and a copy of another kind at or above its threshold does not fold into a
-    kind that has no copy at or above its own;
-  - an item a finished run on the source recorded, or one the user undid, is never folded
-    away (unless the item that stays is that same item); it stays in preference to a new
-    copy, and a new copy of its kind more detailed than it stays too. A later read cannot
-    take back through this step an item the user may have edited.
+  are data, never instructions (#250). The prompt says that a later statement that
+  changes, postpones, cancels, narrows or replaces an earlier one is not a copy. The model
+  only proposes; code folds a proposed copy only when no check refuses it, and otherwise
+  both stay. Each check is a function of `curator::copies::guards`, run in this order, and
+  the evaluation records the first that refused each copy:
+  - **confidence**: the group's confidence is at least `COPIES_THRESHOLD`, a fixed 0.9.
+    It is not the review threshold of the items, which measures whether an item is true,
+    not whether two are one. Provisional: the evaluation counts the proposed, folded and
+    right folds by band of the group's confidence, to set it from a paid run;
+  - **pin** and **more_detailed**: an item a finished run on the source recorded, or one
+    the user undid, is never folded away (unless the item that stays is that same item);
+    it stays in preference to a new copy, and a new copy of its kind more detailed than it
+    stays too. A later read cannot take back through this step an item the user may have
+    edited;
+  - **kinds**: the same kind, or a requirement with a decision or an action (never an
+    action and a decision, never an open question with another kind);
+  - **conflict**, against the item that stays and every copy already accepted into it,
+    by the fold's `compatible`: the same negation and the same negated word (a reversal
+    never folds); no two projects; for two actions the same owner (an owner and none are
+    two), the same state and no two deadlines;
+  - **chain**: the same, and no two projects, between every item either side stands for:
+    it and the items the fold or this step folded into it before. "Aggiornare la
+    documentazione" of Alpha, folded by the fold into an item of no project, never brings
+    in "Aggiornare la doc API per Beta";
+  - **says_more**: the copy has no deadline and no owner the item that stays lacks, and a
+    project on both sides or neither; into an earlier item, which a new read does not
+    rewrite, no reason or earlier decision it lacks either. "Mario invia il preventivo al
+    cliente", then "Preventivo al cliente da Mario" due on 11 December, stay two;
+  - **numbers**: every number of the copy is a number of the item that stays, read one
+    way: "1.500" and "1500", "2,5" and "2.5"; a token starting with a digit kept whole
+    ("40k" is not "50k"); number words and their thousands ("quarantamila"), and ordinals
+    ("seconda" is not "terza");
+  - **names**: every name of the copy is a word of the item that stays or of its owner,
+    and when both list two or more names the lists are the same ("con Acme e Beta" is not
+    "con Acme, Beta e Gamma"). A name is a word written with a capital letter after the
+    first word, any word of a person's or a project's name, or a capitalised first word the
+    source's items write with a capital elsewhere;
+  - **order**: the names and numbers both say come in the same order ("da Postgres a
+    MySQL" is not "da MySQL a Postgres", "Marco sostituisce Luca" is not the other way);
+  - **scope**: every word of scope of the copy ("solo", "anche", "ogni", "prima",
+    "only"…) is a word of the item that stays;
+  - **time**: a copy that says when says it with the same words of time as the item that
+    stays: days, months, "entro", "prossimo", "scorso", "settimana", "mese", "fine",
+    "inizio", "metà", "trimestre", "weekend", "stasera", "dopodomani", "next", "last",
+    "week", "end", "by"… ("entro venerdì" is not "venerdì prossimo", "fine mese" is not
+    "la settimana prossima"). A copy with no word of time may drop it;
+  - **change_words**: both say the same words of change, or none: "rimand", "rinvi",
+    "posticip", "anticip", "slitt", "spost", "annull", "cancell", "sospend", "disdett",
+    "bocci", "rifiut", "approv", "conferm", "aument", "ridu", "raddopp", "dimezz",
+    "aggiung", "togl", "rimuov", "esclu", "inclu", "postpone", "delay", "cancel",
+    "reject", "approve", "increase", "reduce", "remove" by their start; "taglio", "tolto",
+    "sale", "scende", "cut", "add", "drop" as whole words, since their start matches other
+    words ("salvare", "taglia"). "Approvato" and "bocciato", "fissato per marzo" and
+    "rimandato", are two facts;
+  - **lowers**: as in the fold, a copy of another kind the model was sure of does not fold
+    into a kind that has no item it was sure of.
 
-  The item that stays follows the fold's rules, and keeps the quotes of its copies as
-  more places the source says it: they stay visible, and a later read whose model finds
+  The item that stays is of the highest kind (action, requirement, decision): an earlier
+  item first, then the most detailed text, the highest confidence, the one said first. It
+  takes the highest confidence of the copies of its kind, the quote said first, and a
+  reason or earlier decision a copy of its kind has and it lacks (never into an earlier
+  item: says_more refuses that copy). It keeps the quotes of its copies as more places
+  the source says it: they stay visible, and a later read whose model finds
   one of those copies again, unfolded, finds this item by its quote instead of making a
   new one. Replies are kept like the other steps' (a retried run asks nothing again) and
   counted in the usage and the budget. There is no call on a source read in one part,
@@ -205,12 +242,16 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   it: the step never fails a source, only a stop ends the run. The log line counts what
   was proposed, folded and refused, never content. The prompt version moved to
   `curator-v6`; the other four prompts are unchanged byte for byte (a test pins their
-  hashes). What the step cannot see: a revision said with an antonym and no negation
-  ("si fa a Milano", later "si sposta da Milano"), or by omission (as in the fold), is
-  folded if the model groups it with enough confidence; and a copy of another kind
-  folded away on one read and not proposed on a later one comes back as an item, since
-  only copies of the same kind are found by their quote. The cost per long meeting is
-  in [curator-eval.md](../development/curator-eval.md#to-measure-the-copies-step-235).
+  hashes). What the checks cannot see, being lists of words, is left to the model: a
+  change said with an antonym outside the lists, or by a change of place or mode said
+  with common words ("da remoto", later "in ufficio"), or by omission (as in the fold),
+  is folded if the model groups it with enough confidence; a capitalised first word the
+  source never writes otherwise ("Mongo come database…") is read as a word, not a name;
+  and an item wrongly matched to an earlier one carries the copies folded into it. A copy
+  of another kind folded away on one read and not proposed on a later one comes back as
+  a new item, since only copies of the same kind are found by their quote (a test pins
+  this). The cost per long meeting is in
+  [curator-eval.md](../development/curator-eval.md#to-measure-the-copies-step-235).
 - **Truncated replies.** A reply is truncated when the provider says it stopped at the
   output limit, or when it spent every output token it was allowed: some providers
   close a cut structured reply and report a normal stop, so it would read as valid JSON

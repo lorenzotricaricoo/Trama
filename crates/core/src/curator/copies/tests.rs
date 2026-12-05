@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::ops::Range;
 
 use serde_json::{Value, json};
@@ -25,6 +24,7 @@ fn item(kind: ItemKind, text: &str, span: Range<usize>, confidence: f64) -> Prop
         confidence,
         verdict: None,
         also_said: Vec::new(),
+        folded: Vec::new(),
         part: 0,
     }
 }
@@ -55,10 +55,6 @@ fn case_item(value: &Value, span: Range<usize>) -> ProposedItem {
     item
 }
 
-fn people(names: &[&str]) -> HashSet<String> {
-    names.iter().flat_map(|n| fold::name_words(n)).collect()
-}
-
 fn group(labels: &[&str], confidence: f64) -> CopyGroup {
     CopyGroup {
         labels: labels.iter().map(|l| (*l).to_owned()).collect(),
@@ -67,25 +63,45 @@ fn group(labels: &[&str], confidence: f64) -> CopyGroup {
     }
 }
 
-/// Folds `groups` into `candidates` labelled in their order, with a threshold of 0.8.
+/// Folds `groups` into `candidates` labelled in their order, with a review threshold of
+/// 0.8 for every kind.
+fn grouped(candidates: Vec<ProposedItem>, groups: &[CopyGroup], pins: &[Option<Id>]) -> Grouped {
+    let labels = labelled(&candidates);
+    let names = name_words(&[], &candidates, &[]);
+    apply_groups(candidates, &labels, groups, pins, &names, |_| 0.8)
+}
+
 fn fold_groups(
     candidates: Vec<ProposedItem>,
     groups: &[CopyGroup],
     pins: &[Option<Id>],
 ) -> (Vec<ProposedItem>, Copies, Vec<Applied>) {
-    let labels = labelled(&candidates);
-    let names = people_words(&[], &candidates);
-    apply_groups(candidates, &labels, groups, pins, &names, |_| 0.8)
+    let g = grouped(candidates, groups, pins);
+    (g.kept, g.copies, g.applied)
 }
 
-/// The cases the evaluation's copy runs too (`evals/curator/tests/copies_cases.json`).
+/// The checks that refused the copies of `groups`.
+fn refused_by(
+    candidates: Vec<ProposedItem>,
+    groups: &[CopyGroup],
+    pins: &[Option<Id>],
+) -> Vec<Guard> {
+    grouped(candidates, groups, pins)
+        .refused
+        .iter()
+        .map(|r| r.guard)
+        .collect()
+}
+
+/// The shared cases (`evals/curator/tests/copies_cases.json`): each pair folds, or is
+/// refused by the check it names.
 #[test]
-fn the_checks_give_the_evaluations_verdicts() {
+fn the_checks_give_the_cases_verdicts() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../evals/curator/tests/copies_cases.json");
     let file: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let cases = file["cases"].as_array().unwrap();
-    assert!(cases.len() >= 20);
+    assert!(cases.len() >= 40);
     for case in cases {
         let stays = case_item(&case["stays"], 0..10);
         let copy = case_item(&case["copy"], 100..110);
@@ -102,20 +118,16 @@ fn the_checks_give_the_evaluations_verdicts() {
             .map(|(order, item)| Facts::of(item, order))
             .collect();
         fold::forget_ambiguous_owners(&mut facts, &[0, 1]);
-        let people = people(&names);
-        let specifics: Vec<Specifics> = candidates
-            .iter()
-            .zip(&facts)
-            .map(|(item, facts)| Specifics::of(item, facts, &people))
-            .collect();
-        let compared = |i: usize| Compared {
-            item: &candidates[i],
-            facts: &facts[i],
-            specifics: &specifics[i],
-        };
+        let words = NameWords::of(
+            names,
+            candidates.iter().map(|c| c.text.as_str()),
+            Vec::<String>::new(),
+        );
+        let said: Vec<Said> = candidates.iter().map(|c| Said::of(c, &words)).collect();
+        let guard = refusal(&candidates, &facts, &said, &[None, None], 0, 1, &[0]);
         assert_eq!(
-            may_fold(&compared(0), &compared(1)),
-            case["fold"].as_bool().unwrap(),
+            guard.map(Guard::as_str),
+            case["guard"].as_str(),
             "{}",
             case["why"]
         );
@@ -170,7 +182,8 @@ fn a_recap_folds_into_the_detailed_item_and_keeps_its_quote() {
         [Applied {
             copy: 2,
             into: 0,
-            confidence: 0.95
+            confidence: 0.95,
+            group_confidence: 0.9
         }]
     );
 }
@@ -381,4 +394,174 @@ fn a_group_needs_labels_a_confidence_and_a_reason() {
         panic!()
     };
     assert_eq!(fields.len(), 3, "{fields:?}");
+}
+
+#[test]
+fn a_group_needs_the_copies_threshold_not_the_review_one() {
+    let candidates = || {
+        vec![
+            item(
+                ItemKind::Decision,
+                "Usiamo Postgres per il portale",
+                0..30,
+                0.9,
+            ),
+            item(ItemKind::Decision, "Postgres per il portale", 90..120, 0.9),
+        ]
+    };
+    // Above the review threshold of these tests (0.8), below the copies one.
+    let refused = refused_by(candidates(), &[group(&["i1", "i2"], 0.85)], &[None; 2]);
+    assert_eq!(refused, [Guard::Confidence]);
+    let (kept, _, _) = fold_groups(
+        candidates(),
+        &[group(&["i1", "i2"], COPIES_THRESHOLD)],
+        &[None; 2],
+    );
+    assert_eq!(kept.len(), 1);
+}
+
+/// "Aggiornare la documentazione" of Alpha, folded by the fold into an item of no
+/// project, never brings in an item of Beta through the copies step.
+#[test]
+fn a_chain_across_the_fold_and_the_step_is_refused() {
+    let mut alpha = item(
+        ItemKind::Decision,
+        "Aggiornare la documentazione",
+        0..30,
+        0.9,
+    );
+    alpha.project = Some("alpha".into());
+    let mut stays = item(
+        ItemKind::Decision,
+        "Aggiornare la documentazione",
+        40..70,
+        0.9,
+    );
+    stays.folded = vec![alpha];
+    let mut beta = item(
+        ItemKind::Decision,
+        "Aggiornare la doc API per Beta",
+        100..130,
+        0.9,
+    );
+    beta.project = Some("beta".into());
+    // Beta's item itself: what the item that stays stood for is Alpha's.
+    let refused = refused_by(
+        vec![stays.clone(), beta.clone()],
+        &[group(&["i1", "i2"], 0.95)],
+        &[None; 2],
+    );
+    assert_eq!(refused, [Guard::Chain]);
+    // Without the fold's member, a project on one side only.
+    let alone = item(
+        ItemKind::Decision,
+        "Aggiornare la documentazione",
+        40..70,
+        0.9,
+    );
+    let refused = refused_by(
+        vec![alone, beta.clone()],
+        &[group(&["i1", "i2"], 0.95)],
+        &[None; 2],
+    );
+    assert_eq!(refused, [Guard::SaysMore]);
+    // A copy of no project that stood for Beta's item: the chain.
+    let mut copy = item(ItemKind::Decision, "Aggiornare la doc", 140..160, 0.9);
+    copy.folded = vec![beta];
+    let refused = refused_by(vec![stays, copy], &[group(&["i1", "i2"], 0.95)], &[None; 2]);
+    assert_eq!(refused, [Guard::Chain]);
+}
+
+/// The deterministic fold hands the items it folded to the step.
+#[test]
+fn the_fold_keeps_what_it_folded_for_the_step() {
+    let mut recap = item(ItemKind::Decision, "Postgres per il portale", 900..930, 0.9);
+    recap.part = 1;
+    let candidates = vec![
+        item(
+            ItemKind::Decision,
+            "Usiamo Postgres per il portale",
+            0..30,
+            0.9,
+        ),
+        recap,
+    ];
+    let (kept, folded) = fold::fold(candidates, 2, |_| 0.8);
+    assert_eq!(folded.total(), 1);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].folded.len(), 1);
+    assert_eq!(kept[0].folded[0].text, "Postgres per il portale");
+}
+
+/// A copy that says a deadline the item that stays lacks is refused, whether that item
+/// is new or one an earlier read recorded (which a new read does not rewrite).
+#[test]
+fn a_copy_that_says_more_is_refused_into_a_new_or_an_earlier_item() {
+    let earlier = crate::storage::new_id();
+    let candidates = || {
+        let mut copy = action("Preventivo al cliente da Mario", "Mario", 900..930, 0.9);
+        copy.due_on = Some("2026-12-11".into());
+        vec![
+            action("Mario invia il preventivo al cliente", "Mario", 0..40, 0.9),
+            copy,
+        ]
+    };
+    for pins in [[None, None], [Some(earlier), None]] {
+        let g = grouped(candidates(), &[group(&["i1", "i2"], 0.95)], &pins);
+        assert_eq!(g.kept.len(), 2, "{pins:?}");
+        assert_eq!(
+            g.refused.iter().map(|r| r.guard).collect::<Vec<_>>(),
+            [Guard::SaysMore]
+        );
+    }
+}
+
+#[test]
+fn every_refused_copy_names_its_check_and_the_group_confidence() {
+    let candidates = vec![
+        item(
+            ItemKind::Decision,
+            "Usiamo Postgres per il portale",
+            0..30,
+            0.9,
+        ),
+        item(
+            ItemKind::Decision,
+            "Non usiamo Postgres per il portale",
+            50..80,
+            0.9,
+        ),
+        item(ItemKind::Decision, "Il lancio è a maggio", 100..120, 0.9),
+        item(
+            ItemKind::Decision,
+            "Il lancio slitta a giugno",
+            200..230,
+            0.9,
+        ),
+    ];
+    let g = grouped(
+        candidates,
+        &[group(&["i1", "i2"], 0.95), group(&["i3", "i4"], 0.92)],
+        &[None; 4],
+    );
+    assert_eq!(g.kept.len(), 4);
+    assert_eq!(
+        g.refused,
+        [
+            Refused {
+                copy: 1,
+                into: 0,
+                guard: Guard::Conflict,
+                group_confidence: 0.95
+            },
+            // The more detailed item stays.
+            Refused {
+                copy: 2,
+                into: 3,
+                guard: Guard::Time,
+                group_confidence: 0.92
+            }
+        ]
+    );
+    assert_eq!(g.copies.refused, 2);
 }

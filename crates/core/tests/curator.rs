@@ -522,11 +522,17 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
         }
         // The copies step runs on the sources read in parts, and folds the reworded recap
         // into the decision it restates and nothing else: the wrong groups are refused.
+        // A source read in one part has a line that says why no call was made.
         let copies = calls
             .iter()
-            .find(|c| c["source_id"] == id && c["task"] == "copies");
-        assert_eq!(copies.is_some(), parts > 1, "{id}");
-        if let Some(copies) = copies {
+            .find(|c| c["source_id"] == id && c["task"] == "copies")
+            .unwrap_or_else(|| panic!("{id}: no copies line"));
+        if parts <= 1 {
+            assert_eq!(copies["skipped"], "one_part", "{id}");
+            assert_eq!(copies["ok"], false, "{id}");
+            assert_eq!(copies["labels"], json!({}), "{id}");
+        } else {
+            let copies = &copies;
             assert_eq!(copies["ok"], true, "{id}");
             let decisions = extraction["decisions"].as_array().unwrap();
             let at = |text: &str| decisions.iter().position(|d| d["text"] == text);
@@ -540,7 +546,8 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
                     })
                     .unwrap();
                 vec![
-                    json!({"copy": ["decisions", copy], "into": ["decisions", into], "confidence": 0.9}),
+                    json!({"copy": ["decisions", copy], "into": ["decisions", into], "confidence": 0.9,
+                           "group_confidence": 0.95}),
                 ]
             } else {
                 Vec::new()
@@ -558,6 +565,15 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
                 proposed - expected.len(),
                 "{id}"
             );
+            // Each refused copy names the check that refused it.
+            let refused = copies["refused"].as_array().unwrap();
+            assert_eq!(refused.len(), proposed - expected.len(), "{id}");
+            for r in refused {
+                assert!(
+                    ["conflict", "kinds"].contains(&r["guard"].as_str().unwrap()),
+                    "{id}: {r}"
+                );
+            }
         }
         // Every deadline of the truth comes out as it went in.
         for expected in truth_items(truth, "actions") {

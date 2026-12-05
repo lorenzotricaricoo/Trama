@@ -11,43 +11,56 @@
 //! itself is not sent.
 //!
 //! The model only proposes. A wrong fold deletes something true, which is worse than a
-//! copy, so code folds a proposed copy into the item that stays only when every check
-//! below holds, and otherwise leaves it as it is ([`Copies::refused`]):
+//! copy, so code folds a proposed copy into the item that stays only when no check of
+//! [`guards`] refuses it, and otherwise leaves it as it is ([`Copies::refused`]; the
+//! evaluation records the first check that refused each, [`Refused`]). In this order:
 //!
-//! - **confidence**: the group's is at or above the review threshold of the model for the
-//!   kind that stays;
-//! - **kinds**: the same kind, or a requirement with a decision or an action (never an
-//!   action and a decision, never an open question with another kind);
-//! - **nothing tells them apart** ([`fold::compatible`]): the same negation, and the same
-//!   negated word when both are negated (a reversal never folds); for two actions the same
-//!   owner (a name and a longer form of it are one owner, an owner and none are two, a
-//!   short name two people of the source share is nobody's), the same state, and no two
-//!   deadlines; no two projects. A deadline or project on one side only is no conflict: the
-//!   item that stays keeps its own and takes the copy's deadline when it has none, as in
-//!   the fold. An owner on one side only is a conflict: two tasks are told apart first by
-//!   who does them, and "someone sends the estimate" may be another sending;
-//! - **nothing specific is lost**: every number the copy says is a number the item that
-//!   stays says; every name it says (a word written with a capital letter after the first
-//!   word, or any word of the name of a person of the source) is a word of the text or of
-//!   the owner of the item that stays; every word of scope, time, month or day ("solo",
-//!   "anche", "prima", "maggio", "venerdì", "only"…) is a word of it too. A revision that
-//!   changes a date, an amount, a place, a person or a scope keeps both items;
-//! - **every pair**: a copy is checked against the item that stays and against every copy
-//!   already folded into it in the group;
-//! - **no uncertain item from a sure one**: as in the fold, a copy of another kind at or
-//!   above its threshold does not fold into a kind that has no copy at or above its own;
-//! - **earlier reads**: a candidate that is an item an earlier run on the source recorded
-//!   (or one the user undid) is never folded away, unless the item that stays is that same
-//!   item; it stays in preference to a new one ([`fold_copies`], `earlier`), and then a
-//!   new copy of its kind more detailed than it stays too. So a later read never takes
-//!   back, through this step, an item the user may have edited.
+//! - **confidence**: the group's is at least [`guards::COPIES_THRESHOLD`] (0.9, fixed and
+//!   provisional), whatever the review threshold of the items;
+//! - **pin**, **more_detailed** (earlier reads): a candidate that is an item an earlier
+//!   run on the source recorded (or one the user undid) is never folded away, unless the
+//!   item that stays is that same item; it stays in preference to a new one
+//!   ([`fold_copies`], `earlier`), and then a new copy of its kind more detailed than it
+//!   stays too. So a later read never takes back, through this step, an item the user may
+//!   have edited;
+//! - **kinds**: the same kind, or a requirement with a decision or an action;
+//! - **conflict** ([`fold::compatible`]), against the item that stays and every copy
+//!   already accepted into it: the same negation and negated word; no two projects; for
+//!   two actions the same owner (an owner and none are two), the same state, no two
+//!   deadlines;
+//! - **chain**: the same, and no two projects, between every item either side stands for
+//!   (it and the items the fold, or this step, folded into it before,
+//!   [`ProposedItem::folded`]);
+//! - **says_more**: the copy has no deadline or owner the item that stays lacks, and a
+//!   project on both sides or neither; into an earlier item, no reason or earlier decision
+//!   it lacks either;
+//! - **numbers**: every number of the copy is one of the item that stays, read one way
+//!   ("1.500" and "1500", "2,5" and "2.5", "40k", "quarantamila", "terza" as "3rd");
+//! - **names**: every name of the copy (a word written with a capital letter after the
+//!   first; a first word only when the source writes it so elsewhere, or it is a person's
+//!   or a project's name) is a word of the item that stays or of its owner, and when both
+//!   list two or more names the lists are the same;
+//! - **order**: the names and numbers both say come in the same order;
+//! - **scope**: every word of scope of the copy ("solo", "anche", "ogni", "only"…) is a
+//!   word of the item that stays;
+//! - **time**: a copy that says when ("entro", "prossimo", "fine mese", a month, a day,
+//!   "next week"…) says it with the same words of time;
+//! - **change_words**: both say the same words of change ("rimandato", "approvato",
+//!   "bocciato", "aumentare", "sale", "cancel"…), or none;
+//! - **lowers**: as in the fold, a copy of another kind the model was sure of does not
+//!   fold into a kind that has no item it was sure of.
 //!
-//! The item that stays follows the fold's rules: the highest kind (action, requirement,
-//! decision), the most detailed text of that kind, the highest confidence of the copies of
-//! that kind, the quote said first, and a deadline, reason or earlier decision a copy of
-//! its kind has and it lacks; its project stays its own. The quotes of the copies are kept
-//! with it ([`ProposedItem::also_said`]): what the source said there is still shown, and a
+//! The item that stays is of the highest kind (action, requirement, decision): an earlier
+//! item first, then the most detailed text of that kind, the highest confidence, the one
+//! said first. It takes the highest confidence of the copies of its kind, the quote said
+//! first, and a reason or earlier decision a copy of its kind has and it lacks (never into
+//! an earlier item: says_more refuses that copy). The quotes of the copies are kept with
+//! it ([`ProposedItem::also_said`]): what the source said there is still shown, and a
 //! later read that finds one of those copies again finds this item.
+//!
+//! What words cannot tell is left to the model: a change said with words outside these
+//! lists (an antonym the lists lack, "da remoto" then "in ufficio"), and a copy the model
+//! wrongly matched to an earlier item, which then carries its copies with it.
 //!
 //! The step is skipped, with no call, on a source read in one part, when there is nothing
 //! to compare (fewer than two kept items of a kind, and no requirement with a decision or
@@ -55,13 +68,17 @@
 //! fails, is cut at its output limit or is refused by the budget leaves the run as the
 //! fold left it: the step never fails a source. Only a stop ends the run.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 use serde_json::Value;
 
 use super::fold::{self, Facts, Folded};
 use super::prompt::{self, CopiesReply, CopyGroup, CopyView, Step};
 use super::thresholds::{self, ReviewKind};
+pub use guards::Guard;
+use guards::{COPIES_THRESHOLD, NameWords, Said};
+
+pub mod guards;
 use super::{Asker, Curation, Owner, ProposedItem, SourceText, clamp};
 use crate::jobs::JobError;
 use crate::providers::{OutputLimit, budget, estimate_tokens, reply_tokens};
@@ -74,90 +91,6 @@ pub const COPIES_OUTPUT_TOKENS: u32 = 2048;
 /// step is skipped and the fold's result stays: splitting the items would miss the
 /// copies across the halves. The longest meetings of the evaluation keep up to about 110.
 pub const MAX_COPY_ITEMS: usize = 150;
-
-/// Words that change what a fact says: a scope, a time, a month or a day of the week,
-/// Italian and English, without accents. A copy with one the item that stays does not
-/// have is not folded.
-const SPECIFIC: &[&str] = &[
-    "solo",
-    "soltanto",
-    "unicamente",
-    "anche",
-    "pure",
-    "tutti",
-    "tutte",
-    "tutto",
-    "ogni",
-    "ciascuno",
-    "ciascuna",
-    "entrambi",
-    "entrambe",
-    "sempre",
-    "prima",
-    "dopo",
-    "almeno",
-    "massimo",
-    "minimo",
-    "piu",
-    "meno",
-    "oggi",
-    "domani",
-    "ieri",
-    "gennaio",
-    "febbraio",
-    "marzo",
-    "aprile",
-    "maggio",
-    "giugno",
-    "luglio",
-    "agosto",
-    "settembre",
-    "ottobre",
-    "novembre",
-    "dicembre",
-    "lunedi",
-    "martedi",
-    "mercoledi",
-    "giovedi",
-    "venerdi",
-    "sabato",
-    "domenica",
-    "only",
-    "also",
-    "all",
-    "every",
-    "each",
-    "both",
-    "always",
-    "before",
-    "after",
-    "least",
-    "most",
-    "more",
-    "less",
-    "today",
-    "tomorrow",
-    "yesterday",
-    "january",
-    "february",
-    "march",
-    "april",
-    "may",
-    "june",
-    "july",
-    "august",
-    "september",
-    "october",
-    "november",
-    "december",
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-];
 
 /// Why the step made no call, or did not use its reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,6 +139,8 @@ pub struct Applied {
     pub into: usize,
     /// The confidence of that item after the step.
     pub confidence: f64,
+    /// The group's confidence.
+    pub group_confidence: f64,
 }
 
 /// What the evaluation records of a run of the step: the labelled items (indexes in the
@@ -217,6 +152,8 @@ pub struct CopiesRun {
     /// The reply as the model gave it, when one was used.
     pub reply: Option<Value>,
     pub applied: Vec<Applied>,
+    /// The copies the checks refused, with the check that did.
+    pub refused: Vec<Refused>,
     /// The error, for a call that failed.
     pub error: Option<String>,
 }
@@ -224,11 +161,14 @@ pub struct CopiesRun {
 /// Runs the step on `curation` through `asker` (counted in the budget and the usage
 /// rows, kept like the other replies, #174) and folds the copies it finds; records what it
 /// did in [`Curation::copies`]. `earlier` names the item an earlier run on the source
-/// recorded (or the user undid) that a candidate is, if any. Only a stop is an error.
+/// recorded (or the user undid) that a candidate is, if any; `projects` the names of the
+/// projects the curator knows (a capitalised first word that is one of them is a name).
+/// Only a stop is an error.
 pub(crate) fn fold_copies(
     asker: &Asker<'_>,
     source: &SourceText,
     curation: &mut Curation,
+    projects: &[String],
     earlier: &dyn Fn(&ProposedItem) -> Option<Id>,
     should_stop: &dyn Fn() -> bool,
 ) -> Result<CopiesRun, JobError> {
@@ -306,18 +246,14 @@ pub(crate) fn fold_copies(
     let model = curation.model.clone();
     let pins: Vec<Option<Id>> = curation.candidates.iter().map(earlier).collect();
     let candidates = std::mem::take(&mut curation.candidates);
-    let people = people_words(&curation.people, &candidates);
-    let (kept, copies, applied) = apply_groups(
-        candidates,
-        &labels,
-        &parsed.groups,
-        &pins,
-        &people,
-        |kind| thresholds::review_threshold(&model, ReviewKind::Item(kind)),
-    );
-    curation.candidates = kept;
-    curation.copies = copies;
-    run.applied = applied;
+    let names = name_words(&curation.people, &candidates, projects);
+    let grouped = apply_groups(candidates, &labels, &parsed.groups, &pins, &names, |kind| {
+        thresholds::review_threshold(&model, ReviewKind::Item(kind))
+    });
+    curation.candidates = grouped.kept;
+    curation.copies = grouped.copies;
+    run.applied = grouped.applied;
+    run.refused = grouped.refused;
     Ok(run)
 }
 
@@ -396,133 +332,139 @@ fn views<'a>(candidates: &'a [ProposedItem], labels: &[usize]) -> Vec<CopyView<'
         .collect()
 }
 
-/// The words of the names of the people of the source and of the owners of its actions,
-/// lower case and without accents: a capitalised first word of an item that is one of
-/// them is a name.
-fn people_words(people: &[super::ProposedPerson], candidates: &[ProposedItem]) -> HashSet<String> {
-    people
+/// The words that tell a name in the source's items ([`guards::NameWords`]): its people,
+/// the owners of its actions, the words its items write with a capital letter after
+/// their first, and its projects' names.
+fn name_words(
+    people: &[super::ProposedPerson],
+    candidates: &[ProposedItem],
+    projects: &[String],
+) -> NameWords {
+    let owners = candidates.iter().filter_map(|c| match &c.owner {
+        Some(Owner::Named(name)) => Some(name.clone()),
+        _ => None,
+    });
+    let people: Vec<String> = people
         .iter()
-        .map(|p| p.name.as_str())
-        .chain(candidates.iter().filter_map(|c| match &c.owner {
-            Some(Owner::Named(name)) => Some(name.as_str()),
-            _ => None,
-        }))
-        .flat_map(fold::name_words)
-        .collect()
+        .map(|p| p.name.clone())
+        .chain(owners)
+        .collect();
+    NameWords::of(people, candidates.iter().map(|c| c.text.as_str()), projects)
 }
 
-/// What an item says that a copy of it may not drop.
-#[derive(Debug, Clone)]
-struct Specifics {
-    /// Names, as compared ([`fold::word`]).
-    names: BTreeSet<String>,
-    /// Words of [`SPECIFIC`] the text says.
-    specific: BTreeSet<String>,
-    /// Every word of the text and of its owner's names: what the item says, for a copy's
-    /// names and specific words to be found in.
-    vocabulary: BTreeSet<String>,
+/// One copy the checks refused: by index in the candidates as they were before the step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refused {
+    pub copy: usize,
+    /// The item it would have gone into.
+    pub into: usize,
+    /// The first check that refused it.
+    pub guard: Guard,
+    /// The group's confidence.
+    pub group_confidence: f64,
 }
 
-impl Specifics {
-    fn of(item: &ProposedItem, facts: &Facts, people: &HashSet<String>) -> Self {
-        let words: Vec<&str> = item
-            .text
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .collect();
-        let mut names = BTreeSet::new();
-        for (at, word) in words.iter().enumerate() {
-            let lower = word.to_lowercase();
-            let capital = word.chars().next().is_some_and(char::is_uppercase);
-            if capital
-                && (at > 0 || people.contains(&fold::plain(&lower)))
-                && let Some(compared) = fold::word(&lower)
-            {
-                names.insert(compared);
-            }
-        }
-        let plain: BTreeSet<String> = fold::tokens(&item.text)
-            .iter()
-            .map(|t| fold::plain(t))
-            .collect();
-        let specific = plain
-            .iter()
-            .filter(|w| SPECIFIC.contains(&w.as_str()))
-            .cloned()
-            .collect();
-        let mut vocabulary: BTreeSet<String> = facts.words().clone();
-        vocabulary.extend(plain);
-        for name in facts.owner_names() {
-            for word in name {
-                vocabulary.insert(word.clone());
-                vocabulary.extend(fold::word(word));
-            }
-        }
-        Self {
-            names,
-            specific,
-            vocabulary,
-        }
+/// The first check that refuses `copy` as a copy of `stays`, if any (see the module
+/// documentation), against the copies already accepted into it (`accepted`, `stays`
+/// first). The group's confidence and the kinds a group may lower are checked by the
+/// caller. `pins` names the earlier item each candidate is.
+fn refusal(
+    candidates: &[ProposedItem],
+    facts: &[Facts],
+    said: &[Said],
+    pins: &[Option<Id>],
+    stays: usize,
+    copy: usize,
+    accepted: &[usize],
+) -> Option<Guard> {
+    let (s, c) = (&candidates[stays], &candidates[copy]);
+    let pinned = pins[stays].is_some();
+    let members = |i: usize| -> Vec<(&ProposedItem, Facts)> {
+        std::iter::once(&candidates[i])
+            .chain(&candidates[i].folded)
+            .chain(if i == stays {
+                accepted[1..]
+                    .iter()
+                    .flat_map(|&a| std::iter::once(&candidates[a]).chain(&candidates[a].folded))
+                    .collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            })
+            .enumerate()
+            .map(|(order, item)| (item, Facts::of(item, order)))
+            .collect()
+    };
+    if pins[copy].is_some() && pins[copy] != pins[stays] {
+        return Some(Guard::Pin);
     }
+    // An earlier item that stays may be less detailed than a new copy of its kind: that
+    // copy stays too.
+    if pinned && c.kind == s.kind && facts[copy].detail() > facts[stays].detail() {
+        return Some(Guard::MoreDetailed);
+    }
+    let checks: [(Guard, bool); 10] = [
+        (Guard::Kinds, !guards::kinds(s.kind, c.kind)),
+        (
+            Guard::Conflict,
+            accepted
+                .iter()
+                .any(|&other| guards::conflict(&facts[other], &facts[copy])),
+        ),
+        (Guard::Chain, guards::chain(&members(stays), &members(copy))),
+        (Guard::SaysMore, guards::says_more(s, c, pinned)),
+        (Guard::Numbers, !guards::numbers(&said[stays], &said[copy])),
+        (Guard::Names, !guards::names(&said[stays], &said[copy])),
+        (Guard::Order, !guards::order(&said[stays], &said[copy])),
+        (Guard::Scope, !guards::scope(&said[stays], &said[copy])),
+        (Guard::Time, !guards::time(&said[stays], &said[copy])),
+        (
+            Guard::ChangeWords,
+            !guards::change_words(&said[stays], &said[copy]),
+        ),
+    ];
+    checks
+        .into_iter()
+        .find_map(|(guard, refused)| refused.then_some(guard))
 }
 
-/// An item the step compares: what the fold compares of it and what it says.
-struct Compared<'a> {
-    item: &'a ProposedItem,
-    facts: &'a Facts,
-    specifics: &'a Specifics,
-}
-
-/// Whether `copy` may fold into `stays` (see the module documentation): the kinds, nothing
-/// that tells them apart, and nothing specific of the copy missing from the item that
-/// stays. The confidence, the other copies of the group and earlier reads are checked by
-/// the caller.
-fn may_fold(stays: &Compared<'_>, copy: &Compared<'_>) -> bool {
-    fold::kinds_may_fold(stays.item.kind, copy.item.kind)
-        && fold::compatible(stays.facts, copy.facts)
-        && copy.facts.numbers().is_subset(stays.facts.numbers())
-        && copy.specifics.names.is_subset(&stays.specifics.vocabulary)
-        && copy
-            .specifics
-            .specific
-            .is_subset(&stays.specifics.vocabulary)
+/// What [`apply_groups`] did: the candidates left, in their order, the counts, each copy
+/// folded away and each copy refused.
+struct Grouped {
+    kept: Vec<ProposedItem>,
+    copies: Copies,
+    applied: Vec<Applied>,
+    refused: Vec<Refused>,
 }
 
 /// Folds the groups of the reply into `candidates`, checked as the module documentation
-/// says: the candidates left, in their order, what the step did, and each copy folded
-/// away. `labels` is the candidate of each label, `pins` the earlier item each candidate
-/// is, `people` the words of the names of the source, `threshold` the review threshold
-/// of the model for a kind.
+/// says. `labels` is the candidate of each label, `pins` the earlier item each candidate
+/// is, `names` the words that tell a name in the source, `threshold` the review threshold
+/// of the model for a kind (for the copies a group may not lower).
 fn apply_groups(
     candidates: Vec<ProposedItem>,
     labels: &[usize],
     groups: &[CopyGroup],
     pins: &[Option<Id>],
-    people: &HashSet<String>,
+    names: &NameWords,
     threshold: impl Fn(ItemKind) -> f64,
-) -> (Vec<ProposedItem>, Copies, Vec<Applied>) {
+) -> Grouped {
     let mut facts: Vec<Facts> = candidates
         .iter()
         .enumerate()
         .map(|(order, item)| Facts::of(item, order))
         .collect();
     fold::forget_ambiguous_owners(&mut facts, labels);
-    let specifics: Vec<Specifics> = candidates
+    let said: Vec<Said> = candidates
         .iter()
-        .zip(&facts)
-        .map(|(item, facts)| Specifics::of(item, facts, people))
+        .map(|item| Said::of(item, names))
         .collect();
-    let compared = |i: usize| Compared {
-        item: &candidates[i],
-        facts: &facts[i],
-        specifics: &specifics[i],
-    };
     let sure = |i: usize| candidates[i].confidence >= threshold(candidates[i].kind);
 
     let mut copies = Copies::default();
+    let mut refused: Vec<Refused> = Vec::new();
     let mut seen: HashSet<usize> = HashSet::new();
     // Each accepted group: the item that stays and its copies.
-    let mut folds: Vec<(usize, Vec<usize>)> = Vec::new();
+    let mut folds: Vec<(usize, Vec<usize>, f64)> = Vec::new();
     for group in groups {
         let mut members: Vec<usize> = Vec::new();
         for label in &group.labels {
@@ -544,15 +486,12 @@ fn apply_groups(
             continue;
         }
         copies.proposed += members.len() - 1;
+        let group_confidence = clamp(group.confidence);
         let top = members
             .iter()
             .map(|&i| candidates[i].kind)
             .max_by_key(|&k| fold::rank(k))
             .expect("a group has items");
-        if clamp(group.confidence) < threshold(top) {
-            copies.refused += members.len() - 1;
-            continue;
-        }
         // An item of the kind that stays: one an earlier read recorded first, then the
         // most detailed, the most confident, the one said first.
         let &stays = members
@@ -580,21 +519,22 @@ fn apply_groups(
             .expect("a group has an item of its highest kind");
         let mut others: Vec<usize> = members.iter().copied().filter(|&i| i != stays).collect();
         others.sort_by_key(|&i| (candidates[i].evidence.span.start, i));
+        let refuse = |copy: usize, guard: Guard| Refused {
+            copy,
+            into: stays,
+            guard,
+            group_confidence,
+        };
+        if group_confidence < COPIES_THRESHOLD {
+            refused.extend(others.iter().map(|&copy| refuse(copy, Guard::Confidence)));
+            copies.refused += others.len();
+            continue;
+        }
         let mut accepted = vec![stays];
         for copy in others {
-            let pinned_elsewhere = pins[copy].is_some() && pins[copy] != pins[stays];
-            // An earlier item that stays may be less detailed than a new copy of its kind:
-            // that copy stays too.
-            let more_detailed = candidates[copy].kind == candidates[stays].kind
-                && facts[copy].detail() > facts[stays].detail();
-            if !pinned_elsewhere
-                && !more_detailed
-                && may_fold(&compared(stays), &compared(copy))
-                && accepted
-                    .iter()
-                    .all(|&other| fold::compatible(&facts[other], &facts[copy]))
-            {
-                accepted.push(copy);
+            match refusal(&candidates, &facts, &said, pins, stays, copy, &accepted) {
+                Some(guard) => refused.push(refuse(copy, guard)),
+                None => accepted.push(copy),
             }
         }
         // A fact the model was sure of as one kind never becomes an uncertain item of
@@ -604,18 +544,21 @@ fn apply_groups(
                 .iter()
                 .any(|&i| candidates[i].kind == top && sure(i));
         if lowers {
+            for &copy in accepted.iter().filter(|&&i| candidates[i].kind != top) {
+                refused.push(refuse(copy, Guard::Lowers));
+            }
             accepted.retain(|&i| candidates[i].kind == top);
         }
         copies.refused += members.len() - accepted.len();
         if accepted.len() > 1 {
-            folds.push((stays, accepted[1..].to_vec()));
+            folds.push((stays, accepted[1..].to_vec(), group_confidence));
         }
     }
 
     let mut dropped = vec![false; candidates.len()];
     let mut replaced: Vec<Option<ProposedItem>> = vec![None; candidates.len()];
     let mut applied = Vec::new();
-    for (stays, group) in &folds {
+    for (stays, group, group_confidence) in &folds {
         let kind = candidates[*stays].kind;
         let all = || std::iter::once(*stays).chain(group.iter().copied());
         let first = all()
@@ -629,26 +572,32 @@ fn apply_groups(
             .filter(|&i| candidates[i].kind == kind)
             .map(|i| candidates[i].confidence)
             .fold(item.confidence, f64::max);
-        let mut said: Vec<super::Evidence> = Vec::new();
+        let mut said_at: Vec<super::Evidence> = Vec::new();
         for i in all() {
-            said.push(candidates[i].evidence.clone());
-            said.extend(candidates[i].also_said.iter().cloned());
+            said_at.push(candidates[i].evidence.clone());
+            said_at.extend(candidates[i].also_said.iter().cloned());
         }
         for &copy in group {
             dropped[copy] = true;
+            let mut gone = candidates[copy].clone();
+            let before = std::mem::take(&mut gone.folded);
+            item.folded.push(gone);
+            item.folded.extend(before);
             let other = &candidates[copy];
             if other.kind != kind {
                 copies.folded.other_kind += 1;
                 continue;
             }
             copies.folded.same_kind += 1;
-            item.due_on = item.due_on.take().or_else(|| other.due_on.clone());
+            // A copy that says a deadline the item lacks is refused ([`guards::says_more`]);
+            // a reason or an earlier decision it lacks is taken, but never into an earlier
+            // item, which a new read does not rewrite.
             item.reason = item.reason.take().or_else(|| other.reason.clone());
             item.supersedes = item.supersedes.take().or_else(|| other.supersedes.clone());
         }
         let mut spans: HashSet<std::ops::Range<usize>> = HashSet::new();
         spans.insert(item.evidence.span.clone());
-        item.also_said = said
+        item.also_said = said_at
             .into_iter()
             .filter(|e| spans.insert(e.span.clone()))
             .collect();
@@ -657,6 +606,7 @@ fn apply_groups(
                 copy,
                 into: *stays,
                 confidence: item.confidence,
+                group_confidence: *group_confidence,
             });
         }
         replaced[*stays] = Some(item);
@@ -668,7 +618,12 @@ fn apply_groups(
         .filter(|(_, dropped)| !dropped)
         .map(|((item, replaced), _)| replaced.unwrap_or(item))
         .collect();
-    (kept, copies, applied)
+    Grouped {
+        kept,
+        copies,
+        applied,
+        refused,
+    }
 }
 
 #[cfg(test)]
