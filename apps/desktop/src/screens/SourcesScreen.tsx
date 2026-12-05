@@ -32,7 +32,6 @@ import {
   type SourceCursor,
   type SourceRow,
 } from '../notes/api';
-import { formatClock } from '../recording/format';
 import { SHORTCUTS } from '../shell/shortcuts';
 import type { ShowNotice } from '../shell/Notice';
 import { SourceContextMenu, rowOfEvent, type ContextMenuAt } from '../trash/SourceContextMenu';
@@ -50,6 +49,7 @@ import {
 } from '../ui/icons';
 import { ReadFailed } from '../ui/ReadFailed';
 import { Highlighted, plainExcerpt, useSourceFormat } from './sources';
+import { formatClock } from '../i18n/dates';
 
 interface SourcesScreenProps {
   /** The jobs at work: the progress bar of a meeting being transcribed. */

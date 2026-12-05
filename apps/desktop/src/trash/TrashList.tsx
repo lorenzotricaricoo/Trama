@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button, GridList, GridListItem } from 'react-aria-components';
+import { DAY_MS } from '../i18n/dates';
 import { useI18n } from '../i18n/I18nProvider';
 import { errorCode } from '../recording/errors';
 import { useCoreQuery } from '../knowledge/useCoreQuery';
@@ -19,7 +20,6 @@ import {
 import { deleteSourceForGood, listTrash, restoreSource, type TrashedSource } from './api';
 import './trash.css';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** Days left from which the date it goes for good is shown as a warning. */
 const SOON_DAYS = 3;
 

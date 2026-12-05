@@ -5,8 +5,8 @@ import { duration, ease } from '../motion';
 import { IconButton } from '../ui/IconButton';
 import { CheckIcon, PencilSimpleIcon, TrashIcon, XIcon } from '../ui/icons';
 import type { RecordingNote } from './api';
-import { formatClock } from './format';
 import { editFieldId, type NoteChange } from './useRecordingNotes';
+import { formatClock } from '../i18n/dates';
 
 /** Longest note the core keeps (`MAX_NOTE_CHARS` in `recording.rs`). */
 const MAX_NOTE_CHARS = 2000;

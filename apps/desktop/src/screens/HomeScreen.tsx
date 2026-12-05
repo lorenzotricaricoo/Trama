@@ -15,13 +15,7 @@ import {
   type Project,
 } from '../knowledge/api';
 import type { OpenCitation } from '../knowledge/Citations';
-import {
-  citationHint,
-  initials,
-  localMidnight,
-  personName,
-  useLocalDay,
-} from '../knowledge/format';
+import { citationHint, initials, personName } from '../knowledge/format';
 import { historyTag } from '../knowledge/HistoryDrawer';
 import { LessCertainRow } from '../knowledge/LessCertain';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
@@ -33,13 +27,14 @@ import { duration, ease } from '../motion';
 import { listSources, type SourceRow } from '../notes/api';
 import { SetupTile } from '../onboarding/SetupTile';
 import type { Step } from '../onboarding/steps';
-import { formatClock, minutes } from '../recording/format';
+import { minutes } from '../recording/format';
 import type { ShowNotice } from '../shell/Notice';
 import { SHORTCUTS } from '../shell/shortcuts';
 import { CheckIcon, HouseIcon, NotePencilIcon } from '../ui/icons';
 import { ReadFailed } from '../ui/ReadFailed';
 import { useSourceFormat } from './sources';
 import { ProjectChips } from './SourcesScreen';
+import { dateFormats, formatClock, localMidnight, useLocalDay } from '../i18n/dates';
 
 interface HomeScreenProps {
   /** The background jobs: those the user can stop are listed with *Cancel* (#200). */
@@ -151,13 +146,7 @@ export function HomeScreen({
   const doubts = doubtsQuery.data ?? null;
   const [answering, setAnswering] = useState<string | null>(null);
   // Today's date, at the top: a new one at midnight, with the window left open.
-  const todayLine = useMemo(
-    () =>
-      new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(
-        today,
-      ),
-    [locale, today],
-  );
+  const todayLine = dateFormats(locale).today.format(today);
   const projectMap = useMemo(
     () => new Map((projects ?? []).map((project) => [project.id, project])),
     [projects],

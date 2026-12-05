@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { Button, Checkbox, MenuItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
-import { formatClock } from '../recording/format';
 import { useSourceFormat } from '../screens/sources';
 import {
   ArrowCounterClockwiseIcon,
@@ -14,9 +13,10 @@ import { MenuButton } from '../ui/MenuButton';
 import type { ShowNotice } from '../shell/Notice';
 import { setActionClosed, type Item, type Person } from './api';
 import type { OpenCitation } from './Citations';
-import { initials, personName, useDay } from './format';
+import { initials, personName } from './format';
 import { useChangeNotice } from './useChangeNotice';
 import './history.css';
+import { formatClock, useDay } from '../i18n/dates';
 
 /** What the user can do on an action (ADR 0009): close it by hand, write the curator a
  * note about it, open the source it comes from. */

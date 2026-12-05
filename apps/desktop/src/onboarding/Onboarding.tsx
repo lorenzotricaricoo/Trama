@@ -2,6 +2,7 @@ import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/rea
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useAppearance } from '../appearance';
+import { formatPercent } from '../i18n/dates';
 import { useI18n } from '../i18n/I18nProvider';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { duration, ease } from '../motion';
@@ -792,7 +793,7 @@ function ReadyStep({
             ok: false,
             busy: true,
             text: t('onboarding-check-model-downloading', {
-              percent: new Intl.NumberFormat(locale, { style: 'percent' }).format(model.progress),
+              percent: formatPercent(locale, model.progress),
             }),
           }
         : { ok: false, text: t('onboarding-check-model-missing') };

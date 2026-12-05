@@ -1,6 +1,7 @@
 import { motion, type Variants } from 'motion/react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ToggleButton, ToggleButtonGroup, Toolbar, type Key } from 'react-aria-components';
+import { useDateFormats } from '../i18n/dates';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Job } from '../jobs/useJobs';
 import type { Citation, Project } from '../knowledge/api';
@@ -180,7 +181,8 @@ export default function NoteScreen({
   onOpenPerson = noop,
   onTrash,
 }: NoteScreenProps) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const formats = useDateFormats();
   // What this screen opened with; a new note gets its id later without reloading.
   const [opened] = useState({ noteId, entry });
   const [status, setStatus] = useState<SaveStatus>('idle');
@@ -338,28 +340,14 @@ export default function NoteScreen({
     saver.current?.change(encode(draft.current));
   };
 
-  const created = useMemo(
-    () =>
-      loaded
-        ? new Intl.DateTimeFormat(locale, {
-            day: 'numeric',
-            month: 'long',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-          }).format(loaded.occurredAt)
-        : '',
-    [loaded, locale],
-  );
+  const created = loaded ? formats.longDateTime.format(loaded.occurredAt) : '';
   const words = useMemo(() => countWords(preview), [preview]);
   const showAside =
     asideOpen && sourceId !== undefined && (knowledge.knowledge !== null || knowledge.failed);
   const statusText =
     status === 'saved' && savedAt !== null
       ? t('note-status-saved-at', {
-          time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(
-            savedAt,
-          ),
+          time: formats.time.format(savedAt),
         })
       : t(STATUS_MESSAGE[status]);
 

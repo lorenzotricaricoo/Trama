@@ -2,9 +2,9 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
-import { formatClock } from '../recording/format';
 import { PauseIcon, PlayIcon } from '../ui/icons';
 import type { AudioTrack } from './api';
+import { formatClock } from '../i18n/dates';
 
 /** What the page asks of the player: jump to a moment. */
 export interface PlayerHandle {

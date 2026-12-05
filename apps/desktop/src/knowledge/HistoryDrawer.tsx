@@ -11,7 +11,6 @@ import {
 } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
-import { formatClock } from '../recording/format';
 import { useSourceFormat } from '../screens/sources';
 import { Hint } from '../ui/Hint';
 import { IconButton } from '../ui/IconButton';
@@ -24,13 +23,14 @@ import {
   type ProjectColor,
 } from './api';
 import type { OpenCitation } from './Citations';
-import { initials, localMidnight, useDay, useLocalDay } from './format';
+import { initials } from './format';
 import './history.css';
 import { COLOR_LABELS, PROJECT_ICONS } from './projectIcons';
 import { useBusyRows } from './useBusyRows';
 import { useCoreQuery } from './useCoreQuery';
 import type { KnowledgeKind } from './useKnowledgeRevision';
 import { ReadFailed } from '../ui/ReadFailed';
+import { formatClock, localMidnight, useDateFormats, useDay, useLocalDay } from '../i18n/dates';
 
 type Filter = 'all' | 'curator' | 'mine';
 
@@ -180,7 +180,7 @@ function HistoryRows({
   onToggle: (entry: HistoryEntry) => void;
   onOpenCitation: OpenCitation;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const day = useDay();
   const today = useLocalDay();
   const label = useMemo(() => {
@@ -192,10 +192,7 @@ function HistoryRows({
       return day(at);
     };
   }, [t, day, today]);
-  const time = useMemo(
-    () => new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }),
-    [locale],
-  );
+  const time = useDateFormats().time;
 
   const groups: { day: string; entries: HistoryEntry[] }[] = [];
   for (const entry of entries) {

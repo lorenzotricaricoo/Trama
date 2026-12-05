@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   Button,
   Dialog,
@@ -26,11 +26,11 @@ import {
   type PageVersionRow,
 } from './api';
 import { Citations, type OpenCitation } from './Citations';
-import { useDay } from './format';
 import './history.css';
 import { rise } from './Tile';
 import { READ_ONCE, useCoreQuery } from './useCoreQuery';
 import type { KnowledgeKind } from './useKnowledgeRevision';
+import { useDateFormats, useDay } from '../i18n/dates';
 
 interface OverviewProps {
   overview: OverviewData | null;
@@ -184,22 +184,6 @@ type Rows = { state: 'loading' } | { state: 'ready'; rows: PageVersionRow[] } | 
 /** The versions of a page are its own. */
 const VERSIONS: readonly KnowledgeKind[] = ['pages'];
 
-/** Date and time of a version: two can be written on the same day. */
-function useMoment() {
-  const { locale } = useI18n();
-  return useMemo(
-    () =>
-      new Intl.DateTimeFormat(locale, {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-    [locale],
-  );
-}
-
 /**
  * The versions of an overview, in a drawer like the page's history: the newest first, and
  * the one picked as it was written, its statements with their citations numbered over the
@@ -219,7 +203,8 @@ export function PageVersionsDialog({
   onOpenCitation: OpenCitation;
 }) {
   const { t } = useI18n();
-  const moment = useMoment();
+  // Date and time of a version: two can be written on the same day.
+  const moment = useDateFormats().dateTime;
   // The versions, read again when the curator writes a new one.
   const list = useCoreQuery(() => listPageVersions(pageId), [pageId], { kinds: VERSIONS });
   const rows: Rows =

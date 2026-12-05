@@ -24,7 +24,6 @@ import { useCoreQuery, useKeptWhileLoading } from '../knowledge/useCoreQuery';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease, spring } from '../motion';
 import { searchSources, type SearchResult, type SourceRow } from '../notes/api';
-import { formatClock } from '../recording/format';
 import { Highlighted, plainExcerpt, useSourceFormat } from '../screens/sources';
 import {
   searchKnowledge,
@@ -45,6 +44,7 @@ import {
   type Icon,
 } from '../ui/icons';
 import { ReadFailed } from '../ui/ReadFailed';
+import { formatClock } from '../i18n/dates';
 
 export interface Command {
   id: string;

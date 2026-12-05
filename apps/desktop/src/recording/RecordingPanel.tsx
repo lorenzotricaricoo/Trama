@@ -24,11 +24,12 @@ import {
   type TrackSource,
 } from './api';
 import { recordingNoticeMessage } from './errors';
-import { formatClock, meterFill } from './format';
+import { meterFill } from './format';
 import { NoteRow } from './NoteRow';
 import { RecordingFailed } from './RecordingFailed';
 import { editFieldId, useRecordingNotes } from './useRecordingNotes';
 import { useElapsed, useRecordingState } from './useRecordingState';
+import { formatClock } from '../i18n/dates';
 
 const noop = () => undefined;
 

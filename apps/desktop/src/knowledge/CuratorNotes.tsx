@@ -12,10 +12,10 @@ import {
   type CuratorNote,
   type Item,
 } from './api';
-import { useDay } from './format';
 import { Tile } from './Tile';
 import { useChangeNotice } from './useChangeNotice';
 import './history.css';
+import { useDay } from '../i18n/dates';
 
 /** What a note is about: the page, or one of its items. */
 export type NoteTargetRef =

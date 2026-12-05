@@ -3,7 +3,6 @@ import { Button, MenuItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
 import { JobAction, useFocusHandoff } from '../jobs/JobAction';
-import { formatClock } from '../recording/format';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
 import { MenuButton } from '../ui/MenuButton';
@@ -26,6 +25,7 @@ import { rise } from './Tile';
 import { useChangeNotice } from './useChangeNotice';
 import { useCoreQuery, useReadAgainOn } from './useCoreQuery';
 import type { KnowledgeKind } from './useKnowledgeRevision';
+import { formatClock } from '../i18n/dates';
 
 /**
  * What a source's curator column shows: it reads again when one of them changes. Not

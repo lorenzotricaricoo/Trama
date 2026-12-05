@@ -14,6 +14,7 @@ import {
   Text,
   TextField,
 } from 'react-aria-components';
+import { dateFormats } from '../i18n/dates';
 import { useI18n } from '../i18n/I18nProvider';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { ReadFailed } from '../ui/ReadFailed';
@@ -72,8 +73,7 @@ function useFormat(currency: string) {
       new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(
         value,
       ),
-    date: (ms: number) =>
-      new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(ms),
+    date: (ms: number) => dateFormats(locale).mediumDateTime.format(ms),
   };
 }
 
