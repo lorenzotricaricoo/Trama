@@ -146,7 +146,13 @@ impl Library {
     /// These projects, whatever their state, and every project they were merged into,
     /// with their other names: the records a view needs to resolve them and their merges.
     pub fn projects_by_ids(&self, ids: &[Id]) -> Result<Vec<Project>> {
-        self.records_by_ids(ids, "project", "project_alias", PROJECT_COLUMNS, project_row)
+        self.records_by_ids(
+            ids,
+            "project",
+            "project_alias",
+            PROJECT_COLUMNS,
+            project_row,
+        )
     }
 
     /// These people, whatever their state, and every person they were merged into, with

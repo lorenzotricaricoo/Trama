@@ -33,7 +33,11 @@ export function splitFrontMatter(text: string): { frontMatter: string | null; bo
  * window, and images show their description: a note never loads anything from the
  * network by itself.
  */
-export const NotePreview = memo(function NotePreview({ text, empty, onLinkFailed }: NotePreviewProps) {
+export const NotePreview = memo(function NotePreview({
+  text,
+  empty,
+  onLinkFailed,
+}: NotePreviewProps) {
   const { t } = useI18n();
   const components = useMemo<Components>(
     () => ({

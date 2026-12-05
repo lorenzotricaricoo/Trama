@@ -230,19 +230,13 @@ export function HomeScreen({
 
   const meetingsRow = useCallback(
     (row: SourceRow) => (
-      <GridListItem
-        id={row.id}
-        className="home-row home-mrow"
-        textValue={format.name(row)}
-      >
+      <GridListItem id={row.id} className="home-row home-mrow" textValue={format.name(row)}>
         <time className="home-time" dateTime={new Date(row.occurredAt).toISOString()}>
           {format.when(row.occurredAt)}
         </time>
         <span className="home-name">{format.name(row)}</span>
         <span className="home-end">
-          {status(row) ?? (
-            <ProjectChips ids={row.projectIds} projects={projectMap} max={1} />
-          )}
+          {status(row) ?? <ProjectChips ids={row.projectIds} projects={projectMap} max={1} />}
         </span>
         <span className="home-len">{format.length(row)}</span>
       </GridListItem>
@@ -252,19 +246,13 @@ export function HomeScreen({
 
   const projectsRow = useCallback(
     (project: HomeProject) => (
-      <GridListItem
-        id={project.id}
-        className="home-row home-prow"
-        textValue={project.name}
-      >
+      <GridListItem id={project.id} className="home-row home-prow" textValue={project.name}>
         <span className={`home-pi ${projectColorClass(project.color)}`} aria-hidden>
           <ProjectIcon name={project.icon} />
         </span>
         <span className="home-name">{project.name}</span>
         {project.news > 0 ? (
-          <span className="chip chip-busy">
-            {t('home-project-news', { count: project.news })}
-          </span>
+          <span className="chip chip-busy">{t('home-project-news', { count: project.news })}</span>
         ) : (
           <span />
         )}
@@ -278,11 +266,7 @@ export function HomeScreen({
 
   const notesRow = useCallback(
     (row: SourceRow) => (
-      <GridListItem
-        id={row.id}
-        className="home-row home-nrow"
-        textValue={format.name(row)}
-      >
+      <GridListItem id={row.id} className="home-row home-nrow" textValue={format.name(row)}>
         <span className="home-name" data-untitled={!row.title && !row.preview}>
           {format.name(row)}
         </span>

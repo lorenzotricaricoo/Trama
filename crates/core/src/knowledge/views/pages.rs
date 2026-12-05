@@ -675,12 +675,14 @@ pub fn person_page(library: &Library, id: Id) -> ViewResult<PersonPage> {
     let mut seen: HashSet<String> = HashSet::new();
     let action_citations: Vec<CitationView> = entries
         .iter()
-        .flat_map(|entry| entry.evidence.iter().filter_map(|quote| citations.citation(quote)))
+        .flat_map(|entry| {
+            entry
+                .evidence
+                .iter()
+                .filter_map(|quote| citations.citation(quote))
+        })
         .collect();
-    for citation in mentions
-        .iter()
-        .chain(action_citations.iter())
-    {
+    for citation in mentions.iter().chain(action_citations.iter()) {
         if seen.insert(citation.source_id.clone())
             && let Ok(id) = Id::parse_str(&citation.source_id)
         {

@@ -289,15 +289,16 @@ impl Library {
              WHERE deleted_at IS NULL AND title != '' AND (?1 IS NULL OR kind = ?1){filter}
              ORDER BY occurred_at DESC, id DESC"
         );
-        let mut args: Vec<rusqlite::types::Value> =
-            Vec::with_capacity(1 + folded_words.len());
+        let mut args: Vec<rusqlite::types::Value> = Vec::with_capacity(1 + folded_words.len());
         args.push(match kind.map(SourceKind::as_str) {
             Some(s) => rusqlite::types::Value::Text(s.into()),
             None => rusqlite::types::Value::Null,
         });
-        args.extend(folded_words.iter().map(|word| {
-            rusqlite::types::Value::Text(format!("%{word}%"))
-        }));
+        args.extend(
+            folded_words
+                .iter()
+                .map(|word| rusqlite::types::Value::Text(format!("%{word}%"))),
+        );
         let mut stmt = self.conn.prepare_cached(&sql)?;
         let titles = stmt.query_map(rusqlite::params_from_iter(args), |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
