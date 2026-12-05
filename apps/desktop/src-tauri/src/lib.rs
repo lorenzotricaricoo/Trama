@@ -437,6 +437,8 @@ macro_rules! generate_handler {
     };
 }
 
+// For the bindings test, which hands the same list to `tauri_specta::collect_commands!`.
+#[cfg(test)]
 pub(crate) use commands;
 
 /// The interface locale negotiated by the core, so the shell and the frontend agree.
