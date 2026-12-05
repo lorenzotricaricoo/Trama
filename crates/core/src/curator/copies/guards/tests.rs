@@ -255,6 +255,34 @@ fn time_reads_units_of_time() {
     );
 }
 
+/// Words that say a time only near one, said alone on both sides, still tell two times
+/// apart (#235, third review).
+#[test]
+fn time_refuses_two_relative_words_said_alone() {
+    for (stays, copy) in [
+        (
+            "Fare la demo al prossimo sprint",
+            "Fare la demo allo scorso sprint",
+        ),
+        ("Fix it in the next release", "Fix it in the last release"),
+        (
+            "Chiudere i ticket a fine sprint",
+            "Chiudere i ticket a inizio sprint",
+        ),
+    ] {
+        let (s, c) = pair(stays, copy);
+        assert!(!time(&s, &c), "refused: {stays} / {copy}");
+    }
+    for (stays, copy) in [
+        ("Fare la demo al prossimo sprint", "Demo al prossimo sprint"),
+        ("Il budget è approvato", "Il budget è approvato by Marco"),
+        ("Ridurre i costi", "Al fine di ridurre i costi"),
+    ] {
+        let (s, c) = pair(stays, copy);
+        assert!(time(&s, &c), "folds: {stays} / {copy}");
+    }
+}
+
 #[test]
 fn time_words_that_say_something_else_alone_are_no_time() {
     for text in [

@@ -618,6 +618,9 @@ pub(crate) struct Said {
     scope_of: Vec<(String, String)>,
     /// Words of time, compared ([`WHEN`], [`UNITS`], [`RELATIVE`]).
     time: BTreeSet<String>,
+    /// Words of [`RELATIVE`] said with no time near them ("al prossimo sprint", "in the
+    /// last release"): compared only with those of the other side.
+    relative: BTreeSet<String>,
     /// The changes it says ([`CHANGES`]).
     change: BTreeSet<Change>,
     /// Whether it moves something ([`MOVES_START`]).
@@ -724,6 +727,9 @@ impl Said {
                 said.time.insert(unit.to_owned());
             } else if when(at) || RELATIVE.contains(&plain.as_str()) && anchored(at) {
                 said.time
+                    .insert(compared.clone().unwrap_or_else(|| plain.clone()));
+            } else if RELATIVE.contains(&plain.as_str()) {
+                said.relative
                     .insert(compared.clone().unwrap_or_else(|| plain.clone()));
             }
             if SCOPE.contains(&plain.as_str()) {
@@ -841,15 +847,43 @@ pub(crate) fn scope(stays: &Said, copy: &Said) -> bool {
 }
 
 /// A copy that says when says it as the item that stays: the same words of time. A copy
-/// that says no time may drop it.
+/// that says no time may drop it. Words that say a time only near one, said with none
+/// near them on both sides, are the same too ("al prossimo sprint" is not "allo scorso
+/// sprint", "a fine sprint" is not "a inizio sprint"); on one side only they may say
+/// something else ("approvato by Marco").
 pub(crate) fn time(stays: &Said, copy: &Said) -> bool {
-    copy.time.is_empty() || copy.time == stays.time
+    let relative =
+        stays.relative.is_empty() || copy.relative.is_empty() || stays.relative == copy.relative;
+    (copy.time.is_empty() || copy.time == stays.time) && relative
 }
 
 /// Both say the same changes, by class (none, or the same): as for a negation, a change on
 /// one side only, or two changes, are two facts.
 pub(crate) fn change_words(stays: &Said, copy: &Said) -> bool {
     stays.change == copy.change
+}
+
+/// Whether `copy` says no specifics `stays` does not, as the checks of the step read them:
+/// numbers, names (the owner's included, `owner`), words of time, scope and change, in
+/// the same order. What a match through a copy's quote needs on a later read
+/// (`apply`): "Mandare il preventivo entro lunedì" is not the item "… entro venerdì" that
+/// carries the quote "Marco manda il preventivo".
+pub(crate) fn same_specifics(stays: &str, copy: &str, owner: Option<&str>) -> bool {
+    let words = NameWords::of(owner, [stays, copy], Vec::<String>::new());
+    let mut x = Said::of_text(stays, &words);
+    let y = Said::of_text(copy, &words);
+    if let Some(owner) = owner {
+        for token in fold::tokens(owner) {
+            x.vocabulary.insert(fold::plain(&token));
+            x.vocabulary.extend(fold::word(&token));
+        }
+    }
+    numbers(&x, &y)
+        && names(&x, &y)
+        && order(&x, &y)
+        && scope(&x, &y)
+        && time(&x, &y)
+        && change_words(&x, &y)
 }
 
 /// The words of a text as the checks read them, for the tests.
