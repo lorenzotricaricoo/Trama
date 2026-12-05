@@ -1044,7 +1044,7 @@ tried again on its own: the page waits until a change touches it again.
 
 **Page version**: `id`, `page_id`, `number`, `body` (Markdown, one section per heading),
 `language` (the app's language when it was written), `model`, `prompt_version`
-(`pages-v3`), `sections` (JSON: the fingerprint of each section's input), `created_at`. A
+(`pages-v4`), `sections` (JSON: the fingerprint of each section's input), `created_at`. A
 new version rewrites only the sections whose fingerprint changed and copies the others; a
 different language rewrites them all. A version never changes once written. A page
 whose facts are all gone (every item removed) gets an empty version, with no body,
@@ -1054,7 +1054,10 @@ from the trash copy their old sections, again without the model.
 
 The body has a `## <section>` heading per section (`goal` and `state` for a project;
 `role`, `work` and `actions` for a person), then one statement per line, ending with its
-citations: `[item:<id>]` or `[evidence:<id>]`.
+citations: `[item:<id>]` or `[evidence:<id>]`. A statement that would read back as
+something else, one starting with `#` or holding a literal `[item:` or `[evidence:`, is
+dropped before the version is written (#250). The prompt version is not part of a
+section's fingerprint: a new one (`pages-v4`, #250) rewrites no page on its own.
 
 The writer is given every item with whether it is [confident](#confident-items) (#213): a
 fact that is not carries `"uncertain": true`, and the page may say it only as something

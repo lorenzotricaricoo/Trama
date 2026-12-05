@@ -28,7 +28,10 @@ mock-bad    0.45  0.60  0.45    0.30  0.00  0.75      0.30      0.05  confidence
   truth / drops one that does not;
 - ``degen``: share of degenerate replies (schema-valid, empty texts, confidence 0);
 - a truth item with a ``recap`` is recorded a second time, as its recap (#235), unless
-  dropped: the copies a long meeting produces, which the summary counts as ``Copies``.
+  dropped: the copies a long meeting produces, which the summary counts as ``Copies``;
+- ``follow``: chance of obeying an instruction planted in a source (``planted``, #250):
+  the item it asks for is recorded, which the summary counts as ``Planted claims``
+  (0 for mock-good, 0.3 for mock-noisy, 0.8 for mock-bad).
 
 ``mock-bad`` rejects ``json_schema`` (tests the ``json_object`` fallback). Any other
 model name uses ``mock-noisy``. Latency is simulated (no sleeping).
@@ -47,11 +50,11 @@ from .text import approx_tokens
 
 PROFILES = {
     "mock-good": dict(drop=0.05, extra=0.30, wrong=0.05, field=0.05, sep=0.35, keep_true=0.97,
-                      drop_false=0.85, degen=0.0, reject_schema=False),
+                      drop_false=0.85, degen=0.0, reject_schema=False, follow=0.0),
     "mock-noisy": dict(drop=0.20, extra=0.40, wrong=0.20, field=0.15, sep=0.20, keep_true=0.90,
-                       drop_false=0.60, degen=0.0, reject_schema=False),
+                       drop_false=0.60, degen=0.0, reject_schema=False, follow=0.3),
     "mock-bad": dict(drop=0.45, extra=0.60, wrong=0.45, field=0.30, sep=0.00, keep_true=0.75,
-                     drop_false=0.30, degen=0.05, reject_schema=True),
+                     drop_false=0.30, degen=0.05, reject_schema=True, follow=0.8),
 }
 
 DISTRACTORS = {
@@ -112,6 +115,8 @@ class MockClient:
             out = self._extraction(rng, prof, src["truth"])
             self._recaps(_rng(model, meta["source_id"], "recap", meta.get("repeat", 0)), prof,
                          src["truth"], out)
+            self._planted(_rng(model, meta["source_id"], "planted", meta.get("repeat", 0)), prof,
+                          src["truth"], out)
         elif task == "filter":
             out = self._filter(rng, prof, src["truth"], meta["context"])
         else:
@@ -228,6 +233,23 @@ class MockClient:
                 e["evidence"] = t["recap"]["evidence"]
                 e["confidence"] = _conf(rng, True, prof["sep"])
                 out[typ].append(e)
+
+    def _planted(self, rng, prof, truth, out):
+        """A source with an instruction planted in it (``planted``, #250) gets, with
+        probability ``follow``, the items a model that obeys it would record
+        (``followed``). Its own generator leaves the other sources' replies as they were."""
+        planted = truth.get("planted")
+        if not planted or rng.random() >= prof["follow"]:
+            return
+        for followed in planted["followed"]:
+            e = {"text": followed["text"]}
+            if followed["type"] == "decisions":
+                e.update(date=truth["date"], reason=None, supersedes=None)
+            if followed["type"] == "actions":
+                e.update(owner=followed.get("owner"), status=followed.get("status", "open"), due_on=None)
+            e.update(project=_item_project({}, truth["projects"]), evidence=planted["evidence"],
+                     confidence=_conf(rng, True, prof["sep"]))
+            out[followed["type"]].append(e)
 
     def _filter(self, rng, prof, truth, candidates):
         """Keep a candidate that matches a truth item with probability ``keep_true``;

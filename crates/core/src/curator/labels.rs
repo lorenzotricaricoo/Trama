@@ -72,7 +72,7 @@ mod tests {
             source_user(&header, &text.text()),
             "SOURCE (type: meeting, date: 2026-09-21, part 1 of 2)\n\
              THE USER (\"Io\"): Giulia (also called: Giuli)\n\
-             -----\n\
+             <source_text>\n\
              Meeting · 2026-09-21 14:00 · 2 min\n\
              Tracce: Io (microfono) · Altri (audio di sistema, tutti gli altri partecipanti)\n\
              Appunti: le righe \"Appunto di Io\" sono note scritte da Io durante la registrazione\n\
@@ -80,7 +80,7 @@ mod tests {
              [00:00:02] Io: Ciao Elena.\n\
              [00:00:07] Altri: Fatta, l'ho mandata.\n\
              [00:00:07] Appunto di Io: chiedere il preventivo\n\
-             -----"
+             </source_text>"
         );
     }
 
@@ -96,7 +96,7 @@ mod tests {
         let header = source_header(&text, None);
         assert_eq!(
             source_user(&header, &text.text()),
-            "SOURCE (type: note, date: 2026-09-21)\n-----\nChiamare Elena.\nIo preparo il preventivo.\n-----"
+            "SOURCE (type: note, date: 2026-09-21)\n<source_text>\nChiamare Elena.\nIo preparo il preventivo.\n</source_text>"
         );
     }
 
@@ -133,14 +133,14 @@ mod tests {
         .into_iter()
         .map(|step| (step.as_str(), fnv(&system(step, "it", &[]))))
         .collect();
-        assert_eq!(PROMPT_VERSION, "curator-v4");
+        assert_eq!(PROMPT_VERSION, "curator-v5");
         assert_eq!(
             got,
             [
-                ("assignment", 2219154597724764551),
-                ("extraction", 18216125125636268199),
-                ("filter", 4942235463229916807),
-                ("linking", 6114154399537675729)
+                ("assignment", 10742774803023002795),
+                ("extraction", 10650865470947894837),
+                ("filter", 1913385653406118525),
+                ("linking", 10879298021756390334)
             ]
         );
     }
