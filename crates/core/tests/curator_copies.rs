@@ -1090,3 +1090,163 @@ fn a_recap_quote_does_not_swallow_another_objects_item() {
     let texts = app.texts(ItemKind::Action);
     assert_eq!(texts, [DOCS_ALPHA, DOCS_BETA], "{texts:?}");
 }
+
+// --- A recap read again after a correction (#235, fourth review) ---
+
+/// The deadline is corrected and the recap, still in the transcript, is read again with
+/// the quote the old item carries as a copy's. The old item's own sentence is gone: the
+/// recap does not keep it alive, nor pin it, so the corrected item takes its place, with
+/// the recap folded into it when the model groups them, next to it when not.
+#[test]
+fn a_recap_read_again_does_not_keep_alive_an_item_whose_deadline_was_corrected() {
+    for grouped in [true, false] {
+        let app = App::new(CopiesAnswer::Groups(Vec::new()));
+        estimate_with_recap(&app, "Marco manda il preventivo");
+        app.script(estimate(
+            "Marco manda il preventivo entro lunedì.",
+            ESTIMATE_MONDAY,
+            Some("2026-12-14"),
+            vec!["Ricapitolando, Marco manda il preventivo al cliente."],
+            &["Marco manda il preventivo"],
+        ));
+        app.answer(CopiesAnswer::Groups(if grouped {
+            vec![vec![ESTIMATE_MONDAY, ESTIMATE_RECAP]]
+        } else {
+            Vec::new()
+        }));
+        app.read();
+        let texts = app.texts(ItemKind::Action);
+        if grouped {
+            assert_eq!(
+                app.last_copies().folded,
+                folded(1, 0),
+                "{:?} {:?} {:?}",
+                app.last_copies(),
+                app.last_report(),
+                app.items(ItemKind::Action)
+            );
+            assert_eq!(texts, [ESTIMATE_MONDAY]);
+        } else {
+            assert!(texts.contains(&ESTIMATE_MONDAY.to_owned()), "{texts:?}");
+            assert!(!texts.contains(&ESTIMATE_FRIDAY.to_owned()), "{texts:?}");
+        }
+    }
+}
+
+/// Nothing corrected: the recap read again, not grouped this time, finds the item by the
+/// copy's quote, and nothing is written.
+#[test]
+fn a_recap_read_again_with_nothing_corrected_finds_the_same_item() {
+    let app = App::new(CopiesAnswer::Groups(Vec::new()));
+    let id = estimate_with_recap(&app, "Marco manda il preventivo al cliente");
+    app.script(estimate(
+        "Marco manda il preventivo entro venerdì.",
+        ESTIMATE_FRIDAY,
+        Some("2026-12-11"),
+        vec!["Ricapitolando, Marco manda il preventivo al cliente."],
+        &["manda il preventivo al cliente"],
+    ));
+    app.answer(CopiesAnswer::Groups(Vec::new()));
+    app.read();
+    let report = app.last_report();
+    assert_eq!((report.applied, report.retracted), (0, 0), "{report:?}");
+    let actions = app.items(ItemKind::Action);
+    assert_eq!(app.texts(ItemKind::Action), [ESTIMATE_FRIDAY]);
+    assert_eq!(actions[0].1, id);
+}
+
+/// An item about another object that quotes exactly the copy's quote an earlier item
+/// carries is not that item: a copy's quote is no key, it goes through the strict check.
+#[test]
+fn an_exact_copy_quote_does_not_swallow_another_objects_item() {
+    let luca = json!({"name": "Luca Ferri", "role": null, "evidence": "Luca Ferri segue",
+                      "confidence": 0.95});
+    let docs = |text: &str, evidence: &str| {
+        json!({"text": text, "owner": "Luca Ferri", "status": "open", "due_on": null,
+               "evidence": evidence, "confidence": 0.95, "project": null})
+    };
+    let app = App::new(CopiesAnswer::Groups(vec![vec![DOCS_ALPHA, DOCS_RECAP]]));
+    app.script(Script {
+        head: vec![
+            "Luca Ferri segue i manuali.",
+            "Luca: sistemo io la documentazione di Alpha.",
+        ],
+        tail: vec!["Quindi, aggiorno la documentazione."],
+        items: items_of(
+            json!([luca.clone()]),
+            json!([
+                docs(DOCS_ALPHA, "sistemo io la documentazione di Alpha"),
+                docs(DOCS_RECAP, "aggiorno la documentazione")
+            ]),
+        ),
+    });
+    app.read();
+    assert_eq!(app.texts(ItemKind::Action), [DOCS_ALPHA]);
+    app.script(Script {
+        head: vec![
+            "Luca Ferri segue i manuali.",
+            "Luca: sistemo io la documentazione di Alpha.",
+            "Poi aggiorno la documentazione, quella di Beta.",
+        ],
+        tail: vec!["Quindi, aggiorno la documentazione."],
+        items: items_of(
+            json!([luca]),
+            json!([
+                docs(DOCS_ALPHA, "sistemo io la documentazione di Alpha"),
+                docs(DOCS_BETA, "aggiorno la documentazione"),
+            ]),
+        ),
+    });
+    app.answer(CopiesAnswer::Groups(Vec::new()));
+    app.read();
+    assert_eq!(app.texts(ItemKind::Action), [DOCS_ALPHA, DOCS_BETA]);
+}
+
+/// Two candidates of one read are the same earlier item, and each takes a copy said in the
+/// same sentence, cut at other bounds: the item takes that sentence once.
+#[test]
+fn two_candidates_of_one_item_add_a_copys_sentence_once() {
+    const SENDS: &str = "Inviare al cliente il preventivo entro venerdì";
+    const RECAP_B: &str = "Il preventivo è compito di Marco";
+    let app = App::new(CopiesAnswer::Groups(Vec::new()));
+    let id = estimate_with_recap(&app, "Marco manda il preventivo al cliente");
+    let quotes = app.quotes(id);
+    app.script(Script {
+        head: vec![MARCO_LINE, "Marco manda il preventivo entro venerdì."],
+        tail: vec!["Ripeto, il preventivo lo cura Marco."],
+        items: items_of(
+            json!([marco()]),
+            json!([
+                marcos(
+                    ESTIMATE_FRIDAY,
+                    Some("2026-12-11"),
+                    "Marco manda il preventivo entro venerdì"
+                ),
+                marcos(
+                    SENDS,
+                    Some("2026-12-11"),
+                    "Marco manda il preventivo entro venerdì"
+                ),
+                marcos(ESTIMATE_RECAP, None, "il preventivo lo cura Marco"),
+                marcos(RECAP_B, None, "Ripeto, il preventivo lo cura Marco")
+            ]),
+        ),
+    });
+    app.answer(CopiesAnswer::Groups(vec![
+        vec![ESTIMATE_FRIDAY, ESTIMATE_RECAP],
+        vec![SENDS, RECAP_B],
+    ]));
+    app.read();
+    assert_eq!(
+        app.texts(ItemKind::Action),
+        [ESTIMATE_FRIDAY],
+        "{:?}",
+        app.last_copies()
+    );
+    assert_eq!(
+        app.quotes(id).len(),
+        quotes.len() + 1,
+        "{:?}",
+        app.quotes(id)
+    );
+}

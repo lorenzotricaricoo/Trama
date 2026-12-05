@@ -87,9 +87,10 @@
 //! ([`ProposedItem::also_said`]), and attached to it when it is an earlier item found
 //! again, once (never to an item the user edited): what the source said there is still
 //! shown, and a later read that finds one of those copies again finds this item, but only
-//! when nothing tells them apart (`apply`, `strictly_the_same`): a copy's quote is short,
-//! and held by sentences about other deadlines or objects. Only an item's own quotes keep
-//! it said.
+//! while one of its own quotes is still in the source and nothing tells them apart
+//! (`apply`, `strictly_the_same`; a copy's quote is no key): a copy's quote is short, and
+//! held by sentences about other deadlines or objects. Only an item's own quotes keep it
+//! said.
 //!
 //! Limits, left to the model: another object or a reversal said with common nouns (above);
 //! a change said with words outside these lists (an antonym the lists lack, "da remoto"

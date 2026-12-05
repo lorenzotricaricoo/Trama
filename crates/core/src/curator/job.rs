@@ -340,7 +340,7 @@ impl Curate {
         if curation.parts > 1 {
             let names: Vec<String> = prepared.projects.iter().map(|p| p.name.clone()).collect();
             let earlier = |candidates: &[super::ProposedItem]| {
-                let earlier = EarlierItems::of(&ctx.library(), source_id).ok()?;
+                let earlier = EarlierItems::of(&ctx.library(), source_id, &prepared.text).ok()?;
                 Some(candidates.iter().map(|c| earlier.find(c)).collect())
             };
             super::copies::fold_copies(

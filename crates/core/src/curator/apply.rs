@@ -162,26 +162,27 @@ struct Earlier {
     /// Its own quotes, folded: where it was said.
     own: Vec<String>,
     /// The quotes of the copies folded into it, folded: they find it only for an item
-    /// nothing tells apart from it ([`strictly_the_same`]).
+    /// nothing tells apart from it ([`strictly_the_same`]), and only while it is
+    /// [`Self::said`].
     copies: Vec<String>,
+    /// Whether one of its own quotes is in the text read now.
+    said: bool,
     facts: Vec<Facts>,
 }
 
 impl EarlierItems {
-    pub(crate) fn of(library: &Library, source_id: Id) -> Result<Self> {
+    /// The items of `source_id`, for a read of `text`.
+    pub(crate) fn of(library: &Library, source_id: Id, text: &SourceText) -> Result<Self> {
         let mut keys = HashMap::new();
         let mut items = Vec::new();
         let mut add = |item: &Item, quotes: Vec<String>, copies: Vec<String>| -> Result<()> {
-            let own = quotes
-                .iter()
-                .filter(|q| !copies.contains(q))
-                .map(|q| fold_name(q))
-                .collect();
+            let own: Vec<&String> = quotes.iter().filter(|q| !copies.contains(q)).collect();
             items.push(Earlier {
                 id: item.id,
                 kind: item.kind,
                 text: item.text.clone(),
-                own,
+                said: own.iter().any(|q| evidence::find(text, q).is_some()),
+                own: own.iter().map(|q| fold_name(q)).collect(),
                 copies: copies.iter().map(|q| fold_name(q)).collect(),
                 facts: item_facts(library, item, 0..0, "")?,
             });
@@ -207,15 +208,21 @@ impl EarlierItems {
     }
 
     /// The earlier item `item` is, if any: as [`Applier::find_previous`] finds it, a
-    /// match through a copy's quote only for an item nothing tells apart from it.
+    /// match through a copy's quote only for an item still said that nothing tells apart
+    /// from it.
     pub(crate) fn find(&self, item: &ProposedItem) -> Option<Id> {
         let strict = |earlier: &Earlier| strictly_the_same(&earlier.text, &earlier.facts, item);
         let quote = fold_name(&item.evidence.quote);
         let own_match = |earlier: &&Earlier| {
-            earlier.kind == item.kind && earlier.own.iter().any(|q| holds(q, &quote))
+            earlier.kind == item.kind
+                && earlier
+                    .own
+                    .iter()
+                    .any(|q| finds_own(q, &quote, earlier.said))
         };
         let copy_match = |earlier: &&Earlier, quote: &str| {
             earlier.kind == item.kind
+                && earlier.said
                 && earlier
                     .own
                     .iter()
@@ -365,6 +372,15 @@ fn shared_words(a: &str, b: &str) -> f64 {
         return 0.0;
     }
     a.intersection(&b).filter(|w| !w.is_empty()).count() as f64 / all as f64
+}
+
+/// Whether a new item's folded `quote` finds an earlier item by one of its own folded
+/// quotes `own`: one holds the other, and when none of the item's own quotes is still in
+/// the text read now (`said`), the new quote says all of `own`. A part of a sentence that
+/// is gone, still said elsewhere (a recap: "Marco manda il preventivo", after "… entro
+/// venerdì" was corrected to "… entro lunedì"), does not keep that item alive (#235).
+fn finds_own(own: &str, quote: &str, said: bool) -> bool {
+    holds(own, quote) && (said || format!(" {quote} ").contains(&format!(" {own} ")))
 }
 
 /// Whether one folded text holds the other as whole words.
@@ -2105,21 +2121,25 @@ impl<'a, 'l> Applier<'a, 'l> {
         if let Some(found) = keys.iter().find_map(|key| self.previous.get(key)) {
             return Some(*found);
         }
-        if let Some(found) = self
-            .previous_items
-            .iter()
-            .find(|p| p.kind == item.kind && p.own().any(|q| holds(&fold_name(q), &quote)))
-        {
+        // A quote its own quote holds: while it is said, or when the new quote says all of
+        // it ([`finds_own`]).
+        if let Some(found) = self.previous_items.iter().find(|p| {
+            let said = p.own().any(|q| self.still_said(q));
+            p.kind == item.kind && p.own().any(|q| finds_own(&fold_name(q), &quote, said))
+        }) {
             return Some((found.id, found.project));
         }
         // Through the quote of a copy folded into it (#235): a short recap quote is held
-        // by many sentences, so only for an item nothing tells apart from it. (Not through
+        // by many sentences, so only for an item nothing tells apart from it, and only
+        // while one of its own quotes is still said: a recap read again does not keep
+        // alive an item whose own sentence was corrected. (Not through
         // the quotes of the copies folded into the new item: a copy whose quote finds an
         // earlier item is that item, pinned by the copies step, and is never folded into
         // another; the fold keeps no quote of what it folds.)
         if let Some(found) = self.previous_items.iter().find(|p| {
             p.kind == item.kind
                 && p.quotes.iter().any(|q| holds(&fold_name(q), &quote))
+                && p.own().any(|q| self.still_said(q))
                 && self.strictly_the_same(plan, item, p)
         }) {
             return Some((found.id, found.project));
@@ -2743,7 +2763,8 @@ fn item_facts(
 
 /// How an item of an earlier run is recognised when the source is processed again: by
 /// its text now, the text it was created with (the user may have edited it since) and
-/// its quotes from where it was first said.
+/// its own quotes from where it was first said. Not by the quotes of the copies folded
+/// into it (#235): those find it only through [`Applier::find_previous`]'s strict check.
 fn item_keys(library: &Library, item: &Item) -> Result<Vec<(ItemKind, String)>> {
     let mut texts = vec![item.text.clone()];
     if let Some(created) = library.history(TargetKind::Item, item.id)?.first()
@@ -2752,10 +2773,11 @@ fn item_keys(library: &Library, item: &Item) -> Result<Vec<(ItemKind, String)>> 
         texts.push(text.to_owned());
     }
     let evidence = library.item(item.id)?.evidence;
+    let copies = copy_quotes(library, item.id, &evidence)?;
     texts.extend(
         evidence
             .into_iter()
-            .filter(|e| e.role == EvidenceRole::Opened)
+            .filter(|e| e.role == EvidenceRole::Opened && !copies.contains(&e.quote))
             .map(|e| e.quote),
     );
     Ok(texts
