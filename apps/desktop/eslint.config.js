@@ -7,7 +7,8 @@ import tseslint from 'typescript-eslint';
 import noLiteralUiText from './eslint/no-literal-ui-text.js';
 
 export default defineConfig([
-  globalIgnores(['dist', 'src-tauri']),
+  // `src/bindings.ts` is generated from Rust (docs/development/bindings.md).
+  globalIgnores(['dist', 'src-tauri', 'src/bindings.ts']),
   {
     files: ['**/*.{ts,tsx,js}'],
     extends: [js.configs.recommended, tseslint.configs.recommended],
