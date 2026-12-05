@@ -4,6 +4,7 @@ import { Keyboard, Menu, MenuItem, Popover, Text } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
 import '../settings/settings.css';
+import { KEY_SYMBOLS } from '../shell/shortcuts';
 import { ArrowSquareOutIcon, TrashIcon } from '../ui/icons';
 import './trash.css';
 
@@ -101,7 +102,7 @@ export function SourceContextMenu({
                 </Text>
               )}
             </span>
-            <Keyboard className="kbd trash-menu-kbd">⌫</Keyboard>
+            <Keyboard className="kbd trash-menu-kbd">{KEY_SYMBOLS.backspace}</Keyboard>
           </MenuItem>
         </Menu>
       </Popover>

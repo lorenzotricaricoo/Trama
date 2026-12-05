@@ -20,7 +20,7 @@ import { AccentPicker } from '../settings/AppearanceSection';
 import { api, errorCode, type AppSettings, type LibrarySettings } from '../settings/api';
 import { languageName, OpenAtLoginToggle } from '../settings/GeneralSection';
 import { ProvidersGroup, TasksGroup, useProviders } from '../settings/ProvidersSection';
-import { formatShortcut, ShortcutField } from '../settings/RecordingSection';
+import { ShortcutField } from '../settings/RecordingSection';
 import '../settings/settings.css';
 import {
   ModelCard,
@@ -44,7 +44,7 @@ import {
   WaveformIcon,
   type Icon,
 } from '../ui/icons';
-import { SHORTCUTS } from '../shell/shortcuts';
+import { formatShortcut, SHORTCUTS } from '../shell/shortcuts';
 import { useThemeClasses } from '../useThemeClasses';
 import { onboardingApi, type Permission, type PrivacyPane } from './api';
 import './onboarding.css';
@@ -442,7 +442,7 @@ function stepDescription(
 ): string {
   if (step === 'ready') {
     return t('onboarding-ready-desc', {
-      shortcut: app ? formatShortcut(app.globalShortcut, t) : '⌥⌘R',
+      shortcut: app ? formatShortcut(app.globalShortcut, t) : SHORTCUTS.record.label,
     });
   }
   return t(`onboarding-${step}-desc`);

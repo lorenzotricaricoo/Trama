@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { ShowNotice } from '../shell/Notice';
-import { onMac } from '../shell/shortcuts';
+import { KEY_SYMBOLS, modPressed, modShortcut } from '../shell/shortcuts';
 import { IconButton } from '../ui/IconButton';
 import { ChatTeardropTextIcon, CheckIcon, XIcon } from '../ui/icons';
 import {
@@ -131,7 +131,7 @@ export function CuratorNotes({
       : t(target.kind === 'project' ? 'note-placeholder-project' : 'note-placeholder-person', {
           name: target.name,
         });
-  const shortcut = onMac() ? '⌘↵' : 'Ctrl ↵';
+  const shortcut = modShortcut(KEY_SYMBOLS.return);
 
   return (
     <div ref={tile} className="nt-wrap">
@@ -177,7 +177,7 @@ export function CuratorNotes({
               rows={3}
               onChange={(event) => setComposer({ ...composer, text: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                if (event.key === 'Enter' && modPressed(event)) {
                   event.preventDefault();
                   save();
                 } else if (event.key === 'Escape') {

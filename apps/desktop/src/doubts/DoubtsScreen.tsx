@@ -24,6 +24,7 @@ import type { OpenCitation } from '../knowledge/Citations';
 import { useCoreQuery } from '../knowledge/useCoreQuery';
 import type { SourceRow } from '../notes/api';
 import type { ShowNotice } from '../shell/Notice';
+import { modifierHeld } from '../shell/shortcuts';
 import { spring } from '../motion';
 import { ArrowCounterClockwiseIcon, CheckIcon, SealQuestionIcon } from '../ui/icons';
 import { ReadFailed } from '../ui/ReadFailed';
@@ -671,7 +672,7 @@ export default function DoubtsScreen({
   // Keys: 1–9 answer, → accepts, ← or S skips, Z takes the last step back.
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const onKey = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.defaultPrevented || modifierHeld(event)) return;
     if (editing !== null || elsewhere(event.target)) return;
     const key = event.key;
     if (key === 'z' || key === 'Z') {
