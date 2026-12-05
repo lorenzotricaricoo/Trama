@@ -13,6 +13,7 @@ use super::prompt::{Notes, render_note, segment_prefix};
 use crate::providers::MARKUP_CHARS_PER_TOKEN;
 pub use crate::providers::Sizer;
 use crate::storage::Segment;
+use crate::util::NonEmptyText;
 
 impl Sizer {
     /// Tokens of a note as [`render_note`] writes it: its texts as words, the rest as
@@ -47,7 +48,7 @@ pub struct Part {
 pub fn parts(segments: &[Segment], max_tokens: usize, sizer: Sizer) -> Vec<Part> {
     let mut parts = Vec::new();
     let mut current: Option<(Part, usize)> = None;
-    for segment in segments.iter().filter(|s| !s.text.trim().is_empty()) {
+    for segment in segments.iter().non_empty_text() {
         for (line, tokens) in segment_lines(segment, max_tokens, sizer) {
             if let Some((_, used)) = &current
                 && used + tokens > max_tokens
@@ -158,7 +159,7 @@ pub fn notes_tokens(notes: &[Notes], sizer: Sizer) -> usize {
 pub fn snap(at_ms: i64, segments: &[Segment]) -> Option<i64> {
     segments
         .iter()
-        .filter(|s| !s.text.trim().is_empty())
+        .non_empty_text()
         .map(|s| s.start_ms)
         .min_by_key(|start| (start - at_ms).abs())
 }

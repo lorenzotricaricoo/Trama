@@ -39,6 +39,7 @@ use crate::storage::{
     Id, Job, JobKind, KeyPoint, Library, MeetingStatus, ModelLimits, ModelTask, NewSummary,
     Segment, SourceKind, StorageError, Summary, VersionOrigin, title_line,
 };
+use crate::util::NonEmptyText;
 use prompt::{Notes, PointReply};
 
 /// Error codes of the summary job, translated in `locales/<locale>/summary.ftl` as
@@ -181,7 +182,7 @@ impl Summarize {
         let segments: Vec<Segment> = library
             .segments(version.id)?
             .into_iter()
-            .filter(|s| !s.text.trim().is_empty())
+            .non_empty_text()
             .collect();
         if segments.is_empty() {
             return Err(JobError::permanent(

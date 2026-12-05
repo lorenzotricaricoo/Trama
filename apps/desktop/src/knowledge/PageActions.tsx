@@ -1,13 +1,8 @@
 import type { ReactNode } from 'react';
-import { Button, Menu, MenuItem, MenuTrigger, Popover, type Key } from 'react-aria-components';
+import { Button, MenuItem, type Key } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
-import { Hint } from '../ui/Hint';
-import {
-  ChatTeardropTextIcon,
-  ClockCounterClockwiseIcon,
-  DotsThreeIcon,
-  type Icon,
-} from '../ui/icons';
+import { ChatTeardropTextIcon, ClockCounterClockwiseIcon, type Icon } from '../ui/icons';
+import { MenuButton } from '../ui/MenuButton';
 
 /** An entry of a page's "More" menu. */
 export interface PageMenuItem {
@@ -52,23 +47,20 @@ export function PageActions({
         <span className="pj-count">{history}</span>
       </Button>
       {children}
-      <MenuTrigger>
-        <Hint label={t('project-more')} placement="bottom">
-          <Button className="icon-btn pj-more" aria-label={t('project-more')}>
-            <DotsThreeIcon aria-hidden />
-          </Button>
-        </Hint>
-        <Popover className="set-popover pj-menu-pop" placement="bottom end">
-          <Menu className="set-listbox" onAction={onMenu} disabledKeys={disabled}>
-            {menu.map((entry) => (
-              <MenuItem key={entry.id} id={entry.id} className="set-option pj-menu-item">
-                <entry.icon aria-hidden />
-                {entry.label}
-              </MenuItem>
-            ))}
-          </Menu>
-        </Popover>
-      </MenuTrigger>
+      <MenuButton
+        ariaLabel={t('project-more')}
+        hint={t('project-more')}
+        buttonClassName="icon-btn pj-more"
+        popoverClassName="pj-menu-pop"
+        menuProps={{ onAction: onMenu, disabledKeys: disabled }}
+      >
+        {menu.map((entry) => (
+          <MenuItem key={entry.id} id={entry.id} className="set-option pj-menu-item">
+            <entry.icon aria-hidden />
+            {entry.label}
+          </MenuItem>
+        ))}
+      </MenuButton>
     </div>
   );
 }

@@ -207,11 +207,7 @@ export interface StartupNotice {
 export const MODEL_EVENT = 'model';
 
 /** An error code from a rejected command; anything else is reported and becomes `internal`. */
-export function errorCode(error: unknown): string {
-  if (typeof error === 'string' && /^[a-z0-9_]+$/.test(error)) return error;
-  console.error('Settings command failed', error);
-  return 'internal';
-}
+export { errorCode } from '../lib/error';
 
 export const api = {
   appSettings: () => invoke<AppSettings>('app_settings'),

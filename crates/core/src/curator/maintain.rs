@@ -51,7 +51,7 @@ use super::prompt::{self, MAINTENANCE_PROMPT_VERSION, MaintenanceReply};
 use crate::jobs::{JobContext, JobError, JobHandler};
 use crate::providers::{
     self, ClientConfig, ErrorKind, JsonSchema, OutputLimit, SecretStore, TaskModelClient, budget,
-    estimate_tokens, reply_tokens, usable_room,
+    estimate_tokens, reply_tokens,
 };
 use crate::storage::{
     Actor, ChangeOutcome, DAY_MS, DoubtKind, DoubtOption, DoubtQuestion, DoubtState, Evidence, Id,
@@ -624,7 +624,7 @@ fn check_with_model(
     let overhead = estimate_tokens(&system)
         .saturating_add(estimate_tokens(&schema.schema.to_string()))
         .saturating_add(budget::allowance::MAINTENANCE);
-    let room = usable_room(context.saturating_sub(overhead).saturating_sub(output));
+    let room = super::input_room(context, overhead, output);
     let indexes: Vec<usize> = (0..views.len()).collect();
     let chunks = super::linking::chunks(&indexes, room, CANDIDATES_PER_REQUEST, |index| {
         estimate_tokens(&prompt::maintenance_user(std::slice::from_ref(

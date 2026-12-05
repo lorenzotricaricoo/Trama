@@ -125,7 +125,6 @@ export function HomeScreen({
   // Outside the app (a plain browser) there is no core to ask.
   const tiles = useCoreQuery(
     async () => {
-      if (!isTauri()) return { meetings: [], notes: [] };
       const [latest, recent] = await Promise.all([
         listSources({ kind: 'meeting', limit: TILE_ROWS }),
         listSources({ kind: 'note', limit: TILE_ROWS }),
@@ -133,16 +132,18 @@ export function HomeScreen({
       return { meetings: latest.sources, notes: recent.sources };
     },
     [],
-    { kinds: TILES },
+    { kinds: TILES, fallback: () => ({ meetings: [], notes: [] }) },
   );
   // The week of today: on the first day of a new one, its counts start again. Read again
   // only then, not every midnight; the tiles keep the last week's until the new one is in.
   const week = weekStart(locale, new Date(today));
-  const home = useCoreQuery(() => (isTauri() ? getHome(week) : Promise.resolve(null)), [week], {
+  const home = useCoreQuery(() => getHome(week), [week], {
     kinds: OVERVIEW,
+    fallback: null,
   });
-  const doubtsQuery = useCoreQuery(() => (isTauri() ? listDoubts() : Promise.resolve([])), [], {
+  const doubtsQuery = useCoreQuery(() => listDoubts(), [], {
     kinds: DOUBT_KINDS,
+    fallback: [],
   });
   const meetings = tiles.data?.meetings ?? null;
   const notes = tiles.data?.notes ?? null;

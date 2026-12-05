@@ -1,4 +1,3 @@
-import { isTauri } from '@tauri-apps/api/core';
 import { useCoreQuery, useLastRead } from '../knowledge/useCoreQuery';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { doubtCount } from './api';
@@ -11,8 +10,9 @@ const DOUBTS: readonly KnowledgeKind[] = ['doubts'];
  * read again that fails keeps the last count rather than saying there are none.
  */
 export function useDoubtCount(): number | undefined {
-  const query = useCoreQuery(() => (isTauri() ? doubtCount() : Promise.resolve(0)), [], {
+  const query = useCoreQuery(() => doubtCount(), [], {
     kinds: DOUBTS,
+    fallback: 0,
   });
   return useLastRead(query, 'doubts');
 }

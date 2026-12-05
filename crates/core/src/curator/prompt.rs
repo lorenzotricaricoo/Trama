@@ -79,11 +79,12 @@ pub(crate) fn system(step: Step, language: &str, projects: &[KnownProject]) -> S
         Step::Filter => FILTER_PROMPT,
         Step::Linking => LINKING_PROMPT,
     };
-    let mut prompt = template.replace("{format_hint}", FORMAT_HINT);
-    if matches!(step, Step::Assignment | Step::Extraction) {
-        prompt = prompt.replace("{projects}", &project_block(projects));
-    }
-    in_language(&prompt, language)
+    let with_projects = if matches!(step, Step::Assignment | Step::Extraction) {
+        template.replace("{projects}", &project_block(projects))
+    } else {
+        template.to_owned()
+    };
+    system_prompt(&with_projects, language)
 }
 
 /// The prompts and schemas say "Italian" where they mean the language of the source (or
@@ -95,6 +96,14 @@ pub(crate) fn in_language(text: &str, language: &str) -> String {
     } else {
         text.replace("Italian", &name)
     }
+}
+
+/// A system prompt from a raw template: the `{format_hint}` placeholder becomes
+/// [`FORMAT_HINT`], and "Italian", the language the templates are written in, becomes
+/// the language's name. Shared by the curator's steps, its maintenance pass and the
+/// page writer.
+pub(crate) fn system_prompt(template: &str, language: &str) -> String {
+    in_language(&template.replace("{format_hint}", FORMAT_HINT), language)
 }
 
 /// The known projects as the assignment and extraction prompts list them, each followed
@@ -325,10 +334,7 @@ pub(crate) fn messages(system: String, user: String) -> Vec<Message> {
 
 /// The system prompt of the maintenance pass; reasons in `language`.
 pub(crate) fn maintenance_system(language: &str) -> String {
-    in_language(
-        &MAINTENANCE_PROMPT.replace("{format_hint}", FORMAT_HINT),
-        language,
-    )
+    system_prompt(MAINTENANCE_PROMPT, language)
 }
 
 /// The reply schema of the maintenance pass.
