@@ -353,6 +353,12 @@ mod tests {
     }
 
     #[test]
+    fn a_permission_is_sent_as_its_name() {
+        let name = PermissionName(permission_name(PermissionState::NotDetermined));
+        assert_eq!(serde_json::to_string(&name).unwrap(), r#""not_determined""#);
+    }
+
+    #[test]
     fn only_known_privacy_panes_open() {
         assert!(
             privacy_pane("microphone")
