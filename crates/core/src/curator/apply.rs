@@ -193,19 +193,29 @@ impl EarlierItems {
 
     /// The earlier item `item` is, if any.
     pub(crate) fn find(&self, item: &ProposedItem) -> Option<Id> {
-        let quote = fold_name(&item.evidence.quote);
-        [
-            (item.kind, fold_name(&item.text)),
-            (item.kind, quote.clone()),
-        ]
-        .iter()
-        .find_map(|key| self.keys.get(key).copied())
-        .or_else(|| {
-            self.quotes
-                .iter()
-                .find(|(_, kind, said)| *kind == item.kind && said.iter().any(|q| holds(q, &quote)))
-                .map(|(id, _, _)| *id)
-        })
+        let by_quote = |quote: &str| {
+            self.keys
+                .get(&(item.kind, quote.to_owned()))
+                .copied()
+                .or_else(|| {
+                    self.quotes
+                        .iter()
+                        .find(|(_, kind, said)| {
+                            *kind == item.kind && said.iter().any(|q| holds(q, quote))
+                        })
+                        .map(|(id, _, _)| *id)
+                })
+        };
+        self.keys
+            .get(&(item.kind, fold_name(&item.text)))
+            .copied()
+            .or_else(|| by_quote(&fold_name(&item.evidence.quote)))
+            // The quotes of the copies the fold folded into it, as `find_previous` does.
+            .or_else(|| {
+                item.also_said
+                    .iter()
+                    .find_map(|said| by_quote(&fold_name(&said.quote)))
+            })
     }
 }
 
@@ -2008,6 +2018,19 @@ impl<'a, 'l> Applier<'a, 'l> {
         {
             return Some((found.id, found.project));
         }
+        // The quotes of the copies folded into it (#235): an earlier item that stays keeps
+        // its own quote, but the step may have run differently before.
+        for said in &item.also_said {
+            let quote = fold_name(&said.quote);
+            if let Some(found) = self.previous.get(&(item.kind, quote.clone())) {
+                return Some(*found);
+            }
+            if let Some(found) = self.previous_items.iter().find(|p| {
+                p.kind == item.kind && p.quotes.iter().any(|q| holds(&fold_name(q), &quote))
+            }) {
+                return Some((found.id, found.project));
+            }
+        }
         if !copy {
             return None;
         }
@@ -2213,6 +2236,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         ];
         if let Some((id, current_project)) = found {
             self.report.unchanged += 1;
+            self.keep_copies_quotes(id, item)?;
             if let Some(link) = link {
                 self.replace(plan, item, link, id, None)?;
             }
@@ -2245,6 +2269,40 @@ impl<'a, 'l> Applier<'a, 'l> {
             pending_project: pending,
             without_project: project.is_none(),
         }))
+    }
+
+    /// Adds to an earlier item found again the quotes of the copies folded into it this
+    /// time (#235) that it does not have yet, so a later read that does not fold them finds
+    /// it by them instead of recording them again. Nothing is written when it has them all:
+    /// a read that finds the same leaves no change.
+    fn keep_copies_quotes(&mut self, id: Id, item: &ProposedItem) -> Result<()> {
+        let Some(previous) = self.previous_items.iter().find(|p| p.id == id) else {
+            return Ok(());
+        };
+        let mut known: Vec<String> = previous.quotes.iter().map(|q| fold_name(q)).collect();
+        let mut new: Vec<&Evidence> = Vec::new();
+        for said in &item.also_said {
+            let quote = fold_name(&said.quote);
+            if known.iter().any(|q| holds(q, &quote) || holds(&quote, q)) {
+                continue;
+            }
+            known.push(quote);
+            new.push(said);
+        }
+        if new.is_empty() {
+            return Ok(());
+        }
+        let quotes = new
+            .into_iter()
+            .map(|said| self.evidence(said, EvidenceRole::Opened))
+            .collect();
+        let change = self.by_this_run(
+            NewChange::update(Actor::Curator, TargetKind::Item, id, Fields::new())
+                .with_evidence(quotes),
+            item.confidence,
+        );
+        self.apply(change)?;
+        Ok(())
     }
 
     /// The assignment change a known item depends on in this source; `Err` when the

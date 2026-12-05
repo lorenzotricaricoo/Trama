@@ -198,7 +198,10 @@ fn groups(request: &Recorded, answer: &[Vec<&str>]) -> Value {
     json!({ "groups": groups })
 }
 
-fn responder(answer: Arc<Mutex<CopiesAnswer>>) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+fn responder(
+    answer: Arc<Mutex<CopiesAnswer>>,
+    hidden: Arc<Mutex<Vec<&'static str>>>,
+) -> impl Fn(&Recorded) -> Reply + Send + 'static {
     move |request| match step(request).as_str() {
         "meeting_summary" => chat(&json!({
             "title": "Riunione",
@@ -226,6 +229,10 @@ fn responder(answer: Arc<Mutex<CopiesAnswer>>) -> impl Fn(&Recorded) -> Reply + 
                 list.as_array_mut()
                     .unwrap()
                     .retain(|i| user.contains(i["evidence"].as_str().unwrap()));
+                let hidden = hidden.lock().unwrap();
+                list.as_array_mut()
+                    .unwrap()
+                    .retain(|i| i["text"].as_str().is_none_or(|t| !hidden.contains(&t)));
             }
             chat(&items)
         }
@@ -298,6 +305,8 @@ struct App {
     server: MockServer,
     reads: Cell<usize>,
     answer: Arc<Mutex<CopiesAnswer>>,
+    /// Items the fake model leaves out of the extraction, by text.
+    hidden: Arc<Mutex<Vec<&'static str>>>,
     library: SharedLibrary,
     secrets: Arc<MemorySecrets>,
     reports: Arc<Mutex<Vec<Report>>>,
@@ -307,7 +316,8 @@ struct App {
 impl App {
     fn new(answer: CopiesAnswer) -> Self {
         let answer = Arc::new(Mutex::new(answer));
-        let server = MockServer::start_with(responder(Arc::clone(&answer)));
+        let hidden = Arc::new(Mutex::new(Vec::new()));
+        let server = MockServer::start_with(responder(Arc::clone(&answer), Arc::clone(&hidden)));
         let (dir, _clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
         let provider = providers::add_provider(
@@ -356,6 +366,7 @@ impl App {
             server,
             reads: Cell::new(0),
             answer,
+            hidden,
             library: Arc::new(Mutex::new(library)),
             secrets,
             reports: Arc::new(Mutex::new(Vec::new())),
@@ -628,6 +639,91 @@ fn a_second_read_folds_the_same_and_brings_nothing_back() {
     // item when the model does not propose it again.
     assert_eq!(app.texts(ItemKind::Requirement), [R_BACKUP]);
     assert_eq!(report.applied, 1, "{report:?}");
+}
+
+/// A copy grouped on a later read leaves its quote on the item it went into, once: the
+/// same reads again add no change, and a read where the model finds no copy finds both
+/// items again by their quotes.
+#[test]
+fn a_copy_grouped_on_a_later_read_leaves_its_quote_once() {
+    // The first read misses the recap.
+    let app = App::new(CopiesAnswer::Groups(Vec::new()));
+    *app.hidden.lock().unwrap() = vec![A_PLAN_RECAP];
+    app.read();
+    let actions = app.items(ItemKind::Action);
+    assert_eq!(actions.len(), 4);
+    let plan = actions.iter().find(|(t, _)| t == A_PLAN).unwrap().1;
+    let quotes = |app: &App| -> Vec<String> {
+        let mut out: Vec<String> = lock(&app.library)
+            .items_evidence(&[plan])
+            .unwrap()
+            .remove(&plan)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| e.quote)
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(quotes(&app).len(), 1, "{:?}", quotes(&app));
+
+    // The next one finds it, as a copy of the plan, found again: the plan takes its quote.
+    app.hidden.lock().unwrap().clear();
+    app.answer(CopiesAnswer::Groups(vec![vec![A_PLAN, A_PLAN_RECAP]]));
+    app.read();
+    assert_eq!(app.last_copies().folded, folded(1, 0));
+    let with_recap = quotes(&app);
+    assert_eq!(with_recap.len(), 2, "{with_recap:?}");
+    assert!(
+        with_recap
+            .iter()
+            .any(|q| q.contains("il piano lo cura Paola"))
+    );
+    let report = app.reports.lock().unwrap().last().unwrap().clone();
+    assert_eq!((report.applied, report.retracted), (1, 0), "{report:?}");
+    assert_eq!(app.items(ItemKind::Action), actions);
+
+    // The same read again: nothing to add.
+    app.read();
+    let report = app.reports.lock().unwrap().last().unwrap().clone();
+    assert_eq!((report.applied, report.retracted), (0, 0), "{report:?}");
+    assert_eq!(quotes(&app), with_recap);
+
+    // No copy this time: the recap is found again by its quote on the plan, not new.
+    app.answer(CopiesAnswer::Groups(Vec::new()));
+    app.read();
+    let report = app.reports.lock().unwrap().last().unwrap().clone();
+    assert_eq!((report.applied, report.retracted), (0, 0), "{report:?}");
+    assert_eq!(app.items(ItemKind::Action), actions);
+}
+
+/// Known limit (#235): an item the user undid, found again, swallows the copies folded
+/// into it: they stay undone with it.
+#[test]
+fn copies_folded_into_an_item_the_user_undid_stay_undone_with_it() {
+    let app = App::new(CopiesAnswer::Groups(vec![vec![A_PLAN, A_PLAN_RECAP]]));
+    app.read();
+    let plan = app
+        .items(ItemKind::Action)
+        .into_iter()
+        .find(|(t, _)| t == A_PLAN)
+        .unwrap()
+        .1;
+    {
+        let mut library = lock(&app.library);
+        let creation = library.creation(TargetKind::Item, plan).unwrap().unwrap();
+        library.undo_change(creation.id).unwrap();
+    }
+    assert_eq!(
+        app.texts(ItemKind::Action),
+        sorted(&[A_BACKUP, A_MARCO, A_LUCA])
+    );
+    app.read();
+    assert_eq!(
+        app.texts(ItemKind::Action),
+        sorted(&[A_BACKUP, A_MARCO, A_LUCA])
+    );
+    assert_eq!(app.last_copies().folded, folded(1, 0));
 }
 
 // --- When the step makes no call, or its call fails ---

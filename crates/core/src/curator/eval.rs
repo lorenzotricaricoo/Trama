@@ -369,7 +369,15 @@ fn copies_step(
         halvings: &Cell::new(0),
     };
     // Only a stop is an error, and nothing stops this run.
-    fold_copies(&asker, source, curation, &names, &|_| None, &|| false).unwrap_or_default()
+    fold_copies(
+        &asker,
+        source,
+        curation,
+        &names,
+        &|c| Some(vec![None; c.len()]),
+        &|| false,
+    )
+    .unwrap_or_default()
 }
 
 /// The name of a kind in the evaluation's schema.

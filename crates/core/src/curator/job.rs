@@ -334,17 +334,21 @@ impl Curate {
             &|| ctx.should_stop(),
         )?;
         // The copies the fold left, found by the model and checked (#235). An item an
-        // earlier run recorded, or one the user undid, is never folded away. A failed or
-        // cut call leaves the fold's result.
+        // earlier run recorded, or one the user undid, is never folded away: those items
+        // are read only when the step is about to call, and when they cannot be read the
+        // step leaves the fold's result, as a failed or cut call does.
         if curation.parts > 1 {
-            let earlier = EarlierItems::of(&ctx.library(), source_id)?;
             let names: Vec<String> = prepared.projects.iter().map(|p| p.name.clone()).collect();
+            let earlier = |candidates: &[super::ProposedItem]| {
+                let earlier = EarlierItems::of(&ctx.library(), source_id).ok()?;
+                Some(candidates.iter().map(|c| earlier.find(c)).collect())
+            };
             super::copies::fold_copies(
                 &asker,
                 &prepared.text,
                 &mut curation,
                 &names,
-                &|item| earlier.find(item),
+                &earlier,
                 &|| ctx.should_stop(),
             )?;
         } else {

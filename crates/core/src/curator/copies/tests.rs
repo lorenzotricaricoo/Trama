@@ -565,3 +565,52 @@ fn every_refused_copy_names_its_check_and_the_group_confidence() {
     );
     assert_eq!(g.copies.refused, 2);
 }
+
+/// An earlier item keeps its own quote, by which a later read finds it again, even when a
+/// copy said it before (#235): the copy's quote goes with the others.
+#[test]
+fn an_earlier_item_keeps_its_own_quote() {
+    let earlier = crate::storage::new_id();
+    let candidates = vec![
+        item(ItemKind::Decision, "Pilota in via Mazzini", 0..30, 0.9),
+        item(
+            ItemKind::Decision,
+            "Il pilota si svolge nel negozio di via Mazzini",
+            900..950,
+            0.9,
+        ),
+    ];
+    let (kept, _, _) = fold_groups(
+        candidates,
+        &[group(&["i1", "i2"], 0.9)],
+        &[None, Some(earlier)],
+    );
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].evidence.span, 900..950);
+    assert_eq!(
+        kept[0]
+            .also_said
+            .iter()
+            .map(|e| e.span.clone())
+            .collect::<Vec<_>>(),
+        [0..30]
+    );
+}
+
+/// Known limit (#235): a copy's reason is taken only when the item that stays has none;
+/// a different reason of the copy is dropped with it.
+#[test]
+fn a_copys_other_reason_is_dropped() {
+    let mut stays = item(
+        ItemKind::Decision,
+        "Per il database di Orsa usiamo Postgres",
+        0..40,
+        0.9,
+    );
+    stays.reason = Some("Lo conosce il team".into());
+    let mut copy = item(ItemKind::Decision, "Orsa usa Postgres", 900..930, 0.9);
+    copy.reason = Some("Costa meno".into());
+    let (kept, _, _) = fold_groups(vec![stays, copy], &[group(&["i1", "i2"], 0.9)], &[None; 2]);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].reason.as_deref(), Some("Lo conosce il team"));
+}

@@ -92,6 +92,9 @@ pub const COPIES_OUTPUT_TOKENS: u32 = 2048;
 /// copies across the halves. The longest meetings of the evaluation keep up to about 110.
 pub const MAX_COPY_ITEMS: usize = 150;
 
+/// The code of [`Skipped::Failed`] when the items of earlier reads could not be read.
+pub const EARLIER_ITEMS_FAILED: &str = "earlier_items";
+
 /// Why the step made no call, or did not use its reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Skipped {
@@ -158,18 +161,25 @@ pub struct CopiesRun {
     pub error: Option<String>,
 }
 
+/// For each candidate, the earlier item it is, if any; `None` when the library could not
+/// be read ([`fold_copies`]).
+pub(crate) type EarlierOf<'a> = &'a dyn Fn(&[ProposedItem]) -> Option<Vec<Option<Id>>>;
+
 /// Runs the step on `curation` through `asker` (counted in the budget and the usage
 /// rows, kept like the other replies, #174) and folds the copies it finds; records what it
-/// did in [`Curation::copies`]. `earlier` names the item an earlier run on the source
-/// recorded (or the user undid) that a candidate is, if any; `projects` the names of the
-/// projects the curator knows (a capitalised first word that is one of them is a name).
-/// Only a stop is an error.
+/// did in [`Curation::copies`]. `earlier` names, for each candidate, the item an earlier
+/// run on the source recorded (or the user undid) that it is, if any: it is asked only
+/// when the step is about to call, and when it cannot tell (`None`, the library could not
+/// be read) the step makes no call and leaves the fold's result
+/// ([`Skipped::Failed`]`("earlier_items")`). `projects` are the names of the projects the
+/// curator knows (a capitalised first word that is one of them is a name). Only a stop is
+/// an error.
 pub(crate) fn fold_copies(
     asker: &Asker<'_>,
     source: &SourceText,
     curation: &mut Curation,
     projects: &[String],
-    earlier: &dyn Fn(&ProposedItem) -> Option<Id>,
+    earlier: EarlierOf<'_>,
     should_stop: &dyn Fn() -> bool,
 ) -> Result<CopiesRun, JobError> {
     let mut run = CopiesRun::default();
@@ -219,6 +229,10 @@ pub(crate) fn fold_copies(
     if should_stop() {
         return Err(JobError::stopped());
     }
+    let Some(pins) = earlier(&curation.candidates) else {
+        skip(curation, Skipped::Failed(EARLIER_ITEMS_FAILED));
+        return Ok(run);
+    };
     run.labels.clone_from(&labels);
     let reply = asker.ask::<Value>(
         prompt::messages(system, user),
@@ -244,7 +258,6 @@ pub(crate) fn fold_copies(
     };
     run.reply = Some(value);
     let model = curation.model.clone();
-    let pins: Vec<Option<Id>> = curation.candidates.iter().map(earlier).collect();
     let candidates = std::mem::take(&mut curation.candidates);
     let names = name_words(&curation.people, &candidates, projects);
     let grouped = apply_groups(candidates, &labels, &parsed.groups, &pins, &names, |kind| {
@@ -561,9 +574,15 @@ fn apply_groups(
     for (stays, group, group_confidence) in &folds {
         let kind = candidates[*stays].kind;
         let all = || std::iter::once(*stays).chain(group.iter().copied());
-        let first = all()
-            .min_by_key(|&i| (candidates[i].evidence.span.start, i))
-            .expect("a group has items");
+        // The quote said first; but an earlier item keeps its own, by which a later read
+        // finds it again (the others go to `also_said`).
+        let first = if pins[*stays].is_some() {
+            *stays
+        } else {
+            all()
+                .min_by_key(|&i| (candidates[i].evidence.span.start, i))
+                .expect("a group has items")
+        };
         let mut item = candidates[*stays].clone();
         item.evidence = candidates[first].evidence.clone();
         item.part = candidates[first].part;
