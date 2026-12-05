@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useI18n } from '../i18n/I18nProvider';
@@ -32,26 +33,32 @@ export function splitFrontMatter(text: string): { frontMatter: string | null; bo
  * window, and images show their description: a note never loads anything from the
  * network by itself.
  */
-export function NotePreview({ text, empty, onLinkFailed }: NotePreviewProps) {
+export const NotePreview = memo(function NotePreview({
+  text,
+  empty,
+  onLinkFailed,
+}: NotePreviewProps) {
   const { t } = useI18n();
+  const components = useMemo<Components>(
+    () => ({
+      a: ({ href, children }) => (
+        <a
+          href={href}
+          title={href}
+          onClick={(event) => {
+            event.preventDefault();
+            if (href) openLink(href).catch(onLinkFailed);
+          }}
+        >
+          {children}
+        </a>
+      ),
+      img: ({ alt }) => (alt ? <span className="note-preview-img">{alt}</span> : null),
+    }),
+    [onLinkFailed],
+  );
   if (!text.trim()) return <p className="note-preview-empty">{empty}</p>;
   const { frontMatter, body } = splitFrontMatter(text);
-
-  const components: Components = {
-    a: ({ href, children }) => (
-      <a
-        href={href}
-        title={href}
-        onClick={(event) => {
-          event.preventDefault();
-          if (href) openLink(href).catch(onLinkFailed);
-        }}
-      >
-        {children}
-      </a>
-    ),
-    img: ({ alt }) => (alt ? <span className="note-preview-img">{alt}</span> : null),
-  };
 
   return (
     <div className="note-preview">
@@ -65,4 +72,4 @@ export function NotePreview({ text, empty, onLinkFailed }: NotePreviewProps) {
       </Markdown>
     </div>
   );
-}
+});

@@ -515,12 +515,33 @@ fn page_notes(
 /// that one; a removed one is [`ViewError::ProjectNotFound`].
 pub fn project_page(library: &Library, id: Id) -> ViewResult<ProjectPage> {
     let project = live_project(library, id)?.ok_or(ViewError::ProjectNotFound)?;
-    let directory = Directory::read(library)?;
     let entries = library.items(&ItemFilter {
         project_id: Some(project.id),
         ..ItemFilter::default()
     })?;
     let mentions = library.mentions()?;
+    // The records this page resolves: the project, its items' projects and owners, and
+    // every person its sources mention (`Directory::read_for` adds those they merged into).
+    let mut project_ids: HashSet<Id> = HashSet::from([project.id]);
+    let mut person_ids: HashSet<Id> = HashSet::new();
+    for entry in &entries {
+        if let Some(project_id) = entry.item.project_id {
+            project_ids.insert(project_id);
+        }
+        if let Some(owner) = entry.item.owner_id {
+            person_ids.insert(owner);
+        }
+    }
+    for quote in &mentions {
+        if let Some(person) = quote.person_id {
+            person_ids.insert(person);
+        }
+    }
+    let directory = Directory::read_for(
+        library,
+        &project_ids.into_iter().collect::<Vec<_>>(),
+        &person_ids.into_iter().collect::<Vec<_>>(),
+    )?;
     let mut citations = Citations::new();
     citations.read(
         library,
@@ -626,7 +647,6 @@ pub fn project_page(library: &Library, id: Id) -> ViewResult<ProjectPage> {
 /// one; a removed one is [`ViewError::PersonNotFound`].
 pub fn person_page(library: &Library, id: Id) -> ViewResult<PersonPage> {
     let person = live_person(library, id)?.ok_or(ViewError::PersonNotFound)?;
-    let directory = Directory::read(library)?;
     let entries = library.items(&ItemFilter {
         owner_id: Some(person.id),
         kind: Some(ItemKind::Action),
@@ -642,30 +662,27 @@ pub fn person_page(library: &Library, id: Id) -> ViewResult<PersonPage> {
             .chain(quotes.iter()),
     )?;
     let confident = confident_items(library, entries.iter().map(|entry| &entry.item))?;
-    let mut actions: Vec<ItemView> = entries
-        .iter()
-        .map(|entry| {
-            item_view(
-                &directory,
-                &citations,
-                &confident,
-                &entry.item,
-                &entry.evidence,
-            )
-        })
-        .collect();
+    // The person's quotes, as citations: the mentions of the page.
     let mut mentions: Vec<CitationView> = quotes
         .iter()
         .filter_map(|quote| citations.citation(quote))
         .collect();
 
-    // The sources quoted, read once; citations to sources in the trash are dropped.
+    // The sources quoted, read once; citations to sources in the trash are dropped. The
+    // action citations are exactly those `item_view` will build, so this matches what the
+    // actions will cite.
     let mut source_ids: Vec<Id> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
-    for citation in mentions
+    let action_citations: Vec<CitationView> = entries
         .iter()
-        .chain(actions.iter().flat_map(|action| action.citations.iter()))
-    {
+        .flat_map(|entry| {
+            entry
+                .evidence
+                .iter()
+                .filter_map(|quote| citations.citation(quote))
+        })
+        .collect();
+    for citation in mentions.iter().chain(action_citations.iter()) {
         if seen.insert(citation.source_id.clone())
             && let Ok(id) = Id::parse_str(&citation.source_id)
         {
@@ -687,11 +704,6 @@ pub fn person_page(library: &Library, id: Id) -> ViewResult<PersonPage> {
         person.id,
         &live,
     )?;
-    for action in &mut actions {
-        action
-            .citations
-            .retain(|citation| order.contains_key(citation.source_id.as_str()));
-    }
     // The most recent source first, and within a meeting in the order said.
     mentions.sort_by(|a, b| {
         order[b.source_id.as_str()]
@@ -702,6 +714,57 @@ pub fn person_page(library: &Library, id: Id) -> ViewResult<PersonPage> {
         .iter()
         .filter(|source| source.kind == "meeting")
         .count() as u32;
+
+    // The projects of the page: those of the actions and of the sources that mention
+    // the person, whose records (with their merges) the directory must carry.
+    let mentioned: HashSet<&str> = mentions
+        .iter()
+        .map(|citation| citation.source_id.as_str())
+        .collect();
+    let mentioning: Vec<Id> = sources
+        .iter()
+        .filter(|source| mentioned.contains(source.id.as_str()))
+        .filter_map(|source| Id::parse_str(&source.id).ok())
+        .collect();
+    let assignments = library.assignments_of(&mentioning)?;
+    let mut project_ids: HashSet<Id> = HashSet::new();
+    for entry in &entries {
+        if let Some(project_id) = entry.item.project_id {
+            project_ids.insert(project_id);
+        }
+    }
+    for assignment in &assignments {
+        project_ids.insert(assignment.project_id);
+    }
+    let mut person_ids: HashSet<Id> = HashSet::from([person.id]);
+    for entry in &entries {
+        if let Some(owner) = entry.item.owner_id {
+            person_ids.insert(owner);
+        }
+    }
+    let directory = Directory::read_for(
+        library,
+        &project_ids.into_iter().collect::<Vec<_>>(),
+        &person_ids.into_iter().collect::<Vec<_>>(),
+    )?;
+
+    let mut actions: Vec<ItemView> = entries
+        .iter()
+        .map(|entry| {
+            item_view(
+                &directory,
+                &citations,
+                &confident,
+                &entry.item,
+                &entry.evidence,
+            )
+        })
+        .collect();
+    for action in &mut actions {
+        action
+            .citations
+            .retain(|citation| order.contains_key(citation.source_id.as_str()));
+    }
 
     // The projects: those of their actions, then those of the sources that mention them.
     let mut projects: Vec<&Project> = Vec::new();
@@ -714,16 +777,6 @@ pub fn person_page(library: &Library, id: Id) -> ViewResult<PersonPage> {
             push_once(&mut projects, project, |p| p.id);
         }
     }
-    let mentioned: HashSet<&str> = mentions
-        .iter()
-        .map(|citation| citation.source_id.as_str())
-        .collect();
-    let mentioning: Vec<Id> = sources
-        .iter()
-        .filter(|source| mentioned.contains(source.id.as_str()))
-        .filter_map(|source| Id::parse_str(&source.id).ok())
-        .collect();
-    let assignments = library.assignments_of(&mentioning)?;
     for assignment in &assignments {
         if let Some(project) = directory.live_project(assignment.project_id) {
             push_once(&mut projects, project, |p| p.id);

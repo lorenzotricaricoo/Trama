@@ -1,4 +1,3 @@
-import { isTauri } from '@tauri-apps/api/core';
 import { listProjects, type ProjectRow } from './api';
 import { useCoreQuery, useLastRead } from './useCoreQuery';
 import type { KnowledgeKind } from './useKnowledgeRevision';
@@ -23,10 +22,7 @@ export interface Projects {
 const PROJECT_ROWS: readonly KnowledgeKind[] = ['projects', 'items', 'trash'];
 
 export function useProjects(): Projects {
-  // Outside the app (a plain browser) there is no core to ask.
-  const query = useCoreQuery(() => (isTauri() ? listProjects() : Promise.resolve([])), [], {
-    kinds: PROJECT_ROWS,
-  });
+  const query = useCoreQuery(() => listProjects(), [], { kinds: PROJECT_ROWS, fallback: [] });
   const list = useLastRead(query, 'projects') ?? null;
   return { list, failed: query.status === 'failed', retry: query.retry };
 }

@@ -319,6 +319,25 @@ impl Directory {
         })
     }
 
+    /// A directory with only these projects and people (and the ones they were merged
+    /// into): the records a view will look up. The result is the same as [`Directory::read`]
+    /// on those records, and a view that only resolves ids in `projects`/`people` reads
+    /// the same payload from either.
+    pub fn read_for(library: &Library, projects: &[Id], people: &[Id]) -> Result<Self> {
+        Ok(Self {
+            projects: library
+                .projects_by_ids(projects)?
+                .into_iter()
+                .map(|project| (project.id, project))
+                .collect(),
+            people: library
+                .people_by_ids(people)?
+                .into_iter()
+                .map(|person| (person.id, person))
+                .collect(),
+        })
+    }
+
     /// A project, whatever its state.
     pub fn project(&self, id: Id) -> Option<&Project> {
         self.projects.get(&id)

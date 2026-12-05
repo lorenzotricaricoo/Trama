@@ -180,25 +180,45 @@ export default function MeetingScreen({
 }: MeetingScreenProps) {
   const { t, locale } = useI18n();
   const { reduceMotion } = useAppearance();
-  // The meeting, its summary and the notes taken while recording, read again when the
-  // sources change (a transcription, a summary, a rename: their jobs write them).
-  const query = useCoreQuery(
-    async (): Promise<MeetingRead | null> => {
-      if (!isTauri()) return null;
-      const [found, latest, taken] = await Promise.all([
-        getMeeting(meetingId),
-        sourceSummary(meetingId),
-        recordingNotes(meetingId),
-      ]);
-      return { found, latest, taken };
-    },
+  // The meeting, its summary and the notes taken while recording are one read each, and so
+  // one query each: a change of the `sources` knowledge (a transcription, a summary, a
+  // rename: their jobs write it) re-reads only the query it touched, not all three at once.
+  // The sources kind is the only one these reads map to, so the three still share it.
+  const meetingQuery = useCoreQuery(
+    () => (isTauri() ? getMeeting(meetingId) : Promise.resolve(null)),
     [meetingId],
     { kinds: MEETING },
   );
+  const summaryQuery = useCoreQuery(
+    () => (isTauri() ? sourceSummary(meetingId) : Promise.resolve(null)),
+    [meetingId],
+    { kinds: MEETING },
+  );
+  const notesQuery = useCoreQuery(
+    () => (isTauri() ? recordingNotes(meetingId) : Promise.resolve([])),
+    [meetingId],
+    { kinds: MEETING },
+  );
+  // Each panel keeps what it last read while its own query reads again, so the three can
+  // arrive at different times without the page blanking; the page is a read once all have
+  // one for this meeting.
+  const found = useLastRead(meetingQuery, meetingId);
+  const latest = useLastRead(summaryQuery, meetingId);
+  const taken = useLastRead(notesQuery, meetingId);
+  const read = useMemo<MeetingRead | undefined>(
+    () =>
+      found !== undefined && found !== null && latest !== undefined && taken !== undefined
+        ? { found, latest, taken }
+        : undefined,
+    [found, latest, taken],
+  );
+  const missing = meetingQuery.status === 'failed' && isMissingError(meetingQuery.error);
   // A failed read again keeps the page (the audio may be playing, the summary being
   // written) and says so in a notice, with *Try again*.
-  const read = useLastRead(query, meetingId);
-  const missing = query.status === 'failed' && isMissingError(query.error);
+  const anyFailed =
+    meetingQuery.status === 'failed' ||
+    summaryQuery.status === 'failed' ||
+    notesQuery.status === 'failed';
   // What the user just changed, shown until the read that follows it is in.
   const [edited, setEdited] = useState<{ of: MeetingRead; title?: string; summary?: Summary }>();
   const own = edited && read && edited.of === read ? edited : undefined;
@@ -210,12 +230,20 @@ export default function MeetingScreen({
   );
   const summary = own?.summary ?? read?.latest ?? null;
   const notes = read?.taken ?? NO_NOTES;
-  const rereadFailed = query.status === 'failed' && read !== undefined && !missing;
+  const rereadFailed = read !== undefined && !missing && anyFailed;
   const notice = useRef({ onNotice, t });
   useEffect(() => {
     notice.current = { onNotice, t };
   });
-  const retryLoad = query.retry;
+  // Each query's `retry` (a stable dispatch) is what re-reads that one; *Try again* tries
+  // them all. The query objects themselves are recreated every render, so not in the deps.
+  /* eslint-disable react-hooks/exhaustive-deps */
+  const retryLoad = useCallback(() => {
+    meetingQuery.retry();
+    summaryQuery.retry();
+    notesQuery.retry();
+  }, [meetingQuery.retry, summaryQuery.retry, notesQuery.retry]);
+  /* eslint-enable react-hooks/exhaustive-deps */
   useEffect(() => {
     if (!rereadFailed) return;
     const { onNotice: show, t: translate } = notice.current;
@@ -302,7 +330,7 @@ export default function MeetingScreen({
       </div>
     );
   }
-  if (!meeting && query.status === 'failed') {
+  if (!meeting && anyFailed) {
     return (
       <div className="screen">
         <ReadFailed

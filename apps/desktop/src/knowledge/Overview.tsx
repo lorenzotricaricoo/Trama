@@ -12,6 +12,7 @@ import {
 import { useI18n } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
 import { Hint } from '../ui/Hint';
+import { IconButton } from '../ui/IconButton';
 import { SparkleIcon, XIcon } from '../ui/icons';
 import {
   getPageVersion,
@@ -258,13 +259,7 @@ export function PageVersionsDialog({
               <p className="hd-sub">{name}</p>
             </div>
             <Hint label={t('overview-versions-close')} placement="bottom">
-              <Button
-                className="icon-btn"
-                aria-label={t('overview-versions-close')}
-                onPress={onClose}
-              >
-                <XIcon aria-hidden />
-              </Button>
+              <IconButton icon={XIcon} label={t('overview-versions-close')} onPress={onClose} />
             </Hint>
           </header>
           {rows.state === 'failed' ? (

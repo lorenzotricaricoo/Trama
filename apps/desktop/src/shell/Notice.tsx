@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { duration, ease, spring } from '../motion';
+import { IconButton } from '../ui/IconButton';
 import { InfoIcon, XIcon } from '../ui/icons';
 
 /** A button in a notice, for example *Undo* after a change. */
@@ -93,9 +94,7 @@ export function Notice({
                 {notice.action.label}
               </Button>
             )}
-            <Button className="icon-btn" aria-label={t('notice-close')} onPress={onDismiss}>
-              <XIcon aria-hidden />
-            </Button>
+            <IconButton icon={XIcon} label={t('notice-close')} onPress={onDismiss} />
           </motion.div>
         )}
       </AnimatePresence>

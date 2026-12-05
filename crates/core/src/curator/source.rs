@@ -17,6 +17,7 @@ use crate::storage::{
     VersionOrigin, date_of,
 };
 use crate::summary::prompt::format_time;
+use crate::util::NonEmptyText;
 
 /// What kind of source it is, as the prompts name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,8 +258,7 @@ impl SourceText {
             format!("Meeting · {date} {time} · {minutes} min"),
             labels::TRACKS_LINE.to_owned(),
         ];
-        let notes: Vec<&RecordingNote> =
-            notes.iter().filter(|n| !n.text.trim().is_empty()).collect();
+        let notes: Vec<&RecordingNote> = notes.iter().non_empty_text().collect();
         if !notes.is_empty() {
             header.push(labels::NOTES_LINE.to_owned());
         }
@@ -267,7 +267,7 @@ impl SourceText {
         // Segments and notes by time; at the same time the segment comes first.
         let mut body: Vec<(i64, u8, String, Origin)> = segments
             .iter()
-            .filter(|s| !s.text.trim().is_empty())
+            .non_empty_text()
             .map(|s| {
                 let speaker = match s.role {
                     Role::Me => labels::ME,

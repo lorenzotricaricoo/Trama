@@ -3,6 +3,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import type { CuratorBacklog } from '../jobs/useCuratorBacklog';
 import type { Job } from '../jobs/useJobs';
 import { Hint } from '../ui/Hint';
+import { IconButton } from '../ui/IconButton';
 import { CaretLeftIcon } from '../ui/icons';
 import { JobIndicator } from './JobIndicator';
 import { SHORTCUTS } from './shortcuts';
@@ -40,16 +41,14 @@ export function TopBar({
       <Hint label={t('back')} shortcut={SHORTCUTS.back.label} placement="bottom">
         {/* aria-disabled rather than disabled: going back to the first screen must not drop
             the focus of the button that was just pressed. */}
-        <Button
-          className="icon-btn"
-          aria-label={t('back')}
+        <IconButton
+          icon={CaretLeftIcon}
+          label={t('back')}
           aria-disabled={canGoBack ? undefined : true}
           onPress={() => {
             if (canGoBack) onBack();
           }}
-        >
-          <CaretLeftIcon aria-hidden />
-        </Button>
+        />
       </Hint>
       <span className="topbar-title" data-tauri-drag-region>
         {title}

@@ -1,3 +1,4 @@
+import { isTauri } from '@tauri-apps/api/core';
 import {
   useCallback,
   useEffect,
@@ -21,9 +22,15 @@ type Result<T> = { status: 'ready'; data: T } | { status: 'failed'; error: unkno
  */
 export const READ_ONCE: readonly KnowledgeKind[] = [];
 
-export interface CoreQueryOptions {
+export interface CoreQueryOptions<T> {
   /** The read models the query shows: it reads again when one of them changes. All by default. */
   kinds?: readonly KnowledgeKind[];
+  /**
+   * What a read returns outside the app (a plain browser, tests without Tauri), where
+   * there is no core to ask: used instead of calling `fn`. When a function, it is called
+   * for the value.
+   */
+  fallback?: T | (() => T);
 }
 
 export interface CoreQuery<T> {
@@ -63,13 +70,22 @@ interface Reads<R> {
 export function useCoreQuery<T>(
   fn: () => Promise<T>,
   deps: DependencyList,
-  { kinds }: CoreQueryOptions = {},
+  { kinds, fallback }: CoreQueryOptions<T> = {},
 ): CoreQuery<T> {
   const revision = useKnowledgeRevision(kinds);
   const [attempt, retry] = useReducer((value: number) => value + 1, 0);
-  // The caller supplies the closure's complete dependency list, just as for useEffect.
-  // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/use-memo
-  const read = useCallback(() => fn(), deps);
+  // The caller supplies the closure's complete dependency list, just as for useEffect;
+  // `fn` and `fallback` are part of it.
+  /* eslint-disable react-hooks/exhaustive-deps, react-hooks/use-memo */
+  const read = useCallback(() => {
+    if (fallback !== undefined && !isTauri()) {
+      // Outside the app (a plain browser) there is no core to ask: read the fallback.
+      const value = typeof fallback === 'function' ? (fallback as () => T)() : (fallback as T);
+      return Promise.resolve(value);
+    }
+    return fn();
+  }, deps);
+  /* eslint-enable react-hooks/exhaustive-deps, react-hooks/use-memo */
   const request = useMemo(() => ({ read, revision, attempt }), [read, revision, attempt]);
   type Request = typeof request;
   const [settled, setSettled] = useState<{ request: Request; result: Result<T> }>();

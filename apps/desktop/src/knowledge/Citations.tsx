@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
@@ -20,7 +21,7 @@ interface CitationsProps {
  * Numbered chips after a statement, one per source it was said in. A chip names its source
  * and what it opens to screen readers and in its tooltip.
  */
-export function Citations({ citations, sources, onOpen }: CitationsProps) {
+export const Citations = memo(function Citations({ citations, sources, onOpen }: CitationsProps) {
   const { t } = useI18n();
   const format = useSourceFormat();
   return (
@@ -44,4 +45,4 @@ export function Citations({ citations, sources, onOpen }: CitationsProps) {
       })}
     </>
   );
-}
+});

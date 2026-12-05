@@ -1,12 +1,12 @@
-import { isTauri } from '@tauri-apps/api/core';
 import { motion } from 'motion/react';
-import { Button, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
+import { Button, MenuItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
 import { JobAction, useFocusHandoff } from '../jobs/JobAction';
 import { formatClock } from '../recording/format';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
+import { MenuButton } from '../ui/MenuButton';
 import { ReadFailed } from '../ui/ReadFailed';
 import { PlusIcon, XIcon } from '../ui/icons';
 import {
@@ -40,10 +40,9 @@ const SOURCE_KNOWLEDGE: readonly KnowledgeKind[] = ['items', 'projects', 'people
  */
 export function useSourceKnowledge(sourceId: string | undefined, jobs: string) {
   const query = useCoreQuery(
-    () =>
-      isTauri() && sourceId !== undefined ? getSourceKnowledge(sourceId) : Promise.resolve(null),
+    () => (sourceId !== undefined ? getSourceKnowledge(sourceId) : Promise.resolve(null)),
     [sourceId],
-    { kinds: SOURCE_KNOWLEDGE },
+    { kinds: SOURCE_KNOWLEDGE, fallback: null },
   );
   useReadAgainOn(query, jobs);
   return {
@@ -302,36 +301,35 @@ export function LinksTile({
         ))}
         {others.length > 0 && (
           <li>
-            <MenuTrigger>
-              <Button className="chip sk-add" aria-label={t('source-project-add')}>
-                <PlusIcon aria-hidden />
-                {knowledge.projects.length === 0 ? t('source-project-add') : null}
-              </Button>
-              <Popover className="set-popover sk-pop" placement="bottom start">
-                <Menu
-                  className="set-listbox"
-                  aria-label={t('source-project-add')}
-                  items={others}
-                  onAction={(key) => {
-                    const project = others.find((option) => option.id === key);
-                    if (project) link(project);
-                  }}
+            <MenuButton
+              icon={PlusIcon}
+              ariaLabel={t('source-project-add')}
+              buttonClassName="chip sk-add"
+              buttonLabel={knowledge.projects.length === 0 ? t('source-project-add') : null}
+              popoverClassName="sk-pop"
+              placement="bottom start"
+              menuProps={{
+                'aria-label': t('source-project-add'),
+                items: others,
+                onAction: (key) => {
+                  const project = others.find((option) => option.id === key);
+                  if (project) link(project);
+                },
+              }}
+            >
+              {(project) => (
+                <MenuItem
+                  id={project.id}
+                  className="set-option src-proj-option"
+                  textValue={project.name}
                 >
-                  {(project) => (
-                    <MenuItem
-                      id={project.id}
-                      className="set-option src-proj-option"
-                      textValue={project.name}
-                    >
-                      <span className={`src-pic ${projectColorClass(project.color)}`} aria-hidden>
-                        <ProjectIcon name={project.icon} />
-                      </span>
-                      <span className="src-pname">{project.name}</span>
-                    </MenuItem>
-                  )}
-                </Menu>
-              </Popover>
-            </MenuTrigger>
+                  <span className={`src-pic ${projectColorClass(project.color)}`} aria-hidden>
+                    <ProjectIcon name={project.icon} />
+                  </span>
+                  <span className="src-pname">{project.name}</span>
+                </MenuItem>
+              )}
+            </MenuButton>
           </li>
         )}
       </ul>
