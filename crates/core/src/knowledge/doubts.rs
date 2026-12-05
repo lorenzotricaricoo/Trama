@@ -45,6 +45,7 @@ pub enum DoubtError {
 pub struct ProjectOverridesInput {
     pub name: Option<String>,
     pub icon: Option<String>,
+    #[cfg_attr(feature = "specta", specta(type = Option<crate::knowledge::views::unions::ProjectColor>))]
     pub color: Option<String>,
 }
 

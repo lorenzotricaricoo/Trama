@@ -119,6 +119,17 @@ pub(crate) mod unions {
         pub NoticeKind { Started = "started", DeviceChanged = "device_changed", Interrupted = "interrupted", Problem = "problem" }
     }
     ts_union! {
+        /// Why a file was not imported (`trama_core::import::SkipReason`).
+        pub SkipReason {
+            NotMarkdown = "not_markdown",
+            NotText = "not_text",
+            TooLarge = "too_large",
+            Unreadable = "unreadable",
+            Duplicate = "duplicate",
+            TooMany = "too_many",
+        }
+    }
+    ts_union! {
         /// Who gave a source its title (`TitleOrigin`).
         pub TitleOrigin { Auto = "auto", User = "user" }
     }

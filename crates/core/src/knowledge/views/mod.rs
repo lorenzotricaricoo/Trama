@@ -392,6 +392,8 @@ pub struct SourceRow {
     /// The projects the source belongs to, by name; only in the Sources list and its
     /// search results.
     #[serde(skip_serializing_if = "Option::is_none")]
+    // Left out rather than `null`: TypeScript sees `projectIds?: string[]`.
+    #[cfg_attr(feature = "specta", specta(type = Vec<String>))]
     pub project_ids: Option<Vec<String>>,
     /// Why it can't go to the trash now: see [`trash_blocked`].
     #[cfg_attr(feature = "specta", specta(type = Option<unions::TrashBlock>))]

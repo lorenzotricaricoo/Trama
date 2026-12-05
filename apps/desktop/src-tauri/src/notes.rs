@@ -381,6 +381,7 @@ pub struct ImportedNotePayload {
 #[serde(rename_all = "camelCase")]
 pub struct SkippedFilePayload {
     pub name: String,
+    #[cfg_attr(test, specta(type = crate::bindings::unions::SkipReason))]
     pub reason: &'static str,
 }
 

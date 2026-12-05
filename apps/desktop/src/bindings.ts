@@ -1293,7 +1293,7 @@ export type ProjectLists = {
 export type ProjectOverridesInput = {
 	name: string | null,
 	icon: string | null,
-	color: string | null,
+	color: ProjectColor | null,
 };
 
 /**  Everything the project page shows. */
@@ -1476,13 +1476,16 @@ export type SegmentPayload = {
 	text: string,
 };
 
+/**  Why a file was not imported (`trama_core::import::SkipReason`). */
+export type SkipReason = "not_markdown" | "not_text" | "too_large" | "unreadable" | "duplicate" | "too_many";
+
 /**
  *  A file an import left out, by name, with the reason as a code the interface translates:
  *  `not_markdown`, `not_text`, `too_large`, `unreadable`, `duplicate` or `too_many`.
  */
 export type SkippedFilePayload = {
 	name: string,
-	reason: string,
+	reason: SkipReason,
 };
 
 /**  How many sources there are of each kind, for the filters of Sources. */
@@ -1549,7 +1552,7 @@ export type SourceRow = {
 	 *  The projects the source belongs to, by name; only in the Sources list and its
 	 *  search results.
 	 */
-	projectIds?: string[] | null,
+	projectIds?: string[],
 	/**  Why it can't go to the trash now: see [`trash_blocked`]. */
 	trashBlocked: TrashBlock | null,
 };
