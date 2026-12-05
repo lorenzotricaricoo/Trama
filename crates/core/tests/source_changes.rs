@@ -5,20 +5,10 @@
 
 mod common;
 
+use common::knowledge::{applied, fields, named_project, quote_as};
 use common::{DAY, ManualClock, library};
 use serde_json::{Value, json};
 use trama_core::storage::*;
-
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
-}
-
-fn applied(outcome: ChangeOutcome) -> Change {
-    match outcome {
-        ChangeOutcome::Applied(change) => *change,
-        ChangeOutcome::Skipped(reason) => panic!("change skipped: {reason:?}"),
-    }
-}
 
 /// An imported note (its version is sealed), its version and a run of the curator on it.
 fn source(library: &mut Library, title: &str, body: &str) -> (Id, Version, Id) {
@@ -35,33 +25,6 @@ fn source(library: &mut Library, title: &str, body: &str) -> (Id, Version, Id) {
     (id, version, run)
 }
 
-fn quote(version: &Version, role: EvidenceRole, text: &str) -> NewEvidence {
-    let body = version.body.as_deref().unwrap_or_default();
-    let start = body.find(text).expect("the quote is in the note") as u32;
-    NewEvidence {
-        role,
-        version_id: version.id,
-        segment_id: None,
-        recording_note_id: None,
-        char_start: Some(start),
-        char_end: Some(start + text.chars().count() as u32),
-        quote: text.to_owned(),
-    }
-}
-
-fn project(library: &mut Library, name: &str) -> Id {
-    applied(
-        library
-            .apply_change(NewChange::create(
-                Actor::User,
-                TargetKind::Project,
-                fields(json!({"name": name})),
-            ))
-            .unwrap(),
-    )
-    .target_id
-}
-
 /// An item created by a run, quoting `text` from `version`.
 fn found_item(
     library: &mut Library,
@@ -72,7 +35,7 @@ fn found_item(
     depends_on: Option<Id>,
 ) -> Id {
     let mut change = NewChange::create(Actor::Curator, TargetKind::Item, fields(values))
-        .with_evidence(vec![quote(version, EvidenceRole::Opened, text)])
+        .with_evidence(vec![quote_as(version, EvidenceRole::Opened, text)])
         .from_curation(run, 0.92);
     change.depends_on_id = depends_on;
     applied(library.apply_change(change).unwrap()).target_id
@@ -118,7 +81,7 @@ const A_TEXT: &str = "Kickoff Atlas. Anna Verdi reviews the contract by Friday. 
 const B_TEXT: &str = "Review Atlas. Luca prepares the budget. Postgres confirmed.";
 
 fn world(library: &mut Library) -> World {
-    let atlas = project(library, "Atlas");
+    let atlas = named_project(library, "Atlas");
     let (a, va, run_a) = source(library, "Kickoff", A_TEXT);
     let (b, vb, run_b) = source(library, "Review", B_TEXT);
 
@@ -137,7 +100,7 @@ fn world(library: &mut Library) -> World {
                     TargetKind::Person,
                     fields(json!({"name": "Anna Verdi"})),
                 )
-                .with_evidence(vec![quote(&va, EvidenceRole::Mentioned, "Anna Verdi")])
+                .with_evidence(vec![quote_as(&va, EvidenceRole::Mentioned, "Anna Verdi")])
                 .from_curation(run_a, 0.95),
             )
             .unwrap(),
@@ -163,7 +126,7 @@ fn world(library: &mut Library) -> World {
     library
         .apply_change(
             NewChange::update(Actor::Curator, TargetKind::Item, both, Fields::new())
-                .with_evidence(vec![quote(
+                .with_evidence(vec![quote_as(
                     &vb,
                     EvidenceRole::Mentioned,
                     "Postgres confirmed",
@@ -195,7 +158,7 @@ fn world(library: &mut Library) -> World {
                     TargetKind::Item,
                     fields(json!({"kind": "open_question", "text": "Who pays the hosting?"})),
                 )
-                .with_evidence(vec![quote(
+                .with_evidence(vec![quote_as(
                     &va,
                     EvidenceRole::Opened,
                     "Who pays the hosting?",
@@ -215,7 +178,7 @@ fn world(library: &mut Library) -> World {
     library
         .apply_change(
             NewChange::close(Actor::Curator, closed_by_a, ItemState::Done)
-                .with_evidence(vec![quote(
+                .with_evidence(vec![quote_as(
                     &va,
                     EvidenceRole::Closed,
                     "Luca sent the budget",

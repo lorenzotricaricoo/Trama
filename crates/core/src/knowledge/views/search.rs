@@ -16,10 +16,12 @@ use crate::storage::{
 
 /// A project found by its name or another name.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectHit {
     pub project: ProjectView,
     /// `name` or `alias`: what matched.
+    #[cfg_attr(feature = "specta", specta(type = super::unions::HitField))]
     pub field: &'static str,
     /// The name or other name that matched; each match is between U+0002 and U+0003.
     pub excerpt: String,
@@ -27,16 +29,19 @@ pub struct ProjectHit {
 
 /// A person found by their name or another name.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PersonHit {
     pub person: PersonView,
     /// `name` or `alias`: what matched.
+    #[cfg_attr(feature = "specta", specta(type = super::unions::HitField))]
     pub field: &'static str,
     pub excerpt: String,
 }
 
 /// Where an item found by a search is shown.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "page", rename_all = "camelCase")]
 pub enum ItemPlace {
     /// The page of its project, which lists it.
@@ -53,6 +58,7 @@ pub enum ItemPlace {
 
 /// A decision, an action, a requirement or an open question found by its text.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ItemHit {
     pub item: ItemView,
@@ -66,6 +72,7 @@ pub struct ItemHit {
 
 /// What the knowledge search found, best first in each kind.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct KnowledgeHits {
     pub projects: Vec<ProjectHit>,

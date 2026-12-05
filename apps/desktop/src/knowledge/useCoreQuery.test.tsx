@@ -12,6 +12,8 @@ const bridge = vi.hoisted(() => ({
   revision: 0,
 }));
 
+// Not the shared fake core (`test/core.ts`): the tests decide when `listen` is in place, to
+// see what the hook does before it listens and after it stops.
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: (_name: string, handler: typeof bridge.handler) =>

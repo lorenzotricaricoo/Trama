@@ -25,12 +25,14 @@ fn ids(ids: Vec<trama_core::storage::Id>) -> Vec<String> {
 
 /// The doubts waiting, as cards.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn list_doubts(app: AppHandle) -> CommandResult<Vec<DoubtCardView>> {
     with_library(app, |library| Ok(cards(library)?)).await
 }
 
 /// How many doubts are waiting, for the sidebar.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn doubt_count(app: AppHandle) -> CommandResult<u32> {
     with_library(app, |library| Ok(library.pending_doubt_count()?)).await
 }
@@ -41,6 +43,7 @@ pub async fn doubt_count(app: AppHandle) -> CommandResult<u32> {
 /// (`doubt_changed`, `name_taken`, `empty_name`, …; see
 /// `trama_core::knowledge::doubts::DoubtError`).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn answer_doubt(
     app: AppHandle,
     id: String,
@@ -57,6 +60,7 @@ pub async fn answer_doubt(
 
 /// Puts a doubt aside; it keeps waiting.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn skip_doubt(app: AppHandle, id: String) -> CommandResult<()> {
     let id = parse_id(&id)?;
     with_library(app, move |library| {
@@ -68,6 +72,7 @@ pub async fn skip_doubt(app: AppHandle, id: String) -> CommandResult<()> {
 
 /// Opens a skipped doubt again (undoing a skip, or reviewing the skipped ones).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn reopen_doubt(app: AppHandle, id: String) -> CommandResult<()> {
     let id = parse_id(&id)?;
     with_library(app, move |library| {
@@ -80,6 +85,7 @@ pub async fn reopen_doubt(app: AppHandle, id: String) -> CommandResult<()> {
 /// Takes an answer back: its changes are undone and the doubt is open again. Returns the
 /// doubts opened again: this one and those answered with it.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn unanswer_doubt(app: AppHandle, id: String) -> CommandResult<Vec<String>> {
     let id = parse_id(&id)?;
     with_library(app, move |library| Ok(ids(doubts::unanswer(library, id)?))).await

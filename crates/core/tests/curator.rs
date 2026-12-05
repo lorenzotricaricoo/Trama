@@ -7,9 +7,9 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use common::http::{MockServer, Recorded, Reply};
+use common::llm::{MODEL, chat_reply, config, context_window, message, mock_provider, step};
 use common::{ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -17,53 +17,23 @@ use trama_core::curator::eval::{self, CaseProject, CaseSource, Cases};
 use trama_core::curator::{
     self, Anchor, KnownProject, Owner, PROMPT_VERSION, SourceText, SourceType,
 };
-use trama_core::providers::{
-    self, ClientConfig, MemorySecrets, RetryPolicy, Secret, TaskModelClient,
-};
+use trama_core::providers::{self, MemorySecrets, RetryPolicy, TaskModelClient};
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-curator-0123";
-const MODEL: &str = "cheap-model";
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
 
 /// A library whose extraction task uses `MODEL` on the mock server, and its client.
 fn configured(server: &MockServer, context: u32) -> (TempDir, Library, TaskModelClient) {
     let (dir, _clock, mut library) = library();
     let secrets = Arc::new(MemorySecrets::new());
-    let provider = providers::add_provider(
+    let provider = mock_provider(
         &mut library,
-        secrets.as_ref(),
-        &NewProvider {
-            name: "Mock".into(),
-            base_url: server.url(),
-            needs_key: true,
-        },
-        Some(&Secret::new(KEY)),
-    )
-    .unwrap();
-    library
-        .replace_catalog(
-            provider.id,
-            &[CatalogEntry {
-                model_id: MODEL.into(),
-                limits: ModelLimits {
-                    context_tokens: Some(context),
-                    max_output_tokens: None,
-                },
-            }],
-        )
-        .unwrap();
+        &secrets,
+        server,
+        KEY,
+        &[MODEL],
+        context_window(context),
+    );
     library
         .set_task_model(ModelTask::Extraction, provider.id, MODEL)
         .unwrap();
@@ -73,36 +43,14 @@ fn configured(server: &MockServer, context: u32) -> (TempDir, Library, TaskModel
     (dir, library, client)
 }
 
+/// A chat completion with `content` as JSON. Not the shared `llm::chat`: this file's
+/// replies name `MODEL` and report their own token counts (500 in, 100 out).
 fn chat(content: &Value) -> Reply {
     chat_finished(content, "stop")
 }
 
 fn chat_finished(content: &Value, finish_reason: &str) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": MODEL,
-            "choices": [{"message": {"content": content.to_string()}, "finish_reason": finish_reason}],
-            "usage": {"prompt_tokens": 500, "completion_tokens": 100}
-        })
-        .to_string(),
-    )
-}
-
-/// The step a request is for: `assignment`, `extraction` or `filter`.
-fn step(request: &Recorded) -> String {
-    request.json()["response_format"]["json_schema"]["name"]
-        .as_str()
-        .unwrap_or_default()
-        .trim_start_matches("curator_")
-        .to_owned()
-}
-
-fn message(request: &Recorded, index: usize) -> String {
-    request.json()["messages"][index]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
+    chat_reply(MODEL, &content.to_string(), finish_reason, 500, 100)
 }
 
 /// The candidates a filter request lists.
@@ -1109,15 +1057,7 @@ fn capping_responder(cut: Cut) -> impl Fn(&Recorded) -> Reply + Send + 'static {
 
 /// A reply with `content` as it is, and the output tokens it reports.
 fn chat_used(content: &str, finish_reason: &str, completion_tokens: usize) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": MODEL,
-            "choices": [{"message": {"content": content}, "finish_reason": finish_reason}],
-            "usage": {"prompt_tokens": 500, "completion_tokens": completion_tokens}
-        })
-        .to_string(),
-    )
+    chat_reply(MODEL, content, finish_reason, 500, completion_tokens as u64)
 }
 
 /// S22 of the evaluation set: a 48-minute meeting, about 6,250 words.

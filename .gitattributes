@@ -1,0 +1,2 @@
+# Generated on every platform with LF; the bindings test compares it byte for byte.
+apps/desktop/src/bindings.ts text eol=lf

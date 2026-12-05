@@ -24,7 +24,7 @@ export async function saveOrRollback<T>({
   apply: (next: T) => void;
   /** Put back the previous value when saving fails. */
   rollback: () => void;
-  save: () => Promise<void>;
+  save: () => Promise<unknown>;
   onError: (code: string | null) => void;
 }): Promise<void> {
   onError(null);

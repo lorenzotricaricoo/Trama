@@ -16,16 +16,19 @@ use crate::storage::{
 };
 /// A project the source belongs to.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedProject {
     #[serde(flatten)]
     pub project: ProjectView,
     /// Who linked it: `curator` or `user`.
+    #[cfg_attr(feature = "specta", specta(type = super::unions::Actor))]
     pub by: &'static str,
 }
 
 /// What the curator made of a source.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SourceKnowledge {
     /// Where the curator stands on the source: `none` (it has not read it yet), `queued`,
@@ -33,6 +36,7 @@ pub struct SourceKnowledge {
     /// monthly budget is used up), `stale` (it read an earlier version and will read the
     /// current one), `done`, `failed` or `cancelled` (the user cancelled its last read,
     /// #200).
+    #[cfg_attr(feature = "specta", specta(type = super::unions::CuratorState))]
     pub curator: &'static str,
     /// The curator's latest job on the source, if it has one: the page cancels it while
     /// it is queued or running, and retries it once cancelled or failed.

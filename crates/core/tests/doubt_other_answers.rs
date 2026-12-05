@@ -3,62 +3,10 @@
 
 mod common;
 
+use common::knowledge::{ask, fields, note, proposed, quote, quotes_of, user_creates};
 use common::{MINUTE, library};
-use serde_json::{Value, json};
+use serde_json::json;
 use trama_core::storage::*;
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
-
-fn note(library: &mut Library, body: &str) -> (Source, Version) {
-    let source = library.create_note("Weekly", body).unwrap();
-    let version = library.current_version(source.id).unwrap().unwrap();
-    (source, version)
-}
-
-fn quote(version: &Version, text: &str) -> NewEvidence {
-    let body = version.body.as_deref().unwrap_or_default();
-    let start = body.find(text).expect("quote is in the note") as u32;
-    NewEvidence {
-        role: EvidenceRole::Mentioned,
-        version_id: version.id,
-        segment_id: None,
-        recording_note_id: None,
-        char_start: Some(start),
-        char_end: Some(start + text.chars().count() as u32),
-        quote: text.to_owned(),
-    }
-}
-
-fn create(library: &mut Library, kind: TargetKind, value: Value) -> Id {
-    library
-        .apply_change(NewChange::create(Actor::User, kind, fields(value)))
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
-}
-
-fn proposed(
-    operation: Operation,
-    kind: TargetKind,
-    id: Option<Id>,
-    after: Value,
-) -> ProposedChange {
-    ProposedChange {
-        operation,
-        target_kind: kind,
-        target_id: id,
-        after: fields(after),
-        evidence: vec![],
-        depends_on: None,
-        depends_on_id: None,
-    }
-}
 
 fn merge_option(kind: TargetKind, from: Id, into: Id) -> DoubtOption {
     let prefix = if kind == TargetKind::Person {
@@ -84,26 +32,6 @@ fn no() -> DoubtOption {
     }
 }
 
-fn ask(
-    library: &mut Library,
-    kind: DoubtKind,
-    options: Vec<DoubtOption>,
-    evidence: Vec<NewEvidence>,
-) -> Doubt {
-    library
-        .add_doubt(NewDoubt {
-            kind,
-            curation_id: None,
-            question: DoubtQuestion {
-                proposal: options[0].key.clone(),
-                confidence: Some(0.6),
-                options,
-            },
-            evidence,
-        })
-        .unwrap()
-}
-
 /// A note says "Anna Rossi", whom the curator made a new person with that quote, and
 /// asks whether she is Anna Bianchi. She is in fact Marco Rossi.
 struct People {
@@ -116,8 +44,8 @@ struct People {
 
 fn people(library: &mut Library) -> People {
     let (source, version) = note(library, "Anna Rossi sends the budget on Friday.");
-    let anna_bianchi = create(library, TargetKind::Person, json!({"name": "Anna Bianchi"}));
-    let marco = create(
+    let anna_bianchi = user_creates(library, TargetKind::Person, json!({"name": "Anna Bianchi"}));
+    let marco = user_creates(
         library,
         TargetKind::Person,
         json!({"name": "Marco Rossi", "aliases": ["Marco"]}),
@@ -152,15 +80,6 @@ fn people(library: &mut Library) -> People {
         marco,
         doubt,
     }
-}
-
-fn quotes_of(library: &Library, person: Id) -> Vec<String> {
-    library
-        .person_evidence(person)
-        .unwrap()
-        .into_iter()
-        .map(|e| e.quote)
-        .collect()
 }
 
 #[test]
@@ -313,7 +232,7 @@ fn naming_the_proposed_person_is_the_proposal() {
 fn a_chosen_person_merged_meanwhile_is_the_one_they_joined_and_a_removed_one_is_refused() {
     let (_dir, _clock, mut library) = library();
     let p = people(&mut library);
-    let marco_r = create(
+    let marco_r = user_creates(
         &mut library,
         TargetKind::Person,
         json!({"name": "Marco R."}),
@@ -326,7 +245,7 @@ fn a_chosen_person_merged_meanwhile_is_the_one_they_joined_and_a_removed_one_is_
             p.marco,
         ))
         .unwrap();
-    let gone = create(&mut library, TargetKind::Person, json!({"name": "Mario"}));
+    let gone = user_creates(&mut library, TargetKind::Person, json!({"name": "Mario"}));
     library
         .apply_change(NewChange::remove(Actor::User, TargetKind::Person, gone))
         .unwrap();
@@ -373,7 +292,7 @@ fn a_name_someone_else_goes_by_is_not_added_as_an_alias() {
     let (_dir, _clock, mut library) = library();
     let p = people(&mut library);
     // Another Anna Rossi exists (by another spelling of the same words).
-    create(
+    user_creates(
         &mut library,
         TargetKind::Person,
         json!({"name": "Gianna", "aliases": ["anna  rossi"]}),
@@ -421,13 +340,13 @@ fn answers_that_cannot_be_given_are_refused() {
 #[test]
 fn another_project_merges_the_project_asked_about_and_keeps_its_name() {
     let (_dir, clock, mut library) = library();
-    let orsa = create(&mut library, TargetKind::Project, json!({"name": "Orsa"}));
-    let orsa_app = create(
+    let orsa = user_creates(&mut library, TargetKind::Project, json!({"name": "Orsa"}));
+    let orsa_app = user_creates(
         &mut library,
         TargetKind::Project,
         json!({"name": "Orsa app"}),
     );
-    let mobile = create(&mut library, TargetKind::Project, json!({"name": "Mobile"}));
+    let mobile = user_creates(&mut library, TargetKind::Project, json!({"name": "Mobile"}));
     let doubt = ask(
         &mut library,
         DoubtKind::SameProject,
@@ -522,9 +441,9 @@ fn projects_of(library: &Library, source: Id) -> Vec<Id> {
 #[test]
 fn an_assignment_can_go_to_several_other_projects_and_come_back() {
     let (_dir, clock, mut library) = library();
-    let orion = create(&mut library, TargetKind::Project, json!({"name": "Orion"}));
-    let vega = create(&mut library, TargetKind::Project, json!({"name": "Vega"}));
-    let lyra = create(&mut library, TargetKind::Project, json!({"name": "Lyra"}));
+    let orion = user_creates(&mut library, TargetKind::Project, json!({"name": "Orion"}));
+    let vega = user_creates(&mut library, TargetKind::Project, json!({"name": "Vega"}));
+    let lyra = user_creates(&mut library, TargetKind::Project, json!({"name": "Lyra"}));
     let (doubt, source, item) = assignment_doubt(&mut library, orion);
     clock.advance(MINUTE);
     let changes = library
@@ -569,7 +488,7 @@ fn an_assignment_can_go_to_several_other_projects_and_come_back() {
 #[test]
 fn a_new_project_doubt_can_name_existing_and_new_projects_instead() {
     let (_dir, clock, mut library) = library();
-    let vega = create(&mut library, TargetKind::Project, json!({"name": "Vega"}));
+    let vega = user_creates(&mut library, TargetKind::Project, json!({"name": "Vega"}));
     let (source, version) = note(&mut library, "Kickoff of Orion with the client.");
     let proposed_id = Id::now_v7();
     let mut assign = proposed(
@@ -670,7 +589,7 @@ fn a_new_project_doubt_can_name_existing_and_new_projects_instead() {
 #[test]
 fn a_doubt_about_an_item_has_no_other_answer() {
     let (_dir, _clock, mut library) = library();
-    let vega = create(&mut library, TargetKind::Project, json!({"name": "Vega"}));
+    let vega = user_creates(&mut library, TargetKind::Project, json!({"name": "Vega"}));
     let doubt = ask(
         &mut library,
         DoubtKind::Item,
@@ -834,8 +753,8 @@ fn a_new_person_the_user_changed_or_another_doubt_names_stays_on_undo() {
 #[test]
 fn an_assignment_can_keep_the_proposed_project_besides_another() {
     let (_dir, clock, mut library) = library();
-    let orion = create(&mut library, TargetKind::Project, json!({"name": "Orion"}));
-    let vega = create(&mut library, TargetKind::Project, json!({"name": "Vega"}));
+    let orion = user_creates(&mut library, TargetKind::Project, json!({"name": "Orion"}));
+    let vega = user_creates(&mut library, TargetKind::Project, json!({"name": "Vega"}));
     let (doubt, source, item) = assignment_doubt(&mut library, orion);
     clock.advance(MINUTE);
     library
@@ -867,8 +786,8 @@ fn a_new_name_somebody_already_goes_by_is_refused() {
         );
     }
     // An archived project's name too.
-    let orion = create(&mut library, TargetKind::Project, json!({"name": "Orion"}));
-    let old = create(
+    let orion = user_creates(&mut library, TargetKind::Project, json!({"name": "Orion"}));
+    let old = user_creates(
         &mut library,
         TargetKind::Project,
         json!({"name": "Old intranet"}),

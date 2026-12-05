@@ -29,6 +29,8 @@ mod shortcut;
 mod source_knowledge;
 mod start_over;
 mod summary;
+#[cfg(test)]
+mod test_support;
 mod trash;
 mod tray;
 
@@ -299,48 +301,13 @@ fn start_core<R: Runtime>(
     Ok(jobs::Core { library, runner })
 }
 
-/// The interface locale negotiated by the core, so the shell and the frontend agree.
-#[tauri::command]
-fn app_locale(state: State<'_, AppState>) -> String {
-    state.locale()
-}
-
-/// Texts of the recording panel and its notifications.
-fn recording_texts(l10n: &Localizer) -> recording::Texts {
-    let t = |id: &str| l10n.message(id, None);
-    recording::Texts {
-        panel_title: t("recording-panel-title"),
-        ready_title: t("meeting-ready-title"),
-        ready_body: t("meeting-ready-body"),
-        failed_title: t("meeting-failed-title"),
-        failed_body: t("meeting-failed-body"),
-    }
-}
-
-/// Starts the desktop app.
-pub fn run() {
-    let context = tauri::generate_context!();
-    // First, before anything is logged: the development build (`Trama Dev`) keeps its own
-    // log folder, as it keeps its own library.
-    trama_core::diagnostics::initialize(context.config().identifier.ends_with(".dev"));
-    trama_core::diagnostics::log_panics();
-    let login_item = background::login_item_name(&context.config().identifier);
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(
-            tauri_plugin_autostart::Builder::new()
-                .app_name(login_item)
-                .args([background::BACKGROUND_ARG])
-                .build(),
-        )
-        .manage(quit::Quit::default())
-        .manage(activity::Activity::default())
-        .manage(shortcut::GlobalShortcut::default())
-        .manage(recording::Recorder::default())
-        .manage(menu::ShellMenu::<tauri::Wry>::default())
-        .invoke_handler(tauri::generate_handler![
+/// Every command the frontend can call, once: the app registers them with
+/// `tauri::generate_handler!`, and the test of the TypeScript bindings (`bindings.rs`)
+/// collects their types with `tauri_specta::collect_commands!`. `<Wry>` marks a command
+/// generic over the runtime, which the bindings need spelled out.
+macro_rules! commands {
+    ($then:ident) => {
+        $then! {
             app_locale,
             jobs::active_jobs,
             jobs::retry_job,
@@ -352,13 +319,13 @@ pub fn run() {
             models::verify_model,
             models::remove_model,
             settings::app_settings,
-            settings::set_interface_language,
+            settings::set_interface_language<Wry>,
             settings::set_appearance,
             settings::set_reduce_transparency,
             settings::set_reduce_motion,
             settings::set_notify_doubts,
             settings::set_microphone,
-            settings::set_global_shortcut,
+            settings::set_global_shortcut<Wry>,
             settings::input_devices,
             settings::choose_library_folder,
             settings::set_library_location,
@@ -438,30 +405,87 @@ pub fn run() {
             profile::curator_welcome_state,
             profile::finish_curator_welcome,
             backlog::curator_backlog_progress,
-            recording::start_recording,
-            recording::stop_recording,
+            recording::start_recording<Wry>,
+            recording::stop_recording<Wry>,
             recording::recording_status,
-            recording::show_recording_panel,
-            recording::set_recording_panel_compact,
-            recording::close_recording_panel,
+            recording::show_recording_panel<Wry>,
+            recording::set_recording_panel_compact<Wry>,
+            recording::close_recording_panel<Wry>,
             recording::recording_failure,
-            recording::add_recording_note,
-            recording::update_recording_note,
-            recording::delete_recording_note,
-            recording::undo_delete_recording_note,
+            recording::add_recording_note<Wry>,
+            recording::update_recording_note<Wry>,
+            recording::delete_recording_note<Wry>,
+            recording::undo_delete_recording_note<Wry>,
             recording::recording_notes,
-            menu::set_menu_state,
-            background::open_at_login,
-            background::set_open_at_login,
+            menu::set_menu_state<Wry>,
+            background::open_at_login<Wry>,
+            background::set_open_at_login<Wry>,
             onboarding::onboarding_state,
             onboarding::set_onboarding_step,
             onboarding::microphone_permission,
             onboarding::request_microphone_permission,
             onboarding::check_system_audio_permission,
             onboarding::open_privacy_settings,
-            quit::quit_ready,
-            quit::quit_cancelled
-        ])
+            quit::quit_ready<Wry>,
+            quit::quit_cancelled,
+        }
+    };
+}
+
+/// `tauri::generate_handler!` over the list of [`commands!`].
+macro_rules! generate_handler {
+    ($($($path:ident)::+ $(<$runtime:ident>)?),* $(,)?) => {
+        tauri::generate_handler![$($($path)::+),*]
+    };
+}
+
+// For the bindings test, which hands the same list to `tauri_specta::collect_commands!`.
+#[cfg(test)]
+pub(crate) use commands;
+
+/// The interface locale negotiated by the core, so the shell and the frontend agree.
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+fn app_locale(state: State<'_, AppState>) -> String {
+    state.locale()
+}
+
+/// Texts of the recording panel and its notifications.
+fn recording_texts(l10n: &Localizer) -> recording::Texts {
+    let t = |id: &str| l10n.message(id, None);
+    recording::Texts {
+        panel_title: t("recording-panel-title"),
+        ready_title: t("meeting-ready-title"),
+        ready_body: t("meeting-ready-body"),
+        failed_title: t("meeting-failed-title"),
+        failed_body: t("meeting-failed-body"),
+    }
+}
+
+/// Starts the desktop app.
+pub fn run() {
+    let context = tauri::generate_context!();
+    // First, before anything is logged: the development build (`Trama Dev`) keeps its own
+    // log folder, as it keeps its own library.
+    trama_core::diagnostics::initialize(context.config().identifier.ends_with(".dev"));
+    trama_core::diagnostics::log_panics();
+    let login_item = background::login_item_name(&context.config().identifier);
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name(login_item)
+                .args([background::BACKGROUND_ARG])
+                .build(),
+        )
+        .manage(quit::Quit::default())
+        .manage(activity::Activity::default())
+        .manage(shortcut::GlobalShortcut::default())
+        .manage(recording::Recorder::default())
+        .manage(menu::ShellMenu::<tauri::Wry>::default())
+        .invoke_handler(commands!(generate_handler))
         .on_menu_event(|app, event| {
             if event.id() == quit::QUIT_MENU_ID {
                 quit::request(app);
@@ -706,3 +730,7 @@ mod tests {
         assert_eq!(l10n.message("menu-quit", None), "Esci da Trama");
     }
 }
+
+// Last: it uses the macros the commands above define (`__cmd__app_locale`, …).
+#[cfg(test)]
+mod bindings;

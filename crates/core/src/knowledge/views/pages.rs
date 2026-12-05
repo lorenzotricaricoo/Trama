@@ -22,6 +22,7 @@ use crate::storage::{
 
 /// A statement of an overview with what backs it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct OverviewSentenceView {
     pub text: String,
@@ -30,14 +31,17 @@ pub struct OverviewSentenceView {
 
 /// A section of an overview: `goal`, `state`, `role`, `work` or `actions`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct OverviewSectionView {
+    #[cfg_attr(feature = "specta", specta(type = super::unions::OverviewSectionKey))]
     pub key: String,
     pub sentences: Vec<OverviewSentenceView>,
 }
 
 /// A version of a page, as the overview slot shows it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct OverviewView {
     pub page_id: String,
@@ -58,6 +62,7 @@ pub struct OverviewView {
 /// The versions of a page that shows no overview: a page whose sources are gone keeps its
 /// earlier versions, and this is how the frontend reaches them.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct OverviewVersionsView {
     pub page_id: String,
@@ -81,6 +86,7 @@ pub mod overview_status {
 
 /// A row of the version list.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PageVersionRow {
     pub id: String,
@@ -94,6 +100,7 @@ pub struct PageVersionRow {
 
 /// A past version with the sources it cites, oldest first.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PageVersionView {
     pub overview: OverviewView,
@@ -102,6 +109,7 @@ pub struct PageVersionView {
 
 /// Everything the page of a person shows.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PersonPage {
     pub person: PersonView,
@@ -121,6 +129,7 @@ pub struct PersonPage {
     /// The overview the page writer keeps (#86), absent until it writes one.
     pub overview: Option<OverviewView>,
     /// Why there is no overview: see [`overview_status`].
+    #[cfg_attr(feature = "specta", specta(type = super::unions::OverviewStatus))]
     pub overview_status: &'static str,
     /// With no overview to show, the versions the page had: absent when it never had one.
     pub overview_versions: Option<OverviewVersionsView>,
@@ -128,6 +137,7 @@ pub struct PersonPage {
 
 /// Everything the project page shows.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectPage {
     pub project: ProjectView,
@@ -144,6 +154,7 @@ pub struct ProjectPage {
     /// The overview the page writer keeps (#86), absent until it writes one.
     pub overview: Option<OverviewView>,
     /// Why there is no overview: see [`overview_status`].
+    #[cfg_attr(feature = "specta", specta(type = super::unions::OverviewStatus))]
     pub overview_status: &'static str,
     /// With no overview to show, the versions the page had: absent when it never had one.
     pub overview_versions: Option<OverviewVersionsView>,
@@ -157,6 +168,7 @@ pub struct ProjectPage {
 /// The items of a list in force, the confident ones apart from the less certain ones
 /// folded under them (ADR 0010), oldest first.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ConfidenceSplit {
     pub sure: Vec<String>,
@@ -165,6 +177,7 @@ pub struct ConfidenceSplit {
 
 /// The lists of a project page.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectLists {
     pub decisions: ConfidenceSplit,
@@ -175,6 +188,7 @@ pub struct ProjectLists {
 
 /// The counts of a project page's tiles: confident items in force.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCounts {
     pub decisions: u32,

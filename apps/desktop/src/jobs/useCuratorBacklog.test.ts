@@ -14,6 +14,8 @@ const tauri = vi.hoisted(() => ({
   isTauri: vi.fn(() => true),
 }));
 
+// Not the shared fake core (`test/core.ts`): each test sets the answers on the `invoke` spy
+// (`mockResolvedValueOnce`) and switches `isTauri`.
 vi.mock('@tauri-apps/api/core', () => ({ invoke: tauri.invoke, isTauri: tauri.isTauri }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
 
@@ -72,7 +74,7 @@ describe('useCuratorBacklog', () => {
     await waitFor(() => {
       expect(result.current.backlog?.done).toBe(33);
     });
-    expect(tauri.invoke).toHaveBeenCalledWith('curator_backlog_progress');
+    expect(tauri.invoke).toHaveBeenCalledWith('curator_backlog_progress', undefined, undefined);
 
     // Progress steps and other kinds of jobs don't change it.
     rerender({ jobs: [job({ progress: 0.4 }), job({ id: 'job-2', kind: 'summarize' })] });

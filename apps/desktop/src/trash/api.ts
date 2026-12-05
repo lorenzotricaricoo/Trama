@@ -1,25 +1,23 @@
-import { invoke } from '@tauri-apps/api/core';
-import type { SourceRow } from '../notes/api';
+import { commands } from '../bindings';
 
-/** A source in the trash (see `src-tauri/src/trash.rs`). */
-export interface TrashedSource extends SourceRow {
-  /** When it was moved to the trash. */
-  deletedAt: number;
-  /** When it goes for good, unless restored first. */
-  expiresAt: number;
-}
+/**
+ * The trash commands (see `src-tauri/src/trash.rs`). The types are generated from Rust
+ * (`src/bindings.ts`).
+ */
+
+export type { TrashedSource } from '../bindings';
 
 /**
  * Moves a meeting or a note to the trash. Rejects with `source_recording` or
  * `source_transcribing` for a meeting that is not done.
  */
-export const trashSource = (id: string) => invoke<void>('trash_source', { id });
+export const trashSource = (id: string) => commands.trashSource(id);
 
 /** Takes a source out of the trash. */
-export const restoreSource = (id: string) => invoke<void>('restore_source', { id });
+export const restoreSource = (id: string) => commands.restoreSource(id);
 
 /** Deletes a source in the trash for good, now. It can't be undone. */
-export const deleteSourceForGood = (id: string) => invoke<void>('delete_source_for_good', { id });
+export const deleteSourceForGood = (id: string) => commands.deleteSourceForGood(id);
 
 /** The sources in the trash, most recently moved first. */
-export const listTrash = () => invoke<TrashedSource[]>('list_trash');
+export const listTrash = () => commands.listTrash();

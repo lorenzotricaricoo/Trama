@@ -43,6 +43,7 @@ pub const LIBRARY_NOT_RECREATED: &str = "library_not_recreated";
 
 /// What starting over would remove, and whether it can be done now.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct StartOverState {
     /// Sources not in the trash: the curator reads them all again after a clear.
@@ -56,6 +57,7 @@ pub struct StartOverState {
     pub doubts: u32,
     /// Why neither action is possible now (`library_recording`,
     /// `library_transcribing`); `null` when both are.
+    #[cfg_attr(test, specta(type = Option<crate::bindings::unions::StartOverBusy>))]
     pub busy: Option<&'static str>,
     /// The folder *Delete the library* moves to the Trash.
     pub library: String,
@@ -167,6 +169,7 @@ fn is_recording<R: Runtime>(app: &AppHandle<R>) -> bool {
 
 /// What starting over would remove, and why it can't be done now, if so.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn start_over_state(app: AppHandle) -> CommandResult<StartOverState> {
     blocking(app, |app| {
         let core = core(app)?;
@@ -185,6 +188,7 @@ pub async fn start_over_state(app: AppHandle) -> CommandResult<StartOverState> {
 /// Removes everything the curator made and queues every source for it again. Returns
 /// how many sources it will read.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn clear_curator_knowledge(app: AppHandle) -> CommandResult<u32> {
     blocking(app, |app| {
         let core: State<'_, Core> = core(app)?;
@@ -199,6 +203,7 @@ pub async fn clear_curator_knowledge(app: AppHandle) -> CommandResult<u32> {
 /// Moves the library folder to the Trash and creates a new empty library in its place.
 /// Returns where the old library went, or `null` when the Trash did not say.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn delete_library(app: AppHandle) -> CommandResult<Option<String>> {
     blocking(app, |app| {
         let core: State<'_, Core> = core(app)?;
@@ -234,6 +239,7 @@ fn delete(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::test_library;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -267,16 +273,14 @@ mod tests {
 
     #[test]
     fn a_recording_the_app_runs_comes_first() {
-        let dir = tempfile::tempdir().unwrap();
-        let library = Library::open(dir.path()).unwrap();
+        let (_dir, library) = test_library();
         assert_eq!(busy(true, &library).unwrap(), Some(LIBRARY_RECORDING));
         assert_eq!(busy(false, &library).unwrap(), None);
     }
 
     #[test]
     fn refusals_and_failures_become_codes() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let meeting = library.create_meeting("it", 0).unwrap();
         assert_eq!(busy(false, &library).unwrap(), Some(LIBRARY_RECORDING));
         assert_eq!(
@@ -305,8 +309,7 @@ mod tests {
         let refused = |_: &Path| -> std::io::Result<Option<PathBuf>> {
             Err(std::io::Error::other("the Trash refused"))
         };
-        let other = tempfile::tempdir().unwrap();
-        let mut empty = Library::open(other.path()).unwrap();
+        let (_other, mut empty) = test_library();
         assert_eq!(
             error_code(empty.delete_library(&refused).unwrap_err()),
             TRASH_FAILED

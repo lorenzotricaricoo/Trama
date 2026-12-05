@@ -2,23 +2,10 @@
 
 mod common;
 
+use common::knowledge::{applied, fields};
 use common::{MINUTE, library};
 use serde_json::{Value, json};
 use trama_core::storage::*;
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
-
-fn applied(outcome: ChangeOutcome) -> Change {
-    match outcome {
-        ChangeOutcome::Applied(change) => *change,
-        ChangeOutcome::Skipped(reason) => panic!("change skipped: {reason:?}"),
-    }
-}
 
 fn create(library: &mut Library, actor: Actor, kind: TargetKind, values: Value) -> Change {
     applied(

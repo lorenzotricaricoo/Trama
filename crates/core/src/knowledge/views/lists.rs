@@ -10,6 +10,7 @@ use crate::storage::{Id, ItemFilter, ItemKind, ItemState, Library, Result};
 
 /// A card of the Projects list: the project with its counts, of confident items only.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectRow {
     #[serde(flatten)]
@@ -22,6 +23,7 @@ pub struct ProjectRow {
 
 /// A row of the People list: the person with their counts.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PersonRow {
     #[serde(flatten)]

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBundle, createTranslate, SUPPORTED_LOCALES } from '../i18n/catalogs';
 import { I18nProvider } from '../i18n/I18nProvider';
+import { visible } from '../test/dom';
 import type {
   AppSettings,
   Budget,
@@ -170,11 +171,6 @@ async function sections() {
  * transparent when the frames come late, as in a loaded full run, where a one-off
  * `toBeVisible` failed now and then.
  */
-async function visible(element: HTMLElement | Promise<HTMLElement>) {
-  const found = await element;
-  await waitFor(() => expect(found).toBeVisible());
-}
-
 afterEach(() => {
   clearMocks();
 });
@@ -237,7 +233,10 @@ describe('SettingsScreen', () => {
     await waitFor(() =>
       expect(calls).toContainEqual({
         cmd: 'set_library_settings',
-        args: { settings: { ...librarySettings, audioRetention: '30_days' } },
+        args: {
+          settings: { ...librarySettings, audioRetention: '30_days' },
+          confirmAudioDeletion: null,
+        },
       }),
     );
   });
@@ -309,7 +308,10 @@ describe('SettingsScreen', () => {
     await waitFor(() =>
       expect(calls).toContainEqual({
         cmd: 'set_library_settings',
-        args: { settings: { ...librarySettings, audioRetention: 'always' } },
+        args: {
+          settings: { ...librarySettings, audioRetention: 'always' },
+          confirmAudioDeletion: null,
+        },
       }),
     );
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();

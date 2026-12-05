@@ -24,6 +24,7 @@ pub fn page_version(library: &Library, version_id: Id) -> CommandResult<PageVers
 
 /// The versions of a page, for its history.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn list_page_versions(
     app: AppHandle,
     page_id: String,
@@ -34,6 +35,7 @@ pub async fn list_page_versions(
 
 /// A past version of a page.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_page_version(
     app: AppHandle,
     version_id: String,
@@ -48,11 +50,11 @@ mod tests {
     //! the command returns the core's view, and its error codes.
     use super::*;
     use crate::command::CommandError;
+    use crate::test_support::test_library;
 
     #[test]
     fn the_commands_return_the_core_views() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let library = Library::open(dir.path()).unwrap();
+        let (_dir, library) = test_library();
         let unknown = Id::now_v7();
         assert_eq!(page_versions(&library, unknown), Ok(Vec::new()));
         assert_eq!(

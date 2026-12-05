@@ -92,6 +92,7 @@ fn sources_changed<R: Runtime>(app: &AppHandle<R>) {
 /// Moves a meeting or a note to the trash. Refused with `source_recording` or
 /// `source_transcribing` for a meeting that is not done.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn trash_source(app: AppHandle, id: String) -> CommandResult<()> {
     let id = parse_id(&id)?;
     with_core(app, move |app, core| {
@@ -104,6 +105,7 @@ pub async fn trash_source(app: AppHandle, id: String) -> CommandResult<()> {
 
 /// Takes a source out of the trash; what trashing it hid comes back.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn restore_source(app: AppHandle, id: String) -> CommandResult<()> {
     let id = parse_id(&id)?;
     with_core(app, move |app, core| {
@@ -119,6 +121,7 @@ pub async fn restore_source(app: AppHandle, id: String) -> CommandResult<()> {
 /// Deletes a source in the trash for good, now. It can't be undone. Its audio folders are
 /// deleted after the library is unlocked.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn delete_source_for_good(app: AppHandle, id: String) -> CommandResult<()> {
     let id = parse_id(&id)?;
     with_core(app, move |app, core| {
@@ -132,6 +135,7 @@ pub async fn delete_source_for_good(app: AppHandle, id: String) -> CommandResult
 
 /// The sources in the trash, for the Trash filter of Sources.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn list_trash(app: AppHandle) -> CommandResult<Vec<TrashedSource>> {
     with_library(app, |library| trash_list(library)).await
 }

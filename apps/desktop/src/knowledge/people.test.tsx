@@ -1,25 +1,29 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
-import type { PersonPage, PersonRow, Project } from './api';
+import type { PersonPage } from './api';
 import PeopleScreen from './PeopleScreen';
+import { changed, commands, fakeCore, unexpected } from '../test/core';
+import { personRow, project, sourceRow } from '../test/fixtures';
 
 /** A core in memory, behind the same commands as `knowledge.rs`. */
-const core = vi.hoisted(() => ({
+const core = {
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   people: [] as unknown[],
   pages: {} as Record<string, unknown>,
   /** The reads that fail. */
   fails: new Set<string>(),
   handlers: new Map<string, (event: { payload: unknown }) => void>(),
-}));
+};
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => true,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
+vi.mock('@tauri-apps/api/event', () => import('../test/core').then((m) => m.eventModule));
+
+fakeCore(
+  core,
+  (cmd, args) => {
     if (core.fails.has(cmd)) return Promise.reject(new Error(`${cmd} failed`));
     switch (cmd) {
       case 'list_people':
@@ -35,64 +39,19 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'undo_change':
         return Promise.resolve();
       default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
+        return unexpected(cmd);
     }
-  }),
-}));
-
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
-    core.handlers.set(name, handler);
-    return Promise.resolve(() => {});
-  }),
-}));
-
-const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+  },
+  { listeners: core.handlers },
+);
 
 /** Announces a change of the knowledge, as the core does after a write. */
-let revision = 0;
-function changed(kinds: string[]) {
-  revision += 1;
-  act(() => core.handlers.get('knowledge')?.({ payload: { revision, kinds } }));
-}
-
 const NOV = (day: number) => Date.UTC(2026, 10, day, 10, 0);
 
-const meeting = (id: string, title: string, day: number): SourceRow => ({
-  id,
-  kind: 'meeting',
-  title,
-  occurredAt: NOV(day),
-  updatedAt: NOV(day),
-  preview: null,
-  status: 'ready',
-  durationMs: 30 * 60_000,
-  trashBlocked: null,
-});
+const meeting = (id: string, title: string, day: number): SourceRow =>
+  sourceRow(NOV(day), { id, kind: 'meeting', title, durationMs: 30 * 60_000 });
 const KICKOFF = meeting('kickoff', 'Atlas kickoff', 12);
 const REVIEW = meeting('review', 'Hosting review', 20);
-
-const project = (id: string, name: string, icon: string): Project => ({
-  id,
-  name,
-  description: '',
-  icon,
-  color: 'pc2',
-  aliases: [],
-  archived: false,
-  createdAt: NOV(1),
-  updatedAt: NOV(1),
-});
-
-const row = (id: string, name: string, role = ''): PersonRow => ({
-  id,
-  name,
-  role,
-  isMe: false,
-  aliases: [],
-  openActions: 0,
-  mentions: 0,
-});
 
 const GIULIA_PAGE: PersonPage = {
   person: { id: 'giulia', name: 'Giulia Rossi', role: 'Acme', isMe: false, aliases: ['Giuli'] },
@@ -127,10 +86,11 @@ const GIULIA_PAGE: PersonPage = {
     ],
     sentences: [],
   },
+  overviewVersions: null,
   overviewStatus: 'ready',
   projects: [
-    project('atlas', 'Atlas', 'globe-hemisphere-west'),
-    project('hosting', 'Hosting move', 'cloud-arrow-up'),
+    project(NOV(1), { id: 'atlas', name: 'Atlas', icon: 'globe-hemisphere-west', color: 'pc2' }),
+    project(NOV(1), { id: 'hosting', name: 'Hosting move', icon: 'cloud-arrow-up', color: 'pc2' }),
   ],
   actions: [
     {
@@ -179,6 +139,7 @@ const MARCO_PAGE: PersonPage = {
   person: { id: 'marco', name: 'Marco Ferri', role: '', isMe: false, aliases: [] },
   overview: null,
   overviewStatus: 'empty',
+  overviewVersions: null,
   projects: [],
   actions: [],
   mentions: [],
@@ -204,7 +165,7 @@ function renderPeople(personId?: string, focusItemId?: string) {
 
 beforeEach(() => {
   core.calls = [];
-  core.people = [row('giulia', 'Giulia Rossi', 'Acme'), row('marco', 'Marco Ferri')];
+  core.people = [personRow('giulia', 'Giulia Rossi', 'Acme'), personRow('marco', 'Marco Ferri')];
   core.pages = { giulia: GIULIA_PAGE, marco: MARCO_PAGE };
   core.fails.clear();
 });
@@ -329,7 +290,7 @@ describe('People: reads that follow the knowledge (#198)', () => {
     );
 
     core.fails.clear();
-    core.people = [...core.people, row('anna', 'Anna Bianchi')];
+    core.people = [...core.people, personRow('anna', 'Anna Bianchi')];
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('option', { name: /Anna Bianchi/ })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -480,7 +441,7 @@ describe('People', () => {
   });
 
   it('shows no overview on the page of the user', async () => {
-    core.people = [{ ...row('me', 'Lia'), isMe: true }];
+    core.people = [{ ...personRow('me', 'Lia'), isMe: true }];
     core.pages = {
       me: { ...MARCO_PAGE, person: { id: 'me', name: 'Lia', role: '', isMe: true, aliases: [] } },
     };

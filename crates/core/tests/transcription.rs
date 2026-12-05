@@ -10,10 +10,11 @@ mod common;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+use common::events::Events;
 use common::{ManualClock, library};
 use trama_core::jobs::*;
 use trama_core::models::{ModelSpec, transcription_model};
@@ -533,6 +534,8 @@ fn the_real_engine_rejects_files_that_are_not_a_model() {
 
 // --- The job ---
 
+/// How long to wait for an event here: this file kept its own wait, not
+/// `common::events::PATIENCE` (15 s), when the event helpers were shared.
 const PATIENCE: Duration = Duration::from_secs(20);
 
 /// Loads the fake engine, or fails with a given error. Can hold every recognition until
@@ -583,36 +586,6 @@ impl Engine for GatedEngine {
     }
 }
 
-struct Events(Receiver<JobEvent>);
-
-impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
-    #[track_caller]
-    fn wait_for(&self, want: impl Fn(&JobEvent) -> bool) -> Vec<JobEvent> {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("event not received; seen: {seen:#?}");
-            };
-            let done = want(&event);
-            seen.push(event);
-            if done {
-                return seen;
-            }
-        }
-    }
-}
-
 fn finished(event: &JobEvent) -> bool {
     !event.job.is_active() && event.progress.is_none()
 }
@@ -656,7 +629,7 @@ fn recorded_meeting(library: &mut Library, language: &str) -> Id {
 fn start(loader: FakeLoader) -> (tempfile::TempDir, SharedLibrary, Runner, Events) {
     let (dir, _clock, library) = library();
     let library = Arc::new(Mutex::new(library));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(
         Arc::clone(&library),
         vec![Arc::new(Transcribe::new(loader))],

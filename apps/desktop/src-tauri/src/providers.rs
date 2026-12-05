@@ -18,7 +18,11 @@ use crate::settings::{INVALID_SETTING, storage_code};
 /// A model of a provider, as the frontend sees it. Prices are per million tokens in
 /// millionths of the currency unit.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
+// Only the TypeScript name, which `models::ModelPayload` would also take; specta reads
+// it from serde, and a struct's name never reaches its JSON.
+#[cfg_attr(test, serde(rename = "ProviderModel"))]
 pub struct ModelPayload {
     pub model_id: String,
     pub listed: bool,
@@ -32,6 +36,7 @@ pub struct ModelPayload {
     /// (`trama_core::curator::thresholds`, which also knows `claude-haiku-5-5*`).
     pub calibrated: bool,
     /// The tasks it is the recommended model of.
+    #[cfg_attr(test, specta(type = Vec<crate::bindings::unions::Task>))]
     pub recommended_for: Vec<String>,
 }
 
@@ -58,14 +63,17 @@ impl From<&ProviderModel> for ModelPayload {
 
 /// The model recommended for a task, by its canonical id, for Settings to name it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RecommendedModelPayload {
+    #[cfg_attr(test, specta(type = crate::bindings::unions::Task))]
     pub task: String,
     pub model_id: String,
 }
 
 /// A provider, as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderPayload {
     pub id: String,
@@ -80,8 +88,10 @@ pub struct ProviderPayload {
 
 /// The model chosen for a task.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TaskModelPayload {
+    #[cfg_attr(test, specta(type = crate::bindings::unions::Task))]
     pub task: String,
     pub provider_id: String,
     pub model_id: String,
@@ -89,6 +99,7 @@ pub struct TaskModelPayload {
 
 /// A provider to add or change. `api_key` is set only when the user typed one.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderInput {
     pub name: String,
@@ -124,6 +135,7 @@ impl ProviderInput {
 
 /// Limits and prices the user set for a model; `None` clears one.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ModelSettingsInput {
     pub provider_id: String,
@@ -178,6 +190,7 @@ fn provider_payload(app: &AppHandle, provider: &Provider) -> CommandResult<Provi
 
 /// Every provider with its models.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn list_providers(app: AppHandle) -> CommandResult<Vec<ProviderPayload>> {
     blocking(app, |app| {
         let providers = {
@@ -195,6 +208,7 @@ pub async fn list_providers(app: AppHandle) -> CommandResult<Vec<ProviderPayload
 
 /// Adds a provider; its key, if typed, goes to the Keychain.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn add_provider(app: AppHandle, input: ProviderInput) -> CommandResult<ProviderPayload> {
     blocking(app, move |app| {
         if let Some(code) = check_provider_input(&input.name, &input.base_url) {
@@ -220,6 +234,7 @@ pub async fn add_provider(app: AppHandle, input: ProviderInput) -> CommandResult
 /// another origin needs a new key (`key_required_for_new_url`): the stored key is never
 /// sent to a server it wasn't entered for.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn update_provider(
     app: AppHandle,
     id: String,
@@ -250,6 +265,7 @@ pub async fn update_provider(
 
 /// Removes a provider, its models, its task choices and its Keychain item.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn remove_provider(app: AppHandle, id: String) -> CommandResult<()> {
     blocking(app, move |app| {
         let id = parse_id(&id)?;
@@ -262,6 +278,7 @@ pub async fn remove_provider(app: AppHandle, id: String) -> CommandResult<()> {
 
 /// Tests the connection by reading the provider's model catalogue, and stores it.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn test_provider(app: AppHandle, id: String) -> CommandResult<ProviderPayload> {
     blocking(app, move |app| {
         let id = parse_id(&id)?;
@@ -284,6 +301,7 @@ pub async fn test_provider(app: AppHandle, id: String) -> CommandResult<Provider
 
 /// Sets the limits and prices of a model, adding it if the catalogue doesn't list it.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn set_model_settings(
     app: AppHandle,
     input: ModelSettingsInput,
@@ -322,6 +340,7 @@ pub async fn set_model_settings(
 /// that model, or calibrated, comes with the model itself ([`ModelPayload`]), so the
 /// frontend never matches ids on its own.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn recommended_models() -> Vec<RecommendedModelPayload> {
     thresholds::RECOMMENDED
         .iter()
@@ -334,6 +353,7 @@ pub fn recommended_models() -> Vec<RecommendedModelPayload> {
 
 /// The model chosen for each task that has one.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn task_models(app: AppHandle) -> CommandResult<Vec<TaskModelPayload>> {
     blocking(app, |app| {
         let core = core(app)?;
@@ -353,6 +373,7 @@ pub async fn task_models(app: AppHandle) -> CommandResult<Vec<TaskModelPayload>>
 /// Chooses the model of a task, or leaves the task without one; choosing the extraction
 /// model may start the curator's backlog (`Library::choose_task_model`).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn set_task_model(
     app: AppHandle,
     task: String,

@@ -16,6 +16,8 @@ const tauri = vi.hoisted(() => ({
   invoke: vi.fn<(cmd: string, args?: unknown) => Promise<null>>(() => Promise.resolve(null)),
 }));
 
+// Not the shared fake core (`test/core.ts`): every command answers null and the tests check
+// the spy, and a listener goes away when the hook stops listening.
 vi.mock('@tauri-apps/api/core', () => ({
   isTauri: () => true,
   invoke: tauri.invoke,
@@ -166,10 +168,14 @@ describe('useMenuState', () => {
     const state = { enabled: ['home' as const], recording: false, sidebarCollapsed: false };
     const { rerender } = renderHook((props) => useMenuState(props), { initialProps: state });
     rerender({ ...state });
-    expect(tauri.invoke).toHaveBeenCalledExactlyOnceWith('set_menu_state', { state });
+    expect(tauri.invoke).toHaveBeenCalledExactlyOnceWith('set_menu_state', { state }, undefined);
     rerender({ ...state, recording: true });
-    expect(tauri.invoke).toHaveBeenLastCalledWith('set_menu_state', {
-      state: { ...state, recording: true },
-    });
+    expect(tauri.invoke).toHaveBeenLastCalledWith(
+      'set_menu_state',
+      {
+        state: { ...state, recording: true },
+      },
+      undefined,
+    );
   });
 });

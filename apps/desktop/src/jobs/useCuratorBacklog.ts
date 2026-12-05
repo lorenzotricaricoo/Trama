@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { commands, type CuratorBacklogPayload } from '../bindings';
 import { useCoreQuery, useReadAgainOn } from '../knowledge/useCoreQuery';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import type { Job } from './useJobs';
@@ -7,24 +7,7 @@ import type { Job } from './useJobs';
  * How far the curator got through the sources the library had before it (#87), as sent
  * by the core's `curator_backlog_progress` (see `src-tauri/src/backlog.rs`).
  */
-export interface CuratorBacklog {
-  /** The phase 2 welcome was answered or skipped, so the backlog may run. */
-  started: boolean;
-  /** Sources from before the curator, those in the trash left out. */
-  total: number;
-  /** Read by the curator. */
-  done: number;
-  /** Given up on (failed for good or cancelled); they can be retried from the source. */
-  failed: number;
-  /** Still to read. */
-  remaining: number;
-  /** The backlog job queued or running, to tell it from the other jobs. */
-  jobId: string | null;
-  /** Why it waits: the monthly budget is reached, or the curator has no model. */
-  paused: 'budget' | 'model' | null;
-  /** When a budget pause ends on its own (the next month), in milliseconds. */
-  resumesAt: number | null;
-}
+export type CuratorBacklog = CuratorBacklogPayload;
 
 /** Started, with sources still to read. */
 export function isBacklogRunning(backlog: CuratorBacklog | null): backlog is CuratorBacklog {
@@ -62,7 +45,7 @@ const BACKLOG: readonly KnowledgeKind[] = ['sources'];
  * browser, tests without Tauri) it stays `null`.
  */
 export function useCuratorBacklog(jobs: readonly Job[]): BacklogRead {
-  const query = useCoreQuery(() => invoke<CuratorBacklog>('curator_backlog_progress'), [], {
+  const query = useCoreQuery(() => commands.curatorBacklogProgress(), [], {
     kinds: BACKLOG,
     fallback: null,
   });

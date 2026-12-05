@@ -163,6 +163,7 @@ fn save_then_exit<R: Runtime>(app: &AppHandle<R>) {
 
 /// Called by the frontend once everything is saved.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn quit_ready<R: Runtime>(app: AppHandle<R>, quit: State<'_, Quit>) {
     if quit.saved() {
         exit(&app);
@@ -171,6 +172,7 @@ pub fn quit_ready<R: Runtime>(app: AppHandle<R>, quit: State<'_, Quit>) {
 
 /// Called by the frontend when a save failed: the app stays open.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn quit_cancelled(quit: State<'_, Quit>) {
     quit.save_failed();
 }

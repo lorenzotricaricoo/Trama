@@ -48,7 +48,7 @@ export function AppearanceSection({ app, onApp }: Props) {
   /** Shows a change at once, saves it, and puts back what was there if saving fails. */
   const change = async (
     next: Partial<Saved>,
-    save: () => Promise<void>,
+    save: () => Promise<unknown>,
     setError: (code: string | null) => void,
   ) => {
     const before: Appearance = currentAppearance();

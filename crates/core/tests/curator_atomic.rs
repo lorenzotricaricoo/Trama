@@ -5,73 +5,22 @@
 mod common;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use common::events::{Events, PATIENCE};
 use common::http::{MockServer, Recorded, Reply};
+use common::knowledge::user_project;
+use common::llm::{MODEL, chat, config, context_window, keep_all, mock_provider, prompt_id, step};
 use common::{ManualClock, library};
-use serde_json::{Value, json};
+use serde_json::json;
 use tempfile::TempDir;
 use trama_core::curator::Curate;
-use trama_core::jobs::{EventSink, JobEvent, JobHandler, Runner, SharedLibrary, lock};
-use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::jobs::{JobHandler, Runner, SharedLibrary, lock};
+use trama_core::providers::MemorySecrets;
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-curator-atomic-0123";
-/// Not calibrated: the review threshold is 0.9.
-const MODEL: &str = "cheap-model";
-const PATIENCE: Duration = Duration::from_secs(15);
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
-
-/// Events from a runner, and a way to wait for a curation to settle.
-struct Events(Receiver<JobEvent>);
-
-impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
-    /// Waits until a curate job finishes or waits in the queue after an attempt.
-    #[track_caller]
-    fn curation_settles(&self) -> Job {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("event not received; seen: {seen:#?}");
-            };
-            let done = event.job.kind == JobKind::Curate
-                && event.progress.is_none()
-                && match event.job.state {
-                    JobState::Done | JobState::Failed => true,
-                    JobState::Queued => event.job.error_code.is_some(),
-                    _ => false,
-                };
-            if done {
-                return event.job;
-            }
-            seen.push(event);
-        }
-    }
-}
 
 /// A library whose extraction task uses `MODEL` on the mock server.
 struct Setup {
@@ -84,29 +33,14 @@ impl Setup {
     fn new(server: &MockServer) -> Self {
         let (dir, _clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
-        let provider = providers::add_provider(
+        let provider = mock_provider(
             &mut library,
-            secrets.as_ref(),
-            &NewProvider {
-                name: "Mock".into(),
-                base_url: server.url(),
-                needs_key: true,
-            },
-            Some(&Secret::new(KEY)),
-        )
-        .unwrap();
-        library
-            .replace_catalog(
-                provider.id,
-                &[CatalogEntry {
-                    model_id: MODEL.into(),
-                    limits: ModelLimits {
-                        context_tokens: Some(100_000),
-                        max_output_tokens: None,
-                    },
-                }],
-            )
-            .unwrap();
+            &secrets,
+            server,
+            KEY,
+            &[MODEL],
+            context_window(100_000),
+        );
         library
             .set_task_model(ModelTask::Extraction, provider.id, MODEL)
             .unwrap();
@@ -136,23 +70,6 @@ impl Setup {
     }
 }
 
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
-}
-
-fn user_project(library: &mut Library, name: &str, description: &str) -> Id {
-    library
-        .apply_change(NewChange::create(
-            Actor::User,
-            TargetKind::Project,
-            fields(json!({"name": name, "description": description})),
-        ))
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
-}
-
 /// A transcribed meeting with these lines from the other side.
 fn meeting(library: &mut Library, at: Timestamp, lines: &[&str]) -> Id {
     let id = library.create_meeting("it", at).unwrap().id;
@@ -173,67 +90,6 @@ fn meeting(library: &mut Library, at: Timestamp, lines: &[&str]) -> Id {
         .set_meeting_status(id, MeetingStatus::Ready, Some(60_000))
         .unwrap();
     id
-}
-
-fn chat(content: &Value) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": "m",
-            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 400, "completion_tokens": 80}
-        })
-        .to_string(),
-    )
-}
-
-/// The schema a request asks for, without the `curator_` prefix.
-fn step(request: &Recorded) -> String {
-    request.json()["response_format"]["json_schema"]["name"]
-        .as_str()
-        .unwrap_or_default()
-        .trim_start_matches("curator_")
-        .to_owned()
-}
-
-fn user(request: &Recorded) -> String {
-    request.json()["messages"][1]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-fn system(request: &Recorded) -> String {
-    request.json()["messages"][0]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-/// The filter keeps every candidate.
-fn keep_all(request: &Recorded) -> Reply {
-    let user = user(request);
-    let (_, list) = user.split_once("\nCANDIDATES\n").unwrap();
-    let candidates: Value = serde_json::from_str(list).unwrap();
-    let verdicts = |kind: &str| -> Vec<Value> {
-        candidates[kind]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| json!({"index": c["index"], "keep": true, "reason": "Impegno chiaro con un responsabile.", "confidence": 0.9}))
-            .collect()
-    };
-    chat(&json!({"actions": verdicts("actions"), "requirements": verdicts("requirements")}))
-}
-
-/// The id the assignment prompt gives the project called `name` (`p1`…).
-fn prompt_id(request: &Recorded, name: &str) -> String {
-    let system = system(request);
-    let line = system
-        .lines()
-        .find(|l| l.starts_with("- p") && l.contains(&format!(": {name}")))
-        .unwrap_or_else(|| panic!("{name} is not listed:\n{system}"));
-    line[2..].split(':').next().unwrap().to_owned()
 }
 
 const STAND: &str = "Sono Marco Bianchi, per Orsa prenoto io lo stand alla fiera di primavera.";

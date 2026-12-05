@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { createBundle, createTranslate } from '../i18n/catalogs';
-import type { SourceRow } from '../notes/api';
 import { findPassage } from '../notes/NoteScreen';
 import { citationOpener } from '../screens/screens';
 import type { Navigation } from '../shell/navigation';
@@ -13,9 +12,11 @@ import { projectBrief } from './brief';
 import ProjectScreen from './ProjectScreen';
 import { ProjectsScreen } from './ProjectsScreen';
 import { useProjects } from './useProjects';
+import { commands, fakeCore, unexpected } from '../test/core';
+import { sourceRow } from '../test/fixtures';
 
 /** A core in memory, behind the same commands as `knowledge.rs`. */
-const core = vi.hoisted(() => ({
+const core = {
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   page: null as unknown,
   /** get_project_page waits for this, when set. */
@@ -28,8 +29,10 @@ const core = vi.hoisted(() => ({
   version: {} as Record<string, unknown>,
   /** What list_projects answers, or rejects while null. */
   projects: [] as unknown[] | null,
-}));
+};
 
+// Not the shared `eventModule`: here the listener goes away when the screen stops listening,
+// and the tests see whether a screen still listens.
 vi.mock('@tauri-apps/api/event', () => ({
   listen: async (name: string, handler: typeof core.knowledge) => {
     if (name === 'knowledge') core.knowledge = handler;
@@ -39,59 +42,40 @@ vi.mock('@tauri-apps/api/event', () => ({
   },
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => true,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
-    switch (cmd) {
-      case 'get_project_page':
-        return (core.hold ?? Promise.resolve()).then(() =>
-          core.pageFails ? Promise.reject(core.pageFails) : core.page,
-        );
-      case 'list_page_versions':
-        return Promise.resolve(core.versions);
-      case 'get_page_version':
-        return Promise.resolve(core.version[args.versionId as string]);
-      case 'update_project_details':
-        return Promise.resolve('change-1');
-      case 'list_projects':
-        return core.projects ? Promise.resolve(core.projects) : Promise.reject('storage');
-      case 'merge_projects':
-        return Promise.resolve('change-2');
-      case 'undo_change':
-        return Promise.resolve();
-      default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
-    }
-  }),
-}));
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
 
-const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+fakeCore(core, (cmd, args) => {
+  switch (cmd) {
+    case 'get_project_page':
+      return (core.hold ?? Promise.resolve()).then(() =>
+        core.pageFails ? Promise.reject(core.pageFails) : core.page,
+      );
+    case 'list_page_versions':
+      return Promise.resolve(core.versions);
+    case 'get_page_version':
+      return Promise.resolve(core.version[args.versionId as string]);
+    case 'update_project_details':
+      return Promise.resolve('change-1');
+    case 'list_projects':
+      return core.projects ? Promise.resolve(core.projects) : Promise.reject('storage');
+    case 'merge_projects':
+      return Promise.resolve('change-2');
+    case 'undo_change':
+      return Promise.resolve();
+    default:
+      return unexpected(cmd);
+  }
+});
 
 const NOV = (day: number) => Date.UTC(2026, 10, day, 10, 0);
 
-const KICKOFF: SourceRow = {
+const KICKOFF = sourceRow(NOV(12), {
   id: 'kickoff',
   kind: 'meeting',
   title: 'Atlas kickoff',
-  occurredAt: NOV(12),
-  updatedAt: NOV(12),
-  preview: null,
-  status: 'ready',
   durationMs: 40 * 60_000,
-  trashBlocked: null,
-};
-const ROLES: SourceRow = {
-  id: 'roles',
-  kind: 'note',
-  title: 'Notes on roles',
-  occurredAt: NOV(20),
-  updatedAt: NOV(20),
-  preview: null,
-  status: null,
-  durationMs: null,
-  trashBlocked: null,
-};
+});
+const ROLES = sourceRow(NOV(20), { id: 'roles', kind: 'note', title: 'Notes on roles' });
 
 function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): Item {
   return {
@@ -160,6 +144,7 @@ function basePage(
   return {
     project: ATLAS,
     overview: null,
+    overviewVersions: null,
     overviewStatus: 'no_model',
     sources: [KICKOFF, ROLES],
     items: [

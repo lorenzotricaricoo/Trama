@@ -23,6 +23,7 @@ pub fn source_knowledge(library: &Library, id: Id) -> CommandResult<SourceKnowle
 
 /// What the curator made of a source (`source_not_found` when it is in the trash).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_source_knowledge(app: AppHandle, id: String) -> CommandResult<SourceKnowledge> {
     let id = parse_id(&id)?;
     with_library(app, move |library| source_knowledge(library, id)).await
@@ -30,6 +31,7 @@ pub async fn get_source_knowledge(app: AppHandle, id: String) -> CommandResult<S
 
 /// Links a source to a project; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn assign_source_project(
     app: AppHandle,
     source_id: String,
@@ -44,6 +46,7 @@ pub async fn assign_source_project(
 
 /// Takes a source out of a project; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn unassign_source_project(
     app: AppHandle,
     source_id: String,
@@ -62,11 +65,11 @@ mod tests {
     //! the command returns the core's view, and its error codes.
     use super::*;
     use crate::command::CommandError;
+    use crate::test_support::test_library;
 
     #[test]
     fn the_command_returns_the_core_view() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let note = library.create_note("Notes", "Hello").unwrap().id;
         assert_eq!(
             source_knowledge(&library, note).unwrap(),

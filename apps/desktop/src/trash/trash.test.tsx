@@ -14,12 +14,14 @@ import type { TrashedSource } from './api';
 import { SourceMenu } from './SourceMenu';
 import { TrashList, daysLeft } from './TrashList';
 import { useMoveToTrash } from './useTrash';
+import { commands, fakeCore, unexpected } from '../test/core';
+import { sourceRow } from '../test/fixtures';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.now();
 
 /** A core in memory, behind the same commands as `notes.rs` and `trash.rs`. */
-const core = vi.hoisted(() => ({
+const core = {
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   rows: [] as SourceRow[],
   trash: [] as TrashedSource[],
@@ -39,8 +41,10 @@ const core = vi.hoisted(() => ({
   deleteFails: null as string | null,
   /** How many days the core keeps a source in the trash. */
   retentionDays: 30,
-}));
+};
 
+// Not the shared `eventModule`: the core itself announces each move in or out of the trash,
+// from inside the command, with revisions counted from each new listener.
 vi.mock('@tauri-apps/api/event', () => ({
   listen: async (name: string, handler: (event: unknown) => void) => {
     let revision = 0;
@@ -52,105 +56,93 @@ vi.mock('@tauri-apps/api/event', () => ({
   },
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => true,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
-    const id = args.id as string;
-    switch (cmd) {
-      case 'list_sources':
-        return Promise.resolve({ sources: core.rows, next: null });
-      case 'source_counts':
-        return Promise.resolve({
-          meetings: core.rows.filter((row) => row.kind === 'meeting').length,
-          notes: core.rows.filter((row) => row.kind === 'note').length,
-          withoutProject: core.rows.length,
-          trash: core.trash.length,
-          trashRetentionDays: core.retentionDays,
-        });
-      case 'trash_source': {
-        if (core.refuse) return Promise.reject(core.refuse);
-        const row = core.rows.find((candidate) => candidate.id === id);
-        if (!row) return Promise.reject('storage');
-        core.rows = core.rows.filter((candidate) => candidate.id !== id);
-        core.trash = [{ ...row, deletedAt: NOW, expiresAt: NOW + 30 * DAY }, ...core.trash];
-        core.notifyTrash();
-        return Promise.resolve();
-      }
-      case 'restore_source': {
-        if (core.restoreFails) return Promise.reject(core.restoreFails);
-        if (core.held.has(id)) return Promise.reject(new Error('held twice'));
-        const settle = (): Promise<void> => {
-          const row = core.trash.find((candidate) => candidate.id === id);
-          if (!row) return Promise.reject('storage');
-          core.trash = core.trash.filter((candidate) => candidate.id !== id);
-          core.rows = [...core.rows, row];
-          core.notifyTrash();
-          return Promise.resolve();
-        };
-        if (core.holdRestore) {
-          return new Promise<void>((resolve, reject) => {
-            core.held.set(id, () => settle().then(resolve, reject));
-          });
-        }
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
+
+fakeCore(core, (cmd, args) => {
+  const id = args.id as string;
+  switch (cmd) {
+    case 'list_sources':
+      return Promise.resolve({ sources: core.rows, next: null });
+    case 'source_counts':
+      return Promise.resolve({
+        meetings: core.rows.filter((row) => row.kind === 'meeting').length,
+        notes: core.rows.filter((row) => row.kind === 'note').length,
+        withoutProject: core.rows.length,
+        trash: core.trash.length,
+        trashRetentionDays: core.retentionDays,
+      });
+    case 'trash_source': {
+      if (core.refuse) return Promise.reject(core.refuse);
+      const row = core.rows.find((candidate) => candidate.id === id);
+      if (!row) return Promise.reject('storage');
+      core.rows = core.rows.filter((candidate) => candidate.id !== id);
+      core.trash = [{ ...row, deletedAt: NOW, expiresAt: NOW + 30 * DAY }, ...core.trash];
+      core.notifyTrash();
+      return Promise.resolve();
+    }
+    case 'restore_source': {
+      if (core.restoreFails) return Promise.reject(core.restoreFails);
+      if (core.held.has(id)) return Promise.reject(new Error('held twice'));
+      const settle = (): Promise<void> => {
         const row = core.trash.find((candidate) => candidate.id === id);
         if (!row) return Promise.reject('storage');
         core.trash = core.trash.filter((candidate) => candidate.id !== id);
         core.rows = [...core.rows, row];
         core.notifyTrash();
         return Promise.resolve();
-      }
-      case 'delete_source_for_good':
-        if (core.deleteFails) return Promise.reject(core.deleteFails);
-        core.trash = core.trash.filter((candidate) => candidate.id !== id);
-        core.notifyTrash();
-        return Promise.resolve();
-      case 'list_trash':
-        if (core.listFails) return Promise.reject('storage');
-        return Promise.resolve(core.trash);
-      case 'get_note':
-        if (core.noteReadFails) return Promise.reject('storage');
-        return Promise.resolve({
-          id,
-          title: '',
-          body: 'not read for its name',
-          versionNumber: 1,
-          occurredAt: NOW,
-          createdAt: NOW,
-          updatedAt: NOW,
-          name: core.noteNames.get(id) ?? null,
+      };
+      if (core.holdRestore) {
+        return new Promise<void>((resolve, reject) => {
+          core.held.set(id, () => settle().then(resolve, reject));
         });
-      default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
+      }
+      const row = core.trash.find((candidate) => candidate.id === id);
+      if (!row) return Promise.reject('storage');
+      core.trash = core.trash.filter((candidate) => candidate.id !== id);
+      core.rows = [...core.rows, row];
+      core.notifyTrash();
+      return Promise.resolve();
     }
-  }),
-}));
+    case 'delete_source_for_good':
+      if (core.deleteFails) return Promise.reject(core.deleteFails);
+      core.trash = core.trash.filter((candidate) => candidate.id !== id);
+      core.notifyTrash();
+      return Promise.resolve();
+    case 'list_trash':
+      if (core.listFails) return Promise.reject('storage');
+      return Promise.resolve(core.trash);
+    case 'get_note':
+      if (core.noteReadFails) return Promise.reject('storage');
+      return Promise.resolve({
+        id,
+        title: '',
+        body: 'not read for its name',
+        versionNumber: 1,
+        occurredAt: NOW,
+        createdAt: NOW,
+        updatedAt: NOW,
+        name: core.noteNames.get(id) ?? null,
+      });
+    default:
+      return unexpected(cmd);
+  }
+});
 
-function row(overrides: Partial<SourceRow> & Pick<SourceRow, 'id' | 'kind'>): SourceRow {
-  return {
-    title: '',
-    occurredAt: NOW,
-    updatedAt: NOW,
-    preview: null,
-    status: overrides.kind === 'meeting' ? 'ready' : null,
-    durationMs: null,
-    trashBlocked: null,
-    projectIds: [],
-    ...overrides,
-  };
-}
-
-const SYNC = row({ id: 'm1', kind: 'meeting', title: 'Roadmap sync' });
-const BUSY = row({
+const SYNC = sourceRow(NOW, { projectIds: [], id: 'm1', kind: 'meeting', title: 'Roadmap sync' });
+const BUSY = sourceRow(NOW, {
+  projectIds: [],
   id: 'm2',
   kind: 'meeting',
   title: 'Weekly',
   status: 'processing',
   trashBlocked: 'transcribing',
 });
-const NOTE = row({ id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
-
-const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+const NOTE = sourceRow(NOW, {
+  projectIds: [],
+  id: 'n1',
+  kind: 'note',
+  preview: 'Ideas for the launch',
+});
 
 beforeEach(() => {
   core.calls.length = 0;

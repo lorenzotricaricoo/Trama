@@ -31,6 +31,10 @@ thiserror = "2"
 unic-langid = { version = "0.9", features = ["macros"] }
 ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier"] }
 uuid = { version = "1.29", features = ["v7", "serde"] }
+# The TypeScript types of what the desktop app sends to its frontend (#247). Only behind
+# the `specta` feature, which the desktop crate turns on for its tests alone: neither the
+# core nor the app links it at run time.
+specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
@@ -48,6 +52,9 @@ security-framework = "3.7"
 # ScreenCaptureKit fallback for system audio, used only when the Core Audio process tap
 # cannot be created. Off by default: it links a Swift bridge (see build.rs).
 screencapturekit = ["dep:screencapturekit"]
+# `specta::Type` on the types that cross to the desktop frontend, for the generated
+# TypeScript bindings (`apps/desktop/src/bindings.ts`, see docs/development/bindings.md).
+specta = ["dep:specta"]
 
 [build-dependencies]
 sha2 = "0.11"

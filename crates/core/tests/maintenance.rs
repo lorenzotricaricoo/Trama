@@ -5,74 +5,42 @@
 
 mod common;
 
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
+use common::events::Events;
+use common::events::observe_knowledge;
 use common::http::{MockServer, Recorded, Reply};
+use common::knowledge::fields;
+use common::llm::{MODEL, chat_reply, config, context_window, mock_provider};
 use common::{DAY, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Maintain;
 use trama_core::curator::maintain::{self, MAINTAIN_AFTER_CURATIONS};
-use trama_core::jobs::{EventSink, JobEvent, Runner, SharedLibrary, lock};
-use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::jobs::{Runner, SharedLibrary, lock};
+use trama_core::providers::{self, MemorySecrets};
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-maintenance-0123";
-const MODEL: &str = "cheap-model";
-const PATIENCE: Duration = Duration::from_secs(15);
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
-
-struct Events(Receiver<JobEvent>);
 
 impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
     /// Waits until the maintenance pass `id` finishes, or is paused by the budget, and
     /// returns it. Other passes are skipped: the runner's first sweep may queue and finish
     /// one of its own first.
     #[track_caller]
     fn pass_settles(&self, id: Id) -> Job {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
         // A pass resumed after a pause is queued with the pause's code until it runs.
         let mut ran = false;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("the pass did not finish; seen: {seen:#?}");
-            };
+        let seen = self.wait_until("the pass did not finish", |event| {
             ran |= event.job.id == id && event.job.state == JobState::Running;
             let paused = ran
                 && event.job.state == JobState::Queued
                 && event.job.error_code.as_deref() == Some(JOB_ERROR_BUDGET_EXCEEDED);
-            let done = event.job.id == id
+            event.job.id == id
                 && event.progress.is_none()
-                && (paused || matches!(event.job.state, JobState::Done | JobState::Failed));
-            if done {
-                return event.job;
-            }
-            seen.push(event);
-        }
+                && (paused || matches!(event.job.state, JobState::Done | JobState::Failed))
+        });
+        seen.last().unwrap().job.clone()
     }
 }
 
@@ -94,29 +62,14 @@ impl Setup {
         let (dir, clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
         if with_model {
-            let provider = providers::add_provider(
+            let provider = mock_provider(
                 &mut library,
-                secrets.as_ref(),
-                &NewProvider {
-                    name: "Mock".into(),
-                    base_url: server.url(),
-                    needs_key: true,
-                },
-                Some(&Secret::new(KEY)),
-            )
-            .unwrap();
-            library
-                .replace_catalog(
-                    provider.id,
-                    &[CatalogEntry {
-                        model_id: MODEL.into(),
-                        limits: ModelLimits {
-                            context_tokens: Some(context),
-                            max_output_tokens: None,
-                        },
-                    }],
-                )
-                .unwrap();
+                &secrets,
+                server,
+                KEY,
+                &[MODEL],
+                context_window(context),
+            );
             library
                 .set_task_model(ModelTask::Extraction, provider.id, MODEL)
                 .unwrap();
@@ -149,10 +102,6 @@ impl Setup {
         runner.stop();
         job
     }
-}
-
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
 }
 
 fn created(library: &mut Library, change: NewChange) -> Id {
@@ -249,16 +198,10 @@ fn item(
     )
 }
 
+/// A chat completion with `content` as JSON. Not the shared `llm::chat`: this file's
+/// replies report their own token counts (300 in, 60 out).
 fn chat(content: &Value) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": "m",
-            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 300, "completion_tokens": 60}
-        })
-        .to_string(),
-    )
+    chat_reply("m", &content.to_string(), "stop", 300, 60)
 }
 
 /// The candidates of a maintenance request.
@@ -1014,21 +957,13 @@ fn diagnostics_do_not_contain_provider_or_source_data() {
     );
 }
 
-/// What the library reports to the `knowledge` event of the app, in order.
-type Seen = Arc<Mutex<Vec<(u64, Vec<KnowledgeKind>)>>>;
-
 /// The maintenance pass tells the screens about the doubts it asks (#197).
 #[test]
 fn the_pass_tells_the_screens_about_its_doubts() {
     let server = MockServer::start_with(judge);
     let setup = Setup::new(&server, true);
     two_espositos(&mut setup.lib());
-    let seen: Seen = Arc::default();
-    let sink = Arc::clone(&seen);
-    setup
-        .lib()
-        .observe_knowledge(move |revision, kinds| sink.lock().unwrap().push((revision, kinds)))
-        .unwrap();
+    let seen = observe_knowledge(&mut setup.lib());
 
     assert_eq!(setup.pass().state, JobState::Done);
 

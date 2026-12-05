@@ -23,18 +23,22 @@ pub fn person_history(library: &Library, id: Id) -> CommandResult<Vec<HistoryEnt
     Ok(history::person_history(library, id)?)
 }
 
+/// A note sent about something that is not a project, a person or an item.
+pub const INVALID_TARGET: &str = "invalid_target";
+
 /// What a note is about, as the frontend names it.
 fn note_target(kind: &str) -> CommandResult<TargetKind> {
     match kind {
         "project" => Ok(TargetKind::Project),
         "person" => Ok(TargetKind::Person),
         "item" => Ok(TargetKind::Item),
-        _ => Err(CommandError::new("invalid_target")),
+        _ => Err(CommandError::new(INVALID_TARGET)),
     }
 }
 
 /// The history of a project page.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_project_history(app: AppHandle, id: String) -> CommandResult<Vec<HistoryEntry>> {
     let id = parse_id(&id)?;
     with_library(app, move |library| project_history(library, id)).await
@@ -42,6 +46,7 @@ pub async fn get_project_history(app: AppHandle, id: String) -> CommandResult<Ve
 
 /// The history of a person page.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_person_history(app: AppHandle, id: String) -> CommandResult<Vec<HistoryEntry>> {
     let id = parse_id(&id)?;
     with_library(app, move |library| person_history(library, id)).await
@@ -49,6 +54,7 @@ pub async fn get_person_history(app: AppHandle, id: String) -> CommandResult<Vec
 
 /// Redoes an undone change (from the history, or the *Redo* of a notice).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn redo_change(app: AppHandle, change_id: String) -> CommandResult<()> {
     let id = parse_id(&change_id)?;
     with_library(app, move |library| {
@@ -60,6 +66,7 @@ pub async fn redo_change(app: AppHandle, change_id: String) -> CommandResult<()>
 
 /// Closes an action by hand, or opens it again; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn set_action_closed(
     app: AppHandle,
     id: String,
@@ -74,6 +81,7 @@ pub async fn set_action_closed(
 
 /// Writes a note for the curator; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn add_curator_note(
     app: AppHandle,
     target_kind: String,
@@ -89,6 +97,7 @@ pub async fn add_curator_note(
 
 /// Changes the text of a note for the curator; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn edit_curator_note(
     app: AppHandle,
     id: String,
@@ -103,6 +112,7 @@ pub async fn edit_curator_note(
 
 /// Removes a note for the curator; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn remove_curator_note(app: AppHandle, id: String) -> CommandResult<String> {
     let id = parse_id(&id)?;
     with_library(app, move |library| {
@@ -116,13 +126,13 @@ mod tests {
     //! The view itself is tested in the core (`crates/core/tests/views*.rs`); here, that
     //! the command returns the core's view, and its error codes.
     use super::*;
+    use crate::test_support::test_library;
     use serde_json::json;
     use trama_core::storage::{Actor, NewChange};
 
     #[test]
     fn the_commands_return_the_core_views() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let create = |library: &mut Library, kind, name: &str| {
             let fields = json!({ "name": name }).as_object().unwrap().clone();
             library

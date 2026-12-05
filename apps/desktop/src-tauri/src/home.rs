@@ -17,6 +17,7 @@ pub fn home(library: &Library, week_start: Timestamp, now: Timestamp) -> Command
 
 /// The phase 2 tiles of Home; `week_start` is the start of this week in the user's zone.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_home(app: AppHandle, week_start: i64) -> CommandResult<Home> {
     with_library(app, move |library| {
         let now = library.now();
@@ -30,11 +31,11 @@ mod tests {
     //! The view itself is tested in the core (`crates/core/tests/views*.rs`); here, that
     //! the command returns the core's view, and its error codes.
     use super::*;
+    use crate::test_support::test_library;
 
     #[test]
     fn the_command_returns_the_core_view() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let library = Library::open(dir.path()).unwrap();
+        let (_dir, library) = test_library();
         let now = library.now();
         assert_eq!(
             home(&library, 0, now).unwrap(),
