@@ -45,6 +45,7 @@ pub fn library() -> (TempDir, ManualClock, Library) {
     (dir, clock, library)
 }
 
+pub mod events;
 pub mod http;
 
 /// The words of `text` of 4 letters or more, in lowercase: what the user or a provider

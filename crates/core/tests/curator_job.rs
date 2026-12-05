@@ -5,16 +5,17 @@
 mod common;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use common::events::{Events, PATIENCE};
 use common::http::{MockServer, Recorded, Reply};
 use common::{MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Curate;
-use trama_core::jobs::{EventSink, JobEvent, JobHandler, Runner, SharedLibrary, lock};
+use trama_core::jobs::{JobEvent, JobHandler, Runner, SharedLibrary, lock};
 use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
 use trama_core::storage::*;
 use trama_core::summary::Summarize;
@@ -24,7 +25,6 @@ const KEY: &str = "sk-test-curator-job-0123";
 const UNCALIBRATED: &str = "cheap-model";
 /// Calibrated: the review threshold is 0.8.
 const CALIBRATED: &str = "claude-haiku-5-5";
-const PATIENCE: Duration = Duration::from_secs(15);
 
 fn config() -> ClientConfig {
     ClientConfig {
@@ -35,53 +35,6 @@ fn config() -> ClientConfig {
             max_delay: Duration::from_millis(5),
             ..RetryPolicy::default()
         },
-    }
-}
-
-/// Events from a runner, and a way to wait for one.
-struct Events(Receiver<JobEvent>);
-
-impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
-    #[track_caller]
-    fn wait_for(&self, want: impl Fn(&JobEvent) -> bool) -> Vec<JobEvent> {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("event not received; seen: {seen:#?}");
-            };
-            let done = want(&event);
-            seen.push(event);
-            if done {
-                return seen;
-            }
-        }
-    }
-
-    /// Waits until a curate job finishes or waits in the queue after an attempt.
-    #[track_caller]
-    fn curation_settles(&self) -> Job {
-        let seen = self.wait_for(|e| {
-            e.job.kind == JobKind::Curate
-                && e.progress.is_none()
-                && match e.job.state {
-                    JobState::Done | JobState::Failed => true,
-                    // Back in the queue after an attempt: retried later, or paused.
-                    JobState::Queued => e.job.error_code.is_some(),
-                    _ => false,
-                }
-        });
-        seen.last().unwrap().job.clone()
     }
 }
 

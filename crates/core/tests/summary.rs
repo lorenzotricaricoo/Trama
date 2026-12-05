@@ -4,21 +4,23 @@
 mod common;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use common::events::Events;
 use common::http::{MockServer, Recorded, Reply};
 use common::{ManualClock, library};
 use serde_json::json;
 use tempfile::TempDir;
-use trama_core::jobs::{EventSink, JobContext, JobError, JobEvent, JobHandler, Runner, lock};
+use trama_core::jobs::{JobContext, JobError, JobEvent, JobHandler, Runner, lock};
 use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
 use trama_core::storage::*;
 use trama_core::summary::{self, PROMPT_VERSION, Summarize};
 
 const KEY: &str = "sk-test-summary-0123";
 const MODEL: &str = "cheap-model";
+/// How long to wait for an event here: this file kept its own wait, not
+/// `common::events::PATIENCE` (15 s), when the event helpers were shared.
 const PATIENCE: Duration = Duration::from_secs(10);
 
 fn config() -> ClientConfig {
@@ -463,38 +465,6 @@ fn provider_failures_keep_their_codes() {
 
 // --- As a job ---
 
-/// Events from a runner, and a way to wait for one.
-struct Events(Receiver<JobEvent>);
-
-impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
-    /// Waits for an event matching `want`, returning every event seen up to it.
-    #[track_caller]
-    fn wait_for(&self, want: impl Fn(&JobEvent) -> bool) -> Vec<JobEvent> {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("event not received; seen: {seen:#?}");
-            };
-            let done = want(&event);
-            seen.push(event);
-            if done {
-                return seen;
-            }
-        }
-    }
-}
-
 fn summary_settles(event: &JobEvent) -> bool {
     event.job.kind == JobKind::Summarize
         && event.progress.is_none()
@@ -532,7 +502,7 @@ fn a_transcription_queues_the_summary() {
         .set_meeting_status(id, MeetingStatus::Processing, None)
         .unwrap();
     let library = Arc::new(Mutex::new(library));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(
         Arc::clone(&library),
         vec![Arc::new(FakeTranscription), Arc::new(summarize)],
@@ -570,7 +540,7 @@ fn regenerating_keeps_a_title_written_by_the_user() {
     let (_dir, _clock, mut library, summarize) = configured(&server, 100_000, None);
     let (id, _) = meeting(&mut library, &short_transcript());
     let library = Arc::new(Mutex::new(library));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(Arc::clone(&library), vec![Arc::new(summarize)], sink);
 
     summary::regenerate(&runner, id).unwrap();
@@ -612,7 +582,7 @@ fn failures_end_in_the_job_with_a_code() {
     let (id, _) = meeting(&mut library, &short_transcript());
     let waiting = library.create_meeting("it", ManualClock::START).unwrap().id;
     let library = Arc::new(Mutex::new(library));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(Arc::clone(&library), vec![Arc::new(summarize)], sink);
 
     // A permanent error fails the job at once, with its code.
@@ -658,7 +628,7 @@ fn a_meeting_without_a_summary_model_is_still_ready() {
     library.clear_task_model(ModelTask::Summary).unwrap();
     let (id, _) = meeting(&mut library, &short_transcript());
     let library = Arc::new(Mutex::new(library));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(Arc::clone(&library), vec![Arc::new(summarize)], sink);
 
     let job = summary::regenerate(&runner, id).unwrap();
@@ -692,7 +662,7 @@ fn a_cancelled_summary_is_not_stored() {
     let (cancelled, _) = meeting(&mut library, &short_transcript());
     let (next, _) = meeting(&mut library, &short_transcript());
     let library = Arc::new(Mutex::new(library));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(Arc::clone(&library), vec![Arc::new(summarize)], sink);
 
     let job = summary::regenerate(&runner, cancelled).unwrap();
@@ -730,7 +700,7 @@ fn a_summary_cancelled_while_queued_lets_the_curator_read_the_meeting() {
     let (_dir, _clock, mut library, _summarize) = configured(&server, 100_000, None);
     let (id, _) = meeting(&mut library, &short_transcript());
     let library = Arc::new(Mutex::new(library));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     // No handler: the summary stays queued until it is cancelled.
     let runner = Runner::start(Arc::clone(&library), vec![], sink);
     let job = runner.enqueue(JobKind::Summarize, id).unwrap();

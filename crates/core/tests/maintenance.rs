@@ -5,23 +5,22 @@
 
 mod common;
 
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use common::events::Events;
 use common::http::{MockServer, Recorded, Reply};
 use common::{DAY, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Maintain;
 use trama_core::curator::maintain::{self, MAINTAIN_AFTER_CURATIONS};
-use trama_core::jobs::{EventSink, JobEvent, Runner, SharedLibrary, lock};
+use trama_core::jobs::{Runner, SharedLibrary, lock};
 use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-maintenance-0123";
 const MODEL: &str = "cheap-model";
-const PATIENCE: Duration = Duration::from_secs(15);
 
 fn config() -> ClientConfig {
     ClientConfig {
@@ -35,44 +34,24 @@ fn config() -> ClientConfig {
     }
 }
 
-struct Events(Receiver<JobEvent>);
-
 impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
     /// Waits until the maintenance pass `id` finishes, or is paused by the budget, and
     /// returns it. Other passes are skipped: the runner's first sweep may queue and finish
     /// one of its own first.
     #[track_caller]
     fn pass_settles(&self, id: Id) -> Job {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
         // A pass resumed after a pause is queued with the pause's code until it runs.
         let mut ran = false;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("the pass did not finish; seen: {seen:#?}");
-            };
+        let seen = self.wait_until("the pass did not finish", |event| {
             ran |= event.job.id == id && event.job.state == JobState::Running;
             let paused = ran
                 && event.job.state == JobState::Queued
                 && event.job.error_code.as_deref() == Some(JOB_ERROR_BUDGET_EXCEEDED);
-            let done = event.job.id == id
+            event.job.id == id
                 && event.progress.is_none()
-                && (paused || matches!(event.job.state, JobState::Done | JobState::Failed));
-            if done {
-                return event.job;
-            }
-            seen.push(event);
-        }
+                && (paused || matches!(event.job.state, JobState::Done | JobState::Failed))
+        });
+        seen.last().unwrap().job.clone()
     }
 }
 

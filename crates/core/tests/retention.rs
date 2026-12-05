@@ -4,15 +4,17 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use common::events::Events;
 use common::{DAY, ManualClock, library};
 use tempfile::TempDir;
 use trama_core::jobs::*;
 use trama_core::storage::*;
 
+/// How long to wait for an event here: this file kept its own wait, not
+/// `common::events::PATIENCE` (15 s), when the event helpers were shared.
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A recorded meeting with two tracks and a timing file on disk, not transcribed yet.
@@ -96,46 +98,29 @@ fn put_on_hold(dir: &TempDir, clock: &ManualClock, library: Library, id: Id) -> 
     Library::open_with_clock(dir.path(), Box::new(clock.clone())).unwrap()
 }
 
-struct Events(Receiver<JobEvent>);
-
 impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
     /// Waits until the audio of `id` was deleted by a job.
     #[track_caller]
     fn wait_for_deletion(&self, id: Id) -> Job {
-        let deadline = Instant::now() + PATIENCE;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let event = self
-                .0
-                .recv_timeout(left)
-                .expect("the audio was not deleted");
-            if event.job.kind == JobKind::DeleteAudio
+        self.wait_until("the audio was not deleted", |event| {
+            event.job.kind == JobKind::DeleteAudio
                 && event.job.target_id == Some(id)
                 && event.job.state == JobState::Done
-            {
-                return event.job;
-            }
-        }
+        })
+        .pop()
+        .unwrap()
+        .job
     }
 
     /// True when no event arrives for a moment.
     fn quiet(&self) -> bool {
-        self.0.recv_timeout(Duration::from_millis(300)).is_err()
+        self.next_within(Duration::from_millis(300)).is_none()
     }
 }
 
 fn start(library: Library) -> (SharedLibrary, Runner, Events) {
     let library = Arc::new(Mutex::new(library));
-    let (sink, events) = Events::sink();
+    let (sink, events) = Events::sink_with(PATIENCE);
     let runner = Runner::start(Arc::clone(&library), vec![Arc::new(DeleteAudio)], sink);
     (library, runner, events)
 }
@@ -337,7 +322,7 @@ fn audio_on_hold_waits_for_the_user_to_confirm() {
     let (shared, runner, events) = start(library);
     let job = runner.enqueue(JobKind::DeleteAudio, id).unwrap();
     let done = loop {
-        let event = events.0.recv_timeout(PATIENCE).unwrap();
+        let event = events.next_within(PATIENCE).unwrap();
         if event.job.id == job.id && !event.job.is_active() && event.progress.is_none() {
             break event.job;
         }
@@ -371,7 +356,7 @@ fn a_job_no_longer_due_keeps_the_audio() {
     let (library, runner, events) = start(library);
     let job = runner.enqueue(JobKind::DeleteAudio, id).unwrap();
     let done = loop {
-        let event = events.0.recv_timeout(PATIENCE).unwrap();
+        let event = events.next_within(PATIENCE).unwrap();
         if event.job.id == job.id && !event.job.is_active() && event.progress.is_none() {
             break event.job;
         }

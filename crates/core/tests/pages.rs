@@ -7,22 +7,21 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use common::events::{Events, PATIENCE};
 use common::http::{MockServer, Recorded, Reply};
 use common::{MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::pages::{self, PAGE_PROMPT_VERSION, WritePage, parse_body};
-use trama_core::jobs::{EventSink, JobEvent, JobHandler, Runner, SharedLibrary, lock};
+use trama_core::jobs::{JobHandler, Runner, SharedLibrary, lock};
 use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-pages-0123";
 const WRITER: &str = "strong-model";
-const PATIENCE: Duration = Duration::from_secs(15);
 
 fn config() -> ClientConfig {
     ClientConfig {
@@ -36,40 +35,20 @@ fn config() -> ClientConfig {
     }
 }
 
-struct Events(Receiver<JobEvent>);
-
 impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
     /// Waits until a `write_page` job is over (done, failed or back in the queue).
     #[track_caller]
     fn page_written(&self) -> Job {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("write_page did not finish; seen: {seen:#?}");
-            };
-            let over = event.job.kind == JobKind::WritePage
+        let seen = self.wait_until("write_page did not finish", |event| {
+            event.job.kind == JobKind::WritePage
                 && event.progress.is_none()
                 && match event.job.state {
                     JobState::Done | JobState::Failed => true,
                     JobState::Queued => event.job.error_code.is_some(),
                     _ => false,
-                };
-            if over {
-                return event.job;
-            }
-            seen.push(event.job);
-        }
+                }
+        });
+        seen.last().unwrap().job.clone()
     }
 }
 
@@ -1150,7 +1129,7 @@ fn a_cancelled_write_stores_no_version() {
     setup.clock.advance(PAGE_WRITE_DELAY_MS);
     let (runner, events) = setup.start();
     let running = loop {
-        let event = events.0.recv_timeout(PATIENCE).expect("no page job ran");
+        let event = events.next_within(PATIENCE).expect("no page job ran");
         if event.job.kind == JobKind::WritePage && event.job.state == JobState::Running {
             break event.job;
         }

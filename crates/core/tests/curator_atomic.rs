@@ -5,23 +5,22 @@
 mod common;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use common::events::{Events, PATIENCE};
 use common::http::{MockServer, Recorded, Reply};
 use common::{ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Curate;
-use trama_core::jobs::{EventSink, JobEvent, JobHandler, Runner, SharedLibrary, lock};
+use trama_core::jobs::{JobHandler, Runner, SharedLibrary, lock};
 use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-curator-atomic-0123";
 /// Not calibrated: the review threshold is 0.9.
 const MODEL: &str = "cheap-model";
-const PATIENCE: Duration = Duration::from_secs(15);
 
 fn config() -> ClientConfig {
     ClientConfig {
@@ -32,44 +31,6 @@ fn config() -> ClientConfig {
             max_delay: Duration::from_millis(5),
             ..RetryPolicy::default()
         },
-    }
-}
-
-/// Events from a runner, and a way to wait for a curation to settle.
-struct Events(Receiver<JobEvent>);
-
-impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
-    /// Waits until a curate job finishes or waits in the queue after an attempt.
-    #[track_caller]
-    fn curation_settles(&self) -> Job {
-        let deadline = Instant::now() + PATIENCE;
-        let mut seen = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("event not received; seen: {seen:#?}");
-            };
-            let done = event.job.kind == JobKind::Curate
-                && event.progress.is_none()
-                && match event.job.state {
-                    JobState::Done | JobState::Failed => true,
-                    JobState::Queued => event.job.error_code.is_some(),
-                    _ => false,
-                };
-            if done {
-                return event.job;
-            }
-            seen.push(event);
-        }
     }
 }
 

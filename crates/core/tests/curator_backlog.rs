@@ -6,22 +6,24 @@
 mod common;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use common::events::Events;
 use common::http::{MockServer, Recorded, Reply};
 use common::{DAY, MINUTE, ManualClock};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Curate;
-use trama_core::jobs::{EventSink, JobEvent, JobHandler, Runner, SharedLibrary, lock, next_month};
+use trama_core::jobs::{JobEvent, JobHandler, Runner, SharedLibrary, lock, next_month};
 use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
 use trama_core::storage::*;
 use trama_core::summary::Summarize;
 
 const KEY: &str = "sk-test-curator-backlog-0123";
 const MODEL: &str = "cheap-model";
+/// How long to wait for an event here: this file kept its own wait, not
+/// `common::events::PATIENCE` (15 s), when the event helpers were shared.
 const PATIENCE: Duration = Duration::from_secs(30);
 /// When the meetings of the phase 1 library took place: before the clock's start.
 const LONG_AGO: Timestamp = ManualClock::START - 60 * DAY;
@@ -38,39 +40,26 @@ fn config() -> ClientConfig {
     }
 }
 
-/// Events from a runner, and a way to wait for them.
-struct Events(Receiver<JobEvent>);
+trait Finished {
+    fn is_finished(&self) -> bool;
+}
+
+impl Finished for JobState {
+    fn is_finished(&self) -> bool {
+        matches!(
+            self,
+            JobState::Done | JobState::Failed | JobState::Cancelled
+        )
+    }
+}
 
 impl Events {
-    fn sink() -> (Arc<dyn EventSink>, Self) {
-        let (tx, rx) = channel();
-        let tx = Mutex::new(tx);
-        let sink = move |event: JobEvent| {
-            let _ = tx.lock().unwrap().send(event);
-        };
-        (Arc::new(sink), Self(rx))
-    }
-
-    #[track_caller]
-    fn wait_for(&self, want: impl Fn(&JobEvent) -> bool) -> JobEvent {
-        let deadline = Instant::now() + PATIENCE;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let Ok(event) = self.0.recv_timeout(left) else {
-                panic!("event not received");
-            };
-            if want(&event) {
-                return event;
-            }
-        }
-    }
-
     /// Waits until `count` curate jobs are done; returns their targets in order.
     #[track_caller]
     fn curations_done(&self, count: usize) -> Vec<Id> {
         let mut done = Vec::new();
         while done.len() < count {
-            let event = self.wait_for(|e| {
+            let event = self.wait_for_one(|e| {
                 e.job.kind == JobKind::Curate && e.progress.is_none() && e.job.state.is_finished()
             });
             assert_eq!(event.job.state, JobState::Done, "{:?}", event.job);
@@ -82,26 +71,13 @@ impl Events {
     /// Waits until a curate job goes back to the queue with an error (paused).
     #[track_caller]
     fn curation_waits(&self) -> Job {
-        self.wait_for(|e| {
+        self.wait_for_one(|e| {
             e.job.kind == JobKind::Curate
                 && e.progress.is_none()
                 && e.job.state == JobState::Queued
                 && e.job.error_code.is_some()
         })
         .job
-    }
-}
-
-trait Finished {
-    fn is_finished(&self) -> bool;
-}
-
-impl Finished for JobState {
-    fn is_finished(&self) -> bool {
-        matches!(
-            self,
-            JobState::Done | JobState::Failed | JobState::Cancelled
-        )
     }
 }
 
@@ -184,7 +160,7 @@ impl Setup {
     }
 
     fn start(&self) -> (Runner, Events) {
-        let (sink, events) = Events::sink();
+        let (sink, events) = Events::sink_with(PATIENCE);
         let runner = Runner::start(Arc::clone(&self.library), self.handlers(), sink);
         (runner, events)
     }
@@ -193,7 +169,7 @@ impl Setup {
     /// first `curate` job, before the job reads anything: the runner announces a job it
     /// claimed (progress 0) without the library lock, before it calls the handler.
     fn start_trashing_when_claimed(&self, source: Id) -> (Runner, Events) {
-        let (sink, events) = Events::sink();
+        let (sink, events) = Events::sink_with(PATIENCE);
         let library = Arc::clone(&self.library);
         let once = AtomicBool::new(false);
         let trashing = move |event: JobEvent| {
@@ -907,7 +883,7 @@ fn version(library: &Library, source: Id) -> Id {
 /// Waits until the curate job of `source` is running.
 #[track_caller]
 fn wait_until_running(events: &Events, source: Id) {
-    events.wait_for(|e| {
+    events.wait_for_one(|e| {
         e.job.kind == JobKind::Curate
             && e.job.state == JobState::Running
             && e.job.target_id == Some(source)
@@ -1424,7 +1400,7 @@ fn unreadable_reread_marker_does_not_start_another_pass() {
 fn curation_settles(events: &Events, source: Id) -> Job {
     wait_until_running(events, source);
     events
-        .wait_for(|e| {
+        .wait_for_one(|e| {
             e.job.kind == JobKind::Curate
                 && e.job.target_id == Some(source)
                 && e.progress.is_none()
