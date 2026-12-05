@@ -458,8 +458,17 @@ pub(crate) fn new_id() -> Id {
 /// Ids as a JSON list, for `IN (SELECT value FROM json_each(?n))`: one statement reads
 /// many records (#230).
 pub(super) fn id_list<'a>(ids: impl IntoIterator<Item = &'a Id>) -> String {
-    let ids: Vec<String> = ids.into_iter().map(Id::to_string).collect();
-    serde_json::Value::from(ids).to_string()
+    let mut out = String::from("[");
+    for (i, id) in ids.into_iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push('"');
+        out.push_str(&id.to_string());
+        out.push('"');
+    }
+    out.push(']');
+    out
 }
 
 #[cfg(test)]

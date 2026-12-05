@@ -14,6 +14,7 @@ import type { Translate } from '../i18n/catalogs';
 import { formatClock } from '../recording/format';
 import { useSourceFormat } from '../screens/sources';
 import { Hint } from '../ui/Hint';
+import { IconButton } from '../ui/IconButton';
 import { ArrowRightIcon, InfoIcon, SparkleIcon, XIcon } from '../ui/icons';
 import {
   getPersonHistory,
@@ -117,9 +118,7 @@ export function HistoryDrawer({
               </p>
             </div>
             <Hint label={t('history-close')} placement="bottom">
-              <Button className="icon-btn" aria-label={t('history-close')} onPress={onClose}>
-                <XIcon aria-hidden />
-              </Button>
+              <IconButton icon={XIcon} label={t('history-close')} onPress={onClose} />
             </Hint>
           </header>
           <div className="hd-filters">

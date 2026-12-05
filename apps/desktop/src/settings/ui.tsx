@@ -19,7 +19,38 @@ import {
 } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { CaretDownIcon, WarningIcon } from '../ui/icons';
-import type { StartupNotice } from './api';
+import { errorCode, type StartupNotice } from './api';
+
+/**
+ * Shows `next` at once (optimistic), saves with `save`, and restores the previous value via
+ * `rollback` if saving fails. `onError` surfaces the failure next to the control and is
+ * cleared when a new change is applied. The value updates immediately instead of waiting for
+ * the save to finish, which keeps the UI responsive.
+ */
+export async function saveOrRollback<T>({
+  next,
+  apply,
+  rollback,
+  save,
+  onError,
+}: {
+  next: T;
+  /** Show the new value at once. */
+  apply: (next: T) => void;
+  /** Put back the previous value when saving fails. */
+  rollback: () => void;
+  save: () => Promise<void>;
+  onError: (code: string | null) => void;
+}): Promise<void> {
+  onError(null);
+  apply(next);
+  try {
+    await save();
+  } catch (error) {
+    rollback();
+    onError(errorCode(error));
+  }
+}
 
 /** Translates an error code: a settings message, a provider message, or a generic one. */
 export function useErrorText() {

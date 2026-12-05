@@ -84,5 +84,5 @@ export function useSourceFormat() {
     [t],
   );
 
-  return { name, when, length, date: formats.date };
+  return useMemo(() => ({ name, when, length, date: formats.date }), [name, when, length, formats]);
 }

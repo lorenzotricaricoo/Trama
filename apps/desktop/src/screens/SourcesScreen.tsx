@@ -1,6 +1,5 @@
-import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Button,
   GridList,
@@ -124,7 +123,7 @@ function StatusChip({ row }: { row: SourceRow }) {
 }
 
 /** The projects of a source as chips (icon in the project's colour, name), or "no project". */
-export function ProjectChips({
+export const ProjectChips = memo(function ProjectChips({
   ids,
   projects,
   max = MAX_CHIPS,
@@ -173,7 +172,7 @@ export function ProjectChips({
       )}
     </span>
   );
-}
+});
 
 /**
  * Sources (flow F4): meetings and notes, newest first, with their projects, filters by kind,
@@ -235,7 +234,6 @@ export function SourcesScreen({
   const listQuery = useCoreQuery<SourcePage | null>(
     async () => {
       if (trash) return null;
-      if (!isTauri()) return { rows: [], next: null };
       if (pages.current.of !== filterKey) pages.current = { of: filterKey, count: 1 };
       const rows: SourceRow[] = [];
       let next: SourceCursor | null = null;
@@ -253,19 +251,18 @@ export function SourcesScreen({
       return { rows, next };
     },
     [filterKey, trash],
-    { kinds: LISTED },
+    { kinds: LISTED, fallback: () => ({ rows: [], next: null }) },
   );
   // The counts of the filters, the trash's too.
-  const countsQuery = useCoreQuery(
-    () => (isTauri() ? sourceCounts(projectId ?? undefined) : Promise.resolve(null)),
-    [projectId],
-    { kinds: COUNTED },
-  );
+  const countsQuery = useCoreQuery(() => sourceCounts(projectId ?? undefined), [projectId], {
+    kinds: COUNTED,
+    fallback: null,
+  });
   // The search reads every kind: the filter and its counts work on the results.
   const searchQuery = useCoreQuery(
-    async () => (term && isTauri() ? { words: term, results: await searchSources(term) } : null),
+    async () => (term ? { words: term, results: await searchSources(term) } : null),
     [term],
-    { kinds: LISTED },
+    { kinds: LISTED, fallback: null },
   );
   // Another filter or other words keep the table until their first read arrives, so
   // typing or picking does not blank it.

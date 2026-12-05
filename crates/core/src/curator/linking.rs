@@ -27,9 +27,7 @@ use std::collections::HashSet;
 use super::prompt::{self, LinkRow, LinkView, LinkingReply, Step};
 use super::{Asker, Curation, MAX_HALVINGS, Owner, ProposedItem, SourceText, clamp, still_cut};
 use crate::jobs::JobError;
-use crate::providers::{
-    ErrorKind, JsonSchema, OutputLimit, budget, estimate_tokens, reply_tokens, usable_room,
-};
+use crate::providers::{ErrorKind, JsonSchema, OutputLimit, budget, estimate_tokens, reply_tokens};
 use crate::storage::{Id, ItemKind, ItemState};
 
 /// Longest linking reply asked for, in tokens.
@@ -194,7 +192,7 @@ pub fn link(
         .saturating_add(estimate_tokens(&header))
         .saturating_add(notes_tokens)
         .saturating_add(budget::allowance::LINKING);
-    let room = usable_room(context.saturating_sub(overhead).saturating_sub(output));
+    let room = super::input_room(context, overhead, output);
     // Half the room for the known items, the most recent first; the rest for the new
     // ones, in as many requests as needed.
     let (kept_known, used) = fit_known(known, room / 2);

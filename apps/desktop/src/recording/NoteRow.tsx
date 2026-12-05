@@ -1,8 +1,8 @@
 import { motion } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
-import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { duration, ease } from '../motion';
+import { IconButton } from '../ui/IconButton';
 import { CheckIcon, PencilSimpleIcon, TrashIcon, XIcon } from '../ui/icons';
 import type { RecordingNote } from './api';
 import { formatClock } from './format';
@@ -124,48 +124,44 @@ export function NoteRow({
             onKeyDown={onKey}
           />
           <span className="rec-note-acts">
-            <Button
+            <IconButton
+              icon={CheckIcon}
+              label={t('record-note-save')}
               className="rec-note-act"
-              aria-label={t('record-note-save')}
               // Pending, not disabled, while saved: a press leaves the focus here.
               isDisabled={pending !== 'edit' && (locked || !editing.trim())}
               isPending={pending === 'edit'}
               onPress={() => void actions.save()}
-            >
-              <CheckIcon aria-hidden />
-            </Button>
-            <Button
+            />
+            <IconButton
+              icon={XIcon}
+              label={t('record-note-cancel')}
               className="rec-note-act"
-              aria-label={t('record-note-cancel')}
               isDisabled={busy}
               onPress={actions.cancel}
-            >
-              <XIcon aria-hidden />
-            </Button>
+            />
           </span>
         </>
       ) : (
         <>
           <span className="rec-note-text">{note.text}</span>
           <span className="rec-note-acts">
-            <Button
+            <IconButton
+              icon={PencilSimpleIcon}
+              label={t('record-note-edit', { at })}
               className="rec-note-act"
-              aria-label={t('record-note-edit', { at })}
               isDisabled={locked}
               onPress={() => actions.edit(note)}
-            >
-              <PencilSimpleIcon aria-hidden />
-            </Button>
-            <Button
+            />
+            <IconButton
+              icon={TrashIcon}
+              label={t('record-note-delete', { at })}
               className="rec-note-act"
-              aria-label={t('record-note-delete', { at })}
               aria-describedby={failed ? problemId : undefined}
               isDisabled={pending !== 'delete' && locked}
               isPending={pending === 'delete'}
               onPress={() => actions.remove(note)}
-            >
-              <TrashIcon aria-hidden />
-            </Button>
+            />
           </span>
         </>
       )}

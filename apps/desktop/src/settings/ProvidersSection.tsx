@@ -17,6 +17,7 @@ import {
 import { useI18n } from '../i18n/I18nProvider';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { ReadFailed } from '../ui/ReadFailed';
+import { IconButton } from '../ui/IconButton';
 import {
   CaretDownIcon,
   CheckIcon,
@@ -371,13 +372,11 @@ function ProviderCard({
         >
           {t('settings-edit')}
         </Button>
-        <Button
-          className="icon-btn"
-          aria-label={t('settings-provider-remove', { name: provider.name })}
+        <IconButton
+          icon={TrashIcon}
+          label={t('settings-provider-remove', { name: provider.name })}
           onPress={() => setConfirmRemove(true)}
-        >
-          <TrashIcon aria-hidden />
-        </Button>
+        />
       </div>
       <div className="set-provider-foot">
         <span className="set-provider-key">
@@ -506,13 +505,11 @@ function ModelRow({
           </span>
         </span>
       </div>
-      <Button
-        className="icon-btn"
-        aria-label={t('settings-model-edit', { model: model.modelId })}
+      <IconButton
+        icon={PencilSimpleIcon}
+        label={t('settings-model-edit', { model: model.modelId })}
         onPress={onEdit}
-      >
-        <PencilSimpleIcon aria-hidden />
-      </Button>
+      />
     </li>
   );
 }

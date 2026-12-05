@@ -1,4 +1,3 @@
-import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
 import { useRef, useState } from 'react';
 import { Button, ListBox, ListBoxItem } from 'react-aria-components';
@@ -68,8 +67,9 @@ export default function PeopleScreen({
 }: PeopleScreenProps) {
   const { t } = useI18n();
   // Outside the app (a plain browser) there is no core to ask.
-  const query = useCoreQuery(() => (isTauri() ? listPeople() : Promise.resolve(null)), [], {
+  const query = useCoreQuery(() => listPeople(), [], {
     kinds: PEOPLE,
+    fallback: null,
   });
   // A failed read again keeps the list and the person open (with what is being written
   // on their page): the failure shows above them.

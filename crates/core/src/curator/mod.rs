@@ -104,6 +104,14 @@ pub const VERDICT_TOKENS: u32 = 80;
 /// Smallest room for source text in one request, in tokens.
 pub const MIN_INPUT_TOKENS: u32 = 1024;
 
+/// The room a step has for its request, in tokens: the model's context window less the
+/// prompt's overhead (system, schema, allowance…) and the reply asked for, with the
+/// [`usable_room`] reserve left free. The linking, maintenance and page steps all ask
+/// for room the same way.
+pub(crate) fn input_room(context: u32, overhead: u32, output: u32) -> u32 {
+    usable_room(context.saturating_sub(overhead).saturating_sub(output))
+}
+
 /// Source text of an extraction part, in percent of the extraction's output limit
 /// (counted by the [`Sizer`], per language). The reply quotes each item's
 /// evidence verbatim and adds its text and fields, so a dense stretch of a meeting can
@@ -996,19 +1004,25 @@ fn merge_items(items: Vec<ProposedItem>) -> Vec<ProposedItem> {
 /// confident copy stays, with a role if any copy has one.
 fn merge_people(people: Vec<ProposedPerson>) -> Vec<ProposedPerson> {
     let mut merged: Vec<ProposedPerson> = Vec::with_capacity(people.len());
+    // Index in `merged` of the kept entry for each folded name, so a person is
+    // matched in O(1) instead of scanning the whole merged list each time (which
+    // is O(n²) overall, checking every kept name on every call).
+    let mut by_name: HashMap<String, usize> = HashMap::with_capacity(people.len());
     for person in people {
-        match merged
-            .iter_mut()
-            .find(|kept| fold_name(&kept.name) == fold_name(&person.name))
-        {
-            Some(kept) => {
+        let folded = fold_name(&person.name);
+        match by_name.get(&folded).copied() {
+            Some(index) => {
+                let kept = &mut merged[index];
                 let role = kept.role.clone().or_else(|| person.role.clone());
                 if person.confidence > kept.confidence {
                     *kept = person;
                 }
                 kept.role = kept.role.clone().or(role);
             }
-            None => merged.push(person),
+            None => {
+                by_name.insert(folded, merged.len());
+                merged.push(person);
+            }
         }
     }
     merged

@@ -1,4 +1,3 @@
-import { isTauri } from '@tauri-apps/api/core';
 import { useState } from 'react';
 import { Button, GridList, GridListItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
@@ -41,8 +40,9 @@ const TRASH = ['trash'] as const;
 export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
   const { t } = useI18n();
   const format = useSourceFormat();
-  const query = useCoreQuery(() => (isTauri() ? listTrash() : Promise.resolve([])), [], {
+  const query = useCoreQuery(() => listTrash(), [], {
     kinds: TRASH,
+    fallback: [],
   });
   const rows = query.data;
   // The source the confirmation is about; kept while the dialog closes.

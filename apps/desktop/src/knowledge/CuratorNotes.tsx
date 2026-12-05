@@ -3,6 +3,7 @@ import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { ShowNotice } from '../shell/Notice';
 import { onMac } from '../shell/shortcuts';
+import { IconButton } from '../ui/IconButton';
 import { ChatTeardropTextIcon, CheckIcon, XIcon } from '../ui/icons';
 import {
   addCuratorNote,
@@ -159,13 +160,12 @@ export function CuratorNotes({
               <span>{t('note-composer-target')}</span>
               <span className="chip nt-target">{chip(composer.target)}</span>
               {composer.target.kind === 'item' && composer.editing === null && (
-                <Button
-                  className="icon-btn nt-cx"
-                  aria-label={t('note-composer-whole-page')}
+                <IconButton
+                  icon={XIcon}
+                  label={t('note-composer-whole-page')}
+                  className="nt-cx"
                   onPress={() => setComposer({ ...composer, target: pageTarget })}
-                >
-                  <XIcon aria-hidden />
-                </Button>
+                />
               )}
             </div>
             <textarea
