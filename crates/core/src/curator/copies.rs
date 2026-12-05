@@ -10,10 +10,26 @@
 //! deadline), and asks for the groups of labels that state the same fact. The source text
 //! itself is not sent.
 //!
-//! The model only proposes. A wrong fold deletes something true, which is worse than a
-//! copy, so code folds a proposed copy into the item that stays only when no check of
-//! [`guards`] refuses it, and otherwise leaves it as it is ([`Copies::refused`]; the
-//! evaluation records the first check that refused each, [`Refused`]). In this order:
+//! The model proposes and code checks. A wrong fold deletes something true, which is
+//! worse than a copy, so code folds a proposed copy into the item that stays only when no
+//! check of [`guards`] refuses it, and otherwise leaves it as it is ([`Copies::refused`];
+//! the evaluation records the first check that refused each, [`Refused`]).
+//!
+//! What the checks can and cannot catch. They catch a copy that differs from the item that
+//! stays in its **specifics**: a number or its unit, a name, a word of time, of scope or of
+//! change, a negation, the owner, the deadline, the project. They do **not** catch a copy
+//! about **another object**, or a reversal, said with common nouns: "Federico: inviare il
+//! preventivo del pilota con lo sconto" and "Federico: inviare la bozza del contratto di
+//! pilota", "Creare i quattro gruppi nella directory" and "Aprire la richiesta alla
+//! sicurezza per i gruppi", "Inviare il nome dell'header" and "Mandare la checklist, il nome
+//! dell'header e le date del freeze" pass every check. There the model's judgement is the
+//! only safeguard: a wrong proposal of that kind folds two facts into one. In the replay of
+//! the run of 3 December 2026 (no call), about one unique pair in six that passes every
+//! check is two facts by hand (#235). No check compares the content words themselves
+//! (rewordings share few, which is why the step exists); the paid run measures how often
+//! the model proposes such a pair.
+//!
+//! The checks, in this order:
 //!
 //! - **confidence**: the group's is at least [`guards::COPIES_THRESHOLD`] (0.9, fixed and
 //!   provisional), whatever the review threshold of the items;
@@ -31,42 +47,59 @@
 //! - **chain**: the same, and no two projects, between every item either side stands for
 //!   (it and the items the fold, or this step, folded into it before,
 //!   [`ProposedItem::folded`]);
-//! - **says_more**: the copy has no deadline or owner the item that stays lacks, and a
-//!   project on both sides or neither; into an earlier item, no reason or earlier decision
-//!   it lacks either;
-//! - **numbers**: every number of the copy is one of the item that stays, read one way
-//!   ("1.500" and "1500", "2,5" and "2.5", "40k", "quarantamila", "terza" as "3rd");
+//! - **says_more**: the copy has no deadline, owner or project the item that stays lacks
+//!   (what only the item that stays has is kept: no loss); into an earlier item, no reason
+//!   or earlier decision it lacks either;
+//! - **numbers**: the numbers, each with its unit ("20%", "20 euro", "€20" and "$20" are
+//!   four; "20 per cento" is "20%"), read one way ("1.500" and "1500", "2,5" and "2.5",
+//!   "40k", "quarantamila", "terza" as "3rd"): the same set when both say some, none in a
+//!   copy of an item that says none;
 //! - **names**: every name of the copy (a word written with a capital letter after the
 //!   first; a first word only when the source writes it so elsewhere, or it is a person's
 //!   or a project's name) is a word of the item that stays or of its owner, and when both
 //!   list two or more names the lists are the same;
-//! - **order**: the names and numbers both say come in the same order;
-//! - **scope**: every word of scope of the copy ("solo", "anche", "ogni", "only"…) is a
-//!   word of the item that stays;
-//! - **time**: a copy that says when ("entro", "prossimo", "fine mese", a month, a day,
-//!   "next week"…) says it with the same words of time;
-//! - **change_words**: both say the same words of change ("rimandato", "approvato",
-//!   "bocciato", "aumentare", "sale", "cancel"…), or none;
+//! - **order**: the names and numbers both say come in the same order; and when either
+//!   moves something ("spostare", "passare", "migrare"), so do the words both say ("dallo
+//!   staging alla produzione" is not "dalla produzione allo staging");
+//! - **scope**: every word of scope of the copy ("solo", "anche", "ogni", "più", "prima",
+//!   "only"…) is a word of the item that stays; when both say some, the same ones in the
+//!   same order, and none said of what the other says another of ("più personale e meno
+//!   consulenti" is not "meno personale e più consulenti");
+//! - **time**: a copy that says when says it with the same words of time: a month, a day,
+//!   "entro", a unit ("giorni" and "ore", "settimane" and "mesi" are two; "ora" is an hour
+//!   only after a number), and the words that say a time only near one ("prossimo",
+//!   "fine", "by", "end", "march"…) when one is near;
+//! - **change_words**: both say the same changes by class (postpone, cancel, approve,
+//!   reject, increase, decrease, remove, extend, replace, close…), or none: "slitta" and
+//!   "spostato" are one change, "accettata" and "respinta" two; words that confirm,
+//!   include or add what the item says are no change;
 //! - **lowers**: as in the fold, a copy of another kind the model was sure of does not
 //!   fold into a kind that has no item it was sure of.
 //!
 //! The item that stays is of the highest kind (action, requirement, decision): an earlier
 //! item first, then the most detailed text of that kind, the highest confidence, the one
 //! said first. It takes the highest confidence of the copies of its kind, the quote said
-//! first, and a reason or earlier decision a copy of its kind has and it lacks (never into
-//! an earlier item: says_more refuses that copy). The quotes of the copies are kept with
-//! it ([`ProposedItem::also_said`]): what the source said there is still shown, and a
-//! later read that finds one of those copies again finds this item.
+//! first (an earlier item keeps its own, by which a later read finds it), and a reason or
+//! earlier decision a copy of its kind has and it lacks (never into an earlier item:
+//! says_more refuses that copy). The quotes of the copies are kept with it
+//! ([`ProposedItem::also_said`]), and attached to it when it is an earlier item found
+//! again, once: what the source said there is still shown, and a later read that finds one
+//! of those copies again finds this item.
 //!
-//! What words cannot tell is left to the model: a change said with words outside these
-//! lists (an antonym the lists lack, "da remoto" then "in ufficio"), and a copy the model
-//! wrongly matched to an earlier item, which then carries its copies with it.
+//! Limits, left to the model: another object or a reversal said with common nouns (above);
+//! a change said with words outside these lists (an antonym the lists lack, "da remoto"
+//! then "in ufficio"); a copy the model wrongly matched to an earlier item, which then
+//! carries its copies with it; an item the user undid, found again, swallows the copies
+//! folded into it, which stay undone with it; a copy's reason is taken only when the item
+//! that stays has none, so a different reason is dropped with the copy; a copy of another
+//! kind is found again on a later read only among the items of its kind.
 //!
 //! The step is skipped, with no call, on a source read in one part, when there is nothing
 //! to compare (fewer than two kept items of a kind, and no requirement with a decision or
 //! an action), and above [`MAX_COPY_ITEMS`] items or the room of the context. A call that
-//! fails, is cut at its output limit or is refused by the budget leaves the run as the
-//! fold left it: the step never fails a source. Only a stop ends the run.
+//! fails, is cut at its output limit or is refused by the budget, or whose earlier items
+//! cannot be read (`earlier_items`, read only when the step is about to call), leaves the
+//! run as the fold left it: the step never fails a source. Only a stop ends the run.
 
 use std::collections::HashSet;
 

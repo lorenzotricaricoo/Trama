@@ -170,9 +170,32 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   sent: the items and their quotes are what the call compares, and the prompt says they
   are data, never instructions (#250). The prompt says that a later statement that
   changes, postpones, cancels, narrows or replaces an earlier one is not a copy. The model
-  only proposes; code folds a proposed copy only when no check refuses it, and otherwise
-  both stay. Each check is a function of `curator::copies::guards`, run in this order, and
-  the evaluation records the first that refused each copy:
+  proposes; code folds a proposed copy only when no check refuses it, and otherwise both
+  stay.
+
+  What the checks can and cannot catch. They catch a copy that differs in its
+  **specifics**: a number or its unit, a name, a word of time, scope or change, a
+  negation, the owner, the deadline, the project. They do **not** catch a copy about
+  **another object**, or a reversal, said with common nouns. These pass every check:
+  "Federico: inviare il preventivo del pilota con lo sconto" and "Federico: inviare la
+  bozza del contratto di pilota"; "Creare i quattro gruppi nella directory" and "Aprire la
+  richiesta alla sicurezza per i gruppi"; "Inviare il nome dell'header" and "Mandare la
+  checklist, il nome dell'header e le date del freeze". For the object of an item the
+  model's judgement is the only safeguard: a wrong proposal of that kind is not harmless,
+  it folds two facts into one. Measured without a call on the replay of the run of 3
+  December 2026 (every pair the evaluation counts as a copy, put to the checks as a group
+  of two): of the unique pairs that pass every check, an independent hand review found
+  about 92 of 117 the same fact, 9 arguable and 16 two facts (about 14%); with the checks
+  of the second review, 120 unique pairs pass and a second hand reading counts 21 two
+  facts (about 17%) and 23 arguable, the three pairs above among them. Most are an action
+  and a requirement or two open questions about different things of one subject. That is
+  the bound on what the model must not propose; how often it does is what the paid run
+  measures ([curator-eval.md](../development/curator-eval.md#to-measure-the-copies-step-235)).
+  No check compares the content words themselves: rewordings share few, which is why the
+  step exists, and a check on them would refuse the recaps it is for.
+
+  Each check is a function of `curator::copies::guards`, run in this order, and the
+  evaluation records the first that refused each copy:
   - **confidence**: the group's confidence is at least `COPIES_THRESHOLD`, a fixed 0.9.
     It is not the review threshold of the items, which measures whether an item is true,
     not whether two are one. Provisional: the evaluation counts the proposed, folded and
@@ -192,14 +215,18 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
     it and the items the fold or this step folded into it before. "Aggiornare la
     documentazione" of Alpha, folded by the fold into an item of no project, never brings
     in "Aggiornare la doc API per Beta";
-  - **says_more**: the copy has no deadline and no owner the item that stays lacks, and a
-    project on both sides or neither; into an earlier item, which a new read does not
-    rewrite, no reason or earlier decision it lacks either. "Mario invia il preventivo al
+  - **says_more**: the copy has no deadline, owner or project the item that stays lacks
+    (what only the item that stays has is kept: no loss); into an earlier item, which a
+    new read does not rewrite, no reason or earlier decision it lacks either. "Mario invia il preventivo al
     cliente", then "Preventivo al cliente da Mario" due on 11 December, stay two;
-  - **numbers**: every number of the copy is a number of the item that stays, read one
+  - **numbers**: the numbers both say, each with its unit, are the same set when both
+    say some ("il 12/11" is not "il 12/12"; "Budget 2027: 30.000" is not "40.000 per il
+    2027 e 30.000 per il 2026"); a copy of an item that says none says none. Read one
     way: "1.500" and "1500", "2,5" and "2.5"; a token starting with a digit kept whole
     ("40k" is not "50k"); number words and their thousands ("quarantamila"), and ordinals
-    ("seconda" is not "terza");
+    ("seconda" is not "terza"). The unit is a sign or word next to the number: "20%",
+    "20 per cento" and "20 percento" are one, "20 euro" and "€20" another, "$20" and "20
+    dollari" a third;
   - **names**: every name of the copy is a word of the item that stays or of its owner,
     and when both list two or more names the lists are the same ("con Acme e Beta" is not
     "con Acme, Beta e Gamma"). A name is a word written with a capital letter after the
@@ -207,21 +234,37 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
     source's items write with a capital elsewhere;
   - **order**: the names and numbers both say come in the same order ("da Postgres a
     MySQL" is not "da MySQL a Postgres", "Marco sostituisce Luca" is not the other way);
-  - **scope**: every word of scope of the copy ("solo", "anche", "ogni", "prima",
-    "only"…) is a word of the item that stays;
+    when either side moves something ("spostare", "passare", "migrare", "sostituire"…),
+    the words both say come in the same order too ("dallo staging alla produzione" is not
+    "dalla produzione allo staging", "dal piano mensile al trimestrale" is not the other
+    way);
+  - **scope**: every word of scope of the copy ("solo", "anche", "ogni", "prima", "più",
+    "only"…) is a word of the item that stays; when both say some, the same ones in the
+    same order, and no word of scope said of what the other says another of ("più
+    personale e meno consulenti" is not "meno personale e più consulenti", "prima il
+    deploy, dopo i test" is not "prima i test, dopo il deploy");
   - **time**: a copy that says when says it with the same words of time as the item that
-    stays: days, months, "entro", "prossimo", "scorso", "settimana", "mese", "fine",
-    "inizio", "metà", "trimestre", "weekend", "stasera", "dopodomani", "next", "last",
-    "week", "end", "by"… ("entro venerdì" is not "venerdì prossimo", "fine mese" is not
-    "la settimana prossima"). A copy with no word of time may drop it;
-  - **change_words**: both say the same words of change, or none: "rimand", "rinvi",
-    "posticip", "anticip", "slitt", "spost", "annull", "cancell", "sospend", "disdett",
-    "bocci", "rifiut", "approv", "conferm", "aument", "ridu", "raddopp", "dimezz",
-    "aggiung", "togl", "rimuov", "esclu", "inclu", "postpone", "delay", "cancel",
-    "reject", "approve", "increase", "reduce", "remove" by their start; "taglio", "tolto",
-    "sale", "scende", "cut", "add", "drop" as whole words, since their start matches other
-    words ("salvare", "taglia"). "Approvato" and "bocciato", "fissato per marzo" and
-    "rimandato", are two facts;
+    stays: days, months, "entro", "trimestre", "weekend", "stasera",
+    "dopodomani"…, and units of time, one word for singular and plural ("giorni" and
+    "ore", "settimane" and "mesi", "days" and "hours" are two; "ora" is an hour only after
+    a number or "un", otherwise it is "now"). Words that say a time only near one
+    ("prossimo", "scorso", "fine", "inizio", "metà", "next", "last", "end", "start", "by", "within")
+    count only within three words of a word of time or a number ("approvato by Marco",
+    "al fine di", "end users" say none), and "march" only as a month ("in March", "12
+    March"). "Entro venerdì" is not "venerdì prossimo", "fine mese" is not "la settimana
+    prossima". A copy with no word of time may drop it;
+  - **change_words**: both say the same changes, by class, or none. The classes:
+    postpone ("rimand", "rinvi", "posticip", "slitt", "spost", "postpone", "delay"…),
+    advance ("anticip"…), cancel ("annull", "cancell", "revoc", "cancel"…), suspend,
+    approve ("approv", "accettato"…), reject ("bocci", "rifiut", "respint", "scart",
+    "reject"…), increase, decrease, remove ("togl", "rimuov", "elimin", "esclu",
+    "remove"…), extend ("prorog", "estend"), replace ("sostitu") and close ("chiud",
+    "abbandon"), by their start or, where a start matches other words ("salvare",
+    "taglia", "cancelleria", "accettazione"), as whole words. "Slitta" and "spostato",
+    "rinviato" and "rimandato" are one change; "approvato" and "bocciato", "accettata" and
+    "respinta", "fissato per marzo" and "rimandato" are two facts. Words that confirm,
+    include or add what the item says ("confermato", "includendo", "aggiungere") are no
+    change, since a recap says them of the same fact;
   - **lowers**: as in the fold, a copy of another kind the model was sure of does not fold
     into a kind that has no item it was sure of.
 
@@ -229,10 +272,13 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   item first, then the most detailed text, the highest confidence, the one said first. It
   takes the highest confidence of the copies of its kind, the quote said first, and a
   reason or earlier decision a copy of its kind has and it lacks (never into an earlier
-  item: says_more refuses that copy). It keeps the quotes of its copies as more places
-  the source says it: they stay visible, and a later read whose model finds
-  one of those copies again, unfolded, finds this item by its quote instead of making a
-  new one. Replies are kept like the other steps' (a retried run asks nothing again) and
+  item: says_more refuses that copy; a copy's different reason is dropped). An earlier
+  item keeps its own quote, by which a later read finds it. It keeps the quotes of its
+  copies as more places the source says it, attached once when it is an earlier item
+  found again: they stay visible, and a later read whose model finds one of those copies
+  again, unfolded, finds this item by its quote instead of making a new one. The earlier
+  items are read only when the step is about to call; if they cannot be read the step
+  makes no call (`earlier_items`). Replies are kept like the other steps' (a retried run asks nothing again) and
   counted in the usage and the budget. There is no call on a source read in one part,
   when no two kept items could be copies (fewer than two of a kind, and no requirement
   with a decision or an action), or above 150 items or the room of the context (one
@@ -247,7 +293,9 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   with common words ("da remoto", later "in ufficio"), or by omission (as in the fold),
   is folded if the model groups it with enough confidence; a capitalised first word the
   source never writes otherwise ("Mongo come database…") is read as a word, not a name;
-  and an item wrongly matched to an earlier one carries the copies folded into it. A copy
+  an item wrongly matched to an earlier one carries the copies folded into it; an item
+  the user undid, found again, swallows the copies folded into it, which stay undone with
+  it (a test pins this); and another object said with common nouns (above). A copy
   of another kind folded away on one read and not proposed on a later one comes back as
   a new item, since only copies of the same kind are found by their quote (a test pins
   this). The cost per long meeting is in

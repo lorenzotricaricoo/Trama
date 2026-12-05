@@ -28,7 +28,10 @@ release ([releasing](docs/development/releasing.md)).
   places or projects, the same names in another order, or an item you edited or undid. A
   copy that adds a deadline, an owner or a project stays. The quotes of the copies stay
   with the item they went into. If the call fails, the meeting is recorded as before.
-  Meetings already in the library are not read again for it.
+  Meetings already in the library are not read again for it. A known limit: the checks
+  catch differences in names, numbers and their units, dates, scope and words of change,
+  not two different things said with ordinary words ("inviare il preventivo" and
+  "inviare la bozza del contratto"): there only the model's judgement keeps them apart.
 
 - Small fixes to the trash and to keyboard use
   ([#249](https://github.com/lorenzotricaricoo/Trama/issues/249)). The note of the Trash
