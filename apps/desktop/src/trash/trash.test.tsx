@@ -61,6 +61,7 @@ vi.mock('@tauri-apps/api/core', () => ({
           notes: core.rows.filter((row) => row.kind === 'note').length,
           withoutProject: core.rows.length,
           trash: core.trash.length,
+          trashRetentionDays: 30,
         });
       case 'trash_source': {
         if (core.refuse) return Promise.reject(core.refuse);

@@ -38,7 +38,14 @@ const TRASH = ['trash'] as const;
  * that says it can't be undone. The list and the counts read again on the `knowledge`
  * event either one sends: one `list_trash` each (FE-19).
  */
-export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
+export function TrashList({
+  onNotice,
+  retentionDays,
+}: {
+  onNotice: ShowNotice;
+  /** How many days a source stays in the trash, as the core says; the note waits for it. */
+  retentionDays?: number;
+}) {
   const { t } = useI18n();
   const format = useSourceFormat();
   const query = useCoreQuery(() => listTrash(), [], {
@@ -61,7 +68,7 @@ export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
         })
         .catch((error: unknown) => {
           console.error('Cannot restore the source', error);
-          onNotice(t('trash-restore-failed', { code: errorCode(error) }));
+          onNotice(t('trash-restore-failed', { code: errorCode(error), kind: row.kind }));
         }),
     );
   };
@@ -76,17 +83,19 @@ export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
         })
         .catch((error: unknown) => {
           console.error('Cannot delete the source for good', error);
-          onNotice(t('trash-delete-failed', { code: errorCode(error) }));
+          onNotice(t('trash-delete-failed', { code: errorCode(error), kind: row.kind }));
         }),
     );
   };
 
   return (
     <>
-      <p className="trash-note">
-        <InfoIcon aria-hidden />
-        <span>{t('sources-trash-note')}</span>
-      </p>
+      {retentionDays !== undefined && (
+        <p className="trash-note">
+          <InfoIcon aria-hidden />
+          <span>{t('sources-trash-note', { days: retentionDays })}</span>
+        </p>
+      )}
       <div className="trash-head" aria-hidden>
         <span />
         <span>{t('sources-column-title')}</span>

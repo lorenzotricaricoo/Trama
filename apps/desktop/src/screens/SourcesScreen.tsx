@@ -371,6 +371,7 @@ export function SourcesScreen({
             aria-label={t('sources-search')}
             value={query}
             onChange={setQuery}
+            isDisabled={trash}
           >
             <MagnifyingGlassIcon className="src-find-ic" aria-hidden />
             <Input className="src-find-input" placeholder={t('sources-search')} />
@@ -472,7 +473,10 @@ export function SourcesScreen({
 
           {trash ? (
             <div className="src-table">
-              <TrashList onNotice={onNotice ?? (() => undefined)} />
+              <TrashList
+                onNotice={onNotice ?? (() => undefined)}
+                retentionDays={counts?.trashRetentionDays}
+              />
             </div>
           ) : (
             <div

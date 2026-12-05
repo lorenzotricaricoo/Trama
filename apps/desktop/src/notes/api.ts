@@ -67,6 +67,8 @@ export interface SourceCounts {
   withoutProject: number;
   /** Sources in the trash, of every kind and project; unknown in search results. */
   trash?: number;
+  /** How many days a source stays in the trash before it goes for good; unknown in search results. */
+  trashRetentionDays?: number;
 }
 
 /** Which sources a list keeps by project: those of one project, or those of none. */

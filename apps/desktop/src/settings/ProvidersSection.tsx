@@ -263,7 +263,7 @@ export function TasksGroup({ state }: { state: ProvidersState }) {
                 label={t(`settings-task-${task}`)}
                 description={
                   recommended
-                    ? `${description} ${t('settings-task-recommended', { model: recommended })}`
+                    ? t('settings-task-recommended', { description, model: recommended })
                     : description
                 }
               >

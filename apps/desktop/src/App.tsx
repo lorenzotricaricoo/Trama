@@ -218,7 +218,7 @@ function Shell({
         : getNote(id).then((note) => ({ id, kind, name: note.name ?? t('note-untitled') }));
     target.then(trashFromPage(nav, moveToTrash)).catch((error: unknown) => {
       console.error('Cannot read the source to move to the trash', error);
-      notice.show(t('trash-failed', { code: errorCode(error) }));
+      notice.show(t('trash-failed', { code: errorCode(error), kind }));
     });
   };
 

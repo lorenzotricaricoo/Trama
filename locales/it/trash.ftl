@@ -8,8 +8,14 @@ trash-moved = { $kind ->
 }
 trash-undo = Annulla
 trash-restored = “{ $name }” è di nuovo nelle Fonti
-trash-failed = Non riesco a spostarlo nel cestino ({ $code }).
-trash-restore-failed = Non riesco a ripristinarlo ({ $code }).
+trash-failed = { $kind ->
+    [meeting] Non riesco a spostarlo nel cestino ({ $code }).
+   *[note] Non riesco a spostarla nel cestino ({ $code }).
+}
+trash-restore-failed = { $kind ->
+    [meeting] Non riesco a ripristinarlo ({ $code }).
+   *[note] Non riesco a ripristinarla ({ $code }).
+}
 # Un meeting che registra o viene trascritto non può andare nel cestino.
 trash-refused-recording = Un meeting non può andare nel cestino mentre registra. Ferma prima la registrazione.
 trash-refused-transcribing = Un meeting non può andare nel cestino mentre viene trascritto. Aspetta che finisca, o annulla la trascrizione.
@@ -27,7 +33,7 @@ command-trash-note = Sposta questa nota nel cestino
 # Il filtro Cestino di Fonti.
 sources-filter-trash = Cestino
 sources-trash-label = Fonti nel cestino
-sources-trash-note = Le fonti restano nel cestino 30 giorni, poi vengono eliminate definitivamente. Intanto ciò che solo loro sostenevano è nascosto da progetti e persone, e torna se le ripristini.
+sources-trash-note = Le fonti restano nel cestino { $days } giorni, poi vengono eliminate definitivamente. Intanto ciò che solo loro sostenevano è nascosto da progetti e persone, e torna se le ripristini.
 sources-trash-empty = Il cestino è vuoto.
 sources-trash-failed = Non riesco a leggere il cestino.
 sources-trash-retry = Riprova
@@ -53,7 +59,10 @@ trash-deleted = { $kind ->
     [meeting] “{ $name }” eliminato definitivamente
    *[note] “{ $name }” eliminata definitivamente
 }
-trash-delete-failed = Non riesco a eliminarlo ({ $code }).
+trash-delete-failed = { $kind ->
+    [meeting] Non riesco a eliminarlo ({ $code }).
+   *[note] Non riesco a eliminarla ({ $code }).
+}
 
 # La cronologia di una pagina: una modifica del curatore perché una fonte ha cambiato stato.
 history-reason-sourceTrashed = fonte nel cestino
