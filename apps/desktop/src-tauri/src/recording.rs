@@ -1446,10 +1446,8 @@ mod tests {
 
     #[test]
     fn a_stop_that_cannot_be_stored_fails_the_meeting_and_keeps_its_audio() {
-        let dir = tempfile::tempdir().unwrap();
-        let library = Arc::new(Mutex::new(
-            trama_core::storage::Library::open(dir.path()).unwrap(),
-        ));
+        let (_dir, library) = test_library();
+        let library = Arc::new(Mutex::new(library));
         let sink: Arc<dyn trama_core::jobs::EventSink> =
             Arc::new(|_: trama_core::jobs::JobEvent| {});
         let runner = trama_core::jobs::Runner::start(Arc::clone(&library), vec![], sink);
