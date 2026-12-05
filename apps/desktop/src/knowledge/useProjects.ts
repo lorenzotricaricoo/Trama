@@ -22,11 +22,7 @@ export interface Projects {
 const PROJECT_ROWS: readonly KnowledgeKind[] = ['projects', 'items', 'trash'];
 
 export function useProjects(): Projects {
-  const query = useCoreQuery(
-    () => listProjects(),
-    [],
-    { kinds: PROJECT_ROWS, fallback: [] },
-  );
+  const query = useCoreQuery(() => listProjects(), [], { kinds: PROJECT_ROWS, fallback: [] });
   const list = useLastRead(query, 'projects') ?? null;
   return { list, failed: query.status === 'failed', retry: query.retry };
 }

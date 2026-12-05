@@ -192,11 +192,7 @@ function ActionMenu({ item, handlers }: { item: Item; handlers: ActionHandlers }
         <ChatTeardropTextIcon aria-hidden />
         {t('action-note')}
       </MenuItem>
-      <MenuItem
-        id="source"
-        className="set-option pj-menu-item"
-        textValue={t('action-open-source')}
-      >
+      <MenuItem id="source" className="set-option pj-menu-item" textValue={t('action-open-source')}>
         <ArrowSquareOutIcon aria-hidden />
         <span className="pj-menu-text">{t('action-open-source')}</span>
         {source && <span className="pj-menu-meta">{at ?? format.name(source)}</span>}

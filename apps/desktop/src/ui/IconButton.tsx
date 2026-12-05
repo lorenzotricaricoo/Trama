@@ -26,7 +26,14 @@ type IconButtonProps = Omit<ButtonProps, 'children' | 'className'> & {
   weight?: IconProps['weight'];
 };
 
-export function IconButton({ icon: IconComp, label, className, size, weight, ...props }: IconButtonProps) {
+export function IconButton({
+  icon: IconComp,
+  label,
+  className,
+  size,
+  weight,
+  ...props
+}: IconButtonProps) {
   return (
     <Button
       className={className ? `icon-btn ${className}` : 'icon-btn'}

@@ -254,11 +254,10 @@ export function SourcesScreen({
     { kinds: LISTED, fallback: () => ({ rows: [], next: null }) },
   );
   // The counts of the filters, the trash's too.
-  const countsQuery = useCoreQuery(
-    () => sourceCounts(projectId ?? undefined),
-    [projectId],
-    { kinds: COUNTED, fallback: null },
-  );
+  const countsQuery = useCoreQuery(() => sourceCounts(projectId ?? undefined), [projectId], {
+    kinds: COUNTED,
+    fallback: null,
+  });
   // The search reads every kind: the filter and its counts work on the results.
   const searchQuery = useCoreQuery(
     async () => (term ? { words: term, results: await searchSources(term) } : null),

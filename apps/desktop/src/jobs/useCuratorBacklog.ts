@@ -62,11 +62,10 @@ const BACKLOG: readonly KnowledgeKind[] = ['sources'];
  * browser, tests without Tauri) it stays `null`.
  */
 export function useCuratorBacklog(jobs: readonly Job[]): BacklogRead {
-  const query = useCoreQuery(
-    () => invoke<CuratorBacklog>('curator_backlog_progress'),
-    [],
-    { kinds: BACKLOG, fallback: null },
-  );
+  const query = useCoreQuery(() => invoke<CuratorBacklog>('curator_backlog_progress'), [], {
+    kinds: BACKLOG,
+    fallback: null,
+  });
   // A job's state is not knowledge: it reads again without dropping what is shown.
   useReadAgainOn(query, curateKey(jobs));
   return { backlog: query.data ?? null, failed: query.status === 'failed', retry: query.retry };

@@ -80,8 +80,7 @@ export function useCoreQuery<T>(
   const read = useCallback(() => {
     if (fallback !== undefined && !isTauri()) {
       // Outside the app (a plain browser) there is no core to ask: read the fallback.
-      const value =
-        typeof fallback === 'function' ? (fallback as () => T)() : (fallback as T);
+      const value = typeof fallback === 'function' ? (fallback as () => T)() : (fallback as T);
       return Promise.resolve(value);
     }
     return fn();

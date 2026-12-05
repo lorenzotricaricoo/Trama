@@ -1,11 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button, MenuItem, type Key } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
-import {
-  ChatTeardropTextIcon,
-  ClockCounterClockwiseIcon,
-  type Icon,
-} from '../ui/icons';
+import { ChatTeardropTextIcon, ClockCounterClockwiseIcon, type Icon } from '../ui/icons';
 import { MenuButton } from '../ui/MenuButton';
 
 /** An entry of a page's "More" menu. */

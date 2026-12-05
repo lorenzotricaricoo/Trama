@@ -1,11 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import {
-  Button,
-  Menu,
-  MenuTrigger,
-  Popover,
-  type MenuProps,
-} from 'react-aria-components';
+import { Button, Menu, MenuTrigger, Popover, type MenuProps } from 'react-aria-components';
 import { Hint } from './Hint';
 import { DotsThreeIcon, type Icon } from './icons';
 
