@@ -591,9 +591,9 @@ fn an_earlier_item_keeps_its_own_quote() {
         kept[0]
             .also_said
             .iter()
-            .map(|e| e.span.clone())
+            .map(|e| (e.span.start, e.span.end))
             .collect::<Vec<_>>(),
-        [0..30]
+        [(0, 30)]
     );
 }
 
