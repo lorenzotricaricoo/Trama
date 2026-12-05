@@ -445,17 +445,25 @@ class RecordedItemsTests(unittest.TestCase):
         self.assertEqual(s["per_repeat"][0]["copies_step"],
                          {"step_calls": 1, "step_failed": 0, "step_skipped": 0, "proposed": 2,
                           "folded_same_kind": 1, "folded_other_kind": 0, "refused": 1, "two_facts_folded": 0,
-                          "recorded_before_step": 3, "right_before_step": 1, "copies_before_step": 1,
+                          "right_gone": 0, "recorded_before_step": 3, "right_before_step": 1, "copies_before_step": 1,
                           "copies_at_or_above_before_step": 1})
         # the recap folded is a copy of the action's fact; the wish refused is not
         self.assertEqual(s["per_repeat"][0]["copies_guards"], {"conflict": 1})
+        self.assertEqual(s["per_repeat"][0]["copies_verdicts"],
+                         {"folded": {"same": 1, "two_facts": 0, "unknown": 0},
+                          "conflict": {"same": 0, "two_facts": 0, "unknown": 1}})
+        self.assertEqual(s["agg"]["copies_verdicts"]["folded"], {"same": 1, "two_facts": 0, "unknown": 0})
+        self.assertEqual(s["per_source"]["X1"]["at_or_above"],
+                         {"recorded": 2, "right": 1, "precision": 0.5, "repeats": 1})
         self.assertEqual(s["per_repeat"][0]["copies_bands"]["0.9–0.95"],
                          {"proposed": 2, "true_copies": 1, "folded": 1, "right_folds": 1, "two_facts_folded": 0})
         md = scoring.markdown_summary({"m": s})
         self.assertIn("### Copies step (#235)", md)
-        self.assertIn("| m | 1 | 0 | – | 2 | 1 / 0 | 1 | conflict 1 | 0 | 3 → 2 | 1 → 1 | 1 → 0 | 1 → 0 |", md)
+        self.assertIn("| m | 1 | 0 | – | 2 | 1 / 0 | 1 | conflict 1 | 0 | 0 | 3 → 2 | 1 → 1 | 1 → 0 | 1 → 0 |", md)
+        self.assertIn("| m | folded | 1 | 0 | 0 |", md)
+        self.assertIn("| m | X1 | 2 | 1 | 50% |", md)
         self.assertIn("| m | 0.9–0.95 | 2 | 1 | 1 | 1 | 0 |", md)
-        self.assertIn("| m | X1 | 1.00 → 1.00 | 100% → 100% | 0 |", md)
+        self.assertIn("| m | X1 | 1.00 → 1.00 | 100% → 100% | 0 | 0 |", md)
         self.assertIn("copies 1", md)
 
         # the right item folded into another fact: one right item lost
@@ -463,6 +471,8 @@ class RecordedItemsTests(unittest.TestCase):
         wrong = line([{"copy": ["actions", 0], "into": ["actions", 1], "confidence": 0.9}])
         s, recs = self.recorded(runner.check_calls([alone, wrong], {"X1"}, set())[0])
         self.assertEqual((s["per_repeat"][0]["copies_step"]["right_before_step"], recs[0]["right"]), (1, 0))
+        self.assertEqual(s["per_repeat"][0]["copies_step"]["right_gone"], 1)
+        self.assertEqual(s["per_source"]["X1"]["copies_step"]["right_gone"], 1)
 
         # a failed step folds nothing; a run without the step has no section
         s, recs = self.recorded(runner.check_calls([extraction, line([], ok=False)], {"X1"}, set())[0])
@@ -495,7 +505,8 @@ class RecordedItemsTests(unittest.TestCase):
         self.assertEqual(s["per_repeat"][0]["copies_bands"]["≥ 0.95"],
                          {"proposed": 1, "true_copies": 0, "folded": 1, "right_folds": 0, "two_facts_folded": 1})
         self.assertEqual(s["per_source"]["X1"]["copies_step"]["two_facts_folded"], 1)
-        self.assertIn("| m | X1 | 1.00 → 1.00 | 100% → 100% | 1 |", scoring.markdown_summary({"m": s}))
+        self.assertIn("| m | X1 | 1.00 → 1.00 | 100% → 100% | 0 | 1 |", scoring.markdown_summary({"m": s}))
+        self.assertEqual(s["per_repeat"][0]["copies_verdicts"], {"folded": {"same": 0, "two_facts": 1, "unknown": 0}})
 
     def test_a_source_the_copies_step_made_no_call_on(self):
         """#235: the line of a source the step made no call on says why; it is neither a call
@@ -514,7 +525,7 @@ class RecordedItemsTests(unittest.TestCase):
         self.assertEqual(s["per_repeat"][0]["copies_skipped"], {"one_part": 1})
         self.assertIsNone(s["per_source"]["X1"]["copies_step"])
         md = scoring.markdown_summary({"m": s})
-        self.assertIn("| m | 0 | 0 | one_part 1 | 0 | 0 / 0 | 0 | – | 0 |", md)
+        self.assertIn("| m | 0 | 0 | one_part 1 | 0 | 0 / 0 | 0 | – | 0 | 0 |", md)
         _, problems = runner.check_calls([dict(line, skipped=3)], {"X1"}, set())
         self.assertEqual(len(problems), 1)
 

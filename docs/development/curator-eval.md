@@ -380,10 +380,16 @@ versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
   the **Copies step** table: calls, failures and sources skipped by reason; copies
   proposed, folded and refused, the refusals by check, the two facts folded (a copy and
   the item it went into that match different truth items); and recorded, right and copies
-  before → after. Fewer right items after the step is a right item it took away. Below
-  it, the proposed copies by band of the group's confidence (proposed, copies of one fact
+  before → after, and the **right items gone** (truth items a right item matched before
+  the step and none after: the matcher pairs greedily and pairs again after the step, so
+  "right before − right after" could hide a loss behind a gain). Below it, what the truth
+  says of each proposed copy (same fact, two facts, unknown) by what became of it (folded,
+  or the check that refused it; the matcher's "same" is weak for a copy of another kind),
+  the proposed copies by band of the group's confidence (proposed, copies of one fact
   by the truth, folded, right folds, two facts folded: the data for the step's threshold),
-  and per source the right items and recall before → after and the two facts folded. The log line of each source
+  and per source the right items and recall before → after, the right items gone and the
+  two facts folded. Under **Recorded items**, per source, the recorded items at or above
+  the threshold, the right ones and their precision. The log line of each source
   counts the same. The fake provider of `cargo test` answers it with one right group
   (S25's recap, reworded so that the fold leaves it) and wrong ones (two owners, an open
   question with a decision), which the test checks are refused.
@@ -573,16 +579,47 @@ In the app it is one call per long source, about a tenth of what the extraction 
 source costs. In the same replay the fold leaves 8 (S23) to 41 (S25) copies per long
 meeting with Haiku, 6 to 32 with Sonnet: what the step is for.
 
-- [ ] With the run of #250 (`claude-haiku-5-5` ×3 and `claude-sonnet-5-5` ×1 on S21,
-  S22, S23 and S25, as [above](#to-measure-copies-folded-across-parts-235)), in each
-  `summary.md`, write down the **Copies step** tables: calls, failures and skipped,
-  proposed, folded (same / other kind), refused and by which check, two facts folded,
+The checks catch a copy that differs in its specifics (numbers, names, words of time,
+scope and change, a negation, the owner, the deadline, the project), not one about
+another object said with common nouns: there the model's judgement is the only safeguard
+(ADR 0009, "Copies found by the model", limits). This run measures it.
+
+The run, with the preparation of [a real run](#a-real-run) and `--label` the plain model
+id (so `thresholds.json` gives 0.8). One folder per model, all four long meetings in it,
+so its summary has every table per source. From the repository root:
+
+```sh
+python3 -I evals/curator/evaluate.py cases --out evals/curator/out/cases.json
+cargo run -p trama-core --example curator_eval -- \
+  --cases evals/curator/out/cases.json --out evals/curator/out/copies-haiku \
+  --model claude-haiku-5-5 --label claude-haiku-5-5 --context 128000 \
+  --sources S21,S22,S23,S25 --repeats 3 --price-in 0.11 --price-out 0.55 --max-cost-usd 1
+python3 -I evals/curator/evaluate.py score evals/curator/out/copies-haiku
+cargo run -p trama-core --example curator_eval -- \
+  --cases evals/curator/out/cases.json --out evals/curator/out/copies-sonnet \
+  --model claude-sonnet-5-5 --label claude-sonnet-5-5 --context 128000 \
+  --sources S21,S22,S23,S25 --repeats 1 --price-in 2.20 --price-out 11.00 --max-cost-usd 3
+python3 -I evals/curator/evaluate.py score evals/curator/out/copies-sonnet
+```
+
+**Done when** (#235), per source and per model, from **Precision at or above the
+threshold per source** in `summary.md`: the precision at or above 0.8 of S21, S22 and S25
+each is at least that of S23 (the long meeting whose recap the fold already handles), and
+no right item is gone. Write down, per model:
+
+- [ ] Per source (S21, S22, S23, S25): recorded at or above 0.8, right at or above, the
+  precision; and whether S21, S22 and S25 each reach S23's
+- [ ] The **Copies step** table: calls, failures and skipped, proposed, folded (same /
+  other kind), refused and by which check, two facts folded, **right items gone**,
   recorded, right and copies before → after; the bands of the group's confidence; the
-  right items and recall per source
-- [ ] **Right items lost: 0.** Right before → after must not go down. For every fold of
-  the `copies` lines (`applied`), read the two items against the transcript: a fold of
-  two facts (a revision, another person, another date) is a loss even when the scoring
-  does not see it
+  right items, recall and right items gone per source
+- [ ] **Right items gone: 0**, per source and in all. Then, for every fold of the
+  `copies` lines (`applied`), read the two items against the transcript: a fold of two
+  facts (a revision, another person, another date, **another object**: "inviare il
+  preventivo del pilota" and "inviare la bozza del contratto di pilota") is a loss even
+  when the scoring does not see it, since the matcher's "same" is weak
+- [ ] The table of what the truth says of each copy by what became of it: the folded
+  ones judged "two facts" or "unknown", read one by one
 - [ ] Read every proposed group the checks refused: a refused right copy is a copy left
   (the checks may be too strict), a refused wrong one is the checks doing their work
 - [ ] Copies after the step: compare with the fold's replay in the
