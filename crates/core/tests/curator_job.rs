@@ -7,16 +7,19 @@ mod common;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use common::events::{Events, PATIENCE};
 use common::http::{MockServer, Recorded, Reply};
+use common::llm::{
+    chat, config, context_window, keep_all, linking_list, links, mock_provider, person, prompt_id,
+    step, summary, system, user,
+};
 use common::{MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Curate;
 use trama_core::jobs::{JobEvent, JobHandler, Runner, SharedLibrary, lock};
-use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::providers::{MemorySecrets, RetryPolicy};
 use trama_core::storage::*;
 use trama_core::summary::Summarize;
 
@@ -25,18 +28,6 @@ const KEY: &str = "sk-test-curator-job-0123";
 const UNCALIBRATED: &str = "cheap-model";
 /// Calibrated: the review threshold is 0.8.
 const CALIBRATED: &str = "claude-haiku-5-5";
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
 
 /// A library whose summary and extraction tasks use `model` on the mock server.
 struct Setup {
@@ -51,29 +42,14 @@ impl Setup {
     fn new(server: &MockServer, model: &str) -> Self {
         let (dir, clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
-        let provider = providers::add_provider(
+        let provider = mock_provider(
             &mut library,
-            secrets.as_ref(),
-            &NewProvider {
-                name: "Mock".into(),
-                base_url: server.url(),
-                needs_key: true,
-            },
-            Some(&Secret::new(KEY)),
-        )
-        .unwrap();
-        library
-            .replace_catalog(
-                provider.id,
-                &[CatalogEntry {
-                    model_id: model.into(),
-                    limits: ModelLimits {
-                        context_tokens: Some(100_000),
-                        max_output_tokens: None,
-                    },
-                }],
-            )
-            .unwrap();
+            &secrets,
+            server,
+            KEY,
+            &[model],
+            context_window(100_000),
+        );
         for task in [ModelTask::Summary, ModelTask::Extraction] {
             library.set_task_model(task, provider.id, model).unwrap();
         }
@@ -152,75 +128,6 @@ fn transcribe(library: &mut Library, id: Id, lines: &[&str]) -> Version {
         .unwrap()
 }
 
-fn chat(content: &Value) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": "m",
-            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 400, "completion_tokens": 80}
-        })
-        .to_string(),
-    )
-}
-
-/// The schema a request asks for, without the `curator_` prefix.
-fn step(request: &Recorded) -> String {
-    request.json()["response_format"]["json_schema"]["name"]
-        .as_str()
-        .unwrap_or_default()
-        .trim_start_matches("curator_")
-        .to_owned()
-}
-
-fn user(request: &Recorded) -> String {
-    request.json()["messages"][1]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-fn system(request: &Recorded) -> String {
-    request.json()["messages"][0]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-fn summary() -> Reply {
-    chat(&json!({
-        "title": "Riunione",
-        "summary": "Il team fa il punto sul lavoro della settimana e sulle prossime scadenze.",
-        "key_points": [{"text": "Punto della situazione.", "time": "00:00:01"}]
-    }))
-}
-
-/// The filter keeps every candidate.
-fn keep_all(request: &Recorded) -> Reply {
-    let user = user(request);
-    let (_, list) = user.split_once("\nCANDIDATES\n").unwrap();
-    let candidates: Value = serde_json::from_str(list).unwrap();
-    let verdicts = |kind: &str| -> Vec<Value> {
-        candidates[kind]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| json!({"index": c["index"], "keep": true, "reason": "Impegno chiaro con un responsabile.", "confidence": 0.9}))
-            .collect()
-    };
-    chat(&json!({"actions": verdicts("actions"), "requirements": verdicts("requirements")}))
-}
-
-/// The id the assignment prompt gives the project called `name` (`p1`…).
-fn prompt_id(request: &Recorded, name: &str) -> String {
-    let system = system(request);
-    let line = system
-        .lines()
-        .find(|l| l.starts_with("- p") && l.contains(&format!(": {name}")))
-        .unwrap_or_else(|| panic!("{name} is not listed:\n{system}"));
-    line[2..].split(':').next().unwrap().to_owned()
-}
-
 fn assignment(projects: &[(String, f64)], new_project: Value) -> Reply {
     let rows: Vec<Value> = projects
         .iter()
@@ -239,10 +146,6 @@ fn extraction(people: Value, decisions: Value, actions: Value) -> Reply {
     }))
 }
 
-fn person(name: &str, evidence: &str) -> Value {
-    json!({"name": name, "role": null, "evidence": evidence, "confidence": 0.95})
-}
-
 fn action(
     text: &str,
     owner: &str,
@@ -258,25 +161,6 @@ fn action(
 fn decision(text: &str, evidence: &str, confidence: f64, project: Value) -> Value {
     json!({"text": text, "date": null, "reason": null, "supersedes": null, "evidence": evidence,
            "confidence": confidence, "project": project})
-}
-
-/// The JSON list after a heading of the linking request.
-fn linking_list(request: &Recorded, heading: &str) -> Value {
-    let user = user(request);
-    let start = user.find(heading).unwrap() + heading.len();
-    let rest = &user[start..];
-    let rest = rest.split_once('\n').unwrap().1;
-    let end = rest.find("\n\n").unwrap_or(rest.len());
-    serde_json::from_str(&rest[..end]).unwrap()
-}
-
-fn links(rows: &[(&str, &str, &str, f64)]) -> Reply {
-    let links: Vec<Value> = rows
-        .iter()
-        .map(|(new, known, relation, confidence)| json!({"new_id": new, "known_id": known, "relation": relation,
-                                                          "confidence": confidence, "reason": "È la stessa attività."}))
-        .collect();
-    chat(&json!({"links": links}))
 }
 
 const PLAN: &str = "Sono Paola Neri, preparo io il piano di comunicazione di Orsa entro venerdì.";

@@ -12,28 +12,17 @@ use std::time::{Duration, Instant};
 
 use common::events::{Events, PATIENCE};
 use common::http::{MockServer, Recorded, Reply};
+use common::llm::{chat_reply, config, context_window, mock_provider};
 use common::{MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::pages::{self, PAGE_PROMPT_VERSION, WritePage, parse_body};
 use trama_core::jobs::{JobHandler, Runner, SharedLibrary, lock};
-use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::providers::{self, MemorySecrets};
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-pages-0123";
 const WRITER: &str = "strong-model";
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
 
 impl Events {
     /// Waits until a `write_page` job is over (done, failed or back in the queue).
@@ -65,29 +54,14 @@ impl Setup {
     fn new(server: &MockServer, writer: bool) -> Self {
         let (dir, clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
-        let provider = providers::add_provider(
+        let provider = mock_provider(
             &mut library,
-            secrets.as_ref(),
-            &NewProvider {
-                name: "Mock".into(),
-                base_url: server.url(),
-                needs_key: true,
-            },
-            Some(&Secret::new(KEY)),
-        )
-        .unwrap();
-        library
-            .replace_catalog(
-                provider.id,
-                &[CatalogEntry {
-                    model_id: WRITER.into(),
-                    limits: ModelLimits {
-                        context_tokens: Some(100_000),
-                        max_output_tokens: None,
-                    },
-                }],
-            )
-            .unwrap();
+            &secrets,
+            server,
+            KEY,
+            &[WRITER],
+            context_window(100_000),
+        );
         if writer {
             library
                 .set_task_model(ModelTask::PageWriting, provider.id, WRITER)
@@ -241,16 +215,10 @@ fn atlas(library: &mut Library) -> Atlas {
     }
 }
 
+/// A chat completion with `content` as JSON. Not the shared `llm::chat`: the page
+/// writer's replies name `WRITER` and report their own token counts (900 in, 120 out).
 fn chat(content: &Value) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": WRITER,
-            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 900, "completion_tokens": 120}
-        })
-        .to_string(),
-    )
+    chat_reply(WRITER, &content.to_string(), "stop", 900, 120)
 }
 
 /// The page input a request carries.

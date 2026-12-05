@@ -9,31 +9,19 @@ use std::time::{Duration, Instant};
 
 use common::events::Events;
 use common::http::{MockServer, Recorded, Reply};
+use common::llm::{MODEL, chat_reply, config, message, mock_provider};
 use common::{ManualClock, library};
 use serde_json::json;
 use tempfile::TempDir;
 use trama_core::jobs::{JobContext, JobError, JobEvent, JobHandler, Runner, lock};
-use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::providers::MemorySecrets;
 use trama_core::storage::*;
 use trama_core::summary::{self, PROMPT_VERSION, Summarize};
 
 const KEY: &str = "sk-test-summary-0123";
-const MODEL: &str = "cheap-model";
 /// How long to wait for an event here: this file kept its own wait, not
 /// `common::events::PATIENCE` (15 s), when the event helpers were shared.
 const PATIENCE: Duration = Duration::from_secs(10);
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
 
 /// A library whose summary task uses `MODEL` on the mock server, with these limits.
 fn configured(
@@ -43,29 +31,17 @@ fn configured(
 ) -> (TempDir, ManualClock, Library, Summarize) {
     let (dir, clock, mut library) = library();
     let secrets = Arc::new(MemorySecrets::new());
-    let provider = providers::add_provider(
+    let provider = mock_provider(
         &mut library,
-        secrets.as_ref(),
-        &NewProvider {
-            name: "Mock".into(),
-            base_url: server.url(),
-            needs_key: true,
+        &secrets,
+        server,
+        KEY,
+        &[MODEL],
+        ModelLimits {
+            context_tokens: Some(context),
+            max_output_tokens: output,
         },
-        Some(&Secret::new(KEY)),
-    )
-    .unwrap();
-    library
-        .replace_catalog(
-            provider.id,
-            &[CatalogEntry {
-                model_id: MODEL.into(),
-                limits: ModelLimits {
-                    context_tokens: Some(context),
-                    max_output_tokens: output,
-                },
-            }],
-        )
-        .unwrap();
+    );
     library
         .set_task_model(ModelTask::Summary, provider.id, MODEL)
         .unwrap();
@@ -135,17 +111,10 @@ fn meeting(library: &mut Library, segments: &[NewSegment]) -> (Id, Version) {
     (meeting.id, version)
 }
 
-/// A chat completion whose content is `content`.
+/// A chat completion whose content is `content`. Not the shared `llm::chat`: the
+/// content is plain text, and the usage tests below count these tokens (120 in, 40 out).
 fn chat(content: &str) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": MODEL,
-            "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 120, "completion_tokens": 40}
-        })
-        .to_string(),
-    )
+    chat_reply(MODEL, content, "stop", 120, 40)
 }
 
 fn summary_reply(title: &str) -> Reply {
@@ -168,13 +137,6 @@ fn schema_name(request: &Recorded) -> String {
     request.json()["response_format"]["json_schema"]["name"]
         .as_str()
         .unwrap_or_default()
-        .to_owned()
-}
-
-fn message(request: &Recorded, index: usize) -> String {
-    request.json()["messages"][index]["content"]
-        .as_str()
-        .unwrap()
         .to_owned()
 }
 

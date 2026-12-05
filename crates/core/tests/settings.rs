@@ -4,27 +4,16 @@
 mod common;
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use common::http::{MockServer, Reply};
+use common::llm::{config_default_cap, sent_limits};
 use common::{DAY, ManualClock, library};
 use serde_json::json;
-use trama_core::providers::{self, ClientConfig, MemorySecrets, Message, RetryPolicy, Secret};
+use trama_core::providers::{self, MemorySecrets, Message, Secret};
 use trama_core::storage::{
     AudioRetention, BudgetState, CatalogEntry, Library, LibrarySettings, ModelLimits, ModelPrices,
     ModelTask, NewProvider, StorageError, UsageRecord, UsageSettings, month_start, setting_key,
 };
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            ..RetryPolicy::default()
-        },
-    }
-}
 
 fn priced(input: u64, output: u64) -> ModelPrices {
     ModelPrices {
@@ -237,7 +226,7 @@ fn every_reply_is_recorded_with_its_cost() {
 
     let task = {
         let guard = library.lock().unwrap();
-        providers::task_client(&guard, &secrets, ModelTask::Summary, config()).unwrap()
+        providers::task_client(&guard, &secrets, ModelTask::Summary, config_default_cap()).unwrap()
     }
     .recording_usage(Arc::clone(&library));
     task.chat(vec![Message::user("one")], None).unwrap();
@@ -371,18 +360,25 @@ fn the_budget_warns_then_blocks_when_enforced() {
     assert_eq!(status.state, BudgetState::Exceeded);
     // Not enforced: the task still runs.
     assert!(!status.blocks_calls());
-    assert!(providers::task_client(&library, &secrets, ModelTask::Summary, config()).is_ok());
+    assert!(
+        providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+            .is_ok()
+    );
 
     settings.usage.enforce_budget = true;
     library.set_library_settings(&settings).unwrap();
-    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config()).unwrap_err();
+    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+        .unwrap_err();
     assert_eq!(err.code(), "budget_exceeded");
     assert!(!err.is_retryable());
 
     // A new month starts from zero.
     clock.advance(31 * DAY);
     assert_eq!(library.budget_status().unwrap().state, BudgetState::Ok);
-    assert!(providers::task_client(&library, &secrets, ModelTask::Summary, config()).is_ok());
+    assert!(
+        providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+            .is_ok()
+    );
 }
 
 /// Turns on an enforced monthly budget of `micros`.
@@ -409,17 +405,24 @@ fn an_enforced_budget_refuses_models_without_a_price() {
         )
         .unwrap();
     // Without a budget, or with one that is only a warning, the price isn't needed.
-    assert!(providers::task_client(&library, &secrets, ModelTask::Summary, config()).is_ok());
+    assert!(
+        providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+            .is_ok()
+    );
 
     enforce_budget(&mut library, 1_000_000);
-    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config()).unwrap_err();
+    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+        .unwrap_err();
     assert_eq!(err.code(), "price_missing");
     assert!(!err.is_retryable());
 
     library
         .set_model_prices(provider.id, "cheap", priced(3_000_000, 15_000_000))
         .unwrap();
-    assert!(providers::task_client(&library, &secrets, ModelTask::Summary, config()).is_ok());
+    assert!(
+        providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+            .is_ok()
+    );
 }
 
 #[test]
@@ -434,7 +437,7 @@ fn the_budget_is_checked_again_before_every_request() {
 
     let task = {
         let guard = library.lock().unwrap();
-        providers::task_client(&guard, &secrets, ModelTask::Summary, config()).unwrap()
+        providers::task_client(&guard, &secrets, ModelTask::Summary, config_default_cap()).unwrap()
     }
     .recording_usage(Arc::clone(&library));
     task.chat(vec![Message::user("one")], None).unwrap();
@@ -468,14 +471,6 @@ fn cut_reply(input: u64, output: u64) -> Reply {
     )
 }
 
-fn sent_limits(server: &MockServer) -> Vec<u64> {
-    server
-        .requests()
-        .iter()
-        .map(|r| r.json()["max_tokens"].as_u64().unwrap())
-        .collect()
-}
-
 /// A reply cut at the limit is paid for: each of the two cut replies is recorded, with
 /// the good one that follows them, and their cost counts towards the month.
 #[test]
@@ -489,7 +484,7 @@ fn cut_replies_are_recorded_with_the_reply_that_follows_them() {
 
     let task = {
         let guard = library.lock().unwrap();
-        providers::task_client(&guard, &secrets, ModelTask::Summary, config()).unwrap()
+        providers::task_client(&guard, &secrets, ModelTask::Summary, config_default_cap()).unwrap()
     }
     .recording_usage(Arc::clone(&library));
     let reply = task.chat(vec![Message::user("one")], Some(500)).unwrap();
@@ -613,7 +608,7 @@ fn unreadable_enforced_budget_refuses_a_request() {
         .set_setting("budget.monthly_micros", "invalid")
         .unwrap();
     assert_eq!(
-        providers::task_client(&library, &secrets, ModelTask::Summary, config())
+        providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
             .unwrap_err()
             .code(),
         "budget_exceeded"
@@ -631,7 +626,8 @@ fn a_damaged_budget_is_reported_and_kept_until_the_user_sets_one() {
     library
         .set_setting("budget.monthly_micros", "invalid")
         .unwrap();
-    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config()).unwrap_err();
+    let err = providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+        .unwrap_err();
     assert_eq!(err.code(), "budget_exceeded");
     assert!(err.detail.contains("damaged"), "{}", err.detail);
 
@@ -649,7 +645,10 @@ fn a_damaged_budget_is_reported_and_kept_until_the_user_sets_one() {
         library.setting("budget.monthly_micros").unwrap().as_deref(),
         Some("500")
     );
-    assert!(providers::task_client(&library, &secrets, ModelTask::Summary, config()).is_ok());
+    assert!(
+        providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+            .is_ok()
+    );
 }
 
 #[test]
@@ -662,7 +661,8 @@ fn a_cut_reply_and_its_retry_each_count_toward_the_budget() {
         let (_dir, clock, mut library, secrets) = priced_library(&server);
         enforce_budget(&mut library, budget);
         let task =
-            providers::task_client(&library, &secrets, ModelTask::Summary, config()).unwrap();
+            providers::task_client(&library, &secrets, ModelTask::Summary, config_default_cap())
+                .unwrap();
         let library = Arc::new(Mutex::new(library));
         let task = task.recording_usage(Arc::clone(&library));
         let reply = task.chat(vec![Message::user("short")], Some(10));

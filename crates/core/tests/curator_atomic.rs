@@ -10,29 +10,16 @@ use std::time::{Duration, Instant};
 
 use common::events::{Events, PATIENCE};
 use common::http::{MockServer, Recorded, Reply};
+use common::llm::{MODEL, chat, config, context_window, keep_all, mock_provider, prompt_id, step};
 use common::{ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Curate;
 use trama_core::jobs::{JobHandler, Runner, SharedLibrary, lock};
-use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::providers::MemorySecrets;
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-curator-atomic-0123";
-/// Not calibrated: the review threshold is 0.9.
-const MODEL: &str = "cheap-model";
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
 
 /// A library whose extraction task uses `MODEL` on the mock server.
 struct Setup {
@@ -45,29 +32,14 @@ impl Setup {
     fn new(server: &MockServer) -> Self {
         let (dir, _clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
-        let provider = providers::add_provider(
+        let provider = mock_provider(
             &mut library,
-            secrets.as_ref(),
-            &NewProvider {
-                name: "Mock".into(),
-                base_url: server.url(),
-                needs_key: true,
-            },
-            Some(&Secret::new(KEY)),
-        )
-        .unwrap();
-        library
-            .replace_catalog(
-                provider.id,
-                &[CatalogEntry {
-                    model_id: MODEL.into(),
-                    limits: ModelLimits {
-                        context_tokens: Some(100_000),
-                        max_output_tokens: None,
-                    },
-                }],
-            )
-            .unwrap();
+            &secrets,
+            server,
+            KEY,
+            &[MODEL],
+            context_window(100_000),
+        );
         library
             .set_task_model(ModelTask::Extraction, provider.id, MODEL)
             .unwrap();
@@ -134,67 +106,6 @@ fn meeting(library: &mut Library, at: Timestamp, lines: &[&str]) -> Id {
         .set_meeting_status(id, MeetingStatus::Ready, Some(60_000))
         .unwrap();
     id
-}
-
-fn chat(content: &Value) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": "m",
-            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 400, "completion_tokens": 80}
-        })
-        .to_string(),
-    )
-}
-
-/// The schema a request asks for, without the `curator_` prefix.
-fn step(request: &Recorded) -> String {
-    request.json()["response_format"]["json_schema"]["name"]
-        .as_str()
-        .unwrap_or_default()
-        .trim_start_matches("curator_")
-        .to_owned()
-}
-
-fn user(request: &Recorded) -> String {
-    request.json()["messages"][1]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-fn system(request: &Recorded) -> String {
-    request.json()["messages"][0]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-/// The filter keeps every candidate.
-fn keep_all(request: &Recorded) -> Reply {
-    let user = user(request);
-    let (_, list) = user.split_once("\nCANDIDATES\n").unwrap();
-    let candidates: Value = serde_json::from_str(list).unwrap();
-    let verdicts = |kind: &str| -> Vec<Value> {
-        candidates[kind]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| json!({"index": c["index"], "keep": true, "reason": "Impegno chiaro con un responsabile.", "confidence": 0.9}))
-            .collect()
-    };
-    chat(&json!({"actions": verdicts("actions"), "requirements": verdicts("requirements")}))
-}
-
-/// The id the assignment prompt gives the project called `name` (`p1`…).
-fn prompt_id(request: &Recorded, name: &str) -> String {
-    let system = system(request);
-    let line = system
-        .lines()
-        .find(|l| l.starts_with("- p") && l.contains(&format!(": {name}")))
-        .unwrap_or_else(|| panic!("{name} is not listed:\n{system}"));
-    line[2..].split(':').next().unwrap().to_owned()
 }
 
 const STAND: &str = "Sono Marco Bianchi, per Orsa prenoto io lo stand alla fiera di primavera.";

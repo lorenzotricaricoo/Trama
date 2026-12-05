@@ -6,33 +6,22 @@ mod common;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use common::events::Events;
 use common::http::{MockServer, Recorded, Reply};
+use common::llm::{
+    MODEL, chat, config, context_window, linking_list, message, mock_provider, prompt_id, step,
+};
 use common::{DAY, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Curate;
 use trama_core::jobs::{JobHandler, Runner, SharedLibrary, lock};
-use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::providers::{self, MemorySecrets, Secret};
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-curator-resume-0123";
-const MODEL: &str = "cheap-model";
 const OTHER_MODEL: &str = "other-model";
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
 
 /// A library whose extraction task uses `MODEL` on the mock server, where `OTHER_MODEL`
 /// is listed too.
@@ -48,30 +37,14 @@ impl Setup {
     fn new(server: &MockServer) -> Self {
         let (dir, clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
-        let provider = providers::add_provider(
+        let provider = mock_provider(
             &mut library,
-            secrets.as_ref(),
-            &NewProvider {
-                name: "Mock".into(),
-                base_url: server.url(),
-                needs_key: true,
-            },
-            Some(&Secret::new(KEY)),
-        )
-        .unwrap();
-        let limits = ModelLimits {
-            context_tokens: Some(100_000),
-            max_output_tokens: None,
-        };
-        library
-            .replace_catalog(
-                provider.id,
-                &[MODEL, OTHER_MODEL].map(|model_id| CatalogEntry {
-                    model_id: model_id.into(),
-                    limits,
-                }),
-            )
-            .unwrap();
+            &secrets,
+            server,
+            KEY,
+            &[MODEL, OTHER_MODEL],
+            context_window(100_000),
+        );
         library
             .set_task_model(ModelTask::Extraction, provider.id, MODEL)
             .unwrap();
@@ -207,53 +180,6 @@ fn segments(lines: &[&str]) -> Vec<NewSegment> {
             text: (*text).into(),
         })
         .collect()
-}
-
-fn chat(content: &Value) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": "m",
-            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 400, "completion_tokens": 80}
-        })
-        .to_string(),
-    )
-}
-
-/// The schema a request asks for, without the `curator_` prefix.
-fn step(request: &Recorded) -> String {
-    request.json()["response_format"]["json_schema"]["name"]
-        .as_str()
-        .unwrap_or_default()
-        .trim_start_matches("curator_")
-        .to_owned()
-}
-
-fn message(request: &Recorded, index: usize) -> String {
-    request.json()["messages"][index]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-/// The JSON list after a heading of the linking request.
-fn linking_list(request: &Recorded, heading: &str) -> Value {
-    let user = message(request, 1);
-    let start = user.find(heading).unwrap() + heading.len();
-    let rest = user[start..].split_once('\n').unwrap().1;
-    let end = rest.find("\n\n").unwrap_or(rest.len());
-    serde_json::from_str(&rest[..end]).unwrap()
-}
-
-/// The id the assignment prompt gives the project called `name` (`p1`…).
-fn prompt_id(request: &Recorded, name: &str) -> String {
-    let system = message(request, 0);
-    let line = system
-        .lines()
-        .find(|l| l.starts_with("- p") && l.contains(&format!(": {name}")))
-        .unwrap_or_else(|| panic!("{name} is not listed:\n{system}"));
-    line[2..].split(':').next().unwrap().to_owned()
 }
 
 const BOOKED: &str = "Lo stand per la fiera di Orsa l'ho prenotato ieri, è fatto.";

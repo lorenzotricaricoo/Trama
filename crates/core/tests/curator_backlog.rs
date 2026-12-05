@@ -11,34 +11,25 @@ use std::time::Duration;
 
 use common::events::Events;
 use common::http::{MockServer, Recorded, Reply};
+use common::llm::{
+    MODEL, chat, config, context_window, keep_all_at, linking_list, mock_provider, prompt_id, step,
+    user,
+};
 use common::{DAY, MINUTE, ManualClock};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Curate;
 use trama_core::jobs::{JobEvent, JobHandler, Runner, SharedLibrary, lock, next_month};
-use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::providers::MemorySecrets;
 use trama_core::storage::*;
 use trama_core::summary::Summarize;
 
 const KEY: &str = "sk-test-curator-backlog-0123";
-const MODEL: &str = "cheap-model";
 /// How long to wait for an event here: this file kept its own wait, not
 /// `common::events::PATIENCE` (15 s), when the event helpers were shared.
 const PATIENCE: Duration = Duration::from_secs(30);
 /// When the meetings of the phase 1 library took place: before the clock's start.
 const LONG_AGO: Timestamp = ManualClock::START - 60 * DAY;
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
 
 trait Finished {
     fn is_finished(&self) -> bool;
@@ -115,29 +106,14 @@ impl Setup {
         clock.advance(DAY);
         let mut library = Library::open_with_clock(dir.path(), Box::new(clock.clone())).unwrap();
         let secrets = Arc::new(MemorySecrets::new());
-        let provider = providers::add_provider(
+        let provider = mock_provider(
             &mut library,
-            secrets.as_ref(),
-            &NewProvider {
-                name: "Mock".into(),
-                base_url: server.url(),
-                needs_key: true,
-            },
-            Some(&Secret::new(KEY)),
-        )
-        .unwrap();
-        library
-            .replace_catalog(
-                provider.id,
-                &[CatalogEntry {
-                    model_id: MODEL.into(),
-                    limits: ModelLimits {
-                        context_tokens: Some(100_000),
-                        max_output_tokens: None,
-                    },
-                }],
-            )
-            .unwrap();
+            &secrets,
+            server,
+            KEY,
+            &[MODEL],
+            context_window(100_000),
+        );
         for task in [ModelTask::Summary, ModelTask::Extraction] {
             library.set_task_model(task, provider.id, MODEL).unwrap();
         }
@@ -277,74 +253,11 @@ fn series_meeting_saying(library: &mut Library, n: usize, at: Timestamp, more: &
     id
 }
 
-fn chat(content: &Value) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": "m",
-            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 400, "completion_tokens": 80}
-        })
-        .to_string(),
-    )
-}
-
-fn step(request: &Recorded) -> String {
-    request.json()["response_format"]["json_schema"]["name"]
-        .as_str()
-        .unwrap_or_default()
-        .trim_start_matches("curator_")
-        .to_owned()
-}
-
-fn user(request: &Recorded) -> String {
-    request.json()["messages"][1]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
 /// The number of the series meeting a request reads.
 fn meeting_number(request: &Recorded) -> Option<usize> {
     let user = user(request);
     let (_, rest) = user.split_once("preparo io il rapporto R")?;
     rest.get(..2)?.parse().ok()
-}
-
-fn prompt_id(request: &Recorded, name: &str) -> String {
-    let system = request.json()["messages"][0]["content"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let line = system
-        .lines()
-        .find(|l| l.starts_with("- p") && l.contains(&format!(": {name}")))
-        .unwrap_or_else(|| panic!("{name} is not listed:\n{system}"));
-    line[2..].split(':').next().unwrap().to_owned()
-}
-
-fn linking_list(request: &Recorded, heading: &str) -> Value {
-    let user = user(request);
-    let start = user.find(heading).unwrap() + heading.len();
-    let rest = user[start..].split_once('\n').unwrap().1;
-    let end = rest.find("\n\n").unwrap_or(rest.len());
-    serde_json::from_str(&rest[..end]).unwrap()
-}
-
-/// The filter keeps every candidate.
-fn keep_all(request: &Recorded) -> Reply {
-    let user = user(request);
-    let (_, list) = user.split_once("\nCANDIDATES\n").unwrap();
-    let candidates: Value = serde_json::from_str(list).unwrap();
-    let verdicts = |kind: &str| -> Vec<Value> {
-        candidates[kind]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| json!({"index": c["index"], "keep": true, "reason": "Impegno chiaro con un responsabile.", "confidence": 0.95}))
-            .collect()
-    };
-    chat(&json!({"actions": verdicts("actions"), "requirements": verdicts("requirements")}))
 }
 
 /// The fake model for the series: each meeting opens its report and closes the previous
@@ -399,7 +312,8 @@ fn series(request: &Recorded) -> Reply {
                 "open_questions": []
             }))
         }
-        "filter" => keep_all(request),
+        // This file's filter is surer than the shared one (0.9).
+        "filter" => keep_all_at(request, 0.95),
         "linking" => {
             let n = meeting_number(request).expect("a series meeting");
             let known = linking_list(request, "KNOWN ITEMS");

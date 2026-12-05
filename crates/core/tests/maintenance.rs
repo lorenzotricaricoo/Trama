@@ -6,33 +6,20 @@
 mod common;
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use common::events::Events;
 use common::http::{MockServer, Recorded, Reply};
+use common::llm::{MODEL, chat_reply, config, context_window, mock_provider};
 use common::{DAY, ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Maintain;
 use trama_core::curator::maintain::{self, MAINTAIN_AFTER_CURATIONS};
 use trama_core::jobs::{Runner, SharedLibrary, lock};
-use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::providers::{self, MemorySecrets};
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-maintenance-0123";
-const MODEL: &str = "cheap-model";
-
-fn config() -> ClientConfig {
-    ClientConfig {
-        timeout: Duration::from_secs(5),
-        connect_timeout: Duration::from_secs(5),
-        retry: RetryPolicy {
-            base_delay: Duration::from_millis(1),
-            max_delay: Duration::from_millis(5),
-            ..RetryPolicy::default()
-        },
-    }
-}
 
 impl Events {
     /// Waits until the maintenance pass `id` finishes, or is paused by the budget, and
@@ -73,29 +60,14 @@ impl Setup {
         let (dir, clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
         if with_model {
-            let provider = providers::add_provider(
+            let provider = mock_provider(
                 &mut library,
-                secrets.as_ref(),
-                &NewProvider {
-                    name: "Mock".into(),
-                    base_url: server.url(),
-                    needs_key: true,
-                },
-                Some(&Secret::new(KEY)),
-            )
-            .unwrap();
-            library
-                .replace_catalog(
-                    provider.id,
-                    &[CatalogEntry {
-                        model_id: MODEL.into(),
-                        limits: ModelLimits {
-                            context_tokens: Some(context),
-                            max_output_tokens: None,
-                        },
-                    }],
-                )
-                .unwrap();
+                &secrets,
+                server,
+                KEY,
+                &[MODEL],
+                context_window(context),
+            );
             library
                 .set_task_model(ModelTask::Extraction, provider.id, MODEL)
                 .unwrap();
@@ -228,16 +200,10 @@ fn item(
     )
 }
 
+/// A chat completion with `content` as JSON. Not the shared `llm::chat`: this file's
+/// replies report their own token counts (300 in, 60 out).
 fn chat(content: &Value) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "model": "m",
-            "choices": [{"message": {"content": content.to_string()}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 300, "completion_tokens": 60}
-        })
-        .to_string(),
-    )
+    chat_reply("m", &content.to_string(), "stop", 300, 60)
 }
 
 /// The candidates of a maintenance request.
