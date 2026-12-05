@@ -304,8 +304,13 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   as before #235: an item with no copies, one whose own sentence is still said, and a
   shorter quote of a retranscribed sentence that no copy's quote holds ("il preventivo
   entro venerdì" after "Marco manda poi il preventivo entro venerdì"). A shorter quote
-  that a copy's quote does hold cannot be told from a recap: such an item is then
-  reworded, or taken back and recorded again, instead of found. The new item's
+  that a copy's quote does hold cannot be told from a recap, so it is not found by its
+  own quote. It may still be found by its text: when every word of the new text is a
+  word of the item (`copy_of`) it is the item, unchanged. Otherwise the item is no
+  longer said: a new text sharing at least half its words rewords the curator's item
+  at or above the threshold, and below it, or for the user's item, the item is kept
+  with the new one next to it; a text sharing less takes the curator's item back and
+  records the new one, and keeps the user's item with the new one next to it. The new item's
   folded copies are not looked up: the fold keeps no quote of what it folds, and a copy
   whose quote finds an earlier item is that item, pinned before the step, so it is never
   folded into another. The earlier

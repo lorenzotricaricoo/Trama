@@ -32,10 +32,11 @@ release ([releasing](docs/development/releasing.md)).
   a deadline corrected in the transcript replaces the old one even when the recap is read
   again, and another task that quotes the same short words is not mistaken for it. Items
   without such quotes are found again as before. If the call fails, the meeting is
-  recorded as before. Meetings already in the library are not read again for it. A known limit: the checks
-  catch differences in names, numbers and their units, dates, scope and words of change,
-  not two different things said with ordinary words ("inviare il preventivo" and
-  "inviare la bozza del contratto"): there only the model's judgement keeps them apart.
+  recorded as before. Meetings already in the library are not read again for it. A known
+  limit: the checks catch differences in names, numbers and their units, dates, scope and
+  words of change, not two different things said with ordinary words ("inviare il
+  preventivo" and "inviare la bozza del contratto"): there only the model's judgement
+  keeps them apart.
 
 - Small fixes to the trash and to keyboard use
   ([#249](https://github.com/lorenzotricaricoo/Trama/issues/249)). The note of the Trash

@@ -2133,6 +2133,8 @@ impl<'a, 'l> Applier<'a, 'l> {
             p.kind == item.kind
                 && p.own().any(|q| {
                     let own = fold_name(q);
+                    // `finds_own` alone says the same; the guard only saves the
+                    // `still_said` lookups for an item with no copies.
                     holds(&own, &quote)
                         && (copies.is_empty() || finds_own(&own, &quote, said(), &copies))
                 })
