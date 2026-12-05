@@ -324,6 +324,7 @@ action-edit-failed = The action was not changed. Try again.
 action-check-label = Closed: { $text }
 # The "…" button of an action, for screen readers.
 action-menu = More on “{ $text }”
+action-menu-untitled = More on this action
 action-note = Note for the curator…
 action-open-source = Open the source
 action-has-note = Has a note for the curator

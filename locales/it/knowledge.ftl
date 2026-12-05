@@ -345,6 +345,7 @@ action-edit-failed = L'azione non è stata modificata. Riprova.
 action-check-label = Chiusa: { $text }
 # Il pulsante "…" di un'azione, per i lettori di schermo.
 action-menu = Altro su “{ $text }”
+action-menu-untitled = Altro su questa azione
 action-note = Nota per il curatore…
 action-open-source = Apri la fonte
 action-has-note = Ha una nota per il curatore

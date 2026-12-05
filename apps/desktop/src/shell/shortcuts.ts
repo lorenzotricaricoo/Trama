@@ -27,6 +27,14 @@ export function modPressed(event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): b
   return onMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
+/**
+ * Whether ↵ submits a form rather than starting a line or choosing a row: ⌘ or Ctrl held,
+ * on every system. Looser than {@link modPressed}, which the app's own shortcuts use.
+ */
+export function submitPressed(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey'>) {
+  return event.key === 'Enter' && (event.metaKey || event.ctrlKey);
+}
+
 /** Whether ⌘, Ctrl or ⌥ is held: the key is not one of a screen's single-key shortcuts. */
 export function modifierHeld(event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'altKey'>) {
   return event.metaKey || event.ctrlKey || event.altKey;

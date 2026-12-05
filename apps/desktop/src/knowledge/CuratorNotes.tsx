@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { ShowNotice } from '../shell/Notice';
-import { KEY_SYMBOLS, modPressed, modShortcut } from '../shell/shortcuts';
+import { KEY_SYMBOLS, modShortcut, submitPressed } from '../shell/shortcuts';
 import { IconButton } from '../ui/IconButton';
 import { ChatTeardropTextIcon, CheckIcon, XIcon } from '../ui/icons';
 import {
@@ -76,12 +76,14 @@ export function CuratorNotes({
   const pageTarget: NoteTargetRef = { kind: page.kind, id: page.id, name: page.name };
 
   // Opening the composer remembers what had the focus (the button that opened it; for a
-  // menu's item, the menu's button) to give it back on Esc and Cancel.
+  // menu's item, the menu's button) to give it back on Esc and Cancel. Nothing focused,
+  // nothing is remembered: an older opener is forgotten.
   const openComposer = (next: Composer) => {
     const active = document.activeElement;
-    if (active instanceof HTMLElement && active !== document.body && !active.closest('.nt-comp')) {
-      opener.current = menuButtonOf(active) ?? active;
-    }
+    opener.current =
+      active instanceof HTMLElement && active !== document.body && !active.closest('.nt-comp')
+        ? (menuButtonOf(active) ?? active)
+        : null;
     setComposer(next);
   };
 
@@ -139,7 +141,10 @@ export function CuratorNotes({
           announce(t('note-saved'), change),
         );
     saved
-      .then(() => setComposer(null))
+      .then(() => {
+        opener.current = null;
+        setComposer(null);
+      })
       .catch(fail)
       .finally(() => setSaving(false));
   };
@@ -206,7 +211,7 @@ export function CuratorNotes({
               rows={3}
               onChange={(event) => setComposer({ ...composer, text: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && modPressed(event)) {
+                if (submitPressed(event)) {
                   event.preventDefault();
                   save();
                 } else if (event.key === 'Escape') {

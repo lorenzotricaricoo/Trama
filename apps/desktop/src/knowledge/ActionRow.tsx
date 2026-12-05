@@ -171,13 +171,17 @@ function ActionMenu({ item, handlers }: { item: Item; handlers: ActionHandlers }
     source?.kind === 'meeting' && citation?.atMs !== null && citation?.atMs !== undefined
       ? formatClock(citation.atMs)
       : null;
+  // An action without text (never expected) keeps a name.
+  const label = item.text.trim()
+    ? t('action-menu', { text: item.text })
+    : t('action-menu-untitled');
   return (
     <MenuButton
-      ariaLabel={t('action-menu', { text: item.text })}
+      ariaLabel={label}
       buttonClassName="icon-btn pj-imore"
       popoverClassName="pj-menu-pop"
       menuProps={{
-        'aria-label': t('action-menu', { text: item.text }),
+        'aria-label': label,
         disabledKeys: source ? [] : ['source'],
         onAction: (key) => {
           if (key === 'toggle') handlers.onToggle(item, !closed);

@@ -1263,6 +1263,18 @@ describe('Another person or project (#148)', () => {
     });
   });
 
+  it.each(['Meta', 'Control'])('confirms the ticked projects with %s+Enter', async (key) => {
+    core.doubts = [NEW_PROJECT];
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('4');
+    await picker('Which projects does this source belong to?');
+    await user.keyboard('web{Enter}');
+    await user.keyboard(`{${key}>}{Enter}{/${key}}`);
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    expect(commands('answer_doubt')[0]?.args.other).toEqual({ ids: ['website'], newName: null });
+  });
+
   it('brings back the cards set aside when another project settles nothing else', async () => {
     // Moved to an existing project, d1 answers no new project: the core settles d1 alone.
     const sibling = doubt({ ...NEW_PROJECT, id: 'd3', together: ['d1'] });
