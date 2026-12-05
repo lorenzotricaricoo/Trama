@@ -22,8 +22,8 @@ release ([releasing](docs/development/releasing.md)).
 - Small fixes to the trash and to keyboard use
   ([#249](https://github.com/lorenzotricaricoo/Trama/issues/249)). The note of the Trash
   filter takes how long a source stays there from the app's core rather than from a fixed
-  number, the search field is disabled in that filter, where it found nothing, and in
-  Italian the messages for a move, restore or delete that failed agree with a meeting or
+  number. The search, which found nothing there, is emptied and shown disabled in that
+  filter, so what was typed before no longer comes back on leaving it. In Italian the messages for a move, restore or delete that failed agree with a meeting or
   a note. A screen reader names the action a "…" button is about, and Esc or *Cancel* in
   the note to the curator gives the focus back to the button that opened it.
 
