@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { commands, type CuratorWelcomePayload } from '../bindings';
 import type { Person } from '../knowledge/api';
 
 /**
@@ -51,20 +51,17 @@ export function sameProfile(a: Profile, b: Profile): boolean {
   );
 }
 
-export interface CuratorWelcome {
-  /** A library upgraded from 0.1.0 that has not answered the welcome yet. */
-  needed: boolean;
-}
+/** Whether the phase 2 welcome is due (see `src-tauri/src/profile.rs`). */
+export type CuratorWelcome = CuratorWelcomePayload;
 
 export const profileApi = {
-  get: () => invoke<Person>('get_profile'),
+  get: () => commands.getProfile(),
   /**
    * Saves the profile as typed; the core cleans it. Resolves with the change to undo, or
    * `null` when nothing changed.
    */
-  update: ({ name, role, aliases }: Profile) =>
-    invoke<string | null>('update_profile_details', { name, role, aliases }),
-  welcome: () => invoke<CuratorWelcome>('curator_welcome_state'),
+  update: ({ name, role, aliases }: Profile) => commands.updateProfileDetails(name, role, aliases),
+  welcome: () => commands.curatorWelcomeState(),
   /** The welcome was answered or skipped: not shown again; the backlog may start. */
-  finishWelcome: () => invoke<void>('finish_curator_welcome'),
+  finishWelcome: () => commands.finishCuratorWelcome(),
 };
