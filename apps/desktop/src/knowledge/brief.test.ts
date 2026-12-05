@@ -57,6 +57,7 @@ function brief(page: Partial<ProjectPage>): string {
       },
       overview: null,
       overviewStatus: 'ready',
+      overviewVersions: null,
       sources: [],
       items,
       people: [],

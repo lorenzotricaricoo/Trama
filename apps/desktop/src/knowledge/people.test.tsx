@@ -127,6 +127,7 @@ const GIULIA_PAGE: PersonPage = {
     ],
     sentences: [],
   },
+  overviewVersions: { pageId: 'page-giulia', versionId: 'pv1', versions: 1 },
   overviewStatus: 'ready',
   projects: [
     project('atlas', 'Atlas', 'globe-hemisphere-west'),
@@ -179,6 +180,7 @@ const MARCO_PAGE: PersonPage = {
   person: { id: 'marco', name: 'Marco Ferri', role: '', isMe: false, aliases: [] },
   overview: null,
   overviewStatus: 'empty',
+  overviewVersions: null,
   projects: [],
   actions: [],
   mentions: [],

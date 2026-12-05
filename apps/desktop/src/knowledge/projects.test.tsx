@@ -160,6 +160,7 @@ function basePage(
   return {
     project: ATLAS,
     overview: null,
+    overviewVersions: null,
     overviewStatus: 'no_model',
     sources: [KICKOFF, ROLES],
     items: [
