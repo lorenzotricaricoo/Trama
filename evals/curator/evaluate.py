@@ -203,15 +203,21 @@ def cmd_cases(args):
 
 def copies_cost(calls):
     """The calls, input and output tokens and cost of the `copies` lines of a run (the
-    copies step of the Rust curator, #235), per model and in all. A line without a field
-    counts it as 0; `missing` counts the lines without `cost_usd`."""
+    copies step of the Rust curator, #235), per model and in all. A line with `skipped`
+    made no call (one part, too few or too many items, a budget refusal): it is counted
+    in `skipped` only. A line without a field counts it as 0; `missing` counts the calls
+    without `cost_usd`."""
     rows = {}
     for c in calls:
         if c.get("task") != "copies":
             continue
         for key in (c.get("model", "?"), "all"):
-            r = rows.setdefault(key, {"calls": 0, "failed": 0, "tokens_in": 0, "tokens_out": 0,
-                                      "cost_usd": 0.0, "missing": 0, "sources": set()})
+            r = rows.setdefault(key, {"calls": 0, "failed": 0, "skipped": 0, "tokens_in": 0,
+                                      "tokens_out": 0, "cost_usd": 0.0, "missing": 0,
+                                      "sources": set()})
+            if c.get("skipped"):
+                r["skipped"] += 1
+                continue
             r["calls"] += 1
             r["failed"] += 0 if c.get("ok") else 1
             r["tokens_in"] += c.get("tokens_in") or 0
@@ -229,11 +235,12 @@ def cmd_copies_cost(args):
     rows = copies_cost(runner.load_calls(out_dir))
     if not rows:
         raise SystemExit(f"no copies lines in {out_dir / 'calls.jsonl'}")
-    print("| Model | Calls | Failed | Sources | Input tokens | Output tokens | Cost USD | Without cost |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("| Model | Calls | Failed | Skipped (no call) | Sources called | Input tokens | Output tokens "
+          "| Cost USD | Without cost |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for name in sorted(rows, key=lambda k: (k == "all", k)):
         r = rows[name]
-        print(f"| {name} | {r['calls']} | {r['failed']} | {r['sources']} | {r['tokens_in']} | "
+        print(f"| {name} | {r['calls']} | {r['failed']} | {r['skipped']} | {r['sources']} | {r['tokens_in']} | "
               f"{r['tokens_out']} | {r['cost_usd']:.4f} | {r['missing']} |")
 
 

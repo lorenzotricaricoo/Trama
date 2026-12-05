@@ -605,8 +605,9 @@ python3 -I evals/curator/evaluate.py copies-cost evals/curator/out/copies-sonnet
 ```
 
 `copies-cost` reads only `calls.jsonl` and calls nothing: per model, the `copies` lines'
-calls, failures, sources, input and output tokens and cost (and how many lines have no
-`cost_usd`).
+calls, failures, sources called, input and output tokens and cost (and how many calls
+have no `cost_usd`). A line with `skipped` (one part, too few or too many items, a budget
+refusal) made no call: it is counted apart, never as a call or a failure.
 
 **Done when** (#235), per source and per model, from **Precision at or above the
 threshold per source** in `summary.md`: the precision at or above 0.8 of S21, S22 and S25

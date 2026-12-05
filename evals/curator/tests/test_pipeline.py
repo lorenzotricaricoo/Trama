@@ -717,13 +717,16 @@ class EvaluateCommandTests(unittest.TestCase):
              "tokens_in": 7, "tokens_out": 3, "cost_usd": 0.25},
             {"model": "a", "source_id": "S21", "task": "extraction", "ok": True,
              "tokens_in": 9999, "tokens_out": 9999, "cost_usd": 9.0},
+            {"model": "a", "source_id": "S07", "task": "copies", "ok": False, "skipped": "one_part"},
+            {"model": "a", "source_id": "S23", "task": "copies", "ok": False, "skipped": "too_few"},
         ]
         rows = evaluate.copies_cost(calls)
-        self.assertEqual(rows["a"], {"calls": 2, "failed": 1, "tokens_in": 150, "tokens_out": 10,
-                                     "cost_usd": 0.5, "missing": 1, "sources": 2})
+        self.assertEqual(rows["a"], {"calls": 2, "failed": 1, "skipped": 2, "tokens_in": 150,
+                                     "tokens_out": 10, "cost_usd": 0.5, "missing": 1, "sources": 2})
         self.assertEqual(rows["all"]["tokens_in"], 157)
+        self.assertEqual(rows["all"]["calls"], 3)
         self.assertAlmostEqual(rows["all"]["cost_usd"], 0.75)
-        self.assertEqual(evaluate.copies_cost(calls[3:]), {})
+        self.assertEqual(evaluate.copies_cost(calls[3:4]), {})
 
 
 class BudgetTests(unittest.TestCase):
