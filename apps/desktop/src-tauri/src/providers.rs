@@ -20,7 +20,9 @@ use crate::settings::{INVALID_SETTING, storage_code};
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
-#[serde(rename = "ProviderModel")]
+// Only the TypeScript name, which `models::ModelPayload` would also take; specta reads
+// it from serde, and a struct's name never reaches its JSON.
+#[cfg_attr(test, serde(rename = "ProviderModel"))]
 pub struct ModelPayload {
     pub model_id: String,
     pub listed: bool,

@@ -29,7 +29,9 @@ pub struct Models {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
-#[serde(rename = "ModelStatus")]
+// Only the TypeScript name, which `providers::ModelPayload` would also take; specta reads
+// it from serde, and a struct's name never reaches its JSON.
+#[cfg_attr(test, serde(rename = "ModelStatus"))]
 pub struct ModelPayload {
     /// `missing`, `downloading`, `verifying`, `ready` or `corrupt`.
     #[cfg_attr(test, specta(type = crate::bindings::unions::ModelState))]
