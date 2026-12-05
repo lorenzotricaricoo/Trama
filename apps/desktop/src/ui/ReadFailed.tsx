@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { EmptyState } from './EmptyState';
 import { WarningIcon } from './icons';
 
 /**
@@ -46,27 +47,17 @@ export function ReadFailed({
       </p>
     );
   }
-  if (variant === 'screen') {
-    const Heading = heading === 1 ? 'h1' : 'h2';
-    return (
-      <section className={`empty ${className}`.trim()} role="alert">
-        <span className="empty-ic" aria-hidden>
-          {icon}
-        </span>
-        <Heading className="empty-title">{title}</Heading>
-        {body && <p className="empty-body">{body}</p>}
-        {retry}
-      </section>
-    );
-  }
   return (
-    <div className={`src-empty read-failed ${className}`.trim()} role="alert">
-      <span className="empty-ic" aria-hidden>
-        {icon}
-      </span>
-      <span className="empty-title">{title}</span>
-      {body && <span>{body}</span>}
+    <EmptyState
+      variant={variant}
+      icon={icon}
+      title={title}
+      body={body}
+      heading={heading}
+      className={variant === 'block' ? `read-failed ${className}` : className}
+      role="alert"
+    >
       {retry}
-    </div>
+    </EmptyState>
   );
 }

@@ -14,7 +14,7 @@ import type {
   StartedOver,
   StartOverState,
 } from './api';
-import { formatShortcut, shortcutFromEvent } from './RecordingSection';
+import { formatShortcut, shortcutFromEvent } from '../shell/shortcuts';
 import { SettingsScreen } from './SettingsScreen';
 import { StartedOverContext } from './useStartedOver';
 

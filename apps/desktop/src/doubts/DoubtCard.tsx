@@ -7,10 +7,12 @@ import { quoteText } from '../knowledge/format';
 import { ProjectStyleFields } from '../knowledge/ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import type { SourceRow } from '../notes/api';
-import { formatClock, minutes } from '../recording/format';
+import { minutes } from '../recording/format';
 import { useSourceFormat } from '../screens/sources';
 import type { DoubtCard, ProjectOverrides, ProjectSide } from './api';
 import { question, type Choice } from './choices';
+import { formatClock } from '../i18n/dates';
+import '../knowledge/knowledge.css';
 
 /** Where the source of a card was said: its name, when, and how long for a meeting. */
 function SourceLine({

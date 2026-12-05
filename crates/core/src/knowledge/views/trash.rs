@@ -4,7 +4,9 @@
 use serde::Serialize;
 
 use super::SourceRow;
-use crate::storage::{Library, ProjectFilter, Result, Timestamp, trash_expires_at};
+use crate::storage::{
+    Library, ProjectFilter, Result, TRASH_RETENTION_DAYS, Timestamp, trash_expires_at,
+};
 
 /// A source in the trash, as the Trash filter of Sources lists it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -28,6 +30,8 @@ pub struct SourceCounts {
     pub without_project: u32,
     /// Sources in the trash, of every kind and project.
     pub trash: u32,
+    /// How many days a source stays in the trash before it goes for good.
+    pub trash_retention_days: i64,
 }
 
 /// The sources in the trash, most recently trashed first: one statement.
@@ -56,5 +60,6 @@ pub fn source_counts(library: &Library, project: ProjectFilter) -> Result<Source
         notes: counts.notes,
         without_project: without.meetings + without.notes,
         trash: library.trash_count()?,
+        trash_retention_days: TRASH_RETENTION_DAYS,
     })
 }

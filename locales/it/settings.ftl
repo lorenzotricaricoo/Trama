@@ -130,8 +130,8 @@ settings-task-summary-desc = Titolo, riassunto e punti chiave di ogni riunione. 
 settings-task-no-model = Nessun modello
 settings-task-extraction = Curatore
 settings-task-extraction-desc = Assegna ogni fonte ai progetti e trova persone, decisioni, azioni, requisiti e domande aperte. Basta un modello piccolo ed economico.
-# Added after a task's description; $model: the id of the model recommended for it.
-settings-task-recommended = Si consiglia { $model }.
+# A task's description with the model recommended for it; $description: the task's description, $model: the model's id.
+settings-task-recommended = { $description } Si consiglia { $model }.
 settings-task-model-option = { $provider } › { $model }
 settings-task-uncalibrated = { $model } non è ancora calibrato per il curatore: applica da solo solo le modifiche di cui è più sicuro e ne manda di più alla tua revisione.
 settings-task-page_writing = Pagine

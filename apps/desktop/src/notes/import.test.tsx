@@ -81,7 +81,7 @@ vi.mock('@tauri-apps/api/core', () => ({
         return Promise.resolve({ sources: args.kind === 'meeting' ? [] : rows, next: null });
       }
       case 'source_counts':
-        return Promise.resolve({ meetings: 0, notes: core.notes.length });
+        return Promise.resolve({ meetings: 0, notes: core.notes.length, trashRetentionDays: 30 });
       default:
         return Promise.reject(new Error(`unexpected command ${cmd}`));
     }

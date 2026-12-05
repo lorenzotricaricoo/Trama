@@ -2,6 +2,7 @@ import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Person } from './api';
 import { initials, personName } from './format';
+import './knowledge.css';
 
 /** A person with their role; a link to their page when `onOpen` is given. */
 export function PersonLine({

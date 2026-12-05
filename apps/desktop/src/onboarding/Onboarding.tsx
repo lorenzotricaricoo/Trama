@@ -2,6 +2,7 @@ import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/rea
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'react-aria-components';
 import { useAppearance } from '../appearance';
+import { formatPercent } from '../i18n/dates';
 import { useI18n } from '../i18n/I18nProvider';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { duration, ease } from '../motion';
@@ -19,7 +20,7 @@ import { AccentPicker } from '../settings/AppearanceSection';
 import { api, errorCode, type AppSettings, type LibrarySettings } from '../settings/api';
 import { languageName, OpenAtLoginToggle } from '../settings/GeneralSection';
 import { ProvidersGroup, TasksGroup, useProviders } from '../settings/ProvidersSection';
-import { formatShortcut, ShortcutField } from '../settings/RecordingSection';
+import { ShortcutField } from '../settings/RecordingSection';
 import '../settings/settings.css';
 import {
   ModelCard,
@@ -27,7 +28,7 @@ import {
   useMeetingLanguageOptions,
   useModelStatus,
 } from '../settings/TranscriptionSection';
-import { ErrorText, Group, SelectField } from '../settings/ui';
+import { ErrorText } from '../settings/ui';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -43,12 +44,14 @@ import {
   WaveformIcon,
   type Icon,
 } from '../ui/icons';
-import { SHORTCUTS } from '../shell/shortcuts';
+import { formatShortcut, SHORTCUTS } from '../shell/shortcuts';
 import { useThemeClasses } from '../useThemeClasses';
 import { onboardingApi, type Permission, type PrivacyPane } from './api';
 import './onboarding.css';
 import { DONE, nextStep, previousStep, STEP_ICONS, STEPS, stepIndex, type Step } from './steps';
 import trayIcon from '../../src-tauri/icons/tray/tray.png';
+import { Group, SelectField } from '../ui/Fields';
+import '../ui/controls.css';
 
 /** The Dock icons of each accent (Ordito), as on macOS while Trama is open. */
 const APP_ICONS = import.meta.glob<string>('../../src-tauri/icons/dock/*.png', {
@@ -441,7 +444,7 @@ function stepDescription(
 ): string {
   if (step === 'ready') {
     return t('onboarding-ready-desc', {
-      shortcut: app ? formatShortcut(app.globalShortcut, t) : '⌥⌘R',
+      shortcut: app ? formatShortcut(app.globalShortcut, t) : SHORTCUTS.record.label,
     });
   }
   return t(`onboarding-${step}-desc`);
@@ -792,7 +795,7 @@ function ReadyStep({
             ok: false,
             busy: true,
             text: t('onboarding-check-model-downloading', {
-              percent: new Intl.NumberFormat(locale, { style: 'percent' }).format(model.progress),
+              percent: formatPercent(locale, model.progress),
             }),
           }
         : { ok: false, text: t('onboarding-check-model-missing') };

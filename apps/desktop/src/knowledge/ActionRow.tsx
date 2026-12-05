@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { Button, Checkbox, MenuItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
-import { formatClock } from '../recording/format';
 import { useSourceFormat } from '../screens/sources';
 import {
   ArrowCounterClockwiseIcon,
@@ -14,9 +13,12 @@ import { MenuButton } from '../ui/MenuButton';
 import type { ShowNotice } from '../shell/Notice';
 import { setActionClosed, type Item, type Person } from './api';
 import type { OpenCitation } from './Citations';
-import { initials, personName, useDay } from './format';
+import { initials, personName } from './format';
 import { useChangeNotice } from './useChangeNotice';
 import './history.css';
+import { formatClock, useDay } from '../i18n/dates';
+import './knowledge.css';
+import '../ui/controls.css';
 
 /** What the user can do on an action (ADR 0009): close it by hand, write the curator a
  * note about it, open the source it comes from. */
@@ -169,13 +171,17 @@ function ActionMenu({ item, handlers }: { item: Item; handlers: ActionHandlers }
     source?.kind === 'meeting' && citation?.atMs !== null && citation?.atMs !== undefined
       ? formatClock(citation.atMs)
       : null;
+  // An action without text (never expected) keeps a name.
+  const label = item.text.trim()
+    ? t('action-menu', { text: item.text })
+    : t('action-menu-untitled');
   return (
     <MenuButton
-      ariaLabel={t('action-menu')}
+      ariaLabel={label}
       buttonClassName="icon-btn pj-imore"
       popoverClassName="pj-menu-pop"
       menuProps={{
-        'aria-label': t('action-menu'),
+        'aria-label': label,
         disabledKeys: source ? [] : ['source'],
         onAction: (key) => {
           if (key === 'toggle') handlers.onToggle(item, !closed);

@@ -3,15 +3,12 @@ import { motion } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Autocomplete,
-  Dialog,
   Header,
   Input,
   Keyboard,
   Menu,
   MenuItem,
   MenuSection,
-  Modal,
-  ModalOverlay,
   TextField,
   useFilter,
   type Key,
@@ -24,7 +21,6 @@ import { useCoreQuery, useKeptWhileLoading } from '../knowledge/useCoreQuery';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease, spring } from '../motion';
 import { searchSources, type SearchResult, type SourceRow } from '../notes/api';
-import { formatClock } from '../recording/format';
 import { Highlighted, plainExcerpt, useSourceFormat } from '../screens/sources';
 import {
   searchKnowledge,
@@ -44,7 +40,10 @@ import {
   WaveformIcon,
   type Icon,
 } from '../ui/icons';
+import { EmptyState } from '../ui/EmptyState';
 import { ReadFailed } from '../ui/ReadFailed';
+import { formatClock } from '../i18n/dates';
+import { ModalDialog } from '../ui/Dialog';
 
 export interface Command {
   id: string;
@@ -242,27 +241,26 @@ export function CommandBar({
     Object.values(KEY).some((prefix) => String(key).startsWith(prefix));
 
   return (
-    <ModalOverlay
-      className="cmd-overlay"
-      isDismissable
+    <ModalDialog
+      kind="cmd"
       isOpen={bar.state === 'open'}
       // Keeps the bar mounted until its exit animation ends.
       isExiting={bar.state === 'closing'}
-      onOpenChange={(isOpen) => {
-        if (!isOpen) bar.close();
-      }}
-    >
-      <motion.div
-        className="cmd-scrim"
-        aria-hidden
-        initial={{ opacity: 0 }}
-        animate={
-          bar.state === 'closing'
-            ? { opacity: 0, transition: { duration: duration.d1 } }
-            : { opacity: 1, transition: { duration: duration.d2 } }
-        }
-      />
-      <Modal className="cmd-modal">
+      onClose={bar.close}
+      label={t('command-bar-label')}
+      backdrop={
+        <motion.div
+          className="cmd-scrim"
+          aria-hidden
+          initial={{ opacity: 0 }}
+          animate={
+            bar.state === 'closing'
+              ? { opacity: 0, transition: { duration: duration.d1 } }
+              : { opacity: 1, transition: { duration: duration.d2 } }
+          }
+        />
+      }
+      frame={(dialog) => (
         <motion.div
           className="cmd"
           initial="hidden"
@@ -285,136 +283,138 @@ export function CommandBar({
             }
           }}
         >
-          <Dialog className="cmd-dialog" aria-label={t('command-bar-label')}>
-            <Autocomplete
-              inputValue={input}
-              onInputChange={setInput}
-              // Search results are already about what is typed; commands are filtered by name.
-              filter={(text, typed, node) => isSearchKey(node.key) || contains(text, typed)}
-            >
-              <TextField className="cmd-field" aria-label={t('command-input')} autoFocus>
-                <MagnifyingGlassIcon className="cmd-field-ic" aria-hidden />
-                <Input className="cmd-input" placeholder={t('command-input')} />
-                <kbd className="kbd">{t('key-escape')}</kbd>
-              </TextField>
-              {searchFailed && (
-                <ReadFailed
-                  variant="line"
-                  className="cmd-failed"
-                  title={t(
-                    searchFailed === 'all' ? 'command-search-failed-all' : 'command-search-failed',
-                  )}
-                  onRetry={retrySearch}
-                />
-              )}
-              <Menu
-                className="cmd-list"
-                aria-label={t('command-bar-label')}
-                onAction={run}
-                renderEmptyState={() =>
-                  // A failed search is said above: not "no results" too.
-                  searchFailed ? null : (
-                    <div className="cmd-empty">
-                      <span className="cmd-empty-title">{t('command-empty-title')}</span>
-                      <span>{t('command-empty-body')}</span>
-                    </div>
-                  )
-                }
-              >
-                {GROUPS.map((group) => (
-                  <MenuSection key={group.id} id={group.id} className="cmd-group">
-                    <Header className="cmd-group-title">{t(group.label)}</Header>
-                    {commands
-                      .filter((command) => command.group === group.id)
-                      .map(({ id, label, icon: CommandIcon, shortcut }) => (
-                        <MenuItem key={id} id={id} className="cmd-item" textValue={label}>
-                          <CommandIcon className="cmd-item-ic" aria-hidden />
-                          <span className="cmd-item-label">{label}</span>
-                          {shortcut && <Keyboard className="kbd">{shortcut}</Keyboard>}
-                        </MenuItem>
-                      ))}
-                  </MenuSection>
-                ))}
-                {knowledge.projects.length > 0 && (
-                  <MenuSection id="projects" className="cmd-group">
-                    <Header className="cmd-group-title">{t('command-group-projects')}</Header>
-                    {knowledge.projects.map((hit) => (
-                      <ProjectResult key={hit.project.id} hit={hit} />
-                    ))}
-                  </MenuSection>
-                )}
-                {knowledge.people.length > 0 && (
-                  <MenuSection id="people" className="cmd-group">
-                    <Header className="cmd-group-title">{t('command-group-people')}</Header>
-                    {knowledge.people.map((hit) => (
-                      <PersonResult key={hit.person.id} hit={hit} />
-                    ))}
-                  </MenuSection>
-                )}
-                {knowledge.items.length > 0 && (
-                  <MenuSection id="items" className="cmd-group">
-                    <Header className="cmd-group-title">{t('command-group-items')}</Header>
-                    {knowledge.items.map((hit) => (
-                      <ItemResult key={hit.item.id} hit={hit} />
-                    ))}
-                  </MenuSection>
-                )}
-                {results.length > 0 && (
-                  <MenuSection id="sources" className="cmd-group">
-                    <Header className="cmd-group-title">{t('command-group-sources')}</Header>
-                    {results.map((result) => {
-                      const row = result.source;
-                      const SourceIcon = row.kind === 'meeting' ? WaveformIcon : NoteIcon;
-                      const title = result.hits.find((hit) => hit.kind === 'title');
-                      const passage = result.hits.find((hit) => hit.kind !== 'title');
-                      const name = format.name(row);
-                      return (
-                        <MenuItem
-                          key={row.id}
-                          id={`${KEY.source}${row.id}`}
-                          className="cmd-item cmd-hit"
-                          textValue={name}
-                        >
-                          <SourceIcon className="cmd-item-ic" aria-hidden />
-                          <span className="cmd-hit-text">
-                            <span className="cmd-item-label">
-                              {title ? <Highlighted text={title.excerpt} /> : name}
-                            </span>
-                            {passage && (
-                              <span className="cmd-hit-excerpt">
-                                <Highlighted text={passage.excerpt} />
-                              </span>
-                            )}
-                          </span>
-                          {passage?.atMs != null && row.kind === 'meeting' && (
-                            <span className="cmd-hit-at">{formatClock(passage.atMs)}</span>
-                          )}
-                        </MenuItem>
-                      );
-                    })}
-                  </MenuSection>
-                )}
-              </Menu>
-            </Autocomplete>
-            <footer className="cmd-foot" aria-hidden>
-              <span>
-                <kbd className="kbd">↑</kbd>
-                <kbd className="kbd">↓</kbd>
-                {t('command-hint-move')}
-              </span>
-              <span>
-                <kbd className="kbd">↵</kbd>
-                {t('command-hint-run')}
-              </span>
-              <span>
-                <kbd className="kbd">{t('key-escape')}</kbd>
-                {t('command-hint-close')}
-              </span>
-            </footer>
-          </Dialog>
+          {dialog}
         </motion.div>
-      </Modal>
-    </ModalOverlay>
+      )}
+    >
+      <Autocomplete
+        inputValue={input}
+        onInputChange={setInput}
+        // Search results are already about what is typed; commands are filtered by name.
+        filter={(text, typed, node) => isSearchKey(node.key) || contains(text, typed)}
+      >
+        <TextField className="cmd-field" aria-label={t('command-input')} autoFocus>
+          <MagnifyingGlassIcon className="cmd-field-ic" aria-hidden />
+          <Input className="cmd-input" placeholder={t('command-input')} />
+          <kbd className="kbd">{t('key-escape')}</kbd>
+        </TextField>
+        {searchFailed && (
+          <ReadFailed
+            variant="line"
+            className="cmd-failed"
+            title={t(
+              searchFailed === 'all' ? 'command-search-failed-all' : 'command-search-failed',
+            )}
+            onRetry={retrySearch}
+          />
+        )}
+        <Menu
+          className="cmd-list"
+          aria-label={t('command-bar-label')}
+          onAction={run}
+          renderEmptyState={() =>
+            // A failed search is said above: not "no results" too.
+            searchFailed ? null : (
+              <EmptyState
+                variant="tile"
+                prefix="cmd"
+                title={t('command-empty-title')}
+                body={t('command-empty-body')}
+              />
+            )
+          }
+        >
+          {GROUPS.map((group) => (
+            <MenuSection key={group.id} id={group.id} className="cmd-group">
+              <Header className="cmd-group-title">{t(group.label)}</Header>
+              {commands
+                .filter((command) => command.group === group.id)
+                .map(({ id, label, icon: CommandIcon, shortcut }) => (
+                  <MenuItem key={id} id={id} className="cmd-item" textValue={label}>
+                    <CommandIcon className="cmd-item-ic" aria-hidden />
+                    <span className="cmd-item-label">{label}</span>
+                    {shortcut && <Keyboard className="kbd">{shortcut}</Keyboard>}
+                  </MenuItem>
+                ))}
+            </MenuSection>
+          ))}
+          {knowledge.projects.length > 0 && (
+            <MenuSection id="projects" className="cmd-group">
+              <Header className="cmd-group-title">{t('command-group-projects')}</Header>
+              {knowledge.projects.map((hit) => (
+                <ProjectResult key={hit.project.id} hit={hit} />
+              ))}
+            </MenuSection>
+          )}
+          {knowledge.people.length > 0 && (
+            <MenuSection id="people" className="cmd-group">
+              <Header className="cmd-group-title">{t('command-group-people')}</Header>
+              {knowledge.people.map((hit) => (
+                <PersonResult key={hit.person.id} hit={hit} />
+              ))}
+            </MenuSection>
+          )}
+          {knowledge.items.length > 0 && (
+            <MenuSection id="items" className="cmd-group">
+              <Header className="cmd-group-title">{t('command-group-items')}</Header>
+              {knowledge.items.map((hit) => (
+                <ItemResult key={hit.item.id} hit={hit} />
+              ))}
+            </MenuSection>
+          )}
+          {results.length > 0 && (
+            <MenuSection id="sources" className="cmd-group">
+              <Header className="cmd-group-title">{t('command-group-sources')}</Header>
+              {results.map((result) => {
+                const row = result.source;
+                const SourceIcon = row.kind === 'meeting' ? WaveformIcon : NoteIcon;
+                const title = result.hits.find((hit) => hit.kind === 'title');
+                const passage = result.hits.find((hit) => hit.kind !== 'title');
+                const name = format.name(row);
+                return (
+                  <MenuItem
+                    key={row.id}
+                    id={`${KEY.source}${row.id}`}
+                    className="cmd-item cmd-hit"
+                    textValue={name}
+                  >
+                    <SourceIcon className="cmd-item-ic" aria-hidden />
+                    <span className="cmd-hit-text">
+                      <span className="cmd-item-label">
+                        {title ? <Highlighted text={title.excerpt} /> : name}
+                      </span>
+                      {passage && (
+                        <span className="cmd-hit-excerpt">
+                          <Highlighted text={passage.excerpt} />
+                        </span>
+                      )}
+                    </span>
+                    {passage?.atMs != null && row.kind === 'meeting' && (
+                      <span className="cmd-hit-at">{formatClock(passage.atMs)}</span>
+                    )}
+                  </MenuItem>
+                );
+              })}
+            </MenuSection>
+          )}
+        </Menu>
+      </Autocomplete>
+      <footer className="cmd-foot" aria-hidden>
+        <span>
+          <kbd className="kbd">↑</kbd>
+          <kbd className="kbd">↓</kbd>
+          {t('command-hint-move')}
+        </span>
+        <span>
+          <kbd className="kbd">↵</kbd>
+          {t('command-hint-run')}
+        </span>
+        <span>
+          <kbd className="kbd">{t('key-escape')}</kbd>
+          {t('command-hint-close')}
+        </span>
+      </footer>
+    </ModalDialog>
   );
 }
 

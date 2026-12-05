@@ -933,7 +933,7 @@ describe('Less certain items (ADR 0010)', () => {
     const row = within(tile).getByText('Maybe task 7').closest('li')!;
     expect(row).toHaveAttribute('data-unsure');
     expect(within(row).getByRole('checkbox')).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'More on this action' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'More on “Maybe task 7”' })).toBeInTheDocument();
     expect(within(tile).getAllByText(/^Maybe task/)).toHaveLength(12);
 
     await user.click(open);

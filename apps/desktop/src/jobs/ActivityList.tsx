@@ -1,5 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { formatPercent } from '../i18n/dates';
 import { useI18n } from '../i18n/I18nProvider';
 import { useSourceFormat } from '../screens/sources';
 import { ReadFailed } from '../ui/ReadFailed';
@@ -72,7 +73,6 @@ export function ActivityList({
   const headingId = useId();
   const rows = rowsOf(jobs);
   const { targets, failed, retry } = useJobTargets(rows.map((job) => job.targetId));
-  const percent = useMemo(() => new Intl.NumberFormat(locale, { style: 'percent' }), [locale]);
   const heading = useRef<HTMLHeadingElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   // The row whose *Cancel* had the focus, and the rows there were then, until it goes.
@@ -152,7 +152,7 @@ export function ActivityList({
                     ? t('activity-queued')
                     : progress === null
                       ? t('activity-running')
-                      : percent.format(progress)}
+                      : formatPercent(locale, progress)}
                 </span>
                 <JobAction
                   jobId={job.id}

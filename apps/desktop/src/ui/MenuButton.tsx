@@ -2,6 +2,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Button, Menu, MenuTrigger, Popover, type MenuProps } from 'react-aria-components';
 import { Hint } from './Hint';
 import { DotsThreeIcon, type Icon } from './icons';
+import './controls.css';
 
 /**
  * A trigger button that opens a menu: the "…" button of an action, a page, a source, or the

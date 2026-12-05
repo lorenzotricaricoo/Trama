@@ -3,9 +3,11 @@ import { createPortal } from 'react-dom';
 import { Keyboard, Menu, MenuItem, Popover, Text } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
-import '../settings/settings.css';
-import { ArrowSquareOutIcon, TrashIcon } from '../ui/icons';
+import { KEY_SYMBOLS } from '../shell/shortcuts';
+import { ArrowSquareOutIcon } from '../ui/icons';
+import { TrashMenuItem } from './SourceMenu';
 import './trash.css';
+import '../ui/controls.css';
 
 /** Where the context menu of a row opens, and for which source. */
 export interface ContextMenuAt {
@@ -91,18 +93,10 @@ export function SourceContextMenu({
               <Text slot="label">{t('source-menu-open')}</Text>
             </span>
           </MenuItem>
-          <MenuItem id="trash" className="set-option trash-menu-item" textValue={t('trash-move')}>
-            <TrashIcon aria-hidden />
-            <span className="trash-menu-text">
-              <Text slot="label">{t('trash-move')}</Text>
-              {blocked && (
-                <Text slot="description" className="trash-menu-why">
-                  {t(`trash-blocked-${blocked}`)}
-                </Text>
-              )}
-            </span>
-            <Keyboard className="kbd trash-menu-kbd">⌫</Keyboard>
-          </MenuItem>
+          <TrashMenuItem
+            blocked={blocked}
+            shortcut={<Keyboard className="kbd trash-menu-kbd">{KEY_SYMBOLS.backspace}</Keyboard>}
+          />
         </Menu>
       </Popover>
     </>
