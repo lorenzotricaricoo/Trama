@@ -22,8 +22,10 @@ use crate::jobs::Core;
 /// What a command refused or failed with: a code, which crosses to the frontend as a
 /// plain string (`not_found`, `storage`, `project_not_found`, …) for it to translate.
 /// Never a sentence, a path or a stored value: the detail goes to the diagnostic log.
+/// The TypeScript bindings name every code it can be, as a union (`bindings.rs`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(test, derive(specta::Type))]
+#[cfg_attr(test, specta(type = crate::bindings::unions::ErrorCode))]
 pub struct CommandError(Cow<'static, str>);
 
 /// What a command returns.

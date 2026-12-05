@@ -25,12 +25,15 @@ pub struct Core {
 
 /// A job as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct JobPayload {
     pub id: String,
+    #[cfg_attr(test, specta(type = crate::bindings::unions::JobKind))]
     pub kind: &'static str,
     /// The source the job works on; `null` for a pass with no target (`maintain`).
     pub target_id: Option<String>,
+    #[cfg_attr(test, specta(type = crate::bindings::unions::JobState))]
     pub state: &'static str,
     pub attempts: u32,
     pub max_attempts: u32,
@@ -61,7 +64,8 @@ pub const KNOWLEDGE_EVENT: &str = "knowledge";
 /// The payload of [`KNOWLEDGE_EVENT`]: the revision, which only grows while the app
 /// runs, and the read models that changed.
 #[derive(Clone, Serialize)]
-struct KnowledgeEvent {
+#[cfg_attr(test, derive(specta::Type))]
+pub(crate) struct KnowledgeEvent {
     revision: u64,
     kinds: Vec<KnowledgeKind>,
 }
@@ -143,6 +147,7 @@ pub fn jobs_changed<R: Runtime>(app: &AppHandle<R>) {
 /// Queued and running jobs, to show progress after the window opens. Jobs that wait
 /// for their source in the trash are left out.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn active_jobs(app: AppHandle) -> CommandResult<Vec<JobPayload>> {
     with_library(app, |library| {
         let jobs = library.active_jobs_outside_the_trash()?;
@@ -154,6 +159,7 @@ pub async fn active_jobs(app: AppHandle) -> CommandResult<Vec<JobPayload>> {
 /// Queues a failed or cancelled job again. A transcription whose audio was deleted is
 /// refused with `audio_missing`.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn retry_job(app: AppHandle, id: String) -> CommandResult<JobPayload> {
     let id = parse_id(&id)?;
     with_core(app, move |_, core| {
@@ -166,6 +172,7 @@ pub async fn retry_job(app: AppHandle, id: String) -> CommandResult<JobPayload> 
 /// What a job works on, as the activity list names it (#200): a source, with the
 /// fields its lists use to name it, or the page of a project or a person, with its name.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct JobTargetPayload {
     /// The job's `targetId`.
@@ -176,9 +183,11 @@ pub struct JobTargetPayload {
 
 /// The subject of a page a job writes.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PageTargetPayload {
     /// `project` or `person`.
+    #[cfg_attr(test, specta(type = crate::bindings::unions::PageSubject))]
     pub subject: &'static str,
     pub subject_id: String,
     /// The project's or the person's name; empty for the user without one.
@@ -228,6 +237,7 @@ pub fn job_targets_in(
 
 /// What the jobs of `ids` (their `targetId`) work on, for the activity list (#200).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn job_targets(app: AppHandle, ids: Vec<String>) -> CommandResult<Vec<JobTargetPayload>> {
     let ids = ids
         .iter()
@@ -239,6 +249,7 @@ pub async fn job_targets(app: AppHandle, ids: Vec<String>) -> CommandResult<Vec<
 /// Cancels a queued or running job. Its last event says it was cancelled: a running one
 /// stops at its next check and stores nothing (#200).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn cancel_job(app: AppHandle, id: String) -> CommandResult<JobPayload> {
     let id = parse_id(&id)?;
     with_core(app, move |_, core| {

@@ -35,6 +35,7 @@ fn note_target(kind: &str) -> CommandResult<TargetKind> {
 
 /// The history of a project page.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_project_history(app: AppHandle, id: String) -> CommandResult<Vec<HistoryEntry>> {
     let id = parse_id(&id)?;
     with_library(app, move |library| project_history(library, id)).await
@@ -42,6 +43,7 @@ pub async fn get_project_history(app: AppHandle, id: String) -> CommandResult<Ve
 
 /// The history of a person page.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_person_history(app: AppHandle, id: String) -> CommandResult<Vec<HistoryEntry>> {
     let id = parse_id(&id)?;
     with_library(app, move |library| person_history(library, id)).await
@@ -49,6 +51,7 @@ pub async fn get_person_history(app: AppHandle, id: String) -> CommandResult<Vec
 
 /// Redoes an undone change (from the history, or the *Redo* of a notice).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn redo_change(app: AppHandle, change_id: String) -> CommandResult<()> {
     let id = parse_id(&change_id)?;
     with_library(app, move |library| {
@@ -60,6 +63,7 @@ pub async fn redo_change(app: AppHandle, change_id: String) -> CommandResult<()>
 
 /// Closes an action by hand, or opens it again; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn set_action_closed(
     app: AppHandle,
     id: String,
@@ -74,6 +78,7 @@ pub async fn set_action_closed(
 
 /// Writes a note for the curator; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn add_curator_note(
     app: AppHandle,
     target_kind: String,
@@ -89,6 +94,7 @@ pub async fn add_curator_note(
 
 /// Changes the text of a note for the curator; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn edit_curator_note(
     app: AppHandle,
     id: String,
@@ -103,6 +109,7 @@ pub async fn edit_curator_note(
 
 /// Removes a note for the curator; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn remove_curator_note(app: AppHandle, id: String) -> CommandResult<String> {
     let id = parse_id(&id)?;
     with_library(app, move |library| {

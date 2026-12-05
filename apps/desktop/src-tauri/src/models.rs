@@ -27,9 +27,12 @@ pub struct Models {
 
 /// A model as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
+#[serde(rename = "ModelStatus")]
 pub struct ModelPayload {
     /// `missing`, `downloading`, `verifying`, `ready` or `corrupt`.
+    #[cfg_attr(test, specta(type = crate::bindings::unions::ModelState))]
     pub state: &'static str,
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
@@ -100,30 +103,35 @@ async fn on_manager(
 
 /// State of the transcription model.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn model_status(app: AppHandle) -> CommandResult<ModelPayload> {
     on_manager(app, ModelManager::status).await
 }
 
 /// Starts or resumes the download; progress arrives as `model` events.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn download_model(app: AppHandle) -> CommandResult<ModelPayload> {
     on_manager(app, ModelManager::download).await
 }
 
 /// Stops the download or the check, keeping what was downloaded.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn cancel_model_download(app: AppHandle) -> CommandResult<ModelPayload> {
     on_manager(app, ModelManager::cancel).await
 }
 
 /// Starts hashing the model files again; progress arrives as `model` events.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn verify_model(app: AppHandle) -> CommandResult<ModelPayload> {
     on_manager(app, ModelManager::verify).await
 }
 
 /// Deletes the model from disk, stopping a download first.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn remove_model(app: AppHandle) -> CommandResult<ModelPayload> {
     on_manager(app, ModelManager::remove).await
 }

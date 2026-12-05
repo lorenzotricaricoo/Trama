@@ -14,6 +14,7 @@ use crate::command::{CommandResult, with_library};
 
 /// The backlog as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CuratorBacklogPayload {
     /// The welcome was answered or skipped, so the backlog may run.
@@ -30,6 +31,7 @@ pub struct CuratorBacklogPayload {
     pub job_id: Option<String>,
     /// Why it waits: `budget` (the monthly budget is reached) or `model` (the curator
     /// has no model); `null` otherwise.
+    #[cfg_attr(test, specta(type = Option<crate::bindings::unions::BacklogPause>))]
     pub paused: Option<&'static str>,
     /// When a budget pause ends on its own (the next month), in milliseconds.
     pub resumes_at: Option<i64>,
@@ -57,6 +59,7 @@ impl From<&CuratorBacklog> for CuratorBacklogPayload {
 
 /// Progress of the curator's backlog.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn curator_backlog_progress(app: AppHandle) -> CommandResult<CuratorBacklogPayload> {
     with_library(app, |library| {
         Ok(CuratorBacklogPayload::from(&library.curator_backlog()?))

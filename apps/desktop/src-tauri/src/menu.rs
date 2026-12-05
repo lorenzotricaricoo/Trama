@@ -104,6 +104,7 @@ impl ShellCommand {
 
 /// What the shell commands depend on, as the frontend reports it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct MenuState {
     /// Ids of the commands that can run now; unknown ids are ignored.
@@ -361,6 +362,7 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
 /// Updates the shell commands of the menu: which can run, and the labels that depend on
 /// the state (Record Meeting or Stop Recording, Show or Hide Sidebar).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_menu_state<R: Runtime>(app: AppHandle<R>, state: MenuState) -> CommandResult<()> {
     let shell = app.state::<ShellMenu<R>>();
     let previous = std::mem::replace(
