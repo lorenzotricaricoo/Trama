@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "properties": {
+    "groups": {
+      "type": "array",
+      "description": "Groups of items that state the same fact. Empty when there are no copies.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "description": "Labels of the items of the group, two or more.",
+            "items": {"type": "string"}
+          },
+          "confidence": {"type": "number", "description": "0 to 1."},
+          "reason": {"type": "string", "description": "Short reason in Italian."}
+        },
+        "required": ["labels", "confidence", "reason"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["groups"],
+  "additionalProperties": false
+}

@@ -35,6 +35,8 @@ fn item(kind: ItemKind, text: &str, span: Range<usize>, confidence: f64) -> Prop
         },
         confidence,
         verdict: None,
+        also_said: Vec::new(),
+        folded: Vec::new(),
         part: 0,
     }
 }

@@ -14,7 +14,8 @@
 //!
 //! After the filter, the copies a long source produces across its parts (a recap, a
 //! rewording, the same fact as two kinds) are folded into one item, with no model call
-//! ([`fold`], #235). Then [`linking`] finds the new actions that close or update a known
+//! ([`fold`], #235). The job then asks the model for the copies the fold cannot see, and
+//! code checks each before folding it ([`copies`]). Then [`linking`] finds the new actions that close or update a known
 //! open action and the new decisions that replace a known one (step 4), and [`apply`]
 //! writes it all
 //! through the change API (step 5): items whatever their confidence, links and
@@ -44,6 +45,7 @@
 
 pub mod apply;
 pub mod confidence;
+pub mod copies;
 pub mod eval;
 mod evidence;
 mod fold;
@@ -61,6 +63,7 @@ pub mod thresholds;
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 
+pub use copies::Copies;
 pub use fold::Folded;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -174,6 +177,9 @@ pub struct Curation {
     pub unsupported: Vec<Unsupported>,
     /// The copies folded away after the filter ([`fold`]): counts only.
     pub folded: Folded,
+    /// What the copies step did after the fold ([`copies`]): counts only. The job and the
+    /// evaluation run it after [`curate`]; until then it is the default.
+    pub copies: Copies,
 }
 
 impl Curation {
@@ -279,6 +285,14 @@ pub struct ProposedItem {
     pub confidence: f64,
     /// The filter's verdict, for actions and requirements.
     pub verdict: Option<Verdict>,
+    /// Where the copies the copies step folded into it were said (#235), besides
+    /// [`Self::evidence`]: kept with the item, so what the source said there stays shown,
+    /// and a later read that finds one of those copies finds this item.
+    pub also_said: Vec<Evidence>,
+    /// The copies the fold ([`fold`]) or the copies step folded into it, as they were:
+    /// the copies step compares a new copy with each of them too, so two passes never
+    /// chain items that are not one fact. Not stored.
+    pub folded: Vec<ProposedItem>,
     /// Index of the part it was found in.
     part: usize,
 }
@@ -507,6 +521,7 @@ impl Run<'_> {
             candidates,
             unsupported,
             folded,
+            copies: Copies::default(),
         })
     }
 
@@ -873,6 +888,8 @@ impl Extracted {
                 evidence,
                 confidence: clamp(confidence),
                 verdict: None,
+                also_said: Vec::new(),
+                folded: Vec::new(),
                 part,
             })
         };
@@ -1183,6 +1200,8 @@ mod tests {
             },
             confidence,
             verdict: None,
+            also_said: Vec::new(),
+            folded: Vec::new(),
             part,
         }
     }

@@ -18,6 +18,17 @@ release ([releasing](docs/development/releasing.md)).
   the brief copied for an assistant keeps any Markdown the curator wrote as plain text, so
   a link cannot hide where it points. Nothing already in the library is read or written
   again for it.
+- A long meeting read in parts records fewer copies of what it says again in other words,
+  such as a recap at the end
+  ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)). After the parts are
+  merged, the curator asks the model, in one more call per long meeting (counted in your
+  usage and budget), which of its items say the same thing, and folds only those it is
+  very sure of and nothing tells apart: never a decision and its reversal, a change
+  ("rimandato", "approvato" then "bocciato"), two people's tasks, two dates, amounts,
+  places or projects, the same names in another order, or an item you edited or undid. A
+  copy that adds a deadline, an owner or a project stays. The quotes of the copies stay
+  with the item they went into. If the call fails, the meeting is recorded as before.
+  Meetings already in the library are not read again for it.
 
 - Small fixes to the trash and to keyboard use
   ([#249](https://github.com/lorenzotricaricoo/Trama/issues/249)). The note of the Trash

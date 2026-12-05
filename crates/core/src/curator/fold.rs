@@ -85,7 +85,7 @@ const NEGATIONS: &[&str] = &[
 /// Numbers written as words, as digits. "un", "una", "uno" and "primo" are a word like
 /// any other for the numbers a text says ([`Facts::numbers`]), since they are mostly
 /// articles.
-const NUMBERS: &[(&str, &str)] = &[
+pub(crate) const NUMBERS: &[(&str, &str)] = &[
     ("un", "1"),
     ("uno", "1"),
     ("una", "1"),
@@ -235,6 +235,22 @@ impl Facts {
     fn before(&self, other: &Self) -> bool {
         (self.span.start, self.order) <= (other.span.start, other.order)
     }
+
+    /// How detailed the text is: its words, each once.
+    pub(crate) fn detail(&self) -> usize {
+        self.words.len()
+    }
+}
+
+/// Whether an item of kind `a` and one of kind `b` may be one fact: the same kind, or a
+/// requirement with a decision or an action (never an action and a decision, never an
+/// open question with another kind).
+pub(crate) fn kinds_may_fold(a: ItemKind, b: ItemKind) -> bool {
+    if a == b {
+        return true;
+    }
+    let kinds = BTreeSet::from([rank(a), rank(b)]);
+    kinds.contains(&rank(ItemKind::Requirement)) && !kinds.contains(&rank(ItemKind::OpenQuestion))
 }
 
 /// The names of an owner as folded words: "Io" for the user.
@@ -244,7 +260,7 @@ pub(crate) fn name_words(name: &str) -> Vec<String> {
 
 /// Whether nothing tells `a` and `b` apart but their words: the same negation, no two
 /// projects and, for actions, the same owner, state and deadline.
-fn compatible(a: &Facts, b: &Facts) -> bool {
+pub(crate) fn compatible(a: &Facts, b: &Facts) -> bool {
     let two_projects = a.project.is_some() && b.project.is_some() && a.project != b.project;
     if a.negated != b.negated || a.negated_words != b.negated_words {
         return false;
@@ -328,7 +344,7 @@ fn same_owner(a: Option<&[Vec<String>]>, b: Option<&[Vec<String>]>) -> bool {
 }
 
 /// The rank of a kind when two kinds say the same fact: the higher stays.
-fn rank(kind: ItemKind) -> u8 {
+pub(crate) fn rank(kind: ItemKind) -> u8 {
     match kind {
         ItemKind::Action => 3,
         ItemKind::Requirement => 2,
@@ -478,6 +494,12 @@ fn fold_once(
             dropped[copy] = true;
             let theirs = std::mem::take(&mut members[copy]);
             members[stays].extend(theirs);
+            // The copy and the items it stood for go with the item that stays, for the
+            // copies step to compare (#235).
+            let mut gone = candidates[copy].clone();
+            let before = std::mem::take(&mut gone.folded);
+            item.folded.push(gone);
+            item.folded.extend(before);
             let other = &candidates[copy];
             if other.kind != item.kind {
                 folded.other_kind += 1;
@@ -509,7 +531,7 @@ fn fold_once(
 /// An owner whose name is part of two longer names that are not one another ("Marco",
 /// with "Marco Ricci" and "Marco Bianchi") could be either: it is the same owner as
 /// nobody.
-fn forget_ambiguous_owners(facts: &mut [Facts], kept: &[usize]) {
+pub(crate) fn forget_ambiguous_owners(facts: &mut [Facts], kept: &[usize]) {
     let names: BTreeSet<Vec<String>> = kept
         .iter()
         .filter_map(|&i| facts[i].owner.as_ref())
@@ -539,7 +561,7 @@ fn forget_ambiguous_owners(facts: &mut [Facts], kept: &[usize]) {
 
 /// A text as lower-case words, accents kept: "n't" read as "not", and a number with a
 /// decimal or thousands separator ("2.1", "1.500", "2,5") kept as one word.
-fn tokens(text: &str) -> Vec<String> {
+pub(crate) fn tokens(text: &str) -> Vec<String> {
     let lower = text
         .to_lowercase()
         .replace('’', "'")
@@ -568,7 +590,7 @@ fn tokens(text: &str) -> Vec<String> {
 }
 
 /// A word without its accents, for the accented letters of the Latin alphabets.
-fn plain(word: &str) -> String {
+pub(crate) fn plain(word: &str) -> String {
     word.chars()
         .map(|c| match c {
             'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
@@ -585,7 +607,7 @@ fn plain(word: &str) -> String {
 
 /// A word that carries meaning, as compared: a number, or a word that is not common nor
 /// a negation, without accents and its ending ([`stem`]).
-fn word(token: &str) -> Option<String> {
+pub(crate) fn word(token: &str) -> Option<String> {
     if let Some(number) = number(token) {
         return Some(number);
     }

@@ -438,6 +438,8 @@ mod tests {
             },
             confidence: 0.9,
             verdict: None,
+            also_said: Vec::new(),
+            folded: Vec::new(),
             part: 0,
         }
     }
@@ -465,6 +467,7 @@ mod tests {
             candidates,
             unsupported: vec![],
             folded: Folded::default(),
+            copies: crate::curator::Copies::default(),
         }
     }
 
