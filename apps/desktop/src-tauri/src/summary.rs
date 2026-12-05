@@ -12,6 +12,7 @@ use crate::jobs::JobPayload;
 
 /// A key point as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct KeyPointPayload {
     pub text: String,
@@ -30,6 +31,7 @@ impl From<&KeyPoint> for KeyPointPayload {
 
 /// The newest summary of a source as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SummaryPayload {
     pub id: String,
@@ -61,11 +63,13 @@ impl From<&Summary> for SummaryPayload {
 
 /// The title of a source and who gave it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TitlePayload {
     pub source_id: String,
     pub title: String,
     /// `auto` (from the summary) or `user`.
+    #[cfg_attr(test, specta(type = crate::bindings::unions::TitleOrigin))]
     pub title_origin: &'static str,
 }
 
@@ -82,6 +86,7 @@ impl From<&Source> for TitlePayload {
 /// The newest summary of the source's current version, if there is one. A source in the
 /// trash is `not_found` (`Library::live_source`), as for every command here.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn source_summary(
     app: AppHandle,
     source_id: String,
@@ -97,6 +102,7 @@ pub async fn source_summary(
 
 /// Generates the summary again; the job reports its progress through the `job` event.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn regenerate_summary(app: AppHandle, source_id: String) -> CommandResult<JobPayload> {
     let id = parse_id(&source_id)?;
     with_core(app, move |_, core| {
@@ -109,6 +115,7 @@ pub async fn regenerate_summary(app: AppHandle, source_id: String) -> CommandRes
 
 /// A key point as the user edited it.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct KeyPointInput {
     pub text: String,
@@ -118,6 +125,7 @@ pub struct KeyPointInput {
 /// Stores the user's edit of the summary and its key points. Empty key points are
 /// dropped; the generated summary stays in the history.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn edit_summary(
     app: AppHandle,
     source_id: String,
@@ -141,6 +149,7 @@ pub async fn edit_summary(
 /// Sets the title written by the user, which summaries never replace. An empty title
 /// gives the title back to the summaries.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn set_source_title(
     app: AppHandle,
     source_id: String,

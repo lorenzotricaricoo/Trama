@@ -1,97 +1,37 @@
-import { invoke } from '@tauri-apps/api/core';
-import type { Citation, ItemKind, ProjectColor } from '../knowledge/api';
+import {
+  commands,
+  type DoubtCardView,
+  type DoubtOptionView,
+  type DoubtSubjectView,
+  type OtherAnswerInput,
+  type ProjectOverridesInput,
+  type ProjectSideView,
+  type ProposedProjectView,
+} from '../bindings';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
-import type { SourceRow } from '../notes/api';
 
-export type DoubtKind =
-  | 'newProject'
-  | 'assignment'
-  | 'samePerson'
-  | 'sameProject'
-  | 'item'
-  | 'closeAction'
-  | 'replaceDecision';
+/**
+ * The doubts commands (see `src-tauri/src/doubts.rs`). The types are generated from Rust
+ * (`src/bindings.ts`); the names below are the ones the screens use.
+ */
+
+export type { DoubtKind } from '../bindings';
 
 /** A project as a doubt proposes it. */
-export interface ProposedProject {
-  name: string;
-  description: string;
-  icon: string | null;
-  color: ProjectColor | null;
-}
-
+export type ProposedProject = ProposedProjectView;
 /** One of two projects that may be the same, with the quotes from its own sources. */
-export interface ProjectSide extends ProposedProject {
-  id: string;
-  quotes: Citation[];
-}
-
+export type ProjectSide = ProjectSideView;
 /** What a doubt is about (see `crates/core/src/knowledge/views/doubts.rs`). */
-export interface DoubtSubject {
-  /** The statement, the person or the action the question is about. */
-  text: string | null;
-  /** The known item it updates or replaces, the new statement, the known person. */
-  other: string | null;
-  itemKind: ItemKind | null;
-  /** For an item: the proposal updates a known item. */
-  updates: boolean;
-  project: ProposedProject | null;
-  /** For `sameProject`: the project that would be merged, then the one it would join. */
-  projects: ProjectSide[];
-  /** For `closeAction`: asked by the maintenance pass because nobody mentions the action
-   * any more ("is it still open?"), not because a source says it is done. */
-  stale: boolean;
-  /** For a stale action: when the newest source quoting it happened. */
-  quietSince: number | null;
-  /** For a stale action: whole days since then, at least one. */
-  quietDays: number | null;
-  /**
-   * The people or projects the picker of another answer leaves out: those the question is
-   * about, and the projects the source already belongs to.
-   */
-  excluded: string[];
-  /** The projects the picker starts with ticked: for an assignment, the proposed one. */
-  preselected: string[];
-}
-
-export interface DoubtOption {
-  /** `yes`, `no`, `person:<id>`, `project:<id>`, or for a stale action `open`, `done` and
-   * `dropped`. */
-  key: string;
-  /** For `person:<id>`: their name. */
-  person: string | null;
-  /** For `project:<id>`: its name. */
-  project: string | null;
-}
-
+export type DoubtSubject = DoubtSubjectView;
+/** An answer a card offers. */
+export type DoubtOption = DoubtOptionView;
 /** A card of the Doubts screen. */
-export interface DoubtCard {
-  id: string;
-  kind: DoubtKind;
-  state: 'open' | 'skipped';
-  createdAt: number;
-  confidence: number | null;
-  source: SourceRow | null;
-  quotes: Citation[];
-  /** The sources of the quotes: several for a doubt of the maintenance pass. */
-  sources: SourceRow[];
-  /** The key of the option the curator proposes. */
-  proposal: string;
-  options: DoubtOption[];
-  subject: DoubtSubject;
-  /**
-   * The other waiting cards an answer to this one settles too, as the core says (the same
-   * new project proposed for other sources).
-   */
-  together: string[];
-}
+export type DoubtCard = DoubtCardView;
 
-/** "Yes, but": another name, icon or colour for a new project. */
-export interface ProjectOverrides {
-  name?: string;
-  icon?: string;
-  color?: ProjectColor;
-}
+/** "Yes, but": another name, icon or colour for a new project; what is left out stays. */
+export type ProjectOverrides = {
+  [K in keyof ProjectOverridesInput]?: NonNullable<ProjectOverridesInput[K]>;
+};
 
 /**
  * What `list_doubts` reads: the doubts, and the sources, quotes, people and projects a
@@ -106,21 +46,18 @@ export const DOUBT_KINDS: readonly KnowledgeKind[] = [
 ];
 
 export function listDoubts(): Promise<DoubtCard[]> {
-  return invoke<DoubtCard[]>('list_doubts');
+  return commands.listDoubts();
 }
 
 export function doubtCount(): Promise<number> {
-  return invoke<number>('doubt_count');
+  return commands.doubtCount();
 }
 
 /** The key of the answer naming another person or project than those proposed (#148). */
 export const OTHER_OPTION = 'other';
 
 /** Another person or project: existing ones by id, and the name of one to create. */
-export interface OtherAnswer {
-  ids: string[];
-  newName: string | null;
-}
+export type OtherAnswer = Required<OtherAnswerInput>;
 
 /**
  * What `answer_doubt` says when the card is out of date: the doubt was answered, no longer
@@ -146,24 +83,26 @@ export function answerDoubt(
   project?: ProjectOverrides,
   other?: OtherAnswer,
 ): Promise<string[]> {
-  return invoke<string[]>('answer_doubt', {
+  return commands.answerDoubt(
     id,
     option,
-    project: project ?? null,
-    other: other ?? null,
-  });
+    project
+      ? { name: project.name ?? null, icon: project.icon ?? null, color: project.color ?? null }
+      : null,
+    other ?? null,
+  );
 }
 
-export function skipDoubt(id: string): Promise<void> {
-  return invoke('skip_doubt', { id });
+export function skipDoubt(id: string): Promise<null> {
+  return commands.skipDoubt(id);
 }
 
-export function reopenDoubt(id: string): Promise<void> {
-  return invoke('reopen_doubt', { id });
+export function reopenDoubt(id: string): Promise<null> {
+  return commands.reopenDoubt(id);
 }
 
 /** Takes an answer back; resolves with the doubts open again: this one, then those
  * answered with it. */
 export function unanswerDoubt(id: string): Promise<string[]> {
-  return invoke<string[]>('unanswer_doubt', { id });
+  return commands.unanswerDoubt(id);
 }

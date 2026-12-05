@@ -93,6 +93,7 @@ impl KnowledgeTracking {
 /// A read model of the knowledge that a write can change, as the `knowledge` event of the
 /// desktop shell names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "lowercase")]
 pub enum KnowledgeKind {
     Sources,

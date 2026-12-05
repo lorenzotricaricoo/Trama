@@ -36,6 +36,14 @@ release ([releasing](docs/development/releasing.md)).
   controls moved to `ui/controls.css`, with the same classes. `source_counts` also
   returns `trashRetentionDays`.
 
+- The frontend gets the types of every command, its arguments and its reply, the error
+  codes and the event payloads from Rust
+  ([#247](https://github.com/lorenzotricaricoo/Trama/issues/247)). They are generated
+  with tauri-specta, only in tests, into `apps/desktop/src/bindings.ts`; each
+  module's `api.ts` calls the generated commands. After changing a command, run
+  `TRAMA_WRITE_BINDINGS=1 cargo test -p trama-desktop --lib bindings`: CI fails when the
+  file is stale ([bindings](docs/development/bindings.md)).
+
 - Test helpers are shared ([#248](https://github.com/lorenzotricaricoo/Trama/issues/248)):
   `crates/core/tests/common/`, `test_support.rs` in the shell and `apps/desktop/src/test/`
   (fake core and fixtures). Where they live is in

@@ -24,6 +24,7 @@ pub fn page_version(library: &Library, version_id: Id) -> CommandResult<PageVers
 
 /// The versions of a page, for its history.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn list_page_versions(
     app: AppHandle,
     page_id: String,
@@ -34,6 +35,7 @@ pub async fn list_page_versions(
 
 /// A past version of a page.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_page_version(
     app: AppHandle,
     version_id: String,

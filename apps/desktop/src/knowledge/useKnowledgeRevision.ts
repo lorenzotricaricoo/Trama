@@ -1,15 +1,10 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useSyncExternalStore } from 'react';
+import type { KnowledgeEvent, KnowledgeKind } from '../bindings';
 
 /** The read models a `knowledge` event names (see `docs/architecture/data-model.md`). */
-export type KnowledgeKind =
-  'sources' | 'items' | 'people' | 'projects' | 'pages' | 'doubts' | 'trash';
-
-interface KnowledgeEvent {
-  revision: number;
-  kinds: KnowledgeKind[];
-}
+export type { KnowledgeKind };
 
 const listeners = new Set<() => void>();
 const revisions = new Map<KnowledgeKind, number>();

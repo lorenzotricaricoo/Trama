@@ -43,8 +43,10 @@ pub struct Settings {
 
 /// A problem found at start (a `config_notice` code); Trama started anyway.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct StartupNotice {
+    #[cfg_attr(test, specta(type = crate::bindings::unions::StartupNoticeCode))]
     pub code: &'static str,
     /// The folder or file it is about.
     pub path: Option<String>,
@@ -97,6 +99,7 @@ impl Settings {
 
 /// Where the library is, as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryLocation {
     /// The library open now.
@@ -112,11 +115,14 @@ pub struct LibraryLocation {
 
 /// The app configuration, as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettingsPayload {
     /// `None` follows macOS.
     pub interface_language: Option<String>,
+    #[cfg_attr(test, specta(type = crate::bindings::unions::Theme))]
     pub theme: String,
+    #[cfg_attr(test, specta(type = crate::bindings::unions::Accent))]
     pub accent: String,
     pub reduce_transparency: bool,
     pub reduce_motion: bool,
@@ -177,6 +183,7 @@ pub fn storage_code(err: StorageError) -> CommandError {
 
 /// The app configuration.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn app_settings(
     settings: State<'_, Settings>,
     shortcut: State<'_, crate::shortcut::GlobalShortcut>,
@@ -187,6 +194,7 @@ pub fn app_settings(
 /// Sets the interface language (`None` follows macOS), translates the native menus again
 /// and returns the locale now in use.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_interface_language<R: Runtime>(
     app: AppHandle<R>,
     settings: State<'_, Settings>,
@@ -201,6 +209,7 @@ pub fn set_interface_language<R: Runtime>(
 
 /// Sets the theme and the accent colour.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_appearance(
     app: AppHandle,
     settings: State<'_, Settings>,
@@ -225,6 +234,7 @@ pub fn native_theme(theme: &str) -> Option<tauri::Theme> {
 
 /// Keeps the window opaque even when macOS keeps transparency on.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_reduce_transparency(settings: State<'_, Settings>, enabled: bool) -> CommandResult<()> {
     settings
         .update(|config| {
@@ -236,6 +246,7 @@ pub fn set_reduce_transparency(settings: State<'_, Settings>, enabled: bool) -> 
 
 /// Turns transitions off even when macOS keeps motion on.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_reduce_motion(settings: State<'_, Settings>, enabled: bool) -> CommandResult<()> {
     settings
         .update(|config| {
@@ -247,6 +258,7 @@ pub fn set_reduce_motion(settings: State<'_, Settings>, enabled: bool) -> Comman
 
 /// Turns the notification of new doubts on or off.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_notify_doubts(settings: State<'_, Settings>, enabled: bool) -> CommandResult<()> {
     settings
         .update(|config| {
@@ -258,6 +270,7 @@ pub fn set_notify_doubts(settings: State<'_, Settings>, enabled: bool) -> Comman
 
 /// Sets the microphone (`None` follows the system default). The recording flow reads it.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_microphone(settings: State<'_, Settings>, device: Option<String>) -> CommandResult<()> {
     settings
         .update(|config| {
@@ -271,6 +284,7 @@ pub fn set_microphone(settings: State<'_, Settings>, device: Option<String>) -> 
 /// the current one. A shortcut that macOS or Trama already uses, or that cannot be
 /// registered, is refused and the current one stays.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_global_shortcut<R: Runtime>(
     app: AppHandle<R>,
     settings: State<'_, Settings>,
@@ -290,6 +304,7 @@ pub fn set_global_shortcut<R: Runtime>(
 
 /// A microphone, as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct InputDevice {
     pub id: String,
@@ -298,6 +313,7 @@ pub struct InputDevice {
 
 /// The microphones connected now and the system default.
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct InputDevices {
     pub devices: Vec<InputDevice>,
@@ -306,6 +322,7 @@ pub struct InputDevices {
 
 /// The microphones connected now. Fails with a capture error code.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn input_devices(app: AppHandle) -> CommandResult<InputDevices> {
     blocking(app, |_| list_input_devices()).await
 }
@@ -344,6 +361,7 @@ fn list_input_devices() -> CommandResult<InputDevices> {
 
 /// A folder chosen for the library, checked.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ChosenFolder {
     pub path: String,
@@ -373,6 +391,7 @@ fn check_folder(settings: &Settings, path: &Path) -> ChosenFolder {
 /// Asks for a folder for the library with the system dialog and checks it; nothing is
 /// saved. `None` if the user cancelled.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn choose_library_folder(app: AppHandle) -> CommandResult<Option<ChosenFolder>> {
     blocking(app, |app| {
         use tauri_plugin_dialog::DialogExt;
@@ -398,6 +417,7 @@ pub async fn choose_library_folder(app: AppHandle) -> CommandResult<Option<Chose
 /// Sets where the library is opened at the next start (`None`: the default location).
 /// The open library is not moved, copied or closed: the user is told a restart is needed.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_library_location(
     settings: State<'_, Settings>,
     path: Option<String>,
@@ -427,12 +447,14 @@ fn set_location(settings: &Settings, path: Option<String>) -> CommandResult<Libr
 /// Problems found at start, to tell the user: a configuration file set aside, a library
 /// that couldn't be opened.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn startup_notices(settings: State<'_, Settings>) -> Vec<StartupNotice> {
     settings.notices.clone()
 }
 
 /// Shows the open library in the Finder.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn reveal_library(settings: State<'_, Settings>) -> CommandResult<()> {
     show_folder(&settings.open_library)
 }
@@ -440,6 +462,7 @@ pub fn reveal_library(settings: State<'_, Settings>) -> CommandResult<()> {
 /// Shows the folder of the diagnostic log in the Finder, creating it if nothing was
 /// logged yet (#195).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn reveal_logs() -> CommandResult<()> {
     let path = trama_core::diagnostics::directory().ok_or_else(|| CommandError::new(INTERNAL))?;
     std::fs::create_dir_all(path).map_err(|err| {
@@ -476,10 +499,12 @@ fn show_folder(path: &Path) -> CommandResult<()> {
 /// The library settings, as the frontend sees them. Amounts are in millionths of the
 /// currency unit.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LibrarySettingsPayload {
     pub meeting_language: String,
     /// `never`, `7_days`, `30_days` or `always`.
+    #[cfg_attr(test, specta(type = crate::bindings::unions::Retention))]
     pub audio_retention: String,
     pub currency: String,
     pub monthly_budget_micros: Option<u64>,
@@ -523,6 +548,7 @@ impl TryFrom<LibrarySettingsPayload> for LibrarySettings {
 
 /// The settings kept in the library.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn library_settings(app: AppHandle) -> CommandResult<LibrarySettingsPayload> {
     blocking(app, |app| {
         let core = core(app)?;
@@ -541,6 +567,7 @@ pub async fn library_settings(app: AppHandle) -> CommandResult<LibrarySettingsPa
 /// confirmed it. Once a new retention is stored it applies to every meeting, including
 /// the audio on hold, and the runner looks for audio to delete right away.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn set_library_settings(
     app: AppHandle,
     settings: LibrarySettingsPayload,
@@ -581,6 +608,7 @@ fn store_library_settings(
 
 /// What a retention setting would delete of the audio that exists now.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RetentionImpactPayload {
     /// Recordings whose audio would be deleted right away.
@@ -604,6 +632,7 @@ impl RetentionImpactPayload {
 /// What changing the audio retention to `retention` would delete, so the interface can
 /// ask before.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn audio_retention_impact(
     app: AppHandle,
     retention: String,
@@ -623,6 +652,7 @@ pub async fn audio_retention_impact(
 
 /// Audio recorded before audio retention existed, kept until the user confirms.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct HeldAudioPayload {
     pub count: u32,
@@ -644,6 +674,7 @@ fn held_payload(library: &Library) -> CommandResult<HeldAudioPayload> {
 
 /// The audio on hold, and what the current setting would delete of it.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn held_audio(app: AppHandle) -> CommandResult<HeldAudioPayload> {
     blocking(app, |app| {
         let core = core(app)?;
@@ -655,6 +686,7 @@ pub async fn held_audio(app: AppHandle) -> CommandResult<HeldAudioPayload> {
 /// Applies the audio retention to the audio on hold, after the user confirmed; returns
 /// what is left on hold (nothing).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn apply_retention_to_held_audio(app: AppHandle) -> CommandResult<HeldAudioPayload> {
     blocking(app, |app| {
         let core = core(app)?;
@@ -675,6 +707,7 @@ pub async fn apply_retention_to_held_audio(app: AppHandle) -> CommandResult<Held
 
 /// The month's spend on language models against the budget.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BudgetPayload {
     /// Start of the month (UTC milliseconds).
@@ -689,6 +722,7 @@ pub struct BudgetPayload {
     pub warn_percent: u8,
     pub enforce: bool,
     /// `no_budget`, `ok`, `warning` or `exceeded`.
+    #[cfg_attr(test, specta(type = crate::bindings::unions::BudgetState))]
     pub state: &'static str,
 }
 
@@ -711,6 +745,7 @@ impl From<BudgetStatus> for BudgetPayload {
 
 /// The month's spend on language models against the budget.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn budget_status(app: AppHandle) -> CommandResult<BudgetPayload> {
     blocking(app, |app| {
         let core = core(app)?;

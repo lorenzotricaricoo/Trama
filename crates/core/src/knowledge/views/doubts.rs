@@ -18,17 +18,20 @@ use crate::storage::{
 
 /// A project as a doubt proposes it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProposedProjectView {
     pub name: String,
     pub description: String,
     pub icon: Option<String>,
+    #[cfg_attr(feature = "specta", specta(type = Option<super::unions::ProjectColor>))]
     pub color: Option<String>,
 }
 
 /// One of two projects that may be the same (`same_project`), with the quotes from its
 /// sources.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSideView {
     pub id: String,
@@ -39,6 +42,7 @@ pub struct ProjectSideView {
 
 /// What a doubt is about, read from the changes its proposal would make.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DoubtSubjectView {
     /// The statement, the person or the action the question is about.
@@ -47,6 +51,7 @@ pub struct DoubtSubjectView {
     /// action, the known person they may be.
     pub other: Option<String>,
     /// `decision`, `action`, `requirement` or `openQuestion`.
+    #[cfg_attr(feature = "specta", specta(type = Option<super::unions::ItemKind>))]
     pub item_kind: Option<&'static str>,
     /// For an item: the proposal updates a known item rather than adding one.
     pub updates: bool,
@@ -72,6 +77,7 @@ pub struct DoubtSubjectView {
 
 /// One answer on a card.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DoubtOptionView {
     /// `yes`, `no`, `person:<id>`, `project:<id>`, or for a stale action `open`, `done`
@@ -85,13 +91,16 @@ pub struct DoubtOptionView {
 
 /// A card of the Doubts screen.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DoubtCardView {
     pub id: String,
     /// `newProject`, `assignment`, `samePerson`, `sameProject`, `item`, `closeAction` or
     /// `replaceDecision`.
+    #[cfg_attr(feature = "specta", specta(type = super::unions::DoubtKind))]
     pub kind: &'static str,
     /// `open` or `skipped`.
+    #[cfg_attr(feature = "specta", specta(type = super::unions::DoubtState))]
     pub state: &'static str,
     pub created_at: Timestamp,
     pub confidence: Option<f64>,

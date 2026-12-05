@@ -17,6 +17,7 @@ pub fn home(library: &Library, week_start: Timestamp, now: Timestamp) -> Command
 
 /// The phase 2 tiles of Home; `week_start` is the start of this week in the user's zone.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_home(app: AppHandle, week_start: i64) -> CommandResult<Home> {
     with_library(app, move |library| {
         let now = library.now();

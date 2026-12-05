@@ -63,6 +63,7 @@ fn pending(recorded: Option<&str>) -> Option<String> {
 
 /// Where the onboarding stands, as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct OnboardingState {
     /// The step to show at start; `None`: the onboarding is done (or predates this install).
@@ -71,6 +72,7 @@ pub struct OnboardingState {
 
 /// Where the onboarding stands.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn onboarding_state(settings: State<'_, Settings>) -> OnboardingState {
     OnboardingState {
         pending: pending(settings.config().onboarding.as_deref()),
@@ -79,10 +81,23 @@ pub fn onboarding_state(settings: State<'_, Settings>) -> OnboardingState {
 
 /// Records the step reached, or `"done"` when the onboarding is finished or skipped.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_onboarding_step(settings: State<'_, Settings>, step: String) -> CommandResult<()> {
     settings
         .update(|config| config.set_onboarding(&step))
         .map(drop)
+}
+
+/// A permission as the commands send it: its name, a plain string on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(specta::Type))]
+#[cfg_attr(test, specta(type = crate::bindings::unions::Permission))]
+pub struct PermissionName(&'static str);
+
+impl Serialize for PermissionName {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0)
+    }
 }
 
 /// A permission as the frontend names it.
@@ -203,18 +218,20 @@ fn real_backend() -> Option<Arc<dyn CaptureBackend>> {
 
 /// The microphone permission, without asking.
 #[tauri::command]
-pub fn microphone_permission(permissions: State<'_, Permissions>) -> &'static str {
-    permission_name(permissions.microphone())
+#[cfg_attr(test, specta::specta)]
+pub fn microphone_permission(permissions: State<'_, Permissions>) -> PermissionName {
+    PermissionName(permission_name(permissions.microphone()))
 }
 
 /// Asks for the microphone if macOS has not asked yet, and waits for the answer.
 #[tauri::command]
-pub async fn request_microphone_permission(app: AppHandle) -> CommandResult<&'static str> {
+#[cfg_attr(test, specta::specta)]
+pub async fn request_microphone_permission(app: AppHandle) -> CommandResult<PermissionName> {
     use tauri::Manager;
     blocking(app, |app| {
-        Ok(permission_name(
+        Ok(PermissionName(permission_name(
             app.state::<Permissions>().request_microphone(),
-        ))
+        )))
     })
     .await
 }
@@ -222,12 +239,13 @@ pub async fn request_microphone_permission(app: AppHandle) -> CommandResult<&'st
 /// Checks system audio with the inaudible probe (about a second). The first time, macOS
 /// asks the user; until they answer the result is not `granted`.
 #[tauri::command]
-pub async fn check_system_audio_permission(app: AppHandle) -> CommandResult<&'static str> {
+#[cfg_attr(test, specta::specta)]
+pub async fn check_system_audio_permission(app: AppHandle) -> CommandResult<PermissionName> {
     use tauri::Manager;
     blocking(app, |app| {
-        Ok(permission_name(
+        Ok(PermissionName(permission_name(
             app.state::<Permissions>().check_system_audio(),
-        ))
+        )))
     })
     .await
 }
@@ -248,6 +266,7 @@ fn privacy_pane(pane: &str) -> Option<&'static str> {
 
 /// Opens the pane of System Settings where a permission is changed.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn open_privacy_settings(pane: String) -> CommandResult<()> {
     let Some(url) = privacy_pane(&pane) else {
         return Err(CommandError::new(INTERNAL));
@@ -331,6 +350,12 @@ mod tests {
         ] {
             assert_eq!(parse_permission(permission_name(state)), Some(state));
         }
+    }
+
+    #[test]
+    fn a_permission_is_sent_as_its_name() {
+        let name = PermissionName(permission_name(PermissionState::NotDetermined));
+        assert_eq!(serde_json::to_string(&name).unwrap(), r#""not_determined""#);
     }
 
     #[test]

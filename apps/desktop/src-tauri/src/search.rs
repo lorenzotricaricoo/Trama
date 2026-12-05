@@ -30,6 +30,7 @@ pub fn results_payload(
 /// `query` (ignoring case and accents), best first, at most `limit` of each kind. Used by
 /// the command bar.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn search_knowledge(
     app: AppHandle,
     query: String,

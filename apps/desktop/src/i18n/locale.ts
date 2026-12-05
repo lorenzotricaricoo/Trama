@@ -1,4 +1,5 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '@tauri-apps/api/core';
+import { commands } from '../bindings';
 
 /**
  * Locales to negotiate. Inside the app the core decides (system language or the
@@ -8,7 +9,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 export async function requestedLocales(): Promise<string[]> {
   if (isTauri()) {
     try {
-      return [await invoke<string>('app_locale')];
+      return [await commands.appLocale()];
     } catch (error) {
       console.error('Cannot read the app locale, using the browser languages', error);
     }

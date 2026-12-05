@@ -13,10 +13,12 @@ use crate::jobs::JobPayload;
 
 /// A stretch of the transcript.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SegmentPayload {
     pub id: i64,
     /// `me` or `others`.
+    #[cfg_attr(test, specta(type = crate::bindings::unions::TrackRole))]
     pub role: &'static str,
     pub start_ms: i64,
     pub end_ms: i64,
@@ -37,9 +39,11 @@ impl From<&Segment> for SegmentPayload {
 
 /// An audio track of a meeting, for the player.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct AudioTrackPayload {
     /// `me` or `others`.
+    #[cfg_attr(test, specta(type = crate::bindings::unions::TrackRole))]
     pub role: &'static str,
     /// Absolute path of the WAV file, played through the asset protocol.
     pub path: String,
@@ -47,6 +51,7 @@ pub struct AudioTrackPayload {
 
 /// A meeting as its page shows it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct MeetingPayload {
     pub id: String,
@@ -56,6 +61,7 @@ pub struct MeetingPayload {
     /// Language of the meeting (BCP 47), when known.
     pub language: Option<String>,
     /// `recording`, `processing`, `ready` or `failed`.
+    #[cfg_attr(test, specta(type = trama_core::knowledge::views::unions::MeetingStatus))]
     pub status: &'static str,
     pub duration_ms: Option<i64>,
     /// Why the meeting failed, as a code the interface translates.
@@ -70,6 +76,7 @@ pub struct MeetingPayload {
     /// `trama_core::knowledge::views::can_retranscribe`).
     pub can_retranscribe: bool,
     /// Why it can't go to the trash now: `recording`, `transcribing` or `None`.
+    #[cfg_attr(test, specta(type = Option<trama_core::knowledge::views::unions::TrashBlock>))]
     pub trash_blocked: Option<&'static str>,
 }
 
@@ -141,6 +148,7 @@ fn read_stored(library: &Library, id: Id) -> trama_core::storage::Result<Meeting
 
 /// A meeting with its current transcript.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_meeting(app: AppHandle, id: String) -> CommandResult<MeetingPayload> {
     let id = parse_id(&id)?;
     with_library(app, move |library| read(library, id)).await
@@ -150,6 +158,7 @@ pub async fn get_meeting(app: AppHandle, id: String) -> CommandResult<MeetingPay
 /// (the app stopped while recording, for example). Returns the queued job. A meeting
 /// whose audio was deleted is refused with `audio_missing` and keeps its transcript.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn retranscribe(app: AppHandle, id: String) -> CommandResult<JobPayload> {
     let id = parse_id(&id)?;
     with_core(app, move |_, core| {

@@ -168,10 +168,14 @@ describe('useMenuState', () => {
     const state = { enabled: ['home' as const], recording: false, sidebarCollapsed: false };
     const { rerender } = renderHook((props) => useMenuState(props), { initialProps: state });
     rerender({ ...state });
-    expect(tauri.invoke).toHaveBeenCalledExactlyOnceWith('set_menu_state', { state });
+    expect(tauri.invoke).toHaveBeenCalledExactlyOnceWith('set_menu_state', { state }, undefined);
     rerender({ ...state, recording: true });
-    expect(tauri.invoke).toHaveBeenLastCalledWith('set_menu_state', {
-      state: { ...state, recording: true },
-    });
+    expect(tauri.invoke).toHaveBeenLastCalledWith(
+      'set_menu_state',
+      {
+        state: { ...state, recording: true },
+      },
+      undefined,
+    );
   });
 });

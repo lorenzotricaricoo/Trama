@@ -28,6 +28,7 @@ pub fn profile(library: &Library) -> CommandResult<PersonView> {
 
 /// Whether the phase 2 welcome is shown at start.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CuratorWelcomePayload {
     pub needed: bool,
@@ -35,12 +36,14 @@ pub struct CuratorWelcomePayload {
 
 /// The user's profile.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_profile(app: AppHandle) -> CommandResult<PersonView> {
     with_library(app, |library| profile(library)).await
 }
 
 /// Saves the user's profile; returns the change to undo.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn update_profile_details(
     app: AppHandle,
     name: String,
@@ -57,6 +60,7 @@ pub async fn update_profile_details(
 
 /// Whether to show the phase 2 welcome (a library upgraded from 0.1.0).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn curator_welcome_state(app: AppHandle) -> CommandResult<CuratorWelcomePayload> {
     with_library(app, |library| {
         Ok(CuratorWelcomePayload {
@@ -69,6 +73,7 @@ pub async fn curator_welcome_state(app: AppHandle) -> CommandResult<CuratorWelco
 /// The welcome was answered or skipped: it is not shown again, and the sources from
 /// phase 1 may be queued for the curator.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn finish_curator_welcome(app: AppHandle) -> CommandResult<()> {
     with_core(app, |_, core| {
         lock(&core.library).set_curator_backlog_ready()?;

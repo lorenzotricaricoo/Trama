@@ -190,6 +190,7 @@ From the repository root:
 | `cargo test --workspace` | Rust tests, including the check that every language has the same messages |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Rust lints |
 | `cargo fmt --all` | Rust formatting |
+| `TRAMA_WRITE_BINDINGS=1 cargo test -p trama-desktop --lib bindings` | Writes the TypeScript types of the commands again, after a change to one ([bindings](docs/development/bindings.md)) |
 
 The interface follows the system language (Italian or English, otherwise English). To
 try another language, set `TRAMA_LOCALE`, for example `TRAMA_LOCALE=en npm run dev:app`.
@@ -223,6 +224,7 @@ Tests that need the transcription model are ignored by default; see
 - [Transcription](docs/architecture/transcription.md) — the local engine, how both tracks become one timeline, the background job and its tests
 - [Releasing](docs/development/releasing.md) — versions, how a release is built and published, manual checks
 - [Curator evaluation](docs/development/curator-eval.md) — the synthetic test set, the mock run in CI and a real run with a budget
+- [TypeScript bindings](docs/development/bindings.md) — the types the frontend gets from Rust, how to regenerate them and the values on the wire
 - [Test helpers](docs/development/testing.md) — where the shared fixtures and the fake core of the tests live
 - [Principles](docs/principles.md) — rules for process and architecture
 - [Architecture Decision Records](docs/adr/) — decisions and their reasons

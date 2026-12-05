@@ -40,16 +40,19 @@ pub enum DoubtError {
 /// "Yes, but": the name, icon and colour the user gives a new project, as the client
 /// sends them.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectOverridesInput {
     pub name: Option<String>,
     pub icon: Option<String>,
+    #[cfg_attr(feature = "specta", specta(type = Option<crate::knowledge::views::unions::ProjectColor>))]
     pub color: Option<String>,
 }
 
 /// Another person or project than those proposed (#148): existing ones and a new one, as
 /// the client sends them.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct OtherAnswerInput {
     #[serde(default)]

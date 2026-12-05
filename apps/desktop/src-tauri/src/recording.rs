@@ -360,6 +360,7 @@ impl<R: Runtime> Drop for Announcing<R> {
 
 /// A running recording as the frontend sees it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingStatus {
     pub meeting_id: String,
@@ -370,6 +371,7 @@ pub struct RecordingStatus {
 
 /// Payload of [`RECORDING_STATE_EVENT`].
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingStatePayload {
     /// The running recording; `None` once it stopped.
@@ -380,9 +382,11 @@ pub struct RecordingStatePayload {
 
 /// Payload of [`RECORDING_LEVEL_EVENT`].
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LevelPayload {
     /// `microphone` (the user) or `system` (the others).
+    #[cfg_attr(test, specta(type = crate::bindings::unions::TrackSource))]
     pub source: &'static str,
     pub peak_db: f32,
     pub rms_db: f32,
@@ -390,10 +394,13 @@ pub struct LevelPayload {
 
 /// Payload of [`RECORDING_NOTICE_EVENT`].
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NoticePayload {
+    #[cfg_attr(test, specta(type = crate::bindings::unions::TrackSource))]
     pub source: &'static str,
     /// `started` (first audio), `device_changed`, `interrupted` or `problem`.
+    #[cfg_attr(test, specta(type = crate::bindings::unions::NoticeKind))]
     pub kind: &'static str,
     /// Capture error code for `interrupted` and `problem`.
     pub code: Option<&'static str>,
@@ -401,6 +408,7 @@ pub struct NoticePayload {
 
 /// Payload of [`RECORDING_FAILED_EVENT`].
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct FailedPayload {
     pub meeting_id: String,
@@ -415,6 +423,7 @@ pub struct FailedPayload {
 
 /// A note taken while recording.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingNotePayload {
     pub id: String,
@@ -588,6 +597,7 @@ fn emit_state<R: Runtime>(app: &AppHandle<R>, payload: RecordingStatePayload) {
 /// `stopped_at_start`: the panel says what was saved. A failure inside
 /// `Recording::start` fails the start like any other start error (nothing is kept).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn start_recording<R: Runtime>(app: AppHandle<R>) -> CommandResult<RecordingStatus> {
     let recorder = app.state::<Recorder>();
     {
@@ -758,6 +768,7 @@ fn finish(core: &Core, meeting_id: Id, stopped: Result<u64, CaptureError>) -> Co
 /// Stops the recording, closes the panel and queues the transcription. Returns the id of
 /// the meeting, to open its page.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn stop_recording<R: Runtime>(app: AppHandle<R>) -> CommandResult<String> {
     let active = take_active(&app.state::<Recorder>(), false)?;
     let meeting_id = active.meeting_id;
@@ -867,6 +878,7 @@ async fn end_after_failure<R: Runtime>(
 /// The last recording that stopped by itself, while its panel is open: for a panel that
 /// was still loading when [`RECORDING_FAILED_EVENT`] was sent.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn recording_failure(recorder: State<'_, Recorder>) -> Option<FailedPayload> {
     recorder.failure().clone()
 }
@@ -874,6 +886,7 @@ pub fn recording_failure(recorder: State<'_, Recorder>) -> Option<FailedPayload>
 /// Closes the panel left open by a recording that stopped by itself. Refused while a
 /// recording starts, runs or stops.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn close_recording_panel<R: Runtime>(
     app: AppHandle<R>,
     recorder: State<'_, Recorder>,
@@ -938,6 +951,7 @@ pub fn stop_on_exit<R: Runtime>(app: &AppHandle<R>) {
 
 /// The running recording, if any: for a window that opens while recording.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn recording_status(recorder: State<'_, Recorder>) -> Option<RecordingStatus> {
     match &*recorder.phase() {
         Phase::Recording(active) => Some(active.status()),
@@ -947,6 +961,7 @@ pub fn recording_status(recorder: State<'_, Recorder>) -> Option<RecordingStatus
 
 /// Shows the panel again after it was closed.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn show_recording_panel<R: Runtime>(
     app: AppHandle<R>,
     recorder: State<'_, Recorder>,
@@ -960,6 +975,7 @@ pub fn show_recording_panel<R: Runtime>(
 /// Shrinks the panel to a pill, or brings it back to its full size. The top right corner
 /// stays where it is.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_recording_panel_compact<R: Runtime>(
     app: AppHandle<R>,
     compact: bool,
@@ -1002,6 +1018,7 @@ fn clean_note(text: &str) -> CommandResult<String> {
 /// ([`with_core`]): the order of the locks inside is the same as it was on the main
 /// thread, and the panel sends one change at a time (`recording/useRecordingNotes.ts`).
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn add_recording_note<R: Runtime>(
     app: AppHandle<R>,
     text: String,
@@ -1040,6 +1057,7 @@ fn recording_meeting(recorder: &Recorder) -> CommandResult<Id> {
 
 /// Changes the text of a note of the meeting being recorded; its moment stays.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn update_recording_note<R: Runtime>(
     app: AppHandle<R>,
     id: String,
@@ -1069,6 +1087,7 @@ fn edit_note(
 /// Deletes a note of the meeting being recorded. [`undo_delete_recording_note`] brings it
 /// back until the recording stops.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn delete_recording_note<R: Runtime>(app: AppHandle<R>, id: String) -> CommandResult<()> {
     with_core(app, move |app, core| {
         let mut library = lock(&core.library);
@@ -1097,6 +1116,7 @@ fn delete_note(
 /// Brings back the note deleted last, with its id, moment and text, while its meeting is
 /// still recording.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn undo_delete_recording_note<R: Runtime>(
     app: AppHandle<R>,
     id: String,
@@ -1148,6 +1168,7 @@ fn undo_delete(
 
 /// The notes of a meeting, in order of time.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn recording_notes(
     app: AppHandle,
     meeting_id: String,

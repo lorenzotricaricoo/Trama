@@ -7,7 +7,8 @@ import tseslint from 'typescript-eslint';
 import noLiteralUiText from './eslint/no-literal-ui-text.js';
 
 export default defineConfig([
-  globalIgnores(['dist', 'src-tauri']),
+  // `src/bindings.ts` is generated from Rust (docs/development/bindings.md).
+  globalIgnores(['dist', 'src-tauri', 'src/bindings.ts']),
   {
     files: ['**/*.{ts,tsx,js}'],
     extends: [js.configs.recommended, tseslint.configs.recommended],
@@ -23,6 +24,27 @@ export default defineConfig([
     ignores: ['src/**/*.test.tsx'],
     plugins: { local: { rules: { 'no-literal-ui-text': noLiteralUiText } } },
     rules: { 'local/no-literal-ui-text': 'error' },
+  },
+  {
+    // Commands are called through their generated wrappers, typed from Rust
+    // (docs/development/bindings.md). Tests and their mocks may still reach `invoke`.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@tauri-apps/api/core',
+              importNames: ['invoke'],
+              message:
+                'Call the command through `commands` from `src/bindings.ts`, typed from Rust (docs/development/bindings.md).',
+            },
+          ],
+        },
+      ],
+    },
   },
   prettier,
 ]);

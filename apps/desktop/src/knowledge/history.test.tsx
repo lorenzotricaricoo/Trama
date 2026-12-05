@@ -91,6 +91,7 @@ const KEYS = item({
 function page(notes: CuratorNote[] = []): ProjectPage {
   return {
     overview: null,
+    overviewVersions: null,
     overviewStatus: 'no_model',
     project: {
       id: 'atlas',
@@ -132,6 +133,8 @@ function entry(overrides: Partial<HistoryEntry> & Pick<HistoryEntry, 'id'>): His
     fields: [],
     citation: null,
     source: null,
+    reason: null,
+    reasonSource: null,
     fromDoubt: false,
     // As the core tags them: given by each entry that is not a new item.
     tag: 'added',

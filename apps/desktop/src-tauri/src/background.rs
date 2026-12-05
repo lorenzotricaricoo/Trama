@@ -83,6 +83,7 @@ pub fn hide_main<R: Runtime>(app: &AppHandle<R>) {
 
 /// Whether Trama opens at login.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn open_at_login<R: Runtime>(app: AppHandle<R>) -> CommandResult<bool> {
     use tauri_plugin_autostart::ManagerExt;
     app.autolaunch().is_enabled().map_err(|_| {
@@ -93,6 +94,7 @@ pub fn open_at_login<R: Runtime>(app: AppHandle<R>) -> CommandResult<bool> {
 
 /// Makes Trama open at login, in the menu bar, or stops it.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn set_open_at_login<R: Runtime>(app: AppHandle<R>, enabled: bool) -> CommandResult<()> {
     use tauri_plugin_autostart::ManagerExt;
     let launcher = app.autolaunch();

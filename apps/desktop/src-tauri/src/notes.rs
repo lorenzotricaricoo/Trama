@@ -29,6 +29,7 @@ const MAX_QUERY_CHARS: usize = 200;
 
 /// A note as the editor sees it: its current text.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NotePayload {
     pub id: String,
@@ -64,6 +65,7 @@ impl NotePayload {
 
 /// What a save stored: the version holding the text and when it was written.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SavedPayload {
     pub version_number: u32,
@@ -75,9 +77,11 @@ pub type SourcePayload = SourceRow;
 
 /// One place a search found, in a source.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct HitPayload {
     /// `title`, `transcript`, `note` (the text of a note) or `recordingNote`.
+    #[cfg_attr(test, specta(type = crate::bindings::unions::SearchHitKind))]
     pub kind: &'static str,
     /// The text around the match; each match is between U+0002 and U+0003.
     pub excerpt: String,
@@ -87,6 +91,7 @@ pub struct HitPayload {
 
 /// A source found by a search, with its best hits.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResultPayload {
     pub source: SourcePayload,
@@ -95,6 +100,7 @@ pub struct SearchResultPayload {
 
 /// Where a page of sources ends; passed back as `before` to get the next page.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CursorPayload {
     pub occurred_at: Timestamp,
@@ -103,6 +109,7 @@ pub struct CursorPayload {
 
 /// A page of the Sources list.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SourcePagePayload {
     pub sources: Vec<SourcePayload>,
@@ -140,12 +147,21 @@ pub(crate) fn with_projects<'a>(
 
 /// A project filter as the Sources screen sends it: a project's id, or sources without
 /// a project.
+/// A kind of source that is neither `meeting` nor `note`.
+pub const INVALID_KIND: &str = "invalid_kind";
+/// A project and "without a project" asked together.
+pub const INVALID_PROJECT_FILTER: &str = "invalid_project_filter";
+/// A link whose scheme is not `https`, `http` or `mailto`, or with control characters.
+pub const UNSUPPORTED_LINK: &str = "unsupported_link";
+/// macOS did not open a link.
+pub const LINK_NOT_OPENED: &str = "link_not_opened";
+
 fn project_filter(
     project: Option<String>,
     without_project: Option<bool>,
 ) -> CommandResult<ProjectFilter> {
     match (project, without_project.unwrap_or(false)) {
-        (Some(_), true) => Err(CommandError::new("invalid_project_filter")),
+        (Some(_), true) => Err(CommandError::new(INVALID_PROJECT_FILTER)),
         (Some(id), false) => Ok(ProjectFilter::In(parse_id(&id)?)),
         (None, true) => Ok(ProjectFilter::Without),
         (None, false) => Ok(ProjectFilter::Any),
@@ -157,7 +173,7 @@ fn project_filter(
 fn source_kind(kind: Option<String>) -> CommandResult<Option<SourceKind>> {
     kind.map(|kind| kind.parse::<SourceKind>())
         .transpose()
-        .map_err(|_| CommandError::new("invalid_kind"))
+        .map_err(|_| CommandError::new(INVALID_KIND))
 }
 
 fn hit_payload(hit: &SearchHit) -> HitPayload {
@@ -193,6 +209,7 @@ fn live_note(library: &Library, id: Id) -> CommandResult<Source> {
 /// Creates a note with its first title and text, typed before the note existed. An empty
 /// title is left to the summary.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn create_note(
     app: AppHandle,
     title: Option<String>,
@@ -210,6 +227,7 @@ pub async fn create_note(
 /// Saves the text of a note (autosave). The write is committed before this returns. The
 /// editor sends one save at a time (`notes/autosave.ts`), so saves land in order.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn save_note(app: AppHandle, id: String, body: String) -> CommandResult<SavedPayload> {
     let id = parse_id(&id)?;
     with_library(app, move |library| {
@@ -236,6 +254,7 @@ pub fn rename_note(library: &mut Library, id: Id, title: &str) -> CommandResult<
 
 /// Sets the title of a note, as typed above its text; returns the title kept.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn set_note_title(app: AppHandle, id: String, title: String) -> CommandResult<String> {
     let id = parse_id(&id)?;
     with_library(app, move |library| {
@@ -247,12 +266,13 @@ pub async fn set_note_title(app: AppHandle, id: String, title: String) -> Comman
 /// Opens a link of a note's preview in the default browser or mail app. Only web and mail
 /// links: anything else could start a program.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub fn open_link(url: String) -> CommandResult<()> {
     let allowed = ["https://", "http://", "mailto:"]
         .iter()
         .any(|scheme| url.len() > scheme.len() && url[..scheme.len()].eq_ignore_ascii_case(scheme));
     if !allowed || url.chars().any(char::is_control) {
-        return Err(CommandError::new("unsupported_link"));
+        return Err(CommandError::new(UNSUPPORTED_LINK));
     }
     #[cfg(target_os = "macos")]
     let opened = std::process::Command::new("/usr/bin/open")
@@ -266,7 +286,7 @@ pub fn open_link(url: String) -> CommandResult<()> {
         Ok(status) if status.success() => Ok(()),
         _ => {
             trama_core::diagnostic!("WARN", "cannot open a link");
-            Err(CommandError::new("link_not_opened"))
+            Err(CommandError::new(LINK_NOT_OPENED))
         }
     }
 }
@@ -274,6 +294,7 @@ pub fn open_link(url: String) -> CommandResult<()> {
 /// A note with the text of its current version; `not_found` when it is unknown, in the
 /// trash or not a note.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn get_note(app: AppHandle, id: String) -> CommandResult<NotePayload> {
     let id = parse_id(&id)?;
     with_library(app, move |library| {
@@ -289,6 +310,7 @@ pub async fn get_note(app: AppHandle, id: String) -> CommandResult<NotePayload> 
 /// `project` keeps the sources of one project, `withoutProject` those of none. Each source
 /// comes with its projects. Used by the Sources screen.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn list_sources(
     app: AppHandle,
     kind: Option<String>,
@@ -321,6 +343,7 @@ pub async fn list_sources(
 /// notes typed while recording), best first, optionally of one `kind`, at most `limit`.
 /// Used by Sources and the command bar.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn search_sources(
     app: AppHandle,
     query: String,
@@ -342,6 +365,7 @@ pub async fn search_sources(
 /// How many meetings and notes are not in the trash (of one `project`, when given), how
 /// many sources belong to no project, and how many are in the trash.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn source_counts(app: AppHandle, project: Option<String>) -> CommandResult<SourceCounts> {
     let project = project_filter(project, None)?;
     with_library(app, move |library| {
@@ -352,6 +376,7 @@ pub async fn source_counts(app: AppHandle, project: Option<String>) -> CommandRe
 
 /// A note created by an import.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedNotePayload {
     pub id: String,
@@ -361,14 +386,17 @@ pub struct ImportedNotePayload {
 /// A file an import left out, by name, with the reason as a code the interface translates:
 /// `not_markdown`, `not_text`, `too_large`, `unreadable`, `duplicate` or `too_many`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkippedFilePayload {
     pub name: String,
+    #[cfg_attr(test, specta(type = crate::bindings::unions::SkipReason))]
     pub reason: &'static str,
 }
 
 /// What an import did.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ImportPayload {
     pub imported: Vec<ImportedNotePayload>,
@@ -407,6 +435,7 @@ fn import_payload(report: &ImportReport) -> ImportPayload {
 /// [`choose_notes_to_import`]. Runs away from the main thread; the library is held only
 /// while each batch is stored.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn import_notes(app: AppHandle, paths: Vec<String>) -> CommandResult<ImportPayload> {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     with_core(app, move |_, core| {
@@ -423,6 +452,7 @@ pub async fn import_notes(app: AppHandle, paths: Vec<String>) -> CommandResult<I
 /// `title` and `filter` are the panel's title and the name of its file type, translated
 /// by the frontend.
 #[tauri::command]
+#[cfg_attr(test, specta::specta)]
 pub async fn choose_notes_to_import(
     app: AppHandle,
     title: String,
