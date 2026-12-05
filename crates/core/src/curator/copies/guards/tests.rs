@@ -232,6 +232,17 @@ fn time_reads_units_of_time() {
         let (s, c) = pair(stays, copy);
         assert!(!time(&s, &c), "refused: {stays} / {copy}");
     }
+    // One unit, singular or plural.
+    for (one, other) in [
+        ("Dura un mese", "Dura tre mesi"),
+        ("Dura 1 day", "Dura 2 days"),
+    ] {
+        assert_eq!(
+            said(one, &nobody()).time,
+            said(other, &nobody()).time,
+            "{one} / {other}"
+        );
+    }
     // "mesi" is "mese"; "ora" alone is now, not an hour.
     let (s, c) = pair("Il buddy dura tre mesi", "Buddy di tre mesi");
     assert!(time(&s, &c));
@@ -303,6 +314,9 @@ fn scope_refuses_the_same_words_of_scope_in_another_order() {
         let (s, c) = pair(stays, copy);
         assert!(!scope(&s, &c), "refused: {stays} / {copy}");
     }
+    // In another order, said of other words.
+    let (s, c) = pair("Più costi e meno ricavi", "Meno spese e più entrate");
+    assert!(!scope(&s, &c));
     let (s, c) = pair(
         "Prima il deploy, dopo i test di regressione",
         "Prima il deploy e dopo i test",
