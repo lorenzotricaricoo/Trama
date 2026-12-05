@@ -1,27 +1,22 @@
 //! The Projects and People lists and the page of a project or a person, as the core's read
 //! models give them (#230; moved from the desktop shell).
 
+mod common;
+
+use common::knowledge::{fields, meeting, mentioned, said};
 use serde_json::{Value, json};
 
 use trama_core::knowledge::edits;
 use trama_core::knowledge::views::lists::{person_rows, project_rows};
 use trama_core::knowledge::views::pages::{person_page, project_page};
 use trama_core::storage::{
-    Actor, EvidenceRole, Fields, Id, Library, NewChange, NewEvidence, NewSegment, Role, SourceKind,
-    TargetKind, Version,
+    Actor, EvidenceRole, Id, Library, NewChange, NewEvidence, SourceKind, TargetKind,
 };
 
 fn is_meeting(library: &Library, id: Id) -> bool {
     library
         .source(id)
         .is_ok_and(|s| s.kind == SourceKind::Meeting)
-}
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
 }
 
 fn create(library: &mut Library, kind: TargetKind, values: Value) -> Id {
@@ -31,38 +26,6 @@ fn create(library: &mut Library, kind: TargetKind, values: Value) -> Id {
         .applied()
         .unwrap()
         .target_id
-}
-
-/// A meeting transcribed into the given lines, one second apart, with its version.
-fn meeting(library: &mut Library, lines: &[&str]) -> (Id, Version) {
-    let source = library.create_meeting("en", 1_000).unwrap();
-    let segments: Vec<NewSegment> = lines
-        .iter()
-        .enumerate()
-        .map(|(i, text)| NewSegment {
-            role: Role::Others,
-            start_ms: 60_000 * (i as i64 + 1),
-            end_ms: 60_000 * (i as i64 + 1) + 900,
-            text: (*text).to_owned(),
-        })
-        .collect();
-    let version = library
-        .complete_transcription(source.id, "test", &segments)
-        .unwrap();
-    (source.id, version)
-}
-
-fn said(library: &Library, version: &Version, line: usize, role: EvidenceRole) -> NewEvidence {
-    let segment = &library.segments(version.id).unwrap()[line];
-    NewEvidence {
-        role,
-        version_id: version.id,
-        segment_id: Some(segment.id),
-        recording_note_id: None,
-        char_start: None,
-        char_end: None,
-        quote: segment.text.clone(),
-    }
 }
 
 fn assign(library: &mut Library, source: Id, project: Id) {
@@ -163,23 +126,6 @@ fn the_people_of_a_project_own_its_actions_or_are_mentioned() {
     assert_eq!(page.items[0].owner_id, Some(giulia.to_string()));
     assert_eq!(page.people[1].id, marco.to_string());
     assert_eq!(project_rows(&library).unwrap()[0].open_actions, 1);
-}
-
-/// A person created by the curator with a quote that mentions them.
-fn mentioned(library: &mut Library, name: &str, quote: NewEvidence) -> Id {
-    library
-        .apply_change(
-            NewChange::create(
-                Actor::Curator,
-                TargetKind::Person,
-                fields(json!({ "name": name })),
-            )
-            .with_evidence(vec![quote]),
-        )
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
 }
 
 /// One more quote that mentions a person.

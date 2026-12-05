@@ -4,14 +4,11 @@
 
 mod common;
 
+use common::knowledge::fields;
 use common::library;
-use serde_json::{Value, json};
+use serde_json::json;
 use trama_core::curator::confidence::item_is_confident;
 use trama_core::storage::*;
-
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
-}
 
 /// A run of `model` on a meeting.
 fn curation(library: &mut Library, model: &str) -> Id {

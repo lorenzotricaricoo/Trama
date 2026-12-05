@@ -5,39 +5,24 @@
 //! file was written by the desktop shell's read models before they moved to the core, and
 //! the core's give the same payloads. `TRAMA_UPDATE_GOLDEN=1` writes the file again.
 
+mod common;
+
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::AtomicI64;
 
+use common::check_golden;
+use common::knowledge::fields;
+use common::{T0, Ticking};
 use serde_json::{Value, json};
 use trama_core::knowledge::edits;
 use trama_core::knowledge::views::{history, home, lists, pages, search, source, trash};
 use trama_core::storage::{
-    Actor, CatalogEntry, Clock, CurationState, EvidenceRole, Fields, Id, JOB_ERROR_BUDGET_EXCEEDED,
+    Actor, CatalogEntry, CurationState, EvidenceRole, Id, JOB_ERROR_BUDGET_EXCEEDED,
     JOB_ERROR_NO_MODEL, JOB_WAITS_FOR_USER, JobKind, Library, ModelTask, NewChange, NewEvidence,
     NewPageVersion, NewProvider, NewSegment, PageCitation, PageSubject, ProjectFilter, Role,
     TargetKind, Timestamp, Version,
 };
-
-/// The fixture's start: every timestamp follows from it.
-const T0: Timestamp = 1_800_000_000_000;
-
-/// A clock that moves a minute at each reading: the fixture's timestamps are the same at
-/// every run.
-struct Ticking(Arc<AtomicI64>);
-
-impl Clock for Ticking {
-    fn now(&self) -> Timestamp {
-        self.0.fetch_add(60_000, Ordering::SeqCst)
-    }
-}
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
 
 /// The library and the names of its records.
 pub struct Fixture {
@@ -567,22 +552,6 @@ pub fn outcome<T: serde::Serialize, E: std::fmt::Display>(result: Result<T, E>) 
         Ok(payload) => serde_json::to_value(payload).unwrap(),
         Err(code) => json!({ "error": code.to_string() }),
     }
-}
-
-/// Compares the payloads with the golden file, or writes it.
-pub fn check_golden(path: &std::path::Path, payloads: Value) {
-    let text = serde_json::to_string_pretty(&payloads).unwrap() + "\n";
-    if std::env::var_os("TRAMA_UPDATE_GOLDEN").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-        return;
-    }
-    let golden = std::fs::read_to_string(path).expect("the golden file exists");
-    let golden: Value = serde_json::from_str(&golden).unwrap();
-    for (key, expected) in golden.as_object().unwrap() {
-        assert_eq!(&payloads[key], expected, "payload {key}");
-    }
-    assert_eq!(payloads, golden);
 }
 
 #[test]

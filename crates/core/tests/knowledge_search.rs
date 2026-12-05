@@ -3,16 +3,10 @@
 
 mod common;
 
+use common::knowledge::fields;
 use common::{MINUTE, library};
 use serde_json::{Value, json};
 use trama_core::storage::*;
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
 
 fn apply(library: &mut Library, change: NewChange) -> Change {
     match library.apply_change(change).unwrap() {

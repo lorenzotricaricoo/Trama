@@ -8,8 +8,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 
+use common::events::observe_knowledge;
 use common::events::{Events, PATIENCE};
 use common::http::{MockServer, Recorded, Reply};
+use common::knowledge::{
+    DATE, NEW_DATE, PLAN, PLAN_DONE, PLAN_PRINT, PLAN_WIDER, fields, user_project,
+};
 use common::llm::{
     chat, config, context_window, keep_all, linking_list, links, mock_provider, person, prompt_id,
     step, summary, system, user,
@@ -84,23 +88,6 @@ impl Setup {
     }
 }
 
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
-}
-
-fn user_project(library: &mut Library, name: &str, description: &str) -> Id {
-    library
-        .apply_change(NewChange::create(
-            Actor::User,
-            TargetKind::Project,
-            fields(json!({"name": name, "description": description})),
-        ))
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
-}
-
 /// A transcribed meeting with these lines from the other side.
 fn meeting(library: &mut Library, at: Timestamp, lines: &[&str]) -> Id {
     let id = library.create_meeting("it", at).unwrap().id;
@@ -163,10 +150,6 @@ fn decision(text: &str, evidence: &str, confidence: f64, project: Value) -> Valu
            "confidence": confidence, "project": project})
 }
 
-const PLAN: &str = "Sono Paola Neri, preparo io il piano di comunicazione di Orsa entro venerdì.";
-const DATE: &str = "Il lancio di Orsa è fissato al 12 maggio.";
-const PLAN_DONE: &str = "Paola: il piano di comunicazione di Orsa è pronto, l'ho mandato ieri.";
-const NEW_DATE: &str = "Il lancio di Orsa slitta al 19 maggio per il collaudo.";
 const FARO: &str = "Per il portale Faro decidiamo di usare Postgres.";
 
 /// The fake model for two meetings on Orsa: the first opens an action and takes a
@@ -315,9 +298,6 @@ fn runs_on(library: &Library, source: Id) -> usize {
         .map(|v| library.curations(v.id).unwrap().len())
         .sum()
 }
-
-const PLAN_WIDER: &str = "Paola: il piano di comunicazione di Orsa va esteso anche alla stampa.";
-const PLAN_PRINT: &str = "Preparare il piano di comunicazione di Orsa anche per la stampa";
 
 /// The fake model for [`two_meetings`]' first meeting, then [`PLAN_WIDER`], which updates
 /// the plan with a link of `confidence`.
@@ -3213,9 +3193,6 @@ fn the_diagnostic_log_of_a_run_holds_no_source_text() {
     );
 }
 
-/// What the library reports to the `knowledge` event of the app, in order.
-type Seen = Arc<Mutex<Vec<(u64, Vec<KnowledgeKind>)>>>;
-
 /// A curator run tells the screens what it changed (#197): the `knowledge` event of the
 /// app follows each commit of the run, with growing revisions.
 #[test]
@@ -3228,12 +3205,7 @@ fn a_curator_run_tells_the_screens_what_it_changed() {
         user_project(&mut library, "Faro", "Portale web self-service.");
         meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO])
     };
-    let seen: Seen = Arc::default();
-    let sink = Arc::clone(&seen);
-    setup
-        .lib()
-        .observe_knowledge(move |revision, kinds| sink.lock().unwrap().push((revision, kinds)))
-        .unwrap();
+    let seen = observe_knowledge(&mut setup.lib());
 
     let (runner, events) = setup.start();
     runner.enqueue(JobKind::Summarize, first).unwrap();

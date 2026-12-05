@@ -47,7 +47,45 @@ pub fn library() -> (TempDir, ManualClock, Library) {
 
 pub mod events;
 pub mod http;
+pub mod knowledge;
 pub mod llm;
+
+/// A new library in a temporary folder, on the system clock.
+pub fn open() -> (TempDir, Library) {
+    let dir = TempDir::new().unwrap();
+    let library = Library::open(dir.path()).unwrap();
+    (dir, library)
+}
+
+/// The start of a [`Ticking`] clock: every timestamp of a golden fixture follows from it.
+pub const T0: Timestamp = 1_800_000_000_000;
+
+/// A clock that moves a minute at each reading: a fixture's timestamps are the same at
+/// every run.
+pub struct Ticking(pub Arc<AtomicI64>);
+
+impl Clock for Ticking {
+    fn now(&self) -> Timestamp {
+        self.0.fetch_add(60_000, Ordering::SeqCst)
+    }
+}
+
+/// Compares the payloads with the golden file, or writes it when `TRAMA_UPDATE_GOLDEN`
+/// is set.
+pub fn check_golden(path: &std::path::Path, payloads: serde_json::Value) {
+    let text = serde_json::to_string_pretty(&payloads).unwrap() + "\n";
+    if std::env::var_os("TRAMA_UPDATE_GOLDEN").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        return;
+    }
+    let golden = std::fs::read_to_string(path).expect("the golden file exists");
+    let golden: serde_json::Value = serde_json::from_str(&golden).unwrap();
+    for (key, expected) in golden.as_object().unwrap() {
+        assert_eq!(&payloads[key], expected, "payload {key}");
+    }
+    assert_eq!(payloads, golden);
+}
 
 /// The words of `text` of 4 letters or more, in lowercase: what the user or a provider
 /// wrote, cut at anything that is not a letter.

@@ -10,9 +10,10 @@ use std::time::{Duration, Instant};
 
 use common::events::{Events, PATIENCE};
 use common::http::{MockServer, Recorded, Reply};
+use common::knowledge::user_project;
 use common::llm::{MODEL, chat, config, context_window, keep_all, mock_provider, prompt_id, step};
 use common::{ManualClock, library};
-use serde_json::{Value, json};
+use serde_json::json;
 use tempfile::TempDir;
 use trama_core::curator::Curate;
 use trama_core::jobs::{JobHandler, Runner, SharedLibrary, lock};
@@ -67,23 +68,6 @@ impl Setup {
     fn database(&self) -> rusqlite::Connection {
         rusqlite::Connection::open(self.dir.path().join(DATABASE_FILE)).unwrap()
     }
-}
-
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
-}
-
-fn user_project(library: &mut Library, name: &str, description: &str) -> Id {
-    library
-        .apply_change(NewChange::create(
-            Actor::User,
-            TargetKind::Project,
-            fields(json!({"name": name, "description": description})),
-        ))
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
 }
 
 /// A transcribed meeting with these lines from the other side.

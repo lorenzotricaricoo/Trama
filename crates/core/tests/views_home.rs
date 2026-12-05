@@ -1,29 +1,16 @@
 //! The knowledge tiles of Home, as the core's read model gives them (#230; moved from the
 //! desktop shell).
 
-use serde_json::{Value, json};
+mod common;
+
+use common::knowledge::{create, fields};
+use serde_json::json;
 
 use trama_core::knowledge::views::history::HistoryEntry;
 use trama_core::knowledge::views::home::{HOME_UNCERTAIN_LISTED, NEWS_WINDOW_MS, home};
 use trama_core::storage::{
     Actor, EvidenceRole, Fields, Id, Library, NewChange, NewEvidence, NewSegment, Role, TargetKind,
 };
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
-
-fn create(library: &mut Library, actor: Actor, kind: TargetKind, values: Value) -> Id {
-    library
-        .apply_change(NewChange::create(actor, kind, fields(values)))
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
-}
 
 /// A meeting transcribed into the given lines, a minute apart; its id.
 fn meeting(library: &mut Library, lines: &[&str]) -> Id {

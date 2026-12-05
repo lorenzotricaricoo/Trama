@@ -7,7 +7,21 @@ use std::time::{Duration, Instant};
 
 use trama_core::jobs::{EventSink, JobEvent};
 use trama_core::models::{ModelEventSink, ModelStatus};
-use trama_core::storage::{Job, JobKind, JobState};
+use trama_core::storage::{Job, JobKind, JobState, KnowledgeKind, Library};
+
+/// What the library reports to the `knowledge` event of the app, in order: the revision
+/// and the kinds of knowledge that changed.
+pub type Seen = Arc<Mutex<Vec<(u64, Vec<KnowledgeKind>)>>>;
+
+/// Records what `library` reports to the `knowledge` event from now on.
+pub fn observe_knowledge(library: &mut Library) -> Seen {
+    let seen = Seen::default();
+    let sink = Arc::clone(&seen);
+    library
+        .observe_knowledge(move |revision, kinds| sink.lock().unwrap().push((revision, kinds)))
+        .unwrap();
+    seen
+}
 
 /// How long a test waits for an event, unless its file says otherwise.
 pub const PATIENCE: Duration = Duration::from_secs(15);

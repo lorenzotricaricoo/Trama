@@ -2,36 +2,10 @@
 
 mod common;
 
+use common::knowledge::{fields, note, quote};
 use common::{MINUTE, library};
 use serde_json::{Value, json};
 use trama_core::storage::*;
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
-
-fn note(library: &mut Library, body: &str) -> (Source, Version) {
-    let source = library.create_note("Weekly", body).unwrap();
-    let version = library.current_version(source.id).unwrap().unwrap();
-    (source, version)
-}
-
-fn quote(version: &Version, text: &str) -> NewEvidence {
-    let body = version.body.as_deref().unwrap_or_default();
-    let start = body.find(text).expect("quote is in the note") as u32;
-    NewEvidence {
-        role: EvidenceRole::Mentioned,
-        version_id: version.id,
-        segment_id: None,
-        recording_note_id: None,
-        char_start: Some(start),
-        char_end: Some(start + text.chars().count() as u32),
-        quote: text.to_owned(),
-    }
-}
 
 /// "Create the project `name`?": yes creates it and assigns the note to it.
 fn new_project_doubt(

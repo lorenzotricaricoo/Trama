@@ -3,31 +3,11 @@
 
 mod common;
 
+use common::knowledge::{applied, fields, note};
 use common::{DAY, MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use trama_core::knowledge::edits;
 use trama_core::storage::*;
-
-fn fields(value: Value) -> Fields {
-    match value {
-        Value::Object(map) => map,
-        _ => panic!("fields are an object"),
-    }
-}
-
-fn applied(outcome: ChangeOutcome) -> Change {
-    match outcome {
-        ChangeOutcome::Applied(change) => *change,
-        ChangeOutcome::Skipped(reason) => panic!("change skipped: {reason:?}"),
-    }
-}
-
-/// A note with some text, and its current version.
-fn note(library: &mut Library, body: &str) -> (Source, Version) {
-    let source = library.create_note("Weekly", body).unwrap();
-    let version = library.current_version(source.id).unwrap().unwrap();
-    (source, version)
-}
 
 fn quote(version: &Version, role: EvidenceRole, text: &str) -> NewEvidence {
     let body = version.body.as_deref().unwrap_or_default();

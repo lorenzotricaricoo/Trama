@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use common::events::{Events, PATIENCE};
 use common::http::{MockServer, Recorded, Reply};
+use common::knowledge::fields;
 use common::llm::{chat_reply, config, context_window, mock_provider};
 use common::{MINUTE, ManualClock, library};
 use serde_json::{Value, json};
@@ -90,10 +91,6 @@ impl Setup {
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
         lock(&self.library)
     }
-}
-
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
 }
 
 fn create(library: &mut Library, kind: TargetKind, values: Value) -> Id {

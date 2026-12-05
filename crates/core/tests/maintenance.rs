@@ -8,7 +8,9 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use common::events::Events;
+use common::events::observe_knowledge;
 use common::http::{MockServer, Recorded, Reply};
+use common::knowledge::fields;
 use common::llm::{MODEL, chat_reply, config, context_window, mock_provider};
 use common::{DAY, ManualClock, library};
 use serde_json::{Value, json};
@@ -100,10 +102,6 @@ impl Setup {
         runner.stop();
         job
     }
-}
-
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
 }
 
 fn created(library: &mut Library, change: NewChange) -> Id {
@@ -959,21 +957,13 @@ fn diagnostics_do_not_contain_provider_or_source_data() {
     );
 }
 
-/// What the library reports to the `knowledge` event of the app, in order.
-type Seen = Arc<Mutex<Vec<(u64, Vec<KnowledgeKind>)>>>;
-
 /// The maintenance pass tells the screens about the doubts it asks (#197).
 #[test]
 fn the_pass_tells_the_screens_about_its_doubts() {
     let server = MockServer::start_with(judge);
     let setup = Setup::new(&server, true);
     two_espositos(&mut setup.lib());
-    let seen: Seen = Arc::default();
-    let sink = Arc::clone(&seen);
-    setup
-        .lib()
-        .observe_knowledge(move |revision, kinds| sink.lock().unwrap().push((revision, kinds)))
-        .unwrap();
+    let seen = observe_knowledge(&mut setup.lib());
 
     assert_eq!(setup.pass().state, JobState::Done);
 

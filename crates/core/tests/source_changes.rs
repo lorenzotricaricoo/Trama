@@ -5,20 +5,10 @@
 
 mod common;
 
+use common::knowledge::{applied, fields};
 use common::{DAY, ManualClock, library};
 use serde_json::{Value, json};
 use trama_core::storage::*;
-
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
-}
-
-fn applied(outcome: ChangeOutcome) -> Change {
-    match outcome {
-        ChangeOutcome::Applied(change) => *change,
-        ChangeOutcome::Skipped(reason) => panic!("change skipped: {reason:?}"),
-    }
-}
 
 /// An imported note (its version is sealed), its version and a run of the curator on it.
 fn source(library: &mut Library, title: &str, body: &str) -> (Id, Version, Id) {

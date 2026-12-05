@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use common::events::Events;
 use common::http::{MockServer, Recorded, Reply};
+use common::knowledge::fields;
 use common::llm::{
     MODEL, chat, config, context_window, linking_list, message, mock_provider, prompt_id, step,
 };
@@ -163,10 +164,6 @@ fn uninterrupted(
     runner.stop();
     assert_eq!(job.state, JobState::Done, "{job:?}");
     setup.knowledge()
-}
-
-fn fields(value: Value) -> Fields {
-    value.as_object().unwrap().clone()
 }
 
 fn segments(lines: &[&str]) -> Vec<NewSegment> {
