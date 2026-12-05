@@ -12,8 +12,8 @@ import {
 import { useI18n } from '../i18n/I18nProvider';
 import { useSystemReducedTransparency } from '../shell/useTranslucency';
 import { CheckIcon } from '../ui/icons';
-import { api, errorCode, type AppSettings } from './api';
-import { ErrorText, Group, ToggleRow } from './ui';
+import { api, type AppSettings } from './api';
+import { ErrorText, Group, saveOrRollback, ToggleRow } from './ui';
 
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
@@ -51,16 +51,19 @@ export function AppearanceSection({ app, onApp }: Props) {
   ) => {
     const before: Appearance = currentAppearance();
     const previous = { ...app };
-    setError(null);
-    setAppearance(next);
-    onApp({ ...app, ...next });
-    try {
-      await save();
-    } catch (error) {
-      setAppearance(before);
-      onApp(previous);
-      setError(errorCode(error));
-    }
+    await saveOrRollback({
+      next,
+      apply: (n) => {
+        setAppearance(n);
+        onApp({ ...app, ...n });
+      },
+      rollback: () => {
+        setAppearance(before);
+        onApp(previous);
+      },
+      save,
+      onError: setError,
+    });
   };
 
   const chooseTheme = (theme: Theme) =>
@@ -139,16 +142,19 @@ export function AccentPicker({ app, onApp, preview = true }: Props & { preview?:
   const chooseAccent = async (accent: Accent) => {
     const before: Appearance = currentAppearance();
     const previous = { ...app };
-    setError(null);
-    setAppearance({ accent });
-    onApp({ ...app, accent });
-    try {
-      await api.setAppearance(app.theme, accent);
-    } catch (err) {
-      setAppearance(before);
-      onApp(previous);
-      setError(errorCode(err));
-    }
+    await saveOrRollback({
+      next: { accent },
+      apply: (n) => {
+        setAppearance(n);
+        onApp({ ...app, ...n });
+      },
+      rollback: () => {
+        setAppearance(before);
+        onApp(previous);
+      },
+      save: () => api.setAppearance(app.theme, accent),
+      onError: setError,
+    });
   };
 
   return (
