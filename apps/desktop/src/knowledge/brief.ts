@@ -29,6 +29,30 @@ function cites(sources: readonly SourceRow[], citations: readonly Citation[]): s
 /** A Markdown line can't start a heading or a list by accident: keep items on one line. */
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/**
+ * Text the brief does not write itself (#250), most of it written by a model (meeting
+ * titles included, which the summary writes), on one line and as literal Markdown: a link, an image,
+ * emphasis, code or HTML in it stays text where the brief is pasted, so a link the model
+ * was talked into writing never hides where it points. A heading, list or quote marker at
+ * its start is escaped too, for text that opens a line; only a real one, followed by a
+ * space, so that "1.000 euro", "-20%" or "#250" read as written. An `_` between two
+ * letters or digits (`snake_case`) is not emphasis and stays as it is.
+ */
+export function plainMarkdown(text: string): string {
+  return oneLine(text)
+    .replace(/[\\`*_[\]<>~]/g, (mark: string, at: number, whole: string) =>
+      mark === '_' &&
+      LETTER_OR_DIGIT.test(whole[at - 1] ?? '') &&
+      LETTER_OR_DIGIT.test(whole[at + 1] ?? '')
+        ? mark
+        : `\\${mark}`,
+    )
+    .replace(/^(#{1,6}|[+-])(?=\s|$)/, '\\$1')
+    .replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2');
+}
+
 /**
  * The project as Markdown for an assistant such as Claude: the overview, the items in force
  * with their citations, the people and the numbered sources the citations point to. The
@@ -38,21 +62,21 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
   const { t, sourceName, day } = format;
   const { project, sources } = page;
   const people = new Map(page.people.map((person) => [person.id, person]));
-  const lines: string[] = [`# ${oneLine(project.name)}`, ''];
+  const lines: string[] = [`# ${plainMarkdown(project.name)}`, ''];
 
   const overview = page.overview?.sentences ?? [];
   if (overview.length > 0) {
     lines.push(
       overview
-        .map((sentence) => oneLine(sentence.text) + cites(sources, sentence.citations))
+        .map((sentence) => plainMarkdown(sentence.text) + cites(sources, sentence.citations))
         .join(' '),
       '',
     );
   } else if (project.description.trim()) {
-    lines.push(oneLine(project.description), '');
+    lines.push(plainMarkdown(project.description), '');
   }
   if (project.aliases.length > 0) {
-    lines.push(t('brief-aliases', { aliases: project.aliases.join(', ') }), '');
+    lines.push(t('brief-aliases', { aliases: project.aliases.map(plainMarkdown).join(', ') }), '');
   }
 
   // The lists in force, as the core gives them; what the curator is less sure of is said
@@ -67,14 +91,14 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
   // One line per item; `kind` names its kind, for the items said apart.
   const line = (item: Item, kind = false) => {
     const label = kind ? `${t('item-kind', { kind: item.kind })}: ` : '';
-    const text = label + oneLine(item.text);
+    const text = label + plainMarkdown(item.text);
     switch (item.kind) {
       case 'decision':
         return `- ${text} (${day(item.decidedOn ?? item.createdAt)})`;
       case 'action': {
         const owner = item.ownerId ? people.get(item.ownerId) : undefined;
         const details = [
-          owner ? personName(t, owner) : '',
+          owner ? plainMarkdown(personName(t, owner)) : '',
           item.dueOn ? t('brief-due', { date: day(item.dueOn) }) : '',
           item.state === 'dropped' ? t('action-dropped') : '',
         ].filter(Boolean);
@@ -102,8 +126,8 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
   if (page.people.length > 0) {
     lines.push(`## ${t('project-people')}`, '');
     for (const person of page.people) {
-      const name = personName(t, person);
-      lines.push(person.role ? `- ${name} — ${oneLine(person.role)}` : `- ${name}`);
+      const name = plainMarkdown(personName(t, person));
+      lines.push(person.role ? `- ${name} — ${plainMarkdown(person.role)}` : `- ${name}`);
     }
     lines.push('');
   }
@@ -113,7 +137,7 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
     sources.forEach((source, index) => {
       const kind = source.kind === 'meeting' ? t('brief-meeting') : t('brief-note');
       lines.push(
-        `${index + 1}. ${oneLine(sourceName(source))} — ${kind}, ${day(source.occurredAt)}`,
+        `${index + 1}. ${plainMarkdown(sourceName(source))} — ${kind}, ${day(source.occurredAt)}`,
       );
     });
     lines.push('');

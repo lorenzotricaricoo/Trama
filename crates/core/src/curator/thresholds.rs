@@ -255,6 +255,13 @@ mod tests {
             "the thresholds were calibrated with another prompt: measure again, then update \
              `prompt` in evals/curator/thresholds.json"
         );
+        // The prompt the values were measured with, which may be older than `prompt` while
+        // a run is pending (#250).
+        assert!(
+            file["measured_with"]
+                .as_str()
+                .is_some_and(|v| v.starts_with("curator-v"))
+        );
         assert_eq!(file["default"].as_f64(), Some(UNCALIBRATED_THRESHOLD));
         let calibrated = file["calibrated"].as_object().unwrap();
         assert_eq!(calibrated.len(), CALIBRATIONS.len());
