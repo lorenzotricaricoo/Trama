@@ -161,6 +161,11 @@ pub(crate) struct Facts {
     negated: bool,
     /// The first word after each negation: what is negated.
     negated_words: BTreeSet<String>,
+    /// The same, but a negation that repeats another of its clause (Italian negative
+    /// concord, [`CONCORD`]) negates nothing new: read only by the checks of the copies
+    /// step, where the model proposed the pair ([`compatible_in_concord`]). The fold, which
+    /// no model checks, keeps the strict reading.
+    concord_words: BTreeSet<String>,
     /// The owner's names (a person may have several), each as folded words; an owner
     /// with no name is the same as nobody else.
     owner: Option<Vec<Vec<String>>>,
@@ -208,7 +213,8 @@ impl Facts {
     ) -> Self {
         let tokens = tokens(text);
         let sequence: Vec<String> = tokens.iter().filter_map(|t| word(t)).collect();
-        let negated_words = negated_words(text);
+        let concord_words = negated_words(text, true);
+        let negated_words = negated_words(text, false);
         Self {
             kind,
             words: sequence.iter().cloned().collect(),
@@ -216,6 +222,7 @@ impl Facts {
             numbers: tokens.iter().filter_map(|t| number(t)).collect(),
             negated: tokens.iter().any(|t| NEGATIONS.contains(&t.as_str())),
             negated_words,
+            concord_words,
             owner,
             due_on,
             done,
@@ -256,8 +263,26 @@ pub(crate) fn name_words(name: &str) -> Vec<String> {
 /// Whether nothing tells `a` and `b` apart but their words: the same negation, no two
 /// projects and, for actions, the same owner, state and deadline.
 pub(crate) fn compatible(a: &Facts, b: &Facts) -> bool {
+    compatible_reading(a, b, false)
+}
+
+/// [`compatible`], with a negation that repeats another of its clause read as negating
+/// nothing new ("non deve digitare nulla" is "senza digitare nulla"). Only for the copies
+/// step, whose pairs a model proposed: the fold proves a copy from words alone and keeps
+/// the strict reading, so "Non serve nessuna modifica al contratto" never swallows "Non
+/// serve il contratto" without one.
+pub(crate) fn compatible_in_concord(a: &Facts, b: &Facts) -> bool {
+    compatible_reading(a, b, true)
+}
+
+fn compatible_reading(a: &Facts, b: &Facts, concord: bool) -> bool {
     let two_projects = a.project.is_some() && b.project.is_some() && a.project != b.project;
-    if a.negated != b.negated || a.negated_words != b.negated_words {
+    let (wa, wb) = if concord {
+        (&a.concord_words, &b.concord_words)
+    } else {
+        (&a.negated_words, &b.negated_words)
+    };
+    if a.negated != b.negated || wa != wb {
         return false;
     }
     if two_projects || a.done != b.done {
@@ -603,9 +628,9 @@ const CONCORD: &[&str] = &[
     "nulla", "niente", "mai", "nessun", "nessuna", "nessuno", "mica",
 ];
 
-/// The words a text negates: the first word after each negation, but a negation of
-/// [`CONCORD`] that follows another in the same clause.
-fn negated_words(text: &str) -> BTreeSet<String> {
+/// The words a text negates: the first word after each negation; with `concord`, but a
+/// negation of [`CONCORD`] that follows another in the same clause.
+fn negated_words(text: &str, concord: bool) -> BTreeSet<String> {
     let tokens = clause_tokens(text);
     let mut out = BTreeSet::new();
     let mut negated_clause: Option<usize> = None;
@@ -613,7 +638,8 @@ fn negated_words(text: &str) -> BTreeSet<String> {
         if !NEGATIONS.contains(&token.as_str()) {
             continue;
         }
-        let repeats = negated_clause == Some(*clause) && CONCORD.contains(&token.as_str());
+        let repeats =
+            concord && negated_clause == Some(*clause) && CONCORD.contains(&token.as_str());
         negated_clause = Some(*clause);
         if repeats {
             continue;

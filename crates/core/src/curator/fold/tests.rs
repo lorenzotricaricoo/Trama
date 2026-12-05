@@ -665,7 +665,9 @@ fn a_negation_repeated_in_its_clause_negates_nothing_new() {
             "Alla cassa il cassiere non deve digitare nulla: deve solo scansionare il codice",
         ),
     ] {
-        assert!(compatible(&facts(a), &facts(b)), "{a} / {b}");
+        assert!(compatible_in_concord(&facts(a), &facts(b)), "{a} / {b}");
+        // The fold, which no model checks, keeps the strict reading.
+        assert!(!compatible(&facts(a), &facts(b)), "{a} / {b}");
     }
     for (a, b) in [
         (
@@ -683,5 +685,39 @@ fn a_negation_repeated_in_its_clause_negates_nothing_new() {
         ),
     ] {
         assert!(!compatible(&facts(a), &facts(b)), "{a} / {b}");
+        assert!(!compatible_in_concord(&facts(a), &facts(b)), "{a} / {b}");
+    }
+}
+
+/// The fold, with no model, never reads a repeated negation as a copy (#235, third
+/// review): a negation of another object stays another fact.
+#[test]
+fn the_fold_keeps_a_repeated_negation_apart() {
+    let facts = |text: &str, order: usize| {
+        Facts::new(
+            ItemKind::Decision,
+            text,
+            None,
+            None,
+            false,
+            None,
+            order * 100..order * 100 + 50,
+            text,
+            order,
+        )
+    };
+    for (earlier, later) in [
+        (
+            "Non serve nessuna modifica al contratto",
+            "Non serve il contratto",
+        ),
+        (
+            "Non facciamo nessun test sul portale",
+            "Non facciamo il portale",
+        ),
+    ] {
+        let (a, b) = (facts(earlier, 0), facts(later, 1));
+        assert!(!covers(&a, &b), "{earlier} / {later}");
+        assert!(!same_fact(&a, &b), "{earlier} / {later}");
     }
 }

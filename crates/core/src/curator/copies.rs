@@ -40,8 +40,10 @@
 //!   stays too. So a later read never takes back, through this step, an item the user may
 //!   have edited;
 //! - **kinds**: the same kind, or a requirement with a decision or an action;
-//! - **conflict** ([`fold::compatible`]), against the item that stays and every copy
-//!   already accepted into it: the same negation and negated word; no two projects; for
+//! - **conflict** ([`fold::compatible_in_concord`]), against the item that stays and every
+//!   copy already accepted into it: the same negation and negated word (a negation that
+//!   repeats another of its clause, "non … nulla", negates nothing new: here only, since
+//!   the model proposed the pair; the fold keeps the strict reading); no two projects; for
 //!   two actions the same owner (an owner and none are two), the same state, no two
 //!   deadlines;
 //! - **chain**: the same, and no two projects, between every item either side stands for

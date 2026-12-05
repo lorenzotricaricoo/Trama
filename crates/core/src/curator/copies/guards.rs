@@ -758,11 +758,11 @@ pub(crate) fn kinds(stays: ItemKind, copy: ItemKind) -> bool {
     fold::kinds_may_fold(stays, copy)
 }
 
-/// Nothing tells them apart, by the rules of the fold ([`fold::compatible`]): the same
-/// negation and negated word; no two projects; done and open; for two actions, the same
+/// Nothing tells them apart, by the rules of the fold read with negative concord
+/// ([`fold::compatible_in_concord`]): the same negation and negated word; no two projects; done and open; for two actions, the same
 /// owner and no two deadlines.
 pub(crate) fn conflict(stays: &Facts, copy: &Facts) -> bool {
-    !fold::compatible(stays, copy)
+    !fold::compatible_in_concord(stays, copy)
 }
 
 /// Whether an item either side stands for (the side and the items folded into it before)
