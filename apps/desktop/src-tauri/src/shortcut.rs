@@ -325,6 +325,26 @@ mod tests {
     }
 
     #[test]
+    fn the_shortcut_already_in_use_is_saved_without_touching_the_keys() {
+        let keys = FakeKeys::default();
+        let state = listening_for_old(&keys);
+        // Registering it again would be refused: the app would stop listening for it.
+        let keys = FakeKeys {
+            registered: Mutex::new(keys.listening()),
+            refused: vec![OLD],
+        };
+        let mut saved = false;
+        swap(&keys, &state, OLD, || {
+            saved = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(saved);
+        assert_eq!(keys.listening(), [OLD]);
+        assert_eq!(state.registered().as_deref(), Some(OLD));
+    }
+
+    #[test]
     fn the_old_shortcut_comes_back_when_the_new_one_cannot_be_registered() {
         let keys = FakeKeys {
             refused: vec![NEW],

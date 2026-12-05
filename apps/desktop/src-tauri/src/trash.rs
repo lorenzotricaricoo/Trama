@@ -302,8 +302,13 @@ mod tests {
         delete_pending_audio(&library);
         let stuck = audio_dir.join("me.wav").exists();
         std::fs::set_permissions(&audio_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // Running as root ignores permissions: nothing to test then.
-        if stuck {
+        // Root ignores the permissions, and deletes the file anyway: only then is there
+        // nothing to test. The folder was made by this process, so its owner is the
+        // effective user.
+        let root =
+            std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&audio_dir).unwrap()) == 0;
+        if !root {
+            assert!(stuck, "a read-only folder keeps its file");
             assert_eq!(
                 lock(&library).pending_audio_deletions().unwrap(),
                 pending,

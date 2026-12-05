@@ -500,11 +500,13 @@ impl Runner {
 
     /// Test support, not used by the app: waits until the worker has nothing due, so a
     /// test can check that something did not happen without sleeping. Returns once the
-    /// worker went through a whole pass that started after this call (sweep, claim, idle
-    /// work) and found no job due now: everything queued before the call, and what it
-    /// queued in turn, has run, and its events were sent. A job waiting for a later time
-    /// (a retry, a pause) does not count. False if `timeout` passed first, or the runner
-    /// is stopping.
+    /// worker went through a whole pass that started after this call (a sweep, when one
+    /// was requested or is due, then claims and idle work) and found no job due now:
+    /// everything queued before the call, and what it queued in turn, has run, and its
+    /// events were sent. A job waiting for a later time (a retry, a pause) does not count,
+    /// and neither does work a sweep that was not run would have queued. False if
+    /// `timeout` passed first, or the runner is stopping.
+    #[doc(hidden)]
     pub fn wait_idle(&self, timeout: Duration) -> bool {
         let idle = &self.shared.idle;
         let ticket = idle.asked.fetch_add(1, Ordering::SeqCst) + 1;

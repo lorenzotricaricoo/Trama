@@ -3224,6 +3224,8 @@ fn a_linking_reply_still_cut_is_asked_again_in_halves() {
 
 /// A curation the library dropped (it started over, #153) between being claimed and
 /// starting is not run: no call reaches the provider, and nothing is stored for it.
+/// This guards the end-to-end result for a curation; the runner's own check is pinned by
+/// `a_job_interrupted_before_it_starts_is_not_run` in `jobs.rs`.
 #[test]
 fn an_interrupted_curation_that_has_not_started_calls_no_provider() {
     let server = MockServer::start();
