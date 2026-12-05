@@ -41,7 +41,13 @@ export type DateFormats = Record<keyof typeof DATE_FORMATS, Intl.DateTimeFormat>
 
 const formatsByLocale = new Map<string, DateFormats>();
 
-/** The formats of a locale, built once: an `Intl` format is costly to build. */
+/**
+ * The formats of a locale, built once: an `Intl` format is costly to build. They keep the
+ * time zone the app started in: if the system's zone changes while the app runs, dates show
+ * in the old zone (while `localMidnight` follows the new one) until the app starts again.
+ * Checking the zone on every call would build a format each time, which is what the cache
+ * avoids.
+ */
 export function dateFormats(locale: string): DateFormats {
   let formats = formatsByLocale.get(locale);
   if (!formats) {
