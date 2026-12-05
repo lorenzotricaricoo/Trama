@@ -234,6 +234,7 @@ fn delete(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::test_library;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -267,16 +268,14 @@ mod tests {
 
     #[test]
     fn a_recording_the_app_runs_comes_first() {
-        let dir = tempfile::tempdir().unwrap();
-        let library = Library::open(dir.path()).unwrap();
+        let (_dir, library) = test_library();
         assert_eq!(busy(true, &library).unwrap(), Some(LIBRARY_RECORDING));
         assert_eq!(busy(false, &library).unwrap(), None);
     }
 
     #[test]
     fn refusals_and_failures_become_codes() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut library = Library::open(dir.path()).unwrap();
+        let (_dir, mut library) = test_library();
         let meeting = library.create_meeting("it", 0).unwrap();
         assert_eq!(busy(false, &library).unwrap(), Some(LIBRARY_RECORDING));
         assert_eq!(
@@ -305,8 +304,7 @@ mod tests {
         let refused = |_: &Path| -> std::io::Result<Option<PathBuf>> {
             Err(std::io::Error::other("the Trash refused"))
         };
-        let other = tempfile::tempdir().unwrap();
-        let mut empty = Library::open(other.path()).unwrap();
+        let (_other, mut empty) = test_library();
         assert_eq!(
             error_code(empty.delete_library(&refused).unwrap_err()),
             TRASH_FAILED

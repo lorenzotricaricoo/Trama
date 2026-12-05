@@ -30,11 +30,11 @@ mod tests {
     //! The view itself is tested in the core (`crates/core/tests/views*.rs`); here, that
     //! the command returns the core's view, and its error codes.
     use super::*;
+    use crate::test_support::test_library;
 
     #[test]
     fn the_command_returns_the_core_view() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let library = Library::open(dir.path()).unwrap();
+        let (_dir, library) = test_library();
         let now = library.now();
         assert_eq!(
             home(&library, 0, now).unwrap(),
