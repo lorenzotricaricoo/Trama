@@ -24,7 +24,13 @@ command-trash-note = Move this note to the trash
 # The Trash filter of Sources.
 sources-filter-trash = Trash
 sources-trash-label = Sources in the trash
-sources-trash-note = Sources stay in the trash for { $days } days, then they’re deleted for good. Meanwhile what only they backed is hidden from projects and people, and it comes back if you restore them.
+# $days: how many days a source stays in the trash, as the core says.
+sources-trash-note = { $days ->
+    [one] Sources stay in the trash for 1 day, then they’re deleted for good. Meanwhile what only they backed is hidden from projects and people, and it comes back if you restore them.
+   *[other] Sources stay in the trash for { $days } days, then they’re deleted for good. Meanwhile what only they backed is hidden from projects and people, and it comes back if you restore them.
+}
+# The same note while the days are not known (still reading them, or the read failed).
+sources-trash-note-unknown = Sources stay in the trash for a while, then they’re deleted for good. Meanwhile what only they backed is hidden from projects and people, and it comes back if you restore them.
 sources-trash-empty = The trash is empty.
 sources-trash-failed = Couldn’t read the trash.
 sources-trash-retry = Try again

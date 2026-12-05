@@ -834,6 +834,10 @@ button {
   visibility: hidden;
 }
 
+.src-find[data-disabled] {
+  opacity: 0.5;
+}
+
 .src-frow {
   display: flex;
   flex-wrap: wrap;

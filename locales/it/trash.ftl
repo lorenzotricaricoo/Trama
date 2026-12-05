@@ -33,7 +33,13 @@ command-trash-note = Sposta questa nota nel cestino
 # Il filtro Cestino di Fonti.
 sources-filter-trash = Cestino
 sources-trash-label = Fonti nel cestino
-sources-trash-note = Le fonti restano nel cestino { $days } giorni, poi vengono eliminate definitivamente. Intanto ciò che solo loro sostenevano è nascosto da progetti e persone, e torna se le ripristini.
+# $days: quanti giorni una fonte resta nel cestino, come dice il core.
+sources-trash-note = { $days ->
+    [one] Le fonti restano nel cestino 1 giorno, poi vengono eliminate definitivamente. Intanto ciò che solo loro sostenevano è nascosto da progetti e persone, e torna se le ripristini.
+   *[other] Le fonti restano nel cestino { $days } giorni, poi vengono eliminate definitivamente. Intanto ciò che solo loro sostenevano è nascosto da progetti e persone, e torna se le ripristini.
+}
+# La stessa nota quando i giorni non si sanno (ancora in lettura, o la lettura non è riuscita).
+sources-trash-note-unknown = Le fonti restano nel cestino per un periodo, poi vengono eliminate definitivamente. Intanto ciò che solo loro sostenevano è nascosto da progetti e persone, e torna se le ripristini.
 sources-trash-empty = Il cestino è vuoto.
 sources-trash-failed = Non riesco a leggere il cestino.
 sources-trash-retry = Riprova

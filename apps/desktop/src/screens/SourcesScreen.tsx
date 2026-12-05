@@ -266,7 +266,7 @@ export function SourcesScreen({
     [results, kind, without, inProject],
   );
 
-  const tally = useMemo<SourceCounts | null>(() => {
+  const tally = useMemo<Omit<SourceCounts, 'trashRetentionDays'> | null>(() => {
     if (!results) return counts;
     const rows = results.map((result) => result.source);
     const ofProject = rows.filter(inProject);
@@ -307,7 +307,17 @@ export function SourcesScreen({
                 ? tally.notes
                 : tally.meetings + tally.notes);
 
+  const searchField = useRef<HTMLDivElement>(null);
+  const filterGroup = useRef<HTMLDivElement>(null);
   const pickFilter = (next: Filter) => {
+    if (next === 'trash') {
+      // The search does not apply to the trash: the field empties and is disabled, and
+      // the focus it had goes to the Trash filter rather than to nothing.
+      if (searchField.current?.contains(document.activeElement)) {
+        filterGroup.current?.querySelector<HTMLElement>('[data-trash]')?.focus();
+      }
+      setQuery('');
+    }
     setFilter(next);
     // The sources without a project belong to none, and the trash lists every project:
     // the project picked no longer applies.
@@ -367,6 +377,7 @@ export function SourcesScreen({
         </div>
         <div className="src-actions">
           <SearchField
+            ref={searchField}
             className="src-find"
             aria-label={t('sources-search')}
             value={query}
@@ -401,6 +412,7 @@ export function SourcesScreen({
         <motion.div className="src" variants={rise}>
           <div className="src-frow">
             <ToggleButtonGroup
+              ref={filterGroup}
               className="seg"
               aria-label={t('sources-filter')}
               selectionMode="single"

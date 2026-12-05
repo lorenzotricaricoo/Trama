@@ -43,7 +43,7 @@ export function TrashList({
   retentionDays,
 }: {
   onNotice: ShowNotice;
-  /** How many days a source stays in the trash, as the core says; the note waits for it. */
+  /** How many days a source stays in the trash, as the core says; unknown while it is read. */
   retentionDays?: number;
 }) {
   const { t } = useI18n();
@@ -90,12 +90,14 @@ export function TrashList({
 
   return (
     <>
-      {retentionDays !== undefined && (
-        <p className="trash-note">
-          <InfoIcon aria-hidden />
-          <span>{t('sources-trash-note', { days: retentionDays })}</span>
-        </p>
-      )}
+      <p className="trash-note">
+        <InfoIcon aria-hidden />
+        <span>
+          {retentionDays === undefined
+            ? t('sources-trash-note-unknown')
+            : t('sources-trash-note', { days: retentionDays })}
+        </span>
+      </p>
       <div className="trash-head" aria-hidden>
         <span />
         <span>{t('sources-column-title')}</span>
