@@ -1250,3 +1250,69 @@ fn two_candidates_of_one_item_add_a_copys_sentence_once() {
         app.quotes(id)
     );
 }
+
+/// An item that carries a copy's quote, whose own sentence lost a word in a
+/// retranscription, quoted shorter by the model: no copy's quote holds the new quote, so it
+/// is no recap, and the item is found again as before #235.
+#[test]
+fn a_shorter_quote_of_a_retranscribed_sentence_finds_an_item_with_copies() {
+    let app = App::new(CopiesAnswer::Groups(Vec::new()));
+    let id = estimate_with_recap(&app, "Marco manda il preventivo");
+    app.script(Script {
+        head: vec![MARCO_LINE, "Marco manda poi il preventivo entro venerdì."],
+        tail: vec!["Ricapitolando, Marco manda il preventivo al cliente."],
+        items: items_of(
+            json!([marco()]),
+            json!([marcos(
+                "Inviare il preventivo entro venerdì",
+                Some("2026-12-11"),
+                "il preventivo entro venerdì"
+            )]),
+        ),
+    });
+    app.answer(CopiesAnswer::Groups(Vec::new()));
+    app.read();
+    let report = app.last_report();
+    assert_eq!((report.applied, report.reworded), (0, 0), "{report:?}");
+    let actions = app.items(ItemKind::Action);
+    assert_eq!(app.texts(ItemKind::Action), [ESTIMATE_FRIDAY]);
+    assert_eq!(actions[0].1, id);
+}
+
+/// While the item's own sentence is still said, a quote it holds finds it as before #235,
+/// even one a copy's quote holds too and that the strict check would refuse (another
+/// deadline): the "still said" exception is only for a sentence that is gone.
+#[test]
+fn a_quote_held_by_a_sentence_still_said_finds_the_item_as_before() {
+    let app = App::new(CopiesAnswer::Groups(Vec::new()));
+    let id = estimate_with_recap(&app, "Marco manda il preventivo");
+    app.script(Script {
+        head: vec![MARCO_LINE, "Marco manda il preventivo entro venerdì."],
+        tail: vec!["Ricapitolando, Marco manda il preventivo al cliente."],
+        items: items_of(
+            json!([marco()]),
+            json!([
+                marcos(
+                    ESTIMATE_FRIDAY,
+                    Some("2026-12-11"),
+                    "Marco manda il preventivo entro venerdì"
+                ),
+                marcos(
+                    ESTIMATE_RECAP,
+                    Some("2026-12-14"),
+                    "Marco manda il preventivo"
+                )
+            ]),
+        ),
+    });
+    app.answer(CopiesAnswer::Groups(Vec::new()));
+    app.read();
+    let actions = app.items(ItemKind::Action);
+    assert_eq!(
+        app.texts(ItemKind::Action),
+        [ESTIMATE_FRIDAY],
+        "{:?}",
+        app.last_report()
+    );
+    assert_eq!(actions[0].1, id);
+}

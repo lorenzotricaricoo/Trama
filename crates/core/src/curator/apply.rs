@@ -218,7 +218,7 @@ impl EarlierItems {
                 && earlier
                     .own
                     .iter()
-                    .any(|q| finds_own(q, &quote, earlier.said))
+                    .any(|q| finds_own(q, &quote, earlier.said, &earlier.copies))
         };
         let copy_match = |earlier: &&Earlier, quote: &str| {
             earlier.kind == item.kind
@@ -375,12 +375,16 @@ fn shared_words(a: &str, b: &str) -> f64 {
 }
 
 /// Whether a new item's folded `quote` finds an earlier item by one of its own folded
-/// quotes `own`: one holds the other, and when none of the item's own quotes is still in
-/// the text read now (`said`), the new quote says all of `own`. A part of a sentence that
-/// is gone, still said elsewhere (a recap: "Marco manda il preventivo", after "… entro
-/// venerdì" was corrected to "… entro lunedì"), does not keep that item alive (#235).
-fn finds_own(own: &str, quote: &str, said: bool) -> bool {
-    holds(own, quote) && (said || format!(" {quote} ").contains(&format!(" {own} ")))
+/// quotes `own`: one holds the other, as for every item. One exception (#235): when the
+/// new quote is also held by one of the quotes of the copies folded into the item
+/// (`copies`, folded) and none of the item's own quotes is still in the text read now
+/// (`said`), it is a recap of a sentence that is gone: "Marco manda il preventivo", after
+/// "… entro venerdì" was corrected to "… entro lunedì", does not keep that item alive.
+/// An item with no copies, or one whose own sentence is still said, is matched as before;
+/// so is a shorter quote of a retranscribed sentence that no copy's quote holds.
+fn finds_own(own: &str, quote: &str, said: bool, copies: &[String]) -> bool {
+    let recap = !said && copies.iter().any(|c| holds(c, quote));
+    holds(own, quote) && !recap
 }
 
 /// Whether one folded text holds the other as whole words.
@@ -2121,11 +2125,17 @@ impl<'a, 'l> Applier<'a, 'l> {
         if let Some(found) = keys.iter().find_map(|key| self.previous.get(key)) {
             return Some(*found);
         }
-        // A quote its own quote holds: while it is said, or when the new quote says all of
-        // it ([`finds_own`]).
+        // A quote that holds an own quote or is held by it, but not a recap of an own
+        // sentence that is gone ([`finds_own`]).
         if let Some(found) = self.previous_items.iter().find(|p| {
-            let said = p.own().any(|q| self.still_said(q));
-            p.kind == item.kind && p.own().any(|q| finds_own(&fold_name(q), &quote, said))
+            let copies: Vec<String> = p.copies.iter().map(|q| fold_name(q)).collect();
+            let said = || p.own().any(|q| self.still_said(q));
+            p.kind == item.kind
+                && p.own().any(|q| {
+                    let own = fold_name(q);
+                    holds(&own, &quote)
+                        && (copies.is_empty() || finds_own(&own, &quote, said(), &copies))
+                })
         }) {
             return Some((found.id, found.project));
         }

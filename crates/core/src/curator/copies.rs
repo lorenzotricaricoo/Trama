@@ -90,7 +90,9 @@
 //! while one of its own quotes is still in the source and nothing tells them apart
 //! (`apply`, `strictly_the_same`; a copy's quote is no key): a copy's quote is short, and
 //! held by sentences about other deadlines or objects. Only an item's own quotes keep it
-//! said.
+//! said; and for an item that carries copies' quotes, once none of its own quotes is in
+//! the source, a new quote a copy's quote holds no longer finds it by its own quote either
+//! (`apply::finds_own`). Items with no copies are matched as before.
 //!
 //! Limits, left to the model: another object or a reversal said with common nouns (above);
 //! a change said with words outside these lists (an antonym the lists lack, "da remoto"

@@ -4678,3 +4678,100 @@ fn a_person_answered_as_someone_else_is_found_by_that_name_afterwards() {
     assert!(same_person(&library).is_empty());
     assert!(library.source_people(ids[1]).unwrap().contains(&rossi));
 }
+
+// --- A shorter quote after a retranscription (#235, fifth review) ---
+
+/// The reply of a read of [`FAIR`] (an action quoting the whole sentence) and of
+/// [`FAIR_RETRANSCRIBED`] (the action reworded, quoting a part of it, at `second`).
+fn shorter_quote_plan(second: f64) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    move |request: &Recorded| {
+        let first = user(request).contains("prenoto io lo stand");
+        let a = if first {
+            action(
+                FLYERS,
+                "Paola Neri",
+                "open",
+                "Per Orsa prenoto io lo stand alla fiera e stampo io i volantini",
+                SURE,
+            )
+        } else {
+            action(
+                FLYERS_REWORDED,
+                "Paola Neri",
+                "open",
+                "stampo io i volantini",
+                second,
+            )
+        };
+        match step(request).as_str() {
+            "meeting_summary" => summary(),
+            "assignment" => assignment(&[(prompt_id(request, "Orsa"), SURE)]),
+            "extraction" => extraction(json!([person("Paola Neri", "Paola Neri")]), json!([a])),
+            "filter" => keep_all(request),
+            "linking" => links(&[]),
+            other => panic!("unexpected request {other}"),
+        }
+    }
+}
+
+/// A word lost in a retranscription changes the sentence an item quotes, and the model
+/// quotes a shorter part of it: the item is found again by the quote its own holds, as
+/// before #235, sure or not, the curator's or the user's. Nothing is written and no second
+/// item is recorded.
+#[test]
+fn a_shorter_quote_of_a_retranscribed_sentence_finds_the_item() {
+    for (second, edited) in [(UNSURE, false), (SURE, false), (UNSURE, true), (SURE, true)] {
+        let case = format!("confidence {second}, edited by the user: {edited}");
+        let server = MockServer::start_with(shorter_quote_plan(second));
+        let setup = Setup::new(&server);
+        let id = {
+            let mut library = setup.lib();
+            project(&mut library, "Orsa");
+            meetings(&mut library, 1)[0]
+        };
+        setup.read(id, &[FAIR]);
+        let items = |setup: &Setup| -> Vec<(Id, String)> {
+            setup
+                .lib()
+                .items(&ItemFilter {
+                    kind: Some(ItemKind::Action),
+                    ..ItemFilter::default()
+                })
+                .unwrap()
+                .into_iter()
+                .map(|i| (i.item.id, i.item.text.clone()))
+                .collect()
+        };
+        let first = items(&setup);
+        assert_eq!(first.len(), 1, "{case}: {first:?}");
+        let text = if edited {
+            let edited_text = "Stampare i volantini per lo stand della fiera";
+            setup
+                .lib()
+                .apply_change(NewChange::update(
+                    Actor::User,
+                    TargetKind::Item,
+                    first[0].0,
+                    fields(json!({"text": edited_text})),
+                ))
+                .unwrap();
+            edited_text
+        } else {
+            FLYERS
+        };
+        setup.read(id, &[FAIR_RETRANSCRIBED]);
+        let report = setup.last_report();
+        assert_eq!(
+            (
+                report.unchanged,
+                report.applied,
+                report.reworded,
+                report.retracted
+            ),
+            (1, 0, 0, 0),
+            "{case}: {report:?}"
+        );
+        assert_eq!(items(&setup), [(first[0].0, text.to_owned())], "{case}");
+        setup.runner.stop();
+    }
+}

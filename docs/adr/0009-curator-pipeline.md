@@ -295,11 +295,17 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   item says no number, name, word of time, scope or change the item lacks, nor another
   project. "Aggiornare la documentazione di Beta", even quoting exactly "aggiorno la
   documentazione", is not the item of Alpha that carries that quote. Only the item's own
-  quotes keep it said, and once none of them is in the source, a part of one still said
-  elsewhere no longer finds it either: after "Marco manda il preventivo entro venerdì"
-  is corrected to "… entro lunedì", the recap "Marco manda il preventivo", read again,
-  neither keeps the Friday item nor pins it, so the Monday item takes its place. A
-  quote that says all of an own quote still finds the item, said or not. The new item's
+  quotes keep it said. One more rule, only for an item that carries copies' quotes: once
+  none of its own quotes is in the source, a new quote that one of its copies' quotes
+  holds (or that holds one) no longer finds it by the own quote that holds it, nor pins
+  a candidate to it: after "Marco manda il preventivo entro venerdì" is corrected to "…
+  entro lunedì", the recap "Marco manda il preventivo", read again, neither keeps the
+  Friday item nor pins it, so the Monday item takes its place. Everything else is matched
+  as before #235: an item with no copies, one whose own sentence is still said, and a
+  shorter quote of a retranscribed sentence that no copy's quote holds ("il preventivo
+  entro venerdì" after "Marco manda poi il preventivo entro venerdì"). A shorter quote
+  that a copy's quote does hold cannot be told from a recap: such an item is then
+  reworded, or taken back and recorded again, instead of found. The new item's
   folded copies are not looked up: the fold keeps no quote of what it folds, and a copy
   whose quote finds an earlier item is that item, pinned before the step, so it is never
   folded into another. The earlier
