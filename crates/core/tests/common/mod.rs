@@ -71,10 +71,10 @@ impl Clock for Ticking {
 }
 
 /// Compares the payloads with the golden file, or writes it when `TRAMA_UPDATE_GOLDEN`
-/// is set.
+/// is exactly `1` (any other value, `0` included, compares).
 pub fn check_golden(path: &std::path::Path, payloads: serde_json::Value) {
     let text = serde_json::to_string_pretty(&payloads).unwrap() + "\n";
-    if std::env::var_os("TRAMA_UPDATE_GOLDEN").is_some() {
+    if std::env::var("TRAMA_UPDATE_GOLDEN").as_deref() == Ok("1") {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
         return;
