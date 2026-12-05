@@ -87,6 +87,9 @@ jobs:
 
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The app as it ships: no tests, so the core's `specta` feature stays off.
+      - name: Check the shipped build
+        run: cargo check -p trama-desktop --locked
       # `apps/desktop/src/bindings.ts` must be the file the commands generate (see
       # docs/development/bindings.md); the full test run below checks it too.
       - name: Check the TypeScript bindings
