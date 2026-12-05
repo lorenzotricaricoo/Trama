@@ -408,7 +408,7 @@
    "guard": "conflict"
   },
   {
-   "why": "a project on one side only",
+   "why": "a project only the item that stays has",
    "people": [],
    "stays": {
     "type": "decision",
@@ -419,6 +419,21 @@
     "type": "decision",
     "text": "Usiamo Postgres",
     "project": null
+   },
+   "guard": null
+  },
+  {
+   "why": "a project only the copy has",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Usiamo Postgres per i dati",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Usiamo Postgres",
+    "project": "p1"
    },
    "guard": "says_more"
   },
@@ -678,6 +693,216 @@
     "project": null
    },
    "guard": "names"
+  },
+  {
+   "why": "two units of time",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Rispondere ai ticket entro 2 giorni",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Rispondere ai ticket entro 2 ore",
+    "project": null
+   },
+   "guard": "time"
+  },
+  {
+   "why": "two lengths",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il pilota dura 2 settimane",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il pilota dura 2 mesi",
+    "project": null
+   },
+   "guard": "time"
+  },
+  {
+   "why": "a percentage and an amount",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Sconto del 20% sul piano base",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Sconto di 20 euro sul piano base",
+    "project": null
+   },
+   "guard": "numbers"
+  },
+  {
+   "why": "two currencies",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Budget di €20 per persona",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Budget di $20 per persona",
+    "project": null
+   },
+   "guard": "numbers"
+  },
+  {
+   "why": "two dates in digits",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Consegna del prototipo il 12/11",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Consegna del prototipo il 12/12",
+    "project": null
+   },
+   "guard": "numbers"
+  },
+  {
+   "why": "one of two amounts",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Budget di 40.000 per il 2027 e 30.000 per il 2026",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Budget 2027: 30.000",
+    "project": null
+   },
+   "guard": "numbers"
+  },
+  {
+   "why": "more and less the other way round",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Assumere più personale e meno consulenti",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Assumere meno personale e più consulenti",
+    "project": null
+   },
+   "guard": "scope"
+  },
+  {
+   "why": "before and after the other way round",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Prima il deploy, dopo i test di regressione",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Prima i test di regressione, dopo il deploy",
+    "project": null
+   },
+   "guard": "scope"
+  },
+  {
+   "why": "moved the other way round",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Spostare i test dallo staging alla produzione",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Spostare i test dalla produzione allo staging",
+    "project": null
+   },
+   "guard": "order"
+  },
+  {
+   "why": "a plan changed the other way round",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Passare dal piano mensile al trimestrale",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Passare dal piano trimestrale al mensile",
+    "project": null
+   },
+   "guard": "order"
+  },
+  {
+   "why": "accepted, then rejected",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "La proposta del fornitore è stata accettata",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "La proposta del fornitore è stata respinta",
+    "project": null
+   },
+   "guard": "change_words"
+  },
+  {
+   "why": "the same postponement in other words",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il rilascio slitta ad aprile",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il rilascio è spostato ad aprile",
+    "project": null
+   },
+   "guard": null
+  },
+  {
+   "why": "a recap that confirms",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Le notifiche push del panettone",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Restano confermate le notifiche push del panettone",
+    "project": null
+   },
+   "guard": null
+  },
+  {
+   "why": "a double negation and a negation",
+   "people": [],
+   "stays": {
+    "type": "requirement",
+    "text": "Il cassiere non deve digitare nulla per applicare il coupon",
+    "project": null
+   },
+   "copy": {
+    "type": "requirement",
+    "text": "Il cassiere scansiona il codice, senza digitare nulla",
+    "project": null
+   },
+   "guard": null
   }
  ]
 }

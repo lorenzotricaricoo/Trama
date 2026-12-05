@@ -452,7 +452,7 @@ fn a_chain_across_the_fold_and_the_step_is_refused() {
         &[None; 2],
     );
     assert_eq!(refused, [Guard::Chain]);
-    // Without the fold's member, a project on one side only.
+    // Without the fold's member, a project only the item that stays has: no loss.
     let alone = item(
         ItemKind::Decision,
         "Aggiornare la documentazione",
@@ -464,7 +464,7 @@ fn a_chain_across_the_fold_and_the_step_is_refused() {
         &[group(&["i1", "i2"], 0.95)],
         &[None; 2],
     );
-    assert_eq!(refused, [Guard::SaysMore]);
+    assert_eq!(refused, []);
     // A copy of no project that stood for Beta's item: the chain.
     let mut copy = item(ItemKind::Decision, "Aggiornare la doc", 140..160, 0.9);
     copy.folded = vec![beta];

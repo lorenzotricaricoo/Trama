@@ -637,3 +637,51 @@ fn the_ground_truth_never_folds_into_itself() {
     }
     assert_eq!(folded_away, Vec::<String>::new());
 }
+
+/// Italian negative concord (#235): "non … nulla" and "senza … nulla" negate one word, as
+/// the English "not … anything" does; a reversal stays a reversal.
+#[test]
+fn a_negation_repeated_in_its_clause_negates_nothing_new() {
+    let facts = |text: &str| {
+        Facts::new(
+            ItemKind::Requirement,
+            text,
+            None,
+            None,
+            false,
+            None,
+            0..1,
+            text,
+            0,
+        )
+    };
+    for (a, b) in [
+        (
+            "Il cassiere non deve digitare nulla per applicare il coupon",
+            "Il cassiere scansiona il codice, senza digitare nulla",
+        ),
+        (
+            "Il cassiere non deve digitare nulla",
+            "Alla cassa il cassiere non deve digitare nulla: deve solo scansionare il codice",
+        ),
+    ] {
+        assert!(compatible(&facts(a), &facts(b)), "{a} / {b}");
+    }
+    for (a, b) in [
+        (
+            "Usiamo Postgres per il portale",
+            "Non usiamo Postgres per il portale",
+        ),
+        ("Non usiamo Postgres ma MySQL", "Usiamo Postgres, non MySQL"),
+        (
+            "Il testo è a 18 punti solo nell'onboarding",
+            "Il testo è a 18 punti non solo nell'onboarding",
+        ),
+        (
+            "Non si cambia mai il fornitore",
+            "Non si cambia il fornitore, mai la data",
+        ),
+    ] {
+        assert!(!compatible(&facts(a), &facts(b)), "{a} / {b}");
+    }
+}

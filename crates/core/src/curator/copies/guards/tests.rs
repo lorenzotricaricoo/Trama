@@ -91,6 +91,65 @@ fn numbers_refuses_a_number_the_item_that_stays_does_not_say() {
 }
 
 #[test]
+fn numbers_keep_their_unit_and_must_be_the_same_when_both_say_some() {
+    for (stays, copy) in [
+        (
+            "Sconto del 20% sul piano base",
+            "Sconto di 20 euro sul piano base",
+        ),
+        ("Budget di €20 per persona", "Budget di $20 per persona"),
+        (
+            "Consegna del prototipo il 12/11",
+            "Consegna del prototipo il 12/12",
+        ),
+        (
+            "Budget di 40.000 per il 2027 e 30.000 per il 2026",
+            "Budget 2027: 30.000",
+        ),
+    ] {
+        let (s, c) = pair(stays, copy);
+        assert!(!numbers(&s, &c), "refused: {stays} / {copy}");
+    }
+    for (stays, copy) in [
+        ("Budget di €20 per persona", "Budget di 20 euro a persona"),
+        ("Sconto del 20 per cento", "Sconto del 20%"),
+        ("Il lancio è fissato al 12 maggio", "Lancio a maggio"),
+    ] {
+        let (s, c) = pair(stays, copy);
+        assert!(numbers(&s, &c), "folds: {stays} / {copy}");
+    }
+}
+
+#[test]
+fn order_refuses_what_moves_the_other_way_round() {
+    for (stays, copy) in [
+        (
+            "Spostare i test dallo staging alla produzione",
+            "Spostare i test dalla produzione allo staging",
+        ),
+        (
+            "Passare dal piano mensile al trimestrale",
+            "Passare dal piano trimestrale al mensile",
+        ),
+    ] {
+        let (s, c) = pair(stays, copy);
+        assert!(!order(&s, &c), "refused: {stays} / {copy}");
+    }
+    // Without a movement the words may come in any order; with one, the word that moves
+    // is not compared.
+    for (stays, copy) in [
+        (
+            "Il report va mandato ogni lunedì",
+            "Ogni lunedì mandare il report",
+        ),
+        ("Spostare la demo a venerdì", "La demo si sposta a venerdì"),
+    ] {
+        let (s, c) = pair(stays, copy);
+        assert!(order(&s, &c), "folds: {stays} / {copy}");
+    }
+}
+
+#[test]
 fn order_refuses_names_and_numbers_said_the_other_way_round() {
     for (stays, copy) in [
         (
@@ -159,6 +218,66 @@ fn time_refuses_a_copy_that_says_when_another_way() {
 }
 
 #[test]
+fn time_reads_units_of_time() {
+    for (stays, copy) in [
+        ("Rispondere entro 2 giorni", "Rispondere entro 2 ore"),
+        ("Il pilota dura 2 settimane", "Il pilota dura 2 mesi"),
+        ("Il pilota dura un anno", "Il pilota dura tre mesi"),
+        ("Reply within 2 days", "Reply within 2 hours"),
+        (
+            "La manutenzione dura un'ora",
+            "La manutenzione dura un giorno",
+        ),
+    ] {
+        let (s, c) = pair(stays, copy);
+        assert!(!time(&s, &c), "refused: {stays} / {copy}");
+    }
+    // "mesi" is "mese"; "ora" alone is now, not an hour.
+    let (s, c) = pair("Il buddy dura tre mesi", "Buddy di tre mesi");
+    assert!(time(&s, &c));
+    let (s, c) = pair("Usiamo Postgres", "Ora usiamo Postgres");
+    assert!(time(&s, &c));
+    assert!(said("Ora usiamo Postgres", &nobody()).time.is_empty());
+    assert_eq!(
+        said("Dura 1 ora", &nobody()).time,
+        ["ora".to_owned()].into()
+    );
+}
+
+#[test]
+fn time_words_that_say_something_else_alone_are_no_time() {
+    for text in [
+        "Il budget è approvato by Marco",
+        "Approved by Marco",
+        "Il prossimo passo è la demo",
+        "Al fine di ridurre i costi",
+        "End users see the new page",
+        "The last item of the list",
+        "Start the migration",
+        "We march on with the plan",
+        "Inizio lavori al negozio",
+    ] {
+        assert!(
+            said(text, &nobody()).time.is_empty(),
+            "{text}: {:?}",
+            said(text, &nobody()).time
+        );
+    }
+    for text in [
+        "Ship it by Friday",
+        "A fine mese",
+        "Next week",
+        "The end of the month",
+        "Launch in March",
+        "Launch on 12 March",
+        "Venerdì prossimo",
+        "Entro l'inizio del trimestre",
+    ] {
+        assert!(!said(text, &nobody()).time.is_empty(), "{text}");
+    }
+}
+
+#[test]
 fn scope_refuses_a_word_of_scope_of_the_copy_only() {
     let (s, c) = pair(
         "Il pilota si fa a Milano e Roma",
@@ -166,6 +285,28 @@ fn scope_refuses_a_word_of_scope_of_the_copy_only() {
     );
     assert!(!scope(&s, &c));
     let (s, c) = pair("Ogni lunedì il report", "Il report ogni lunedì");
+    assert!(scope(&s, &c));
+}
+
+#[test]
+fn scope_refuses_the_same_words_of_scope_in_another_order() {
+    for (stays, copy) in [
+        (
+            "Assumere più personale e meno consulenti",
+            "Assumere meno personale e più consulenti",
+        ),
+        (
+            "Prima il deploy, dopo i test di regressione",
+            "Prima i test di regressione, dopo il deploy",
+        ),
+    ] {
+        let (s, c) = pair(stays, copy);
+        assert!(!scope(&s, &c), "refused: {stays} / {copy}");
+    }
+    let (s, c) = pair(
+        "Prima il deploy, dopo i test di regressione",
+        "Prima il deploy e dopo i test",
+    );
     assert!(scope(&s, &c));
 }
 
@@ -194,15 +335,47 @@ fn change_words_refuse_two_changes_or_one_on_one_side() {
         ),
         ("We approve the budget", "We reject the budget"),
         ("Add the export button", "Drop the export button"),
+        (
+            "La proposta del fornitore è stata accettata",
+            "La proposta del fornitore è stata respinta",
+        ),
+        ("Il contratto viene prorogato", "Il contratto viene chiuso"),
+        (
+            "Il vecchio fornitore viene sostituito",
+            "Il vecchio fornitore viene eliminato",
+        ),
     ] {
         let (s, c) = pair(stays, copy);
         assert!(!change_words(&s, &c), "refused: {stays} / {copy}");
     }
-    let (s, c) = pair(
-        "Il lancio viene rimandato ad aprile",
-        "Lancio rimandato ad aprile",
-    );
-    assert!(change_words(&s, &c));
+    // The same change in other words, and words that confirm, include or add what the
+    // item says.
+    for (stays, copy) in [
+        (
+            "Il lancio viene rimandato ad aprile",
+            "Lancio rimandato ad aprile",
+        ),
+        (
+            "Il rilascio slitta ad aprile",
+            "Il rilascio è spostato ad aprile",
+        ),
+        ("La demo è rinviata", "La demo è rimandata"),
+        (
+            "Le notifiche push del panettone",
+            "Restano confermate le notifiche push del panettone",
+        ),
+        (
+            "Aggiornare il documento con il buddy",
+            "Aggiornare il documento, includendo il buddy",
+        ),
+        (
+            "Il modulo badge nel percorso",
+            "Aggiungere il modulo badge al percorso",
+        ),
+    ] {
+        let (s, c) = pair(stays, copy);
+        assert!(change_words(&s, &c), "folds: {stays} / {copy}");
+    }
 }
 
 #[test]
@@ -214,17 +387,27 @@ fn change_words_are_whole_where_a_start_would_match_other_words() {
         "La taglia della felpa è la M",
         "Ordine di approvvigionamento della carta",
         "Address the issue",
+        "Comprare la cancelleria",
+        "Riparare il cancello",
+        "I test di accettazione",
+        "Confermare la sala",
+        "Includere il buddy",
     ] {
         assert!(changes(text).is_empty(), "{text}: {:?}", changes(text));
     }
     for (text, change) in [
-        ("Il prezzo sale", "sale"),
-        ("Taglio del budget", "taglio"),
-        ("Cancellare la riunione", "cancel"),
-        ("Cancel the meeting", "cancel"),
-        ("Rinviato a lunedì", "rinvi"),
+        ("Il prezzo sale", Change::Increase),
+        ("Taglio del budget", Change::Decrease),
+        ("Cancellare la riunione", Change::Cancel),
+        ("Cancel the meeting", Change::Cancel),
+        ("Rinviato a lunedì", Change::Postpone),
+        ("Slitta a lunedì", Change::Postpone),
+        ("La richiesta è accettata", Change::Approve),
+        ("La richiesta è respinta", Change::Reject),
+        ("Eliminare il vecchio export", Change::Remove),
+        ("Prorogare il contratto", Change::Extend),
     ] {
-        assert!(changes(text).contains(change), "{text}");
+        assert!(changes(text).contains(&change), "{text}");
     }
 }
 
@@ -282,10 +465,11 @@ fn says_more_refuses_a_deadline_project_or_owner_only_the_copy_has() {
         assert!(says_more(&stays(), &project, pinned));
         assert!(says_more(&stays(), &owner, pinned));
     }
-    // A project on the side that stays only is one side only too.
+    // What only the item that stays has is kept: no loss.
     let mut with_project = stays();
     with_project.project = Some("p1".into());
-    assert!(says_more(
+    with_project.due_on = Some("2026-12-11".into());
+    assert!(!says_more(
         &with_project,
         &item("Preventivo al cliente"),
         false

@@ -208,12 +208,7 @@ impl Facts {
     ) -> Self {
         let tokens = tokens(text);
         let sequence: Vec<String> = tokens.iter().filter_map(|t| word(t)).collect();
-        let negated_words = tokens
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| NEGATIONS.contains(&t.as_str()))
-            .filter_map(|(at, _)| tokens[at + 1..].iter().find_map(|t| word(t)))
-            .collect();
+        let negated_words = negated_words(text);
         Self {
             kind,
             words: sequence.iter().cloned().collect(),
@@ -562,6 +557,12 @@ pub(crate) fn forget_ambiguous_owners(facts: &mut [Facts], kept: &[usize]) {
 /// A text as lower-case words, accents kept: "n't" read as "not", and a number with a
 /// decimal or thousands separator ("2.1", "1.500", "2,5") kept as one word.
 pub(crate) fn tokens(text: &str) -> Vec<String> {
+    clause_tokens(text).into_iter().map(|(t, _)| t).collect()
+}
+
+/// [`tokens`], each with the clause it is in: a clause ends at a punctuation mark that is
+/// not inside a number.
+fn clause_tokens(text: &str) -> Vec<(String, usize)> {
     let lower = text
         .to_lowercase()
         .replace('’', "'")
@@ -572,6 +573,7 @@ pub(crate) fn tokens(text: &str) -> Vec<String> {
     let chars: Vec<char> = lower.chars().collect();
     let mut out = Vec::new();
     let mut current = String::new();
+    let mut clause = 0;
     for (at, &c) in chars.iter().enumerate() {
         let separator = matches!(c, '.' | ',')
             && at > 0
@@ -579,12 +581,44 @@ pub(crate) fn tokens(text: &str) -> Vec<String> {
             && chars.get(at + 1).is_some_and(char::is_ascii_digit);
         if c.is_alphanumeric() || separator {
             current.push(c);
-        } else if !current.is_empty() {
-            out.push(std::mem::take(&mut current));
+            continue;
+        }
+        if !current.is_empty() {
+            out.push((std::mem::take(&mut current), clause));
+        }
+        if matches!(c, ',' | ';' | ':' | '.' | '!' | '?' | '(' | ')') {
+            clause += 1;
         }
     }
     if !current.is_empty() {
-        out.push(current);
+        out.push((current, clause));
+    }
+    out
+}
+
+/// Negations that, after another negation of the same clause, repeat it rather than
+/// negate something new (Italian negative concord): "non deve digitare nulla" negates
+/// "digitare" once, as "senza digitare nulla" does.
+const CONCORD: &[&str] = &[
+    "nulla", "niente", "mai", "nessun", "nessuna", "nessuno", "mica",
+];
+
+/// The words a text negates: the first word after each negation, but a negation of
+/// [`CONCORD`] that follows another in the same clause.
+fn negated_words(text: &str) -> BTreeSet<String> {
+    let tokens = clause_tokens(text);
+    let mut out = BTreeSet::new();
+    let mut negated_clause: Option<usize> = None;
+    for (at, (token, clause)) in tokens.iter().enumerate() {
+        if !NEGATIONS.contains(&token.as_str()) {
+            continue;
+        }
+        let repeats = negated_clause == Some(*clause) && CONCORD.contains(&token.as_str());
+        negated_clause = Some(*clause);
+        if repeats {
+            continue;
+        }
+        out.extend(tokens[at + 1..].iter().find_map(|(t, _)| word(t)));
     }
     out
 }
