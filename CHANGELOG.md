@@ -36,6 +36,11 @@ release ([releasing](docs/development/releasing.md)).
   controls moved to `ui/controls.css`, with the same classes. `source_counts` also
   returns `trashRetentionDays`.
 
+- Test helpers are shared ([#248](https://github.com/lorenzotricaricoo/Trama/issues/248)):
+  `crates/core/tests/common/`, `test_support.rs` in the shell and `apps/desktop/src/test/`
+  (fake core and fixtures). Where they live is in
+  [test helpers](docs/development/testing.md).
+
 ## [0.2.4] - 2026-12-04
 
 A patch release that adds two things you can do yourself: answer a doubt with a person or
