@@ -9,9 +9,9 @@ import {
   ExtractedFailed,
   ExtractedTile,
   LinksTile,
-  ProjectChip,
   useSourceKnowledge,
 } from '../knowledge/SourceKnowledge';
+import { ProjectChip } from '../ui/ProjectChip';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { isMissingError } from '../meetings/errors';
 import { ReadFailed } from '../ui/ReadFailed';

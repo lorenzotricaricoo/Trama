@@ -1,5 +1,5 @@
 import { motion, type Variants } from 'motion/react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Button,
   GridList,
@@ -48,6 +48,7 @@ import {
   XIcon,
 } from '../ui/icons';
 import { EmptyState } from '../ui/EmptyState';
+import { ProjectChips } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
 import { Highlighted, plainExcerpt, useSourceFormat } from './sources';
 import { formatClock } from '../i18n/dates';
@@ -88,9 +89,6 @@ type Filter = 'all' | SourceRow['kind'] | 'without' | 'trash';
 
 /** Key of the project picker's first option: every project. */
 const ANY_PROJECT = 'any';
-/** Project chips shown in a row before "+N". */
-const MAX_CHIPS = 2;
-
 /** Sources read per page of the list. */
 const PAGE = 100;
 /** Pause after typing before searching. */
@@ -122,58 +120,6 @@ function StatusChip({ row }: { row: SourceRow }) {
     return <span className="chip chip-danger">{t('source-status-failed')}</span>;
   return null;
 }
-
-/** The projects of a source as chips (icon in the project's colour, name), or "no project". */
-export const ProjectChips = memo(function ProjectChips({
-  ids,
-  projects,
-  max = MAX_CHIPS,
-}: {
-  ids: readonly string[] | undefined;
-  projects: ReadonlyMap<string, Project>;
-  /** Chips shown before "+N". */
-  max?: number;
-}) {
-  const { t } = useI18n();
-  // Unknown until the list says; a project not read yet is left out.
-  if (ids === undefined) return <span className="src-projects" />;
-  const known = ids.flatMap((id) => projects.get(id) ?? []);
-  if (known.length === 0) {
-    return (
-      <span className="src-projects">
-        <span className="chip src-pchip src-pchip-none">
-          <span className="src-pdot" aria-hidden />
-          {t('sources-no-project')}
-        </span>
-      </span>
-    );
-  }
-  const shown = known.slice(0, max);
-  const more = known.length - shown.length;
-  return (
-    <span className="src-projects">
-      {shown.map((project) => (
-        <span key={project.id} className="chip src-pchip">
-          <span className={`src-pic ${projectColorClass(project.color)}`} aria-hidden>
-            <ProjectIcon name={project.icon} />
-          </span>
-          <span className="src-pname">{project.name}</span>
-        </span>
-      ))}
-      {more > 0 && (
-        <span
-          className="chip src-pchip src-pmore"
-          title={known
-            .slice(max)
-            .map((project) => project.name)
-            .join(', ')}
-        >
-          {t('sources-projects-more', { count: more })}
-        </span>
-      )}
-    </span>
-  );
-});
 
 /**
  * Sources (flow F4): meetings and notes, newest first, with their projects, filters by kind,

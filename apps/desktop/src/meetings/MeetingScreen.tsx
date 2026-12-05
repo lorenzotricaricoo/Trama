@@ -11,9 +11,9 @@ import {
   ExtractedFailed,
   ExtractedTile,
   LinksTile,
-  ProjectChip,
   useSourceKnowledge,
 } from '../knowledge/SourceKnowledge';
+import { ProjectChip } from '../ui/ProjectChip';
 import { READ_ONCE, useCoreQuery, useLastRead } from '../knowledge/useCoreQuery';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease } from '../motion';

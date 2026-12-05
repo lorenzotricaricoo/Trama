@@ -6,6 +6,7 @@ import { JobAction, useFocusHandoff } from '../jobs/JobAction';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
 import { MenuButton } from '../ui/MenuButton';
+import { ProjectChip } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
 import { PlusIcon, XIcon } from '../ui/icons';
 import {
@@ -211,24 +212,6 @@ function CitationJump({
       onPress={() => onCite(citation)}
     >
       {t('history-passage')}
-    </Button>
-  );
-}
-
-/** A project chip that opens the project page. */
-export function ProjectChip({
-  project,
-  onOpen,
-}: {
-  project: Pick<Project, 'id' | 'name' | 'icon' | 'color'>;
-  onOpen: (projectId: string) => void;
-}) {
-  return (
-    <Button className="chip src-pchip sk-chip" onPress={() => onOpen(project.id)}>
-      <span className={`src-pic ${projectColorClass(project.color)}`} aria-hidden>
-        <ProjectIcon name={project.icon} />
-      </span>
-      <span className="src-pname">{project.name}</span>
     </Button>
   );
 }

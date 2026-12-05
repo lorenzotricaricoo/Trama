@@ -32,9 +32,9 @@ import type { ShowNotice } from '../shell/Notice';
 import { SHORTCUTS } from '../shell/shortcuts';
 import { CheckIcon, HouseIcon, NotePencilIcon } from '../ui/icons';
 import { EmptyState } from '../ui/EmptyState';
+import { ProjectChips } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
 import { useSourceFormat } from './sources';
-import { ProjectChips } from './SourcesScreen';
 import { dateFormats, formatClock, localMidnight, useLocalDay } from '../i18n/dates';
 
 interface HomeScreenProps {
