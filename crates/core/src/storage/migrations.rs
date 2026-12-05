@@ -125,6 +125,7 @@ mod tests {
             "page_citation",
             "knowledge_search",
             "curation_reply",
+            "maintenance_check",
         ] {
             assert!(tables.iter().any(|t| t == table), "missing table {table}");
         }
@@ -637,6 +638,40 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(open.len(), 2);
+    }
+
+    /// Migration 0010 over a page written before it: the version keeps its text and gets
+    /// an empty object for `sections`, which the next version reads as "nothing to copy".
+    #[test]
+    fn page_versions_written_before_0010_get_empty_sections() {
+        let mut conn = memory();
+        migrate(&mut conn, &MIGRATIONS[..9]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO project (id, name, created_at, updated_at)
+             VALUES ('01900000-0000-7000-8000-0000000000e1', 'Atlas', 1, 1);
+             INSERT INTO page (id, subject_kind, subject_id, created_at)
+             VALUES ('01900000-0000-7000-8000-0000000000e2', 'project',
+                     '01900000-0000-7000-8000-0000000000e1', 2);
+             INSERT INTO page_version (id, page_id, number, body, language, model,
+                                       prompt_version, created_at)
+             VALUES ('01900000-0000-7000-8000-0000000000e3',
+                     '01900000-0000-7000-8000-0000000000e2', 1, '## Goal\nShip it.', 'en',
+                     'qwen', 'page-v1', 3);",
+        )
+        .unwrap();
+        migrate(&mut conn, &MIGRATIONS[..10]).unwrap();
+        let (body, sections): (String, String) = conn
+            .query_row(
+                "SELECT body, sections FROM page_version
+                 WHERE id = '01900000-0000-7000-8000-0000000000e3'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(body, "## Goal\nShip it.");
+        assert_eq!(sections, "{}");
+        let parsed: serde_json::Value = serde_json::from_str(&sections).unwrap();
+        assert!(parsed.as_object().is_some_and(|o| o.is_empty()));
     }
 
     /// Schema version of a library written by 0.2.1.

@@ -715,7 +715,7 @@ fn a_reply_with_no_cited_sentence_writes_nothing_and_is_not_tried_again() {
     setup.clock.advance(PAGE_WRITE_MAX_DELAY_MS * 4);
     assert!(setup.lib().pages_to_write().unwrap().is_empty());
     runner.request_sweep();
-    std::thread::sleep(Duration::from_millis(300));
+    assert!(runner.wait_idle(PATIENCE));
     assert_eq!(server.requests().len(), 1);
 }
 
@@ -1219,7 +1219,7 @@ fn a_failed_write_is_not_tried_again_until_the_page_is_touched() {
     setup.clock.advance(PAGE_WRITE_MAX_DELAY_MS * 4);
     assert!(setup.lib().pages_to_write().unwrap().is_empty());
     runner.request_sweep();
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(runner.wait_idle(PATIENCE));
     assert_eq!(server.requests().len(), calls);
     let active = |lib: &Library| {
         lib.jobs_for(page.id)

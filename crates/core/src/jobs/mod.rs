@@ -24,10 +24,10 @@ mod delete_audio;
 mod transcribe;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub use delete_audio::DeleteAudio;
 pub use transcribe::Transcribe;
@@ -295,6 +295,19 @@ struct Shared {
     sweep: AtomicBool,
     /// The running job and its cancellation flag.
     current: Mutex<Option<(Id, Arc<AtomicBool>)>>,
+    /// Who waits for the worker to be idle ([`Runner::wait_idle`]).
+    idle: Idle,
+}
+
+/// The requests to be told when the worker is idle, and the last one it answered.
+#[derive(Default)]
+struct Idle {
+    /// The number of the last request.
+    asked: AtomicU64,
+    /// The last request the worker found idle, read at the start of the pass that found
+    /// nothing to do.
+    answered: Mutex<u64>,
+    signal: Condvar,
 }
 
 impl Shared {
@@ -370,6 +383,7 @@ impl Runner {
             wake_signal: Condvar::new(),
             sweep: AtomicBool::new(false),
             current: Mutex::new(None),
+            idle: Idle::default(),
         });
         let worker = {
             let shared = Arc::clone(&shared);
@@ -484,6 +498,36 @@ impl Runner {
         self.shared.notify();
     }
 
+    /// Test support, not used by the app: waits until the worker has nothing due, so a
+    /// test can check that something did not happen without sleeping. Returns once the
+    /// worker went through a whole pass that started after this call (a sweep, when one
+    /// was requested or is due, then claims and idle work) and found no job due now:
+    /// everything queued before the call, and what it queued in turn, has run, and its
+    /// events were sent. A job waiting for a later time (a retry, a pause) does not count,
+    /// and neither does work a sweep that was not run would have queued. False if
+    /// `timeout` passed first, or the runner is stopping.
+    #[doc(hidden)]
+    pub fn wait_idle(&self, timeout: Duration) -> bool {
+        let idle = &self.shared.idle;
+        let ticket = idle.asked.fetch_add(1, Ordering::SeqCst) + 1;
+        // A worker asleep is woken for a new pass; one at work starts it after.
+        self.shared.notify();
+        let deadline = Instant::now() + timeout;
+        let mut answered = idle.answered.lock().unwrap_or_else(PoisonError::into_inner);
+        while *answered < ticket {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || self.shared.stop.load(Ordering::SeqCst) {
+                return false;
+            }
+            answered = idle
+                .signal
+                .wait_timeout(answered, left.min(Duration::from_millis(100)))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        true
+    }
+
     /// Asks the running job to stop, waits for the worker to exit, and leaves unfinished
     /// jobs in the queue for the next start. Called automatically on drop.
     pub fn stop(&self) {
@@ -515,6 +559,9 @@ fn work(shared: &Shared) {
     let mut next_idle: Option<Timestamp> = None;
     let mut idle_failures: u32 = 0;
     while !shared.stop.load(Ordering::SeqCst) {
+        // Read before anything else: a pass that finds nothing due answers the requests
+        // made before it started (`Runner::wait_idle`).
+        let idle_asked = shared.idle.asked.load(Ordering::SeqCst);
         let now = lock(&shared.library).now();
         if shared.sweep.swap(false, Ordering::SeqCst) || next_sweep.is_none_or(|at| now >= at) {
             sweep(shared);
@@ -552,6 +599,15 @@ fn work(shared: &Shared) {
                 }
                 if fill_idle_queue(shared) {
                     continue;
+                }
+                {
+                    let mut answered = shared
+                        .idle
+                        .answered
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    *answered = (*answered).max(idle_asked);
+                    shared.idle.signal.notify_all();
                 }
                 let wait = {
                     let library = lock(&shared.library);
@@ -801,6 +857,77 @@ mod tests {
         }
     }
 
+    /// Runs a curation once `gate` opens, then queues a second one for the same kind of
+    /// work, as a summary queues its curation.
+    struct Gated {
+        runs: Arc<AtomicU32>,
+        gate: Arc<(Mutex<bool>, Condvar)>,
+    }
+
+    impl JobHandler for Gated {
+        fn kind(&self) -> JobKind {
+            JobKind::Curate
+        }
+
+        fn run(&self, job: &Job, ctx: &JobContext) -> std::result::Result<(), JobError> {
+            let (open, signal) = &*self.gate;
+            let mut open = open.lock().unwrap();
+            while !*open {
+                // A failed assertion drops the runner, which must not wait for the gate.
+                if ctx.should_stop() {
+                    return Err(JobError::stopped());
+                }
+                open = signal
+                    .wait_timeout(open, Duration::from_millis(20))
+                    .unwrap()
+                    .0;
+            }
+            drop(open);
+            if self.runs.fetch_add(1, Ordering::SeqCst) == 0 {
+                let note = ctx.library().create_note("Next", "More words")?;
+                ctx.enqueue(JobKind::Curate, note.id)?;
+            }
+            let _ = job;
+            Ok(())
+        }
+    }
+
+    /// `wait_idle` returns only once the job queued before it, and the job that one
+    /// queued, have run; while a job is still running, it times out.
+    #[test]
+    fn wait_idle_waits_for_queued_work_and_what_it_queues() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut library = Library::open(temp.path().join("Library")).unwrap();
+        let note = library.create_note("Note", "Some words").unwrap();
+        let library = Arc::new(Mutex::new(library));
+        let runs = Arc::new(AtomicU32::new(0));
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let runner = Runner::start(
+            Arc::clone(&library),
+            vec![Arc::new(Gated {
+                runs: Arc::clone(&runs),
+                gate: Arc::clone(&gate),
+            })],
+            Arc::new(|_: JobEvent| {}),
+        );
+        assert!(runner.wait_idle(Duration::from_secs(10)), "idle at first");
+
+        runner.enqueue(JobKind::Curate, note.id).unwrap();
+        assert!(
+            !runner.wait_idle(Duration::from_millis(200)),
+            "idle while a job waits at its gate"
+        );
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+
+        *gate.0.lock().unwrap() = true;
+        gate.1.notify_all();
+        assert!(runner.wait_idle(Duration::from_secs(10)));
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
+        assert!(lock(&library).active_jobs().unwrap().is_empty());
+        runner.stop();
+        assert!(!runner.wait_idle(Duration::from_secs(10)), "stopped");
+    }
+
     /// A job interrupted between its claim and its start (the library started over) is
     /// not run, and sends no event: not even that it started.
     #[test]
@@ -826,6 +953,7 @@ mod tests {
             wake_signal: Condvar::new(),
             sweep: AtomicBool::new(false),
             current: Mutex::new(Some((job.id, Arc::clone(&cancelled)))),
+            idle: Idle::default(),
         };
         cancelled.store(true, Ordering::SeqCst);
 
