@@ -34,6 +34,9 @@ const core = vi.hoisted(() => ({
   noteNames: new Map<string, string | null>(),
   /** `get_note` fails, as when the library can't be read. */
   noteReadFails: false,
+  /** restore_source and delete_source_for_good reject with this code while set. */
+  restoreFails: null as string | null,
+  deleteFails: null as string | null,
 }));
 
 vi.mock('@tauri-apps/api/event', () => ({
@@ -72,6 +75,7 @@ vi.mock('@tauri-apps/api/core', () => ({
         return Promise.resolve();
       }
       case 'restore_source': {
+        if (core.restoreFails) return Promise.reject(core.restoreFails);
         if (core.held.has(id)) return Promise.reject(new Error('held twice'));
         const settle = (): Promise<void> => {
           const row = core.trash.find((candidate) => candidate.id === id);
@@ -94,6 +98,7 @@ vi.mock('@tauri-apps/api/core', () => ({
         return Promise.resolve();
       }
       case 'delete_source_for_good':
+        if (core.deleteFails) return Promise.reject(core.deleteFails);
         core.trash = core.trash.filter((candidate) => candidate.id !== id);
         core.notifyTrash();
         return Promise.resolve();
@@ -154,6 +159,8 @@ beforeEach(() => {
   core.held.clear();
   core.noteNames.clear();
   core.noteReadFails = false;
+  core.restoreFails = null;
+  core.deleteFails = null;
 });
 
 /** Sources with the notice and the trash wired as in the app. */
@@ -331,6 +338,51 @@ describe('The Trash filter', () => {
     expect(await screen.findByText('The trash is empty.')).toBeInTheDocument();
   });
 
+  it('says when a restore fails, and keeps the source in the trash', async () => {
+    core.restoreFails = 'storage';
+    const { user } = showSources();
+    await user.click(await screen.findByRole('radio', { name: /^Trash\s*2$/ }));
+    const list = await screen.findByRole('grid', { name: 'Sources in the trash' });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await user.click(within(list).getByRole('button', { name: 'Restore “Kickoff”' }));
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Couldn’t restore it (storage).'),
+    );
+    expect(commands('restore_source')).toEqual([{ cmd: 'restore_source', args: { id: 'm9' } }]);
+    expect(within(list).getAllByRole('row')).toHaveLength(2);
+    // The row can be tried again once the request settled.
+    await waitFor(() =>
+      expect(within(list).getByRole('button', { name: 'Restore “Kickoff”' })).toBeEnabled(),
+    );
+    quiet.mockRestore();
+  });
+
+  it('says when a delete for good fails, and keeps the source in the trash', async () => {
+    core.deleteFails = 'storage';
+    const { user } = showSources();
+    await user.click(await screen.findByRole('radio', { name: /^Trash\s*2$/ }));
+    const list = await screen.findByRole('grid', { name: 'Sources in the trash' });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await user.click(within(list).getByRole('button', { name: 'Delete “Old plan” for good' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete for good' }));
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Couldn’t delete it (storage).'),
+    );
+    expect(commands('delete_source_for_good')).toEqual([
+      { cmd: 'delete_source_for_good', args: { id: 'n9' } },
+    ]);
+    expect(within(list).getAllByRole('row')).toHaveLength(2);
+    await waitFor(() =>
+      expect(
+        within(list).getByRole('button', { name: 'Delete “Old plan” for good' }),
+      ).toBeEnabled(),
+    );
+    quiet.mockRestore();
+  });
+
   it('shows a failed read, not an empty trash, and reads again with Retry', async () => {
     const { user } = showSources();
     const trash = await screen.findByRole('radio', { name: /^Trash\s*2$/ });
@@ -453,8 +505,10 @@ describe('Moving the source of a page to the trash (its menu and ⌘K)', () => {
 
   it('stays on the page when the core refuses, and goes to Sources without history', async () => {
     const nav = { canGoBack: false, back: vi.fn(), navigate: vi.fn() } as unknown as Navigation;
-    trashFromPage(nav, () => Promise.resolve(false))({ id: 'm1', kind: 'meeting', name: 'x' });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const refused = Promise.resolve(false);
+    trashFromPage(nav, () => refused)({ id: 'm1', kind: 'meeting', name: 'x' });
+    // Settled after the page's own handler of the same answer, which ran first.
+    await refused;
     expect(nav.back).not.toHaveBeenCalled();
     expect(nav.navigate).not.toHaveBeenCalled();
 

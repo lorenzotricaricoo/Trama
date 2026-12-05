@@ -328,9 +328,11 @@ describe('Note page: the curator (phase 2)', () => {
     const save = async (text: string, saves: number) => {
       act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: text } }));
       await waitFor(() => expect(commands('save_note')).toHaveLength(saves));
+      // The save is over: whether to read the column again was decided.
+      await waitFor(() =>
+        expect(document.querySelector('.note-status')).toHaveAttribute('data-status', 'saved'),
+      );
       changed(['sources']);
-      // Time for a read again, if one were coming.
-      await act(() => new Promise((done) => setTimeout(done, 50)));
     };
     await save('\nMore.', 1);
     await waitFor(() => expect(commands('get_source_knowledge')).toHaveLength(2));

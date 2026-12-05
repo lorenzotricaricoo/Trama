@@ -119,25 +119,55 @@ pub fn replace<R: Runtime>(
     shortcut: &str,
     save: impl FnOnce() -> CommandResult<()>,
 ) -> CommandResult<()> {
+    swap(
+        &AppKeys(app),
+        &app.state::<GlobalShortcut>(),
+        shortcut,
+        save,
+    )
+}
+
+/// What [`swap`] needs from the system: the global-shortcut plugin in the app, a fake in
+/// the tests, which have no running app to register with.
+trait Keys {
+    fn register(&self, shortcut: &str) -> CommandResult<()>;
+    fn unregister(&self, shortcut: &str);
+}
+
+struct AppKeys<'a, R: Runtime>(&'a AppHandle<R>);
+
+impl<R: Runtime> Keys for AppKeys<'_, R> {
+    fn register(&self, shortcut: &str) -> CommandResult<()> {
+        register(self.0, shortcut)
+    }
+
+    fn unregister(&self, shortcut: &str) {
+        if self.0.global_shortcut().unregister(shortcut).is_err() {
+            trama_core::diagnostic!("WARN", "cannot unregister the global shortcut");
+        }
+    }
+}
+
+/// [`replace`], with the system's shortcuts behind `keys`.
+fn swap(
+    keys: &impl Keys,
+    state: &GlobalShortcut,
+    shortcut: &str,
+    save: impl FnOnce() -> CommandResult<()>,
+) -> CommandResult<()> {
     if is_reserved(shortcut) {
         return Err(CommandError::new(error_code::RESERVED));
     }
-    let state = app.state::<GlobalShortcut>();
     let current = state.registered();
     if current.as_deref() == Some(shortcut) {
         return save();
     }
-    let unregister = |old: &str| {
-        if app.global_shortcut().unregister(old).is_err() {
-            trama_core::diagnostic!("WARN", "cannot unregister the global shortcut");
-        }
-    };
     if let Some(old) = &current {
-        unregister(old);
+        keys.unregister(old);
     }
     let restore = || {
         if let Some(old) = &current
-            && register(app, old).is_err()
+            && keys.register(old).is_err()
         {
             *state
                 .registered
@@ -145,12 +175,12 @@ pub fn replace<R: Runtime>(
                 .unwrap_or_else(PoisonError::into_inner) = None;
         }
     };
-    if let Err(code) = register(app, shortcut) {
+    if let Err(code) = keys.register(shortcut) {
         restore();
         return Err(code);
     }
     if let Err(code) = save() {
-        unregister(shortcut);
+        keys.unregister(shortcut);
         restore();
         return Err(code);
     }
@@ -236,6 +266,112 @@ mod tests {
         ] {
             assert!(!is_reserved(shortcut), "{shortcut}");
         }
+    }
+
+    /// The system's shortcuts, as a list of the registered ones; a shortcut in `refused`
+    /// can't be registered.
+    #[derive(Default)]
+    struct FakeKeys {
+        registered: Mutex<Vec<String>>,
+        refused: Vec<&'static str>,
+    }
+
+    impl Keys for FakeKeys {
+        fn register(&self, shortcut: &str) -> CommandResult<()> {
+            if self.refused.contains(&shortcut) {
+                return Err(CommandError::new(error_code::TAKEN));
+            }
+            self.registered.lock().unwrap().push(shortcut.to_owned());
+            Ok(())
+        }
+
+        fn unregister(&self, shortcut: &str) {
+            self.registered.lock().unwrap().retain(|s| s != shortcut);
+        }
+    }
+
+    impl FakeKeys {
+        fn listening(&self) -> Vec<String> {
+            self.registered.lock().unwrap().clone()
+        }
+    }
+
+    const OLD: &str = "Alt+Super+KeyR";
+    const NEW: &str = "Control+Shift+KeyM";
+
+    /// The state of an app listening for [`OLD`] through `keys`.
+    fn listening_for_old(keys: &FakeKeys) -> GlobalShortcut {
+        keys.register(OLD).unwrap();
+        let state = GlobalShortcut::default();
+        *state.registered.lock().unwrap() = Some(OLD.to_owned());
+        state
+    }
+
+    #[test]
+    fn a_new_shortcut_replaces_the_old_one_once_saved() {
+        let keys = FakeKeys::default();
+        let state = listening_for_old(&keys);
+        *state.error.lock().unwrap() = Some(error_code::TAKEN);
+        let mut saved = false;
+        swap(&keys, &state, NEW, || {
+            saved = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(saved);
+        assert_eq!(keys.listening(), [NEW]);
+        assert_eq!(state.registered().as_deref(), Some(NEW));
+        assert_eq!(state.error(), None);
+    }
+
+    #[test]
+    fn the_old_shortcut_comes_back_when_the_new_one_cannot_be_registered() {
+        let keys = FakeKeys {
+            refused: vec![NEW],
+            ..FakeKeys::default()
+        };
+        let state = listening_for_old(&keys);
+        let result = swap(&keys, &state, NEW, || {
+            panic!("saved a shortcut not listening")
+        });
+        assert_eq!(result, Err(CommandError::new(error_code::TAKEN)));
+        assert_eq!(keys.listening(), [OLD]);
+        assert_eq!(state.registered().as_deref(), Some(OLD));
+    }
+
+    #[test]
+    fn the_old_shortcut_comes_back_when_saving_fails() {
+        let keys = FakeKeys::default();
+        let state = listening_for_old(&keys);
+        let result = swap(&keys, &state, NEW, || Err(CommandError::new("storage")));
+        assert_eq!(result, Err(CommandError::new("storage")));
+        assert_eq!(keys.listening(), [OLD], "the new one is let go");
+        assert_eq!(state.registered().as_deref(), Some(OLD));
+    }
+
+    /// If even the old one can't be registered again, nothing is said to listen.
+    #[test]
+    fn nothing_listens_when_the_old_shortcut_cannot_come_back() {
+        let keys = FakeKeys {
+            refused: vec![NEW, OLD],
+            ..FakeKeys::default()
+        };
+        keys.registered.lock().unwrap().push(OLD.to_owned());
+        let state = GlobalShortcut::default();
+        *state.registered.lock().unwrap() = Some(OLD.to_owned());
+        assert!(swap(&keys, &state, NEW, || Ok(())).is_err());
+        assert!(keys.listening().is_empty());
+        assert_eq!(state.registered(), None);
+    }
+
+    #[test]
+    fn a_reserved_shortcut_changes_nothing() {
+        let keys = FakeKeys::default();
+        let state = listening_for_old(&keys);
+        let result = swap(&keys, &state, "Super+KeyN", || panic!("saved"));
+        assert_eq!(result, Err(CommandError::new(error_code::RESERVED)));
+        assert_eq!(keys.listening(), [OLD]);
+        assert_eq!(state.registered().as_deref(), Some(OLD));
     }
 
     #[test]

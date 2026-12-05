@@ -487,7 +487,7 @@ fn a_phase_1_library_is_processed_in_the_background_oldest_first() {
     let (runner, events) = setup.start();
 
     // Before the welcome is answered nothing is queued.
-    std::thread::sleep(Duration::from_millis(200));
+    assert!(runner.wait_idle(PATIENCE));
     assert!(server.requests().is_empty());
     {
         let library = setup.lib();
@@ -561,7 +561,7 @@ fn a_phase_1_library_is_processed_in_the_background_oldest_first() {
     // Done once: a restart queues nothing again.
     let (runner, _events) = setup.start();
     runner.request_sweep();
-    std::thread::sleep(Duration::from_millis(200));
+    assert!(runner.wait_idle(PATIENCE));
     runner.stop();
     assert!(setup.lib().active_jobs().unwrap().is_empty());
     assert_eq!(
@@ -861,7 +861,7 @@ fn the_backlog_pauses_at_the_budget_limit_and_resumes_after_a_restart_next_month
     runner.stop();
     drop(runner);
     let (runner, events) = setup.start();
-    std::thread::sleep(Duration::from_millis(200));
+    assert!(runner.wait_idle(PATIENCE));
     assert!(server.requests().is_empty());
     assert_eq!(setup.lib().active_jobs().unwrap().len(), 1);
 
@@ -1015,7 +1015,7 @@ fn an_action_closed_in_a_meeting_recorded_during_the_backlog_is_closed_once_it_i
     // Once: a restart reads nothing again.
     let (runner, _events) = setup.start();
     runner.request_sweep();
-    std::thread::sleep(Duration::from_millis(300));
+    assert!(runner.wait_idle(PATIENCE));
     runner.stop();
     assert!(setup.lib().active_jobs().unwrap().is_empty());
     assert_eq!(extraction_order(&server), vec![1, 2, 4, 3, 4]);

@@ -51,6 +51,45 @@ impl Quit {
     pub fn may_close(&self) -> bool {
         self.exiting.load(Ordering::SeqCst)
     }
+
+    // The decisions of the quit flow, apart from the app so that they can be tested: the
+    // mock runtime of the tests cannot exit.
+
+    /// Starts waiting for the frontend to save: the number of this request, or `None` if
+    /// one is waiting already.
+    fn ask_to_save(&self) -> Option<u64> {
+        if self.requested.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        Some(self.request.fetch_add(1, Ordering::SeqCst) + 1)
+    }
+
+    /// Whether `request` is still unanswered once its time is up: not if the frontend
+    /// cancelled it, even if a later request waits.
+    fn still_waiting(&self, request: u64) -> bool {
+        self.requested.load(Ordering::SeqCst) && self.request.load(Ordering::SeqCst) == request
+    }
+
+    /// The frontend saved everything: whether to exit. Only after a request: a stray call
+    /// must not close the app.
+    fn saved(&self) -> bool {
+        self.requested.load(Ordering::SeqCst)
+    }
+
+    /// A save failed: the app stays open, and the next quit asks again.
+    fn save_failed(&self) {
+        self.requested.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether to show the confirmation: not while it is on screen already.
+    fn start_confirming(&self) -> bool {
+        !self.confirming.swap(true, Ordering::SeqCst)
+    }
+
+    /// The confirmation was answered.
+    fn stop_confirming(&self) {
+        self.confirming.store(false, Ordering::SeqCst);
+    }
 }
 
 /// Exits the app, letting windows close.
@@ -77,8 +116,7 @@ pub fn request<R: Runtime>(app: &AppHandle<R>) {
         save_then_exit(app);
         return;
     };
-    let quit = app.state::<Quit>();
-    if quit.confirming.swap(true, Ordering::SeqCst) {
+    if !app.state::<Quit>().start_confirming() {
         return;
     }
     background::show_main(app);
@@ -97,9 +135,7 @@ pub fn request<R: Runtime>(app: &AppHandle<R>) {
     }
     let app = app.clone();
     dialog.show(move |confirmed| {
-        app.state::<Quit>()
-            .confirming
-            .store(false, Ordering::SeqCst);
+        app.state::<Quit>().stop_confirming();
         if confirmed {
             save_then_exit(&app);
         }
@@ -108,11 +144,9 @@ pub fn request<R: Runtime>(app: &AppHandle<R>) {
 
 /// Asks the frontend to save, then exits when it answers or after [`SAVE_TIMEOUT`].
 fn save_then_exit<R: Runtime>(app: &AppHandle<R>) {
-    let quit = app.state::<Quit>();
-    if quit.requested.swap(true, Ordering::SeqCst) {
+    let Some(request) = app.state::<Quit>().ask_to_save() else {
         return;
-    }
-    let request = quit.request.fetch_add(1, Ordering::SeqCst) + 1;
+    };
     if app.emit(QUIT_REQUESTED_EVENT, ()).is_err() {
         trama_core::diagnostic!("WARN", "cannot ask the frontend to save before quitting");
         exit(app);
@@ -121,10 +155,7 @@ fn save_then_exit<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(SAVE_TIMEOUT);
-        let quit = app.state::<Quit>();
-        let still_waiting =
-            quit.requested.load(Ordering::SeqCst) && quit.request.load(Ordering::SeqCst) == request;
-        if still_waiting {
+        if app.state::<Quit>().still_waiting(request) {
             exit(&app);
         }
     });
@@ -133,8 +164,7 @@ fn save_then_exit<R: Runtime>(app: &AppHandle<R>) {
 /// Called by the frontend once everything is saved.
 #[tauri::command]
 pub fn quit_ready<R: Runtime>(app: AppHandle<R>, quit: State<'_, Quit>) {
-    // Only after a request: a stray call must not close the app.
-    if quit.requested.load(Ordering::SeqCst) {
+    if quit.saved() {
         exit(&app);
     }
 }
@@ -142,13 +172,54 @@ pub fn quit_ready<R: Runtime>(app: AppHandle<R>, quit: State<'_, Quit>) {
 /// Called by the frontend when a save failed: the app stays open.
 #[tauri::command]
 pub fn quit_cancelled(quit: State<'_, Quit>) {
-    quit.requested.store(false, Ordering::SeqCst);
+    quit.save_failed();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use trama_core::i18n::Localizer;
+
+    #[test]
+    fn quitting_asks_the_frontend_once_and_exits_when_it_saved() {
+        let quit = Quit::default();
+        // A stray "saved" before any request does not close the app.
+        assert!(!quit.saved());
+        let request = quit.ask_to_save().unwrap();
+        // Quit pressed again while the frontend saves: no second request.
+        assert_eq!(quit.ask_to_save(), None);
+        assert!(quit.saved());
+        // No answer in time: the app exits anyway.
+        assert!(quit.still_waiting(request));
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_app_open_and_its_timeout_does_nothing() {
+        let quit = Quit::default();
+        let first = quit.ask_to_save().unwrap();
+        quit.save_failed();
+        assert!(!quit.saved(), "a late answer must not close the app");
+        assert!(
+            !quit.still_waiting(first),
+            "the timeout must not close the app"
+        );
+
+        // Quitting again asks again; the first request's timeout still does nothing.
+        let second = quit.ask_to_save().unwrap();
+        assert_ne!(first, second);
+        assert!(!quit.still_waiting(first));
+        assert!(quit.still_waiting(second));
+        assert!(quit.saved());
+    }
+
+    #[test]
+    fn the_confirmation_is_shown_once_at_a_time() {
+        let quit = Quit::default();
+        assert!(quit.start_confirming());
+        assert!(!quit.start_confirming(), "shown twice");
+        quit.stop_confirming();
+        assert!(quit.start_confirming());
+    }
 
     #[test]
     fn every_confirmation_is_translated() {

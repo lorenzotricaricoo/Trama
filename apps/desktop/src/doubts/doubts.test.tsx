@@ -518,8 +518,11 @@ describe('Doubts (flow F5)', () => {
     await heading(/Create the project/);
     await user.keyboard('{ArrowRight}');
     await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
-    // The queue is empty for a while: the focus has settled on the stage.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    // The queue is empty for a while: it says so, and the card that left is gone.
+    await waitFor(() => {
+      expect(document.querySelector('.ds-empty')).not.toBeNull();
+      expect(screen.queryByRole('heading', { name: /Create the project/ })).toBeNull();
+    });
     act(() => core.held.splice(0).forEach((release) => release()));
     const back = await heading(/Create the project/);
     await waitFor(() => expect(back).toHaveFocus());

@@ -3273,7 +3273,7 @@ fn an_interrupted_curation_that_has_not_started_calls_no_provider() {
     *open.lock().unwrap() = true;
     opened.notify_all();
 
-    std::thread::sleep(Duration::from_millis(300));
+    assert!(runner.wait_idle(PATIENCE));
     drop(runner);
     assert_eq!(server.requests().len(), 0, "a provider was called");
     assert!(setup.lib().job(job.id).is_err());
