@@ -16,13 +16,14 @@
 use std::cell::Cell;
 
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::prompt::PROMPT_VERSION;
 use crate::providers::structured::parse_structured;
 use crate::providers::{
-    ErrorKind, JsonSchema, Message, OutputLimit, ProviderError, TaskModelClient, from_reply,
+    ErrorKind, JsonSchema, Message, MessageRole, OutputLimit, ProviderError, TaskModelClient,
+    from_reply,
 };
 use crate::storage::KeptReply;
 
@@ -125,20 +126,43 @@ pub(crate) fn reply_key(
     messages: &[Message],
     schema: &JsonSchema,
 ) -> String {
-    let request = json!({
-        "provider": {"id": model.provider.id.to_string(), "base_url": model.provider.base_url},
-        "model": model.model.model_id,
-        "prompt_version": PROMPT_VERSION,
-        "messages": messages,
-        "schema": {"name": schema.name, "schema": schema.schema},
-    });
-    let digest = Sha256::digest(request.to_string().as_bytes());
+    // The exact bytes hashed need not be JSON: only determinism matters. Hash the field
+    // bytes directly (no `json!` value is built) with length-prefixed framing, so two
+    // requests share a key exactly when the same fields are byte-for-byte equal, just as
+    // the serialized-JSON equality did before.
+    let mut hasher = Sha256::new();
+    put(&mut hasher, model.provider.id.to_string().as_bytes());
+    put(&mut hasher, model.provider.base_url.as_bytes());
+    put(&mut hasher, model.model.model_id.as_bytes());
+    put(&mut hasher, PROMPT_VERSION.as_bytes());
+    for message in messages {
+        let role: &[u8] = match message.role {
+            MessageRole::System => b"system",
+            MessageRole::User => b"user",
+            MessageRole::Assistant => b"assistant",
+        };
+        put(&mut hasher, role);
+        put(&mut hasher, message.content.as_bytes());
+    }
+    put(&mut hasher, schema.name.as_bytes());
+    put(&mut hasher, schema.schema.to_string().as_bytes());
+    let digest = hasher.finalize();
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Feeds one length-prefixed, delimited field into `hasher`, so concatenated fields
+/// cannot be confused for one another.
+fn put(hasher: &mut Sha256, bytes: &[u8]) {
+    hasher.update((bytes.len() as u64).to_be_bytes().as_slice());
+    hasher.update(bytes);
+    hasher.update([0u8]);
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+
+    use serde_json::json;
 
     use super::*;
     use crate::providers::{Client, ClientConfig, RetryPolicy};

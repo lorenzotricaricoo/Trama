@@ -1,13 +1,19 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Button, GridList, GridListItem } from 'react-aria-components';
 import { answerDoubt, DOUBT_KINDS, listDoubts, unanswerDoubt, type DoubtCard } from '../doubts/api';
 import { choices, question, type Choice } from '../doubts/choices';
 import { useI18n } from '../i18n/I18nProvider';
 import { ActivityList } from '../jobs/ActivityList';
 import type { Job } from '../jobs/useJobs';
-import { getHome, type HistoryEntry, type HomePerson, type Project } from '../knowledge/api';
+import {
+  getHome,
+  type HistoryEntry,
+  type HomePerson,
+  type HomeProject,
+  type Project,
+} from '../knowledge/api';
 import type { OpenCitation } from '../knowledge/Citations';
 import {
   citationHint,
@@ -177,44 +183,106 @@ export function HomeScreen({
     doubtsQuery.retry();
   };
 
-  const status = (row: SourceRow) => {
-    if (row.status === 'recording')
-      return <span className="chip chip-live">{t('source-status-recording')}</span>;
-    if (row.status === 'processing')
-      return <span className="chip chip-busy">{t('source-status-processing')}</span>;
-    if (row.status === 'failed')
-      return <span className="chip chip-danger">{t('source-status-failed')}</span>;
-    return null;
-  };
+  const status = useCallback(
+    (row: SourceRow) => {
+      if (row.status === 'recording')
+        return <span className="chip chip-live">{t('source-status-recording')}</span>;
+      if (row.status === 'processing')
+        return <span className="chip chip-busy">{t('source-status-processing')}</span>;
+      if (row.status === 'failed')
+        return <span className="chip chip-danger">{t('source-status-failed')}</span>;
+      return null;
+    },
+    [t],
+  );
 
-  const answer = (card: DoubtCard, choice: Choice) => {
-    // "Yes, but" asks for another name: the queue has the editor.
-    if (choice.edit) {
-      onDoubts();
-      return;
-    }
-    setAnswering(card.id);
-    answerDoubt(card.id, choice.option)
-      .then(() => {
-        onNotice(t('home-doubt-answered', { answer: choice.label }), {
-          label: t('change-undo'),
-          run: () => {
-            unanswerDoubt(card.id).catch((error: unknown) => {
-              console.error('Cannot undo the answer', error);
-              onNotice(t('doubts-failed'));
-            });
-          },
-        });
-      })
-      .catch((error: unknown) => {
-        console.error('Cannot answer the doubt', error);
-        onNotice(t('doubts-failed'));
-      })
-      .finally(() => setAnswering(null));
-  };
+  const answer = useCallback(
+    (card: DoubtCard, choice: Choice) => {
+      // "Yes, but" asks for another name: the queue has the editor.
+      if (choice.edit) {
+        onDoubts();
+        return;
+      }
+      setAnswering(card.id);
+      answerDoubt(card.id, choice.option)
+        .then(() => {
+          onNotice(t('home-doubt-answered', { answer: choice.label }), {
+            label: t('change-undo'),
+            run: () => {
+              unanswerDoubt(card.id).catch((error: unknown) => {
+                console.error('Cannot undo the answer', error);
+                onNotice(t('doubts-failed'));
+              });
+            },
+          });
+        })
+        .catch((error: unknown) => {
+          console.error('Cannot answer the doubt', error);
+          onNotice(t('doubts-failed'));
+        })
+        .finally(() => setAnswering(null));
+    },
+    [onDoubts, onNotice, t],
+  );
 
-  const waiting = doubts?.filter((card) => card.state === 'open') ?? [];
+  const waiting = useMemo(() => doubts?.filter((card) => card.state === 'open') ?? [], [doubts]);
   const skipped = (doubts?.length ?? 0) - waiting.length;
+
+  const meetingsRow = useCallback(
+    (row: SourceRow) => (
+      <GridListItem id={row.id} className="home-row home-mrow" textValue={format.name(row)}>
+        <time className="home-time" dateTime={new Date(row.occurredAt).toISOString()}>
+          {format.when(row.occurredAt)}
+        </time>
+        <span className="home-name">{format.name(row)}</span>
+        <span className="home-end">
+          {status(row) ?? <ProjectChips ids={row.projectIds} projects={projectMap} max={1} />}
+        </span>
+        <span className="home-len">{format.length(row)}</span>
+      </GridListItem>
+    ),
+    [format, status, projectMap],
+  );
+
+  const projectsRow = useCallback(
+    (project: HomeProject) => (
+      <GridListItem id={project.id} className="home-row home-prow" textValue={project.name}>
+        <span className={`home-pi ${projectColorClass(project.color)}`} aria-hidden>
+          <ProjectIcon name={project.icon} />
+        </span>
+        <span className="home-name">{project.name}</span>
+        {project.news > 0 ? (
+          <span className="chip chip-busy">{t('home-project-news', { count: project.news })}</span>
+        ) : (
+          <span />
+        )}
+        <span className="home-time">
+          {project.lastActivity === null ? '' : format.when(project.lastActivity)}
+        </span>
+      </GridListItem>
+    ),
+    [format, t],
+  );
+
+  const notesRow = useCallback(
+    (row: SourceRow) => (
+      <GridListItem id={row.id} className="home-row home-nrow" textValue={format.name(row)}>
+        <span className="home-name" data-untitled={!row.title && !row.preview}>
+          {format.name(row)}
+        </span>
+        <time className="home-time" dateTime={new Date(row.updatedAt).toISOString()}>
+          {format.when(row.updatedAt)}
+        </time>
+      </GridListItem>
+    ),
+    [format],
+  );
+
+  const openSource = useCallback(
+    (source: SourceRow) =>
+      source.kind === 'meeting' ? onOpenMeeting(source.id) : onOpenNote(source.id),
+    [onOpenMeeting, onOpenNote],
+  );
 
   return (
     <motion.div className="screen home" variants={list} initial="hide" animate="show">
@@ -299,24 +367,7 @@ export function HomeScreen({
                   dependencies={[format.when]}
                   onAction={(key) => onOpenMeeting(String(key))}
                 >
-                  {(row) => (
-                    <GridListItem
-                      id={row.id}
-                      className="home-row home-mrow"
-                      textValue={format.name(row)}
-                    >
-                      <time className="home-time" dateTime={new Date(row.occurredAt).toISOString()}>
-                        {format.when(row.occurredAt)}
-                      </time>
-                      <span className="home-name">{format.name(row)}</span>
-                      <span className="home-end">
-                        {status(row) ?? (
-                          <ProjectChips ids={row.projectIds} projects={projectMap} max={1} />
-                        )}
-                      </span>
-                      <span className="home-len">{format.length(row)}</span>
-                    </GridListItem>
-                  )}
+                  {meetingsRow}
                 </GridList>
               ))
             )}
@@ -331,9 +382,7 @@ export function HomeScreen({
             answering={answering}
             onAnswer={answer}
             onDoubts={onDoubts}
-            onOpenSource={(source) =>
-              source.kind === 'meeting' ? onOpenMeeting(source.id) : onOpenNote(source.id)
-            }
+            onOpenSource={openSource}
           />
 
           <ChangesTile
@@ -371,28 +420,7 @@ export function HomeScreen({
                     dependencies={[format.when]}
                     onAction={(key) => onOpenProject(String(key))}
                   >
-                    {(project) => (
-                      <GridListItem
-                        id={project.id}
-                        className="home-row home-prow"
-                        textValue={project.name}
-                      >
-                        <span className={`home-pi ${projectColorClass(project.color)}`} aria-hidden>
-                          <ProjectIcon name={project.icon} />
-                        </span>
-                        <span className="home-name">{project.name}</span>
-                        {project.news > 0 ? (
-                          <span className="chip chip-busy">
-                            {t('home-project-news', { count: project.news })}
-                          </span>
-                        ) : (
-                          <span />
-                        )}
-                        <span className="home-time">
-                          {project.lastActivity === null ? '' : format.when(project.lastActivity)}
-                        </span>
-                      </GridListItem>
-                    )}
+                    {projectsRow}
                   </GridList>
                 ))
               )}
@@ -423,23 +451,7 @@ export function HomeScreen({
                     dependencies={[format.when]}
                     onAction={(key) => onOpenNote(String(key))}
                   >
-                    {(row) => (
-                      <GridListItem
-                        id={row.id}
-                        className="home-row home-nrow"
-                        textValue={format.name(row)}
-                      >
-                        <span className="home-name" data-untitled={!row.title && !row.preview}>
-                          {format.name(row)}
-                        </span>
-                        <time
-                          className="home-time"
-                          dateTime={new Date(row.updatedAt).toISOString()}
-                        >
-                          {format.when(row.updatedAt)}
-                        </time>
-                      </GridListItem>
-                    )}
+                    {notesRow}
                   </GridList>
                 ))
               )}
@@ -461,7 +473,7 @@ export function HomeScreen({
 }
 
 /** The first doubt waiting, with its answers, and the way into the queue. */
-function DoubtTile({
+const DoubtTile = memo(function DoubtTile({
   failed,
   onRetry,
   doubts,
@@ -571,13 +583,13 @@ function DoubtTile({
       )}
     </motion.section>
   );
-}
+});
 
 /**
  * The curator's latest changes, each with *Undo* (the history's, #84). Those about less
  * certain items are folded under them (ADR 0010), with *Undo* too.
  */
-function ChangesTile({
+const ChangesTile = memo(function ChangesTile({
   failed,
   onRetry,
   changes,
@@ -655,10 +667,10 @@ function ChangesTile({
         ))}
     </motion.section>
   );
-}
+});
 
 /** The people seen most recently, with where they were last mentioned. */
-function PeopleTile({
+const PeopleTile = memo(function PeopleTile({
   failed,
   onRetry,
   people,
@@ -730,4 +742,4 @@ function PeopleTile({
         ))}
     </motion.section>
   );
-}
+});

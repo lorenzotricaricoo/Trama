@@ -1,6 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { motion, type Variants } from 'motion/react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Button,
   GridList,
@@ -124,7 +124,7 @@ function StatusChip({ row }: { row: SourceRow }) {
 }
 
 /** The projects of a source as chips (icon in the project's colour, name), or "no project". */
-export function ProjectChips({
+export const ProjectChips = memo(function ProjectChips({
   ids,
   projects,
   max = MAX_CHIPS,
@@ -173,7 +173,7 @@ export function ProjectChips({
       )}
     </span>
   );
-}
+});
 
 /**
  * Sources (flow F4): meetings and notes, newest first, with their projects, filters by kind,
