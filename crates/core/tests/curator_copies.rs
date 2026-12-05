@@ -851,12 +851,12 @@ fn items_of(people: Value, actions: Value) -> Value {
 fn estimate(
     line: &'static str,
     text: &str,
-    due_on: &str,
+    due_on: Option<&str>,
     tail: Vec<&'static str>,
     recaps: &[&str],
 ) -> Script {
     let quote = line.trim_end_matches('.');
-    let mut actions = vec![marcos(text, Some(due_on), quote)];
+    let mut actions = vec![marcos(text, due_on, quote)];
     actions.extend(recaps.iter().map(|q| marcos(ESTIMATE_RECAP, None, q)));
     Script {
         head: vec![MARCO_LINE, line],
@@ -868,10 +868,15 @@ fn estimate(
 /// The estimate due Friday, and its recap folded into it by the copies step: the item
 /// carries the recap's short quote.
 fn estimate_with_recap(app: &App, recap_quote: &str) -> Id {
+    estimate_due_with_recap(app, recap_quote, Some("2026-12-11"))
+}
+
+/// [`estimate_with_recap`], due `due_on`.
+fn estimate_due_with_recap(app: &App, recap_quote: &str, due_on: Option<&str>) -> Id {
     app.script(estimate(
         "Marco manda il preventivo entro venerdì.",
         ESTIMATE_FRIDAY,
-        "2026-12-11",
+        due_on,
         vec!["Ricapitolando, Marco manda il preventivo al cliente."],
         &[recap_quote],
     ));
@@ -893,23 +898,74 @@ fn estimate_with_recap(app: &App, recap_quote: &str) -> Id {
 }
 
 /// A correction of the transcript changes the deadline. The new item's quote holds the
-/// short recap quote the old item carries, but they say two deadlines: it is not that item
-/// (#235, third review), and the new deadline is recorded.
+/// short recap quote the old item carries, but something tells them apart: it is not that
+/// item (#235, third review). The old item's own sentence is gone, and the recap sentence
+/// still said keeps only the copy's quote: the old item is no longer said, so the new one
+/// takes its place. Told apart by the deadline and its words, by the words alone (no
+/// deadline on either), and by the deadline alone (the new text says no day).
 #[test]
 fn a_recap_quote_does_not_find_an_item_whose_deadline_was_corrected() {
+    let cases = [
+        (ESTIMATE_MONDAY, Some("2026-12-11"), Some("2026-12-14")),
+        (ESTIMATE_MONDAY, None, None),
+        (
+            "Mandare il preventivo al cliente",
+            Some("2026-12-11"),
+            Some("2026-12-14"),
+        ),
+    ];
+    for (text, first, second) in cases {
+        let app = App::new(CopiesAnswer::Groups(Vec::new()));
+        estimate_due_with_recap(&app, "Marco manda il preventivo", first);
+        app.script(estimate(
+            "Marco manda il preventivo entro lunedì.",
+            text,
+            second,
+            vec!["Ricapitolando, Marco manda il preventivo al cliente."],
+            &[],
+        ));
+        app.answer(CopiesAnswer::Groups(Vec::new()));
+        app.read();
+        assert_eq!(app.texts(ItemKind::Action), [text], "{text} due {second:?}");
+    }
+}
+
+/// The same on the copies step's side: the corrected item is not pinned to the old one by
+/// the recap quote the old one carries, so the step folds it into a more detailed copy of
+/// it, as it would on a first read.
+#[test]
+fn a_recap_quote_does_not_pin_an_item_whose_deadline_was_corrected() {
+    const DETAILED: &str = "Preparare e inviare il preventivo al cliente entro lunedì";
     let app = App::new(CopiesAnswer::Groups(Vec::new()));
     estimate_with_recap(&app, "Marco manda il preventivo");
-    app.script(estimate(
-        "Marco manda il preventivo entro lunedì.",
-        ESTIMATE_MONDAY,
-        "2026-12-14",
-        vec!["Ricapitolando, Marco manda il preventivo al cliente."],
-        &["Marco manda il preventivo"],
-    ));
-    app.answer(CopiesAnswer::Groups(Vec::new()));
+    app.script(Script {
+        head: vec![MARCO_LINE, "Marco manda il preventivo entro lunedì."],
+        tail: vec!["Ricapitolando, il preventivo al cliente parte lunedì."],
+        items: items_of(
+            json!([marco()]),
+            json!([
+                marcos(
+                    ESTIMATE_MONDAY,
+                    Some("2026-12-14"),
+                    "Marco manda il preventivo entro lunedì"
+                ),
+                marcos(
+                    DETAILED,
+                    Some("2026-12-14"),
+                    "il preventivo al cliente parte lunedì"
+                )
+            ]),
+        ),
+    });
+    app.answer(CopiesAnswer::Groups(vec![vec![ESTIMATE_MONDAY, DETAILED]]));
     app.read();
-    let texts = app.texts(ItemKind::Action);
-    assert!(texts.contains(&ESTIMATE_MONDAY.to_owned()), "{texts:?}");
+    assert_eq!(
+        app.last_copies().folded,
+        folded(1, 0),
+        "{:?}",
+        app.last_copies()
+    );
+    assert_eq!(app.texts(ItemKind::Action), [DETAILED]);
 }
 
 /// The same recap sentence cut at other bounds on a later read is a quote the item has:
@@ -922,7 +978,7 @@ fn a_recap_quote_cut_at_other_bounds_adds_no_change() {
     app.script(estimate(
         "Marco manda il preventivo entro venerdì.",
         ESTIMATE_FRIDAY,
-        "2026-12-11",
+        Some("2026-12-11"),
         vec!["Ricapitolando, Marco manda il preventivo al cliente."],
         &["Marco manda il preventivo al cliente"],
     ));
@@ -959,7 +1015,7 @@ fn a_copys_new_quote_is_added_once_and_never_to_an_item_the_user_edited() {
         app.script(estimate(
             "Marco manda il preventivo entro venerdì.",
             ESTIMATE_FRIDAY,
-            "2026-12-11",
+            Some("2026-12-11"),
             vec!["Ripeto, il preventivo lo cura Marco."],
             &["il preventivo lo cura Marco"],
         ));
