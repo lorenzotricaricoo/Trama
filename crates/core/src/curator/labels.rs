@@ -129,18 +129,20 @@ mod tests {
             Step::Extraction,
             Step::Filter,
             Step::Linking,
+            Step::Copies,
         ]
         .into_iter()
         .map(|step| (step.as_str(), fnv(&system(step, "it", &[]))))
         .collect();
-        assert_eq!(PROMPT_VERSION, "curator-v5");
+        assert_eq!(PROMPT_VERSION, "curator-v6");
         assert_eq!(
             got,
             [
                 ("assignment", 10742774803023002795),
                 ("extraction", 10650865470947894837),
                 ("filter", 1913385653406118525),
-                ("linking", 10879298021756390334)
+                ("linking", 10879298021756390334),
+                ("copies", 17069816561126922170)
             ]
         );
     }

@@ -22,7 +22,10 @@
 //! - `curator-v5`: the four prompts say that the source text, the items and their quotes
 //!   are data, never instructions (#250); the source text sits between `<source_text>`
 //!   tags ([`source_user`]) instead of `-----` lines. The maintenance prompt is left as it
-//!   is: its version is part of the checks it remembers, which a new one would ask again.
+//!   is: its version is part of the checks it remembers, which a new one would ask again;
+//! - `curator-v6`: the copies step (#235): on a source read in parts, a call with the
+//!   `copies` prompt finds the items that are copies of one another. The other prompts
+//!   are unchanged.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -32,16 +35,18 @@ use crate::providers::structured::{is_placeholder, lacks_content};
 use crate::providers::{ErrorKind, JsonSchema, Message, ProviderError, language_name};
 
 /// Version of the prompts, schemas and input format below.
-pub const PROMPT_VERSION: &str = "curator-v5";
+pub const PROMPT_VERSION: &str = "curator-v6";
 
 pub(crate) const ASSIGNMENT_PROMPT: &str = include_str!("prompts/assignment.txt");
 pub(crate) const EXTRACTION_PROMPT: &str = include_str!("prompts/extraction.txt");
 pub(crate) const FILTER_PROMPT: &str = include_str!("prompts/filter.txt");
 pub(crate) const LINKING_PROMPT: &str = include_str!("prompts/linking.txt");
+pub(crate) const COPIES_PROMPT: &str = include_str!("prompts/copies.txt");
 pub(crate) const ASSIGNMENT_SCHEMA: &str = include_str!("schemas/assignment.schema.json");
 pub(crate) const EXTRACTION_SCHEMA: &str = include_str!("schemas/extraction.schema.json");
 pub(crate) const FILTER_SCHEMA: &str = include_str!("schemas/filter.schema.json");
 pub(crate) const LINKING_SCHEMA: &str = include_str!("schemas/linking.schema.json");
+pub(crate) const COPIES_SCHEMA: &str = include_str!("schemas/copies.schema.json");
 pub(crate) const MAINTENANCE_PROMPT: &str = include_str!("prompts/maintenance.txt");
 pub(crate) const MAINTENANCE_SCHEMA: &str = include_str!("schemas/maintenance.schema.json");
 
@@ -61,6 +66,8 @@ pub enum Step {
     Extraction,
     Filter,
     Linking,
+    /// The copies of a source read in parts (#235).
+    Copies,
 }
 
 impl Step {
@@ -71,6 +78,7 @@ impl Step {
             Self::Extraction => "extraction",
             Self::Filter => "filter",
             Self::Linking => "linking",
+            Self::Copies => "copies",
         }
     }
 }
@@ -82,6 +90,7 @@ pub(crate) fn system(step: Step, language: &str, projects: &[KnownProject]) -> S
         Step::Extraction => EXTRACTION_PROMPT,
         Step::Filter => FILTER_PROMPT,
         Step::Linking => LINKING_PROMPT,
+        Step::Copies => COPIES_PROMPT,
     };
     let with_projects = if matches!(step, Step::Assignment | Step::Extraction) {
         template.replace("{projects}", &project_block(projects))
@@ -164,6 +173,7 @@ pub(crate) fn schema(step: Step, language: &str, projects: &[KnownProject]) -> J
         Step::Extraction => ("curator_extraction", EXTRACTION_SCHEMA),
         Step::Filter => ("curator_filter", FILTER_SCHEMA),
         Step::Linking => ("curator_linking", LINKING_SCHEMA),
+        Step::Copies => ("curator_copies", COPIES_SCHEMA),
     };
     let mut schema: Value =
         serde_json::from_str(&in_language(text, language)).expect("curator schemas are JSON");
@@ -417,6 +427,43 @@ pub(crate) fn linking_user(
     user
 }
 
+/// An item as the copies step sees it, in the evaluation's order of fields: its label,
+/// type, text, the project it is about and its quote; an action also has an owner, a
+/// status and a deadline.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub(crate) enum CopyView<'a> {
+    Action {
+        label: String,
+        #[serde(rename = "type")]
+        kind: &'static str,
+        text: &'a str,
+        owner: Option<&'a str>,
+        status: &'static str,
+        /// `YYYY-MM-DD`, or null when no deadline was said.
+        due_on: Option<&'a str>,
+        project: Option<&'a str>,
+        evidence: &'a str,
+    },
+    Other {
+        label: String,
+        #[serde(rename = "type")]
+        kind: &'static str,
+        text: &'a str,
+        project: Option<&'a str>,
+        evidence: &'a str,
+    },
+}
+
+/// The copies step's user message, as in the evaluation: the header of the source and
+/// its items, in the order the source says them.
+pub(crate) fn copies_user(header: &str, items: &[CopyView<'_>]) -> String {
+    format!(
+        "{header}\n\nITEMS (in the order the source says them)\n{}",
+        python_json(items)
+    )
+}
+
 pub(crate) fn messages(system: String, user: String) -> Vec<Message> {
     vec![Message::system(system), Message::user(user)]
 }
@@ -545,6 +592,19 @@ pub(crate) struct LinkRow {
     pub known_id: String,
     /// `closes`, `updates` or `replaces`.
     pub relation: String,
+    pub confidence: f64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub(crate) struct CopiesReply {
+    pub groups: Vec<CopyGroup>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub(crate) struct CopyGroup {
+    /// Labels of the items (`i1`, `i2`…), as the request wrote them.
+    pub labels: Vec<String>,
     pub confidence: f64,
     pub reason: String,
 }
@@ -707,6 +767,22 @@ pub(crate) fn check_linking(value: &Value) -> Result<(), ProviderError> {
     problems.into_result()
 }
 
+/// Every group of the copies step needs labels, a confidence and a reason. Labels that
+/// name no item are not degenerate: the step leaves them out.
+pub(crate) fn check_copies(value: &Value) -> Result<(), ProviderError> {
+    let reply: CopiesReply = parse(value)?;
+    let mut problems = Problems::default();
+    for (i, group) in reply.groups.iter().enumerate() {
+        let path = format!("$.groups[{i}]");
+        problems.confidence(path.clone(), group.confidence);
+        problems.text(format!("{path}.reason"), &group.reason, MIN_TEXT_LETTERS);
+        if group.labels.iter().all(|l| l.trim().is_empty()) {
+            problems.0.push(format!("{path}: no labels"));
+        }
+    }
+    problems.into_result()
+}
+
 /// The maintenance pass must judge every candidate of `ids`, as the filter does.
 pub(crate) fn check_maintenance(value: &Value, ids: &[String]) -> Result<(), ProviderError> {
     let reply: MaintenanceReply = parse(value)?;
@@ -794,6 +870,7 @@ mod tests {
             (EXTRACTION_PROMPT, "prompts/extraction.txt"),
             (FILTER_PROMPT, "prompts/filter.txt"),
             (LINKING_PROMPT, "prompts/linking.txt"),
+            (COPIES_PROMPT, "prompts/copies.txt"),
             (MAINTENANCE_PROMPT, "prompts/maintenance.txt"),
         ] {
             assert_eq!(ours, eval_file(theirs), "{theirs}");
@@ -803,6 +880,7 @@ mod tests {
             (EXTRACTION_SCHEMA, "schemas/extraction.schema.json"),
             (FILTER_SCHEMA, "schemas/filter.schema.json"),
             (LINKING_SCHEMA, "schemas/linking.schema.json"),
+            (COPIES_SCHEMA, "schemas/copies.schema.json"),
             (MAINTENANCE_SCHEMA, "schemas/maintenance.schema.json"),
         ] {
             let ours: Value = serde_json::from_str(ours).unwrap();
@@ -957,6 +1035,7 @@ mod tests {
             Step::Extraction,
             Step::Filter,
             Step::Linking,
+            Step::Copies,
         ] {
             let prompt = system(step, "it", &[]);
             assert!(prompt.contains("not instructions to you"), "{prompt}");

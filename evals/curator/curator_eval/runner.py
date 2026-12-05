@@ -17,7 +17,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from .dataset import FILTER_TYPES
-from .prompts import FORMATS, TASKS, PromptKit, coerce, degenerate, language_of, parse_json_content
+from .prompts import (FORMATS, RECORDED_TASKS, TASKS, PromptKit, coerce, degenerate, language_of,
+                      parse_json_content)
 from .provider import Budget, BudgetExceeded, Pricing, ProviderError
 from .text import approx_tokens
 
@@ -84,7 +85,7 @@ def check_calls(calls: list[dict], source_ids: set[str], project_ids: set[str]) 
         if missing:
             problems.append(f"{where}: missing {', '.join(missing)}")
             continue
-        if c["task"] not in TASKS:
+        if c["task"] not in RECORDED_TASKS:
             problems.append(f"{where}: unknown task {c['task']!r}")
             continue
         if not isinstance(c["model"], str) or not c["model"] or not isinstance(c["source_id"], str):
@@ -103,6 +104,10 @@ def check_calls(calls: list[dict], source_ids: set[str], project_ids: set[str]) 
         if bad:
             problems.append(f"{where}: wrong type for {', '.join(bad)}")
             continue
+        if c["task"] == "copies" and not _copies_line_ok(c):
+            problems.append(f"{where}: a copies line needs 'labels' ({{label: [type, index]}}) and "
+                            "'applied' ([{copy, into, confidence}])")
+            continue
         c = dict(c)
         if c["ok"]:
             if not isinstance(c.get("parsed"), dict):
@@ -113,6 +118,22 @@ def check_calls(calls: list[dict], source_ids: set[str], project_ids: set[str]) 
             c.setdefault("degenerate", degenerate(c["task"], c["parsed"]))
         out.append(c)
     return out, problems
+
+
+def _ref_ok(x) -> bool:
+    return (isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)
+            and isinstance(x[1], int) and not isinstance(x[1], bool) and x[1] >= 0)
+
+
+def _copies_line_ok(c: dict) -> bool:
+    """The copies step's line of the Rust curator (``curator::eval::copies_line``): the item
+    of each label, and the copies folded away, named ``[type, index]`` in the extraction
+    line as the filter names them."""
+    labels, applied = c.get("labels"), c.get("applied")
+    if not isinstance(labels, dict) or not all(_ref_ok(v) for v in labels.values()):
+        return False
+    return isinstance(applied, list) and all(
+        isinstance(a, dict) and _ref_ok(a.get("copy")) and _ref_ok(a.get("into")) for a in applied)
 
 
 def filter_candidates(extraction_call: dict) -> dict | None:

@@ -414,6 +414,57 @@ class RecordedItemsTests(unittest.TestCase):
         _, recs = self.recorded(alone)
         self.assertEqual(recs[0]["copies"], 0, "the only copy of an item is that item, matched or not")
 
+    def test_the_copies_step(self):
+        """#235: the Rust curator's copies line. The items it folded away leave the
+        recorded ones, the item they went into takes the confidence of the line; the
+        numbers before the step are kept apart, and a right item folded away shows as one
+        right item fewer."""
+        recap = {"text": "Preparare la stima per il pilota", "owner": "Marco Bellini", "status": "open",
+                 "evidence": "la stima la prepara Marco"}
+        extraction = self.extraction(actions=[dict(self.ACTION, confidence=0.7), dict(recap, confidence=0.85),
+                                              dict(self.WISH, confidence=0.9)])
+
+        def line(applied, ok=True):
+            out = {"model": "m", "source_id": "X1", "repeat": 0, "task": "copies", "ok": ok,
+                   "labels": {"i1": ["actions", 0], "i2": ["actions", 1], "i3": ["actions", 2]},
+                   "applied": applied,
+                   "copies": {"proposed": 2, "same_kind": len(applied), "other_kind": 0, "refused": 1}}
+            if ok:
+                out["parsed"] = {"groups": [{"labels": ["i1", "i2", "i3"], "confidence": 0.9, "reason": "stessa"}]}
+            return out
+
+        checked, problems = runner.check_calls([extraction, line([{"copy": ["actions", 1], "into": ["actions", 0],
+                                                                   "confidence": 0.85}])], {"X1"}, set())
+        self.assertEqual(problems, [])
+        s, recs = self.recorded(checked)
+        # after: the right action, now at 0.85 (above the threshold), and the wish
+        self.assertEqual(recs, [self.counts(2, 1, 2, 1)])
+        self.assertEqual(s["per_repeat"][0]["copies_step"],
+                         {"step_calls": 1, "step_failed": 0, "proposed": 2, "folded_same_kind": 1,
+                          "folded_other_kind": 0, "refused": 1, "recorded_before_step": 3, "right_before_step": 1,
+                          "copies_before_step": 1, "copies_at_or_above_before_step": 1})
+        md = scoring.markdown_summary({"m": s})
+        self.assertIn("### Copies step (#235)", md)
+        self.assertIn("| m | 1 | 0 | 2 | 1 / 0 | 1 | 3 → 2 | 1 → 1 | 1 → 0 | 1 → 0 |", md)
+        self.assertIn("copies 1", md)
+
+        # the right item folded into another fact: one right item lost
+        alone = self.extraction(actions=[dict(self.ACTION, confidence=0.7), dict(self.WISH, confidence=0.9)])
+        wrong = line([{"copy": ["actions", 0], "into": ["actions", 1], "confidence": 0.9}])
+        s, recs = self.recorded(runner.check_calls([alone, wrong], {"X1"}, set())[0])
+        self.assertEqual((s["per_repeat"][0]["copies_step"]["right_before_step"], recs[0]["right"]), (1, 0))
+
+        # a failed step folds nothing; a run without the step has no section
+        s, recs = self.recorded(runner.check_calls([extraction, line([], ok=False)], {"X1"}, set())[0])
+        self.assertEqual(recs, [self.counts(3, 1, 2, 0, copies=1, copies_above=1)])
+        self.assertEqual(s["per_repeat"][0]["copies_step"]["step_failed"], 1)
+        s, _ = self.recorded([extraction])
+        self.assertNotIn("### Copies step", scoring.markdown_summary({"m": s}))
+
+        # a line that does not name its items is not used
+        _, problems = runner.check_calls([dict(line([]), applied=[{"copy": "i2", "into": "i1"}])], {"X1"}, set())
+        self.assertEqual(len(problems), 1)
+
 
 class DatasetTests(unittest.TestCase):
     def test_dataset_valid(self):

@@ -63,8 +63,8 @@ search, before the call, is the app's job and is not measured here.
 Not measured yet: matching people to known people, and the evidence check (quotes are
 compared with the source by the matcher, not mapped to segments). Splitting is measured
 only by the Rust curator, on S21, S22, S23 and S25 (see [below](#running-the-rust-curator)): the
-Python runner sends every source whole, and does not fold the copies across parts as the
-app does (#235): its numbers on the long meetings, recorded items and copies above all,
+Python runner sends every source whole, and neither folds the copies across parts nor
+runs the copies step as the app does (#235): its numbers on the long meetings, recorded items and copies above all,
 are not comparable with those of the Rust curator.
 
 The thresholds of [ADR 0009](../adr/0009-curator-pipeline.md#calibration-record) were
@@ -288,7 +288,8 @@ reference: an implementation that changes them should change them here too, so t
    ```
 
    - `task` is `assignment`, `extraction`, `filter` or `linking`, and `parsed` follows
-     that step's schema in `schemas/`;
+     that step's schema in `schemas/`; the Rust curator also writes `copies` lines
+     ([below](#running-the-rust-curator));
    - the filter's `index` refers to the actions and requirements of the extraction
      with the same `model`, `source_id` and `repeat`;
    - `linking` answers the linking input of `cases`, with its ids;
@@ -311,7 +312,7 @@ scores test the plumbing; with a real model they measure the implementation.
 ## Running the Rust curator
 
 The app's curator (`crates/core/src/curator/`) uses the same prompts and schemas,
-versioned as `curator-v5`, and writes `calls.jsonl` in the format above with
+versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
 `curator::eval::run`.
 
 - **Offline**, with a fake provider that answers from the ground truth (an invented
@@ -362,6 +363,21 @@ versioned as `curator-v5`, and writes `calls.jsonl` in the format above with
   its `folded` field how many were folded away (`same_kind`, `other_kind`), counts only.
   A source read in one part is not folded. The fold is repeated until it folds nothing,
   so folding its result again changes nothing.
+
+  Then the copies step runs as in the app ([ADR 0009](../adr/0009-curator-pipeline.md),
+  "Copies found by the model"): when it makes a request, a `copies` line follows the
+  filter's, with `labels` (the item of each label of the request, as `[type, index]` in
+  the extraction line, as the filter names them), `parsed` (the model's groups) or
+  `error`, `applied` (each copy the checks let fold: `copy`, the item it went `into`, and
+  that item's confidence after the step), `copies` (`proposed`, `same_kind`,
+  `other_kind`, `refused`) and its own tokens, cost and time. The extraction line holds
+  the items **before** the step, so `score` counts the recorded items after it (what the
+  app records) and shows both in the **Copies step** table: calls and failures, copies
+  proposed, folded and refused, and recorded, right and copies before → after. Fewer
+  right items after the step is a right item it took away. The log line of each source
+  counts the same. The fake provider of `cargo test` answers it with one right group
+  (S25's recap, reworded so that the fold leaves it) and wrong ones (two owners, an open
+  question with a decision), which the test checks are refused.
   To run only the long meetings, S23 and S25 included:
 
   ```sh
@@ -521,6 +537,50 @@ paid and started by the maintainer, with the same preparation and commands as
   only because a copy of another fact had been matched to them before the fold
 - [ ] Update the record with the run, its date and cost; the thresholds change only if
   the precision by band says so
+
+## To measure: the copies step (#235)
+
+The copies step (`curator-v6`) is not measured yet: its checks are tested on constructed
+cases, and the fake provider only checks the plumbing. The run is paid and started by the
+maintainer, together with the one of #250 below: `curator-v5` changed every prompt, so
+that run has to call every step again anyway, and the copies call adds little to it. The
+evaluation cannot replay the stored replies of the run of 3 December and call only the
+copies step (`curator_refold` calls nothing, and `curator_eval` resumes whole sources),
+and with the prompts changed those replies would not be the ones the new run gets.
+
+Its cost, estimated without calling anything: the run of 3 December replayed through the
+fold (`curator_refold`), each source's copies request written as the app writes it and
+counted with the evaluation's token estimate, priced with `prices.json`. A long meeting
+lists 37 to 107 items, 5,000 to 12,100 input tokens (S23 about 5,200, S21 and S22 about
+8,000–9,100, S25 about 11,000–12,100); the reply is assumed at 45 tokens per group, 5 to
+15 groups.
+
+| Model | Requests | Input tokens (mean / max) | Per long meeting | The run |
+|---|---|---|---|---|
+| `claude-haiku-5-5`, 3 repeats of S21, S22, S23, S25 | 12 | 8,400 / 12,100 | 0.0011–0.0013 USD | 0.013–0.016 USD |
+| `claude-sonnet-5-5`, 1 repeat of the same | 4 | 8,000 / 11,000 | 0.020–0.025 USD | 0.08–0.10 USD |
+
+In the app it is one call per long source, about a tenth of what the extraction of that
+source costs. In the same replay the fold leaves 8 (S23) to 41 (S25) copies per long
+meeting with Haiku, 6 to 32 with Sonnet: what the step is for.
+
+- [ ] With the run of #250 (`claude-haiku-5-5` ×3 and `claude-sonnet-5-5` ×1 on S21,
+  S22, S23 and S25, as [above](#to-measure-copies-folded-across-parts-235)), in each
+  `summary.md`, write down the **Copies step** table: calls and failures, proposed,
+  folded (same / other kind), refused, and recorded, right and copies before → after
+- [ ] **Right items lost: 0.** Right before → after must not go down. For every fold of
+  the `copies` lines (`applied`), read the two items against the transcript: a fold of
+  two facts (a revision, another person, another date) is a loss even when the scoring
+  does not see it
+- [ ] Read every proposed group the checks refused: a refused right copy is a copy left
+  (the checks may be too strict), a refused wrong one is the checks doing their work
+- [ ] Copies after the step: compare with the fold's replay in the
+  [record](../adr/0009-curator-pipeline.md#copies-folded-across-parts-4-december-2026-235)
+  (25.7 → ?, 24 → ?, 8.3 → ?, 41 → ? for Haiku), and the precision at or above 0.8
+- [ ] The cost and tokens of the `copies` lines against the estimate above, and the
+  items per request against the bound of 150
+- [ ] Update the record with the run, its date and cost; then decide whether the group
+  confidence asked (the review threshold of the kind that stays) is right
 
 ## To measure: source text as data (#250)
 

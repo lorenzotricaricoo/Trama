@@ -1,0 +1,384 @@
+use std::collections::HashSet;
+use std::ops::Range;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::curator::{Anchor, Evidence, Owner, Verdict};
+
+fn item(kind: ItemKind, text: &str, span: Range<usize>, confidence: f64) -> ProposedItem {
+    ProposedItem {
+        kind,
+        text: text.into(),
+        state: kind.initial_state(),
+        owner: None,
+        due_on: None,
+        decided_on: None,
+        reason: None,
+        supersedes: None,
+        project: None,
+        evidence: Evidence {
+            quote: format!("{text} ({}..{})", span.start, span.end),
+            anchor: Anchor::Segment(i64::try_from(span.start).unwrap()),
+            span,
+        },
+        confidence,
+        verdict: None,
+        also_said: Vec::new(),
+        part: 0,
+    }
+}
+
+fn action(text: &str, owner: &str, span: Range<usize>, confidence: f64) -> ProposedItem {
+    ProposedItem {
+        owner: Some(Owner::Named(owner.into())),
+        ..item(ItemKind::Action, text, span, confidence)
+    }
+}
+
+/// An item of the shared cases, at `span`.
+fn case_item(value: &Value, span: Range<usize>) -> ProposedItem {
+    let kind = match value["type"].as_str().unwrap() {
+        "decision" => ItemKind::Decision,
+        "action" => ItemKind::Action,
+        "requirement" => ItemKind::Requirement,
+        "open_question" => ItemKind::OpenQuestion,
+        other => panic!("{other}"),
+    };
+    let mut item = item(kind, value["text"].as_str().unwrap(), span, 0.9);
+    item.owner = Owner::parse(value["owner"].as_str());
+    item.due_on = value["due_on"].as_str().map(str::to_owned);
+    item.project = value["project"].as_str().map(str::to_owned);
+    if value["status"] == "closed" {
+        item.state = ItemState::Done;
+    }
+    item
+}
+
+fn people(names: &[&str]) -> HashSet<String> {
+    names.iter().flat_map(|n| fold::name_words(n)).collect()
+}
+
+fn group(labels: &[&str], confidence: f64) -> CopyGroup {
+    CopyGroup {
+        labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+        confidence,
+        reason: "Stesso fatto detto di nuovo.".into(),
+    }
+}
+
+/// Folds `groups` into `candidates` labelled in their order, with a threshold of 0.8.
+fn fold_groups(
+    candidates: Vec<ProposedItem>,
+    groups: &[CopyGroup],
+    pins: &[Option<Id>],
+) -> (Vec<ProposedItem>, Copies, Vec<Applied>) {
+    let labels = labelled(&candidates);
+    let names = people_words(&[], &candidates);
+    apply_groups(candidates, &labels, groups, pins, &names, |_| 0.8)
+}
+
+/// The cases the evaluation's copy runs too (`evals/curator/tests/copies_cases.json`).
+#[test]
+fn the_checks_give_the_evaluations_verdicts() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../evals/curator/tests/copies_cases.json");
+    let file: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let cases = file["cases"].as_array().unwrap();
+    assert!(cases.len() >= 20);
+    for case in cases {
+        let stays = case_item(&case["stays"], 0..10);
+        let copy = case_item(&case["copy"], 100..110);
+        let names: Vec<&str> = case["people"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_str().unwrap())
+            .collect();
+        let candidates = [stays, copy];
+        let mut facts: Vec<Facts> = candidates
+            .iter()
+            .enumerate()
+            .map(|(order, item)| Facts::of(item, order))
+            .collect();
+        fold::forget_ambiguous_owners(&mut facts, &[0, 1]);
+        let people = people(&names);
+        let specifics: Vec<Specifics> = candidates
+            .iter()
+            .zip(&facts)
+            .map(|(item, facts)| Specifics::of(item, facts, &people))
+            .collect();
+        let compared = |i: usize| Compared {
+            item: &candidates[i],
+            facts: &facts[i],
+            specifics: &specifics[i],
+        };
+        assert_eq!(
+            may_fold(&compared(0), &compared(1)),
+            case["fold"].as_bool().unwrap(),
+            "{}",
+            case["why"]
+        );
+    }
+}
+
+#[test]
+fn a_recap_folds_into_the_detailed_item_and_keeps_its_quote() {
+    let candidates = vec![
+        action(
+            "Preparare il piano di comunicazione di Orsa",
+            "Paola Neri",
+            10..60,
+            0.92,
+        ),
+        item(
+            ItemKind::Decision,
+            "Il lancio è fissato al 12 maggio",
+            70..100,
+            0.9,
+        ),
+        action("Paola prepara il piano", "Paola Neri", 900..930, 0.95),
+    ];
+    let (kept, copies, applied) = fold_groups(candidates, &[group(&["i1", "i3"], 0.9)], &[None; 3]);
+    assert_eq!(kept.len(), 2);
+    let plan = &kept[0];
+    assert_eq!(plan.text, "Preparare il piano di comunicazione di Orsa");
+    // The highest confidence of its kind, the quote said first, the recap's kept.
+    assert_eq!(plan.confidence, 0.95);
+    assert_eq!(plan.evidence.span, 10..60);
+    assert_eq!(
+        plan.also_said
+            .iter()
+            .map(|e| (e.span.start, e.span.end))
+            .collect::<Vec<_>>(),
+        [(900, 930)]
+    );
+    assert_eq!(
+        copies,
+        Copies {
+            skipped: None,
+            proposed: 1,
+            folded: Folded {
+                same_kind: 1,
+                other_kind: 0
+            },
+            refused: 0
+        }
+    );
+    assert_eq!(
+        applied,
+        [Applied {
+            copy: 2,
+            into: 0,
+            confidence: 0.95
+        }]
+    );
+}
+
+#[test]
+fn a_group_below_the_threshold_or_with_a_conflict_folds_nothing_of_it() {
+    let candidates = || {
+        vec![
+            item(
+                ItemKind::Decision,
+                "Usiamo Postgres per il portale",
+                0..30,
+                0.9,
+            ),
+            item(
+                ItemKind::Decision,
+                "Non usiamo Postgres per il portale",
+                50..80,
+                0.9,
+            ),
+            item(ItemKind::Decision, "Postgres per il portale", 90..120, 0.9),
+        ]
+    };
+    // Unsure: nothing.
+    let (kept, copies, _) = fold_groups(candidates(), &[group(&["i1", "i3"], 0.7)], &[None; 3]);
+    assert_eq!(kept.len(), 3);
+    assert_eq!((copies.proposed, copies.refused), (1, 1));
+    // The reversal stays; the rewording goes.
+    let (kept, copies, _) = fold_groups(
+        candidates(),
+        &[group(&["i1", "i2", "i3"], 0.95)],
+        &[None; 3],
+    );
+    let texts: Vec<&str> = kept.iter().map(|i| i.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "Usiamo Postgres per il portale",
+            "Non usiamo Postgres per il portale"
+        ]
+    );
+    assert_eq!(
+        (copies.proposed, copies.refused, copies.folded.total()),
+        (2, 1, 1)
+    );
+}
+
+#[test]
+fn labels_that_name_nothing_or_twice_count_once() {
+    let candidates = vec![
+        item(
+            ItemKind::Decision,
+            "Usiamo Postgres per il portale",
+            0..30,
+            0.9,
+        ),
+        item(ItemKind::Decision, "Postgres per il portale", 90..120, 0.9),
+        item(ItemKind::Decision, "Il lancio è a maggio", 200..230, 0.9),
+    ];
+    let groups = [
+        group(&["i1", "i9", "x", "i2", "i2"], 0.9),
+        // Already in a group.
+        group(&["i2", "i3"], 0.9),
+    ];
+    let (kept, copies, _) = fold_groups(candidates, &groups, &[None; 3]);
+    assert_eq!(kept.len(), 2);
+    assert_eq!((copies.proposed, copies.folded.total()), (1, 1));
+}
+
+#[test]
+fn an_item_of_an_earlier_read_is_never_folded_away() {
+    let earlier = crate::storage::new_id();
+    let other = crate::storage::new_id();
+    let candidates = || {
+        vec![
+            item(
+                ItemKind::Decision,
+                "Il pilota si svolge nel negozio di via Mazzini",
+                0..50,
+                0.9,
+            ),
+            item(ItemKind::Decision, "Pilota in via Mazzini", 900..930, 0.9),
+        ]
+    };
+    // The detailed one is the earlier item: it stays, and the new recap goes into it.
+    let (kept, _, _) = fold_groups(
+        candidates(),
+        &[group(&["i1", "i2"], 0.9)],
+        &[Some(earlier), None],
+    );
+    assert_eq!(kept.len(), 1);
+    // The recap is the earlier item: it stays, and the new, more detailed item too.
+    let (kept, copies, _) = fold_groups(
+        candidates(),
+        &[group(&["i1", "i2"], 0.9)],
+        &[None, Some(earlier)],
+    );
+    assert_eq!(kept.len(), 2);
+    assert_eq!(copies.refused, 1);
+    // Two earlier items: both stay.
+    let (kept, copies, _) = fold_groups(
+        candidates(),
+        &[group(&["i1", "i2"], 0.9)],
+        &[Some(other), Some(earlier)],
+    );
+    assert_eq!(kept.len(), 2);
+    assert_eq!(copies.refused, 1);
+    // The same earlier item: folding changes nothing that exists.
+    let (kept, _, _) = fold_groups(
+        candidates(),
+        &[group(&["i1", "i2"], 0.9)],
+        &[Some(earlier), Some(earlier)],
+    );
+    assert_eq!(kept.len(), 1);
+}
+
+#[test]
+fn a_sure_fact_never_becomes_an_unsure_item_of_another_kind() {
+    let candidates = vec![
+        item(
+            ItemKind::Requirement,
+            "Il testo deve essere a 18 punti",
+            0..30,
+            0.6,
+        ),
+        item(ItemKind::Decision, "Testo a 18 punti", 0..30, 0.9),
+    ];
+    let (kept, copies, _) = fold_groups(candidates, &[group(&["i1", "i2"], 0.9)], &[None; 2]);
+    assert_eq!(kept.len(), 2);
+    assert_eq!(copies.refused, 1);
+
+    // Sure as the kind that stays: the decision goes into the requirement, whose
+    // confidence it does not lift.
+    let candidates = vec![
+        item(
+            ItemKind::Requirement,
+            "Il testo deve essere a 18 punti",
+            0..30,
+            0.85,
+        ),
+        item(ItemKind::Decision, "Testo a 18 punti", 0..30, 0.95),
+    ];
+    let (kept, copies, _) = fold_groups(candidates, &[group(&["i1", "i2"], 0.9)], &[None; 2]);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].kind, ItemKind::Requirement);
+    assert_eq!(kept[0].confidence, 0.85);
+    assert_eq!(copies.folded.other_kind, 1);
+}
+
+#[test]
+fn a_rejected_candidate_is_not_listed() {
+    let mut rejected = item(ItemKind::Decision, "Usiamo Postgres", 0..10, 0.9);
+    rejected.verdict = Some(Verdict {
+        keep: false,
+        reason: "Solo un'idea.".into(),
+        confidence: 0.9,
+    });
+    let candidates = vec![
+        item(ItemKind::Decision, "Il lancio è a maggio", 50..60, 0.9),
+        rejected,
+        item(ItemKind::Decision, "Lancio a maggio", 20..30, 0.9),
+    ];
+    assert_eq!(labelled(&candidates), [2, 0]);
+    assert!(worth_comparing(&candidates, &[2, 0]));
+    assert!(!worth_comparing(&candidates, &[2]));
+    let requirement = item(ItemKind::Requirement, "Serve un test", 70..80, 0.9);
+    let question = item(ItemKind::OpenQuestion, "Quando?", 90..95, 0.9);
+    assert!(worth_comparing(
+        &[candidates[0].clone(), requirement.clone()],
+        &[0, 1]
+    ));
+    assert!(!worth_comparing(&[question, requirement], &[0, 1]));
+}
+
+/// The request is written as the evaluation writes it (`copies_user_message` in
+/// `prompts.py`, tested on the same items).
+#[test]
+fn the_request_is_written_like_the_evaluation() {
+    let mut decision = item(ItemKind::Decision, "Lancio a maggio", 20..30, 0.9);
+    decision.evidence.quote = "lanciamo a maggio".into();
+    decision.project = Some("p1".into());
+    let mut plan = action("Mandare la stima", "Marco", 0..10, 0.9);
+    plan.evidence.quote = "mando io la stima".into();
+    plan.due_on = Some("2026-12-11".into());
+    plan.owner = Some(Owner::Me);
+    let candidates = vec![decision, plan];
+    let labels = labelled(&candidates);
+    let user = prompt::copies_user(
+        "SOURCE (type: meeting, date: 2026-12-04)",
+        &views(&candidates, &labels),
+    );
+    assert_eq!(
+        user,
+        "SOURCE (type: meeting, date: 2026-12-04)\n\nITEMS (in the order the source says them)\n[\n {\n  \"label\": \"i1\",\n  \"type\": \"action\",\n  \"text\": \"Mandare la stima\",\n  \"owner\": \"Io\",\n  \"status\": \"open\",\n  \"due_on\": \"2026-12-11\",\n  \"project\": null,\n  \"evidence\": \"mando io la stima\"\n },\n {\n  \"label\": \"i2\",\n  \"type\": \"decision\",\n  \"text\": \"Lancio a maggio\",\n  \"project\": \"p1\",\n  \"evidence\": \"lanciamo a maggio\"\n }\n]"
+    );
+}
+
+#[test]
+fn a_group_needs_labels_a_confidence_and_a_reason() {
+    let ok =
+        json!({"groups": [{"labels": ["i1", "i2"], "confidence": 0.9, "reason": "Stesso fatto"}]});
+    assert!(prompt::check_copies(&ok).is_ok());
+    assert!(prompt::check_copies(&json!({"groups": []})).is_ok());
+    let bad = json!({"groups": [{"labels": [" "], "confidence": 0.0, "reason": ""}]});
+    let crate::providers::ErrorKind::Degenerate { fields } =
+        prompt::check_copies(&bad).unwrap_err().kind
+    else {
+        panic!()
+    };
+    assert_eq!(fields.len(), 3, "{fields:?}");
+}

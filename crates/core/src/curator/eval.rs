@@ -11,7 +11,12 @@
 //! - `extraction`: the candidates whose evidence was found, after the parts of a long
 //!   source are merged and the copies folded, in the evaluation's schema, with `folded`:
 //!   how many copies the fold took out, of the same kind and of another kind (#235);
-//! - `filter`: one verdict per action and requirement of that extraction, by index.
+//! - `filter`: one verdict per action and requirement of that extraction, by index;
+//! - `copies`: on a source read in parts with something to compare, the copies step after
+//!   the fold ([`copies_line`]): the request's labels, the reply, and the copies code
+//!   folded away, by their place in the extraction line, with their own tokens and cost.
+//!   The extraction line holds the items before that step, so the evaluation reports the
+//!   copies before and after it.
 //!
 //! A source that fails records `ok: false` for its steps. The example
 //! `curator_eval` runs this against a real provider; the tests run it against a fake one.
@@ -20,6 +25,7 @@
 //! anything: the extraction and the filter of a run made before the fold, folded as the
 //! pipeline folds them now (the example `curator_refold`).
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Write};
@@ -29,9 +35,10 @@ use std::time::Instant;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::copies::{CopiesRun, fold_copies};
 use super::{
-    AssignmentProposal, Curation, Folded, KnownProject, Owner, ProposedItem, SourceText,
-    SourceType, Verdict, curate, evidence, fold, is_date,
+    Asker, AssignmentProposal, Curation, Folded, KnownProject, NoReplies, Owner, ProposedItem,
+    SourceText, SourceType, Verdict, curate, evidence, fold, is_date,
 };
 use crate::providers::TaskModelClient;
 use crate::storage::{ItemKind, ItemState};
@@ -156,8 +163,8 @@ pub fn run(
                 Ok(curation) => {
                     summary.sources_ok += 1;
                     let mut lines = lines(curation, &base);
-                    // Tokens, cost and time of the whole source go on its extraction line,
-                    // so the totals per source are right.
+                    // Tokens, cost and time of the source up to the fold go on its
+                    // extraction line, so the totals per source are right.
                     if let Some(extraction) = lines.iter_mut().find(|l| l["task"] == "extraction") {
                         extraction["latency_s"] = json!((latency * 1000.0).round() / 1000.0);
                         if let Some(meter) = meter {
@@ -169,14 +176,42 @@ pub fn run(
                             }
                         }
                     }
+                    // The copies step, as the job runs it (#235), with its own tokens,
+                    // cost and time.
+                    if let Some(meter) = meter {
+                        meter.reset();
+                    }
+                    let started = Instant::now();
+                    let mut after = curation.clone();
+                    let run = copies_step(model, &source, &mut after);
+                    if let Some(mut line) = copies_line(curation, &after, &run, &base) {
+                        let latency = started.elapsed().as_secs_f64();
+                        line["latency_s"] = json!((latency * 1000.0).round() / 1000.0);
+                        if let Some(meter) = meter {
+                            let (tokens_in, tokens_out, cost) = meter.read();
+                            line["tokens_in"] = json!(tokens_in);
+                            line["tokens_out"] = json!(tokens_out);
+                            if let Some(cost) = cost {
+                                line["cost_usd"] = json!(cost);
+                            }
+                        }
+                        lines.push(line);
+                    }
                     log(&format!(
-                        "{} r{repeat}: {} parts, {} candidates, {} kept, {} unsupported, {} copies folded",
+                        "{} r{repeat}: {} parts, {} candidates, {} kept, {} unsupported, {} copies folded, {} by the copies step ({} proposed, {} refused{})",
                         case.id,
                         curation.parts,
                         curation.candidates.len(),
                         curation.items().count(),
                         curation.unsupported.len(),
-                        curation.folded.total()
+                        curation.folded.total(),
+                        after.copies.folded.total(),
+                        after.copies.proposed,
+                        after.copies.refused,
+                        match &after.copies.skipped {
+                            None => String::new(),
+                            Some(skipped) => format!(", skipped: {}", skipped.as_str()),
+                        }
                     ));
                     lines
                 }
@@ -320,6 +355,78 @@ pub fn lines(curation: &Curation, base: &Value) -> Vec<Value> {
     out
 }
 
+/// Runs the copies step on `curation` as the job does, with no earlier read.
+fn copies_step(model: &TaskModelClient, source: &SourceText, curation: &mut Curation) -> CopiesRun {
+    let asker = Asker {
+        model,
+        replies: &NoReplies,
+        halvings: &Cell::new(0),
+    };
+    // Only a stop is an error, and nothing stops this run.
+    fold_copies(&asker, source, curation, &|_| None, &|| false).unwrap_or_default()
+}
+
+/// The name of a kind in the evaluation's schema.
+fn type_name(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Decision => "decisions",
+        ItemKind::Action => "actions",
+        ItemKind::Requirement => "requirements",
+        ItemKind::OpenQuestion => "open_questions",
+    }
+}
+
+/// The line of the copies step, when it made a request: `before` is the curation as the
+/// extraction line records it, `after` the same after the step. Items are named as the
+/// filter line names them: `[type, index]` in the extraction line's list of their type.
+/// `labels` gives the item of each label of the request, `parsed` the reply, `applied`
+/// each copy folded away with the item it went into and that item's confidence after the
+/// step, and `copies` the counts (#235).
+pub fn copies_line(
+    before: &Curation,
+    after: &Curation,
+    run: &CopiesRun,
+    base: &Value,
+) -> Option<Value> {
+    if run.labels.is_empty() {
+        return None;
+    }
+    let reference = |index: usize| {
+        let kind = before.candidates[index].kind;
+        let at = before.candidates[..index]
+            .iter()
+            .filter(|c| c.kind == kind)
+            .count();
+        json!([type_name(kind), at])
+    };
+    let labels: serde_json::Map<String, Value> = run
+        .labels
+        .iter()
+        .enumerate()
+        .map(|(at, &index)| (format!("i{}", at + 1), reference(index)))
+        .collect();
+    let applied: Vec<Value> = run
+        .applied
+        .iter()
+        .map(|a| json!({"copy": reference(a.copy), "into": reference(a.into), "confidence": a.confidence}))
+        .collect();
+    let copies = &after.copies;
+    let mut line = base.clone();
+    line["task"] = json!("copies");
+    line["ok"] = json!(run.reply.is_some());
+    line["prompt_version"] = json!(before.prompt_version);
+    line["parts"] = json!(before.parts);
+    line["labels"] = Value::Object(labels);
+    line["applied"] = json!(applied);
+    line["copies"] = json!({"proposed": copies.proposed, "same_kind": copies.folded.same_kind,
+                            "other_kind": copies.folded.other_kind, "refused": copies.refused});
+    match &run.reply {
+        Some(reply) => line["parsed"] = reply.clone(),
+        None => line["error"] = json!(run.error.clone().unwrap_or_default()),
+    }
+    Some(line)
+}
+
 /// What [`refold`] did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Refolded {
@@ -395,6 +502,7 @@ pub fn refold(cases: &Cases, calls: &Path, out: &Path) -> std::io::Result<Refold
             candidates,
             unsupported: Vec::new(),
             folded,
+            copies: super::Copies::default(),
         };
         let base = json!({"model": line["model"], "source_id": line["source_id"],
                           "repeat": line["repeat"]});
@@ -464,6 +572,7 @@ fn recorded_items(
                 evidence: found,
                 confidence: row["confidence"].as_f64().unwrap_or(0.0),
                 verdict,
+                also_said: Vec::new(),
                 part: 0,
             });
         }

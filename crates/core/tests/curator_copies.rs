@@ -1,0 +1,670 @@
+//! The copies step (#235): on a meeting read in parts, the model proposes which items are
+//! copies of one another, and code folds only those nothing tells apart. Synthetic
+//! meetings against a fake provider on localhost; no real provider is called.
+
+mod common;
+
+use std::cell::Cell;
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use common::http::{MockServer, Recorded, Reply};
+use common::{ManualClock, library};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use trama_core::curator::copies::Skipped;
+use trama_core::curator::{Copies, Curate, Folded, Report};
+use trama_core::jobs::{EventSink, JobEvent, JobHandler, Runner, SharedLibrary, lock};
+use trama_core::providers::{self, ClientConfig, MemorySecrets, RetryPolicy, Secret};
+use trama_core::storage::*;
+use trama_core::summary::Summarize;
+
+const KEY: &str = "sk-test-curator-copies-0123";
+/// Not calibrated: the review threshold is 0.9.
+const MODEL: &str = "cheap-model";
+const PATIENCE: Duration = Duration::from_secs(15);
+
+fn config() -> ClientConfig {
+    ClientConfig {
+        timeout: Duration::from_secs(5),
+        connect_timeout: Duration::from_secs(5),
+        retry: RetryPolicy {
+            base_delay: Duration::from_millis(1),
+            max_delay: Duration::from_millis(5),
+            ..RetryPolicy::default()
+        },
+    }
+}
+
+// --- The meeting ---
+
+const PLAN: &str = "Paola Neri: preparo io il piano di comunicazione di Orsa entro venerdì.";
+const POSTGRES: &str = "Per il database di Orsa usiamo Postgres, lo ha scelto il team.";
+const BACKUP: &str = "Configuro io il backup notturno del database di Orsa.";
+const MAILCHIMP: &str = "Per la newsletter di Orsa usiamo Mailchimp.";
+const MARCO: &str = "Marco Bellini manda la stima al cliente.";
+const PLAN_RECAP: &str = "Ricapitolando, il piano lo cura Paola.";
+const POSTGRES_AGAIN: &str = "Sul database di Orsa: Postgres, confermato.";
+const BACKUP_NEEDED: &str = "Ci serve un backup notturno del database.";
+const NO_MAILCHIMP: &str = "Anzi, per la newsletter di Orsa non usiamo Mailchimp.";
+const LUCA: &str = "Luca Ferri manda la stima al cliente.";
+
+/// A meeting long enough to be read in parts: what is said first, three hundred lines
+/// of nothing, then what is said again (in other words, or the other way round).
+fn meeting_lines() -> Vec<String> {
+    let mut lines: Vec<String> = [PLAN, POSTGRES, BACKUP, MAILCHIMP, MARCO]
+        .iter()
+        .map(|l| (*l).to_owned())
+        .collect();
+    lines.extend((0..300).map(|i| {
+        format!("Altro punto {i}: si parla del traffico, del meteo e delle ferie di dicembre, senza decidere.")
+    }));
+    lines.extend(
+        [
+            PLAN_RECAP,
+            POSTGRES_AGAIN,
+            BACKUP_NEEDED,
+            NO_MAILCHIMP,
+            LUCA,
+        ]
+        .iter()
+        .map(|l| (*l).to_owned()),
+    );
+    lines
+}
+
+/// The items, by their text: the five said first, then the five said again.
+const A_PLAN: &str = "Preparare il piano di comunicazione di Orsa";
+const A_PLAN_RECAP: &str = "Paola cura il piano";
+const D_POSTGRES: &str = "Per il database di Orsa usiamo Postgres";
+const D_POSTGRES_AGAIN: &str = "Postgres confermato per il database di Orsa";
+const A_BACKUP: &str = "Configurare il backup notturno del database di Orsa";
+const R_BACKUP: &str = "Serve un backup notturno del database";
+const D_MAILCHIMP: &str = "Per la newsletter di Orsa usiamo Mailchimp";
+const D_NO_MAILCHIMP: &str = "Per la newsletter di Orsa non usiamo Mailchimp";
+const A_MARCO: &str = "Mandare la stima al cliente";
+const A_LUCA: &str = "Mandare la stima aggiornata al cliente";
+
+fn action(text: &str, owner: &str, evidence: &str, confidence: f64) -> Value {
+    json!({"text": text, "owner": owner, "status": "open", "due_on": null,
+           "evidence": evidence, "confidence": confidence, "project": null})
+}
+
+fn decision(text: &str, evidence: &str, confidence: f64) -> Value {
+    json!({"text": text, "date": null, "reason": null, "supersedes": null, "evidence": evidence,
+           "confidence": confidence, "project": null})
+}
+
+fn extraction_items() -> Value {
+    json!({
+        "people": [
+            {"name": "Paola Neri", "role": null, "evidence": "Paola Neri: preparo io", "confidence": 0.95},
+            {"name": "Marco Bellini", "role": null, "evidence": "Marco Bellini manda la stima", "confidence": 0.95},
+            {"name": "Luca Ferri", "role": null, "evidence": "Luca Ferri manda la stima", "confidence": 0.95}
+        ],
+        "decisions": [
+            decision(D_POSTGRES, "Per il database di Orsa usiamo Postgres", 0.9),
+            decision(D_POSTGRES_AGAIN, "Sul database di Orsa: Postgres, confermato", 0.85),
+            decision(D_MAILCHIMP, "Per la newsletter di Orsa usiamo Mailchimp", 0.9),
+            decision(D_NO_MAILCHIMP, "per la newsletter di Orsa non usiamo Mailchimp", 0.9)
+        ],
+        "actions": [
+            action(A_PLAN, "Paola Neri", "preparo io il piano di comunicazione di Orsa entro venerdì", 0.92),
+            action(A_PLAN_RECAP, "Paola Neri", "il piano lo cura Paola", 0.85),
+            action(A_BACKUP, "Io", "Configuro io il backup notturno del database di Orsa", 0.95),
+            action(A_MARCO, "Marco Bellini", "Marco Bellini manda la stima al cliente", 0.9),
+            action(A_LUCA, "Luca Ferri", "Luca Ferri manda la stima al cliente", 0.9)
+        ],
+        "requirements": [
+            {"text": R_BACKUP, "evidence": "Ci serve un backup notturno del database", "confidence": 0.9,
+             "project": null}
+        ],
+        "open_questions": []
+    })
+}
+
+// --- The fake model ---
+
+/// What the fake model answers to the copies request.
+#[derive(Clone)]
+enum CopiesAnswer {
+    /// Groups of items, named by their text.
+    Groups(Vec<Vec<&'static str>>),
+    /// A server error, every time.
+    Fails,
+    /// A reply cut at the output limit, every time.
+    Cut,
+}
+
+fn chat(content: &Value) -> Reply {
+    chat_finished(&content.to_string(), "stop")
+}
+
+fn chat_finished(content: &str, finish_reason: &str) -> Reply {
+    Reply::json(
+        200,
+        json!({
+            "model": "m",
+            "choices": [{"message": {"content": content}, "finish_reason": finish_reason}],
+            "usage": {"prompt_tokens": 400, "completion_tokens": 80}
+        })
+        .to_string(),
+    )
+}
+
+/// The schema a request asks for, without the `curator_` prefix.
+fn step(request: &Recorded) -> String {
+    request.json()["response_format"]["json_schema"]["name"]
+        .as_str()
+        .unwrap_or_default()
+        .trim_start_matches("curator_")
+        .to_owned()
+}
+
+fn message(request: &Recorded, index: usize) -> String {
+    request.json()["messages"][index]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// The items a copies request lists.
+fn listed(request: &Recorded) -> Vec<Value> {
+    let user = message(request, 1);
+    let (_, json) = user
+        .split_once("\nITEMS (in the order the source says them)\n")
+        .expect("a copies request");
+    serde_json::from_str(json).unwrap()
+}
+
+/// The groups of `answer`, by the labels the request gives the items.
+fn groups(request: &Recorded, answer: &[Vec<&str>]) -> Value {
+    let items = listed(request);
+    let label = |text: &str| -> Value {
+        items
+            .iter()
+            .find(|i| i["text"] == text)
+            .unwrap_or_else(|| panic!("{text} is not listed: {items:#?}"))["label"]
+            .clone()
+    };
+    let groups: Vec<Value> = answer
+        .iter()
+        .map(|texts| {
+            json!({"labels": texts.iter().map(|t| label(t)).collect::<Vec<_>>(), "confidence": 0.95,
+                   "reason": "Dicono la stessa cosa"})
+        })
+        .collect();
+    json!({ "groups": groups })
+}
+
+fn responder(answer: Arc<Mutex<CopiesAnswer>>) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    move |request| match step(request).as_str() {
+        "meeting_summary" => chat(&json!({
+            "title": "Riunione",
+            "summary": "Il team fa il punto sul lancio di Orsa e sulle prossime scadenze.",
+            "key_points": [{"text": "Punto della situazione.", "time": "00:00:01"}]
+        })),
+        "assignment" => {
+            let system = message(request, 0);
+            let line = system
+                .lines()
+                .find(|l| l.starts_with("- p") && l.contains(": Orsa"))
+                .expect("Orsa is listed");
+            let id = line[2..].split(':').next().unwrap().to_owned();
+            chat(
+                &json!({"assignments": [{"project_id": id, "confidence": 0.95,
+                         "reason": "Il progetto è citato in modo esplicito."}],
+                         "decision_confidence": 0.9, "new_project": null}),
+            )
+        }
+        "extraction" => {
+            // Each part gets the items it quotes.
+            let user = message(request, 1);
+            let mut items = extraction_items();
+            for list in items.as_object_mut().unwrap().values_mut() {
+                list.as_array_mut()
+                    .unwrap()
+                    .retain(|i| user.contains(i["evidence"].as_str().unwrap()));
+            }
+            chat(&items)
+        }
+        "filter" => {
+            let user = message(request, 1);
+            let (_, list) = user.split_once("\nCANDIDATES\n").unwrap();
+            let candidates: Value = serde_json::from_str(list).unwrap();
+            let keep = |kind: &str| -> Vec<Value> {
+                candidates[kind]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| {
+                        json!({"index": c["index"], "keep": true,
+                                    "reason": "Impegno chiaro.", "confidence": 0.9})
+                    })
+                    .collect()
+            };
+            chat(&json!({"actions": keep("actions"), "requirements": keep("requirements")}))
+        }
+        "linking" => chat(&json!({"links": []})),
+        "copies" => match answer.lock().unwrap().clone() {
+            CopiesAnswer::Groups(answer) => chat(&groups(request, &answer)),
+            CopiesAnswer::Fails => Reply::json(500, "{\"error\": \"down\"}"),
+            CopiesAnswer::Cut => chat_finished("{\"groups\": [{\"labels\": [\"i1\"", "length"),
+        },
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+// --- The app ---
+
+struct Events(Receiver<JobEvent>);
+
+impl Events {
+    fn sink() -> (Arc<dyn EventSink>, Self) {
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        let sink = move |event: JobEvent| {
+            let _ = tx.lock().unwrap().send(event);
+        };
+        (Arc::new(sink), Self(rx))
+    }
+
+    /// Waits until a curate job finishes.
+    #[track_caller]
+    fn curation_done(&self) {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let event = self.0.recv_timeout(left).expect("the curation finishes");
+            if event.job.kind == JobKind::Curate && event.progress.is_none() {
+                match event.job.state {
+                    JobState::Done => return,
+                    JobState::Failed => panic!("the curation failed: {:?}", event.job),
+                    JobState::Queued if event.job.error_code.is_some() => {
+                        panic!("the curation waits: {:?}", event.job)
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// A library with the project Orsa, a meeting on it and the fake model, and the reports
+/// of the curator's runs.
+struct App {
+    _dir: TempDir,
+    server: MockServer,
+    reads: Cell<usize>,
+    answer: Arc<Mutex<CopiesAnswer>>,
+    library: SharedLibrary,
+    secrets: Arc<MemorySecrets>,
+    reports: Arc<Mutex<Vec<Report>>>,
+    meeting: Id,
+}
+
+impl App {
+    fn new(answer: CopiesAnswer) -> Self {
+        let answer = Arc::new(Mutex::new(answer));
+        let server = MockServer::start_with(responder(Arc::clone(&answer)));
+        let (dir, _clock, mut library) = library();
+        let secrets = Arc::new(MemorySecrets::new());
+        let provider = providers::add_provider(
+            &mut library,
+            secrets.as_ref(),
+            &NewProvider {
+                name: "Mock".into(),
+                base_url: server.url(),
+                needs_key: true,
+            },
+            Some(&Secret::new(KEY)),
+        )
+        .unwrap();
+        library
+            .replace_catalog(
+                provider.id,
+                &[CatalogEntry {
+                    model_id: MODEL.into(),
+                    limits: ModelLimits {
+                        context_tokens: Some(100_000),
+                        max_output_tokens: None,
+                    },
+                }],
+            )
+            .unwrap();
+        for task in [ModelTask::Summary, ModelTask::Extraction] {
+            library.set_task_model(task, provider.id, MODEL).unwrap();
+        }
+        library
+            .apply_change(NewChange::create(
+                Actor::User,
+                TargetKind::Project,
+                json!({"name": "Orsa", "description": "Lancio del nuovo prodotto Orsa."})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ))
+            .unwrap();
+        let meeting = library.create_meeting("it", ManualClock::START).unwrap().id;
+        transcribe(&mut library, meeting);
+        library
+            .set_meeting_status(meeting, MeetingStatus::Ready, Some(60_000))
+            .unwrap();
+        Self {
+            _dir: dir,
+            server,
+            reads: Cell::new(0),
+            answer,
+            library: Arc::new(Mutex::new(library)),
+            secrets,
+            reports: Arc::new(Mutex::new(Vec::new())),
+            meeting,
+        }
+    }
+
+    /// Reads the meeting (again, after the first time) and waits for the curator.
+    fn read(&self) {
+        if self.reads.get() > 0 {
+            transcribe(&mut lock(&self.library), self.meeting);
+        }
+        self.reads.set(self.reads.get() + 1);
+        let curate = Curate::new(self.secrets.clone(), config())
+            .with_utc_offset(|_| 60)
+            .with_reports({
+                let reports = Arc::clone(&self.reports);
+                move |report: &Report| reports.lock().unwrap().push(report.clone())
+            });
+        let handlers: Vec<Arc<dyn JobHandler>> = vec![
+            Arc::new(Summarize::new(self.secrets.clone(), config())),
+            Arc::new(curate),
+        ];
+        let (sink, events) = Events::sink();
+        let runner = Runner::start(Arc::clone(&self.library), handlers, sink);
+        runner.enqueue(JobKind::Summarize, self.meeting).unwrap();
+        events.curation_done();
+        runner.stop();
+    }
+
+    fn answer(&self, answer: CopiesAnswer) {
+        *self.answer.lock().unwrap() = answer;
+    }
+
+    /// The text and id of the items of `kind`, sorted by text.
+    fn items(&self, kind: ItemKind) -> Vec<(String, Id)> {
+        let mut out: Vec<(String, Id)> = lock(&self.library)
+            .items(&ItemFilter {
+                kind: Some(kind),
+                ..ItemFilter::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.item.text, i.item.id))
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn texts(&self, kind: ItemKind) -> Vec<String> {
+        self.items(kind).into_iter().map(|(text, _)| text).collect()
+    }
+
+    fn last_copies(&self) -> Copies {
+        self.reports.lock().unwrap().last().unwrap().copies.clone()
+    }
+
+    fn copies_requests(&self) -> usize {
+        self.server
+            .requests()
+            .iter()
+            .filter(|r| step(r) == "copies")
+            .count()
+    }
+}
+
+fn transcribe(library: &mut Library, id: Id) {
+    let segments: Vec<NewSegment> = meeting_lines()
+        .into_iter()
+        .enumerate()
+        .map(|(i, text)| NewSegment {
+            role: Role::Others,
+            start_ms: i as i64 * 10_000,
+            end_ms: i as i64 * 10_000 + 8_000,
+            text,
+        })
+        .collect();
+    library
+        .add_transcription(id, "fake-engine", &segments)
+        .unwrap();
+}
+
+fn sorted(texts: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = texts.iter().map(|t| (*t).to_owned()).collect();
+    out.sort();
+    out
+}
+
+fn folded(same_kind: usize, other_kind: usize) -> Folded {
+    Folded {
+        same_kind,
+        other_kind,
+    }
+}
+
+const ALL_ACTIONS: [&str; 5] = [A_PLAN, A_PLAN_RECAP, A_BACKUP, A_MARCO, A_LUCA];
+const ALL_DECISIONS: [&str; 4] = [D_POSTGRES, D_POSTGRES_AGAIN, D_MAILCHIMP, D_NO_MAILCHIMP];
+
+// --- What the step folds ---
+
+#[test]
+fn a_recap_in_other_words_is_folded_into_the_item_said_first() {
+    let app = App::new(CopiesAnswer::Groups(vec![vec![A_PLAN, A_PLAN_RECAP]]));
+    app.read();
+    assert_eq!(app.copies_requests(), 1);
+    assert_eq!(
+        app.texts(ItemKind::Action),
+        sorted(&[A_PLAN, A_BACKUP, A_MARCO, A_LUCA])
+    );
+    assert_eq!(
+        app.last_copies(),
+        Copies {
+            skipped: None,
+            proposed: 1,
+            folded: folded(1, 0),
+            refused: 0
+        }
+    );
+}
+
+#[test]
+fn a_rewording_is_folded() {
+    let app = App::new(CopiesAnswer::Groups(vec![vec![
+        D_POSTGRES_AGAIN,
+        D_POSTGRES,
+    ]]));
+    app.read();
+    assert_eq!(
+        app.texts(ItemKind::Decision),
+        sorted(&[D_POSTGRES, D_MAILCHIMP, D_NO_MAILCHIMP])
+    );
+    assert_eq!(app.last_copies().folded, folded(1, 0));
+}
+
+#[test]
+fn a_requirement_an_action_carries_out_is_folded_into_the_action() {
+    let app = App::new(CopiesAnswer::Groups(vec![vec![R_BACKUP, A_BACKUP]]));
+    app.read();
+    assert!(app.texts(ItemKind::Requirement).is_empty());
+    assert_eq!(app.texts(ItemKind::Action), sorted(&ALL_ACTIONS));
+    assert_eq!(app.last_copies().folded, folded(0, 1));
+}
+
+// --- What the checks refuse ---
+
+#[test]
+fn a_reversal_proposed_as_a_copy_is_refused() {
+    let app = App::new(CopiesAnswer::Groups(vec![vec![
+        D_MAILCHIMP,
+        D_NO_MAILCHIMP,
+    ]]));
+    app.read();
+    assert_eq!(app.texts(ItemKind::Decision), sorted(&ALL_DECISIONS));
+    assert_eq!(
+        app.last_copies(),
+        Copies {
+            skipped: None,
+            proposed: 1,
+            folded: folded(0, 0),
+            refused: 1
+        }
+    );
+}
+
+#[test]
+fn two_owners_proposed_as_a_copy_are_refused() {
+    let app = App::new(CopiesAnswer::Groups(vec![vec![A_MARCO, A_LUCA]]));
+    app.read();
+    assert_eq!(app.items(ItemKind::Action).len(), 5);
+    assert_eq!(app.last_copies().refused, 1);
+    assert_eq!(app.last_copies().folded, folded(0, 0));
+}
+
+#[test]
+fn every_group_is_checked_on_its_own() {
+    let app = App::new(CopiesAnswer::Groups(vec![
+        vec![A_PLAN, A_PLAN_RECAP],
+        vec![D_POSTGRES, D_POSTGRES_AGAIN],
+        vec![A_BACKUP, R_BACKUP],
+        vec![D_MAILCHIMP, D_NO_MAILCHIMP],
+        vec![A_MARCO, A_LUCA],
+    ]));
+    app.read();
+    assert_eq!(
+        app.texts(ItemKind::Action),
+        sorted(&[A_PLAN, A_BACKUP, A_MARCO, A_LUCA])
+    );
+    assert_eq!(
+        app.texts(ItemKind::Decision),
+        sorted(&[D_POSTGRES, D_MAILCHIMP, D_NO_MAILCHIMP])
+    );
+    assert!(app.texts(ItemKind::Requirement).is_empty());
+    assert_eq!(
+        app.last_copies(),
+        Copies {
+            skipped: None,
+            proposed: 5,
+            folded: folded(2, 1),
+            refused: 2
+        }
+    );
+}
+
+// --- Later reads ---
+
+#[test]
+fn an_item_the_user_edited_is_never_folded_away() {
+    // The first read folds nothing: the recap is an item of its own.
+    let app = App::new(CopiesAnswer::Groups(Vec::new()));
+    app.read();
+    assert_eq!(app.texts(ItemKind::Action), sorted(&ALL_ACTIONS));
+    let recap = app
+        .items(ItemKind::Action)
+        .into_iter()
+        .find(|(text, _)| text == A_PLAN_RECAP)
+        .unwrap()
+        .1;
+    lock(&app.library)
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Item,
+            recap,
+            json!({"text": "Paola cura il piano, con la stampa"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        ))
+        .unwrap();
+
+    // The next read proposes it as a copy of the plan: it stays, as the user wrote it.
+    app.answer(CopiesAnswer::Groups(vec![vec![A_PLAN, A_PLAN_RECAP]]));
+    app.read();
+    let actions = app.items(ItemKind::Action);
+    assert_eq!(actions.len(), 5, "{actions:#?}");
+    assert!(actions.contains(&("Paola cura il piano, con la stampa".to_owned(), recap)));
+    assert_eq!(app.last_copies().refused, 1);
+    assert_eq!(app.last_copies().folded, folded(0, 0));
+    let report = app.reports.lock().unwrap().last().unwrap().clone();
+    assert_eq!(report.retracted, 0);
+}
+
+#[test]
+fn a_second_read_folds_the_same_and_brings_nothing_back() {
+    let app = App::new(CopiesAnswer::Groups(vec![
+        vec![A_PLAN, A_PLAN_RECAP],
+        vec![A_BACKUP, R_BACKUP],
+    ]));
+    app.read();
+    let actions = app.items(ItemKind::Action);
+    assert_eq!(actions.len(), 4);
+    assert!(app.items(ItemKind::Requirement).is_empty());
+
+    // The same answer: the same items, none new, none taken back.
+    app.read();
+    assert_eq!(app.items(ItemKind::Action), actions);
+    assert!(app.items(ItemKind::Requirement).is_empty());
+    let report = app.reports.lock().unwrap().last().unwrap().clone();
+    assert_eq!((report.applied, report.retracted), (0, 0), "{report:?}");
+
+    // The model finds no copy this time: the copies come back as the items they went
+    // into, found again by their quotes, not as new items.
+    app.answer(CopiesAnswer::Groups(Vec::new()));
+    app.read();
+    assert_eq!(app.items(ItemKind::Action), actions);
+    let report = app.reports.lock().unwrap().last().unwrap().clone();
+    assert_eq!(report.retracted, 0, "{report:?}");
+    assert_eq!(app.copies_requests(), 3);
+}
+
+// --- When the step makes no call, or its call fails ---
+
+#[test]
+fn a_failed_copies_call_leaves_the_items_as_the_fold_left_them() {
+    let app = App::new(CopiesAnswer::Fails);
+    app.read();
+    assert!(app.copies_requests() >= 1);
+    assert_eq!(app.texts(ItemKind::Action), sorted(&ALL_ACTIONS));
+    assert_eq!(app.texts(ItemKind::Decision), sorted(&ALL_DECISIONS));
+    let copies = app.last_copies();
+    assert!(
+        matches!(copies.skipped, Some(Skipped::Failed(_))),
+        "{copies:?}"
+    );
+    assert_eq!(copies.folded, folded(0, 0));
+}
+
+#[test]
+fn a_cut_copies_reply_leaves_the_items_as_the_fold_left_them() {
+    let app = App::new(CopiesAnswer::Cut);
+    app.read();
+    assert!(app.copies_requests() >= 1);
+    assert_eq!(app.texts(ItemKind::Action), sorted(&ALL_ACTIONS));
+    let copies = app.last_copies();
+    assert!(
+        matches!(copies.skipped, Some(Skipped::Failed(_))),
+        "{copies:?}"
+    );
+}
+
+#[test]
+fn the_copies_call_is_counted_in_the_usage() {
+    let app = App::new(CopiesAnswer::Groups(vec![vec![A_PLAN, A_PLAN_RECAP]]));
+    app.read();
+    let requests = app.server.requests();
+    assert_eq!(app.copies_requests(), 1);
+    let usage = lock(&app.library).usage_since(0).unwrap();
+    assert_eq!(
+        usage.requests,
+        requests.len() as u64,
+        "every call, the copies one too"
+    );
+}

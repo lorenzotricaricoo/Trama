@@ -1,0 +1,422 @@
+{
+ "_comment": "Pairs of items the copies step (#235) may or may not fold: 'copy' is what the model proposed as a copy of 'stays', the item that stays, and 'fold' whether the checks let it fold. Run by crates/core/src/curator/copies/tests.rs; kept here, next to the other cases of the evaluation, so they can be read without the code. 'people' are the names of the people of the source.",
+ "cases": [
+  {
+   "why": "a recap of an action, the owner said in the text",
+   "people": [
+    "Paola Neri"
+   ],
+   "stays": {
+    "type": "action",
+    "text": "Preparare il piano di comunicazione di Orsa",
+    "owner": "Paola Neri",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "copy": {
+    "type": "action",
+    "text": "Paola prepara il piano di comunicazione",
+    "owner": "Paola Neri",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "fold": true
+  },
+  {
+   "why": "a rewording with fewer words",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il pilota si svolge nel negozio di via Mazzini",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Pilota in via Mazzini",
+    "project": null
+   },
+   "fold": true
+  },
+  {
+   "why": "a decision restating a requirement",
+   "people": [],
+   "stays": {
+    "type": "requirement",
+    "text": "Il testo deve essere a 18 punti in ogni schermata",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Usare il testo a 18 punti in ogni schermata",
+    "project": null
+   },
+   "fold": true
+  },
+  {
+   "why": "a requirement carried out by an action",
+   "people": [],
+   "stays": {
+    "type": "action",
+    "text": "Configurare il backup notturno del database",
+    "owner": "Io",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "copy": {
+    "type": "requirement",
+    "text": "Serve il backup notturno del database",
+    "project": null
+   },
+   "fold": true
+  },
+  {
+   "why": "a reversal",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Usiamo Postgres per il portale",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Non usiamo Postgres per il portale",
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "two negations of two words",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Non usiamo Postgres ma MySQL",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Usiamo Postgres, non MySQL",
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "an English reversal",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "We ship the iOS app first",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "We won't ship the iOS app first",
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "two owners",
+   "people": [
+    "Marco Bellini",
+    "Luca Ferri"
+   ],
+   "stays": {
+    "type": "action",
+    "text": "Mandare la stima al cliente",
+    "owner": "Marco Bellini",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "copy": {
+    "type": "action",
+    "text": "Mandare la stima al cliente",
+    "owner": "Luca Ferri",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "an owner and none",
+   "people": [],
+   "stays": {
+    "type": "action",
+    "text": "Mandare la stima al cliente",
+    "owner": "Marco Bellini",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "copy": {
+    "type": "action",
+    "text": "Mandare la stima al cliente",
+    "owner": null,
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "a short form of the owner's name",
+   "people": [
+    "Marco Bellini"
+   ],
+   "stays": {
+    "type": "action",
+    "text": "Mandare la stima al cliente",
+    "owner": "Marco Bellini",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "copy": {
+    "type": "action",
+    "text": "Mandare la stima",
+    "owner": "Marco",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "fold": true
+  },
+  {
+   "why": "two deadlines",
+   "people": [],
+   "stays": {
+    "type": "action",
+    "text": "Mandare la stima al cliente",
+    "owner": "Io",
+    "status": "open",
+    "due_on": "2026-12-11",
+    "project": null
+   },
+   "copy": {
+    "type": "action",
+    "text": "Mandare la stima",
+    "owner": "Io",
+    "status": "open",
+    "due_on": "2026-12-18",
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "a deadline on one side only",
+   "people": [],
+   "stays": {
+    "type": "action",
+    "text": "Mandare la stima al cliente",
+    "owner": "Io",
+    "status": "open",
+    "due_on": "2026-12-11",
+    "project": null
+   },
+   "copy": {
+    "type": "action",
+    "text": "Mandare la stima",
+    "owner": "Io",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "fold": true
+  },
+  {
+   "why": "done and open",
+   "people": [],
+   "stays": {
+    "type": "action",
+    "text": "Mandare la stima al cliente",
+    "owner": "Io",
+    "status": "closed",
+    "due_on": null,
+    "project": null
+   },
+   "copy": {
+    "type": "action",
+    "text": "Mandare la stima al cliente",
+    "owner": "Io",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "two numbers",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il lancio è fissato al 12 maggio",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Lancio al 19 maggio",
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "a number the item that stays does not say",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il lancio è a maggio",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Lancio il 12 maggio",
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "another place",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il pilota si fa a Milano",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il pilota si fa a Roma",
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "another month",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il lancio è a maggio",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il lancio slitta a giugno",
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "a scope word of its own",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il pilota si fa a Milano e Roma",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il pilota si fa solo a Milano",
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "a recap that drops a detail",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il pilota si fa a Milano e Roma",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Pilota a Milano",
+    "project": null
+   },
+   "fold": true
+  },
+  {
+   "why": "an action and a decision",
+   "people": [],
+   "stays": {
+    "type": "action",
+    "text": "Migrare i dati a MySQL",
+    "owner": "Io",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Migriamo i dati a MySQL",
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "an open question and a requirement",
+   "people": [],
+   "stays": {
+    "type": "requirement",
+    "text": "Serve un ambiente di test",
+    "project": null
+   },
+   "copy": {
+    "type": "open_question",
+    "text": "Serve un ambiente di test?",
+    "project": null
+   },
+   "fold": false
+  },
+  {
+   "why": "two projects",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Usiamo Postgres",
+    "project": "p1"
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Usiamo Postgres",
+    "project": "p2"
+   },
+   "fold": false
+  },
+  {
+   "why": "a project on one side only",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Usiamo Postgres per i dati",
+    "project": "p1"
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Usiamo Postgres",
+    "project": null
+   },
+   "fold": true
+  },
+  {
+   "why": "a person named in the copy only",
+   "people": [
+    "Giulia Conti"
+   ],
+   "stays": {
+    "type": "decision",
+    "text": "Il report va mandato ogni lunedì",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Giulia manda il report ogni lunedì",
+    "project": null
+   },
+   "fold": false
+  }
+ ]
+}

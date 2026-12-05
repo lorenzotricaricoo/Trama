@@ -140,6 +140,73 @@ pub struct Report {
     pub halvings: u32,
     /// Copies the curation folded away ([`super::Curation::folded`]); the job sets it.
     pub folded: super::Folded,
+    /// What the copies step did ([`super::Curation::copies`]); the job sets it.
+    pub copies: super::Copies,
+}
+
+/// The items earlier runs on a source recorded, and those the user undid, for the copies
+/// step (#235): a candidate that is one of them (the same kind with the same text, or a
+/// quote that holds the other, as [`Applier::find_previous`] finds them first) is never
+/// folded away into another item, so a later read never takes back, through that step,
+/// an item the user may have edited.
+pub(crate) struct EarlierItems {
+    keys: HashMap<(ItemKind, String), Id>,
+    /// Each item's kind and folded quotes.
+    quotes: Vec<(Id, ItemKind, Vec<String>)>,
+}
+
+impl EarlierItems {
+    pub(crate) fn of(library: &Library, source_id: Id) -> Result<Self> {
+        let mut keys = HashMap::new();
+        let mut quotes = Vec::new();
+        for item in library.items_from_source(source_id)? {
+            for key in item_keys(library, &item)? {
+                keys.entry(key).or_insert(item.id);
+            }
+            let said = library
+                .item(item.id)?
+                .evidence
+                .into_iter()
+                .filter(|e| e.role == EvidenceRole::Opened)
+                .map(|e| fold_name(&e.quote))
+                .collect();
+            quotes.push((item.id, item.kind, said));
+        }
+        for item in library.undone_items_from_source(source_id)? {
+            for key in item_keys(library, &item)? {
+                keys.entry(key).or_insert(item.id);
+            }
+            // Undone, its quotes are no longer shown: those its creation added.
+            let said = match library.history(TargetKind::Item, item.id)?.first() {
+                Some(created) => library
+                    .change_evidence(created.id)?
+                    .into_iter()
+                    .filter(|e| e.role == EvidenceRole::Opened)
+                    .map(|e| fold_name(&e.quote))
+                    .collect(),
+                None => Vec::new(),
+            };
+            quotes.push((item.id, item.kind, said));
+        }
+        Ok(Self { keys, quotes })
+    }
+
+    /// The earlier item `item` is, if any.
+    pub(crate) fn find(&self, item: &ProposedItem) -> Option<Id> {
+        let quote = fold_name(&item.evidence.quote);
+        [
+            (item.kind, fold_name(&item.text)),
+            (item.kind, quote.clone()),
+        ]
+        .iter()
+        .find_map(|key| self.keys.get(key).copied())
+        .or_else(|| {
+            self.quotes
+                .iter()
+                .find(|(_, kind, said)| *kind == item.kind && said.iter().any(|q| holds(q, &quote)))
+                .map(|(id, _, _)| *id)
+        })
+    }
 }
 
 /// Applies a run of the curator to the library. See the module documentation.
@@ -1726,7 +1793,12 @@ impl<'a, 'l> Applier<'a, 'l> {
         let mut change = self.by_this_run(
             NewChange::create(Actor::Curator, TargetKind::Item, after)
                 .with_id(new_id())
-                .with_evidence(vec![self.evidence(&item.evidence, EvidenceRole::Opened)]),
+                .with_evidence(
+                    std::iter::once(&item.evidence)
+                        .chain(&item.also_said)
+                        .map(|said| self.evidence(said, EvidenceRole::Opened))
+                        .collect(),
+                ),
             item.confidence,
         );
         change.depends_on_id = depends_on;
