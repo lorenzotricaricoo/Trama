@@ -1,14 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import {
-  Button,
-  Dialog,
-  Heading,
-  Modal,
-  ModalOverlay,
-  ToggleButton,
-  ToggleButtonGroup,
-  type Key,
-} from 'react-aria-components';
+import { Button, Heading, ToggleButton, ToggleButtonGroup, type Key } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
 import { useSourceFormat } from '../screens/sources';
@@ -32,6 +23,7 @@ import type { KnowledgeKind } from './useKnowledgeRevision';
 import { EmptyState } from '../ui/EmptyState';
 import { ReadFailed } from '../ui/ReadFailed';
 import { formatClock, localMidnight, useDateFormats, useDay, useLocalDay } from '../i18n/dates';
+import { ModalDialog } from '../ui/Dialog';
 
 type Filter = 'all' | 'curator' | 'mine';
 
@@ -98,76 +90,71 @@ export function HistoryDrawer({
   };
 
   return (
-    <ModalOverlay
-      className="hd-overlay"
+    <ModalDialog
+      kind="hd"
+      dialogClassName="hd-drawer"
+      label={t('history-title')}
       isOpen={isOpen}
-      isDismissable
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+      onClose={onClose}
     >
-      <Modal className="hd-modal">
-        <Dialog className="hd-drawer" aria-label={t('history-title')}>
-          <header className="hd-head">
-            {icon}
-            <div className="hd-ht">
-              <Heading slot="title" className="hd-title">
-                {t('history-title')}
-              </Heading>
-              <p className="hd-sub">
-                {t('history-subtitle', { name: page.name, count: all.length, mine })}
-              </p>
-            </div>
-            <Hint label={t('history-close')} placement="bottom">
-              <IconButton icon={XIcon} label={t('history-close')} onPress={onClose} />
-            </Hint>
-          </header>
-          <div className="hd-filters">
-            <ToggleButtonGroup
-              className="seg"
-              aria-label={t('history-filter')}
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={[filter]}
-              onSelectionChange={(keys) => {
-                const [picked] = [...keys] as Key[];
-                if (picked) setFilter(picked as Filter);
-              }}
-            >
-              {filters.map((option) => (
-                <ToggleButton key={option.id} id={option.id} className="seg-item">
-                  {option.label}
-                  <span className="seg-count">{option.count}</span>
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
-          </div>
-          <div className="hd-list">
-            {failed ? (
-              <ReadFailed title={t('history-load-failed')} onRetry={query.retry} />
-            ) : entries === null ? null : shown.length === 0 ? (
-              <EmptyState
-                variant="tile"
-                prefix="hd"
-                title={t('history-empty-title')}
-                body={t('history-empty-body')}
-              />
-            ) : (
-              <HistoryRows
-                entries={shown}
-                busy={busy}
-                onToggle={toggle}
-                onOpenCitation={onOpenCitation}
-              />
-            )}
-          </div>
-          <footer className="hd-foot">
-            <InfoIcon aria-hidden />
-            <span>{t('history-footer')}</span>
-          </footer>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+      <header className="hd-head">
+        {icon}
+        <div className="hd-ht">
+          <Heading slot="title" className="hd-title">
+            {t('history-title')}
+          </Heading>
+          <p className="hd-sub">
+            {t('history-subtitle', { name: page.name, count: all.length, mine })}
+          </p>
+        </div>
+        <Hint label={t('history-close')} placement="bottom">
+          <IconButton icon={XIcon} label={t('history-close')} onPress={onClose} />
+        </Hint>
+      </header>
+      <div className="hd-filters">
+        <ToggleButtonGroup
+          className="seg"
+          aria-label={t('history-filter')}
+          selectionMode="single"
+          disallowEmptySelection
+          selectedKeys={[filter]}
+          onSelectionChange={(keys) => {
+            const [picked] = [...keys] as Key[];
+            if (picked) setFilter(picked as Filter);
+          }}
+        >
+          {filters.map((option) => (
+            <ToggleButton key={option.id} id={option.id} className="seg-item">
+              {option.label}
+              <span className="seg-count">{option.count}</span>
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      </div>
+      <div className="hd-list">
+        {failed ? (
+          <ReadFailed title={t('history-load-failed')} onRetry={query.retry} />
+        ) : entries === null ? null : shown.length === 0 ? (
+          <EmptyState
+            variant="tile"
+            prefix="hd"
+            title={t('history-empty-title')}
+            body={t('history-empty-body')}
+          />
+        ) : (
+          <HistoryRows
+            entries={shown}
+            busy={busy}
+            onToggle={toggle}
+            onOpenCitation={onOpenCitation}
+          />
+        )}
+      </div>
+      <footer className="hd-foot">
+        <InfoIcon aria-hidden />
+        <span>{t('history-footer')}</span>
+      </footer>
+    </ModalDialog>
   );
 }
 

@@ -6,7 +6,6 @@ import { errorCode } from '../recording/errors';
 import { useCoreQuery } from '../knowledge/useCoreQuery';
 import { useBusyRows } from '../knowledge/useBusyRows';
 import { useSourceFormat } from '../screens/sources';
-import { ConfirmDialog } from '../settings/ui';
 import '../settings/settings.css';
 import type { ShowNotice } from '../shell/Notice';
 import {
@@ -20,6 +19,7 @@ import {
 import { EmptyState } from '../ui/EmptyState';
 import { deleteSourceForGood, listTrash, restoreSource, type TrashedSource } from './api';
 import './trash.css';
+import { ConfirmDialog } from '../ui/Dialog';
 
 /** Days left from which the date it goes for good is shown as a warning. */
 const SOON_DAYS = 3;

@@ -7,6 +7,7 @@ import '../settings/settings.css';
 import { KEY_SYMBOLS } from '../shell/shortcuts';
 import { ArrowSquareOutIcon, TrashIcon } from '../ui/icons';
 import './trash.css';
+import '../ui/controls.css';
 
 /** Where the context menu of a row opens, and for which source. */
 export interface ContextMenuAt {

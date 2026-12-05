@@ -28,7 +28,7 @@ import {
   useMeetingLanguageOptions,
   useModelStatus,
 } from '../settings/TranscriptionSection';
-import { ErrorText, Group, SelectField } from '../settings/ui';
+import { ErrorText } from '../settings/ui';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -50,6 +50,8 @@ import { onboardingApi, type Permission, type PrivacyPane } from './api';
 import './onboarding.css';
 import { DONE, nextStep, previousStep, STEP_ICONS, STEPS, stepIndex, type Step } from './steps';
 import trayIcon from '../../src-tauri/icons/tray/tray.png';
+import { Group, SelectField } from '../ui/Fields';
+import '../ui/controls.css';
 
 /** The Dock icons of each accent (Ordito), as on macOS while Trama is open. */
 const APP_ICONS = import.meta.glob<string>('../../src-tauri/icons/dock/*.png', {

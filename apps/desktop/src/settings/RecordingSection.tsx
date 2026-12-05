@@ -4,7 +4,10 @@ import { useI18n } from '../i18n/I18nProvider';
 import { formatShortcut, shortcutFromEvent } from '../shell/shortcuts';
 import { ArrowsClockwiseIcon, MicrophoneIcon } from '../ui/icons';
 import { api, errorCode, type AppSettings, type InputDevices } from './api';
-import { ErrorText, Group, Row } from './ui';
+import { ErrorText } from './ui';
+import { Group, Row } from '../ui/Fields';
+import './settings.css';
+import '../ui/controls.css';
 
 const SYSTEM_DEFAULT = '';
 

@@ -27,6 +27,8 @@ import { useChangeNotice } from './useChangeNotice';
 import { useCoreQuery, useReadAgainOn } from './useCoreQuery';
 import type { KnowledgeKind } from './useKnowledgeRevision';
 import { formatClock } from '../i18n/dates';
+import './knowledge.css';
+import '../ui/controls.css';
 
 /**
  * What a source's curator column shows: it reads again when one of them changes. Not

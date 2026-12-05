@@ -1,14 +1,6 @@
 import { motion } from 'motion/react';
 import { useState } from 'react';
-import {
-  Button,
-  Dialog,
-  Heading,
-  ListBox,
-  ListBoxItem,
-  Modal,
-  ModalOverlay,
-} from 'react-aria-components';
+import { Button, Heading, ListBox, ListBoxItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
 import { Hint } from '../ui/Hint';
@@ -31,6 +23,8 @@ import { rise } from './Tile';
 import { READ_ONCE, useCoreQuery } from './useCoreQuery';
 import type { KnowledgeKind } from './useKnowledgeRevision';
 import { useDateFormats, useDay } from '../i18n/dates';
+import { ModalDialog } from '../ui/Dialog';
+import './knowledge.css';
 
 interface OverviewProps {
   overview: OverviewData | null;
@@ -226,105 +220,99 @@ export function PageVersionsDialog({
   const selectedRow = rows.state === 'ready' ? rows.rows.find((row) => row.id === selected) : null;
   const shown = version && version !== 'failed' && version.overview.versionId === selected;
   return (
-    <ModalOverlay
-      className="hd-overlay"
-      isOpen
-      isDismissable
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+    <ModalDialog
+      kind="hd"
+      dialogClassName="hd-drawer"
+      label={t('overview-versions-title', { name })}
+      onClose={onClose}
     >
-      <Modal className="hd-modal">
-        <Dialog className="hd-drawer" aria-label={t('overview-versions-title', { name })}>
-          <header className="hd-head">
-            <div className="hd-ht">
-              <Heading slot="title" className="hd-title">
-                {t('overview-versions-heading')}
-              </Heading>
-              <p className="hd-sub">{name}</p>
-            </div>
-            <Hint label={t('overview-versions-close')} placement="bottom">
-              <IconButton icon={XIcon} label={t('overview-versions-close')} onPress={onClose} />
-            </Hint>
-          </header>
-          {rows.state === 'failed' ? (
-            <p className="hd-empty" role="alert">
-              {t('overview-versions-failed')}
-            </p>
-          ) : (
-            <>
-              <ListBox
-                // Mounted again once the versions are read, so the keyboard lands on the current one.
-                key={rows.state}
-                autoFocus={rows.state === 'ready'}
-                aria-label={t('overview-versions-list')}
-                className="ov-list"
-                selectionMode="single"
-                selectionBehavior="replace"
-                disallowEmptySelection
-                selectedKeys={[selected]}
-                onSelectionChange={(keys) => {
-                  if (keys === 'all') return;
-                  const [key] = [...keys];
-                  if (typeof key === 'string') setSelected(key);
-                }}
-                items={rows.state === 'ready' ? rows.rows : []}
+      <header className="hd-head">
+        <div className="hd-ht">
+          <Heading slot="title" className="hd-title">
+            {t('overview-versions-heading')}
+          </Heading>
+          <p className="hd-sub">{name}</p>
+        </div>
+        <Hint label={t('overview-versions-close')} placement="bottom">
+          <IconButton icon={XIcon} label={t('overview-versions-close')} onPress={onClose} />
+        </Hint>
+      </header>
+      {rows.state === 'failed' ? (
+        <p className="hd-empty" role="alert">
+          {t('overview-versions-failed')}
+        </p>
+      ) : (
+        <>
+          <ListBox
+            // Mounted again once the versions are read, so the keyboard lands on the current one.
+            key={rows.state}
+            autoFocus={rows.state === 'ready'}
+            aria-label={t('overview-versions-list')}
+            className="ov-list"
+            selectionMode="single"
+            selectionBehavior="replace"
+            disallowEmptySelection
+            selectedKeys={[selected]}
+            onSelectionChange={(keys) => {
+              if (keys === 'all') return;
+              const [key] = [...keys];
+              if (typeof key === 'string') setSelected(key);
+            }}
+            items={rows.state === 'ready' ? rows.rows : []}
+          >
+            {(row) => (
+              <ListBoxItem
+                id={row.id}
+                className="ov-row"
+                textValue={t('overview-version', { number: row.number })}
               >
-                {(row) => (
-                  <ListBoxItem
-                    id={row.id}
-                    className="ov-row"
-                    textValue={t('overview-version', { number: row.number })}
-                  >
-                    <span className="ov-row-n">
-                      {t('overview-version', { number: row.number })}
-                      {row.id === currentId && (
-                        <span className="ov-current">{t('overview-version-current')}</span>
-                      )}
-                    </span>
-                    <span className="pj-meta">
-                      {moment.format(row.writtenAt)} ·{' '}
-                      {t('overview-version-statements', { count: row.sentences })}
-                    </span>
-                  </ListBoxItem>
-                )}
-              </ListBox>
-              <div className="ov-read" aria-live="polite">
-                {version === 'failed' ? (
-                  <p className="hd-empty" role="alert">
-                    {t('overview-versions-failed')}
+                <span className="ov-row-n">
+                  {t('overview-version', { number: row.number })}
+                  {row.id === currentId && (
+                    <span className="ov-current">{t('overview-version-current')}</span>
+                  )}
+                </span>
+                <span className="pj-meta">
+                  {moment.format(row.writtenAt)} ·{' '}
+                  {t('overview-version-statements', { count: row.sentences })}
+                </span>
+              </ListBoxItem>
+            )}
+          </ListBox>
+          <div className="ov-read" aria-live="polite">
+            {version === 'failed' ? (
+              <p className="hd-empty" role="alert">
+                {t('overview-versions-failed')}
+              </p>
+            ) : shown ? (
+              <>
+                <p className="pj-wiki-meta">
+                  <SparkleIcon aria-hidden />
+                  <span>
+                    {t('overview-version-written', {
+                      model: version.overview.model,
+                      date: moment.format(version.overview.writtenAt),
+                    })}
+                  </span>
+                </p>
+                {version.overview.sentences.length === 0 ? (
+                  <p className="pj-none">
+                    {selectedRow?.sentences === 0
+                      ? t('overview-version-empty')
+                      : t('overview-version-gone')}
                   </p>
-                ) : shown ? (
-                  <>
-                    <p className="pj-wiki-meta">
-                      <SparkleIcon aria-hidden />
-                      <span>
-                        {t('overview-version-written', {
-                          model: version.overview.model,
-                          date: moment.format(version.overview.writtenAt),
-                        })}
-                      </span>
-                    </p>
-                    {version.overview.sentences.length === 0 ? (
-                      <p className="pj-none">
-                        {selectedRow?.sentences === 0
-                          ? t('overview-version-empty')
-                          : t('overview-version-gone')}
-                      </p>
-                    ) : (
-                      <Statements
-                        sections={version.overview.sections}
-                        sources={version.sources}
-                        onOpen={onOpenCitation}
-                      />
-                    )}
-                  </>
-                ) : null}
-              </div>
-            </>
-          )}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+                ) : (
+                  <Statements
+                    sections={version.overview.sections}
+                    sources={version.sources}
+                    onOpen={onOpenCitation}
+                  />
+                )}
+              </>
+            ) : null}
+          </div>
+        </>
+      )}
+    </ModalDialog>
   );
 }

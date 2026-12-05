@@ -36,6 +36,7 @@ import { ProjectChips } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
 import { useSourceFormat } from './sources';
 import { dateFormats, formatClock, localMidnight, useLocalDay } from '../i18n/dates';
+import '../knowledge/knowledge.css';
 
 interface HomeScreenProps {
   /** The background jobs: those the user can stop are listed with *Cancel* (#200). */

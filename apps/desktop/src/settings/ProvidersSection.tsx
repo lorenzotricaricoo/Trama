@@ -2,14 +2,11 @@ import { Fragment, useState } from 'react';
 import {
   Button,
   Checkbox,
-  Dialog,
   Form,
   Heading,
   Input,
   Label,
   Meter,
-  Modal,
-  ModalOverlay,
   NumberField,
   Text,
   TextField,
@@ -44,7 +41,11 @@ import {
   type TaskModel,
 } from './api';
 import type { UpdateLibrary } from './SettingsScreen';
-import { ConfirmDialog, ErrorText, Group, Row, SelectField, ToggleRow } from './ui';
+import { ErrorText, ToggleRow } from './ui';
+import { Group, Row, SelectField } from '../ui/Fields';
+import { ConfirmDialog, ModalDialog } from '../ui/Dialog';
+import './settings.css';
+import '../ui/controls.css';
 
 /** Currencies offered for prices and the budget; amounts are never converted. */
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD'] as const;
@@ -597,93 +598,82 @@ function ModelDialog({
   };
 
   return (
-    <ModalOverlay
-      className="set-overlay"
-      isOpen={model !== null}
-      isDismissable
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <Modal className="set-modal">
-        <Dialog className="set-dialog">
-          <Heading slot="title" className="set-dialog-title">
-            {existing
-              ? t('settings-model-dialog-edit', { model: existing.modelId })
-              : t('settings-model-dialog-add')}
-          </Heading>
-          <Form
-            className="set-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
+    <ModalDialog isOpen={model !== null} onClose={onClose}>
+      <Heading slot="title" className="set-dialog-title">
+        {existing
+          ? t('settings-model-dialog-edit', { model: existing.modelId })
+          : t('settings-model-dialog-add')}
+      </Heading>
+      <Form
+        className="set-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        {!existing && (
+          <TextField
+            className="set-field"
+            value={modelId}
+            onChange={setModelId}
+            isRequired
+            autoFocus
           >
-            {!existing && (
-              <TextField
-                className="set-field"
-                value={modelId}
-                onChange={setModelId}
-                isRequired
-                autoFocus
-              >
-                <Label className="set-field-label">{t('settings-model-id')}</Label>
-                <Input className="set-input set-mono" />
-              </TextField>
-            )}
-            <div className="set-form-grid">
-              <OptionalNumber
-                label={t('settings-model-context')}
-                description={
-                  existing?.catalogContextTokens
-                    ? t('settings-model-from-catalog', { value: existing.catalogContextTokens })
-                    : undefined
-                }
-                value={context}
-                onChange={setContext}
-                formatOptions={tokens}
-                minValue={1}
-                autoFocus={Boolean(existing)}
-              />
-              <OptionalNumber
-                label={t('settings-model-output')}
-                description={
-                  existing?.catalogMaxOutputTokens
-                    ? t('settings-model-from-catalog', { value: existing.catalogMaxOutputTokens })
-                    : undefined
-                }
-                value={output}
-                onChange={setOutput}
-                formatOptions={tokens}
-                minValue={1}
-              />
-              <OptionalNumber
-                label={t('settings-model-input-price')}
-                value={input}
-                onChange={setInput}
-                formatOptions={money}
-              />
-              <OptionalNumber
-                label={t('settings-model-output-price')}
-                value={reply}
-                onChange={setReply}
-                formatOptions={money}
-              />
-            </div>
-            <p className="set-field-desc">{t('settings-model-dialog-hint')}</p>
-            <ErrorText code={error} />
-            <div className="set-dialog-actions">
-              <Button className="set-btn" onPress={onClose}>
-                {t('settings-cancel')}
-              </Button>
-              <Button className="set-btn" data-variant="primary" type="submit">
-                {t('settings-save')}
-              </Button>
-            </div>
-          </Form>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+            <Label className="set-field-label">{t('settings-model-id')}</Label>
+            <Input className="set-input set-mono" />
+          </TextField>
+        )}
+        <div className="set-form-grid">
+          <OptionalNumber
+            label={t('settings-model-context')}
+            description={
+              existing?.catalogContextTokens
+                ? t('settings-model-from-catalog', { value: existing.catalogContextTokens })
+                : undefined
+            }
+            value={context}
+            onChange={setContext}
+            formatOptions={tokens}
+            minValue={1}
+            autoFocus={Boolean(existing)}
+          />
+          <OptionalNumber
+            label={t('settings-model-output')}
+            description={
+              existing?.catalogMaxOutputTokens
+                ? t('settings-model-from-catalog', { value: existing.catalogMaxOutputTokens })
+                : undefined
+            }
+            value={output}
+            onChange={setOutput}
+            formatOptions={tokens}
+            minValue={1}
+          />
+          <OptionalNumber
+            label={t('settings-model-input-price')}
+            value={input}
+            onChange={setInput}
+            formatOptions={money}
+          />
+          <OptionalNumber
+            label={t('settings-model-output-price')}
+            value={reply}
+            onChange={setReply}
+            formatOptions={money}
+          />
+        </div>
+        <p className="set-field-desc">{t('settings-model-dialog-hint')}</p>
+        <ErrorText code={error} />
+        <div className="set-dialog-actions">
+          <Button className="set-btn" onPress={onClose}>
+            {t('settings-cancel')}
+          </Button>
+          <Button className="set-btn" data-variant="primary" type="submit">
+            {t('settings-save')}
+          </Button>
+        </div>
+      </Form>
+    </ModalDialog>
   );
 }
 
@@ -723,83 +713,72 @@ function ProviderDialog({
   };
 
   return (
-    <ModalOverlay
-      className="set-overlay"
-      isOpen={provider !== null}
-      isDismissable
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <Modal className="set-modal">
-        <Dialog className="set-dialog">
-          <Heading slot="title" className="set-dialog-title">
-            {existing
-              ? t('settings-provider-dialog-edit', { name: existing.name })
-              : t('settings-provider-dialog-add')}
-          </Heading>
-          <Form
-            className="set-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
+    <ModalDialog isOpen={provider !== null} onClose={onClose}>
+      <Heading slot="title" className="set-dialog-title">
+        {existing
+          ? t('settings-provider-dialog-edit', { name: existing.name })
+          : t('settings-provider-dialog-add')}
+      </Heading>
+      <Form
+        className="set-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <TextField className="set-field" value={name} onChange={setName} isRequired autoFocus>
+          <Label className="set-field-label">{t('settings-provider-name')}</Label>
+          <Input className="set-input" />
+        </TextField>
+        <TextField
+          className="set-field"
+          value={baseUrl}
+          onChange={setBaseUrl}
+          isRequired
+          type="url"
+        >
+          <Label className="set-field-label">{t('settings-provider-url')}</Label>
+          <Input className="set-input set-mono" spellCheck={false} />
+          <Text slot="description" className="set-field-desc">
+            {t('settings-provider-url-desc')}
+          </Text>
+        </TextField>
+        {!existing && (
+          <Checkbox className="set-check" isSelected={needsKey} onChange={setNeedsKey}>
+            <span className="set-check-box" aria-hidden>
+              {needsKey && <CheckIcon weight="bold" />}
+            </span>
+            {t('settings-provider-needs-key')}
+          </Checkbox>
+        )}
+        {needsKey && (
+          <TextField
+            className="set-field"
+            value={apiKey}
+            onChange={setApiKey}
+            type="password"
+            autoComplete="off"
           >
-            <TextField className="set-field" value={name} onChange={setName} isRequired autoFocus>
-              <Label className="set-field-label">{t('settings-provider-name')}</Label>
-              <Input className="set-input" />
-            </TextField>
-            <TextField
-              className="set-field"
-              value={baseUrl}
-              onChange={setBaseUrl}
-              isRequired
-              type="url"
-            >
-              <Label className="set-field-label">{t('settings-provider-url')}</Label>
-              <Input className="set-input set-mono" spellCheck={false} />
-              <Text slot="description" className="set-field-desc">
-                {t('settings-provider-url-desc')}
-              </Text>
-            </TextField>
-            {!existing && (
-              <Checkbox className="set-check" isSelected={needsKey} onChange={setNeedsKey}>
-                <span className="set-check-box" aria-hidden>
-                  {needsKey && <CheckIcon weight="bold" />}
-                </span>
-                {t('settings-provider-needs-key')}
-              </Checkbox>
-            )}
-            {needsKey && (
-              <TextField
-                className="set-field"
-                value={apiKey}
-                onChange={setApiKey}
-                type="password"
-                autoComplete="off"
-              >
-                <Label className="set-field-label">{t('settings-provider-key')}</Label>
-                <Input className="set-input set-mono" spellCheck={false} />
-                <Text slot="description" className="set-field-desc">
-                  {existing?.hasKey
-                    ? t('settings-provider-key-replace')
-                    : t('settings-provider-key-desc')}
-                </Text>
-              </TextField>
-            )}
-            <ErrorText code={error} />
-            <div className="set-dialog-actions">
-              <Button className="set-btn" onPress={onClose}>
-                {t('settings-cancel')}
-              </Button>
-              <Button className="set-btn" data-variant="primary" type="submit" isPending={saving}>
-                {existing ? t('settings-save') : t('settings-provider-add-confirm')}
-              </Button>
-            </div>
-          </Form>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+            <Label className="set-field-label">{t('settings-provider-key')}</Label>
+            <Input className="set-input set-mono" spellCheck={false} />
+            <Text slot="description" className="set-field-desc">
+              {existing?.hasKey
+                ? t('settings-provider-key-replace')
+                : t('settings-provider-key-desc')}
+            </Text>
+          </TextField>
+        )}
+        <ErrorText code={error} />
+        <div className="set-dialog-actions">
+          <Button className="set-btn" onPress={onClose}>
+            {t('settings-cancel')}
+          </Button>
+          <Button className="set-btn" data-variant="primary" type="submit" isPending={saving}>
+            {existing ? t('settings-save') : t('settings-provider-add-confirm')}
+          </Button>
+        </div>
+      </Form>
+    </ModalDialog>
   );
 }
 

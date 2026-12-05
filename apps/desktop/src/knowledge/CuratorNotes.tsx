@@ -16,6 +16,7 @@ import { Tile } from './Tile';
 import { useChangeNotice } from './useChangeNotice';
 import './history.css';
 import { useDay } from '../i18n/dates';
+import './knowledge.css';
 
 /** What a note is about: the page, or one of its items. */
 export type NoteTargetRef =

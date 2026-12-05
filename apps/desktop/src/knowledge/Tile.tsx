@@ -1,6 +1,7 @@
 import { motion, type Variants } from 'motion/react';
 import type { ReactNode } from 'react';
 import { duration, ease } from '../motion';
+import './knowledge.css';
 
 /** How a tile rises in when its page opens. */
 export const rise: Variants = {

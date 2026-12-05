@@ -52,6 +52,7 @@ import { ProjectChips } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
 import { Highlighted, plainExcerpt, useSourceFormat } from './sources';
 import { formatClock } from '../i18n/dates';
+import '../ui/controls.css';
 
 interface SourcesScreenProps {
   /** The jobs at work: the progress bar of a meeting being transcribed. */

@@ -8,7 +8,10 @@ import { ProfileFields } from '../profile/ProfileFields';
 import { CheckIcon, InfoIcon } from '../ui/icons';
 import { ReadFailed } from '../ui/ReadFailed';
 import { errorCode } from './api';
-import { ErrorText, Group } from './ui';
+import { ErrorText } from './ui';
+import { Group } from '../ui/Fields';
+import './settings.css';
+import '../ui/controls.css';
 
 /** The profile is the person with `isMe`. */
 const PROFILE: readonly KnowledgeKind[] = ['people'];

@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Button, Heading } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
-import { SelectField, type Option } from '../settings/ui';
+import { SelectField, type Option } from '../ui/Fields';
+import { ModalDialog } from '../ui/Dialog';
+import '../ui/controls.css';
 
 interface MergeDialogProps {
   isOpen: boolean;
@@ -34,46 +36,35 @@ export function MergeDialog({
   const [into, setInto] = useState<string | null>(null);
   const chosen = options.some((option) => option.id === into) ? into : null;
   return (
-    <ModalOverlay
-      className="set-overlay"
-      isOpen={isOpen}
-      isDismissable
-      onOpenChange={(open) => {
-        if (!open) onCancel();
-      }}
-    >
-      <Modal className="set-modal">
-        <Dialog className="set-dialog">
-          <Heading slot="title" className="set-dialog-title">
-            {title}
-          </Heading>
-          <div className="set-dialog-body">
-            <p>{body}</p>
-          </div>
-          <SelectField
-            label={intoLabel}
-            options={options}
-            value={chosen}
-            onChange={setInto}
-            placeholder={t('merge-choose')}
-          />
-          <div className="set-dialog-actions">
-            <Button className="set-btn" onPress={onCancel}>
-              {t('settings-cancel')}
-            </Button>
-            <Button
-              className="set-btn"
-              data-variant="primary"
-              isDisabled={chosen === null}
-              onPress={() => {
-                if (chosen !== null) onMerge(chosen);
-              }}
-            >
-              {t('merge-confirm')}
-            </Button>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <ModalDialog isOpen={isOpen} onClose={onCancel}>
+      <Heading slot="title" className="set-dialog-title">
+        {title}
+      </Heading>
+      <div className="set-dialog-body">
+        <p>{body}</p>
+      </div>
+      <SelectField
+        label={intoLabel}
+        options={options}
+        value={chosen}
+        onChange={setInto}
+        placeholder={t('merge-choose')}
+      />
+      <div className="set-dialog-actions">
+        <Button className="set-btn" onPress={onCancel}>
+          {t('settings-cancel')}
+        </Button>
+        <Button
+          className="set-btn"
+          data-variant="primary"
+          isDisabled={chosen === null}
+          onPress={() => {
+            if (chosen !== null) onMerge(chosen);
+          }}
+        >
+          {t('merge-confirm')}
+        </Button>
+      </div>
+    </ModalDialog>
   );
 }

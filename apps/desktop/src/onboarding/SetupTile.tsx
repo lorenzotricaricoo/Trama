@@ -9,6 +9,7 @@ import { WrenchIcon } from '../ui/icons';
 import { onboardingApi, type Permission } from './api';
 import './onboarding.css';
 import type { Step } from './steps';
+import '../ui/controls.css';
 
 /** What the onboarding left for later that recording a meeting needs. */
 export type SetupNeed = 'model' | 'provider' | 'microphone';

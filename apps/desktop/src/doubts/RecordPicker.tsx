@@ -20,6 +20,7 @@ import { MagnifyingGlassIcon, PlusIcon, WarningIcon, XIcon } from '../ui/icons';
 import { ReadFailed } from '../ui/ReadFailed';
 import type { DoubtCard, OtherAnswer, PickRetry } from './api';
 import { folded, type PickKind } from './choices';
+import '../knowledge/knowledge.css';
 
 /** The row that creates a record with the name typed. */
 const NEW_KEY = '\u0000new';

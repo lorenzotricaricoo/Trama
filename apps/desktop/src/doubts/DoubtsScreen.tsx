@@ -46,6 +46,7 @@ import { choices as choicesOf, dragOutcome, pickKind, proposalIndex, type Choice
 import { CardBody, ProjectEditor } from './DoubtCard';
 import { RecordPicker } from './RecordPicker';
 import './doubts.css';
+import '../knowledge/knowledge.css';
 
 /** What the top card shows instead of its answers. */
 type Mode = 'edit' | 'pick';

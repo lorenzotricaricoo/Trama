@@ -17,6 +17,8 @@ import { initials, personName } from './format';
 import { useChangeNotice } from './useChangeNotice';
 import './history.css';
 import { formatClock, useDay } from '../i18n/dates';
+import './knowledge.css';
+import '../ui/controls.css';
 
 /** What the user can do on an action (ADR 0009): close it by hand, write the curator a
  * note about it, open the source it comes from. */

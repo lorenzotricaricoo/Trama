@@ -12,6 +12,7 @@ import { useSourceFormat } from '../screens/sources';
 import type { DoubtCard, ProjectOverrides, ProjectSide } from './api';
 import { question, type Choice } from './choices';
 import { formatClock } from '../i18n/dates';
+import '../knowledge/knowledge.css';
 
 /** Where the source of a card was said: its name, when, and how long for a meeting. */
 function SourceLine({
