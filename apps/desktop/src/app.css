@@ -1989,6 +1989,10 @@ button {
   text-align: center;
 }
 
+.cmd-empty p {
+  margin: 0;
+}
+
 .cmd-empty-title {
   color: var(--ink);
   font-size: 15px;

@@ -3,6 +3,7 @@ import { GridList, GridListItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { duration, ease } from '../motion';
 import { FoldersIcon } from '../ui/icons';
+import { EmptyState } from '../ui/EmptyState';
 import { ReadFailed } from '../ui/ReadFailed';
 import type { ProjectRow } from './api';
 import { ProjectIcon, projectColorClass } from './projectIcons';
@@ -53,13 +54,13 @@ export function ProjectsScreen({
       )}
       {projects !== null &&
         (projects.length === 0 ? (
-          <motion.section className="empty" variants={rise} aria-label={t('projects-empty-title')}>
-            <span className="empty-ic" aria-hidden>
-              <FoldersIcon />
-            </span>
-            <h2 className="empty-title">{t('projects-empty-title')}</h2>
-            <p className="empty-body">{t('projects-empty-body')}</p>
-          </motion.section>
+          <EmptyState
+            variants={rise}
+            label={t('projects-empty-title')}
+            icon={<FoldersIcon />}
+            title={t('projects-empty-title')}
+            body={t('projects-empty-body')}
+          />
         ) : (
           <motion.div className="pj-list-wrap" variants={rise}>
             <GridList

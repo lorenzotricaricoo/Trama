@@ -43,6 +43,7 @@ import {
   WaveformIcon,
   type Icon,
 } from '../ui/icons';
+import { EmptyState } from '../ui/EmptyState';
 import { ReadFailed } from '../ui/ReadFailed';
 import { formatClock } from '../i18n/dates';
 
@@ -314,10 +315,12 @@ export function CommandBar({
                 renderEmptyState={() =>
                   // A failed search is said above: not "no results" too.
                   searchFailed ? null : (
-                    <div className="cmd-empty">
-                      <span className="cmd-empty-title">{t('command-empty-title')}</span>
-                      <span>{t('command-empty-body')}</span>
-                    </div>
+                    <EmptyState
+                      variant="tile"
+                      prefix="cmd"
+                      title={t('command-empty-title')}
+                      body={t('command-empty-body')}
+                    />
                   )
                 }
               >

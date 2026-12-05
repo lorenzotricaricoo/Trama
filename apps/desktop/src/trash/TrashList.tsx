@@ -17,6 +17,7 @@ import {
   WarningIcon,
   WaveformIcon,
 } from '../ui/icons';
+import { EmptyState } from '../ui/EmptyState';
 import { deleteSourceForGood, listTrash, restoreSource, type TrashedSource } from './api';
 import './trash.css';
 
@@ -94,15 +95,16 @@ export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
         <span />
       </div>
       {failed && (
-        <div className="src-empty" role="alert">
-          <span className="empty-ic" aria-hidden>
-            <WarningIcon />
-          </span>
-          <span className="empty-title">{t('sources-trash-failed')}</span>
+        <EmptyState
+          variant="block"
+          role="alert"
+          icon={<WarningIcon />}
+          title={t('sources-trash-failed')}
+        >
           <Button className="btn" onPress={query.retry}>
             {t('sources-trash-retry')}
           </Button>
-        </div>
+        </EmptyState>
       )}
       {rows !== undefined && !failed && (
         <GridList
@@ -111,12 +113,7 @@ export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
           items={rows}
           dependencies={[busy, format.when]}
           renderEmptyState={() => (
-            <div className="src-empty">
-              <span className="empty-ic" aria-hidden>
-                <TrashIcon />
-              </span>
-              <span className="empty-title">{t('sources-trash-empty')}</span>
-            </div>
+            <EmptyState variant="block" icon={<TrashIcon />} title={t('sources-trash-empty')} />
           )}
         >
           {(row) => {

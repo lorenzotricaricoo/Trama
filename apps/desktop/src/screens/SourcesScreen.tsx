@@ -47,6 +47,7 @@ import {
   WaveformIcon,
   XIcon,
 } from '../ui/icons';
+import { EmptyState } from '../ui/EmptyState';
 import { ReadFailed } from '../ui/ReadFailed';
 import { Highlighted, plainExcerpt, useSourceFormat } from './sources';
 import { formatClock } from '../i18n/dates';
@@ -441,13 +442,13 @@ export function SourcesScreen({
       </motion.header>
 
       {library ? (
-        <motion.section className="empty" variants={rise} aria-label={t('sources-empty-title')}>
-          <span className="empty-ic" aria-hidden>
-            <StackIcon />
-          </span>
-          <h2 className="empty-title">{t('sources-empty-title')}</h2>
-          <p className="empty-body">{t('sources-empty-body')}</p>
-        </motion.section>
+        <EmptyState
+          variants={rise}
+          label={t('sources-empty-title')}
+          icon={<StackIcon />}
+          title={t('sources-empty-title')}
+          body={t('sources-empty-body')}
+        />
       ) : (
         <motion.div className="src" variants={rise}>
           <div className="src-frow">
@@ -563,18 +564,16 @@ export function SourcesScreen({
                     open(result.source, moment);
                   }}
                   renderEmptyState={() => (
-                    <div className="src-empty">
-                      <span className="empty-ic" aria-hidden>
-                        <MagnifyingGlassIcon />
-                      </span>
-                      <span className="empty-title">
-                        {t('sources-no-results', { query: found?.words ?? words })}
-                      </span>
-                      <span>{t('sources-no-results-body')}</span>
+                    <EmptyState
+                      variant="block"
+                      icon={<MagnifyingGlassIcon />}
+                      title={t('sources-no-results', { query: found?.words ?? words })}
+                      body={t('sources-no-results-body')}
+                    >
                       <Button className="btn" onPress={reset}>
                         {t('sources-reset')}
                       </Button>
-                    </div>
+                    </EmptyState>
                   )}
                 >
                   {(result) => {
@@ -649,20 +648,22 @@ export function SourcesScreen({
                       if (row) open(row);
                     }}
                     renderEmptyState={() => (
-                      <div className="src-empty">
-                        <span className="empty-title">
-                          {without
+                      <EmptyState
+                        variant="block"
+                        title={
+                          without
                             ? t('sources-none-without-project')
                             : projectId !== null
                               ? t('sources-none-in-project')
-                              : t('sources-none-of-kind')}
-                        </span>
+                              : t('sources-none-of-kind')
+                        }
+                      >
                         {(without || projectId !== null) && (
                           <Button className="btn" onPress={reset}>
                             {t('sources-reset')}
                           </Button>
                         )}
-                      </div>
+                      </EmptyState>
                     )}
                   >
                     {(row) => {

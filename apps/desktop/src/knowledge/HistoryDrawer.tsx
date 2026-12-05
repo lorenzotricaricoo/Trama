@@ -29,6 +29,7 @@ import { COLOR_LABELS, PROJECT_ICONS } from './projectIcons';
 import { useBusyRows } from './useBusyRows';
 import { useCoreQuery } from './useCoreQuery';
 import type { KnowledgeKind } from './useKnowledgeRevision';
+import { EmptyState } from '../ui/EmptyState';
 import { ReadFailed } from '../ui/ReadFailed';
 import { formatClock, localMidnight, useDateFormats, useDay, useLocalDay } from '../i18n/dates';
 
@@ -145,10 +146,12 @@ export function HistoryDrawer({
             {failed ? (
               <ReadFailed title={t('history-load-failed')} onRetry={query.retry} />
             ) : entries === null ? null : shown.length === 0 ? (
-              <div className="hd-empty">
-                <p className="hd-empty-title">{t('history-empty-title')}</p>
-                <p>{t('history-empty-body')}</p>
-              </div>
+              <EmptyState
+                variant="tile"
+                prefix="hd"
+                title={t('history-empty-title')}
+                body={t('history-empty-body')}
+              />
             ) : (
               <HistoryRows
                 entries={shown}

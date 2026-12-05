@@ -7,6 +7,7 @@ import { errorCode } from '../recording/errors';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
 import { ArrowsMergeIcon, PencilSimpleIcon, TagIcon, UsersIcon } from '../ui/icons';
+import { EmptyState } from '../ui/EmptyState';
 import { ReadFailed } from '../ui/ReadFailed';
 import {
   addPersonAlias,
@@ -97,13 +98,13 @@ export default function PeopleScreen({
       )}
       {rows !== null &&
         (rows.length === 0 ? (
-          <motion.section className="empty" variants={rise} aria-label={t('people-empty-title')}>
-            <span className="empty-ic" aria-hidden>
-              <UsersIcon />
-            </span>
-            <h2 className="empty-title">{t('people-empty-title')}</h2>
-            <p className="empty-body">{t('people-empty-body')}</p>
-          </motion.section>
+          <EmptyState
+            variants={rise}
+            label={t('people-empty-title')}
+            icon={<UsersIcon />}
+            title={t('people-empty-title')}
+            body={t('people-empty-body')}
+          />
         ) : (
           <motion.div className="pp-layout" variants={rise}>
             <ListBox

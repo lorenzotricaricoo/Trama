@@ -31,6 +31,7 @@ import { minutes } from '../recording/format';
 import type { ShowNotice } from '../shell/Notice';
 import { SHORTCUTS } from '../shell/shortcuts';
 import { CheckIcon, HouseIcon, NotePencilIcon } from '../ui/icons';
+import { EmptyState } from '../ui/EmptyState';
 import { ReadFailed } from '../ui/ReadFailed';
 import { useSourceFormat } from './sources';
 import { ProjectChips } from './SourcesScreen';
@@ -314,12 +315,13 @@ export function HomeScreen({
           onRetry={retryAll}
         />
       ) : empty ? (
-        <motion.section className="empty" variants={rise} aria-label={t('home-empty-title')}>
-          <span className="empty-ic" aria-hidden>
-            <HouseIcon />
-          </span>
-          <h2 className="empty-title">{t('home-empty-title')}</h2>
-          <p className="empty-body">{t('home-empty-body')}</p>
+        <EmptyState
+          variants={rise}
+          label={t('home-empty-title')}
+          icon={<HouseIcon />}
+          title={t('home-empty-title')}
+          body={t('home-empty-body')}
+        >
           <div className="home-empty-acts">
             <Button className="btn" onPress={onNewNote}>
               <NotePencilIcon aria-hidden />
@@ -329,7 +331,7 @@ export function HomeScreen({
               </kbd>
             </Button>
           </div>
-        </motion.section>
+        </EmptyState>
       ) : (
         <div className="home-grid">
           <motion.section
@@ -633,10 +635,12 @@ const ChangesTile = memo(function ChangesTile({
       {!failed &&
         changes !== null &&
         (changes.length === 0 && uncertainCount === 0 ? (
-          <div className="home-empty">
-            <p className="home-empty-title">{t('home-changes-empty-title')}</p>
-            <p>{t('home-changes-empty-body')}</p>
-          </div>
+          <EmptyState
+            variant="tile"
+            prefix="home"
+            title={t('home-changes-empty-title')}
+            body={t('home-changes-empty-body')}
+          />
         ) : (
           <ul className="home-changes">
             {changes.map((entry) => row(entry, false))}
