@@ -136,6 +136,12 @@ fn time_refuses_a_copy_that_says_when_another_way() {
         ),
         ("Il lancio è a maggio", "Il lancio slitta a giugno"),
         ("Ship it by Friday", "Ship it next Friday"),
+        // Part of the words of time is another time: "by Friday" is not "on Friday".
+        ("La release esce entro venerdì", "La release esce venerdì"),
+        (
+            "La release esce venerdì prossimo",
+            "La release esce venerdì",
+        ),
     ] {
         let (s, c) = pair(stays, copy);
         assert!(!time(&s, &c), "refused: {stays} / {copy}");
