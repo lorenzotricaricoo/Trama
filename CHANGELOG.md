@@ -19,6 +19,23 @@ release ([releasing](docs/development/releasing.md)).
   a link cannot hide where it points. Nothing already in the library is read or written
   again for it.
 
+- Small fixes to the trash and to keyboard use
+  ([#249](https://github.com/lorenzotricaricoo/Trama/issues/249)). The note of the Trash
+  filter takes how long a source stays there from the app's core rather than from a fixed
+  number, the search field is disabled in that filter, where it found nothing, and in
+  Italian the messages for a move, restore or delete that failed agree with a meeting or
+  a note. A screen reader names the action a "…" button is about, and Esc or *Cancel* in
+  the note to the curator gives the focus back to the button that opened it.
+
+### For developers
+
+- Shared pieces of the interface live in `apps/desktop/src/ui/` and `i18n/dates.ts`
+  ([#249](https://github.com/lorenzotricaricoo/Trama/issues/249)): `ModalDialog`,
+  `ConfirmDialog`, `Group`, `Row`, `SelectField`, `EmptyState`, `ProjectChip`, the date,
+  clock and percent formats, and one helper for shortcut labels. The styles of the shared
+  controls moved to `ui/controls.css`, with the same classes. `source_counts` also
+  returns `trashRetentionDays`.
+
 ## [0.2.4] - 2026-12-04
 
 A patch release that adds two things you can do yourself: answer a doubt with a person or
