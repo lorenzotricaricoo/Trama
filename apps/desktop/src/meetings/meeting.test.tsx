@@ -124,11 +124,15 @@ const SUMMARY: Summary = {
   id: 'summary-1',
   title: 'Roadmap sync',
   body: 'We chose OAuth.',
+  versionId: 'summary-1-v1',
   keyPoints: [
     { text: 'OAuth with the company provider', atMs: 9_000 },
     { text: 'Roles still open', atMs: null },
   ],
   model: 'some-model',
+  language: 'en',
+  promptVersion: '1',
+  createdAt: 0,
 };
 
 function show(jobs: Job[] = []) {

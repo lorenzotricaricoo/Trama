@@ -1,7 +1,9 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { commands, type ImportPayload, type SkipReason } from '../bindings';
 import type { Translate } from '../i18n/catalogs';
+import { allValues } from '../lib/values';
 
 /**
  * Largest file imported, in megabytes, and most files at once: the same limits as
@@ -11,31 +13,27 @@ export const MAX_FILE_MB = 2;
 export const MAX_FILES = 1000;
 
 /** Why a file was not imported (see `SkipReason` in the core). */
-export type SkipReason =
-  'not_markdown' | 'not_text' | 'too_large' | 'unreadable' | 'duplicate' | 'too_many';
+export type { SkipReason } from '../bindings';
 
 /** What an import did (see `import_notes` in `src-tauri/src/notes.rs`). */
-export interface ImportResult {
-  imported: { id: string; title: string }[];
-  skipped: { name: string; reason: SkipReason }[];
-}
+export type ImportResult = ImportPayload;
 
 /** Imports Markdown files, and the Markdown files inside folders, as notes. */
-export const importNotes = (paths: string[]) => invoke<ImportResult>('import_notes', { paths });
+export const importNotes = (paths: string[]) => commands.importNotes(paths);
 
 /** Asks for Markdown files in the system's open panel; empty when cancelled. */
 export const chooseNotesToImport = (title: string, filter: string) =>
-  invoke<string[]>('choose_notes_to_import', { title, filter });
+  commands.chooseNotesToImport(title, filter);
 
 /** Reasons in the order the message lists them: what the user can act on first. */
-export const REASONS: readonly SkipReason[] = [
+export const REASONS = allValues<SkipReason>()([
   'not_text',
   'too_large',
   'not_markdown',
   'unreadable',
   'duplicate',
   'too_many',
-];
+]);
 
 /** File names shown for each reason; the others are counted. */
 const NAMES_SHOWN = 2;

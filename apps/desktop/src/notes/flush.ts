@@ -1,6 +1,7 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useEffect, useRef } from 'react';
+import { commands } from '../bindings';
 
 /** A write to finish before quitting; resolves to whether everything was saved. */
 export type QuitFlush = () => Promise<boolean>;
@@ -52,10 +53,10 @@ export function useFlushBeforeQuit(onKept: () => void) {
       void flushAll()
         .then((saved) => {
           const insisted = keptAt !== undefined && Date.now() - keptAt < QUIT_AGAIN_MS;
-          if (saved || insisted) return invoke('quit_ready');
+          if (saved || insisted) return commands.quitReady();
           keptAt = Date.now();
           latest.current();
-          return invoke('quit_cancelled');
+          return commands.quitCancelled();
         })
         .catch((error: unknown) => {
           // The shell quits on its own after a short wait.

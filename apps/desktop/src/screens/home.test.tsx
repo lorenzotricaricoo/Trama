@@ -111,6 +111,8 @@ function overview(overrides: Partial<HomeOverview> = {}): HomeOverview {
         fields: [],
         citation: null,
         source: KICKOFF,
+        reason: null,
+        reasonSource: null,
         fromDoubt: false,
         tag: 'added',
         shownFields: [],

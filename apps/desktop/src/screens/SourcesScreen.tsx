@@ -266,7 +266,9 @@ export function SourcesScreen({
     [results, kind, without, inProject],
   );
 
-  const tally = useMemo<Omit<SourceCounts, 'trashRetentionDays'> | null>(() => {
+  const tally = useMemo<
+    (Omit<SourceCounts, 'trash' | 'trashRetentionDays'> & { trash?: number }) | null
+  >(() => {
     if (!results) return counts;
     const rows = results.map((result) => result.source);
     const ofProject = rows.filter(inProject);
