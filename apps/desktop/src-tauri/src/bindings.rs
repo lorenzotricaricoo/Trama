@@ -19,9 +19,9 @@ use tauri::Wry;
 use tauri_specta::Builder;
 
 use crate::{
-    app_locale, background, backlog, doubts, history, home, jobs, knowledge, meetings, menu,
-    models, notes, onboarding, pages, profile, providers, quit, recording, search, settings,
-    source_knowledge, start_over, summary, trash,
+    app_locale, background, backlog, command::CommandError, doubts, history, home, jobs, knowledge,
+    meetings, menu, models, notes, onboarding, pages, profile, providers, quit, recording, search,
+    settings, source_knowledge, start_over, summary, trash,
 };
 
 /// The values of the shell's text fields, as unions for the bindings (the core's are in
@@ -323,13 +323,160 @@ fn generated() -> String {
     std::fs::read_to_string(path).unwrap()
 }
 
+/// The codes of every variant of the core's error enums, through the mapping the
+/// commands use. Each list is checked by a `match` with no `_` arm: a new variant does not
+/// compile until it is added here, so its code can't miss the union.
+fn core_error_codes() -> Vec<String> {
+    use trama_core::knowledge::doubts::DoubtError;
+    use trama_core::knowledge::edits::EditError;
+    use trama_core::knowledge::views::ViewError;
+    use trama_core::models::ModelError;
+    use trama_core::storage::StorageError;
+
+    let corrupt = || StorageError::Corrupt("x".into());
+
+    let views = [
+        ViewError::ProjectNotFound,
+        ViewError::PersonNotFound,
+        ViewError::SourceNotFound,
+        ViewError::PageVersionNotFound,
+        ViewError::Page(corrupt()),
+        ViewError::Storage(corrupt()),
+    ];
+    for err in &views {
+        match err {
+            ViewError::ProjectNotFound
+            | ViewError::PersonNotFound
+            | ViewError::SourceNotFound
+            | ViewError::PageVersionNotFound
+            | ViewError::Page(_)
+            | ViewError::Storage(_) => {}
+        }
+    }
+
+    let edits = [
+        EditError::ProjectNotFound,
+        EditError::PersonNotFound,
+        EditError::ActionNotFound,
+        EditError::TargetNotFound,
+        EditError::NoteNotFound,
+        EditError::SourceNotFound,
+        EditError::EmptyName,
+        EditError::InvalidIcon,
+        EditError::InvalidColor,
+        EditError::EmptyNote,
+        EditError::SameProject,
+        EditError::SamePerson,
+        EditError::CannotMergeMe,
+        EditError::NothingToMerge,
+        EditError::NothingToChange,
+        EditError::Storage(corrupt()),
+    ];
+    for err in &edits {
+        match err {
+            EditError::ProjectNotFound
+            | EditError::PersonNotFound
+            | EditError::ActionNotFound
+            | EditError::TargetNotFound
+            | EditError::NoteNotFound
+            | EditError::SourceNotFound
+            | EditError::EmptyName
+            | EditError::InvalidIcon
+            | EditError::InvalidColor
+            | EditError::EmptyNote
+            | EditError::SameProject
+            | EditError::SamePerson
+            | EditError::CannotMergeMe
+            | EditError::NothingToMerge
+            | EditError::NothingToChange
+            | EditError::Storage(_) => {}
+        }
+    }
+
+    let doubts = [
+        DoubtError::EmptyName,
+        DoubtError::InvalidIcon,
+        DoubtError::InvalidColor,
+        DoubtError::InvalidId,
+        DoubtError::Changed,
+        DoubtError::NameTaken,
+        DoubtError::Storage(corrupt()),
+    ];
+    for err in &doubts {
+        match err {
+            DoubtError::EmptyName
+            | DoubtError::InvalidIcon
+            | DoubtError::InvalidColor
+            | DoubtError::InvalidId
+            | DoubtError::Changed
+            | DoubtError::NameTaken
+            | DoubtError::Storage(_) => {}
+        }
+    }
+
+    let file = || "model.bin".to_owned();
+    let models = [
+        ModelError::NotEnoughSpace {
+            needed: 2,
+            available: 1,
+        },
+        ModelError::Network {
+            file: file(),
+            detail: String::new(),
+        },
+        ModelError::HttpStatus {
+            file: file(),
+            status: 404,
+        },
+        ModelError::SizeMismatch {
+            file: file(),
+            expected: 2,
+            actual: 1,
+        },
+        ModelError::ChecksumMismatch { file: file() },
+        ModelError::Cancelled,
+        ModelError::Io {
+            path: PathBuf::from("model.bin"),
+            source: std::io::Error::other("x"),
+        },
+    ];
+    for err in &models {
+        match err {
+            ModelError::NotEnoughSpace { .. }
+            | ModelError::Network { .. }
+            | ModelError::HttpStatus { .. }
+            | ModelError::SizeMismatch { .. }
+            | ModelError::ChecksumMismatch { .. }
+            | ModelError::Cancelled
+            | ModelError::Io { .. } => {}
+        }
+    }
+
+    let mut codes: Vec<String> = Vec::new();
+    codes.extend(
+        views
+            .into_iter()
+            .map(|err| CommandError::from(err).code().to_owned()),
+    );
+    codes.extend(
+        edits
+            .into_iter()
+            .map(|err| CommandError::from(err).code().to_owned()),
+    );
+    codes.extend(
+        doubts
+            .into_iter()
+            .map(|err| CommandError::from(err).code().to_owned()),
+    );
+    // The model commands send `ModelError::code` (`models.rs`).
+    codes.extend(models.iter().map(|err| err.code().to_owned()));
+    codes
+}
+
 #[test]
 fn every_error_code_is_in_the_union() {
     use trama_core::capture::error_code as capture;
     use trama_core::config::config_error;
-    use trama_core::knowledge::doubts::DoubtError;
-    use trama_core::knowledge::edits::EditError;
-    use trama_core::knowledge::views::ViewError;
     use trama_core::storage::provider_input_error;
 
     let mut codes: Vec<String> = [
@@ -341,6 +488,11 @@ fn every_error_code_is_in_the_union() {
         crate::command::AUDIO_MISSING,
         crate::command::SOURCE_RECORDING,
         crate::command::SOURCE_TRANSCRIBING,
+        history::INVALID_TARGET,
+        notes::INVALID_KIND,
+        notes::INVALID_PROJECT_FILTER,
+        notes::UNSUPPORTED_LINK,
+        notes::LINK_NOT_OPENED,
         settings::INVALID_SETTING,
         settings::AUDIO_DELETION_UNCONFIRMED,
         background::LOGIN_ITEM_FAILED,
@@ -384,14 +536,6 @@ fn every_error_code_is_in_the_union() {
         capture::INVALID_WAV,
         capture::INTERNAL,
         capture::CAPTURE_FAILED,
-        // `ModelError::code`, whose variants carry what a test can't build cheaply.
-        "not_enough_space",
-        "network",
-        "http_status",
-        "size_mismatch",
-        "checksum_mismatch",
-        "cancelled",
-        "io",
     ]
     .iter()
     .chain(config_error::ALL)
@@ -399,54 +543,12 @@ fn every_error_code_is_in_the_union() {
     .chain(provider_input_error::ALL)
     .map(|code| (*code).to_owned())
     .collect();
-    codes.extend(
-        [
-            ViewError::ProjectNotFound,
-            ViewError::PersonNotFound,
-            ViewError::SourceNotFound,
-            ViewError::PageVersionNotFound,
-        ]
-        .iter()
-        .map(ToString::to_string),
-    );
+    codes.extend(core_error_codes());
     // Only where recording is not available; the union has it everywhere.
     #[cfg(not(target_os = "macos"))]
     codes.push(recording::error_code::UNSUPPORTED.to_owned());
     #[cfg(target_os = "macos")]
     codes.push("recording_unsupported".to_owned());
-    codes.extend(
-        [
-            EditError::ProjectNotFound,
-            EditError::PersonNotFound,
-            EditError::ActionNotFound,
-            EditError::TargetNotFound,
-            EditError::NoteNotFound,
-            EditError::SourceNotFound,
-            EditError::EmptyName,
-            EditError::InvalidIcon,
-            EditError::InvalidColor,
-            EditError::EmptyNote,
-            EditError::SameProject,
-            EditError::SamePerson,
-            EditError::CannotMergeMe,
-            EditError::NothingToMerge,
-            EditError::NothingToChange,
-        ]
-        .iter()
-        .map(ToString::to_string),
-    );
-    codes.extend(
-        [
-            DoubtError::EmptyName,
-            DoubtError::InvalidIcon,
-            DoubtError::InvalidColor,
-            DoubtError::InvalidId,
-            DoubtError::Changed,
-            DoubtError::NameTaken,
-        ]
-        .iter()
-        .map(ToString::to_string),
-    );
     let missing: Vec<&String> = codes
         .iter()
         .filter(|code| !unions::ErrorCode::VALUES.contains(&code.as_str()))
@@ -457,15 +559,59 @@ fn every_error_code_is_in_the_union() {
     );
 }
 
+/// The shell gives an error code through a named constant, which the test above lists,
+/// never through a string written in place, which could miss the union unseen. The tests
+/// of each module may still compare with a literal.
+#[test]
+fn no_command_error_is_made_from_a_literal() {
+    let mut found = Vec::new();
+    let mut paths = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
+    while let Some(path) = paths.pop() {
+        if path.is_dir() {
+            paths.extend(
+                std::fs::read_dir(&path)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path()),
+            );
+            continue;
+        }
+        if path.extension().is_none_or(|ext| ext != "rs") || path.ends_with("bindings.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        // The code before the module's tests.
+        let code = text
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .unwrap_or_default();
+        for (number, line) in code.lines().enumerate() {
+            let literal = ["new", "from", "code_of"]
+                .iter()
+                .any(|made| line.contains(&format!("CommandError::{made}(\"")));
+            if literal {
+                found.push(format!("{}:{}", path.display(), number + 1));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "error codes written in place; make each a `pub const` listed in \
+         `every_error_code_is_in_the_union`: {found:?}"
+    );
+}
+
 #[test]
 fn the_bindings_are_the_ones_the_code_generates() {
     let generated = generated();
     let path = bindings_path();
-    if std::env::var_os("TRAMA_WRITE_BINDINGS").is_some() {
+    if std::env::var("TRAMA_WRITE_BINDINGS").as_deref() == Ok("1") {
         std::fs::write(&path, &generated).unwrap();
         return;
     }
-    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    // A Windows clone may check the file out with CRLF (`.gitattributes` asks for LF).
+    let committed = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace('\r', "");
     assert!(
         committed == generated,
         "apps/desktop/src/bindings.ts is not the one the commands generate: write it again \

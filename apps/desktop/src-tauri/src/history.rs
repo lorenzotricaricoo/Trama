@@ -23,13 +23,16 @@ pub fn person_history(library: &Library, id: Id) -> CommandResult<Vec<HistoryEnt
     Ok(history::person_history(library, id)?)
 }
 
+/// A note sent about something that is not a project, a person or an item.
+pub const INVALID_TARGET: &str = "invalid_target";
+
 /// What a note is about, as the frontend names it.
 fn note_target(kind: &str) -> CommandResult<TargetKind> {
     match kind {
         "project" => Ok(TargetKind::Project),
         "person" => Ok(TargetKind::Person),
         "item" => Ok(TargetKind::Item),
-        _ => Err(CommandError::new("invalid_target")),
+        _ => Err(CommandError::new(INVALID_TARGET)),
     }
 }
 

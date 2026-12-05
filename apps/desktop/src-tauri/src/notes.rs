@@ -147,12 +147,21 @@ pub(crate) fn with_projects<'a>(
 
 /// A project filter as the Sources screen sends it: a project's id, or sources without
 /// a project.
+/// A kind of source that is neither `meeting` nor `note`.
+pub const INVALID_KIND: &str = "invalid_kind";
+/// A project and "without a project" asked together.
+pub const INVALID_PROJECT_FILTER: &str = "invalid_project_filter";
+/// A link whose scheme is not `https`, `http` or `mailto`, or with control characters.
+pub const UNSUPPORTED_LINK: &str = "unsupported_link";
+/// macOS did not open a link.
+pub const LINK_NOT_OPENED: &str = "link_not_opened";
+
 fn project_filter(
     project: Option<String>,
     without_project: Option<bool>,
 ) -> CommandResult<ProjectFilter> {
     match (project, without_project.unwrap_or(false)) {
-        (Some(_), true) => Err(CommandError::new("invalid_project_filter")),
+        (Some(_), true) => Err(CommandError::new(INVALID_PROJECT_FILTER)),
         (Some(id), false) => Ok(ProjectFilter::In(parse_id(&id)?)),
         (None, true) => Ok(ProjectFilter::Without),
         (None, false) => Ok(ProjectFilter::Any),
@@ -164,7 +173,7 @@ fn project_filter(
 fn source_kind(kind: Option<String>) -> CommandResult<Option<SourceKind>> {
     kind.map(|kind| kind.parse::<SourceKind>())
         .transpose()
-        .map_err(|_| CommandError::new("invalid_kind"))
+        .map_err(|_| CommandError::new(INVALID_KIND))
 }
 
 fn hit_payload(hit: &SearchHit) -> HitPayload {
@@ -263,7 +272,7 @@ pub fn open_link(url: String) -> CommandResult<()> {
         .iter()
         .any(|scheme| url.len() > scheme.len() && url[..scheme.len()].eq_ignore_ascii_case(scheme));
     if !allowed || url.chars().any(char::is_control) {
-        return Err(CommandError::new("unsupported_link"));
+        return Err(CommandError::new(UNSUPPORTED_LINK));
     }
     #[cfg(target_os = "macos")]
     let opened = std::process::Command::new("/usr/bin/open")
@@ -277,7 +286,7 @@ pub fn open_link(url: String) -> CommandResult<()> {
         Ok(status) if status.success() => Ok(()),
         _ => {
             trama_core::diagnostic!("WARN", "cannot open a link");
-            Err(CommandError::new("link_not_opened"))
+            Err(CommandError::new(LINK_NOT_OPENED))
         }
     }
 }
