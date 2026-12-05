@@ -304,7 +304,7 @@ describe('Actions', () => {
   it('reopens a closed action from its menu', async () => {
     const { user, onNotice } = renderProject();
     const row = (await screen.findByText('Share the spec')).closest('li')!;
-    await user.click(within(row).getByRole('button', { name: 'More on this action' }));
+    await user.click(within(row).getByRole('button', { name: 'More on “Share the spec”' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Reopen the action' }));
     await waitFor(() =>
       expect(commands('set_action_closed')[0]?.args).toEqual({ id: 'a2', closed: false }),
@@ -315,7 +315,7 @@ describe('Actions', () => {
   it('opens the source of an action from its menu', async () => {
     const { user, onOpenCitation } = renderProject();
     const row = (await screen.findByText('Send the test keys')).closest('li')!;
-    await user.click(within(row).getByRole('button', { name: 'More on this action' }));
+    await user.click(within(row).getByRole('button', { name: 'More on “Send the test keys”' }));
     await user.click(await screen.findByRole('menuitem', { name: /Open the source/ }));
     expect(onOpenCitation).toHaveBeenCalledWith(KEYS.citations[0], KICKOFF);
   });
@@ -376,7 +376,7 @@ describe('Notes for the curator', () => {
   it('writes a note on an action from its menu, or on the whole page instead', async () => {
     const { user } = renderProject();
     const row = (await screen.findByText('Send the test keys')).closest('li')!;
-    await user.click(within(row).getByRole('button', { name: 'More on this action' }));
+    await user.click(within(row).getByRole('button', { name: 'More on “Send the test keys”' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Note for the curator…' }));
     expect(screen.getByText('Action · Send the test keys')).toBeInTheDocument();
     await user.type(

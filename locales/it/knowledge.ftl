@@ -343,7 +343,8 @@ action-reopened-notice = Azione riaperta
 action-edit-failed = L'azione non è stata modificata. Riprova.
 # La casella di un'azione, per i lettori di schermo.
 action-check-label = Chiusa: { $text }
-action-menu = Altro su questa azione
+# Il pulsante "…" di un'azione, per i lettori di schermo.
+action-menu = Altro su “{ $text }”
 action-note = Nota per il curatore…
 action-open-source = Apri la fonte
 action-has-note = Ha una nota per il curatore

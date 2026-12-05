@@ -71,10 +71,22 @@ export function CuratorNotes({
   const { composer, setComposer } = draft;
   const area = useRef<HTMLTextAreaElement>(null);
   const tile = useRef<HTMLDivElement>(null);
+  const writeButton = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const pageTarget: NoteTargetRef = { kind: page.kind, id: page.id, name: page.name };
 
+  // Opening the composer remembers what had the focus (the button that opened it; for a
+  // menu's item, the menu's button) to give it back on Esc and Cancel.
+  const openComposer = (next: Composer) => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && !active.closest('.nt-comp')) {
+      opener.current = menuButtonOf(active) ?? active;
+    }
+    setComposer(next);
+  };
+
   useImperativeHandle(ref, () => ({
-    write: (target) => setComposer({ target: target ?? pageTarget, editing: null, text: '' }),
+    write: (target) => openComposer({ target: target ?? pageTarget, editing: null, text: '' }),
   }));
 
   // The composer takes the focus when it opens, and shows in the page.
@@ -85,6 +97,21 @@ export function CuratorNotes({
     area.current?.focus();
     tile.current?.scrollIntoView?.({ block: 'nearest' });
   }, [open, targetKey]);
+
+  // Esc and Cancel: the focus goes back to the opener or, when it is gone (the write button
+  // hides while the composer is open), to the write button that shows again.
+  const returning = useRef(false);
+  const cancel = () => {
+    returning.current = true;
+    setComposer(null);
+  };
+  useEffect(() => {
+    if (open || !returning.current) return;
+    returning.current = false;
+    const back = opener.current?.isConnected ? opener.current : writeButton.current;
+    opener.current = null;
+    back?.focus();
+  }, [open]);
 
   const itemOf = (note: CuratorNote) =>
     note.targetKind === 'item' ? items.find((item) => item.id === note.targetId) : undefined;
@@ -147,8 +174,9 @@ export function CuratorNotes({
         action={
           !open && (
             <Button
+              ref={writeButton}
               className="nt-write"
-              onPress={() => setComposer({ target: pageTarget, editing: null, text: '' })}
+              onPress={() => openComposer({ target: pageTarget, editing: null, text: '' })}
             >
               {t('note-write-short')}
             </Button>
@@ -184,7 +212,7 @@ export function CuratorNotes({
                 } else if (event.key === 'Escape') {
                   event.preventDefault();
                   event.stopPropagation();
-                  setComposer(null);
+                  cancel();
                 }
               }}
             />
@@ -194,7 +222,7 @@ export function CuratorNotes({
               })}
             </p>
             <div className="nt-acts">
-              <Button className="btn" onPress={() => setComposer(null)}>
+              <Button className="btn" onPress={cancel}>
                 {t('note-cancel')}
               </Button>
               <Button
@@ -239,7 +267,11 @@ export function CuratorNotes({
                         className="nt-link"
                         aria-label={t('note-edit-label', { text: note.text })}
                         onPress={() =>
-                          setComposer({ target: targetOf(note), editing: note.id, text: note.text })
+                          openComposer({
+                            target: targetOf(note),
+                            editing: note.id,
+                            text: note.text,
+                          })
                         }
                       >
                         {t('note-edit')}
@@ -261,4 +293,12 @@ export function CuratorNotes({
       </Tile>
     </div>
   );
+}
+
+/** The button of the menu an item belongs to, for an item of an open menu. */
+function menuButtonOf(element: HTMLElement): HTMLElement | null {
+  const menu = element.closest('[role="menu"]');
+  const id = menu?.getAttribute('aria-labelledby')?.split(' ')[0];
+  const button = id ? document.getElementById(id) : null;
+  return button instanceof HTMLElement ? button : null;
 }

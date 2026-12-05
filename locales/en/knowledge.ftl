@@ -322,7 +322,8 @@ action-reopened-notice = Action reopened
 action-edit-failed = The action was not changed. Try again.
 # The checkbox of an action, for screen readers.
 action-check-label = Closed: { $text }
-action-menu = More on this action
+# The "…" button of an action, for screen readers.
+action-menu = More on “{ $text }”
 action-note = Note for the curator…
 action-open-source = Open the source
 action-has-note = Has a note for the curator

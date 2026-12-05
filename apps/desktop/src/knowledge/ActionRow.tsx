@@ -173,11 +173,11 @@ function ActionMenu({ item, handlers }: { item: Item; handlers: ActionHandlers }
       : null;
   return (
     <MenuButton
-      ariaLabel={t('action-menu')}
+      ariaLabel={t('action-menu', { text: item.text })}
       buttonClassName="icon-btn pj-imore"
       popoverClassName="pj-menu-pop"
       menuProps={{
-        'aria-label': t('action-menu'),
+        'aria-label': t('action-menu', { text: item.text }),
         disabledKeys: source ? [] : ['source'],
         onAction: (key) => {
           if (key === 'toggle') handlers.onToggle(item, !closed);
