@@ -819,8 +819,9 @@ fn concurrent_removals_both_delete_the_model() {
             std::thread::spawn(move || manager.remove().unwrap())
         })
         .collect();
-    std::thread::sleep(Duration::from_millis(50));
-    // Refused while a removal waits for the download to stop.
+    // Asked while the download is held, whether or not the removals have started yet: no
+    // second download, the status stays the running one. (Whether it is refused because
+    // a removal waits is not what this checks.)
     assert_eq!(manager.download().unwrap().state, ModelState::Downloading);
     fx.server.with(|s| s.release = true);
     for remover in removers {

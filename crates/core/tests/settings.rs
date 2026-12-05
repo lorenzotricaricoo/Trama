@@ -456,6 +456,57 @@ fn the_budget_is_checked_again_before_every_request() {
     assert_eq!(server.requests().len(), 1);
 }
 
+/// A reply cut at the output limit: it spent all `output` tokens it was allowed.
+fn cut_reply(input: u64, output: u64) -> Reply {
+    Reply::json(
+        200,
+        json!({
+            "choices": [{"message": {"content": "{\"title\":\"Kick"}, "finish_reason": "length"}],
+            "usage": {"prompt_tokens": input, "completion_tokens": output}
+        })
+        .to_string(),
+    )
+}
+
+fn sent_limits(server: &MockServer) -> Vec<u64> {
+    server
+        .requests()
+        .iter()
+        .map(|r| r.json()["max_tokens"].as_u64().unwrap())
+        .collect()
+}
+
+/// A reply cut at the limit is paid for: each of the two cut replies is recorded, with
+/// the good one that follows them, and their cost counts towards the month.
+#[test]
+fn cut_replies_are_recorded_with_the_reply_that_follows_them() {
+    let server = MockServer::start();
+    server.push(cut_reply(100, 500));
+    server.push(cut_reply(100, 1000));
+    server.push(reply_with_usage(100, 300));
+    let (_dir, clock, library, secrets) = priced_library(&server);
+    let library = Arc::new(Mutex::new(library));
+
+    let task = {
+        let guard = library.lock().unwrap();
+        providers::task_client(&guard, &secrets, ModelTask::Summary, config()).unwrap()
+    }
+    .recording_usage(Arc::clone(&library));
+    let reply = task.chat(vec![Message::user("one")], Some(500)).unwrap();
+    assert_eq!(reply.content, "Fine.");
+    // Raised twice, up to the model's limit of 2000.
+    assert_eq!(sent_limits(&server), [500, 1000, 2000]);
+
+    let library = library.lock().unwrap();
+    let totals = library.usage_since(month_start(clock.now())).unwrap();
+    assert_eq!(totals.requests, 3);
+    assert_eq!(totals.input_tokens, 300);
+    assert_eq!(totals.output_tokens, 500 + 1000 + 300);
+    // 300 × 3 + 1800 × 15 millionths per token.
+    assert_eq!(totals.cost_micros, 900 + 27_000);
+    assert_eq!(totals.unpriced_requests, 0);
+}
+
 #[test]
 fn spend_is_kept_when_the_provider_is_removed() {
     let server = MockServer::start();

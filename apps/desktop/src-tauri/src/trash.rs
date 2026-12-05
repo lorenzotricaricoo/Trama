@@ -265,6 +265,62 @@ mod tests {
         assert!(trash_list(&library).unwrap().is_empty());
     }
 
+    /// The shell's own pass (read under the lock, delete outside it, settle under it):
+    /// audio that cannot be deleted stays on disk and in the pending list, and the next
+    /// pass, once it can, deletes it and empties the list.
+    #[cfg(unix)]
+    #[test]
+    fn audio_that_cannot_be_deleted_stays_pending_for_the_next_pass() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::Mutex;
+        use trama_core::storage::{NewTrack, Role};
+
+        let (_dir, _clock, mut library) = open();
+        let meeting = library.create_meeting("it", 1_000).unwrap();
+        let audio = Library::meeting_audio_dir(meeting.id);
+        let track = NewTrack {
+            role: Role::Me,
+            audio_path: audio.join("me.wav"),
+            timing_path: None,
+            device: None,
+        };
+        library.add_track(meeting.id, &track).unwrap();
+        let audio_dir = library.root().join(&audio);
+        std::fs::create_dir_all(&audio_dir).unwrap();
+        std::fs::write(library.root().join(&track.audio_path), b"RIFF").unwrap();
+        library
+            .set_meeting_status(meeting.id, MeetingStatus::Failed, Some(1_000))
+            .unwrap();
+        move_to_trash(&mut library, meeting.id).unwrap();
+        delete_for_good(&mut library, meeting.id).unwrap();
+        let pending = library.pending_audio_deletions().unwrap();
+        assert!(pending.contains(&audio), "{pending:?}");
+        let library: SharedLibrary = Arc::new(Mutex::new(library));
+
+        // The audio folder is read-only: its file can't be unlinked.
+        std::fs::set_permissions(&audio_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        delete_pending_audio(&library);
+        let stuck = audio_dir.join("me.wav").exists();
+        std::fs::set_permissions(&audio_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Root ignores the permissions, and deletes the file anyway: only then is there
+        // nothing to test. The folder was made by this process, so its owner is the
+        // effective user.
+        let root =
+            std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&audio_dir).unwrap()) == 0;
+        if !root {
+            assert!(stuck, "a read-only folder keeps its file");
+            assert_eq!(
+                lock(&library).pending_audio_deletions().unwrap(),
+                pending,
+                "what failed is kept for the next pass"
+            );
+        }
+
+        delete_pending_audio(&library);
+        assert!(!audio_dir.exists());
+        assert!(lock(&library).pending_audio_deletions().unwrap().is_empty());
+    }
+
     #[test]
     fn the_purge_removes_what_has_been_in_the_trash_for_thirty_days() {
         let (_dir, clock, mut library) = open();
