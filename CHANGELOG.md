@@ -28,8 +28,9 @@ release ([releasing](docs/development/releasing.md)).
   places or projects, the same names in another order, or an item you edited or undid. A
   copy that adds a deadline, an owner or a project stays. The quotes of the copies stay
   with the item they went into; when the meeting is read again, such a quote finds that
-  item only if nothing tells them apart, so a deadline corrected in the transcript is
-  still recorded. If the call fails, the meeting is recorded as before.
+  item only while the item's own sentence is still there and nothing tells them apart, so
+  a deadline corrected in the transcript replaces the old one even when the recap is read
+  again, and another task that quotes the same short words is not mistaken for it. If the call fails, the meeting is recorded as before.
   Meetings already in the library are not read again for it. A known limit: the checks
   catch differences in names, numbers and their units, dates, scope and words of change,
   not two different things said with ordinary words ("inviare il preventivo" and

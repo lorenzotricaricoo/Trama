@@ -288,17 +288,21 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   whose model finds one of those copies again, unfolded, finds this item by its quote
   instead of making a new one. A quote is attached once: one the item has, or one the
   source holds at an overlapping place (the same sentence cut at other bounds on another
-  read), adds no change. A copy's quote is short and held by many sentences, so a later
-  read finds an item through it only when nothing tells the two apart: the fold's
-  `compatible` (strict), and the new item says no number, name, word of time, scope or
-  change the item lacks, nor another project. "Mandare il preventivo entro lunedì", after
-  a correction, is not the item "… entro venerdì" that carries the recap quote "Marco
-  manda il preventivo", and "Aggiornare la documentazione di Beta" is not the item of
-  Alpha that carries "aggiorno la documentazione". Only the item's own quotes keep it
-  said: a copy's quote still in the source does not stop a reworded item from being
-  rewritten. The new item's folded copies are not looked up: the fold keeps no quote of
-  what it folds, and a copy whose quote finds an earlier item is that item, pinned
-  before the step, so it is never folded into another. The earlier
+  read), adds no change. A copy's quote is short and held by many sentences, so it is not
+  a key of the item: a later read finds an item through it (and the copies step pins a
+  candidate to it) only while one of the item's own quotes is still in the source, and
+  only when nothing tells the two apart: the fold's `compatible` (strict), and the new
+  item says no number, name, word of time, scope or change the item lacks, nor another
+  project. "Aggiornare la documentazione di Beta", even quoting exactly "aggiorno la
+  documentazione", is not the item of Alpha that carries that quote. Only the item's own
+  quotes keep it said, and once none of them is in the source, a part of one still said
+  elsewhere no longer finds it either: after "Marco manda il preventivo entro venerdì"
+  is corrected to "… entro lunedì", the recap "Marco manda il preventivo", read again,
+  neither keeps the Friday item nor pins it, so the Monday item takes its place. A
+  quote that says all of an own quote still finds the item, said or not. The new item's
+  folded copies are not looked up: the fold keeps no quote of what it folds, and a copy
+  whose quote finds an earlier item is that item, pinned before the step, so it is never
+  folded into another. The earlier
   items are read only when the step is about to call; if they cannot be read the step
   makes no call (`earlier_items`). Replies are kept like the other steps' (a retried run asks nothing again) and
   counted in the usage and the budget. There is no call on a source read in one part,
@@ -323,7 +327,13 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   this). Undoing a change that only added a copy's quote to an item (no field changed)
   makes the item the user's, as undoing any of the curator's changes does
   (`item_is_users`): no later read adds a copy's quote to it again, so the copies of it
-  that a later read does not fold, and whose quotes it does not have, are recorded anew. The cost per long meeting is in
+  that a later read does not fold, and whose quotes it does not have, are recorded anew.
+  A recap cut at other bounds on a later read is placed where its quote is first said: when
+  that is a short quote also said earlier in the source, it may not overlap the quote the
+  item has, and the item takes it once more (one more history row, once). A word that
+  says a time only near one is compared as a word, not across languages: "al prossimo
+  sprint" and "at the next sprint", "a fine sprint" and "at the end of the sprint" stay
+  two (a source in one language says them in one; the cost is a copy left). The cost per long meeting is in
   [curator-eval.md](../development/curator-eval.md#to-measure-the-copies-step-235).
 - **Truncated replies.** A reply is truncated when the provider says it stopped at the
   output limit, or when it spent every output token it was allowed: some providers
