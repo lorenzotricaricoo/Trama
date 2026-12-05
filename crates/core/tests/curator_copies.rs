@@ -52,25 +52,36 @@ const LUCA: &str = "Luca Ferri manda la stima al cliente.";
 
 /// A meeting long enough to be read in parts: what is said first, three hundred lines
 /// of nothing, then what is said again (in other words, or the other way round).
-fn meeting_lines() -> Vec<String> {
-    let mut lines: Vec<String> = [PLAN, POSTGRES, BACKUP, MAILCHIMP, MARCO]
-        .iter()
-        .map(|l| (*l).to_owned())
-        .collect();
+/// Another meeting than the default one: the lines said before the filler and after it,
+/// and the items the fake model extracts (each part gets those it quotes).
+#[derive(Clone)]
+struct Script {
+    head: Vec<&'static str>,
+    tail: Vec<&'static str>,
+    items: Value,
+}
+
+type Scripted = Arc<Mutex<Option<Script>>>;
+
+fn lines_of(script: &Option<Script>) -> Vec<String> {
+    let (head, tail) = match script {
+        Some(script) => (script.head.clone(), script.tail.clone()),
+        None => (
+            vec![PLAN, POSTGRES, BACKUP, MAILCHIMP, MARCO],
+            vec![
+                PLAN_RECAP,
+                POSTGRES_AGAIN,
+                BACKUP_NEEDED,
+                NO_MAILCHIMP,
+                LUCA,
+            ],
+        ),
+    };
+    let mut lines: Vec<String> = head.iter().map(|l| (*l).to_owned()).collect();
     lines.extend((0..300).map(|i| {
         format!("Altro punto {i}: si parla del traffico, del meteo e delle ferie di dicembre, senza decidere.")
     }));
-    lines.extend(
-        [
-            PLAN_RECAP,
-            POSTGRES_AGAIN,
-            BACKUP_NEEDED,
-            NO_MAILCHIMP,
-            LUCA,
-        ]
-        .iter()
-        .map(|l| (*l).to_owned()),
-    );
+    lines.extend(tail.iter().map(|l| (*l).to_owned()));
     lines
 }
 
@@ -201,6 +212,7 @@ fn groups(request: &Recorded, answer: &[Vec<&str>]) -> Value {
 fn responder(
     answer: Arc<Mutex<CopiesAnswer>>,
     hidden: Arc<Mutex<Vec<&'static str>>>,
+    script: Scripted,
 ) -> impl Fn(&Recorded) -> Reply + Send + 'static {
     move |request| match step(request).as_str() {
         "meeting_summary" => chat(&json!({
@@ -224,7 +236,10 @@ fn responder(
         "extraction" => {
             // Each part gets the items it quotes.
             let user = message(request, 1);
-            let mut items = extraction_items();
+            let mut items = match script.lock().unwrap().as_ref() {
+                Some(script) => script.items.clone(),
+                None => extraction_items(),
+            };
             for list in items.as_object_mut().unwrap().values_mut() {
                 list.as_array_mut()
                     .unwrap()
@@ -307,6 +322,7 @@ struct App {
     answer: Arc<Mutex<CopiesAnswer>>,
     /// Items the fake model leaves out of the extraction, by text.
     hidden: Arc<Mutex<Vec<&'static str>>>,
+    script: Scripted,
     library: SharedLibrary,
     secrets: Arc<MemorySecrets>,
     reports: Arc<Mutex<Vec<Report>>>,
@@ -317,7 +333,12 @@ impl App {
     fn new(answer: CopiesAnswer) -> Self {
         let answer = Arc::new(Mutex::new(answer));
         let hidden = Arc::new(Mutex::new(Vec::new()));
-        let server = MockServer::start_with(responder(Arc::clone(&answer), Arc::clone(&hidden)));
+        let script: Scripted = Arc::new(Mutex::new(None));
+        let server = MockServer::start_with(responder(
+            Arc::clone(&answer),
+            Arc::clone(&hidden),
+            Arc::clone(&script),
+        ));
         let (dir, _clock, mut library) = library();
         let secrets = Arc::new(MemorySecrets::new());
         let provider = providers::add_provider(
@@ -357,7 +378,7 @@ impl App {
             ))
             .unwrap();
         let meeting = library.create_meeting("it", ManualClock::START).unwrap().id;
-        transcribe(&mut library, meeting);
+        transcribe(&mut library, meeting, &None);
         library
             .set_meeting_status(meeting, MeetingStatus::Ready, Some(60_000))
             .unwrap();
@@ -367,6 +388,7 @@ impl App {
             reads: Cell::new(0),
             answer,
             hidden,
+            script,
             library: Arc::new(Mutex::new(library)),
             secrets,
             reports: Arc::new(Mutex::new(Vec::new())),
@@ -377,7 +399,8 @@ impl App {
     /// Reads the meeting (again, after the first time) and waits for the curator.
     fn read(&self) {
         if self.reads.get() > 0 {
-            transcribe(&mut lock(&self.library), self.meeting);
+            let script = self.script.lock().unwrap().clone();
+            transcribe(&mut lock(&self.library), self.meeting, &script);
         }
         self.reads.set(self.reads.get() + 1);
         let curate = Curate::new(self.secrets.clone(), config())
@@ -395,6 +418,38 @@ impl App {
         runner.enqueue(JobKind::Summarize, self.meeting).unwrap();
         events.curation_done();
         runner.stop();
+    }
+
+    /// Reads `script` from now on: the next read transcribes its lines.
+    fn script(&self, script: Script) {
+        *self.script.lock().unwrap() = Some(script);
+        if self.reads.get() == 0 {
+            // The first read does not transcribe again: the meeting is made with the
+            // default lines.
+            transcribe(
+                &mut lock(&self.library),
+                self.meeting,
+                &self.script.lock().unwrap().clone(),
+            );
+        }
+    }
+
+    /// The quotes of an item.
+    fn quotes(&self, id: Id) -> Vec<String> {
+        let mut out: Vec<String> = lock(&self.library)
+            .items_evidence(&[id])
+            .unwrap()
+            .remove(&id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| e.quote)
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn last_report(&self) -> Report {
+        self.reports.lock().unwrap().last().unwrap().clone()
     }
 
     fn answer(&self, answer: CopiesAnswer) {
@@ -433,8 +488,8 @@ impl App {
     }
 }
 
-fn transcribe(library: &mut Library, id: Id) {
-    let segments: Vec<NewSegment> = meeting_lines()
+fn transcribe(library: &mut Library, id: Id, script: &Option<Script>) {
+    let segments: Vec<NewSegment> = lines_of(script)
         .into_iter()
         .enumerate()
         .map(|(i, text)| NewSegment {
@@ -768,4 +823,214 @@ fn the_copies_call_is_counted_in_the_usage() {
         requests.len() as u64,
         "every call, the copies one too"
     );
+}
+
+// --- Copies' quotes on later reads (#235, third review) ---
+
+const MARCO_LINE: &str = "Marco Bellini segue il cliente.";
+const ESTIMATE_FRIDAY: &str = "Mandare il preventivo entro venerdì";
+const ESTIMATE_MONDAY: &str = "Mandare il preventivo entro lunedì";
+const ESTIMATE_RECAP: &str = "Marco cura il preventivo";
+
+fn marco() -> Value {
+    json!({"name": "Marco Bellini", "role": null, "evidence": "Marco Bellini segue",
+           "confidence": 0.95})
+}
+
+fn marcos(text: &str, due_on: Option<&str>, evidence: &str) -> Value {
+    json!({"text": text, "owner": "Marco Bellini", "status": "open", "due_on": due_on,
+           "evidence": evidence, "confidence": 0.95, "project": null})
+}
+
+fn items_of(people: Value, actions: Value) -> Value {
+    json!({"people": people, "decisions": [], "actions": actions, "requirements": [],
+           "open_questions": []})
+}
+
+/// The estimate, said in `line`, and its recaps: one item each, quoting `recaps`.
+fn estimate(
+    line: &'static str,
+    text: &str,
+    due_on: &str,
+    tail: Vec<&'static str>,
+    recaps: &[&str],
+) -> Script {
+    let quote = line.trim_end_matches('.');
+    let mut actions = vec![marcos(text, Some(due_on), quote)];
+    actions.extend(recaps.iter().map(|q| marcos(ESTIMATE_RECAP, None, q)));
+    Script {
+        head: vec![MARCO_LINE, line],
+        tail,
+        items: items_of(json!([marco()]), Value::Array(actions)),
+    }
+}
+
+/// The estimate due Friday, and its recap folded into it by the copies step: the item
+/// carries the recap's short quote.
+fn estimate_with_recap(app: &App, recap_quote: &str) -> Id {
+    app.script(estimate(
+        "Marco manda il preventivo entro venerdì.",
+        ESTIMATE_FRIDAY,
+        "2026-12-11",
+        vec!["Ricapitolando, Marco manda il preventivo al cliente."],
+        &[recap_quote],
+    ));
+    app.answer(CopiesAnswer::Groups(vec![vec![
+        ESTIMATE_FRIDAY,
+        ESTIMATE_RECAP,
+    ]]));
+    app.read();
+    assert_eq!(app.last_copies().folded, folded(1, 0));
+    let actions = app.items(ItemKind::Action);
+    assert_eq!(
+        app.texts(ItemKind::Action),
+        [ESTIMATE_FRIDAY],
+        "{actions:?}"
+    );
+    let id = actions[0].1;
+    assert_eq!(app.quotes(id).len(), 2, "{:?}", app.quotes(id));
+    id
+}
+
+/// A correction of the transcript changes the deadline. The new item's quote holds the
+/// short recap quote the old item carries, but they say two deadlines: it is not that item
+/// (#235, third review), and the new deadline is recorded.
+#[test]
+fn a_recap_quote_does_not_find_an_item_whose_deadline_was_corrected() {
+    let app = App::new(CopiesAnswer::Groups(Vec::new()));
+    estimate_with_recap(&app, "Marco manda il preventivo");
+    app.script(estimate(
+        "Marco manda il preventivo entro lunedì.",
+        ESTIMATE_MONDAY,
+        "2026-12-14",
+        vec!["Ricapitolando, Marco manda il preventivo al cliente."],
+        &["Marco manda il preventivo"],
+    ));
+    app.answer(CopiesAnswer::Groups(Vec::new()));
+    app.read();
+    let texts = app.texts(ItemKind::Action);
+    assert!(texts.contains(&ESTIMATE_MONDAY.to_owned()), "{texts:?}");
+}
+
+/// The same recap sentence cut at other bounds on a later read is a quote the item has:
+/// no change, read after read.
+#[test]
+fn a_recap_quote_cut_at_other_bounds_adds_no_change() {
+    let app = App::new(CopiesAnswer::Groups(Vec::new()));
+    let id = estimate_with_recap(&app, "Ricapitolando, Marco manda il preventivo");
+    let quotes = app.quotes(id);
+    app.script(estimate(
+        "Marco manda il preventivo entro venerdì.",
+        ESTIMATE_FRIDAY,
+        "2026-12-11",
+        vec!["Ricapitolando, Marco manda il preventivo al cliente."],
+        &["Marco manda il preventivo al cliente"],
+    ));
+    for _ in 0..2 {
+        app.read();
+        let report = app.last_report();
+        assert_eq!(app.last_copies().folded, folded(1, 0), "{report:?}");
+        assert_eq!((report.applied, report.retracted), (0, 0), "{report:?}");
+        assert_eq!(app.quotes(id), quotes);
+    }
+}
+
+/// A copy said again in another sentence leaves its quote on the item found again, once;
+/// never on an item the user edited.
+#[test]
+fn a_copys_new_quote_is_added_once_and_never_to_an_item_the_user_edited() {
+    for edited in [false, true] {
+        let app = App::new(CopiesAnswer::Groups(Vec::new()));
+        let id = estimate_with_recap(&app, "Marco manda il preventivo al cliente");
+        if edited {
+            lock(&app.library)
+                .apply_change(NewChange::update(
+                    Actor::User,
+                    TargetKind::Item,
+                    id,
+                    json!({"text": "Mandare il preventivo firmato entro venerdì"})
+                        .as_object()
+                        .unwrap()
+                        .clone(),
+                ))
+                .unwrap();
+        }
+        let quotes = app.quotes(id);
+        app.script(estimate(
+            "Marco manda il preventivo entro venerdì.",
+            ESTIMATE_FRIDAY,
+            "2026-12-11",
+            vec!["Ripeto, il preventivo lo cura Marco."],
+            &["il preventivo lo cura Marco"],
+        ));
+        for read in 0..2 {
+            app.read();
+            let report = app.last_report();
+            let added = usize::from(!edited);
+            assert_eq!(
+                report.applied,
+                if read == 0 { added } else { 0 },
+                "edited {edited}, read {read}: {report:?}"
+            );
+            assert_eq!(
+                app.quotes(id).len(),
+                quotes.len() + added,
+                "edited {edited}"
+            );
+        }
+    }
+}
+
+const DOCS_ALPHA: &str = "Aggiornare la documentazione di Alpha";
+const DOCS_BETA: &str = "Aggiornare la documentazione di Beta";
+const DOCS_RECAP: &str = "Luca si occupa della documentazione";
+
+/// An item that carries the short quote of a recap ("aggiorno la documentazione") does not
+/// swallow an item about another object whose quote holds it.
+#[test]
+fn a_recap_quote_does_not_swallow_another_objects_item() {
+    let luca = json!({"name": "Luca Ferri", "role": null, "evidence": "Luca Ferri segue",
+                      "confidence": 0.95});
+    let docs = |text: &str, evidence: &str| {
+        json!({"text": text, "owner": "Luca Ferri", "status": "open", "due_on": null,
+               "evidence": evidence, "confidence": 0.95, "project": null})
+    };
+    let app = App::new(CopiesAnswer::Groups(vec![vec![DOCS_ALPHA, DOCS_RECAP]]));
+    app.script(Script {
+        head: vec![
+            "Luca Ferri segue i manuali.",
+            "Luca: sistemo io la documentazione di Alpha.",
+        ],
+        tail: vec!["Quindi, aggiorno la documentazione."],
+        items: items_of(
+            json!([luca.clone()]),
+            json!([
+                docs(DOCS_ALPHA, "sistemo io la documentazione di Alpha"),
+                docs(DOCS_RECAP, "aggiorno la documentazione")
+            ]),
+        ),
+    });
+    app.read();
+    assert_eq!(app.texts(ItemKind::Action), [DOCS_ALPHA]);
+
+    app.script(Script {
+        head: vec![
+            "Luca Ferri segue i manuali.",
+            "Luca: sistemo io la documentazione di Alpha.",
+            "Poi aggiorno la documentazione di Beta.",
+        ],
+        tail: vec!["Quindi, aggiorno la documentazione."],
+        items: items_of(
+            json!([luca]),
+            json!([
+                docs(DOCS_ALPHA, "sistemo io la documentazione di Alpha"),
+                docs(DOCS_BETA, "aggiorno la documentazione di Beta"),
+                docs(DOCS_RECAP, "Quindi, aggiorno la documentazione")
+            ]),
+        ),
+    });
+    app.answer(CopiesAnswer::Groups(vec![vec![DOCS_ALPHA, DOCS_RECAP]]));
+    app.read();
+    let texts = app.texts(ItemKind::Action);
+    assert_eq!(texts, [DOCS_ALPHA, DOCS_BETA], "{texts:?}");
 }
