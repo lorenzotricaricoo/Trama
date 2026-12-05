@@ -340,6 +340,8 @@ describe('Note page: the curator (phase 2)', () => {
     // The column now says it belongs to an earlier version: more saves don't read it again.
     await save('\nAgain.', 2);
     await save('\nOnce more.', 3);
+    // A read the last announcement started would be queued by now: let it run first.
+    await act(async () => {});
     expect(commands('get_source_knowledge')).toHaveLength(2);
   });
 

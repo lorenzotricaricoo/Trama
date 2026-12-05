@@ -344,18 +344,20 @@ describe('The Trash filter', () => {
     await user.click(await screen.findByRole('radio', { name: /^Trash\s*2$/ }));
     const list = await screen.findByRole('grid', { name: 'Sources in the trash' });
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    await user.click(within(list).getByRole('button', { name: 'Restore “Kickoff”' }));
-    await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('Couldn’t restore it (storage).'),
-    );
-    expect(commands('restore_source')).toEqual([{ cmd: 'restore_source', args: { id: 'm9' } }]);
-    expect(within(list).getAllByRole('row')).toHaveLength(2);
-    // The row can be tried again once the request settled.
-    await waitFor(() =>
-      expect(within(list).getByRole('button', { name: 'Restore “Kickoff”' })).toBeEnabled(),
-    );
-    quiet.mockRestore();
+    try {
+      await user.click(within(list).getByRole('button', { name: 'Restore “Kickoff”' }));
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent('Couldn’t restore it (storage).'),
+      );
+      expect(commands('restore_source')).toEqual([{ cmd: 'restore_source', args: { id: 'm9' } }]);
+      expect(within(list).getAllByRole('row')).toHaveLength(2);
+      // The row can be tried again once the request settled.
+      await waitFor(() =>
+        expect(within(list).getByRole('button', { name: 'Restore “Kickoff”' })).toBeEnabled(),
+      );
+    } finally {
+      quiet.mockRestore();
+    }
   });
 
   it('says when a delete for good fails, and keeps the source in the trash', async () => {
@@ -364,23 +366,25 @@ describe('The Trash filter', () => {
     await user.click(await screen.findByRole('radio', { name: /^Trash\s*2$/ }));
     const list = await screen.findByRole('grid', { name: 'Sources in the trash' });
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    await user.click(within(list).getByRole('button', { name: 'Delete “Old plan” for good' }));
-    const dialog = await screen.findByRole('alertdialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Delete for good' }));
-    await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('Couldn’t delete it (storage).'),
-    );
-    expect(commands('delete_source_for_good')).toEqual([
-      { cmd: 'delete_source_for_good', args: { id: 'n9' } },
-    ]);
-    expect(within(list).getAllByRole('row')).toHaveLength(2);
-    await waitFor(() =>
-      expect(
-        within(list).getByRole('button', { name: 'Delete “Old plan” for good' }),
-      ).toBeEnabled(),
-    );
-    quiet.mockRestore();
+    try {
+      await user.click(within(list).getByRole('button', { name: 'Delete “Old plan” for good' }));
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Delete for good' }));
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent('Couldn’t delete it (storage).'),
+      );
+      expect(commands('delete_source_for_good')).toEqual([
+        { cmd: 'delete_source_for_good', args: { id: 'n9' } },
+      ]);
+      expect(within(list).getAllByRole('row')).toHaveLength(2);
+      await waitFor(() =>
+        expect(
+          within(list).getByRole('button', { name: 'Delete “Old plan” for good' }),
+        ).toBeEnabled(),
+      );
+    } finally {
+      quiet.mockRestore();
+    }
   });
 
   it('shows a failed read, not an empty trash, and reads again with Retry', async () => {
@@ -505,15 +509,13 @@ describe('Moving the source of a page to the trash (its menu and ⌘K)', () => {
 
   it('stays on the page when the core refuses, and goes to Sources without history', async () => {
     const nav = { canGoBack: false, back: vi.fn(), navigate: vi.fn() } as unknown as Navigation;
-    const refused = Promise.resolve(false);
-    trashFromPage(nav, () => refused)({ id: 'm1', kind: 'meeting', name: 'x' });
-    // Settled after the page's own handler of the same answer, which ran first.
-    await refused;
-    expect(nav.back).not.toHaveBeenCalled();
-    expect(nav.navigate).not.toHaveBeenCalled();
-
-    trashFromPage(nav, () => Promise.resolve(true))({ id: 'm1', kind: 'meeting', name: 'x' });
+    trashFromPage(nav, () => Promise.resolve(false))({ id: 'm1', kind: 'meeting', name: 'x' });
+    trashFromPage(nav, () => Promise.resolve(true))({ id: 'm2', kind: 'meeting', name: 'y' });
+    // Both answers are already in: the page handles them in the order it asked, so once
+    // the move it was granted has taken it to Sources, the refusal was handled too.
     await waitFor(() => expect(nav.navigate).toHaveBeenCalledWith('sources'));
+    expect(nav.navigate).toHaveBeenCalledTimes(1);
+    expect(nav.back).not.toHaveBeenCalled();
   });
 });
 

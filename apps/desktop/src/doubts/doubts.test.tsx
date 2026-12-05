@@ -518,10 +518,15 @@ describe('Doubts (flow F5)', () => {
     await heading(/Create the project/);
     await user.keyboard('{ArrowRight}');
     await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
-    // The queue is empty for a while: it says so, and the card that left is gone.
+    // The queue is empty for a while: it says so, and the card that left is gone. Its exit
+    // takes animation frames after the one in which the answer moved the focus, so that
+    // move is over too, and nothing left will move the focus when the card comes back.
+    // The focus is not on the stage: the answer focused the leaving card's question, and
+    // it went with the card.
     await waitFor(() => {
       expect(document.querySelector('.ds-empty')).not.toBeNull();
       expect(screen.queryByRole('heading', { name: /Create the project/ })).toBeNull();
+      expect(document.body).toHaveFocus();
     });
     act(() => core.held.splice(0).forEach((release) => release()));
     const back = await heading(/Create the project/);
