@@ -4473,24 +4473,28 @@
     "meetings": 2,
     "notes": 2,
     "trash": 1,
+    "trashRetentionDays": 30,
     "withoutProject": 1
   },
   "source_counts:atlas": {
     "meetings": 2,
     "notes": 0,
     "trash": 1,
+    "trashRetentionDays": 30,
     "withoutProject": 1
   },
   "source_counts:old": {
     "meetings": 0,
     "notes": 1,
     "trash": 1,
+    "trashRetentionDays": 30,
     "withoutProject": 1
   },
   "source_counts:sso": {
     "meetings": 0,
     "notes": 0,
     "trash": 1,
+    "trashRetentionDays": 30,
     "withoutProject": 1
   },
   "source_knowledge:kickoff": {

@@ -15,10 +15,12 @@ import { listPeople, listProjects, type ProjectColor } from '../knowledge/api';
 import { initials, personName } from '../knowledge/format';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import { useCoreQuery } from '../knowledge/useCoreQuery';
+import { KEY_SYMBOLS, modShortcut, submitPressed } from '../shell/shortcuts';
 import { MagnifyingGlassIcon, PlusIcon, WarningIcon, XIcon } from '../ui/icons';
 import { ReadFailed } from '../ui/ReadFailed';
 import type { DoubtCard, OtherAnswer, PickRetry } from './api';
 import { folded, type PickKind } from './choices';
+import '../knowledge/knowledge.css';
 
 /** The row that creates a record with the name typed. */
 const NEW_KEY = '\u0000new';
@@ -203,7 +205,7 @@ export function RecordPicker({ card, kind, initial, onBack, onConfirm }: RecordP
       event.preventDefault();
       event.stopPropagation();
       onBack();
-    } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && kind.multiple) {
+    } else if (submitPressed(event) && kind.multiple) {
       event.preventDefault();
       event.stopPropagation();
       confirmChosen();
@@ -380,7 +382,7 @@ export function RecordPicker({ card, kind, initial, onBack, onConfirm }: RecordP
             {primary}
             {kind.multiple && (
               <kbd className="kbd ds-kbd-pri" aria-hidden>
-                ⌘↵
+                {modShortcut(KEY_SYMBOLS.return)}
               </kbd>
             )}
           </Button>

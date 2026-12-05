@@ -11,14 +11,14 @@ import {
   ExtractedFailed,
   ExtractedTile,
   LinksTile,
-  ProjectChip,
   useSourceKnowledge,
 } from '../knowledge/SourceKnowledge';
+import { ProjectChip } from '../ui/ProjectChip';
 import { READ_ONCE, useCoreQuery, useLastRead } from '../knowledge/useCoreQuery';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 import { duration, ease } from '../motion';
 import { recordingNotes, showRecordingPanel, type RecordingNote } from '../recording/api';
-import { formatClock, minutes } from '../recording/format';
+import { minutes } from '../recording/format';
 import { api as settingsApi } from '../settings/api';
 import type { ShowNotice } from '../shell/Notice';
 import { ReadFailed } from '../ui/ReadFailed';
@@ -40,6 +40,7 @@ import { MeetingTitle } from './MeetingTitle';
 import { SummaryTile, Timestamp } from './SummaryTile';
 import { SourceMenu } from '../trash/SourceMenu';
 import type { TrashTarget } from '../trash/useTrash';
+import { formatClock, useDateFormats } from '../i18n/dates';
 
 interface MeetingScreenProps {
   meetingId: string;
@@ -276,16 +277,7 @@ export default function MeetingScreen({
 
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
 
-  const when = useMemo(
-    () =>
-      new Intl.DateTimeFormat(locale, {
-        day: 'numeric',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-    [locale],
-  );
+  const when = useDateFormats().dayMonthTime;
 
   const transcript = useMemo(() => (meeting ? lines(meeting, notes) : []), [meeting, notes]);
   const hasAudio = (meeting?.audio.length ?? 0) > 0;

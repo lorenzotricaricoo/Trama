@@ -28,6 +28,8 @@ import { RecordingSection } from './RecordingSection';
 import './settings.css';
 import { TranscriptionSection } from './TranscriptionSection';
 import { ErrorText, useNoticeText } from './ui';
+import '../jobs/jobs.css';
+import '../ui/controls.css';
 
 type SectionId =
   | 'profile'

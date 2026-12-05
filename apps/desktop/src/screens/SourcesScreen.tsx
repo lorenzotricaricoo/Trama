@@ -1,5 +1,5 @@
 import { motion, type Variants } from 'motion/react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Button,
   GridList,
@@ -32,7 +32,6 @@ import {
   type SourceCursor,
   type SourceRow,
 } from '../notes/api';
-import { formatClock } from '../recording/format';
 import { SHORTCUTS } from '../shell/shortcuts';
 import type { ShowNotice } from '../shell/Notice';
 import { SourceContextMenu, rowOfEvent, type ContextMenuAt } from '../trash/SourceContextMenu';
@@ -48,8 +47,12 @@ import {
   WaveformIcon,
   XIcon,
 } from '../ui/icons';
+import { EmptyState } from '../ui/EmptyState';
+import { ProjectChips } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
 import { Highlighted, plainExcerpt, useSourceFormat } from './sources';
+import { formatClock } from '../i18n/dates';
+import '../ui/controls.css';
 
 interface SourcesScreenProps {
   /** The jobs at work: the progress bar of a meeting being transcribed. */
@@ -87,9 +90,6 @@ type Filter = 'all' | SourceRow['kind'] | 'without' | 'trash';
 
 /** Key of the project picker's first option: every project. */
 const ANY_PROJECT = 'any';
-/** Project chips shown in a row before "+N". */
-const MAX_CHIPS = 2;
-
 /** Sources read per page of the list. */
 const PAGE = 100;
 /** Pause after typing before searching. */
@@ -121,58 +121,6 @@ function StatusChip({ row }: { row: SourceRow }) {
     return <span className="chip chip-danger">{t('source-status-failed')}</span>;
   return null;
 }
-
-/** The projects of a source as chips (icon in the project's colour, name), or "no project". */
-export const ProjectChips = memo(function ProjectChips({
-  ids,
-  projects,
-  max = MAX_CHIPS,
-}: {
-  ids: readonly string[] | undefined;
-  projects: ReadonlyMap<string, Project>;
-  /** Chips shown before "+N". */
-  max?: number;
-}) {
-  const { t } = useI18n();
-  // Unknown until the list says; a project not read yet is left out.
-  if (ids === undefined) return <span className="src-projects" />;
-  const known = ids.flatMap((id) => projects.get(id) ?? []);
-  if (known.length === 0) {
-    return (
-      <span className="src-projects">
-        <span className="chip src-pchip src-pchip-none">
-          <span className="src-pdot" aria-hidden />
-          {t('sources-no-project')}
-        </span>
-      </span>
-    );
-  }
-  const shown = known.slice(0, max);
-  const more = known.length - shown.length;
-  return (
-    <span className="src-projects">
-      {shown.map((project) => (
-        <span key={project.id} className="chip src-pchip">
-          <span className={`src-pic ${projectColorClass(project.color)}`} aria-hidden>
-            <ProjectIcon name={project.icon} />
-          </span>
-          <span className="src-pname">{project.name}</span>
-        </span>
-      ))}
-      {more > 0 && (
-        <span
-          className="chip src-pchip src-pmore"
-          title={known
-            .slice(max)
-            .map((project) => project.name)
-            .join(', ')}
-        >
-          {t('sources-projects-more', { count: more })}
-        </span>
-      )}
-    </span>
-  );
-});
 
 /**
  * Sources (flow F4): meetings and notes, newest first, with their projects, filters by kind,
@@ -318,7 +266,7 @@ export function SourcesScreen({
     [results, kind, without, inProject],
   );
 
-  const tally = useMemo<SourceCounts | null>(() => {
+  const tally = useMemo<Omit<SourceCounts, 'trashRetentionDays'> | null>(() => {
     if (!results) return counts;
     const rows = results.map((result) => result.source);
     const ofProject = rows.filter(inProject);
@@ -359,7 +307,17 @@ export function SourcesScreen({
                 ? tally.notes
                 : tally.meetings + tally.notes);
 
+  const searchField = useRef<HTMLDivElement>(null);
+  const filterGroup = useRef<HTMLDivElement>(null);
   const pickFilter = (next: Filter) => {
+    if (next === 'trash') {
+      // The search does not apply to the trash: the field empties and is disabled, and
+      // the focus it had goes to the Trash filter rather than to nothing.
+      if (searchField.current?.contains(document.activeElement)) {
+        filterGroup.current?.querySelector<HTMLElement>('[data-trash]')?.focus();
+      }
+      setQuery('');
+    }
     setFilter(next);
     // The sources without a project belong to none, and the trash lists every project:
     // the project picked no longer applies.
@@ -419,10 +377,12 @@ export function SourcesScreen({
         </div>
         <div className="src-actions">
           <SearchField
+            ref={searchField}
             className="src-find"
             aria-label={t('sources-search')}
             value={query}
             onChange={setQuery}
+            isDisabled={trash}
           >
             <MagnifyingGlassIcon className="src-find-ic" aria-hidden />
             <Input className="src-find-input" placeholder={t('sources-search')} />
@@ -441,17 +401,18 @@ export function SourcesScreen({
       </motion.header>
 
       {library ? (
-        <motion.section className="empty" variants={rise} aria-label={t('sources-empty-title')}>
-          <span className="empty-ic" aria-hidden>
-            <StackIcon />
-          </span>
-          <h2 className="empty-title">{t('sources-empty-title')}</h2>
-          <p className="empty-body">{t('sources-empty-body')}</p>
-        </motion.section>
+        <EmptyState
+          variants={rise}
+          label={t('sources-empty-title')}
+          icon={<StackIcon />}
+          title={t('sources-empty-title')}
+          body={t('sources-empty-body')}
+        />
       ) : (
         <motion.div className="src" variants={rise}>
           <div className="src-frow">
             <ToggleButtonGroup
+              ref={filterGroup}
               className="seg"
               aria-label={t('sources-filter')}
               selectionMode="single"
@@ -524,7 +485,10 @@ export function SourcesScreen({
 
           {trash ? (
             <div className="src-table">
-              <TrashList onNotice={onNotice ?? (() => undefined)} />
+              <TrashList
+                onNotice={onNotice ?? (() => undefined)}
+                retentionDays={counts?.trashRetentionDays}
+              />
             </div>
           ) : (
             <div
@@ -563,18 +527,16 @@ export function SourcesScreen({
                     open(result.source, moment);
                   }}
                   renderEmptyState={() => (
-                    <div className="src-empty">
-                      <span className="empty-ic" aria-hidden>
-                        <MagnifyingGlassIcon />
-                      </span>
-                      <span className="empty-title">
-                        {t('sources-no-results', { query: found?.words ?? words })}
-                      </span>
-                      <span>{t('sources-no-results-body')}</span>
+                    <EmptyState
+                      variant="block"
+                      icon={<MagnifyingGlassIcon />}
+                      title={t('sources-no-results', { query: found?.words ?? words })}
+                      body={t('sources-no-results-body')}
+                    >
                       <Button className="btn" onPress={reset}>
                         {t('sources-reset')}
                       </Button>
-                    </div>
+                    </EmptyState>
                   )}
                 >
                   {(result) => {
@@ -649,20 +611,22 @@ export function SourcesScreen({
                       if (row) open(row);
                     }}
                     renderEmptyState={() => (
-                      <div className="src-empty">
-                        <span className="empty-title">
-                          {without
+                      <EmptyState
+                        variant="block"
+                        title={
+                          without
                             ? t('sources-none-without-project')
                             : projectId !== null
                               ? t('sources-none-in-project')
-                              : t('sources-none-of-kind')}
-                        </span>
+                              : t('sources-none-of-kind')
+                        }
+                      >
                         {(without || projectId !== null) && (
                           <Button className="btn" onPress={reset}>
                             {t('sources-reset')}
                           </Button>
                         )}
-                      </div>
+                      </EmptyState>
                     )}
                   >
                     {(row) => {

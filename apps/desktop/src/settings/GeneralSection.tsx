@@ -4,7 +4,9 @@ import { isSupportedLocale, SUPPORTED_LOCALES } from '../i18n/catalogs';
 import { useI18n } from '../i18n/I18nProvider';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { api, errorCode, type AppSettings } from './api';
-import { ErrorText, Group, Segmented, ToggleRow } from './ui';
+import { ErrorText, Segmented, ToggleRow } from './ui';
+import { Group } from '../ui/Fields';
+import './settings.css';
 
 const SYSTEM = 'system';
 

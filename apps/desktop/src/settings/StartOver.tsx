@@ -8,7 +8,11 @@ import { RECORDING_STATE_EVENT } from '../recording/api';
 import { InfoIcon } from '../ui/icons';
 import { api, errorCode, type StartOverState } from './api';
 import { useStartedOver } from './useStartedOver';
-import { ConfirmDialog, ErrorText, Row } from './ui';
+import { ErrorText } from './ui';
+import { Row } from '../ui/Fields';
+import { ConfirmDialog } from '../ui/Dialog';
+import './settings.css';
+import '../ui/controls.css';
 
 type Action = 'clear' | 'delete';
 

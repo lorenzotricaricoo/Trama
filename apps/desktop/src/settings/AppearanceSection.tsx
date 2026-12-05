@@ -13,7 +13,9 @@ import { useI18n } from '../i18n/I18nProvider';
 import { useSystemReducedTransparency } from '../shell/useTranslucency';
 import { CheckIcon } from '../ui/icons';
 import { api, type AppSettings } from './api';
-import { ErrorText, Group, saveOrRollback, ToggleRow } from './ui';
+import { ErrorText, saveOrRollback, ToggleRow } from './ui';
+import { Group } from '../ui/Fields';
+import './settings.css';
 
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
