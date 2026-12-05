@@ -1,14 +1,15 @@
 import { isTauri } from '@tauri-apps/api/core';
-import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { api } from '../settings/api';
 import { useModelStatus } from '../settings/TranscriptionSection';
 import { WrenchIcon } from '../ui/icons';
+import { usePersistedValue } from '../ui/usePersistedValue';
 import { onboardingApi, type Permission } from './api';
 import './onboarding.css';
 import type { Step } from './steps';
+import '../ui/controls.css';
 
 /** What the onboarding left for later that recording a meeting needs. */
 export type SetupNeed = 'model' | 'provider' | 'microphone';
@@ -64,7 +65,12 @@ function useSetupNeeds(): SetupNeed[] | null {
 export function SetupTile({ onOpen }: { onOpen: (step: Step) => void }) {
   const { t } = useI18n();
   const needs = useSetupNeeds();
-  const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN_KEY) === '1');
+  const [hidden, setHidden] = usePersistedValue(
+    HIDDEN_KEY,
+    (raw) => raw === '1',
+    (value) => (value ? '1' : '0'),
+    false,
+  );
   const first = needs?.[0];
   if (hidden || first === undefined) return null;
 
@@ -82,14 +88,7 @@ export function SetupTile({ onOpen }: { onOpen: (step: Step) => void }) {
         </ul>
       </div>
       <div className="setup-tile-actions">
-        <Button
-          className="set-btn"
-          data-variant="quiet"
-          onPress={() => {
-            localStorage.setItem(HIDDEN_KEY, '1');
-            setHidden(true);
-          }}
-        >
+        <Button className="set-btn" data-variant="quiet" onPress={() => setHidden(true)}>
           {t('onboarding-home-hide')}
         </Button>
         <Button

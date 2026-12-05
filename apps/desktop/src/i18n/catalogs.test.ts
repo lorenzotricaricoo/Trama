@@ -32,6 +32,57 @@ describe('createTranslate', () => {
     expect(t('home-less-certain-listed', { count: 100 })).toBe('Mostrate le 100 più recenti');
   });
 
+  it('makes the failures of the trash agree with a meeting or a note in Italian', () => {
+    const t = createTranslate(createBundle('it'));
+    expect(t('trash-failed', { kind: 'meeting', code: 'io' })).toBe(
+      'Non riesco a spostarlo nel cestino (io).',
+    );
+    expect(t('trash-failed', { kind: 'note', code: 'io' })).toBe(
+      'Non riesco a spostarla nel cestino (io).',
+    );
+    expect(t('trash-restore-failed', { kind: 'meeting', code: 'io' })).toBe(
+      'Non riesco a ripristinarlo (io).',
+    );
+    expect(t('trash-restore-failed', { kind: 'note', code: 'io' })).toBe(
+      'Non riesco a ripristinarla (io).',
+    );
+    expect(t('trash-delete-failed', { kind: 'meeting', code: 'io' })).toBe(
+      'Non riesco a eliminarlo (io).',
+    );
+    expect(t('trash-delete-failed', { kind: 'note', code: 'io' })).toBe(
+      'Non riesco a eliminarla (io).',
+    );
+  });
+
+  it('says how long the trash keeps a source, or that it keeps it a while', () => {
+    for (const locale of ['en', 'it'] as const) {
+      const t = createTranslate(createBundle(locale));
+      expect(t('sources-trash-note', { days: 1 })).toMatch(
+        locale === 'en' ? /for 1 day,/ : /1 giorno,/,
+      );
+      expect(t('sources-trash-note', { days: 14 })).toMatch(
+        locale === 'en' ? /for 14 days,/ : /14 giorni,/,
+      );
+      expect(t('sources-trash-note-unknown')).not.toMatch(/\d/);
+    }
+  });
+
+  it('gives a task its description and recommended model in one message', () => {
+    const description = 'Writes the pages.';
+    expect(
+      createTranslate(createBundle('en'))('settings-task-recommended', {
+        description,
+        model: 'claude-sonnet-5-5',
+      }),
+    ).toBe('Writes the pages. claude-sonnet-5-5 is recommended.');
+    expect(
+      createTranslate(createBundle('it'))('settings-task-recommended', {
+        description: 'Scrive le pagine.',
+        model: 'claude-sonnet-5-5',
+      }),
+    ).toBe('Scrive le pagine. Si consiglia claude-sonnet-5-5.');
+  });
+
   it('returns the id of a missing message and reports it', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const t = createTranslate(createBundle('en'));

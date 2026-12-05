@@ -21,7 +21,7 @@ import { ActionRow, useActionHandlers } from './ActionRow';
 import { projectBrief } from './brief';
 import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes } from './CuratorNotes';
-import { projectLists, useDay } from './format';
+import { projectLists } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
 import { LessCertainRow, useFolds } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
@@ -34,6 +34,7 @@ import { rise, Tile } from './Tile';
 import { useItemFocus } from './useItemFocus';
 import { useKnowledgePage } from './useKnowledgePage';
 import './knowledge.css';
+import { useDay } from '../i18n/dates';
 
 interface ProjectScreenProps {
   projectId: string;

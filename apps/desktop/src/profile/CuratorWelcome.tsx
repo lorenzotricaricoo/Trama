@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Button, Heading } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { useProviders } from '../settings/ProvidersSection';
 import { api, errorCode, type Provider, type TaskModel } from '../settings/api';
-import { ErrorText, Row, SelectField } from '../settings/ui';
+import { ErrorText } from '../settings/ui';
 import {
   ArrowRightIcon,
   BrainIcon,
@@ -25,6 +25,9 @@ import {
 } from './api';
 import { ProfileFields } from './ProfileFields';
 import './profile.css';
+import { Row, SelectField } from '../ui/Fields';
+import { ModalDialog } from '../ui/Dialog';
+import '../ui/controls.css';
 
 /** The curator's tasks the welcome asks a model for. */
 export const CURATOR_TASKS = ['extraction', 'page_writing'] as const;
@@ -161,120 +164,117 @@ export function CuratorWelcome({ isOpen, onClose }: { isOpen: boolean; onClose: 
   ];
 
   return (
-    <ModalOverlay
-      className="welcome-overlay"
+    <ModalDialog
+      kind="welcome"
       isOpen={isOpen}
-      onOpenChange={(open) => {
-        if (!open && !busy) void skip();
+      isDismissable={false}
+      onClose={() => {
+        if (!busy) void skip();
       }}
     >
-      <Modal className="welcome-modal">
-        <Dialog className="welcome-dialog">
-          <div className="welcome-body">
-            <header className="welcome-head">
-              <div className="kicker onb-kicker">{t('curator-welcome-kicker')}</div>
-              <Heading slot="title" className="welcome-title">
-                {t('curator-welcome-title')}
-              </Heading>
-              <p className="onb-desc">{t('curator-welcome-desc')}</p>
-            </header>
-            <ul className="onb-points welcome-points">
-              {points.map(({ id, icon: PointIcon }) => (
-                <li key={id} className="onb-point">
-                  <span className="onb-point-ic" aria-hidden>
-                    <PointIcon />
-                  </span>
-                  <span className="onb-point-text">
-                    <b>{t(`curator-welcome-point-${id}`)}</b>
-                    <span>{t(`curator-welcome-point-${id}-desc`)}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <section className="welcome-section" aria-labelledby="welcome-you">
-              <h3 className="welcome-section-title" id="welcome-you">
-                {t('curator-welcome-you')}
-              </h3>
-              <ProfileFields value={profile} onChange={setProfile} showRole={false} />
-              <p className="prof-note">
-                <InfoIcon aria-hidden />
-                <span>{t('curator-welcome-you-note')}</span>
-              </p>
-            </section>
-            <section className="welcome-section" aria-labelledby="welcome-models">
-              <h3 className="welcome-section-title" id="welcome-models">
-                {t('curator-welcome-models')}
-              </h3>
-              {list.length === 0 && providers.providers !== null ? (
-                <p className="prof-note">
-                  <BrainIcon aria-hidden />
-                  <span>{t('curator-welcome-no-provider')}</span>
-                </p>
-              ) : (
-                <div className="welcome-models">
-                  {CURATOR_TASKS.map((task) => {
-                    const proposed = proposedFor(task);
-                    return (
-                      <Row
-                        key={task}
-                        label={t(`settings-task-${task}`)}
-                        description={
-                          proposed ? (
-                            <span className="welcome-suggest">
-                              <SparkleIcon aria-hidden />
-                              {t(`curator-welcome-proposed-${task}`, { model: proposed })}
-                            </span>
-                          ) : (
-                            t(`curator-welcome-task-${task}`)
-                          )
-                        }
-                      >
-                        <SelectField
-                          label={t(`settings-task-${task}`)}
-                          labelHidden
-                          mono
-                          options={options}
-                          value={choice(task)}
-                          onChange={(key) => setPicked((current) => ({ ...current, [task]: key }))}
-                        />
-                      </Row>
-                    );
-                  })}
-                </div>
-              )}
-              {extraction === NO_MODEL && (
-                <p className="prof-note">
-                  <InfoIcon aria-hidden />
-                  <span>{t('curator-welcome-wait-note')}</span>
-                </p>
-              )}
-            </section>
-            <ErrorText code={error} />
-          </div>
-          <footer className="welcome-foot">
-            <span className="welcome-foot-hint">{t('curator-welcome-later-hint')}</span>
-            <div className="onb-foot-end">
-              <Button
-                className="set-btn"
-                data-variant="quiet"
-                isDisabled={busy}
-                onPress={() => void skip()}
-              >
-                {t('curator-welcome-skip')}
-              </Button>
-              <Button
-                className="set-btn onb-next"
-                data-variant="primary"
-                isPending={busy}
-                onPress={() => void save()}
-              >
-                {extraction === NO_MODEL ? t('curator-welcome-save') : t('curator-welcome-start')}
-                <ArrowRightIcon aria-hidden />
-              </Button>
+      <div className="welcome-body">
+        <header className="welcome-head">
+          <div className="kicker onb-kicker">{t('curator-welcome-kicker')}</div>
+          <Heading slot="title" className="welcome-title">
+            {t('curator-welcome-title')}
+          </Heading>
+          <p className="onb-desc">{t('curator-welcome-desc')}</p>
+        </header>
+        <ul className="onb-points welcome-points">
+          {points.map(({ id, icon: PointIcon }) => (
+            <li key={id} className="onb-point">
+              <span className="onb-point-ic" aria-hidden>
+                <PointIcon />
+              </span>
+              <span className="onb-point-text">
+                <b>{t(`curator-welcome-point-${id}`)}</b>
+                <span>{t(`curator-welcome-point-${id}-desc`)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <section className="welcome-section" aria-labelledby="welcome-you">
+          <h3 className="welcome-section-title" id="welcome-you">
+            {t('curator-welcome-you')}
+          </h3>
+          <ProfileFields value={profile} onChange={setProfile} showRole={false} />
+          <p className="prof-note">
+            <InfoIcon aria-hidden />
+            <span>{t('curator-welcome-you-note')}</span>
+          </p>
+        </section>
+        <section className="welcome-section" aria-labelledby="welcome-models">
+          <h3 className="welcome-section-title" id="welcome-models">
+            {t('curator-welcome-models')}
+          </h3>
+          {list.length === 0 && providers.providers !== null ? (
+            <p className="prof-note">
+              <BrainIcon aria-hidden />
+              <span>{t('curator-welcome-no-provider')}</span>
+            </p>
+          ) : (
+            <div className="welcome-models">
+              {CURATOR_TASKS.map((task) => {
+                const proposed = proposedFor(task);
+                return (
+                  <Row
+                    key={task}
+                    label={t(`settings-task-${task}`)}
+                    description={
+                      proposed ? (
+                        <span className="welcome-suggest">
+                          <SparkleIcon aria-hidden />
+                          {t(`curator-welcome-proposed-${task}`, { model: proposed })}
+                        </span>
+                      ) : (
+                        t(`curator-welcome-task-${task}`)
+                      )
+                    }
+                  >
+                    <SelectField
+                      label={t(`settings-task-${task}`)}
+                      labelHidden
+                      mono
+                      options={options}
+                      value={choice(task)}
+                      onChange={(key) => setPicked((current) => ({ ...current, [task]: key }))}
+                    />
+                  </Row>
+                );
+              })}
             </div>
-          </footer>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          )}
+          {extraction === NO_MODEL && (
+            <p className="prof-note">
+              <InfoIcon aria-hidden />
+              <span>{t('curator-welcome-wait-note')}</span>
+            </p>
+          )}
+        </section>
+        <ErrorText code={error} />
+      </div>
+      <footer className="welcome-foot">
+        <span className="welcome-foot-hint">{t('curator-welcome-later-hint')}</span>
+        <div className="onb-foot-end">
+          <Button
+            className="set-btn"
+            data-variant="quiet"
+            isDisabled={busy}
+            onPress={() => void skip()}
+          >
+            {t('curator-welcome-skip')}
+          </Button>
+          <Button
+            className="set-btn onb-next"
+            data-variant="primary"
+            isPending={busy}
+            onPress={() => void save()}
+          >
+            {extraction === NO_MODEL ? t('curator-welcome-save') : t('curator-welcome-start')}
+            <ArrowRightIcon aria-hidden />
+          </Button>
+        </div>
+      </footer>
+    </ModalDialog>
   );
 }

@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { ShowNotice } from '../shell/Notice';
-import { onMac } from '../shell/shortcuts';
+import { KEY_SYMBOLS, modShortcut, submitPressed } from '../shell/shortcuts';
 import { IconButton } from '../ui/IconButton';
 import { ChatTeardropTextIcon, CheckIcon, XIcon } from '../ui/icons';
 import {
@@ -12,10 +12,11 @@ import {
   type CuratorNote,
   type Item,
 } from './api';
-import { useDay } from './format';
 import { Tile } from './Tile';
 import { useChangeNotice } from './useChangeNotice';
 import './history.css';
+import { useDay } from '../i18n/dates';
+import './knowledge.css';
 
 /** What a note is about: the page, or one of its items. */
 export type NoteTargetRef =
@@ -70,10 +71,24 @@ export function CuratorNotes({
   const { composer, setComposer } = draft;
   const area = useRef<HTMLTextAreaElement>(null);
   const tile = useRef<HTMLDivElement>(null);
+  const writeButton = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const pageTarget: NoteTargetRef = { kind: page.kind, id: page.id, name: page.name };
 
+  // Opening the composer remembers what had the focus (the button that opened it; for a
+  // menu's item, the menu's button) to give it back on Esc and Cancel. Nothing focused,
+  // nothing is remembered: an older opener is forgotten.
+  const openComposer = (next: Composer) => {
+    const active = document.activeElement;
+    opener.current =
+      active instanceof HTMLElement && active !== document.body && !active.closest('.nt-comp')
+        ? (menuButtonOf(active) ?? active)
+        : null;
+    setComposer(next);
+  };
+
   useImperativeHandle(ref, () => ({
-    write: (target) => setComposer({ target: target ?? pageTarget, editing: null, text: '' }),
+    write: (target) => openComposer({ target: target ?? pageTarget, editing: null, text: '' }),
   }));
 
   // The composer takes the focus when it opens, and shows in the page.
@@ -84,6 +99,21 @@ export function CuratorNotes({
     area.current?.focus();
     tile.current?.scrollIntoView?.({ block: 'nearest' });
   }, [open, targetKey]);
+
+  // Esc and Cancel: the focus goes back to the opener or, when it is gone (the write button
+  // hides while the composer is open), to the write button that shows again.
+  const returning = useRef(false);
+  const cancel = () => {
+    returning.current = true;
+    setComposer(null);
+  };
+  useEffect(() => {
+    if (open || !returning.current) return;
+    returning.current = false;
+    const back = opener.current?.isConnected ? opener.current : writeButton.current;
+    opener.current = null;
+    back?.focus();
+  }, [open]);
 
   const itemOf = (note: CuratorNote) =>
     note.targetKind === 'item' ? items.find((item) => item.id === note.targetId) : undefined;
@@ -111,7 +141,10 @@ export function CuratorNotes({
           announce(t('note-saved'), change),
         );
     saved
-      .then(() => setComposer(null))
+      .then(() => {
+        opener.current = null;
+        setComposer(null);
+      })
       .catch(fail)
       .finally(() => setSaving(false));
   };
@@ -131,7 +164,7 @@ export function CuratorNotes({
       : t(target.kind === 'project' ? 'note-placeholder-project' : 'note-placeholder-person', {
           name: target.name,
         });
-  const shortcut = onMac() ? '⌘↵' : 'Ctrl ↵';
+  const shortcut = modShortcut(KEY_SYMBOLS.return);
 
   return (
     <div ref={tile} className="nt-wrap">
@@ -146,8 +179,9 @@ export function CuratorNotes({
         action={
           !open && (
             <Button
+              ref={writeButton}
               className="nt-write"
-              onPress={() => setComposer({ target: pageTarget, editing: null, text: '' })}
+              onPress={() => openComposer({ target: pageTarget, editing: null, text: '' })}
             >
               {t('note-write-short')}
             </Button>
@@ -177,13 +211,13 @@ export function CuratorNotes({
               rows={3}
               onChange={(event) => setComposer({ ...composer, text: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                if (submitPressed(event)) {
                   event.preventDefault();
                   save();
                 } else if (event.key === 'Escape') {
                   event.preventDefault();
                   event.stopPropagation();
-                  setComposer(null);
+                  cancel();
                 }
               }}
             />
@@ -193,7 +227,7 @@ export function CuratorNotes({
               })}
             </p>
             <div className="nt-acts">
-              <Button className="btn" onPress={() => setComposer(null)}>
+              <Button className="btn" onPress={cancel}>
                 {t('note-cancel')}
               </Button>
               <Button
@@ -238,7 +272,11 @@ export function CuratorNotes({
                         className="nt-link"
                         aria-label={t('note-edit-label', { text: note.text })}
                         onPress={() =>
-                          setComposer({ target: targetOf(note), editing: note.id, text: note.text })
+                          openComposer({
+                            target: targetOf(note),
+                            editing: note.id,
+                            text: note.text,
+                          })
                         }
                       >
                         {t('note-edit')}
@@ -260,4 +298,12 @@ export function CuratorNotes({
       </Tile>
     </div>
   );
+}
+
+/** The button of the menu an item belongs to, for an item of an open menu. */
+function menuButtonOf(element: HTMLElement): HTMLElement | null {
+  const menu = element.closest('[role="menu"]');
+  const id = menu?.getAttribute('aria-labelledby')?.split(' ')[0];
+  const button = id ? document.getElementById(id) : null;
+  return button instanceof HTMLElement ? button : null;
 }

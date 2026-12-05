@@ -4,6 +4,8 @@ import { useI18n } from '../i18n/I18nProvider';
 import { PlusIcon, XIcon } from '../ui/icons';
 import type { Profile } from './api';
 import './profile.css';
+import '../settings/settings.css';
+import '../ui/controls.css';
 
 /**
  * The user's name, other names and role, as Settings › Profile, the onboarding and the

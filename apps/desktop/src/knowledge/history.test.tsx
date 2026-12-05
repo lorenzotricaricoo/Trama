@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -304,7 +304,7 @@ describe('Actions', () => {
   it('reopens a closed action from its menu', async () => {
     const { user, onNotice } = renderProject();
     const row = (await screen.findByText('Share the spec')).closest('li')!;
-    await user.click(within(row).getByRole('button', { name: 'More on this action' }));
+    await user.click(within(row).getByRole('button', { name: 'More on “Share the spec”' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Reopen the action' }));
     await waitFor(() =>
       expect(commands('set_action_closed')[0]?.args).toEqual({ id: 'a2', closed: false }),
@@ -315,7 +315,7 @@ describe('Actions', () => {
   it('opens the source of an action from its menu', async () => {
     const { user, onOpenCitation } = renderProject();
     const row = (await screen.findByText('Send the test keys')).closest('li')!;
-    await user.click(within(row).getByRole('button', { name: 'More on this action' }));
+    await user.click(within(row).getByRole('button', { name: 'More on “Send the test keys”' }));
     await user.click(await screen.findByRole('menuitem', { name: /Open the source/ }));
     expect(onOpenCitation).toHaveBeenCalledWith(KEYS.citations[0], KICKOFF);
   });
@@ -376,7 +376,7 @@ describe('Notes for the curator', () => {
   it('writes a note on an action from its menu, or on the whole page instead', async () => {
     const { user } = renderProject();
     const row = (await screen.findByText('Send the test keys')).closest('li')!;
-    await user.click(within(row).getByRole('button', { name: 'More on this action' }));
+    await user.click(within(row).getByRole('button', { name: 'More on “Send the test keys”' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Note for the curator…' }));
     expect(screen.getByText('Action · Send the test keys')).toBeInTheDocument();
     await user.type(
@@ -391,6 +391,64 @@ describe('Notes for the curator', () => {
         text: 'Marco sends them',
       }),
     );
+  });
+
+  it.each(['Meta', 'Control'])('saves a note with %s+Enter', async (key) => {
+    const { user } = renderProject();
+    await screen.findByText('Send the test keys');
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    await user.type(screen.getByRole('textbox', { name: 'Note for the curator' }), 'Portal');
+    await user.keyboard(`{${key}>}{Enter}{/${key}}`);
+    await waitFor(() => expect(commands('add_curator_note')).toHaveLength(1));
+  });
+
+  it.each(['Escape', 'Cancel'])('gives the focus back to the Write button on %s', async (how) => {
+    const { user } = renderProject();
+    await screen.findByText('Send the test keys');
+    await user.click(screen.getByRole('button', { name: 'Write' }));
+    expect(screen.getByRole('textbox', { name: 'Note for the curator' })).toHaveFocus();
+    if (how === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Write' })).toHaveFocus());
+  });
+
+  it.each(['Escape', 'Cancel'])(
+    'gives the focus back to the menu of the action on %s',
+    async (how) => {
+      const { user } = renderProject();
+      const row = (await screen.findByText('Send the test keys')).closest('li')!;
+      const more = within(row).getByRole('button', { name: 'More on “Send the test keys”' });
+      await user.click(more);
+      await user.click(await screen.findByRole('menuitem', { name: 'Note for the curator…' }));
+      await waitFor(() =>
+        expect(screen.getByRole('textbox', { name: 'Note for the curator' })).toHaveFocus(),
+      );
+      if (how === 'Escape') await user.keyboard('{Escape}');
+      else await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(more).toHaveFocus());
+    },
+  );
+
+  it('forgets the menu that opened an earlier note', async () => {
+    const { user } = renderProject();
+    const row = (await screen.findByText('Send the test keys')).closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'More on “Send the test keys”' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Note for the curator…' }));
+    await user.type(screen.getByRole('textbox', { name: 'Note for the curator' }), 'Monday');
+    await user.click(screen.getByRole('button', { name: /Save the note/ }));
+    await waitFor(() => expect(commands('add_curator_note')).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'Note for the curator' })).toBeNull(),
+    );
+
+    // Opened again with nothing focused, Esc gives the focus to the Write button, not to the
+    // menu of the action of the earlier note.
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    fireEvent.click(screen.getByRole('button', { name: 'Write' }));
+    const field = await screen.findByRole('textbox', { name: 'Note for the curator' });
+    await waitFor(() => expect(field).toHaveFocus());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Write' })).toHaveFocus());
   });
 
   it('keeps the composer and its text when the note is not saved, to try again', async () => {

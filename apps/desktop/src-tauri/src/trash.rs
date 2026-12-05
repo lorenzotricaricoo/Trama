@@ -1,7 +1,8 @@
 //! The trash: moving a meeting or a note there, restoring it, deleting it for good, and
-//! the purge of what has been there for 30 days, at start and once a day. The core keeps
-//! the knowledge in step (`trama_core::storage::source_changes`); this module adds the
-//! rules of the interface and deletes the audio of purged meetings from disk.
+//! the purge of what has been there for `TRASH_RETENTION_DAYS`, at start and once a day.
+//! The core keeps the knowledge in step (`trama_core::storage::source_changes`); this
+//! module adds the rules of the interface and deletes the audio of purged meetings from
+//! disk.
 //!
 //! A meeting that is recording or being transcribed can't be moved to the trash: its
 //! audio is still being written or read. The core refuses it (`SourceBusy`) and the
@@ -11,7 +12,7 @@
 use tauri::{AppHandle, Runtime};
 use trama_core::jobs::{SharedLibrary, lock};
 use trama_core::knowledge::views::trash::{self, TrashedSource};
-use trama_core::storage::{Id, Library, StorageError};
+use trama_core::storage::{Id, Library, StorageError, TRASH_RETENTION_DAYS};
 
 use crate::command::{CommandResult, parse_id, with_core, with_library};
 
@@ -67,8 +68,8 @@ pub fn delete_for_good(library: &mut Library, id: Id) -> CommandResult<()> {
     Ok(())
 }
 
-/// Removes for good what has been in the trash for 30 days. Returns how many sources went;
-/// their audio is deleted by [`delete_pending_audio`].
+/// Removes for good what has been in the trash for [`TRASH_RETENTION_DAYS`]. Returns how
+/// many sources went; their audio is deleted by [`delete_pending_audio`].
 /// The core's error, whose code goes to the log (#195).
 pub fn purge_expired(library: &mut Library) -> Result<usize, StorageError> {
     let purged = library.purge_expired_trash()?;
@@ -150,7 +151,7 @@ pub fn run_purge<R: Runtime>(app: &AppHandle<R>, library: &SharedLibrary) -> boo
         Ok(count) => {
             trama_core::diagnostic!(
                 "INFO",
-                "removed {count} sources from the trash for good (30 days)"
+                "removed {count} sources from the trash for good ({TRASH_RETENTION_DAYS} days)"
             );
             sources_changed(app);
             true

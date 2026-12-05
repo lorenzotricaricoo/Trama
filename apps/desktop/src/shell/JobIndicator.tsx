@@ -1,5 +1,6 @@
 import { motion } from 'motion/react';
 import { Button } from 'react-aria-components';
+import { formatPercent } from '../i18n/dates';
 import { useI18n } from '../i18n/I18nProvider';
 import { backlogProcessed, isBacklogRunning, type CuratorBacklog } from '../jobs/useCuratorBacklog';
 import type { Job } from '../jobs/useJobs';
@@ -81,10 +82,7 @@ function JobPill({ jobs, backlog }: { jobs: readonly Job[]; backlog: CuratorBack
           : 'job-queued',
     );
     progress = first.progress;
-    percent =
-      progress === null
-        ? null
-        : new Intl.NumberFormat(locale, { style: 'percent' }).format(progress);
+    percent = progress === null ? null : formatPercent(locale, progress);
   } else {
     return null;
   }

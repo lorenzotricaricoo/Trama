@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Button, GridList, GridListItem } from 'react-aria-components';
+import { DAY_MS } from '../i18n/dates';
 import { useI18n } from '../i18n/I18nProvider';
 import { errorCode } from '../recording/errors';
 import { useCoreQuery } from '../knowledge/useCoreQuery';
 import { useBusyRows } from '../knowledge/useBusyRows';
 import { useSourceFormat } from '../screens/sources';
-import { ConfirmDialog } from '../settings/ui';
 import '../settings/settings.css';
 import type { ShowNotice } from '../shell/Notice';
 import {
@@ -16,10 +16,11 @@ import {
   WarningIcon,
   WaveformIcon,
 } from '../ui/icons';
+import { EmptyState } from '../ui/EmptyState';
 import { deleteSourceForGood, listTrash, restoreSource, type TrashedSource } from './api';
 import './trash.css';
+import { ConfirmDialog } from '../ui/Dialog';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** Days left from which the date it goes for good is shown as a warning. */
 const SOON_DAYS = 3;
 
@@ -37,7 +38,14 @@ const TRASH = ['trash'] as const;
  * that says it can't be undone. The list and the counts read again on the `knowledge`
  * event either one sends: one `list_trash` each (FE-19).
  */
-export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
+export function TrashList({
+  onNotice,
+  retentionDays,
+}: {
+  onNotice: ShowNotice;
+  /** How many days a source stays in the trash, as the core says; unknown while it is read. */
+  retentionDays?: number;
+}) {
   const { t } = useI18n();
   const format = useSourceFormat();
   const query = useCoreQuery(() => listTrash(), [], {
@@ -60,7 +68,7 @@ export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
         })
         .catch((error: unknown) => {
           console.error('Cannot restore the source', error);
-          onNotice(t('trash-restore-failed', { code: errorCode(error) }));
+          onNotice(t('trash-restore-failed', { code: errorCode(error), kind: row.kind }));
         }),
     );
   };
@@ -75,7 +83,7 @@ export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
         })
         .catch((error: unknown) => {
           console.error('Cannot delete the source for good', error);
-          onNotice(t('trash-delete-failed', { code: errorCode(error) }));
+          onNotice(t('trash-delete-failed', { code: errorCode(error), kind: row.kind }));
         }),
     );
   };
@@ -84,7 +92,11 @@ export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
     <>
       <p className="trash-note">
         <InfoIcon aria-hidden />
-        <span>{t('sources-trash-note')}</span>
+        <span>
+          {retentionDays === undefined
+            ? t('sources-trash-note-unknown')
+            : t('sources-trash-note', { days: retentionDays })}
+        </span>
       </p>
       <div className="trash-head" aria-hidden>
         <span />
@@ -94,15 +106,16 @@ export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
         <span />
       </div>
       {failed && (
-        <div className="src-empty" role="alert">
-          <span className="empty-ic" aria-hidden>
-            <WarningIcon />
-          </span>
-          <span className="empty-title">{t('sources-trash-failed')}</span>
+        <EmptyState
+          variant="block"
+          role="alert"
+          icon={<WarningIcon />}
+          title={t('sources-trash-failed')}
+        >
           <Button className="btn" onPress={query.retry}>
             {t('sources-trash-retry')}
           </Button>
-        </div>
+        </EmptyState>
       )}
       {rows !== undefined && !failed && (
         <GridList
@@ -111,12 +124,7 @@ export function TrashList({ onNotice }: { onNotice: ShowNotice }) {
           items={rows}
           dependencies={[busy, format.when]}
           renderEmptyState={() => (
-            <div className="src-empty">
-              <span className="empty-ic" aria-hidden>
-                <TrashIcon />
-              </span>
-              <span className="empty-title">{t('sources-trash-empty')}</span>
-            </div>
+            <EmptyState variant="block" icon={<TrashIcon />} title={t('sources-trash-empty')} />
           )}
         >
           {(row) => {

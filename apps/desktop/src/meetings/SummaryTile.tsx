@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { JobAction } from '../jobs/JobAction';
-import { formatClock } from '../recording/format';
 import { IconButton } from '../ui/IconButton';
 import { PlusIcon, XIcon } from '../ui/icons';
 import { USER_SUMMARY_MODEL, type KeyPoint, type Summary } from './api';
+import { formatClock } from '../i18n/dates';
 
 interface SummaryTileProps {
   summary: Summary | null;

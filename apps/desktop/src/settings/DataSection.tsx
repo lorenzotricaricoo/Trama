@@ -19,7 +19,11 @@ import {
 } from './api';
 import type { UpdateLibrary } from './SettingsScreen';
 import { StartOver } from './StartOver';
-import { ConfirmDialog, ErrorText, Group, Segmented } from './ui';
+import { ErrorText, Segmented } from './ui';
+import { Group } from '../ui/Fields';
+import { ConfirmDialog } from '../ui/Dialog';
+import './settings.css';
+import '../ui/controls.css';
 
 interface Props {
   app: AppSettings;
