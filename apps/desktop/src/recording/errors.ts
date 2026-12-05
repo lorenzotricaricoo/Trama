@@ -62,6 +62,4 @@ export function recordingFailureMessage(code: string): string {
 }
 
 /** An error as a code: commands reject with a string, anything else is unexpected. */
-export function errorCode(error: unknown): string {
-  return typeof error === 'string' ? error : 'internal';
-}
+export { errorCode } from '../lib/error';
