@@ -58,18 +58,20 @@ export const eventModule = {
 
 /**
  * The core of this test file: `respond` answers each command after it is recorded in
- * `state.calls`; the listeners go in `listeners` when given (the suite's own map), and
- * `isTauri` answers `tauri()`. Returns `state`.
+ * `state.calls`; the listeners go in `listeners` when given (the suite's own map, else a new
+ * one), `isTauri` answers `tauri()` (else true), and `changed` counts from `revision` (else
+ * 0). Each call starts from scratch, so nothing of an earlier core is kept. Returns `state`.
  */
 export function fakeCore<S extends CoreState>(
   state: S,
   respond: Respond,
-  options: { listeners?: Map<string, Listener>; tauri?: () => boolean } = {},
+  options: { listeners?: Map<string, Listener>; tauri?: () => boolean; revision?: number } = {},
 ): S {
   fake.state = state;
   fake.respond = respond;
-  if (options.listeners) fake.listeners = options.listeners;
-  if (options.tauri) fake.tauri = options.tauri;
+  fake.listeners = options.listeners ?? new Map();
+  fake.tauri = options.tauri ?? (() => true);
+  fake.revision = options.revision ?? 0;
   return state;
 }
 
