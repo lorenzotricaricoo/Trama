@@ -29,17 +29,28 @@ function cites(sources: readonly SourceRow[], citations: readonly Citation[]): s
 /** A Markdown line can't start a heading or a list by accident: keep items on one line. */
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
 /**
- * Text written by the curator's model (#250), on one line and as literal Markdown: a link,
- * an image, emphasis, code or HTML in it stays text where the brief is pasted, so a link
- * the model was talked into writing never hides where it points. A heading, list or quote
- * marker at its start is escaped too, for text that opens a line.
+ * Text the brief does not write itself (#250), most of it written by a model (meeting
+ * titles included, which the summary writes), on one line and as literal Markdown: a link, an image,
+ * emphasis, code or HTML in it stays text where the brief is pasted, so a link the model
+ * was talked into writing never hides where it points. A heading, list or quote marker at
+ * its start is escaped too, for text that opens a line; only a real one, followed by a
+ * space, so that "1.000 euro", "-20%" or "#250" read as written. An `_` between two
+ * letters or digits (`snake_case`) is not emphasis and stays as it is.
  */
 export function plainMarkdown(text: string): string {
   return oneLine(text)
-    .replace(/[\\`*_[\]<>~]/g, '\\$&')
-    .replace(/^([#+-])/, '\\$1')
-    .replace(/^(\d+)([.)])/, '$1\\$2');
+    .replace(/[\\`*_[\]<>~]/g, (mark: string, at: number, whole: string) =>
+      mark === '_' &&
+      LETTER_OR_DIGIT.test(whole[at - 1] ?? '') &&
+      LETTER_OR_DIGIT.test(whole[at + 1] ?? '')
+        ? mark
+        : `\\${mark}`,
+    )
+    .replace(/^(#{1,6}|[+-])(?=\s|$)/, '\\$1')
+    .replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2');
 }
 
 /**
@@ -51,7 +62,7 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
   const { t, sourceName, day } = format;
   const { project, sources } = page;
   const people = new Map(page.people.map((person) => [person.id, person]));
-  const lines: string[] = [`# ${oneLine(project.name)}`, ''];
+  const lines: string[] = [`# ${plainMarkdown(project.name)}`, ''];
 
   const overview = page.overview?.sentences ?? [];
   if (overview.length > 0) {
@@ -65,7 +76,7 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
     lines.push(plainMarkdown(project.description), '');
   }
   if (project.aliases.length > 0) {
-    lines.push(t('brief-aliases', { aliases: project.aliases.join(', ') }), '');
+    lines.push(t('brief-aliases', { aliases: project.aliases.map(plainMarkdown).join(', ') }), '');
   }
 
   // The lists in force, as the core gives them; what the curator is less sure of is said
@@ -126,7 +137,7 @@ export function projectBrief(page: ProjectPage, format: BriefFormat): string {
     sources.forEach((source, index) => {
       const kind = source.kind === 'meeting' ? t('brief-meeting') : t('brief-note');
       lines.push(
-        `${index + 1}. ${oneLine(sourceName(source))} — ${kind}, ${day(source.occurredAt)}`,
+        `${index + 1}. ${plainMarkdown(sourceName(source))} — ${kind}, ${day(source.occurredAt)}`,
       );
     });
     lines.push('');

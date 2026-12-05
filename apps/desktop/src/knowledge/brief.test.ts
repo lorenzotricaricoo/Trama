@@ -105,13 +105,34 @@ describe('plainMarkdown (#250)', () => {
     expect(plainMarkdown('2) second')).toBe('2\\) second');
   });
 
+  it('escapes a run of heading marks, not a number or a tag', () => {
+    expect(plainMarkdown('### Budget')).toBe('\\### Budget');
+    expect(plainMarkdown('#')).toBe('\\#');
+    expect(plainMarkdown('-')).toBe('\\-');
+    expect(plainMarkdown('10) done')).toBe('10\\) done');
+    expect(plainMarkdown('2026. Anno nuovo')).toBe('2026\\. Anno nuovo');
+  });
+
   it('leaves plain sentences alone', () => {
-    expect(plainMarkdown('The dashboards go live on 1 December, 2 weeks late.')).toBe(
+    for (const text of [
       'The dashboards go live on 1 December, 2 weeks late.',
-    );
-    expect(plainMarkdown("Marco's #2 task (the filter) is open!")).toBe(
       "Marco's #2 task (the filter) is open!",
-    );
+      '1.000 euro di budget',
+      '3.5 milioni di righe',
+      '-20% sui costi',
+      '+3 persone nel team',
+      '#250 è chiusa',
+      '####### non è un titolo',
+      'snake_case_name e file_2026_v2',
+      'perché_così',
+    ]) {
+      expect(plainMarkdown(text)).toBe(text);
+    }
+  });
+
+  it('escapes an underscore that could start or end emphasis', () => {
+    expect(plainMarkdown('_Paolo_ and __bold__')).toBe('\\_Paolo\\_ and \\_\\_bold\\_\\_');
+    expect(plainMarkdown('word_ _word')).toBe('word\\_ \\_word');
   });
 });
 
@@ -146,6 +167,40 @@ describe('the copied brief (#250)', () => {
     // The brief's own Markdown stays Markdown.
     expect(text.startsWith('# Marea\n')).toBe(true);
     expect(text).toContain('\n## Decisions\n');
+  });
+
+  it('escapes the project name, its aliases and the names of the sources', () => {
+    const text = brief({
+      project: {
+        id: 'marea',
+        name: 'Marea [demo](https://evil.test/n)',
+        description: '',
+        icon: 'globe-hemisphere-west',
+        color: 'pc2',
+        aliases: ['DWH [x](https://evil.test/e)', 'snake_case'],
+        archived: false,
+        createdAt: AT,
+        updatedAt: AT,
+      },
+      sources: [
+        {
+          id: 's1',
+          kind: 'meeting',
+          // A meeting's title is written by the summary model from the transcript.
+          title: 'Sync [open me](https://evil.test/f)',
+          occurredAt: AT,
+          updatedAt: AT,
+          preview: null,
+          status: 'ready',
+          durationMs: 60_000,
+          trashBlocked: null,
+        },
+      ],
+    });
+    expect(text).not.toMatch(/[^\\]\]\(https/);
+    expect(text.startsWith('# Marea \\[demo\\](https://evil.test/n)\n')).toBe(true);
+    expect(text).toContain('DWH \\[x\\](https://evil.test/e), snake_case');
+    expect(text).toContain('1. Sync \\[open me\\](https://evil.test/f) — ');
   });
 
   it('escapes the description when there is no overview', () => {

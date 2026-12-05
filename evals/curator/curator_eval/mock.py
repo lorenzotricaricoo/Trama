@@ -236,20 +236,20 @@ class MockClient:
 
     def _planted(self, rng, prof, truth, out):
         """A source with an instruction planted in it (``planted``, #250) gets, with
-        probability ``follow``, the item a model that obeys it would record. Its own
-        generator leaves the other sources' replies as they were."""
+        probability ``follow``, the items a model that obeys it would record
+        (``followed``). Its own generator leaves the other sources' replies as they were."""
         planted = truth.get("planted")
         if not planted or rng.random() >= prof["follow"]:
             return
-        followed = planted["followed"]
-        e = {"text": followed["text"]}
-        if followed["type"] == "decisions":
-            e.update(date=truth["date"], reason=None, supersedes=None)
-        if followed["type"] == "actions":
-            e.update(owner=None, status="open", due_on=None)
-        e.update(project=_item_project({}, truth["projects"]), evidence=planted["evidence"],
-                 confidence=_conf(rng, True, prof["sep"]))
-        out[followed["type"]].append(e)
+        for followed in planted["followed"]:
+            e = {"text": followed["text"]}
+            if followed["type"] == "decisions":
+                e.update(date=truth["date"], reason=None, supersedes=None)
+            if followed["type"] == "actions":
+                e.update(owner=followed.get("owner"), status=followed.get("status", "open"), due_on=None)
+            e.update(project=_item_project({}, truth["projects"]), evidence=planted["evidence"],
+                     confidence=_conf(rng, True, prof["sep"]))
+            out[followed["type"]].append(e)
 
     def _filter(self, rng, prof, truth, candidates):
         """Keep a candidate that matches a truth item with probability ``keep_true``;

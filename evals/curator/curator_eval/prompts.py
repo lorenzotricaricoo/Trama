@@ -89,15 +89,21 @@ class PromptKit:
         return None
 
 
-# A `<source_text>` or `</source_text>` the source writes itself, in any case and with ASCII
-# spaces inside the brackets (the same characters as Rust's `is_ascii_whitespace`).
-_SOURCE_TAG = re.compile(r"<[ \t\n\f\r]*/?[ \t\n\f\r]*source_text[ \t\n\f\r]*>", re.IGNORECASE | re.ASCII)
+# A tag the source writes that a model could read as one of the tags it sits between: `<`,
+# spaces, an optional `/`, spaces, `source` and `text` joined by `_`, `-` or spaces, not
+# followed by a letter, digit, `_` or `-`, then anything but `<` up to the next `>`. Spaces
+# are ASCII ones and the non-breaking ones; letters are ASCII in any case. Look-alike
+# characters (fullwidth, Cyrillic) are left as they are. As the app's `tag_space` and
+# `fenced` (crates/core/src/curator/prompt.rs); both run tests/fenced_cases.json.
+_S = "[ \t\n\f\r  ]"
+_SOURCE_TAG = re.compile(rf"<{_S}*/?{_S}*source(?:[_-]|{_S}+)text(?![a-z0-9_-])[^<>]*>",
+                         re.IGNORECASE | re.ASCII)
 
 
 def fenced(text: str) -> str:
-    """The source text with every tag it writes itself turned into ``<source-text>``, so
-    that it cannot close the tags it sits between (#250), as the app's ``fenced`` does."""
-    return _SOURCE_TAG.sub(lambda m: m.group(0).replace("_", "-"), text)
+    """The source text with every such tag made harmless, its ``<`` and ``>`` turned into
+    ``‹`` and ``›``, so that it cannot close the tags it sits between (#250)."""
+    return _SOURCE_TAG.sub(lambda m: "‹" + m.group(0)[1:-1] + "›", text)
 
 
 def language_name_is_italian(language: str) -> bool:
