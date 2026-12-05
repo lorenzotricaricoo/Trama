@@ -35,6 +35,159 @@ use crate::storage::{
     Person, Project, ProjectColor, Result, SourceListItem, StorageError, Timestamp,
 };
 
+/// The values of the text fields of the views, as unions for the TypeScript bindings of
+/// the desktop app (`docs/development/bindings.md`). Each lists what the field it names
+/// sends; the field itself stays text.
+#[cfg(feature = "specta")]
+pub mod unions {
+    crate::ts_union! {
+        /// One of the six project colours (`docs/design/tokens.css`).
+        pub ProjectColor { Pc1 = "pc1", Pc2 = "pc2", Pc3 = "pc3", Pc4 = "pc4", Pc5 = "pc5", Pc6 = "pc6" }
+    }
+    crate::ts_union! {
+        /// What a quote says about its item.
+        pub CitationRole { Opened = "opened", Updated = "updated", Closed = "closed", Mentioned = "mentioned" }
+    }
+    crate::ts_union! {
+        /// What an item is, as the views name it ([`super::kind_str`]).
+        pub ItemKind {
+            Decision = "decision",
+            Action = "action",
+            Requirement = "requirement",
+            OpenQuestion = "openQuestion",
+        }
+    }
+    crate::ts_union! {
+        /// Where an item is in its life (its stored state).
+        pub ItemState {
+            Open = "open",
+            Done = "done",
+            Dropped = "dropped",
+            Active = "active",
+            Replaced = "replaced",
+            Answered = "answered",
+        }
+    }
+    crate::ts_union! {
+        /// Who made a change, closed an action or linked a source.
+        pub Actor { Curator = "curator", User = "user" }
+    }
+    crate::ts_union! {
+        /// What a curator note is about.
+        pub NoteTarget { Project = "project", Person = "person", Item = "item" }
+    }
+    crate::ts_union! {
+        /// What a source is.
+        pub SourceKind { Meeting = "meeting", Note = "note" }
+    }
+    crate::ts_union! {
+        /// Where a meeting is in its life (its stored status).
+        pub MeetingStatus { Recording = "recording", Processing = "processing", Ready = "ready", Failed = "failed" }
+    }
+    crate::ts_union! {
+        /// Why a source can't go to the trash now ([`super::trash_blocked`]).
+        pub TrashBlock { Recording = "recording", Transcribing = "transcribing" }
+    }
+    crate::ts_union! {
+        /// A section of an overview, as the page writer keys it.
+        pub OverviewSectionKey { Goal = "goal", State = "state", Role = "role", Work = "work", Actions = "actions" }
+    }
+    crate::ts_union! {
+        /// Why a page has no overview to show ([`super::pages::overview_status`]).
+        pub OverviewStatus { Ready = "ready", NoModel = "no_model", Writing = "writing", Empty = "empty" }
+    }
+    crate::ts_union! {
+        /// What a change did (its stored operation).
+        pub Operation {
+            Create = "create",
+            Update = "update",
+            Remove = "remove",
+            Merge = "merge",
+            Assign = "assign",
+            Unassign = "unassign",
+            Close = "close",
+            Note = "note",
+        }
+    }
+    crate::ts_union! {
+        /// What a change is about, as the history names it ([`super::history`]).
+        pub HistoryTarget {
+            Project = "project",
+            Person = "person",
+            Item = "item",
+            Assignment = "assignment",
+            CuratorNote = "curatorNote",
+        }
+    }
+    crate::ts_union! {
+        /// Whether the effect of a change is in place.
+        pub ChangeState { Applied = "applied", Undone = "undone" }
+    }
+    crate::ts_union! {
+        /// Why the curator made a change when a source changed state ([`super::history`]).
+        pub HistoryReason {
+            SourceTrashed = "sourceTrashed",
+            SourceRestored = "sourceRestored",
+            SourcePurged = "sourcePurged",
+            SourceEdited = "sourceEdited",
+        }
+    }
+    crate::ts_union! {
+        /// A field the history shows, by the drawer's name ([`super::history`]).
+        pub HistoryFieldKey {
+            Text = "text",
+            State = "state",
+            Owner = "owner",
+            Project = "project",
+            DueOn = "dueOn",
+            DecidedOn = "decidedOn",
+            Name = "name",
+            Role = "role",
+            Description = "description",
+            Icon = "icon",
+            Color = "color",
+            Aliases = "aliases",
+            MergedInto = "mergedInto",
+            ReplacedBy = "replacedBy",
+            ClosedBy = "closedBy",
+        }
+    }
+    crate::ts_union! {
+        /// What a doubt is about ([`super::doubts`]).
+        pub DoubtKind {
+            NewProject = "newProject",
+            Assignment = "assignment",
+            SamePerson = "samePerson",
+            SameProject = "sameProject",
+            Item = "item",
+            CloseAction = "closeAction",
+            ReplaceDecision = "replaceDecision",
+        }
+    }
+    crate::ts_union! {
+        /// Whether a doubt waits for an answer or was skipped.
+        pub DoubtState { Open = "open", Skipped = "skipped" }
+    }
+    crate::ts_union! {
+        /// Where the curator stands on a source ([`super::source::curator_state`]).
+        pub CuratorState {
+            None = "none",
+            Queued = "queued",
+            Running = "running",
+            WaitingModel = "waitingModel",
+            Paused = "paused",
+            Stale = "stale",
+            Done = "done",
+            Failed = "failed",
+            Cancelled = "cancelled",
+        }
+    }
+    crate::ts_union! {
+        /// What matched in a search hit of a project or a person.
+        pub HitField { Name = "name", Alias = "alias" }
+    }
+}
+
 /// Why a view can't be read. The text of each variant is the code the interface
 /// translates; a storage error keeps its own text.
 #[derive(Debug, thiserror::Error)]
@@ -93,6 +246,7 @@ pub struct ProjectView {
     /// A Phosphor icon name, for example `globe-hemisphere-west`.
     pub icon: Option<String>,
     /// `pc1` … `pc6`.
+    #[cfg_attr(feature = "specta", specta(type = Option<unions::ProjectColor>))]
     pub color: Option<&'static str>,
     pub aliases: Vec<String>,
     pub archived: bool,
@@ -149,6 +303,7 @@ impl From<&Person> for PersonView {
 pub struct CitationView {
     pub source_id: String,
     /// `opened`, `updated`, `closed` or `mentioned`.
+    #[cfg_attr(feature = "specta", specta(type = unions::CitationRole))]
     pub role: &'static str,
     /// For a meeting: where the quote is, from the start.
     pub at_ms: Option<i64>,
@@ -165,8 +320,10 @@ pub struct CitationView {
 pub struct ItemView {
     pub id: String,
     /// `decision`, `action`, `requirement` or `openQuestion`.
+    #[cfg_attr(feature = "specta", specta(type = unions::ItemKind))]
     pub kind: &'static str,
     pub text: String,
+    #[cfg_attr(feature = "specta", specta(type = unions::ItemState))]
     pub state: &'static str,
     pub project_id: Option<String>,
     /// For an action: who committed to it (merges followed).
@@ -174,6 +331,7 @@ pub struct ItemView {
     pub due_on: Option<String>,
     pub decided_on: Option<String>,
     /// For a closed action: `curator` or `user`.
+    #[cfg_attr(feature = "specta", specta(type = Option<unions::Actor>))]
     pub closed_by: Option<&'static str>,
     pub created_at: Timestamp,
     /// Quotes from sources that are not in the trash, oldest first.
@@ -190,6 +348,7 @@ pub struct ItemView {
 pub struct CuratorNoteView {
     pub id: String,
     /// What the note is about: `project`, `person` or `item`.
+    #[cfg_attr(feature = "specta", specta(type = unions::NoteTarget))]
     pub target_kind: &'static str,
     pub target_id: String,
     pub text: String,
@@ -217,6 +376,7 @@ impl From<&CuratorNote> for CuratorNoteView {
 pub struct SourceRow {
     pub id: String,
     /// `meeting` or `note`.
+    #[cfg_attr(feature = "specta", specta(type = unions::SourceKind))]
     pub kind: &'static str,
     /// Empty until a summary or the user gives one.
     pub title: String,
@@ -225,6 +385,7 @@ pub struct SourceRow {
     /// For a note: the first line of its text, shown while it has no title.
     pub preview: Option<String>,
     /// For a meeting: `recording`, `processing`, `ready` or `failed`.
+    #[cfg_attr(feature = "specta", specta(type = Option<unions::MeetingStatus>))]
     pub status: Option<&'static str>,
     /// For a meeting: its length, once known.
     pub duration_ms: Option<i64>,
@@ -233,6 +394,7 @@ pub struct SourceRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_ids: Option<Vec<String>>,
     /// Why it can't go to the trash now: see [`trash_blocked`].
+    #[cfg_attr(feature = "specta", specta(type = Option<unions::TrashBlock>))]
     pub trash_blocked: Option<&'static str>,
 }
 

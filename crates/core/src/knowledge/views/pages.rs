@@ -34,6 +34,7 @@ pub struct OverviewSentenceView {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct OverviewSectionView {
+    #[cfg_attr(feature = "specta", specta(type = super::unions::OverviewSectionKey))]
     pub key: String,
     pub sentences: Vec<OverviewSentenceView>,
 }
@@ -128,6 +129,7 @@ pub struct PersonPage {
     /// The overview the page writer keeps (#86), absent until it writes one.
     pub overview: Option<OverviewView>,
     /// Why there is no overview: see [`overview_status`].
+    #[cfg_attr(feature = "specta", specta(type = super::unions::OverviewStatus))]
     pub overview_status: &'static str,
     /// With no overview to show, the versions the page had: absent when it never had one.
     pub overview_versions: Option<OverviewVersionsView>,
@@ -152,6 +154,7 @@ pub struct ProjectPage {
     /// The overview the page writer keeps (#86), absent until it writes one.
     pub overview: Option<OverviewView>,
     /// Why there is no overview: see [`overview_status`].
+    #[cfg_attr(feature = "specta", specta(type = super::unions::OverviewStatus))]
     pub overview_status: &'static str,
     /// With no overview to show, the versions the page had: absent when it never had one.
     pub overview_versions: Option<OverviewVersionsView>,

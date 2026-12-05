@@ -35,6 +35,7 @@ pub const NEWS_WINDOW_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 /// A project of the *Active projects* tile.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct HomeProject {
     #[serde(flatten)]
@@ -48,6 +49,7 @@ pub struct HomeProject {
 
 /// A person of the *Recent people* tile, with where they were last mentioned.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct HomePerson {
     #[serde(flatten)]
@@ -59,6 +61,7 @@ pub struct HomePerson {
 
 /// What the knowledge tiles of Home show. Counts are of confident items (ADR 0010).
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct Home {
     /// Meetings that took place since the start of the week (local, sent by the window).

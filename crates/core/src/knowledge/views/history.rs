@@ -17,10 +17,12 @@ use crate::storage::{
 /// One field a change changed, with its values as the drawer shows them: ids are read
 /// as names, lists are joined.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryField {
     /// `text`, `state`, `owner`, `project`, `dueOn`, `decidedOn`, `name`, `role`, `icon`,
     /// `color`, `aliases`, `mergedInto`, `replacedBy` or `closedBy`.
+    #[cfg_attr(feature = "specta", specta(type = super::unions::HistoryFieldKey))]
     pub key: &'static str,
     pub before: Option<String>,
     pub after: Option<String>,
@@ -28,24 +30,30 @@ pub struct HistoryField {
 
 /// A row of the history.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryEntry {
     /// The change: undo it while `applied`, redo it once `undone`.
     pub id: String,
     pub at: i64,
     /// `curator` or `user`.
+    #[cfg_attr(feature = "specta", specta(type = super::unions::Actor))]
     pub actor: &'static str,
     /// `create`, `update`, `remove`, `merge`, `assign`, `unassign`, `close` or `note`.
+    #[cfg_attr(feature = "specta", specta(type = super::unions::Operation))]
     pub operation: &'static str,
     /// `project`, `person`, `item`, `assignment` or `curatorNote`.
+    #[cfg_attr(feature = "specta", specta(type = super::unions::HistoryTarget))]
     pub target_kind: &'static str,
     pub target_id: String,
     /// `applied` or `undone`.
+    #[cfg_attr(feature = "specta", specta(type = super::unions::ChangeState))]
     pub state: &'static str,
     /// What changed: the item's text, the project's or person's name, the note's text,
     /// or the title of the source assigned.
     pub subject: String,
     /// For an item, or a note about an item: the item's kind.
+    #[cfg_attr(feature = "specta", specta(type = Option<super::unions::ItemKind>))]
     pub item_kind: Option<&'static str>,
     /// For a note about an item: the item's text.
     pub about: Option<String>,
@@ -58,6 +66,7 @@ pub struct HistoryEntry {
     pub from_doubt: bool,
     /// Why the curator made it when the source changed state, not by reading it:
     /// `sourceTrashed`, `sourceRestored`, `sourcePurged` or `sourceEdited`.
+    #[cfg_attr(feature = "specta", specta(type = Option<super::unions::HistoryReason>))]
     pub reason: Option<&'static str>,
     /// For a change with a reason: the title of the source that caused it (or the start
     /// of its text), also while it is in the trash; `None` once it is deleted for good.

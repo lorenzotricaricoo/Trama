@@ -10,6 +10,7 @@ use crate::storage::{
 
 /// A source in the trash, as the Trash filter of Sources lists it.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TrashedSource {
     #[serde(flatten)]
@@ -22,6 +23,7 @@ pub struct TrashedSource {
 
 /// How many sources there are of each kind, for the filters of Sources.
 #[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SourceCounts {
     pub meetings: u32,
