@@ -3,8 +3,8 @@
 
 mod common;
 
-use common::knowledge::{fields, meeting, mentioned, said};
-use serde_json::{Value, json};
+use common::knowledge::{fields, meeting, mentioned, said, user_creates};
+use serde_json::json;
 
 use trama_core::knowledge::edits;
 use trama_core::knowledge::views::lists::{person_rows, project_rows};
@@ -19,15 +19,6 @@ fn is_meeting(library: &Library, id: Id) -> bool {
         .is_ok_and(|s| s.kind == SourceKind::Meeting)
 }
 
-fn create(library: &mut Library, kind: TargetKind, values: Value) -> Id {
-    library
-        .apply_change(NewChange::create(Actor::User, kind, fields(values)))
-        .unwrap()
-        .applied()
-        .unwrap()
-        .target_id
-}
-
 fn assign(library: &mut Library, source: Id, project: Id) {
     library
         .apply_change(NewChange::assign(Actor::User, source, project, None))
@@ -38,7 +29,7 @@ fn assign(library: &mut Library, source: Id, project: Id) {
 fn a_citation_opens_the_meeting_at_the_minute() {
     let dir = tempfile::TempDir::new().unwrap();
     let mut library = Library::open(dir.path()).unwrap();
-    let atlas = create(
+    let atlas = user_creates(
         &mut library,
         TargetKind::Project,
         json!({"name": "Atlas", "icon": "globe-hemisphere-west", "color": "pc1"}),
@@ -81,10 +72,10 @@ fn a_citation_opens_the_meeting_at_the_minute() {
 fn the_people_of_a_project_own_its_actions_or_are_mentioned() {
     let dir = tempfile::TempDir::new().unwrap();
     let mut library = Library::open(dir.path()).unwrap();
-    let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+    let atlas = user_creates(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
     let (call, version) = meeting(&mut library, &["Giulia sends the keys", "Marco joins"]);
     assign(&mut library, call, atlas);
-    let giulia = create(
+    let giulia = user_creates(
         &mut library,
         TargetKind::Person,
         json!({"name": "Giulia Rossi", "role": "Acme"}),
@@ -102,7 +93,7 @@ fn the_people_of_a_project_own_its_actions_or_are_mentioned() {
         .applied()
         .unwrap()
         .target_id;
-    create(
+    user_creates(
         &mut library,
         TargetKind::Person,
         json!({"name": "Unrelated"}),
@@ -147,8 +138,8 @@ fn mention(library: &mut Library, person: Id, quote: NewEvidence) {
 fn a_person_mentioned_in_two_projects_shows_both() {
     let dir = tempfile::TempDir::new().unwrap();
     let mut library = Library::open(dir.path()).unwrap();
-    let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
-    let hosting = create(
+    let atlas = user_creates(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+    let hosting = user_creates(
         &mut library,
         TargetKind::Project,
         json!({"name": "Hosting move"}),
@@ -193,10 +184,10 @@ fn a_person_mentioned_in_two_projects_shows_both() {
 fn the_page_of_a_person_lists_their_actions_with_their_project() {
     let dir = tempfile::TempDir::new().unwrap();
     let mut library = Library::open(dir.path()).unwrap();
-    let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+    let atlas = user_creates(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
     let (call, version) = meeting(&mut library, &["Marco sends the spec"]);
     assign(&mut library, call, atlas);
-    let marco = create(&mut library, TargetKind::Person, json!({"name": "Marco"}));
+    let marco = user_creates(&mut library, TargetKind::Person, json!({"name": "Marco"}));
     library
         .apply_change(
             NewChange::create(
@@ -227,10 +218,10 @@ fn the_page_of_a_person_lists_their_actions_with_their_project() {
 fn less_certain_items_are_marked_and_left_out_of_the_counts() {
     let dir = tempfile::TempDir::new().unwrap();
     let mut library = Library::open(dir.path()).unwrap();
-    let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+    let atlas = user_creates(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
     let (call, version) = meeting(&mut library, &["Marco sends the spec"]);
     assign(&mut library, call, atlas);
-    let marco = create(&mut library, TargetKind::Person, json!({"name": "Marco"}));
+    let marco = user_creates(&mut library, TargetKind::Person, json!({"name": "Marco"}));
     let run = library
         .start_curation(version.id, None, "claude-haiku-5-5", "test")
         .unwrap()
@@ -283,19 +274,19 @@ fn less_certain_items_are_marked_and_left_out_of_the_counts() {
 fn a_merged_project_reads_as_the_one_it_went_into() {
     let dir = tempfile::TempDir::new().unwrap();
     let mut library = Library::open(dir.path()).unwrap();
-    let atlas = create(
+    let atlas = user_creates(
         &mut library,
         TargetKind::Project,
         json!({"name": "Atlas", "aliases": ["Portal"]}),
     );
-    let sso = create(
+    let sso = user_creates(
         &mut library,
         TargetKind::Project,
         json!({"name": "SSO login", "aliases": ["Login"]}),
     );
     let (kickoff, _) = meeting(&mut library, &["Hello"]);
     assign(&mut library, kickoff, sso);
-    create(
+    user_creates(
         &mut library,
         TargetKind::Item,
         json!({"kind": "requirement", "text": "Company SSO only", "project_id": sso.to_string()}),

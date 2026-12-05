@@ -3,25 +3,11 @@
 
 mod common;
 
-use common::knowledge::{applied, fields, note};
+use common::knowledge::{applied, fields, note, quote_as};
 use common::{DAY, MINUTE, ManualClock, library};
 use serde_json::{Value, json};
 use trama_core::knowledge::edits;
 use trama_core::storage::*;
-
-fn quote(version: &Version, role: EvidenceRole, text: &str) -> NewEvidence {
-    let body = version.body.as_deref().unwrap_or_default();
-    let start = body.find(text).expect("quote is in the note") as u32;
-    NewEvidence {
-        role,
-        version_id: version.id,
-        segment_id: None,
-        recording_note_id: None,
-        char_start: Some(start),
-        char_end: Some(start + text.chars().count() as u32),
-        quote: text.to_owned(),
-    }
-}
 
 fn create_project(library: &mut Library, name: &str) -> (Project, Change) {
     let change = applied(
@@ -258,7 +244,7 @@ fn items_are_read_with_their_evidence() {
                         "decided_on": "2026-11-27",
                     })),
                 )
-                .with_evidence(vec![quote(
+                .with_evidence(vec![quote_as(
                     &version,
                     EvidenceRole::Opened,
                     "We decided to launch in March.",
@@ -281,7 +267,7 @@ fn items_are_read_with_their_evidence() {
                         "due_on": "2026-11-28",
                     })),
                 )
-                .with_evidence(vec![quote(
+                .with_evidence(vec![quote_as(
                     &version,
                     EvidenceRole::Opened,
                     "Marco will send the quote by Friday.",
@@ -420,7 +406,7 @@ fn close_an_action_undo_and_redo_with_its_evidence() {
         library
             .apply_change(
                 NewChange::close(Actor::Curator, action.id, ItemState::Done)
-                    .with_evidence(vec![quote(
+                    .with_evidence(vec![quote_as(
                         &version,
                         EvidenceRole::Closed,
                         "Marco sent the quote yesterday.",
@@ -689,7 +675,7 @@ fn item_of(library: &mut Library, actor: Actor, version: &Version, text: &str) -
                     TargetKind::Item,
                     fields(json!({"kind": "action", "text": text})),
                 )
-                .with_evidence(vec![quote(version, EvidenceRole::Opened, text)]),
+                .with_evidence(vec![quote_as(version, EvidenceRole::Opened, text)]),
             )
             .unwrap(),
     )
@@ -1040,7 +1026,7 @@ fn undo_cascades_through_dependent_changes_and_redo_restores_them() {
                         "project_id": atlas.id.to_string(),
                     })),
                 )
-                .with_evidence(vec![quote(
+                .with_evidence(vec![quote_as(
                     &version,
                     EvidenceRole::Opened,
                     "we ship the beta in May",
@@ -1308,7 +1294,11 @@ fn item_doubt(library: &mut Library, version: &Version, values: Value) -> (Doubt
                             target_kind: TargetKind::Item,
                             target_id: Some(item),
                             after: fields(values),
-                            evidence: vec![quote(version, EvidenceRole::Opened, "Send the quote")],
+                            evidence: vec![quote_as(
+                                version,
+                                EvidenceRole::Opened,
+                                "Send the quote",
+                            )],
                             depends_on: None,
                             depends_on_id: None,
                         }],
@@ -1319,7 +1309,7 @@ fn item_doubt(library: &mut Library, version: &Version, values: Value) -> (Doubt
                     },
                 ],
             },
-            evidence: vec![quote(version, EvidenceRole::Opened, "Send the quote")],
+            evidence: vec![quote_as(version, EvidenceRole::Opened, "Send the quote")],
         })
         .unwrap();
     (doubt, item)
@@ -1496,7 +1486,7 @@ fn new_project_doubt(
                     },
                 ],
             },
-            evidence: vec![quote(version, EvidenceRole::Mentioned, "Orion")],
+            evidence: vec![quote_as(version, EvidenceRole::Mentioned, "Orion")],
         })
         .unwrap();
     (doubt, project)
@@ -1753,7 +1743,7 @@ fn purging_a_source_keeps_the_knowledge_and_drops_its_quotes() {
                         "owner_id": anna.id.to_string(),
                     })),
                 )
-                .with_evidence(vec![quote(
+                .with_evidence(vec![quote_as(
                     &version,
                     EvidenceRole::Opened,
                     "Anna will review the contract",
@@ -1861,7 +1851,7 @@ fn people_carry_evidence_and_aliases() {
                         "aliases": ["Giulia", "G. Bianchi"],
                     })),
                 )
-                .with_evidence(vec![quote(
+                .with_evidence(vec![quote_as(
                     &version,
                     EvidenceRole::Mentioned,
                     "Giulia from Acme",
@@ -1888,7 +1878,7 @@ fn people_carry_evidence_and_aliases() {
                     atlas.id,
                     fields(json!({"name": "Atlas 2"}))
                 )
-                .with_evidence(vec![quote(
+                .with_evidence(vec![quote_as(
                     &version,
                     EvidenceRole::Mentioned,
                     "Acme"
@@ -1915,7 +1905,7 @@ fn quotes_of_a_merged_person_are_read_as_the_other_persons() {
                         TargetKind::Person,
                         fields(json!({ "name": name })),
                     )
-                    .with_evidence(vec![quote(
+                    .with_evidence(vec![quote_as(
                         &version,
                         EvidenceRole::Mentioned,
                         text,

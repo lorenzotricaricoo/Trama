@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::knowledge::fields;
+use common::knowledge::{fields, quote_as};
 use common::library;
 use serde_json::json;
 use trama_core::curator::confidence::item_is_confident;
@@ -172,19 +172,6 @@ fn note(library: &mut Library, body: &str, model: &str) -> (Id, Version, Id) {
     (id, version, run)
 }
 
-fn quote(version: &Version, text: &str) -> NewEvidence {
-    let start = version.body.as_deref().unwrap().find(text).unwrap() as u32;
-    NewEvidence {
-        role: EvidenceRole::Opened,
-        version_id: version.id,
-        segment_id: None,
-        recording_note_id: None,
-        char_start: Some(start),
-        char_end: Some(start + text.chars().count() as u32),
-        quote: text.to_owned(),
-    }
-}
-
 /// An action note A's run (Haiku) found at `confidence`, that note B's run updated, and
 /// note A deleted for good: the item stays, backed by B.
 fn purged_first_source(confidence: f64) -> (tempfile::TempDir, Library, Id) {
@@ -206,7 +193,11 @@ fn purged_first_source(confidence: f64) -> (tempfile::TempDir, Library, Id) {
                 TargetKind::Item,
                 fields(json!({"kind": "action", "text": "Mandare le chiavi"})),
             )
-            .with_evidence(vec![quote(&a_version, "Giulia manda le chiavi")])
+            .with_evidence(vec![quote_as(
+                &a_version,
+                EvidenceRole::Opened,
+                "Giulia manda le chiavi",
+            )])
             .from_curation(a_run, confidence),
         )
         .unwrap()
@@ -221,7 +212,11 @@ fn purged_first_source(confidence: f64) -> (tempfile::TempDir, Library, Id) {
                 item,
                 fields(json!({"text": "Mandare le chiavi lunedì"})),
             )
-            .with_evidence(vec![quote(&b_version, "Le chiavi le manda Giulia")])
+            .with_evidence(vec![quote_as(
+                &b_version,
+                EvidenceRole::Opened,
+                "Le chiavi le manda Giulia",
+            )])
             .from_curation(b_run, 0.95),
         )
         .unwrap();

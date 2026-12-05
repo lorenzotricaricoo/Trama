@@ -51,10 +51,15 @@ pub fn note(library: &mut Library, body: &str) -> (Source, Version) {
 
 /// `text` quoted from a note's version, as a mention.
 pub fn quote(version: &Version, text: &str) -> NewEvidence {
+    quote_as(version, EvidenceRole::Mentioned, text)
+}
+
+/// `text` quoted from `version` in the given role.
+pub fn quote_as(version: &Version, role: EvidenceRole, text: &str) -> NewEvidence {
     let body = version.body.as_deref().unwrap_or_default();
     let start = body.find(text).expect("quote is in the note") as u32;
     NewEvidence {
-        role: EvidenceRole::Mentioned,
+        role,
         version_id: version.id,
         segment_id: None,
         recording_note_id: None,
@@ -92,6 +97,11 @@ pub fn user_project(library: &mut Library, name: &str, description: &str) -> Id 
         .applied()
         .unwrap()
         .target_id
+}
+
+/// A project the user creates with only a name.
+pub fn named_project(library: &mut Library, name: &str) -> Id {
+    user_creates(library, TargetKind::Project, json!({"name": name}))
 }
 
 /// A change the curator proposes, without evidence.

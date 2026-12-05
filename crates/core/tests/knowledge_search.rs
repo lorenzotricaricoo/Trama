@@ -3,9 +3,9 @@
 
 mod common;
 
-use common::knowledge::fields;
+use common::knowledge::{fields, user_creates};
 use common::{MINUTE, library};
-use serde_json::{Value, json};
+use serde_json::json;
 use trama_core::storage::*;
 
 fn apply(library: &mut Library, change: NewChange) -> Change {
@@ -13,14 +13,6 @@ fn apply(library: &mut Library, change: NewChange) -> Change {
         ChangeOutcome::Applied(change) => *change,
         ChangeOutcome::Skipped(reason) => panic!("change skipped: {reason:?}"),
     }
-}
-
-fn create(library: &mut Library, kind: TargetKind, values: Value) -> Id {
-    apply(
-        library,
-        NewChange::create(Actor::User, kind, fields(values)),
-    )
-    .target_id
 }
 
 /// The excerpt with its matches between brackets.
@@ -37,22 +29,22 @@ fn names<T>(found: &[KnowledgeMatch<T>], name: impl Fn(&T) -> &str) -> Vec<Strin
 #[test]
 fn finds_projects_people_and_items_ignoring_case_and_accents() {
     let (_dir, _clock, mut library) = library();
-    let project = create(
+    let project = user_creates(
         &mut library,
         TargetKind::Project,
         json!({"name": "Città Nuova", "aliases": ["CN-2"]}),
     );
-    let giulia = create(
+    let giulia = user_creates(
         &mut library,
         TargetKind::Person,
         json!({"name": "Giulia Ricci", "aliases": ["Giuli", "Gigi"]}),
     );
-    create(
+    user_creates(
         &mut library,
         TargetKind::Item,
         json!({"kind": "decision", "text": "Si spiega il perché del budget", "project_id": project.to_string()}),
     );
-    create(
+    user_creates(
         &mut library,
         TargetKind::Item,
         json!({"kind": "open_question", "text": "Quale città ospita il lancio?"}),
@@ -105,18 +97,18 @@ fn finds_projects_people_and_items_ignoring_case_and_accents() {
 #[test]
 fn the_index_follows_renames_aliases_removals_and_merges() {
     let (_dir, clock, mut library) = library();
-    let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
-    let marco = create(
+    let atlas = user_creates(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+    let marco = user_creates(
         &mut library,
         TargetKind::Person,
         json!({"name": "Marco Bianchi"}),
     );
-    let mb = create(
+    let mb = user_creates(
         &mut library,
         TargetKind::Person,
         json!({"name": "Marco B."}),
     );
-    let item = create(
+    let item = user_creates(
         &mut library,
         TargetKind::Item,
         json!({"kind": "action", "text": "Mandare il preventivo", "owner_id": mb.to_string()}),
@@ -253,9 +245,9 @@ fn the_index_follows_renames_aliases_removals_and_merges() {
 fn each_kind_keeps_at_most_the_limit() {
     let (_dir, _clock, mut library) = library();
     for name in ["Sara Neri", "Sara Gallo", "Sara Fontana", "Sarah Moretti"] {
-        create(&mut library, TargetKind::Person, json!({"name": name}));
+        user_creates(&mut library, TargetKind::Person, json!({"name": name}));
     }
-    create(
+    user_creates(
         &mut library,
         TargetKind::Project,
         json!({"name": "Saragozza"}),
@@ -268,9 +260,9 @@ fn each_kind_keeps_at_most_the_limit() {
 #[test]
 fn sources_are_listed_and_counted_by_project() {
     let (_dir, clock, mut library) = library();
-    let atlas = create(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
-    let orion = create(&mut library, TargetKind::Project, json!({"name": "Orion"}));
-    let billing = create(
+    let atlas = user_creates(&mut library, TargetKind::Project, json!({"name": "Atlas"}));
+    let orion = user_creates(&mut library, TargetKind::Project, json!({"name": "Orion"}));
+    let billing = user_creates(
         &mut library,
         TargetKind::Project,
         json!({"name": "Billing"}),
