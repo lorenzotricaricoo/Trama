@@ -14,6 +14,8 @@ const tauri = vi.hoisted(() => ({
   isTauri: vi.fn(() => true),
 }));
 
+// Not the shared fake core (`test/core.ts`): each test sets the answers on the `invoke` spy
+// (`mockResolvedValueOnce`) and switches `isTauri`.
 vi.mock('@tauri-apps/api/core', () => ({ invoke: tauri.invoke, isTauri: tauri.isTauri }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
 

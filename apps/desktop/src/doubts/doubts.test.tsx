@@ -8,17 +8,20 @@ import { Sidebar } from '../shell/Sidebar';
 import type { DoubtCard } from './api';
 import { choices, dragOutcome, question } from './choices';
 import DoubtsScreen from './DoubtsScreen';
+import { type Call, changed, commands, fakeCore, listener, unexpected } from '../test/core';
 
-/** A core in memory, behind the same commands as `doubts.rs`. */
-const core = vi.hoisted(() => ({
-  calls: [] as { cmd: string; args: Record<string, unknown> }[],
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
+vi.mock('@tauri-apps/api/event', () => import('../test/core').then((m) => m.eventModule));
+
+/**
+ * A core in memory, behind the same commands as `doubts.rs`. The `knowledge` listener is
+ * once for the whole window, so it outlives each test.
+ */
+const core = {
+  calls: [] as Call[],
   doubts: [] as { id: string; state?: string }[],
   /** Whether the screen runs as in the app, listening to the `knowledge` event. */
   tauri: false,
-  /** The `knowledge` listener: once for the whole window, so it outlives each test. */
-  knowledge: undefined as
-    ((event: { payload: { revision: number; kinds: string[] } }) => void) | undefined,
-  revision: 0,
   /** Commands that fail, as `cmd` or `cmd:id`. */
   failing: new Set<string>(),
   /** Commands that fail once with an error code, as the core says it. */
@@ -33,12 +36,11 @@ const core = vi.hoisted(() => ({
   /** What `list_people` and `list_projects` give the picker. */
   people: [] as Record<string, unknown>[],
   projects: [] as Record<string, unknown>[],
-}));
+};
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => core.tauri,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
+fakeCore(
+  core,
+  (cmd, args) => {
     if (core.failing.has(cmd) || core.failing.has(`${cmd}:${String(args.id)}`)) {
       return Promise.reject(new Error(`${cmd} failed`));
     }
@@ -82,25 +84,15 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'unanswer_doubt':
         return Promise.resolve([String(args.id), ...(core.together.get(String(args.id)) ?? [])]);
       default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
+        return unexpected(cmd);
     }
-  }),
-}));
+  },
+  { tauri: () => core.tauri },
+);
 
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn((event: string, handler: NonNullable<typeof core.knowledge>) => {
-    if (event === 'knowledge') core.knowledge = handler;
-    return Promise.resolve(() => {});
-  }),
-}));
-
-/** The core says the knowledge changed, as at the end of a run of the curator. */
-const changed = (...kinds: string[]) =>
-  act(() => core.knowledge?.({ payload: { revision: ++core.revision, kinds } }));
-const doubtsChanged = () => changed('doubts');
-const listening = () => waitFor(() => expect(core.knowledge).toBeDefined());
-
-const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
+/** The core says the doubts changed, as at the end of a run of the curator. */
+const doubtsChanged = () => changed(['doubts']);
+const listening = () => waitFor(() => expect(listener('knowledge')).toBeDefined());
 
 const t = createTranslate(createBundle('en'));
 
@@ -754,7 +746,7 @@ describe('Doubts listed again, and answers that fail', () => {
       },
     });
     core.doubts = [renamed, SAME_PERSON];
-    changed('projects');
+    changed(['projects']);
     expect(await heading('Create the project “Renewals”?')).toBeInTheDocument();
     expect(screen.getByText('1 of 2')).toBeInTheDocument();
   });

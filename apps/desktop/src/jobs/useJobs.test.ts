@@ -20,6 +20,8 @@ const tauri = vi.hoisted(() => ({
   unlisten: vi.fn(),
 }));
 
+// Not the shared fake core (`test/core.ts`): each test sets the answers on the `invoke` spy
+// (`mockResolvedValueOnce`) and checks the spy and `unlisten`.
 vi.mock('@tauri-apps/api/core', () => ({ invoke: tauri.invoke, isTauri: tauri.isTauri }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn((name: string, handler: Handler) => {

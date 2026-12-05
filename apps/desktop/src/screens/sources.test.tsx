@@ -8,9 +8,10 @@ import type { SearchResult, SourceRow } from '../notes/api';
 import { CommandBar, type CommandBarState } from '../shell/CommandBar';
 import { HomeScreen } from './HomeScreen';
 import { SourcesScreen } from './SourcesScreen';
+import { changed, commands, fakeCore, unexpected } from '../test/core';
 
 /** A core in memory, behind the same commands as `notes.rs`. */
-const core = vi.hoisted(() => ({
+const core = {
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   rows: [] as SourceRow[],
   results: [] as SearchResult[],
@@ -23,12 +24,14 @@ const core = vi.hoisted(() => ({
   /** A page after the first fails while set. */
   failMore: false,
   handlers: new Map<string, (event: { payload: unknown }) => void>(),
-}));
+};
 
-vi.mock('@tauri-apps/api/core', () => ({
-  isTauri: () => true,
-  invoke: vi.fn((cmd: string, args: Record<string, unknown> = {}) => {
-    core.calls.push({ cmd, args });
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
+vi.mock('@tauri-apps/api/event', () => import('../test/core').then((m) => m.eventModule));
+
+fakeCore(
+  core,
+  (cmd, args) => {
     if (core.fails.has(cmd)) return Promise.reject(new Error(`${cmd} failed`));
     switch (cmd) {
       case 'list_sources': {
@@ -80,25 +83,13 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'list_doubts':
         return Promise.resolve([]);
       default:
-        return Promise.reject(new Error(`unexpected command ${cmd}`));
+        return unexpected(cmd);
     }
-  }),
-}));
-
-vi.mock('@tauri-apps/api/event', () => ({
-  listen: vi.fn((name: string, handler: (event: { payload: unknown }) => void) => {
-    core.handlers.set(name, handler);
-    return Promise.resolve(() => {});
-  }),
-}));
+  },
+  { listeners: core.handlers },
+);
 
 /** Announces a change of the knowledge, as the core does after a write. */
-let revision = 0;
-function changed(kinds: string[]) {
-  revision += 1;
-  act(() => core.handlers.get('knowledge')?.({ payload: { revision, kinds } }));
-}
-
 const NOW = Date.now();
 
 function row(overrides: Partial<SourceRow> & Pick<SourceRow, 'id' | 'kind'>): SourceRow {
@@ -123,8 +114,6 @@ const BUSY = row({
   trashBlocked: 'transcribing',
 });
 const NOTE = row({ id: 'n1', kind: 'note', preview: 'Ideas for the launch' });
-
-const commands = (cmd: string) => core.calls.filter((call) => call.cmd === cmd);
 
 beforeEach(() => {
   core.calls.length = 0;
