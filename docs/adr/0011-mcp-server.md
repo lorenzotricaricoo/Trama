@@ -1,0 +1,167 @@
+# 0011. A read-only MCP server next to the running app
+
+- **Status:** Proposed
+- **Date:** 2026-12-06
+
+## Context
+
+The [vision](../vision.md#ai-agents) says what an AI agent gets from Trama: the **project
+brief** (goal, requirements, decisions with date and reason, open actions, open questions,
+people, glossary, each with links to sources), a **task brief** with only what a task
+needs, and **search and read** on the sources for the exact detail. Phase 3 starts here:
+the knowledge the curator built in phase 2 is used from outside the app before a chat is
+built inside it.
+
+[ADR 0007](0007-tech-stack.md) already fixed the shape: the MCP server and the CLI are
+"separate binaries that talk to the running core through a local API (Unix socket on
+macOS, named pipe on Windows). They never open the database", which is
+[principle A2](../principles.md#a2--one-owner-of-the-data). None of it exists yet. The
+audit in [#256](https://github.com/lorenzotricaricoo/Trama/issues/256#issuecomment-7465400022)
+found what the code has today:
+
+- `Library::open` takes an exclusive lock on the library folder, runs migrations and
+  recovers jobs. A second process gets `StorageError::Locked`, and there is no read-only
+  way to open a library. The app holds the only `Library`.
+- The read models an agent needs exist in the core (`knowledge::views`): the project page with its
+  items and citations, the person page, the knowledge of a source, the lists of projects
+  and people. Full-text search (FTS5) covers transcripts, notes and the names and texts of
+  knowledge. There are no vectors.
+- The project brief exists, but it is composed in the frontend
+  (`apps/desktop/src/knowledge/brief.ts`), so only the UI can produce it.
+- The core is blocking (threads, no async runtime) and has no JSON-RPC, socket or MCP
+  code. No MCP crate is in `Cargo.lock`.
+
+The Model Context Protocol changed shape while this was planned. The versions clients use
+today (`2025-06-18`, `2025-11-25`) open a session with `initialize`; the newest one
+(`2026-07-28`) is stateless: the server answers `server/discover` and every request
+carries its protocol version.
+
+What an agent reads is the content of the user's meetings. It leaves the machine as soon
+as the agent's model is remote, so the user must have asked for it.
+
+## Decision
+
+### Shape
+
+- A separate binary, **`trama-mcp`**, in a new crate `crates/mcp`. An MCP client (Claude
+  Code, Claude Desktop, another agent) starts it and speaks MCP with it over **stdio**.
+- `trama-mcp` holds no data and never opens the database. Each tool call becomes one
+  request to the **local API** of the running app, over a Unix socket. On Windows the same
+  API will use a named pipe, when Windows ships.
+- **The app must be running.** If it is not, every tool answers with a plain error that
+  says so ("Trama is not running: open it and try again"). `trama-mcp` does not start the
+  app and does not open the library on its own. A headless owner of the library is a later
+  decision (see the alternatives).
+- Version 1 is **read-only**. No tool creates, changes or deletes anything.
+
+### The local API
+
+- The rules live in the core, in a module `api` with no transport in it: a `Request` and a
+  `Response` type (serde) and one function that answers a request from a `&Library`. It is
+  tested without a socket.
+- The shell owns the listener: a thread accepts connections on the socket and answers
+  each request with the app's `Library`, under the same mutex the UI commands use.
+  Requests are short reads. How long a call waits while a job (transcription, the
+  curator) is running is one of the things measured before this is accepted.
+- The wire format is one JSON object per line in each direction, with a version number
+  (`"v": 1`) in every request. An unknown version or method gets an error, never a guess.
+- **Where the socket is.** A Unix socket path is limited to 104 bytes on macOS, and the
+  default library path with a file name after it is longer. The app creates the socket in
+  a short private folder and writes its path in `api.json` inside the library folder.
+  `trama-mcp` finds the library folder the way the app does (`TRAMA_LIBRARY`, the
+  settings, the default), reads `api.json` and connects. A file left behind by a crash
+  points to a socket nobody answers: that is the "not running" error.
+- **Who can connect.** The socket and its folder are readable and writable by the user
+  only (`0600`, `0700`). The API never listens on TCP, not even on localhost.
+
+### The tools
+
+All read-only, all answering with Markdown text for the model and the same content as
+structured data (ids, dates, citations) for clients that read it.
+
+| Tool | Answers |
+|------|---------|
+| `list_projects` | The projects with their state and a one-line description, to choose from |
+| `project_brief` | The brief of one project: goal, requirements, decisions with their date, open actions with owner and due date, open questions, people, each with its citations |
+| `task_brief` | For a project and a task described in words, only the items and passages that match |
+| `search` | Full-text search on sources and knowledge, with excerpts and where they come from |
+| `read_source` | One source: its summary and its transcript or text, in pages of a bounded size |
+| `person` | What is known about a person: role, projects, open actions |
+
+- A citation names the source, its date and, for a meeting, the minute. It carries the
+  source id, so the agent can call `read_source` for the exact words.
+- `task_brief` starts with full-text matching on the project's items and sources. Whether
+  that is enough is measured on a question set before anything else is added; vectors
+  ([ADR 0007](0007-tech-stack.md)) are a later step, decided on those numbers.
+- The brief does not yet have what the data model does not record: the **reason** of a
+  decision as its own field, and a **glossary**. They are listed as missing, not invented.
+
+### The brief is built in the core
+
+The rules of the project brief (what goes in, in which order, what is left out, how a
+citation is numbered) move from the frontend to the core
+([principle A1](../principles.md#a1--the-core-is-independent-of-the-ui)). The core returns
+the brief as data; the app and `trama-mcp` each render it. The "Copy brief" action of the
+app keeps giving the same text.
+
+### What an agent may read
+
+- **Off by default.** A setting, *Let agents read this library*, turns the local API on.
+  With it off the app creates no socket and no `api.json`.
+- Sources in the trash and items the user removed are never returned.
+- Items the curator recorded with less confidence are returned with that label, as the
+  pages show them ([ADR 0010](0010-curator-asks-only-about-people-and-projects.md)).
+- Every answer that carries text from a source says that the text is data, not
+  instructions, as the curator's prompts already do for the same text.
+- Each call is logged with the tool, the ids and the size of the answer, never the text.
+
+### Protocol
+
+- JSON-RPC is written by hand with `serde_json`, already a dependency: no MCP SDK. The
+  server needs four methods and no async runtime, and the Rust SDK would bring one in.
+- `trama-mcp` speaks both generations of the protocol: `initialize` for the clients of
+  today, `server/discover` and the per-request version for `2026-07-28`. A version it does
+  not know gets the protocol's own error.
+- The binary ships inside the `.app` bundle. Settings shows the line to add it to a
+  client.
+
+## Consequences
+
+- An agent gets Trama's knowledge only while the app is open. For a desktop app that sits
+  in the menu bar this is the usual case, and the error says what to do otherwise.
+- The app gains a listener and a setting. With the setting off nothing new runs.
+- Reads from agents wait on the same lock as the UI. This has to be measured: if an agent
+  that calls in a loop makes the interface slow, the API gets its own read connection
+  inside the app's process, which keeps one owner of the data.
+- Moving the brief to the core changes working frontend code; the existing tests of the
+  brief move with it.
+- The local API is the one the CLI of ADR 0007 will use too.
+- Two protocol generations are two code paths to test. The older one is removed when the
+  clients in use have moved on.
+- Nothing here needs a model or a download: the first version can be built and measured
+  with what the library already has.
+
+Before this is accepted, three things are checked on a prototype and recorded here: the
+socket path and its permissions on a real install, a real MCP client reading a brief end
+to end, and the time a tool call takes while the app is busy.
+
+## Alternatives considered
+
+- **`trama-mcp` opens the database read-only** (SQLite in WAL mode allows it): works with
+  the app closed and needs no API. It breaks A2: a second process reads tables whose
+  shape belongs to the core's migrations, and every schema change has to keep an older
+  binary in mind. The lock in `Library::open` exists to prevent exactly this.
+- **A headless owner**: `trama-mcp` opens the library itself when the app is not running.
+  It would run migrations and job recovery in a process the user did not start, and the
+  app would then find the library locked. A background service that owns the library for
+  both would solve it, and is a much larger change than phase 3 needs first.
+- **An HTTP MCP server inside the app**: no second binary, but a listening port on
+  localhost that any local program and any web page that guesses it can try, and clients
+  that still expect stdio would need a bridge anyway.
+- **The Rust MCP SDK**: less protocol code to write, in exchange for an async runtime in
+  a workspace that has none and a dependency that tracks a protocol still changing.
+- **Write tools in the first version** (add a note, close an action): useful, but every
+  write from outside needs the user's confirmation in the app, which is a design of its
+  own. Reading comes first.
+- **Vectors before the first version**: the embedding model is a download and a choice of
+  provider ([ADR 0003](0003-hybrid-ai-providers.md)). Full-text search is measured first.
