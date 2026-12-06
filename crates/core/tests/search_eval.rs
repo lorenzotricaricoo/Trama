@@ -973,25 +973,25 @@ fn agents() -> Vec<Agent> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum AgentForm {
     /// Its first query, to the search box: every word must be there.
-    FirstEveryWord,
+    FirstInSearchBox,
     /// Its first query, to the any-word search with the default options.
-    FirstAnyWord,
+    FirstQuery,
     /// Every query, each to the any-word search, the first 10 of each kind read.
-    AllAnyWord,
+    AllQueries,
 }
 
 const AGENT_FORMS: [AgentForm; 3] = [
-    AgentForm::FirstEveryWord,
-    AgentForm::FirstAnyWord,
-    AgentForm::AllAnyWord,
+    AgentForm::FirstInSearchBox,
+    AgentForm::FirstQuery,
+    AgentForm::AllQueries,
 ];
 
 impl AgentForm {
     fn name(self) -> &'static str {
         match self {
-            Self::FirstEveryWord => "first query, every word (search box)",
-            Self::FirstAnyWord => "first query, any word (b)",
-            Self::AllAnyWord => "all queries, any word (b), union of the first 10 of each",
+            Self::FirstInSearchBox => "first query, every word (search box)",
+            Self::FirstQuery => "first query, any word (b)",
+            Self::AllQueries => "all queries, any word (b), union of the first 10 of each",
         }
     }
 }
@@ -1027,9 +1027,11 @@ fn union(found: &[Found]) -> Found {
 fn ask_agent(world: &World, form: AgentForm, queries: &[String]) -> Found {
     let first = &queries[0];
     match form {
-        AgentForm::FirstEveryWord => typed(&world.library, first, first.split_whitespace().count()),
-        AgentForm::FirstAnyWord => core_any(world, AnyWord::default(), first),
-        AgentForm::AllAnyWord => union(
+        AgentForm::FirstInSearchBox => {
+            typed(&world.library, first, first.split_whitespace().count())
+        }
+        AgentForm::FirstQuery => core_any(world, AnyWord::default(), first),
+        AgentForm::AllQueries => union(
             &queries
                 .iter()
                 .map(|query| core_any(world, AnyWord::default(), query))
@@ -1808,7 +1810,7 @@ fn report_agents(world: &World, questions: &[Question]) {
                 agent.model.clone(),
                 form.name(),
                 &|q| ask_agent(world, form, &queries[&q.id]),
-                form == AgentForm::AllAnyWord,
+                form == AgentForm::AllQueries,
             );
         }
     }
