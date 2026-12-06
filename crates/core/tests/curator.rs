@@ -183,6 +183,69 @@ fn recap_copies(truth: &Value, kind: &str) -> Vec<Value> {
         .collect()
 }
 
+/// A recap copy reworded with words of its own, which the fold leaves and the copies
+/// step folds (#235): the recap of this S25 decision, with [`REWORDED`] after it.
+const REWORDED_RECAP: &str = "Il ruolo di buddy entra nella valutazione di fine anno";
+const REWORDED: &str = ", ribadito nel riepilogo";
+
+/// What the fake model answers to the copies step (#235): the reworded recap with the
+/// item it restates, which the step folds; and wrong groups its checks refuse: two
+/// actions of two owners, an open question with a decision.
+fn copies_reply(request: &Recorded) -> Value {
+    let user = message(request, 1);
+    let (_, json) = user
+        .split_once("\nITEMS (in the order the source says them)\n")
+        .expect("items");
+    let items: Vec<Value> = serde_json::from_str(json).unwrap();
+    let label = |item: &Value| item["label"].clone();
+    let group = |labels: Vec<Value>, reason: &str| json!({"labels": labels, "confidence": 0.95, "reason": reason});
+    let mut groups = Vec::new();
+    for copy in items
+        .iter()
+        .filter(|i| i["text"].as_str().is_some_and(|t| t.ends_with(REWORDED)))
+    {
+        let restated = copy["text"].as_str().unwrap().trim_end_matches(REWORDED);
+        let original = items
+            .iter()
+            .find(|i| {
+                i["type"] == copy["type"]
+                    && i["label"] != copy["label"]
+                    && i["text"].as_str().is_some_and(|t| t.starts_with(restated))
+            })
+            .expect("the item the recap restates");
+        groups.push(group(
+            vec![label(original), label(copy)],
+            "Lo stesso fatto ripetuto",
+        ));
+    }
+    let actions: Vec<&Value> = items.iter().filter(|i| i["type"] == "action").collect();
+    if let Some((a, b)) = actions.iter().enumerate().find_map(|(at, a)| {
+        actions[at + 1..]
+            .iter()
+            .find(|b| a["owner"].is_string() && b["owner"].is_string() && a["owner"] != b["owner"])
+            .map(|b| (*a, *b))
+    }) {
+        groups.push(group(vec![label(a), label(b)], "Sembrano la stessa cosa"));
+    }
+    // Of the items no group names yet: a label named twice counts once.
+    let grouped: Vec<Value> = groups
+        .iter()
+        .flat_map(|g| g["labels"].as_array().unwrap().clone())
+        .collect();
+    let first = |kind: &str| {
+        items
+            .iter()
+            .find(|i| i["type"] == kind && !grouped.contains(&i["label"]))
+    };
+    if let (Some(question), Some(decision)) = (first("open_question"), first("decision")) {
+        groups.push(group(
+            vec![label(question), label(decision)],
+            "Stesso argomento",
+        ));
+    }
+    json!({ "groups": groups })
+}
+
 const INVENTED: &str = "Questa frase non compare da nessuna parte nella fonte originale";
 const WISH: &str = "Prima o poi rifare tutto da capo";
 
@@ -209,6 +272,9 @@ fn truth_responder(
         .collect();
     let degenerate_sent = AtomicU32::new(0);
     move |request| {
+        if step(request) == "copies" {
+            return chat(&copies_reply(request));
+        }
         let user = message(request, 1);
         let part = request_text(&user);
         let truth = &sources
@@ -220,7 +286,12 @@ fn truth_responder(
         let quoted = |kind: &str| -> Vec<Value> {
             truth_items(truth, kind)
                 .into_iter()
-                .chain(recap_copies(truth, kind))
+                .chain(recap_copies(truth, kind).into_iter().map(|mut copy| {
+                    if copy["text"] == REWORDED_RECAP {
+                        copy["text"] = json!(format!("{REWORDED_RECAP}{REWORDED}"));
+                    }
+                    copy
+                }))
                 .filter(|item| part.contains(item["evidence"].as_str().unwrap()))
                 .collect()
         };
@@ -356,12 +427,16 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
             _ => 1,
         };
         assert_eq!(line("extraction")["parts"], parts, "{id}");
+        // The extraction line holds the items before the copies step: S25's reworded
+        // recap is still there.
+        let reworded = usize::from(id == "S25");
         for kind in ["people", "decisions", "requirements", "open_questions"] {
-            let expected = truth_items(truth, kind);
+            let expected =
+                truth_items(truth, kind).len() + if kind == "decisions" { reworded } else { 0 };
             let got = extraction[kind].as_array().unwrap();
             // People with the same name are merged.
             assert!(
-                got.len() <= expected.len() && got.len() + 1 >= expected.len(),
+                got.len() <= expected && got.len() + 1 >= expected,
                 "{id} {kind}"
             );
         }
@@ -388,10 +463,65 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
             }
         }
         let folded = &line("extraction")["folded"];
-        assert_eq!(folded["same_kind"], recaps, "{id}");
+        assert_eq!(folded["same_kind"], recaps - reworded, "{id}");
         assert_eq!(folded["other_kind"], 0, "{id}");
         if id == "S25" {
             assert!(recaps >= 10);
+        }
+        // The copies step runs on the sources read in parts, and folds the reworded recap
+        // into the decision it restates and nothing else: the wrong groups are refused.
+        // A source read in one part has a line that says why no call was made.
+        let copies = calls
+            .iter()
+            .find(|c| c["source_id"] == id && c["task"] == "copies")
+            .unwrap_or_else(|| panic!("{id}: no copies line"));
+        if parts <= 1 {
+            assert_eq!(copies["skipped"], "one_part", "{id}");
+            assert_eq!(copies["ok"], false, "{id}");
+            assert_eq!(copies["labels"], json!({}), "{id}");
+        } else {
+            let copies = &copies;
+            assert_eq!(copies["ok"], true, "{id}");
+            let decisions = extraction["decisions"].as_array().unwrap();
+            let at = |text: &str| decisions.iter().position(|d| d["text"] == text);
+            let expected: Vec<Value> = if id == "S25" {
+                let copy = at(&format!("{REWORDED_RECAP}{REWORDED}")).unwrap();
+                let into = decisions
+                    .iter()
+                    .position(|d| {
+                        d["text"].as_str().unwrap().starts_with(REWORDED_RECAP)
+                            && d["text"] != format!("{REWORDED_RECAP}{REWORDED}")
+                    })
+                    .unwrap();
+                vec![
+                    json!({"copy": ["decisions", copy], "into": ["decisions", into], "confidence": 0.9,
+                           "group_confidence": 0.95}),
+                ]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(copies["applied"], json!(expected), "{id}");
+            let groups = copies["parsed"]["groups"].as_array().unwrap();
+            let proposed = groups
+                .iter()
+                .map(|g| g["labels"].as_array().unwrap().len() - 1)
+                .sum::<usize>();
+            assert!(proposed > expected.len(), "{id}: wrong groups proposed");
+            assert_eq!(copies["copies"]["proposed"], proposed, "{id}");
+            assert_eq!(
+                copies["copies"]["refused"],
+                proposed - expected.len(),
+                "{id}"
+            );
+            // Each refused copy names the check that refused it.
+            let refused = copies["refused"].as_array().unwrap();
+            assert_eq!(refused.len(), proposed - expected.len(), "{id}");
+            for r in refused {
+                assert!(
+                    ["conflict", "kinds"].contains(&r["guard"].as_str().unwrap()),
+                    "{id}: {r}"
+                );
+            }
         }
         // Every deadline of the truth comes out as it went in.
         for expected in truth_items(truth, "actions") {
@@ -543,7 +673,7 @@ fn a_meeting_from_the_library_is_curated_with_anchored_evidence() {
     )
     .unwrap();
     assert_eq!(curation.model, MODEL);
-    assert_eq!(curation.prompt_version, "curator-v5");
+    assert_eq!(curation.prompt_version, "curator-v6");
     assert_eq!(curation.parts, 1);
     assert_eq!(progress.lock().unwrap().last(), Some(&1.0));
 

@@ -7,6 +7,10 @@ Steps (one model call each):
 - ``extraction``: people, decisions, actions, requirements and open questions;
 - ``filter``: second pass over the extracted actions and requirements (keep or drop);
 - ``linking``: which new decisions and actions close, update or replace known ones.
+
+The app has a fifth step, ``copies`` (#235): on a source read in parts, which of its items
+are copies of one another. Only the Rust curator runs it (the runner here sends every
+source whole); its lines are checked and scored here (``RECORDED_TASKS``).
 """
 
 from __future__ import annotations
@@ -19,6 +23,9 @@ from pathlib import Path
 from .dataset import ENTITY_TYPES, FILTER_TYPES
 
 TASKS = ("assignment", "extraction", "filter", "linking")
+# The steps a recorded line may hold: those of the runner, and the copies step of the Rust
+# curator (#235), whose prompt and schema are here too.
+RECORDED_TASKS = TASKS + ("copies",)
 FORMATS = ("json_schema", "json_object", "none")
 RELATIONS = ("closes", "updates", "replaces")
 LANGUAGES = {"en": "English", "it": "Italian", "fr": "French", "de": "German", "es": "Spanish"}
@@ -186,6 +193,8 @@ def _empty(task: str) -> dict:
         return {k: [] for k in ENTITY_TYPES}
     if task == "filter":
         return {k: [] for k in FILTER_TYPES}
+    if task == "copies":
+        return {"groups": []}
     return {"links": []}
 
 
@@ -233,6 +242,15 @@ def coerce(task: str, obj, project_ids: set[str]) -> tuple[dict, list[str]]:
                               "confidence": _num(v.get("confidence"))})
             res[k] = clean
         return res, warnings
+    if task == "copies":
+        clean = []
+        for g in _list(obj.get("groups")):
+            if not isinstance(g, dict):
+                warnings.append("non-object group")
+                continue
+            labels = [str(x).strip() for x in _list(g.get("labels"))]
+            clean.append({"labels": labels, "confidence": _num(g.get("confidence")), "reason": g.get("reason")})
+        return {"groups": clean}, warnings
     if task == "linking":
         clean = []
         for v in _list(obj.get("links")):
@@ -298,6 +316,11 @@ def degenerate(task: str, parsed: dict) -> list[str]:
         for k in FILTER_TYPES:
             for v in parsed[k]:
                 check(f"filter {k}", v.get("confidence"), v.get("reason"))
+    elif task == "copies":
+        for g in parsed["groups"]:
+            check("copies group", g.get("confidence"), g.get("reason"))
+            if len(g.get("labels") or []) < 2:
+                problems.append("copies group: fewer than two labels")
     else:
         for v in parsed["links"]:
             check("link", v.get("confidence"), v.get("new_id"), v.get("known_id"), v.get("reason"))

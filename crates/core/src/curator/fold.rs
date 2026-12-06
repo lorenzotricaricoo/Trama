@@ -85,7 +85,7 @@ const NEGATIONS: &[&str] = &[
 /// Numbers written as words, as digits. "un", "una", "uno" and "primo" are a word like
 /// any other for the numbers a text says ([`Facts::numbers`]), since they are mostly
 /// articles.
-const NUMBERS: &[(&str, &str)] = &[
+pub(crate) const NUMBERS: &[(&str, &str)] = &[
     ("un", "1"),
     ("uno", "1"),
     ("una", "1"),
@@ -161,6 +161,11 @@ pub(crate) struct Facts {
     negated: bool,
     /// The first word after each negation: what is negated.
     negated_words: BTreeSet<String>,
+    /// The same, but a negation that repeats another of its clause (Italian negative
+    /// concord, [`CONCORD`]) negates nothing new: read only by the checks of the copies
+    /// step, where the model proposed the pair ([`compatible_in_concord`]). The fold, which
+    /// no model checks, keeps the strict reading.
+    concord_words: BTreeSet<String>,
     /// The owner's names (a person may have several), each as folded words; an owner
     /// with no name is the same as nobody else.
     owner: Option<Vec<Vec<String>>>,
@@ -208,12 +213,8 @@ impl Facts {
     ) -> Self {
         let tokens = tokens(text);
         let sequence: Vec<String> = tokens.iter().filter_map(|t| word(t)).collect();
-        let negated_words = tokens
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| NEGATIONS.contains(&t.as_str()))
-            .filter_map(|(at, _)| tokens[at + 1..].iter().find_map(|t| word(t)))
-            .collect();
+        let concord_words = negated_words(text, true);
+        let negated_words = negated_words(text, false);
         Self {
             kind,
             words: sequence.iter().cloned().collect(),
@@ -221,6 +222,7 @@ impl Facts {
             numbers: tokens.iter().filter_map(|t| number(t)).collect(),
             negated: tokens.iter().any(|t| NEGATIONS.contains(&t.as_str())),
             negated_words,
+            concord_words,
             owner,
             due_on,
             done,
@@ -235,6 +237,22 @@ impl Facts {
     fn before(&self, other: &Self) -> bool {
         (self.span.start, self.order) <= (other.span.start, other.order)
     }
+
+    /// How detailed the text is: its words, each once.
+    pub(crate) fn detail(&self) -> usize {
+        self.words.len()
+    }
+}
+
+/// Whether an item of kind `a` and one of kind `b` may be one fact: the same kind, or a
+/// requirement with a decision or an action (never an action and a decision, never an
+/// open question with another kind).
+pub(crate) fn kinds_may_fold(a: ItemKind, b: ItemKind) -> bool {
+    if a == b {
+        return true;
+    }
+    let kinds = BTreeSet::from([rank(a), rank(b)]);
+    kinds.contains(&rank(ItemKind::Requirement)) && !kinds.contains(&rank(ItemKind::OpenQuestion))
 }
 
 /// The names of an owner as folded words: "Io" for the user.
@@ -244,9 +262,27 @@ pub(crate) fn name_words(name: &str) -> Vec<String> {
 
 /// Whether nothing tells `a` and `b` apart but their words: the same negation, no two
 /// projects and, for actions, the same owner, state and deadline.
-fn compatible(a: &Facts, b: &Facts) -> bool {
+pub(crate) fn compatible(a: &Facts, b: &Facts) -> bool {
+    compatible_reading(a, b, false)
+}
+
+/// [`compatible`], with a negation that repeats another of its clause read as negating
+/// nothing new ("non deve digitare nulla" is "senza digitare nulla"). Only for the copies
+/// step, whose pairs a model proposed: the fold proves a copy from words alone and keeps
+/// the strict reading, so "Non serve nessuna modifica al contratto" never swallows "Non
+/// serve il contratto" without one.
+pub(crate) fn compatible_in_concord(a: &Facts, b: &Facts) -> bool {
+    compatible_reading(a, b, true)
+}
+
+fn compatible_reading(a: &Facts, b: &Facts, concord: bool) -> bool {
     let two_projects = a.project.is_some() && b.project.is_some() && a.project != b.project;
-    if a.negated != b.negated || a.negated_words != b.negated_words {
+    let (wa, wb) = if concord {
+        (&a.concord_words, &b.concord_words)
+    } else {
+        (&a.negated_words, &b.negated_words)
+    };
+    if a.negated != b.negated || wa != wb {
         return false;
     }
     if two_projects || a.done != b.done {
@@ -328,7 +364,7 @@ fn same_owner(a: Option<&[Vec<String>]>, b: Option<&[Vec<String>]>) -> bool {
 }
 
 /// The rank of a kind when two kinds say the same fact: the higher stays.
-fn rank(kind: ItemKind) -> u8 {
+pub(crate) fn rank(kind: ItemKind) -> u8 {
     match kind {
         ItemKind::Action => 3,
         ItemKind::Requirement => 2,
@@ -478,6 +514,12 @@ fn fold_once(
             dropped[copy] = true;
             let theirs = std::mem::take(&mut members[copy]);
             members[stays].extend(theirs);
+            // The copy and the items it stood for go with the item that stays, for the
+            // copies step to compare (#235).
+            let mut gone = candidates[copy].clone();
+            let before = std::mem::take(&mut gone.folded);
+            item.folded.push(gone);
+            item.folded.extend(before);
             let other = &candidates[copy];
             if other.kind != item.kind {
                 folded.other_kind += 1;
@@ -509,7 +551,7 @@ fn fold_once(
 /// An owner whose name is part of two longer names that are not one another ("Marco",
 /// with "Marco Ricci" and "Marco Bianchi") could be either: it is the same owner as
 /// nobody.
-fn forget_ambiguous_owners(facts: &mut [Facts], kept: &[usize]) {
+pub(crate) fn forget_ambiguous_owners(facts: &mut [Facts], kept: &[usize]) {
     let names: BTreeSet<Vec<String>> = kept
         .iter()
         .filter_map(|&i| facts[i].owner.as_ref())
@@ -539,7 +581,13 @@ fn forget_ambiguous_owners(facts: &mut [Facts], kept: &[usize]) {
 
 /// A text as lower-case words, accents kept: "n't" read as "not", and a number with a
 /// decimal or thousands separator ("2.1", "1.500", "2,5") kept as one word.
-fn tokens(text: &str) -> Vec<String> {
+pub(crate) fn tokens(text: &str) -> Vec<String> {
+    clause_tokens(text).into_iter().map(|(t, _)| t).collect()
+}
+
+/// [`tokens`], each with the clause it is in: a clause ends at a punctuation mark that is
+/// not inside a number.
+fn clause_tokens(text: &str) -> Vec<(String, usize)> {
     let lower = text
         .to_lowercase()
         .replace('’', "'")
@@ -550,6 +598,7 @@ fn tokens(text: &str) -> Vec<String> {
     let chars: Vec<char> = lower.chars().collect();
     let mut out = Vec::new();
     let mut current = String::new();
+    let mut clause = 0;
     for (at, &c) in chars.iter().enumerate() {
         let separator = matches!(c, '.' | ',')
             && at > 0
@@ -557,18 +606,51 @@ fn tokens(text: &str) -> Vec<String> {
             && chars.get(at + 1).is_some_and(char::is_ascii_digit);
         if c.is_alphanumeric() || separator {
             current.push(c);
-        } else if !current.is_empty() {
-            out.push(std::mem::take(&mut current));
+            continue;
+        }
+        if !current.is_empty() {
+            out.push((std::mem::take(&mut current), clause));
+        }
+        if matches!(c, ',' | ';' | ':' | '.' | '!' | '?' | '(' | ')') {
+            clause += 1;
         }
     }
     if !current.is_empty() {
-        out.push(current);
+        out.push((current, clause));
+    }
+    out
+}
+
+/// Negations that, after another negation of the same clause, repeat it rather than
+/// negate something new (Italian negative concord): "non deve digitare nulla" negates
+/// "digitare" once, as "senza digitare nulla" does.
+const CONCORD: &[&str] = &[
+    "nulla", "niente", "mai", "nessun", "nessuna", "nessuno", "mica",
+];
+
+/// The words a text negates: the first word after each negation; with `concord`, but a
+/// negation of [`CONCORD`] that follows another in the same clause.
+fn negated_words(text: &str, concord: bool) -> BTreeSet<String> {
+    let tokens = clause_tokens(text);
+    let mut out = BTreeSet::new();
+    let mut negated_clause: Option<usize> = None;
+    for (at, (token, clause)) in tokens.iter().enumerate() {
+        if !NEGATIONS.contains(&token.as_str()) {
+            continue;
+        }
+        let repeats =
+            concord && negated_clause == Some(*clause) && CONCORD.contains(&token.as_str());
+        negated_clause = Some(*clause);
+        if repeats {
+            continue;
+        }
+        out.extend(tokens[at + 1..].iter().find_map(|(t, _)| word(t)));
     }
     out
 }
 
 /// A word without its accents, for the accented letters of the Latin alphabets.
-fn plain(word: &str) -> String {
+pub(crate) fn plain(word: &str) -> String {
     word.chars()
         .map(|c| match c {
             'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
@@ -585,7 +667,7 @@ fn plain(word: &str) -> String {
 
 /// A word that carries meaning, as compared: a number, or a word that is not common nor
 /// a negation, without accents and its ending ([`stem`]).
-fn word(token: &str) -> Option<String> {
+pub(crate) fn word(token: &str) -> Option<String> {
     if let Some(number) = number(token) {
         return Some(number);
     }

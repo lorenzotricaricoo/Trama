@@ -158,6 +158,197 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   kinds on one quote, the action was the right kind against a requirement 6 times out of
   6, and the requirement against a decision 3 out of 3. The measurement is in the
   [calibration record](#copies-folded-across-parts-4-december-2026-235).
+- **Copies found by the model** (#235, `curator-v6`). The fold proves a copy from its
+  words, so it leaves the copies said in other words: in the replay of the run of #177,
+  8 to 41 copies per long meeting were still recorded after it. Telling "il buddy entra
+  nella valutazione" from "chi fa il buddy viene valutato" needs the meaning of the
+  words, so after the fold, on a source read in more than one part, one structured call
+  (`curator::copies`, the `copies` prompt) lists the items the filter kept, each with a
+  label (`i1`… in the order the source says them), its type, text, project and quote (an
+  action also its owner, state and deadline), and asks for the groups of labels that
+  state the same fact, each with a confidence and a short reason. The source text is not
+  sent: the items and their quotes are what the call compares, and the prompt says they
+  are data, never instructions (#250). The prompt says that a later statement that
+  changes, postpones, cancels, narrows or replaces an earlier one is not a copy. The model
+  proposes; code folds a proposed copy only when no check refuses it, and otherwise both
+  stay.
+
+  What the checks can and cannot catch. They catch a copy that differs in its
+  **specifics**: a number or its unit, a name, a word of time, scope or change, a
+  negation, the owner, the deadline, the project. They do **not** catch a copy about
+  **another object**, or a reversal, said with common nouns. These pass every check:
+  "Federico: inviare il preventivo del pilota con lo sconto" and "Federico: inviare la
+  bozza del contratto di pilota"; "Creare i quattro gruppi nella directory" and "Aprire la
+  richiesta alla sicurezza per i gruppi"; "Inviare il nome dell'header" and "Mandare la
+  checklist, il nome dell'header e le date del freeze". For the object of an item the
+  model's judgement is the only safeguard: a wrong proposal of that kind is not harmless,
+  it folds two facts into one. Measured without a call on the replay of the run of 3
+  December 2026 (every pair the evaluation counts as a copy, put to the checks as a group
+  of two): of the unique pairs that pass every check, an independent hand review found
+  about 92 of 117 the same fact, 9 arguable and 16 two facts (about 14%); with the checks
+  of the second review, 120 unique pairs pass and a second hand reading counts 21 two
+  facts (about 17%) and 23 arguable, the three pairs above among them. Most are an action
+  and a requirement or two open questions about different things of one subject. That is
+  the bound on what the model must not propose. In the run of 6 December 2026 no two
+  facts were folded: the 23 folds were all the same fact, and the six proposed copies read
+  as two facts all had a group confidence below 0.8 and were refused by the confidence
+  ([record](#the-copies-step-6-december-2026-235)).
+  No check compares the content words themselves: rewordings share few, which is why the
+  step exists, and a check on them would refuse the recaps it is for.
+
+  Each check is a function of `curator::copies::guards`, run in this order, and the
+  evaluation records the first that refused each copy:
+  - **confidence**: the group's confidence is at least `COPIES_THRESHOLD`, a fixed 0.9.
+    It is not the review threshold of the items, which measures whether an item is true,
+    not whether two are one. Kept at 0.9 after the run of 6 December 2026, which suggests
+    0.8 ([record](#the-copies-step-6-december-2026-235)). Provisional: the evaluation counts the proposed, folded and
+    right folds by band of the group's confidence, to set it from a paid run;
+  - **pin** and **more_detailed**: an item a finished run on the source recorded, or one
+    the user undid, is never folded away (unless the item that stays is that same item);
+    it stays in preference to a new copy, and a new copy of its kind more detailed than it
+    stays too. A later read cannot take back through this step an item the user may have
+    edited;
+  - **kinds**: the same kind, or a requirement with a decision or an action (never an
+    action and a decision, never an open question with another kind);
+  - **conflict**, against the item that stays and every copy already accepted into it,
+    by the fold's `compatible` read in negative concord (`compatible_in_concord`): the
+    same negation and the same negated word (a reversal never folds), where a negative
+    word repeating the clause's "non" ("Non serve nessuna modifica", "Non facciamo nessun
+    test") is not a second negated word, so two such wordings of one fact may fold here.
+    Only here: the fold, and the match of a later read, keep the strict reading, so "Non
+    serve nessuna modifica al contratto" and "Non serve il contratto" stay two there, and
+    the fold is what shipped in 0.2.4 (the run of 3 December replayed through it gives the
+    same output byte for byte); no two projects; for two actions the same owner (an owner and none are
+    two), the same state and no two deadlines;
+  - **chain**: the same, and no two projects, between every item either side stands for:
+    it and the items the fold or this step folded into it before. "Aggiornare la
+    documentazione" of Alpha, folded by the fold into an item of no project, never brings
+    in "Aggiornare la doc API per Beta";
+  - **says_more**: the copy has no deadline, owner or project the item that stays lacks
+    (what only the item that stays has is kept: no loss); into an earlier item, which a
+    new read does not rewrite, no reason or earlier decision it lacks either. "Mario invia il preventivo al
+    cliente", then "Preventivo al cliente da Mario" due on 11 December, stay two;
+  - **numbers**: the numbers both say, each with its unit, are the same set when both
+    say some ("il 12/11" is not "il 12/12"; "Budget 2027: 30.000" is not "40.000 per il
+    2027 e 30.000 per il 2026"); a copy of an item that says none says none. Read one
+    way: "1.500" and "1500", "2,5" and "2.5"; a token starting with a digit kept whole
+    ("40k" is not "50k"); number words and their thousands ("quarantamila"), and ordinals
+    ("seconda" is not "terza"). The unit is a sign or word next to the number: "20%",
+    "20 per cento" and "20 percento" are one, "20 euro" and "€20" another, "$20" and "20
+    dollari" a third;
+  - **names**: every name of the copy is a word of the item that stays or of its owner,
+    and when both list two or more names the lists are the same ("con Acme e Beta" is not
+    "con Acme, Beta e Gamma"). A name is a word written with a capital letter after the
+    first word, any word of a person's or a project's name, or a capitalised first word the
+    source's items write with a capital elsewhere;
+  - **order**: the names and numbers both say come in the same order ("da Postgres a
+    MySQL" is not "da MySQL a Postgres", "Marco sostituisce Luca" is not the other way);
+    when either side moves something ("spostare", "passare", "migrare", "sostituire"…),
+    the words both say come in the same order too ("dallo staging alla produzione" is not
+    "dalla produzione allo staging", "dal piano mensile al trimestrale" is not the other
+    way);
+  - **scope**: every word of scope of the copy ("solo", "anche", "ogni", "prima", "più",
+    "only"…) is a word of the item that stays; when both say some, the same ones in the
+    same order, and no word of scope said of what the other says another of ("più
+    personale e meno consulenti" is not "meno personale e più consulenti", "prima il
+    deploy, dopo i test" is not "prima i test, dopo il deploy");
+  - **time**: a copy that says when says it with the same words of time as the item that
+    stays: days, months, "entro", "trimestre", "weekend", "stasera",
+    "dopodomani"…, and units of time, one word for singular and plural ("giorni" and
+    "ore", "settimane" and "mesi", "days" and "hours" are two; "ora" is an hour only after
+    a number or "un", otherwise it is "now"). Words that say a time only near one
+    ("prossimo", "scorso", "fine", "inizio", "metà", "next", "last", "end", "start", "by", "within")
+    count only within three words of a word of time or a number ("approvato by Marco",
+    "al fine di", "end users" say none), and "march" only as a month ("in March", "12
+    March"). "Entro venerdì" is not "venerdì prossimo", "fine mese" is not "la settimana
+    prossima". A copy with no word of time may drop it. A word that says a time only near
+    one, said with none on both sides, is compared too: "il prossimo sprint" is not "lo
+    scorso sprint", "next release" not "last release", "fine sprint" not "inizio
+    sprint";
+  - **change_words**: both say the same changes, by class, or none. The classes:
+    postpone ("rimand", "rinvi", "posticip", "slitt", "spost", "postpone", "delay"…),
+    advance ("anticip"…), cancel ("annull", "cancell", "revoc", "cancel"…), suspend,
+    approve ("approv", "accettato"…), reject ("bocci", "rifiut", "respint", "scart",
+    "reject"…), increase, decrease, remove ("togl", "rimuov", "elimin", "esclu",
+    "remove"…), extend ("prorog", "estend"), replace ("sostitu") and close ("chiud",
+    "abbandon"), by their start or, where a start matches other words ("salvare",
+    "taglia", "cancelleria", "accettazione"), as whole words. "Slitta" and "spostato",
+    "rinviato" and "rimandato" are one change; "approvato" and "bocciato", "accettata" and
+    "respinta", "fissato per marzo" and "rimandato" are two facts. Words that confirm,
+    include or add what the item says ("confermato", "includendo", "aggiungere") are no
+    change, since a recap says them of the same fact;
+  - **lowers**: as in the fold, a copy of another kind the model was sure of does not fold
+    into a kind that has no item it was sure of.
+
+  The item that stays is of the highest kind (action, requirement, decision): an earlier
+  item first, then the most detailed text, the highest confidence, the one said first. It
+  takes the highest confidence of the copies of its kind, the quote said first, and a
+  reason or earlier decision a copy of its kind has and it lacks (never into an earlier
+  item: says_more refuses that copy; a copy's different reason is dropped). An earlier
+  item keeps its own quote, by which a later read finds it. It keeps the quotes of its
+  copies as more places the source says it, attached once when it is an earlier item
+  found again (never to an item the user edited): they stay visible, and a later read
+  whose model finds one of those copies again, unfolded, finds this item by its quote
+  instead of making a new one. A quote is attached once: one the item has, or one the
+  source holds at an overlapping place (the same sentence cut at other bounds on another
+  read), adds no change. A copy's quote is short and held by many sentences, so it is not
+  a key of the item: a later read finds an item through it (and the copies step pins a
+  candidate to it) only while one of the item's own quotes is still in the source, and
+  only when nothing tells the two apart: the fold's `compatible` (strict), and the new
+  item says no number, name, word of time, scope or change the item lacks, nor another
+  project. "Aggiornare la documentazione di Beta", even quoting exactly "aggiorno la
+  documentazione", is not the item of Alpha that carries that quote. Only the item's own
+  quotes keep it said. One more rule, only for an item that carries copies' quotes: once
+  none of its own quotes is in the source, a new quote that one of its copies' quotes
+  holds (or that holds one) no longer finds it by the own quote that holds it, nor pins
+  a candidate to it: after "Marco manda il preventivo entro venerdì" is corrected to "…
+  entro lunedì", the recap "Marco manda il preventivo", read again, neither keeps the
+  Friday item nor pins it, so the Monday item takes its place. Everything else is matched
+  as before #235: an item with no copies, one whose own sentence is still said, and a
+  shorter quote of a retranscribed sentence that no copy's quote holds ("il preventivo
+  entro venerdì" after "Marco manda poi il preventivo entro venerdì"). A shorter quote
+  that a copy's quote does hold cannot be told from a recap, so it is not found by its
+  own quote. It may still be found by its text: when every word of the new text is a
+  word of the item (`copy_of`) it is the item, unchanged. Otherwise the item is no
+  longer said: a new text sharing at least half its words rewords the curator's item
+  at or above the threshold, and below it, or for the user's item, the item is kept
+  with the new one next to it; a text sharing less takes the curator's item back and
+  records the new one, and keeps the user's item with the new one next to it. The new item's
+  folded copies are not looked up: the fold keeps no quote of what it folds, and a copy
+  whose quote finds an earlier item is that item, pinned before the step, so it is never
+  folded into another. The earlier
+  items are read only when the step is about to call; if they cannot be read the step
+  makes no call (`earlier_items`). Replies are kept like the other steps' (a retried run asks nothing again) and
+  counted in the usage and the budget. There is no call on a source read in one part,
+  when no two kept items could be copies (fewer than two of a kind, and no requirement
+  with a decision or an action), or above 150 items or the room of the context (one
+  request must see every item: halves would miss the copies across them; the longest
+  meetings of the evaluation keep up to about 110). A call that fails, is cut at its
+  2,048-token output limit or is refused by the budget leaves the source as the fold left
+  it: the step never fails a source, only a stop ends the run. The log line counts what
+  was proposed, folded and refused, never content. The prompt version moved to
+  `curator-v6`; the other four prompts are unchanged byte for byte (a test pins their
+  hashes). What the checks cannot see, being lists of words, is left to the model: a
+  change said with an antonym outside the lists, or by a change of place or mode said
+  with common words ("da remoto", later "in ufficio"), or by omission (as in the fold),
+  is folded if the model groups it with enough confidence; a capitalised first word the
+  source never writes otherwise ("Mongo come database…") is read as a word, not a name;
+  an item wrongly matched to an earlier one carries the copies folded into it; an item
+  the user undid, found again, swallows the copies folded into it, which stay undone with
+  it (a test pins this); and another object said with common nouns (above). A copy
+  of another kind folded away on one read and not proposed on a later one comes back as
+  a new item, since only copies of the same kind are found by their quote (a test pins
+  this). Undoing a change that only added a copy's quote to an item (no field changed)
+  makes the item the user's, as undoing any of the curator's changes does
+  (`item_is_users`): no later read adds a copy's quote to it again, so the copies of it
+  that a later read does not fold, and whose quotes it does not have, are recorded anew.
+  A recap cut at other bounds on a later read is placed where its quote is first said: when
+  that is a short quote also said earlier in the source, it may not overlap the quote the
+  item has, and the item takes it once more (one more history row, once). A word that
+  says a time only near one is compared as a word, not across languages: "al prossimo
+  sprint" and "at the next sprint", "a fine sprint" and "at the end of the sprint" stay
+  two (a source in one language says them in one; the cost is a copy left). The cost per long meeting is in
+  [curator-eval.md](../development/curator-eval.md#measured-the-copies-step-235).
 - **Truncated replies.** A reply is truncated when the provider says it stopped at the
   output limit, or when it spent every output token it was allowed: some providers
   close a cut structured reply and report a normal stop, so it would read as valid JSON
@@ -498,7 +689,8 @@ all repeats, the truth items (scored, then optional) matched before and not afte
   previous rule into the same items; one decision folded into a requirement now keeps the
   requirement's confidence (0.45, not the decision's 0.5).
 - **What is left.** Folding these needs the meaning of the words, that is a model call,
-  which this change does not add. With the truth as it is, removing every copy by hand
+  which this change does not add (the copies step added it later: [Copies found by the
+  model](#what-it-does-with-a-source), measured [below](#the-copies-step-6-december-2026-235)). With the truth as it is, removing every copy by hand
   would give 83–86% at or above 0.8 for Haiku and 69–78% for Sonnet on S21, S22 and S25
   (the "about 90%" above also counted the real items missing from the truth as right).
   Copies that stay:
@@ -528,6 +720,87 @@ all repeats, the truth items (scored, then optional) matched before and not afte
 
 The thresholds stay at 0.8. To measure the fold on a real run, see
 [curator-eval.md](../development/curator-eval.md#to-measure-copies-folded-across-parts-235).
+
+#### The copies step (6 December 2026, #235)
+
+Real run of 6 December 2026 through the Rust curator (`curator_eval`), from the head of
+PR #255 (`e5431b2`), prompt `curator-v6`, threshold 0.8 for the items and
+`COPIES_THRESHOLD` 0.9 for the step: `claude-haiku-5-5` with 3 repeats and
+`claude-sonnet-5-5` with 1 repeat, on S21, S22, S23 and S25 (read in 3, 4, 2 and 5 parts).
+Assignment, extraction, filter, the fold and the copies step; no linking. Cost 2.15 USD
+(Haiku 0.4785, Sonnet 1.6708), no failed call. The script is `evals/curator/out/run-235.sh`
+and the outputs `evals/curator/out/copies-haiku` and `copies-sonnet`, kept local like the
+other runs.
+
+Precision at or above 0.8 per source, after the step (summed over the repeats: at or
+above / right at or above):
+
+| Model | S21 | S22 | S23 | S25 |
+|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | 84 / 52, **62%** | 82 / 59, **72%** | 73 / 68, **93%** | 86 / 64, **74%** |
+| `claude-sonnet-5-5` ×1 | 40 / 24, **60%** | 40 / 27, **68%** | 30 / 26, **87%** | 57 / 35, **61%** |
+
+The copies step, per repeat (mean, summed over the four sources); refused by check is the
+first check that refused each copy:
+
+| Model | Calls (failed) | Proposed | Folded (same / other kind) | Refused | Refused by check | Right items gone | Recorded | Right | Copies (at or above 0.8) |
+|---|---|---|---|---|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | 4 (0) | 36.3 | 5.3 / 0 | 31 | confidence 23, conflict 2.3, scope 2, names 1.3, time 1, change_words 1, numbers 0.3 | 0 | 235.3 → 230.3 | 115.7 → 116 | 95.7 (24.7) → 91 (23.7) |
+| `claude-sonnet-5-5` ×1 | 4 (0) | 50 | 5 / 2 | 43 | confidence 39, conflict 2, names 1, scope 1 | 0 | 225 → 218 | 116 → 116 | 90 (53) → 83 (47) |
+
+Copies left per source, before → after the step (Haiku, mean per repeat; against the
+fold's replay of the run of 3 December, [above](#copies-folded-across-parts-4-december-2026-235),
+whose replies were other ones): S21 20.7 → 20 (replay 25.7), S22 27 → 25.7 (24), S23 8 →
+8 (8.3), S25 40 → 37.3 (41). Sonnet: S21 24 → 19 (replay 22), S22 22 → 20 (17), S23 10 →
+10 (6), S25 34 → 34 (32). The fold itself folded, in the extraction lines, 6, 12, 1 and 10
+copies over the three Haiku repeats of S21, S22, S23 and S25, and 2, 7, 0 and 10 for
+Sonnet.
+
+Every fold and every group a check other than the confidence refused was read by hand
+against the transcript, by a reader who had not written the step:
+
+- **The 23 folds (Haiku 16, Sonnet 7) are all the same fact. No right item is gone.** The
+  summary's "two facts folded: 2" for Haiku are matcher errors: in S21 (repeat 2) the
+  recap of the points rule was paired with the optional truth item on rounding, and in
+  S25 (repeat 2) "buddy di gennaio" with the closed action of November.
+- **The 28 groups at a group confidence of 0.9 or more that another check refused were
+  all the same fact**: conflict 7 (a decision and a requirement saying the same thing, the
+  owner "Marina" against "Marina Rosetti"), scope 6, names 4, time 3, change_words 3
+  ("Chiudere il crash" against "Correggere il crash"), numbers 1 ("mercoledì 13 gennaio
+  2027" against "13 gennaio"), for Haiku; conflict 2, names 1, scope 1 for Sonnet. Each
+  is a copy left that the checks could have folded.
+- **Refused by `confidence`**, by reading (same fact / two facts / unsure): group
+  confidence 0.8–0.9, Haiku 39 / 0 / 0, Sonnet 25 / 0 / 3; below 0.8, Haiku 26 / 3 / 1,
+  Sonnet 7 / 3 / 1. The reading supports a threshold of 0.8, not lower. What 0.8 would
+  fold with the other checks running was not measured.
+- **Why copies are left** (the scoring's definition of a copy; about a third of them,
+  from a sample of 32, are matcher false positives or relations the step should not fold
+  at all): never proposed by the model, Haiku 67%, Sonnet 54%; refused by the
+  confidence, 18% and 31%; on the other side of a proposed group, 9% and 12%; refused by
+  another check, 5% and 4%.
+
+The cost of the step, from `evaluate.py copies-cost`: Haiku 12 calls, 268,924 tokens in
+and 69,332 out, 0.0677 USD (about 0.0056 USD per long meeting); Sonnet 4 calls, 50,225 in
+and 3,697 out, 0.1512 USD (about 0.038 USD per long meeting). The estimate was
+0.0011–0.0013 USD per long meeting for Haiku and 0.020–0.025 USD for Sonnet. Haiku's line
+is four to five times the estimate because of its replies: 1,262 to 12,286 output tokens
+per source for replies that hold 0 to 14 groups and 125 to 1,165 characters of reasons
+(Sonnet: 265 to 1,528 tokens for 3 to 18 groups), and on S21, S22 and S25 an input of two
+to three times Sonnet's for the same lists. Both are consistent with replies cut at their
+2,048-token limit and asked again with a larger one, which pays the input again. The raw replies are not kept, so what
+fills them is not known. The step stays a small part of the run's cost (14% for Haiku, 9%
+for Sonnet).
+
+**Verdict.** The step is safe: on this run it folded no two facts and lost no item. It
+does little: about one recorded copy in twenty is folded with Haiku (95.7 → 91 per
+repeat) and one in thirteen with Sonnet (90 → 83), and the criterion of #235 is **not met**: the precision at or above 0.8 of S21, S22
+and S25 stays below S23's (Haiku 62%, 72%, 74% against 93%; Sonnet 60%, 68%, 61% against
+87%). `COPIES_THRESHOLD` stays 0.9 in this release, and the item thresholds stay 0.8. What
+the data suggest for the next step, to be measured again before it ships: a step threshold
+of 0.8 (the band 0.8–0.9 held no two facts here); the checks that refused only right
+copies (conflict between a decision and a requirement saying the same, a short and a full
+name of one owner, scope, names, time, change words and numbers in the cases above); and,
+the largest share, the copies the model does not propose at all.
 
 ## Consequences
 

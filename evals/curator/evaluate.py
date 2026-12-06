@@ -10,6 +10,7 @@
     python3 -I evaluate.py pages --mock --models mock-good,mock-noisy,mock-bad --repeats 2
     python3 -I evaluate.py pages --models m1 --max-cost-usd 1
     python3 -I evaluate.py pages-score out/<pages-run-dir>
+    python3 -I evaluate.py copies-cost out/<run-dir>
 
 Provider settings come from flags or environment variables, so no endpoint needs to be
 written in a committed file: CURATOR_BASE_URL, CURATOR_KEYCHAIN_SERVICE, CURATOR_MODELS.
@@ -192,10 +193,55 @@ def cmd_cases(args):
     }
     text = json.dumps(doc, ensure_ascii=False, indent=1)
     if args.out:
-        Path(args.out).write_text(text + "\n", encoding="utf-8")
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text + "\n", encoding="utf-8")
         print(f"{len(doc['sources'])} sources, {len(doc['linking'])} linking cases -> {args.out}")
     else:
         print(text)
+
+
+def copies_cost(calls):
+    """The calls, input and output tokens and cost of the `copies` lines of a run (the
+    copies step of the Rust curator, #235), per model and in all. A line with `skipped`
+    made no call (one part, too few or too many items, a budget refusal): it is counted
+    in `skipped` only. A line without a field counts it as 0; `missing` counts the calls
+    without `cost_usd`."""
+    rows = {}
+    for c in calls:
+        if c.get("task") != "copies":
+            continue
+        for key in (c.get("model", "?"), "all"):
+            r = rows.setdefault(key, {"calls": 0, "failed": 0, "skipped": 0, "tokens_in": 0,
+                                      "tokens_out": 0, "cost_usd": 0.0, "missing": 0,
+                                      "sources": set()})
+            if c.get("skipped"):
+                r["skipped"] += 1
+                continue
+            r["calls"] += 1
+            r["failed"] += 0 if c.get("ok") else 1
+            r["tokens_in"] += c.get("tokens_in") or 0
+            r["tokens_out"] += c.get("tokens_out") or 0
+            r["cost_usd"] += c.get("cost_usd") or 0.0
+            r["missing"] += 0 if "cost_usd" in c else 1
+            r["sources"].add(c.get("source_id"))
+    for r in rows.values():
+        r["sources"] = len(r["sources"])
+    return rows
+
+
+def cmd_copies_cost(args):
+    out_dir = Path(args.run_dir)
+    rows = copies_cost(runner.load_calls(out_dir))
+    if not rows:
+        raise SystemExit(f"no copies lines in {out_dir / 'calls.jsonl'}")
+    print("| Model | Calls | Failed | Skipped (no call) | Sources called | Input tokens | Output tokens "
+          "| Cost USD | Without cost |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for name in sorted(rows, key=lambda k: (k == "all", k)):
+        r = rows[name]
+        print(f"| {name} | {r['calls']} | {r['failed']} | {r['skipped']} | {r['sources']} | {r['tokens_in']} | "
+              f"{r['tokens_out']} | {r['cost_usd']:.4f} | {r['missing']} |")
 
 
 def cmd_estimate(args):
@@ -342,6 +388,10 @@ def main(argv=None):
     p = sub.add_parser("cases", help="dump the inputs of every step as JSON, for another implementation")
     p.add_argument("--out", help="output file (default: stdout)")
     p.set_defaults(fn=cmd_cases)
+
+    p = sub.add_parser("copies-cost", help="tokens and cost of the copies lines of a recorded run")
+    p.add_argument("run_dir")
+    p.set_defaults(fn=cmd_copies_cost)
 
     p = sub.add_parser("estimate", help="token and cost estimate, no calls")
     p.add_argument("--prices", default=str(ROOT / "prices.json"))

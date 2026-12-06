@@ -37,7 +37,7 @@ use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
-use super::apply::{self, Input, Report};
+use super::apply::{self, EarlierItems, Input, Report};
 use super::linking::{self, KnownItem};
 use super::{
     Asker, KnownProject, PROMPT_VERSION, ReplyStore, SourceError, SourceText, curate_with,
@@ -272,7 +272,7 @@ impl Curate {
         };
         crate::diagnostic!(
             "INFO",
-            "curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} already open about a change the user declined, {} known items left out of linking for lack of room, {} replies asked again with a larger output limit, {} requests halved, {} copies folded ({} of another kind)",
+            "curated source {}: {} changes, {} doubts, {} items found again, {} kept, {} reworded, {} taken back, {} left to the user, {} doubts obsolete, {} already open about a change the user declined, {} known items left out of linking for lack of room, {} replies asked again with a larger output limit, {} requests halved, {} copies folded ({} of another kind), {} folded by the copies step ({} of another kind, {} proposed, {} refused{})",
             job.target()?,
             report.applied,
             report.doubts,
@@ -288,6 +288,14 @@ impl Curate {
             report.halvings,
             report.folded.total(),
             report.folded.other_kind,
+            report.copies.folded.total(),
+            report.copies.folded.other_kind,
+            report.copies.proposed,
+            report.copies.refused,
+            match &report.copies.skipped {
+                None => String::new(),
+                Some(skipped) => format!(", skipped: {}", skipped.as_str()),
+            },
         );
         if let Some(sink) = &self.reports {
             sink(&report);
@@ -318,13 +326,34 @@ impl Curate {
             replies: &replies,
             halvings,
         };
-        let curation = curate_with(
+        let mut curation = curate_with(
             &asker,
             &prepared.text,
             &prepared.projects,
             &|f| ctx.progress(f * PIPELINE_SHARE),
             &|| ctx.should_stop(),
         )?;
+        // The copies the fold left, found by the model and checked (#235). An item an
+        // earlier run recorded, or one the user undid, is never folded away: those items
+        // are read only when the step is about to call, and when they cannot be read the
+        // step leaves the fold's result, as a failed or cut call does.
+        if curation.parts > 1 {
+            let names: Vec<String> = prepared.projects.iter().map(|p| p.name.clone()).collect();
+            let earlier = |candidates: &[super::ProposedItem]| {
+                let earlier = EarlierItems::of(&ctx.library(), source_id, &prepared.text).ok()?;
+                Some(candidates.iter().map(|c| earlier.find(c)).collect())
+            };
+            super::copies::fold_copies(
+                &asker,
+                &prepared.text,
+                &mut curation,
+                &names,
+                &earlier,
+                &|| ctx.should_stop(),
+            )?;
+        } else {
+            curation.copies.skipped = Some(super::copies::Skipped::OnePart);
+        }
 
         let (known, notes) = {
             let library = ctx.library();
@@ -395,6 +424,7 @@ impl Curate {
         // The curation's and linking's.
         report.halvings = halvings.get();
         report.folded = curation.folded;
+        report.copies = curation.copies.clone();
         Ok(Some(report))
     }
 }

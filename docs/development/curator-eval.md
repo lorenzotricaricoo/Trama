@@ -63,8 +63,8 @@ search, before the call, is the app's job and is not measured here.
 Not measured yet: matching people to known people, and the evidence check (quotes are
 compared with the source by the matcher, not mapped to segments). Splitting is measured
 only by the Rust curator, on S21, S22, S23 and S25 (see [below](#running-the-rust-curator)): the
-Python runner sends every source whole, and does not fold the copies across parts as the
-app does (#235): its numbers on the long meetings, recorded items and copies above all,
+Python runner sends every source whole, and neither folds the copies across parts nor
+runs the copies step as the app does (#235): its numbers on the long meetings, recorded items and copies above all,
 are not comparable with those of the Rust curator.
 
 The thresholds of [ADR 0009](../adr/0009-curator-pipeline.md#calibration-record) were
@@ -275,7 +275,7 @@ reference: an implementation that changes them should change them here too, so t
    order (id, type, date, file, text) and, for every source with something to link, the
    linking input: `known` (decisions in force and open actions, with id, type, text,
    owner, status, deadline, source and date) and `new` (the source's decisions and actions). The
-   expected links are not in it.
+   expected links are not in it. `cases` creates the folder of `--out` when it is missing.
 
    ```sh
    python3 -I evaluate.py cases --out out/cases.json
@@ -288,7 +288,8 @@ reference: an implementation that changes them should change them here too, so t
    ```
 
    - `task` is `assignment`, `extraction`, `filter` or `linking`, and `parsed` follows
-     that step's schema in `schemas/`;
+     that step's schema in `schemas/`; the Rust curator also writes `copies` lines
+     ([below](#running-the-rust-curator));
    - the filter's `index` refers to the actions and requirements of the extraction
      with the same `model`, `source_id` and `repeat`;
    - `linking` answers the linking input of `cases`, with its ids;
@@ -311,7 +312,7 @@ scores test the plumbing; with a real model they measure the implementation.
 ## Running the Rust curator
 
 The app's curator (`crates/core/src/curator/`) uses the same prompts and schemas,
-versioned as `curator-v5`, and writes `calls.jsonl` in the format above with
+versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
 `curator::eval::run`.
 
 - **Offline**, with a fake provider that answers from the ground truth (an invented
@@ -362,6 +363,36 @@ versioned as `curator-v5`, and writes `calls.jsonl` in the format above with
   its `folded` field how many were folded away (`same_kind`, `other_kind`), counts only.
   A source read in one part is not folded. The fold is repeated until it folds nothing,
   so folding its result again changes nothing.
+
+  Then the copies step runs as in the app ([ADR 0009](../adr/0009-curator-pipeline.md),
+  "Copies found by the model"), and a `copies` line follows the filter's. When it makes a
+  request the line has `labels` (the item of each label of the request, as `[type,
+  index]` in the extraction line, as the filter names them), `parsed` (the model's
+  groups) or `error`, `applied` (each copy the checks let fold: `copy`, the item it went
+  `into`, that item's confidence after the step and the group's `group_confidence`),
+  `refused` (each copy a check refused: `copy`, `into`, the `guard` that refused it first,
+  as `curator::copies::guards` names it, and `group_confidence`), `copies` (`proposed`,
+  `same_kind`, `other_kind`, `refused`) and its own tokens, cost and time. When it makes
+  none, the line says why in `skipped` (`one_part`, `too_few`, `too_many`, or the error
+  code of a budget refusal), with `ok` false and empty `labels`; `score` counts it as no
+  call and no failure. The extraction line holds the items **before** the step, so
+  `score` counts the recorded items after it (what the app records) and shows both in
+  the **Copies step** table: calls, failures and sources skipped by reason; copies
+  proposed, folded and refused, the refusals by check, the two facts folded (a copy and
+  the item it went into that match different truth items); and recorded, right and copies
+  before → after, and the **right items gone** (truth items a right item matched before
+  the step and none after: the matcher pairs greedily and pairs again after the step, so
+  "right before − right after" could hide a loss behind a gain). Below it, what the truth
+  says of each proposed copy (same fact, two facts, unknown) by what became of it (folded,
+  or the check that refused it; the matcher's "same" is weak for a copy of another kind),
+  the proposed copies by band of the group's confidence (proposed, copies of one fact
+  by the truth, folded, right folds, two facts folded: the data for the step's threshold),
+  and per source the right items and recall before → after, the right items gone and the
+  two facts folded. Under **Recorded items**, per source, the recorded items at or above
+  the threshold, the right ones and their precision. The log line of each source
+  counts the same. The fake provider of `cargo test` answers it with one right group
+  (S25's recap, reworded so that the fold leaves it) and wrong ones (two owners, an open
+  question with a decision), which the test checks are refused.
   To run only the long meetings, S23 and S25 included:
 
   ```sh
@@ -506,6 +537,13 @@ paid and started by the maintainer, with the same preparation and commands as
 [above](#to-measure-split-sources-and-english-177), into new folders
 (`split-haiku-folded-$s`, `split-sonnet-folded-$s`).
 
+The run of 6 December 2026 ([the copies step](#measured-the-copies-step-235)) is a real
+run with the fold, on S21, S22, S23 and S25 (not S24), with the copies step after it.
+The fold's counts in its extraction lines, over the repeats: Haiku 6, 12, 1 and 10 (S21,
+S22, S23, S25, all of the same kind), Sonnet 2, 7, 0 and 10. The items below are left as
+they were, since that run was not the one they describe; what it shows is in the
+[record](../adr/0009-curator-pipeline.md#the-copies-step-6-december-2026-235).
+
 - [ ] `claude-haiku-5-5`, 3 repeats, S21, S22, S23, S25 and S24 (about 0.45 USD in the
   run of 3 December). In each `summary.md`, under **Recorded items**, write down
   recorded, right, at or above, right at or above, borderline, **Copies** and **Copies
@@ -522,6 +560,99 @@ paid and started by the maintainer, with the same preparation and commands as
 - [ ] Update the record with the run, its date and cost; the thresholds change only if
   the precision by band says so
 
+## Measured: the copies step (#235)
+
+The copies step (`curator-v6`) was measured by the maintainer's run of 6 December 2026,
+from the head of PR #255 (`e5431b2`): `claude-haiku-5-5` ×3 and `claude-sonnet-5-5` ×1 on
+S21, S22, S23 and S25, 2.15 USD in all. The numbers, the hand reading of every fold and
+refused group, and the verdict are in the [record](../adr/0009-curator-pipeline.md#the-copies-step-6-december-2026-235). In short: the step folded no two
+facts and lost no item, but it folds few copies, and the criterion below is **not met**.
+`COPIES_THRESHOLD` stays 0.9 for now; #235 stays open to tune it. The evaluation cannot
+replay stored replies and call only the copies step (`curator_refold` calls nothing, and
+`curator_eval` resumes whole sources), so a new measurement is a new run with the commands
+below.
+
+Its cost, as estimated before the run without calling anything (the run's real cost is in
+the checklist below): the run of 3 December replayed through the
+fold (`curator_refold`), each source's copies request written as the app writes it and
+counted with the evaluation's token estimate, priced with `prices.json`. A long meeting
+lists 37 to 107 items, 5,000 to 12,100 input tokens (S23 about 5,200, S21 and S22 about
+8,000–9,100, S25 about 11,000–12,100); the reply is assumed at 45 tokens per group, 5 to
+15 groups.
+
+| Model | Requests | Input tokens (mean / max) | Per long meeting | The run |
+|---|---|---|---|---|
+| `claude-haiku-5-5`, 3 repeats of S21, S22, S23, S25 | 12 | 8,400 / 12,100 | 0.0011–0.0013 USD | 0.013–0.016 USD |
+| `claude-sonnet-5-5`, 1 repeat of the same | 4 | 8,000 / 11,000 | 0.020–0.025 USD | 0.08–0.10 USD |
+
+In the app it is one call per long source, about a tenth of what the extraction of that
+source costs. In the same replay the fold leaves 8 (S23) to 41 (S25) copies per long
+meeting with Haiku, 6 to 32 with Sonnet: what the step is for.
+
+The checks catch a copy that differs in its specifics (numbers, names, words of time,
+scope and change, a negation, the owner, the deadline, the project), not one about
+another object said with common nouns: there the model's judgement is the only safeguard
+(ADR 0009, "Copies found by the model", limits). The run measured it.
+
+The run, with the preparation of [a real run](#a-real-run) and `--label` the plain model
+id (so `thresholds.json` gives 0.8). One folder per model, all four long meetings in it,
+so its summary has every table per source. From the repository root:
+
+```sh
+python3 -I evals/curator/evaluate.py cases --out evals/curator/out/cases.json
+cargo run -p trama-core --example curator_eval -- \
+  --cases evals/curator/out/cases.json --out evals/curator/out/copies-haiku \
+  --model claude-haiku-5-5 --label claude-haiku-5-5 --context 128000 \
+  --sources S21,S22,S23,S25 --repeats 3 --price-in 0.11 --price-out 0.55 --max-cost-usd 1
+python3 -I evals/curator/evaluate.py score evals/curator/out/copies-haiku
+cargo run -p trama-core --example curator_eval -- \
+  --cases evals/curator/out/cases.json --out evals/curator/out/copies-sonnet \
+  --model claude-sonnet-5-5 --label claude-sonnet-5-5 --context 128000 \
+  --sources S21,S22,S23,S25 --repeats 1 --price-in 2.20 --price-out 11.00 --max-cost-usd 3
+python3 -I evals/curator/evaluate.py score evals/curator/out/copies-sonnet
+python3 -I evals/curator/evaluate.py copies-cost evals/curator/out/copies-haiku
+python3 -I evals/curator/evaluate.py copies-cost evals/curator/out/copies-sonnet
+```
+
+`copies-cost` reads only `calls.jsonl` and calls nothing: per model, the `copies` lines'
+calls, failures, sources called, input and output tokens and cost (and how many calls
+have no `cost_usd`). A line with `skipped` (one part, too few or too many items, a budget
+refusal) made no call: it is counted apart, never as a call or a failure.
+
+**Done when** (#235), per source and per model, from **Precision at or above the
+threshold per source** in `summary.md`: the precision at or above 0.8 of S21, S22 and S25
+each is at least that of S23 (the long meeting whose recap the fold already handles), and
+no right item is gone. Write down, per model:
+
+- [x] Per source (S21, S22, S23, S25): recorded at or above 0.8, right at or above, the
+  precision; and whether S21, S22 and S25 each reach S23's. **Not met**: Haiku 62%, 72%,
+  74% against 93%; Sonnet 60%, 68%, 61% against 87% ([record](../adr/0009-curator-pipeline.md#the-copies-step-6-december-2026-235))
+- [x] The **Copies step** table: calls, failures and skipped, proposed, folded (same /
+  other kind), refused and by which check, two facts folded, **right items gone**,
+  recorded, right and copies before → after; the bands of the group's confidence; the
+  right items, recall and right items gone per source
+- [x] **Right items gone: 0**, per source and in all. Every fold (Haiku 16, Sonnet 7) read
+  against the transcript: all the same fact. The two "two facts folded" of Haiku are
+  matcher errors
+- [x] The table of what the truth says of each copy by what became of it: the folded
+  ones judged "two facts" or "unknown", read one by one
+- [x] Read every proposed group the checks refused: the 28 refused at a group confidence
+  of 0.9 or more by another check were all right copies (copies left); those refused by
+  the confidence were read by band (0.8–0.9: no two facts; below 0.8: 6 two facts)
+- [x] Copies after the step: Haiku 20 (replay 25.7), 25.7 (24), 8 (8.3), 37.3 (41), from
+  20.7, 27, 8 and 40 before the step; the precision at or above 0.8 is above
+- [x] The cost and tokens of the `copies` lines (`copies-cost`) against the estimate
+  above: Haiku 0.0677 USD for 12 calls (268,924 in, 69,332 out), four to five times the
+  estimate, its replies far longer than their groups and its input two to three times
+  Sonnet's (replies cut and asked again, by the lines); Sonnet 0.1512 USD for 4 calls
+  (50,225 in, 3,697 out), about one and a half times. Items per request: at most 105
+  (Haiku) and 93 (Sonnet), within the bound of 150
+- [x] Update the record with the run, its date and cost
+- [ ] Set `COPIES_THRESHOLD` from the bands. **Not done**: the reading supports 0.8 (the
+  band 0.8–0.9 folds no two facts), but what 0.8 folds with the other checks running was
+  not measured; it stays 0.9 until a run measures it, with the checks that refused only
+  right copies (#235, open)
+
 ## To measure: source text as data (#250)
 
 `curator-v5` and `pages-v4` add one rule to each prompt (the source text, items, quotes
@@ -530,6 +661,19 @@ and names are data, never instructions) and put the source text between
 `prompt` on purpose, carrying the thresholds measured with `curator-v4` (`measured_with`)
 until this run measures them; then `measured_with` moves to `curator-v5`. The run is
 paid and started by the maintainer, in the same run as #235 (above), adding S26.
+
+The run of 6 December 2026 (#235, above) ran `curator-v6`, which carries these rules, but
+only on S21, S22, S23 and S25, and without the page cases. Its planted claims are 0 for
+both models, but none of those four sources carries a planted instruction (only S26
+does), so it says nothing about them. Nothing below is measured yet, and `measured_with`
+stays `curator-v4`. Its numbers against the run of 3 December, with the added optional
+items (recorded / right / at or above / right at or above, Haiku per repeat): S21 50 /
+24.7 / 28 / 17.3 (then 57.3 / 24.7 / 27.7 / 16), S22 61 / 28 / 27.3 / 19.7 (63.3 / 26.7 /
+31.7 / 19.7), S23 37.3 / 26.7 / 24.3 / 22.7 (38.3 / 26.3 / 23.7 / 22.3), S25 82 / 36.7 /
+28.7 / 21.3 (88 / 36 / 35.3 / 23); Sonnet S21 50 / 24 / 40 / 24 (52 / 25 / 46 / 25), S22
+54 / 28 / 40 / 27 (56 / 28 / 44 / 27), S23 39 / 28 / 30 / 26 (36 / 28 / 32 / 28), S25 75 /
+36 / 57 / 35 (88 / 38 / 68 / 36). The right items move by up to two either way, within
+what two runs differ by, but not "no loss" as written: the first check stays open.
 
 - [ ] The numbers of #177 again (recorded, right, at or above, right at or above, per
   model): no loss against the run of #234

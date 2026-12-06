@@ -35,6 +35,8 @@ fn item(kind: ItemKind, text: &str, span: Range<usize>, confidence: f64) -> Prop
         },
         confidence,
         verdict: None,
+        also_said: Vec::new(),
+        folded: Vec::new(),
         part: 0,
     }
 }
@@ -634,4 +636,88 @@ fn the_ground_truth_never_folds_into_itself() {
         }
     }
     assert_eq!(folded_away, Vec::<String>::new());
+}
+
+/// Italian negative concord (#235): "non … nulla" and "senza … nulla" negate one word, as
+/// the English "not … anything" does; a reversal stays a reversal.
+#[test]
+fn a_negation_repeated_in_its_clause_negates_nothing_new() {
+    let facts = |text: &str| {
+        Facts::new(
+            ItemKind::Requirement,
+            text,
+            None,
+            None,
+            false,
+            None,
+            0..1,
+            text,
+            0,
+        )
+    };
+    for (a, b) in [
+        (
+            "Il cassiere non deve digitare nulla per applicare il coupon",
+            "Il cassiere scansiona il codice, senza digitare nulla",
+        ),
+        (
+            "Il cassiere non deve digitare nulla",
+            "Alla cassa il cassiere non deve digitare nulla: deve solo scansionare il codice",
+        ),
+    ] {
+        assert!(compatible_in_concord(&facts(a), &facts(b)), "{a} / {b}");
+        // The fold, which no model checks, keeps the strict reading.
+        assert!(!compatible(&facts(a), &facts(b)), "{a} / {b}");
+    }
+    for (a, b) in [
+        (
+            "Usiamo Postgres per il portale",
+            "Non usiamo Postgres per il portale",
+        ),
+        ("Non usiamo Postgres ma MySQL", "Usiamo Postgres, non MySQL"),
+        (
+            "Il testo è a 18 punti solo nell'onboarding",
+            "Il testo è a 18 punti non solo nell'onboarding",
+        ),
+        (
+            "Non si cambia mai il fornitore",
+            "Non si cambia il fornitore, mai la data",
+        ),
+    ] {
+        assert!(!compatible(&facts(a), &facts(b)), "{a} / {b}");
+        assert!(!compatible_in_concord(&facts(a), &facts(b)), "{a} / {b}");
+    }
+}
+
+/// The fold, with no model, never reads a repeated negation as a copy (#235, third
+/// review): a negation of another object stays another fact.
+#[test]
+fn the_fold_keeps_a_repeated_negation_apart() {
+    let facts = |text: &str, order: usize| {
+        Facts::new(
+            ItemKind::Decision,
+            text,
+            None,
+            None,
+            false,
+            None,
+            order * 100..order * 100 + 50,
+            text,
+            order,
+        )
+    };
+    for (earlier, later) in [
+        (
+            "Non serve nessuna modifica al contratto",
+            "Non serve il contratto",
+        ),
+        (
+            "Non facciamo nessun test sul portale",
+            "Non facciamo il portale",
+        ),
+    ] {
+        let (a, b) = (facts(earlier, 0), facts(later, 1));
+        assert!(!covers(&a, &b), "{earlier} / {later}");
+        assert!(!same_fact(&a, &b), "{earlier} / {later}");
+    }
 }

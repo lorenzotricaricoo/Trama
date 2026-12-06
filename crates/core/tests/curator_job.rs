@@ -1272,6 +1272,8 @@ fn recapped(request: &Recorded, recap_only: &AtomicBool) -> Reply {
             ]),
         ),
         "filter" => keep_all(request),
+        // A source read in parts: the copies step finds no copy (#235).
+        "copies" => chat(&json!({"groups": []})),
         "linking" => chat(&json!({"links": []})),
         other => panic!("unexpected request {other}"),
     }
@@ -1450,6 +1452,8 @@ fn migrations(request: &Recorded, later: &AtomicBool) -> Reply {
             json!([]),
         ),
         "filter" => keep_all(request),
+        // A source read in parts: the copies step finds no copy (#235).
+        "copies" => chat(&json!({"groups": []})),
         "linking" => chat(&json!({"links": []})),
         other => panic!("unexpected request {other}"),
     }
