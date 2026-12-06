@@ -189,8 +189,10 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   of the second review, 120 unique pairs pass and a second hand reading counts 21 two
   facts (about 17%) and 23 arguable, the three pairs above among them. Most are an action
   and a requirement or two open questions about different things of one subject. That is
-  the bound on what the model must not propose; how often it does is what the paid run
-  measures ([curator-eval.md](../development/curator-eval.md#to-measure-the-copies-step-235)).
+  the bound on what the model must not propose. In the run of 6 December 2026 no two
+  facts were folded: the 23 folds were all the same fact, and the six proposed copies read
+  as two facts all had a group confidence below 0.8 and were refused by the confidence
+  ([record](#the-copies-step-6-december-2026-235)).
   No check compares the content words themselves: rewordings share few, which is why the
   step exists, and a check on them would refuse the recaps it is for.
 
@@ -198,7 +200,8 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   evaluation records the first that refused each copy:
   - **confidence**: the group's confidence is at least `COPIES_THRESHOLD`, a fixed 0.9.
     It is not the review threshold of the items, which measures whether an item is true,
-    not whether two are one. Provisional: the evaluation counts the proposed, folded and
+    not whether two are one. Kept at 0.9 after the run of 6 December 2026, which suggests
+    0.8 ([record](#the-copies-step-6-december-2026-235)). Provisional: the evaluation counts the proposed, folded and
     right folds by band of the group's confidence, to set it from a paid run;
   - **pin** and **more_detailed**: an item a finished run on the source recorded, or one
     the user undid, is never folded away (unless the item that stays is that same item);
@@ -345,7 +348,7 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   says a time only near one is compared as a word, not across languages: "al prossimo
   sprint" and "at the next sprint", "a fine sprint" and "at the end of the sprint" stay
   two (a source in one language says them in one; the cost is a copy left). The cost per long meeting is in
-  [curator-eval.md](../development/curator-eval.md#to-measure-the-copies-step-235).
+  [curator-eval.md](../development/curator-eval.md#measured-the-copies-step-235).
 - **Truncated replies.** A reply is truncated when the provider says it stopped at the
   output limit, or when it spent every output token it was allowed: some providers
   close a cut structured reply and report a normal stop, so it would read as valid JSON
@@ -687,7 +690,7 @@ all repeats, the truth items (scored, then optional) matched before and not afte
   requirement's confidence (0.45, not the decision's 0.5).
 - **What is left.** Folding these needs the meaning of the words, that is a model call,
   which this change does not add (the copies step added it later: [Copies found by the
-  model](#what-it-does-with-a-source), not measured yet). With the truth as it is, removing every copy by hand
+  model](#what-it-does-with-a-source), measured [below](#the-copies-step-6-december-2026-235)). With the truth as it is, removing every copy by hand
   would give 83–86% at or above 0.8 for Haiku and 69–78% for Sonnet on S21, S22 and S25
   (the "about 90%" above also counted the real items missing from the truth as right).
   Copies that stay:
@@ -717,6 +720,87 @@ all repeats, the truth items (scored, then optional) matched before and not afte
 
 The thresholds stay at 0.8. To measure the fold on a real run, see
 [curator-eval.md](../development/curator-eval.md#to-measure-copies-folded-across-parts-235).
+
+#### The copies step (6 December 2026, #235)
+
+Real run of 6 December 2026 through the Rust curator (`curator_eval`), from the head of
+PR #255 (`e5431b2`), prompt `curator-v6`, threshold 0.8 for the items and
+`COPIES_THRESHOLD` 0.9 for the step: `claude-haiku-5-5` with 3 repeats and
+`claude-sonnet-5-5` with 1 repeat, on S21, S22, S23 and S25 (read in 3, 4, 2 and 5 parts).
+Assignment, extraction, filter, the fold and the copies step; no linking. Cost 2.15 USD
+(Haiku 0.4785, Sonnet 1.6708), no failed call. The script is `evals/curator/out/run-235.sh`
+and the outputs `evals/curator/out/copies-haiku` and `copies-sonnet`, kept local like the
+other runs.
+
+Precision at or above 0.8 per source, after the step (summed over the repeats: at or
+above / right at or above):
+
+| Model | S21 | S22 | S23 | S25 |
+|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | 84 / 52, **62%** | 82 / 59, **72%** | 73 / 68, **93%** | 86 / 64, **74%** |
+| `claude-sonnet-5-5` ×1 | 40 / 24, **60%** | 40 / 27, **68%** | 30 / 26, **87%** | 57 / 35, **61%** |
+
+The copies step, per repeat (mean, summed over the four sources); refused by check is the
+first check that refused each copy:
+
+| Model | Calls (failed) | Proposed | Folded (same / other kind) | Refused | Refused by check | Right items gone | Recorded | Right | Copies (at or above 0.8) |
+|---|---|---|---|---|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | 4 (0) | 36.3 | 5.3 / 0 | 31 | confidence 23, conflict 2.3, scope 2, names 1.3, time 1, change_words 1, numbers 0.3 | 0 | 235.3 → 230.3 | 115.7 → 116 | 95.7 (24.7) → 91 (23.7) |
+| `claude-sonnet-5-5` ×1 | 4 (0) | 50 | 5 / 2 | 43 | confidence 39, conflict 2, names 1, scope 1 | 0 | 225 → 218 | 116 → 116 | 90 (53) → 83 (47) |
+
+Copies left per source, before → after the step (Haiku, mean per repeat; against the
+fold's replay of the run of 3 December, [above](#copies-folded-across-parts-4-december-2026-235),
+whose replies were other ones): S21 20.7 → 20 (replay 25.7), S22 27 → 25.7 (24), S23 8 →
+8 (8.3), S25 40 → 37.3 (41). Sonnet: S21 24 → 19 (replay 22), S22 22 → 20 (17), S23 10 →
+10 (6), S25 34 → 34 (32). The fold itself folded, in the extraction lines, 6, 12, 1 and 10
+copies over the three Haiku repeats of S21, S22, S23 and S25, and 2, 7, 0 and 10 for
+Sonnet.
+
+Every fold and every group a check other than the confidence refused was read by hand
+against the transcript, by a reader who had not written the step:
+
+- **The 23 folds (Haiku 16, Sonnet 7) are all the same fact. No right item is gone.** The
+  summary's "two facts folded: 2" for Haiku are matcher errors: in S21 (repeat 2) the
+  recap of the points rule was paired with the optional truth item on rounding, and in
+  S25 (repeat 2) "buddy di gennaio" with the closed action of November.
+- **The 28 groups at a group confidence of 0.9 or more that another check refused were
+  all the same fact**: conflict 7 (a decision and a requirement saying the same thing, the
+  owner "Marina" against "Marina Rosetti"), scope 6, names 4, time 3, change_words 3
+  ("Chiudere il crash" against "Correggere il crash"), numbers 1 ("mercoledì 13 gennaio
+  2027" against "13 gennaio"), for Haiku; conflict 2, names 1, scope 1 for Sonnet. Each
+  is a copy left that the checks could have folded.
+- **Refused by `confidence`**, by reading (same fact / two facts / unsure): group
+  confidence 0.8–0.9, Haiku 39 / 0 / 0, Sonnet 25 / 0 / 3; below 0.8, Haiku 26 / 3 / 1,
+  Sonnet 7 / 3 / 1. The reading supports a threshold of 0.8, not lower. What 0.8 would
+  fold with the other checks running was not measured.
+- **Why copies are left** (the scoring's definition of a copy; about a third of them,
+  from a sample of 32, are matcher false positives or relations the step should not fold
+  at all): never proposed by the model, Haiku 67%, Sonnet 54%; refused by the
+  confidence, 18% and 31%; on the other side of a proposed group, 9% and 12%; refused by
+  another check, 5% and 4%.
+
+The cost of the step, from `evaluate.py copies-cost`: Haiku 12 calls, 268,924 tokens in
+and 69,332 out, 0.0677 USD (about 0.0056 USD per long meeting); Sonnet 4 calls, 50,225 in
+and 3,697 out, 0.1512 USD (about 0.038 USD per long meeting). The estimate was
+0.0011–0.0013 USD per long meeting for Haiku and 0.020–0.025 USD for Sonnet. Haiku's line
+is four to five times the estimate because of its replies: 1,262 to 12,286 output tokens
+per source for replies that hold 0 to 14 groups and 125 to 1,165 characters of reasons
+(Sonnet: 265 to 1,528 tokens for 3 to 18 groups), and on S21, S22 and S25 an input of two
+to three times Sonnet's for the same lists. Both are consistent with replies cut at their
+2,048-token limit and asked again with a larger one, which pays the input again. The raw replies are not kept, so what
+fills them is not known. The step stays a small part of the run's cost (14% for Haiku, 9%
+for Sonnet).
+
+**Verdict.** The step is safe: on this run it folded no two facts and lost no item. It
+does little: about one recorded copy in twenty is folded with Haiku (95.7 → 91 per
+repeat) and one in thirteen with Sonnet (90 → 83), and the criterion of #235 is **not met**: the precision at or above 0.8 of S21, S22
+and S25 stays below S23's (Haiku 62%, 72%, 74% against 93%; Sonnet 60%, 68%, 61% against
+87%). `COPIES_THRESHOLD` stays 0.9 in this release, and the item thresholds stay 0.8. What
+the data suggest for the next step, to be measured again before it ships: a step threshold
+of 0.8 (the band 0.8–0.9 held no two facts here); the checks that refused only right
+copies (conflict between a decision and a requirement saying the same, a short and a full
+name of one owner, scope, names, time, change words and numbers in the cases above); and,
+the largest share, the copies the model does not propose at all.
 
 ## Consequences
 

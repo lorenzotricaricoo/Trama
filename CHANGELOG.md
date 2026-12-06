@@ -18,8 +18,8 @@ release ([releasing](docs/development/releasing.md)).
   the brief copied for an assistant keeps any Markdown the curator wrote as plain text, so
   a link cannot hide where it points. Nothing already in the library is read or written
   again for it.
-- A long meeting read in parts records fewer copies of what it says again in other words,
-  such as a recap at the end
+- A long meeting read in parts records a few fewer copies of what it says again in other
+  words, such as a recap at the end
   ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)). After the parts are
   merged, the curator asks the model, in one more call per long meeting (counted in your
   usage and budget), which of its items say the same thing, and folds only those it is
@@ -36,7 +36,10 @@ release ([releasing](docs/development/releasing.md)).
   limit: the checks catch differences in names, numbers and their units, dates, scope and
   words of change, not two different things said with ordinary words ("inviare il
   preventivo" and "inviare la bozza del contratto"): there only the model's judgement
-  keeps them apart.
+  keeps them apart. Measured on four long meetings of the evaluation set, it folded about
+  one copy in twenty with Claude Haiku and one in thirteen with Claude Sonnet, none of
+  them wrongly and with no item lost; most copies of a recap are still recorded, and the
+  step will be tuned in a later release.
 
 - Small fixes to the trash and to keyboard use
   ([#249](https://github.com/lorenzotricaricoo/Trama/issues/249)). The note of the Trash

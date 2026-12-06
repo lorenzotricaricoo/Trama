@@ -537,6 +537,13 @@ paid and started by the maintainer, with the same preparation and commands as
 [above](#to-measure-split-sources-and-english-177), into new folders
 (`split-haiku-folded-$s`, `split-sonnet-folded-$s`).
 
+The run of 6 December 2026 ([the copies step](#measured-the-copies-step-235)) is a real
+run with the fold, on S21, S22, S23 and S25 (not S24), with the copies step after it.
+The fold's counts in its extraction lines, over the repeats: Haiku 6, 12, 1 and 10 (S21,
+S22, S23, S25, all of the same kind), Sonnet 2, 7, 0 and 10. The items below are left as
+they were, since that run was not the one they describe; what it shows is in the
+[record](../adr/0009-curator-pipeline.md#the-copies-step-6-december-2026-235).
+
 - [ ] `claude-haiku-5-5`, 3 repeats, S21, S22, S23, S25 and S24 (about 0.45 USD in the
   run of 3 December). In each `summary.md`, under **Recorded items**, write down
   recorded, right, at or above, right at or above, borderline, **Copies** and **Copies
@@ -553,17 +560,20 @@ paid and started by the maintainer, with the same preparation and commands as
 - [ ] Update the record with the run, its date and cost; the thresholds change only if
   the precision by band says so
 
-## To measure: the copies step (#235)
+## Measured: the copies step (#235)
 
-The copies step (`curator-v6`) is not measured yet: its checks are tested on constructed
-cases, and the fake provider only checks the plumbing. The run is paid and started by the
-maintainer, together with the one of #250 below: `curator-v5` changed every prompt, so
-that run has to call every step again anyway, and the copies call adds little to it. The
-evaluation cannot replay the stored replies of the run of 3 December and call only the
-copies step (`curator_refold` calls nothing, and `curator_eval` resumes whole sources),
-and with the prompts changed those replies would not be the ones the new run gets.
+The copies step (`curator-v6`) was measured by the maintainer's run of 6 December 2026,
+from the head of PR #255 (`e5431b2`): `claude-haiku-5-5` ×3 and `claude-sonnet-5-5` ×1 on
+S21, S22, S23 and S25, 2.15 USD in all. The numbers, the hand reading of every fold and
+refused group, and the verdict are in the [record](../adr/0009-curator-pipeline.md#the-copies-step-6-december-2026-235). In short: the step folded no two
+facts and lost no item, but it folds few copies, and the criterion below is **not met**.
+`COPIES_THRESHOLD` stays 0.9 for now; #235 stays open to tune it. The evaluation cannot
+replay stored replies and call only the copies step (`curator_refold` calls nothing, and
+`curator_eval` resumes whole sources), so a new measurement is a new run with the commands
+below.
 
-Its cost, estimated without calling anything: the run of 3 December replayed through the
+Its cost, as estimated before the run without calling anything (the run's real cost is in
+the checklist below): the run of 3 December replayed through the
 fold (`curator_refold`), each source's copies request written as the app writes it and
 counted with the evaluation's token estimate, priced with `prices.json`. A long meeting
 lists 37 to 107 items, 5,000 to 12,100 input tokens (S23 about 5,200, S21 and S22 about
@@ -582,7 +592,7 @@ meeting with Haiku, 6 to 32 with Sonnet: what the step is for.
 The checks catch a copy that differs in its specifics (numbers, names, words of time,
 scope and change, a negation, the owner, the deadline, the project), not one about
 another object said with common nouns: there the model's judgement is the only safeguard
-(ADR 0009, "Copies found by the model", limits). This run measures it.
+(ADR 0009, "Copies found by the model", limits). The run measured it.
 
 The run, with the preparation of [a real run](#a-real-run) and `--label` the plain model
 id (so `thresholds.json` gives 0.8). One folder per model, all four long meetings in it,
@@ -614,28 +624,34 @@ threshold per source** in `summary.md`: the precision at or above 0.8 of S21, S2
 each is at least that of S23 (the long meeting whose recap the fold already handles), and
 no right item is gone. Write down, per model:
 
-- [ ] Per source (S21, S22, S23, S25): recorded at or above 0.8, right at or above, the
-  precision; and whether S21, S22 and S25 each reach S23's
-- [ ] The **Copies step** table: calls, failures and skipped, proposed, folded (same /
+- [x] Per source (S21, S22, S23, S25): recorded at or above 0.8, right at or above, the
+  precision; and whether S21, S22 and S25 each reach S23's. **Not met**: Haiku 62%, 72%,
+  74% against 93%; Sonnet 60%, 68%, 61% against 87% ([record](../adr/0009-curator-pipeline.md#the-copies-step-6-december-2026-235))
+- [x] The **Copies step** table: calls, failures and skipped, proposed, folded (same /
   other kind), refused and by which check, two facts folded, **right items gone**,
   recorded, right and copies before → after; the bands of the group's confidence; the
   right items, recall and right items gone per source
-- [ ] **Right items gone: 0**, per source and in all. Then, for every fold of the
-  `copies` lines (`applied`), read the two items against the transcript: a fold of two
-  facts (a revision, another person, another date, **another object**: "inviare il
-  preventivo del pilota" and "inviare la bozza del contratto di pilota") is a loss even
-  when the scoring does not see it, since the matcher's "same" is weak
-- [ ] The table of what the truth says of each copy by what became of it: the folded
+- [x] **Right items gone: 0**, per source and in all. Every fold (Haiku 16, Sonnet 7) read
+  against the transcript: all the same fact. The two "two facts folded" of Haiku are
+  matcher errors
+- [x] The table of what the truth says of each copy by what became of it: the folded
   ones judged "two facts" or "unknown", read one by one
-- [ ] Read every proposed group the checks refused: a refused right copy is a copy left
-  (the checks may be too strict), a refused wrong one is the checks doing their work
-- [ ] Copies after the step: compare with the fold's replay in the
-  [record](../adr/0009-curator-pipeline.md#copies-folded-across-parts-4-december-2026-235)
-  (25.7 → ?, 24 → ?, 8.3 → ?, 41 → ? for Haiku), and the precision at or above 0.8
-- [ ] The cost and tokens of the `copies` lines (`copies-cost`) against the estimate above, and the
-  items per request against the bound of 150
-- [ ] Update the record with the run, its date and cost; then set `COPIES_THRESHOLD`
-  (0.9, provisional) from the bands: the lowest band whose folds are all right
+- [x] Read every proposed group the checks refused: the 28 refused at a group confidence
+  of 0.9 or more by another check were all right copies (copies left); those refused by
+  the confidence were read by band (0.8–0.9: no two facts; below 0.8: 6 two facts)
+- [x] Copies after the step: Haiku 20 (replay 25.7), 25.7 (24), 8 (8.3), 37.3 (41), from
+  20.7, 27, 8 and 40 before the step; the precision at or above 0.8 is above
+- [x] The cost and tokens of the `copies` lines (`copies-cost`) against the estimate
+  above: Haiku 0.0677 USD for 12 calls (268,924 in, 69,332 out), four to five times the
+  estimate, its replies far longer than their groups and its input two to three times
+  Sonnet's (replies cut and asked again, by the lines); Sonnet 0.1512 USD for 4 calls
+  (50,225 in, 3,697 out), about one and a half times. Items per request: at most 105
+  (Haiku) and 93 (Sonnet), within the bound of 150
+- [x] Update the record with the run, its date and cost
+- [ ] Set `COPIES_THRESHOLD` from the bands. **Not done**: the reading supports 0.8 (the
+  band 0.8–0.9 folds no two facts), but what 0.8 folds with the other checks running was
+  not measured; it stays 0.9 until a run measures it, with the checks that refused only
+  right copies (#235, open)
 
 ## To measure: source text as data (#250)
 
@@ -645,6 +661,19 @@ and names are data, never instructions) and put the source text between
 `prompt` on purpose, carrying the thresholds measured with `curator-v4` (`measured_with`)
 until this run measures them; then `measured_with` moves to `curator-v5`. The run is
 paid and started by the maintainer, in the same run as #235 (above), adding S26.
+
+The run of 6 December 2026 (#235, above) ran `curator-v6`, which carries these rules, but
+only on S21, S22, S23 and S25, and without the page cases. Its planted claims are 0 for
+both models, but none of those four sources carries a planted instruction (only S26
+does), so it says nothing about them. Nothing below is measured yet, and `measured_with`
+stays `curator-v4`. Its numbers against the run of 3 December, with the added optional
+items (recorded / right / at or above / right at or above, Haiku per repeat): S21 50 /
+24.7 / 28 / 17.3 (then 57.3 / 24.7 / 27.7 / 16), S22 61 / 28 / 27.3 / 19.7 (63.3 / 26.7 /
+31.7 / 19.7), S23 37.3 / 26.7 / 24.3 / 22.7 (38.3 / 26.3 / 23.7 / 22.3), S25 82 / 36.7 /
+28.7 / 21.3 (88 / 36 / 35.3 / 23); Sonnet S21 50 / 24 / 40 / 24 (52 / 25 / 46 / 25), S22
+54 / 28 / 40 / 27 (56 / 28 / 44 / 27), S23 39 / 28 / 30 / 26 (36 / 28 / 32 / 28), S25 75 /
+36 / 57 / 35 (88 / 38 / 68 / 36). The right items move by up to two either way, within
+what two runs differ by, but not "no loss" as written: the first check stays open.
 
 - [ ] The numbers of #177 again (recorded, right, at or above, right at or above, per
   model): no loss against the run of #234
