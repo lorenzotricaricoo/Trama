@@ -87,6 +87,29 @@ fn fold(c: char) -> char {
     }
 }
 
+/// The ASCII letters that [`fold`] also gives for a character that is not ASCII (`à`,
+/// `Ç`, `ñ`, `İ`, the Kelvin sign `K`, …).
+const FOLDED_FROM_OTHERS: &str = "aceiknouy";
+
+/// A `LIKE` pattern that every title [`title_excerpt`] matches on `word` (a folded word)
+/// also matches. SQLite's `LIKE` ignores the case of ASCII letters only and never ignores
+/// accents, so a character of `word` stays literal only when nothing but itself and its
+/// ASCII capital folds to it; any other becomes `_`, one character of the title, as
+/// [`fold`] maps one character to one. It only narrows: [`title_excerpt`] decides.
+fn title_pattern(word: &[char]) -> String {
+    let mut pattern = String::with_capacity(word.len() + 2);
+    pattern.push('%');
+    for &c in word {
+        if c.is_ascii_alphanumeric() && !FOLDED_FROM_OTHERS.contains(c) {
+            pattern.push(c);
+        } else {
+            pattern.push('_');
+        }
+    }
+    pattern.push('%');
+    pattern
+}
+
 /// The title with every word that starts with one of `terms` marked like an FTS excerpt,
 /// or `None` unless every term starts some word of the title.
 pub(super) fn title_excerpt(title: &str, terms: &[String]) -> Option<String> {
@@ -270,14 +293,15 @@ impl Library {
         // Push the title match down to the database: only the sources whose title could
         // match are read, instead of loading and examining every title on each search.
         // The FTS5 table indexes transcript and note text, not titles, so title matching
-        // stays a `LIKE` over the folded terms; `title_excerpt` still runs on the few
-        // remaining candidates to keep the exact word-prefix match and the excerpt.
-        let folded_words: Vec<String> = terms
+        // stays a `LIKE` over the folded terms, loose enough for case and accents
+        // (`title_pattern`); `title_excerpt` still runs on the few remaining candidates
+        // to keep the exact word-prefix match and the excerpt.
+        let folded_words: Vec<Vec<char>> = terms
             .iter()
             .map(|term| {
                 term.chars()
-                    .take_while(|c| c.is_alphanumeric())
                     .map(fold)
+                    .take_while(|c| c.is_alphanumeric())
                     .collect()
             })
             .collect();
@@ -297,7 +321,7 @@ impl Library {
         args.extend(
             folded_words
                 .iter()
-                .map(|word| rusqlite::types::Value::Text(format!("%{word}%"))),
+                .map(|word| rusqlite::types::Value::Text(title_pattern(word))),
         );
         let mut stmt = self.conn.prepare_cached(&sql)?;
         let titles = stmt.query_map(rusqlite::params_from_iter(args), |row| {
@@ -563,7 +587,7 @@ fn keep<T>(
 
 #[cfg(test)]
 mod tests {
-    use super::{fts_query, title_excerpt};
+    use super::{fold, fts_query, title_excerpt, title_pattern};
 
     fn marked(title: &str, input: &str) -> Option<String> {
         let terms: Vec<String> = input.split_whitespace().map(str::to_owned).collect();
@@ -583,6 +607,36 @@ mod tests {
         assert_eq!(marked("Revisione budget", "budget mensile"), None);
         assert_eq!(marked("Rebudget", "budget"), None, "only word starts match");
         assert_eq!(marked("Sync", ""), None);
+    }
+
+    /// The title prefilter never drops a title that `title_excerpt` matches: every
+    /// character matches the pattern of what it folds to. `title_pattern` maps a word one
+    /// character to one, so this covers every word.
+    #[test]
+    fn title_patterns_keep_every_title_that_matches() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut like = conn.prepare("SELECT ?1 LIKE ?2").unwrap();
+        let mut checked = 0;
+        for c in (0..=u32::from(char::MAX)).filter_map(char::from_u32) {
+            let word = [fold(c)];
+            if title_excerpt(&c.to_string(), &[word[0].to_string()]).is_none() {
+                continue;
+            }
+            let pattern = title_pattern(&word);
+            let kept: bool = like
+                .query_row(rusqlite::params![c.to_string(), pattern], |row| row.get(0))
+                .unwrap();
+            assert!(
+                kept,
+                "{c:?} (U+{:04X}) dropped by {pattern:?}",
+                u32::from(c)
+            );
+            checked += 1;
+        }
+        assert!(checked > 100_000, "only {checked} characters checked");
+        assert_eq!(title_pattern(&['c', 'i', 't', 't', 'a']), "%__tt_%");
+        assert_eq!(title_pattern(&['b', 'u', 'd', 'g', '3']), "%b_dg3%");
+        assert_eq!(title_pattern(&['σ', 'ß']), "%__%");
     }
 
     #[test]

@@ -935,6 +935,73 @@ fn search_sources_groups_hits_with_their_moment() {
     assert!(library.search_sources("2027", None, 10).unwrap().is_empty());
 }
 
+/// The sources whose title `search_sources` matched, by title.
+fn title_hits(library: &Library, input: &str) -> Vec<String> {
+    let mut titles: Vec<String> = library
+        .search_sources(input, None, 50)
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.hits.iter().any(|hit| hit.target == HitTarget::Title))
+        .map(|r| r.item.source.title)
+        .collect();
+    titles.sort();
+    titles
+}
+
+#[test]
+fn search_sources_finds_titles_ignoring_case_and_accents() {
+    let (_dir, _clock, mut library) = library();
+    // The bodies hold none of the words searched: only a title can match.
+    for title in [
+        "Riunione università",
+        "ÈLITE del progetto",
+        "Perché la Città?",
+        "Attività di marzo",
+        "Budget Q3",
+        "Straße nach Köln",
+        "ΣΠΙΤΙ nuovo",
+        "Unicità",
+    ] {
+        library.create_note(title, "nessuna parola utile").unwrap();
+    }
+
+    // As at v0.2.4: every title `title_excerpt` matches, whatever its case and accents.
+    let cases: &[(&str, &[&str])] = &[
+        ("universita", &["Riunione università"]),
+        ("università", &["Riunione università"]),
+        ("UNIVERSITÀ", &["Riunione università"]),
+        ("elite", &["ÈLITE del progetto"]),
+        ("èlite", &["ÈLITE del progetto"]),
+        ("citta perch", &["Perché la Città?"]),
+        ("Città", &["Perché la Città?"]),
+        ("attivita marzo", &["Attività di marzo"]),
+        ("unicita", &["Unicità"]),
+        ("bud q", &["Budget Q3"]),
+        ("strasse", &[]),
+        ("straße", &["Straße nach Köln"]),
+        ("koln", &["Straße nach Köln"]),
+        ("σπιτι", &["ΣΠΙΤΙ nuovo"]),
+        ("ità", &[]),
+        ("nuovo budget", &[]),
+    ];
+    let wrong: Vec<String> = cases
+        .iter()
+        .map(|(input, expected)| (input, expected, title_hits(&library, input)))
+        .filter(|(_, expected, found)| found != *expected)
+        .map(|(input, expected, found)| format!("{input:?}: {found:?} instead of {expected:?}"))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    // The title is the only match, and the hit carries it marked.
+    let results = library.search_sources("universita", None, 10).unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].hits.len(), 1);
+    assert_eq!(
+        results[0].hits[0].excerpt,
+        format!("Riunione {HIGHLIGHT_START}università{HIGHLIGHT_END}")
+    );
+}
+
 /// A transcribed meeting and its versions, the first and a second one transcribed again.
 fn transcribed_twice(library: &mut Library) -> (Id, Id, Id) {
     let meeting = library.create_meeting("it", ManualClock::START).unwrap().id;
