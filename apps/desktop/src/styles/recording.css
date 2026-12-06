@@ -1,0 +1,474 @@
+/* ---------- Recording: sidebar button, top bar pill */
+
+.side-rec[data-recording] {
+  background: var(--danger);
+  color: oklch(0.99 0 0);
+}
+
+.side-rec[data-recording] .side-recdot {
+  background: oklch(0.99 0 0);
+  --pulse: oklch(1 0 0 / 0.55);
+  animation: pulse 1.6s var(--e-out) infinite;
+}
+
+.side-rec[data-recording] .kbd {
+  background: oklch(1 0 0 / 0.22);
+}
+
+.side-rec[data-recording] .side-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.rec-live {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--danger);
+  --pulse: oklch(0.66 0.2 25 / 0.6);
+  animation: pulse 1.4s var(--e-out) infinite;
+}
+
+.recpill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--danger);
+  color: oklch(0.99 0 0);
+  font: 500 12px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  transition: transform var(--d1) var(--e-out);
+}
+
+.recpill .rec-live {
+  width: 8px;
+  height: 8px;
+  background: oklch(0.99 0 0);
+  --pulse: oklch(1 0 0 / 0.6);
+}
+
+.recpill[data-pressed] {
+  transform: scale(0.96);
+}
+
+/* ---------- Recording panel (its own transparent window over the macOS vibrancy) */
+
+.rec-window,
+.rec-window body {
+  background: transparent;
+}
+
+.rec,
+.rec-pill {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--edge);
+  /* Nearly opaque: the panel floats over call windows and must stay readable. */
+  background: var(--pop);
+  color: var(--fink);
+}
+
+.rec {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 16px 18px;
+  border-radius: 16px;
+}
+
+.rec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.rec-stophint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--fmute);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.rec-clock {
+  font-family: var(--font-mono);
+  font-size: 40px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.rec-lv {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  color: var(--fmute);
+  font-size: 12px;
+}
+
+/* Segmented meters: the empty segments, then the level clipped over them. */
+.rec-track {
+  height: 8px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 9px);
+  overflow: hidden;
+}
+
+.rec-level {
+  --fill: 0;
+  height: 100%;
+  background: repeating-linear-gradient(90deg, var(--acc) 0 6px, transparent 6px 9px);
+  clip-path: inset(0 calc((1 - var(--fill)) * 100%) 0 0);
+  transition: clip-path 90ms linear;
+}
+
+.rec-warn {
+  margin: 0;
+  overflow: hidden;
+  color: var(--fink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.rec-warn::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 7px 1px 0;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.rec-input {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--fhover);
+  transition:
+    border-color var(--d2),
+    box-shadow var(--d2);
+}
+
+.rec-input:focus-within {
+  border-color: var(--acc);
+  box-shadow: 0 0 0 3px var(--acc-soft);
+}
+
+.rec-input[data-failed] {
+  border-color: var(--danger);
+}
+
+.rec-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--fink);
+  font: inherit;
+  user-select: text;
+}
+
+.rec-input input::placeholder {
+  color: var(--fmute);
+}
+
+.rec-notes {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 12.5px;
+  scrollbar-width: thin;
+}
+
+.rec-note {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 8px;
+  line-height: 1.4;
+}
+
+.rec-note[data-editing] {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+
+/* Edit and Delete show on hover and on focus, over the end of the first line: at rest the
+   text has the whole width, and nothing moves when they show. */
+.rec-note-acts {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  gap: 2px;
+  padding-left: 16px;
+  /* Twice: --pop is slightly translucent, and the text below must not show through. */
+  background:
+    linear-gradient(to right, transparent, var(--pop) 16px),
+    linear-gradient(to right, transparent, var(--pop) 16px);
+  opacity: 0;
+  transition: opacity var(--d1);
+}
+
+.rec-note:hover .rec-note-acts,
+.rec-note:focus-within .rec-note-acts {
+  opacity: 1;
+}
+
+.rec-note[data-editing] .rec-note-acts {
+  position: static;
+  padding-left: 0;
+  background: none;
+  opacity: 1;
+}
+
+/* As tall as a line of text: the list keeps its pace. */
+.rec-note-act {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: -2.5px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--fmute);
+  font-size: 13px;
+}
+
+.rec-note-act[data-hovered],
+.rec-note-act[data-focus-visible] {
+  background: var(--fhover);
+  color: var(--fink);
+}
+
+.rec-note-act[data-disabled] {
+  opacity: 0.35;
+}
+
+.rec-edit {
+  box-sizing: border-box;
+  min-width: 0;
+  max-height: 6.5em;
+  margin: -3px 0;
+  padding: 2px 6px;
+  border: 1px solid var(--acc);
+  border-radius: 6px;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--acc-soft);
+  background: var(--fhover);
+  color: var(--fink);
+  font: inherit;
+  line-height: 1.4;
+  overflow-y: auto;
+  resize: none;
+  user-select: text;
+}
+
+.rec-edit::placeholder {
+  color: var(--fmute);
+}
+
+.rec-edit[data-failed] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--danger) 22%, transparent);
+}
+
+.rec-note-problem {
+  grid-column: 2 / -1;
+  margin-top: 5px;
+}
+
+/* After a deletion, until the recording stops. */
+.rec-undo {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 28px;
+  padding: 0 4px 0 10px;
+  border-radius: 8px;
+  background: var(--fhover);
+  font-size: 12px;
+}
+
+.rec-undo > [role='status'] {
+  flex: 1;
+}
+
+.rec-undo .rec-warn {
+  flex-basis: 100%;
+  order: 2;
+  padding-bottom: 4px;
+}
+
+.rec-undo-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--acc-t);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rec-undo-btn[data-hovered],
+.rec-undo-btn[data-focus-visible] {
+  background: var(--acc-soft);
+}
+
+.rec-undo-btn[data-disabled] {
+  opacity: 0.5;
+}
+
+.rec-note-at {
+  color: var(--fmute);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.rec-note-text {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.rec-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rec .btn {
+  padding: 0 12px;
+}
+
+.rec-stop {
+  border-color: transparent;
+  background: var(--danger);
+  color: oklch(0.99 0 0);
+  font-weight: 600;
+}
+
+.rec-stop[data-hovered] {
+  background: var(--danger);
+  filter: brightness(1.07);
+}
+
+.rec-stop[data-disabled],
+.rec-pill-stop[data-disabled] {
+  opacity: 0.6;
+}
+
+.rec-stopsq {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 2px;
+  background: oklch(0.99 0 0);
+}
+
+/* Stopped by itself: the time it stopped at, and what happened. */
+.rec-halted {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--danger);
+}
+
+.rec-clock[data-halted] {
+  color: var(--fmute);
+}
+
+.rec-failed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.45;
+  user-select: text;
+}
+
+.rec-failed p {
+  margin: 0;
+}
+
+/* Reduced: a pill with the timer, to keep out of the way during screen sharing. */
+.rec-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 14px;
+  border-radius: 999px;
+}
+
+.rec-pill-clock {
+  flex: 1;
+  font: 500 15px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.rec-pill-warn {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: oklch(0.99 0 0);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rec-pill-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fhover);
+  color: var(--fink);
+  font-size: 15px;
+  transition: transform var(--d1) var(--e-out);
+}
+
+.rec-pill-btn[data-pressed] {
+  transform: scale(0.94);
+}
+
+.rec-pill-stop {
+  background: var(--danger);
+}

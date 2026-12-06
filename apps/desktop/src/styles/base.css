@@ -1,0 +1,54 @@
+/* The theme classes (.t-app, .t-dark/.t-light, .t-opaque/.t-translucent) sit on <html>. */
+.t-app {
+  /* Geist is bundled (Fontsource), so the family names carry the "Variable" suffix. */
+  --font: 'Geist Variable', Geist, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace;
+  /* The accent tint of the wallpaper, laid over the glass frame. */
+  --frame-tint: radial-gradient(70% 55% at 0% 0%, oklch(0.8 var(--c) var(--h) / 0.12), transparent);
+  --tip: oklch(0.27 0.01 270);
+  --tip-ink: oklch(0.97 0.004 270);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+/* A light frame over the Liquid Glass, so the desktop shows through. */
+.t-app.t-light.t-translucent {
+  --frame: oklch(0.97 0.006 270 / 0.12);
+}
+.t-app.t-dark.t-translucent {
+  --frame: oklch(0.2 0.012 270 / 0.2);
+}
+
+/* Transparent, so that the macOS vibrancy shows through the frame. */
+html,
+body {
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  /* A desktop app: text is selectable only where it is content. */
+  user-select: none;
+  cursor: default;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible,
+[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}

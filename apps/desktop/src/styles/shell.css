@@ -1,0 +1,348 @@
+/* ---------- Window: the glass frame with the sidebar, and the content sheet */
+
+.app {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px;
+  box-sizing: border-box;
+  background: var(--frame-tint), var(--frame);
+  transition: grid-template-columns var(--d4) var(--e-soft);
+}
+
+.app[data-collapsed] {
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+
+/* Height of the macOS title bar, drawn over the content (titleBarStyle: Overlay). */
+.titlebar {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 28px;
+}
+
+.sheet {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* ---------- Sidebar */
+
+.side {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 2px 2px;
+  color: var(--fink);
+}
+
+/* Room for the traffic lights; the collapse button sits next to them, or below when collapsed. */
+.side-head {
+  position: relative;
+  flex: none;
+  height: 44px;
+  transition: height var(--d4) var(--e-soft);
+}
+
+.app[data-collapsed] .side-head {
+  height: 76px;
+}
+
+.side-toggle {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  width: 26px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fmute);
+  font-size: 17px;
+  transform: translateX(81px);
+  transition:
+    transform var(--d4) var(--e-soft),
+    background-color var(--d2),
+    color var(--d2);
+}
+
+.app[data-collapsed] .side-toggle {
+  transform: translate(23px, 36px);
+}
+
+.side-toggle[data-hovered] {
+  background: var(--fhover);
+  color: var(--fink);
+}
+
+.side-toggle[data-pressed] {
+  background: var(--fsel);
+}
+
+.side-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.side-nav {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.side-grow {
+  flex: 1;
+}
+
+.side-search,
+.side-rec,
+.side-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  box-sizing: border-box;
+  white-space: nowrap;
+  text-align: left;
+  overflow: hidden;
+}
+
+.side-search {
+  gap: 8px;
+  margin: 0 2px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--fhover);
+  color: var(--fmute);
+  transition:
+    color var(--d2),
+    border-color var(--d2);
+}
+
+.side-search[data-hovered] {
+  color: var(--fink);
+  border-color: var(--edge);
+}
+
+.side-rec {
+  gap: 8px;
+  margin: 0 2px 14px;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--acc);
+  color: var(--acc-ink);
+  font-weight: 600;
+  transition:
+    transform var(--d1) var(--e-out),
+    filter var(--d2);
+}
+
+.side-rec[data-hovered] {
+  filter: brightness(1.07);
+}
+
+.side-rec[data-pressed] {
+  transform: scale(0.97);
+}
+
+.side-recdot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--acc-ink);
+  transition: transform var(--d4) var(--e-soft);
+}
+
+.side-item {
+  isolation: isolate;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  color: var(--fmute);
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    background-color var(--d2),
+    color var(--d2),
+    transform var(--d1) var(--e-out);
+}
+
+.side-item[data-hovered] {
+  background: var(--fhover);
+  color: var(--fink);
+}
+
+.side-item[data-pressed] {
+  transform: scale(0.98);
+}
+
+.side-item[aria-current='page'] {
+  color: var(--fink);
+}
+
+/* The active indicator: one element, moved by Motion from item to item. */
+.side-ind {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 7px;
+  background: var(--fsel);
+}
+
+.side-ic {
+  width: 18px;
+  flex: none;
+  font-size: 17px;
+  transition: transform var(--d4) var(--e-soft);
+}
+
+.side-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  transition: opacity var(--d2);
+}
+
+.side-kbd {
+  margin-left: auto;
+}
+
+/* A count on an item (the doubts waiting); on the rail it sits on the icon. */
+.side-cnt {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--acc);
+  color: var(--acc-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 17px;
+  animation: side-cnt-pop var(--d3) var(--e-spring);
+  transition:
+    transform var(--d4) var(--e-soft),
+    font-size var(--d2);
+}
+
+@keyframes side-cnt-pop {
+  from {
+    transform: scale(1.5);
+  }
+}
+
+.app[data-collapsed] .side-cnt {
+  position: absolute;
+  top: 1px;
+  left: 36px;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 9.5px;
+  line-height: 14px;
+}
+
+.side-rec .kbd {
+  background: oklch(0.2 0.02 270 / 0.16);
+  color: inherit;
+}
+
+/* Projects listed below the main items: their icon in their colour opens the picker. */
+.side-slabel {
+  padding: 16px 10px 4px;
+  color: var(--fmute);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transition: opacity var(--d2);
+}
+
+.app[data-collapsed] .side-slabel {
+  opacity: 0;
+}
+
+.side-proj {
+  position: relative;
+}
+
+.side-pic {
+  display: inline-grid;
+  place-items: center;
+  height: 18px;
+  color: var(--pc);
+  font-size: 16px;
+}
+
+.side-pic-btn {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--pc);
+  font-size: 16px;
+  transform: translateY(-50%);
+  transition:
+    background-color var(--d2),
+    box-shadow var(--d2);
+}
+
+.side-pic-btn[data-hovered],
+.side-pic-btn[data-pressed] {
+  background: var(--fhover);
+  box-shadow: 0 0 0 3px var(--fhover);
+}
+
+/* Collapsed: the icon rail. Labels fade, icons slide to the middle of the rail.
+   The rail is 76px wide and the sidebar has 2px of padding on each side, so the
+   middle is 36px from the left edge of an item. Each shift moves the icon's centre
+   there from where the item's padding puts it. */
+.app[data-collapsed] .side-label,
+.app[data-collapsed] .side-kbd {
+  opacity: 0;
+}
+
+/* Icon at 10px (padding) + 9px (half of 18px): 19px → 36px. */
+.app[data-collapsed] .side-item .side-ic {
+  transform: translateX(17px);
+}
+
+/* Icon at 2px (margin) + 1px (border) + 10px (padding) + 9px: 22px → 36px. */
+.app[data-collapsed] .side-search .side-ic {
+  transform: translateX(14px);
+}
+
+/* Dot at 2px (margin) + 11px (padding) + 4px (half of 8px): 17px → 36px. */
+.app[data-collapsed] .side-recdot {
+  transform: translateX(19px) scale(1.25);
+}
