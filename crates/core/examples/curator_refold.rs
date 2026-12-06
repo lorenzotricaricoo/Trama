@@ -57,9 +57,10 @@ fn run() -> Result<(), String> {
         let done = eval::recopy(&cases, &calls, &out)
             .map_err(|err| format!("{}: {err}", calls.display()))?;
         eprintln!(
-            "{} copies replies replayed ({} written as recorded): {} copies proposed, {} folded ({} of another kind), {} refused",
+            "{} copies replies replayed ({} written as recorded) on {}: {} copies proposed, {} folded ({} of another kind), {} refused",
             done.replayed,
             done.as_recorded,
+            done.sources.join(", "),
             done.proposed,
             done.folded.total(),
             done.folded.other_kind,

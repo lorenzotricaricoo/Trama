@@ -905,105 +905,16 @@
    "guard": null
   },
   {
-   "why": "#235 tuning: a negation only the item that stays says, in a clause of its own the copy says no word of, is its detail (run of 6 December 2026)",
+   "why": "#235 tuning: two words of scope said of one word on both sides are not swapped (run of 6 December 2026)",
    "people": [],
    "stays": {
-    "type": "decision",
-    "text": "Le notifiche push si inviano solo a chi ha dato il consenso esplicito (opt-in, mai di default)",
+    "type": "requirement",
+    "text": "Le giacenze nella nuova dashboard devono essere aggiornate almeno ogni ora",
     "project": null
    },
    "copy": {
-    "type": "decision",
-    "text": "Le notifiche push vengono inviate solo con consenso dell'utente",
-    "project": null
-   },
-   "guard": null
-  },
-  {
-   "why": "#235 tuning: the same, in brackets, for two actions of one owner and deadline",
-   "people": [
-    "Chiara"
-   ],
-   "stays": {
-    "type": "action",
-    "text": "Risolvere il crash al login su Android (timeout della chiamata di login non gestito)",
-    "owner": "Chiara",
-    "status": "open",
-    "due_on": "2026-11-06",
-    "project": null
-   },
-   "copy": {
-    "type": "action",
-    "text": "Sistemare il crash su Android",
-    "owner": "Chiara",
-    "status": "open",
-    "due_on": "2026-11-06",
-    "project": null
-   },
-   "guard": null
-  },
-  {
-   "why": "#235 tuning: a negated clause the copy says a word of tells them apart",
-   "people": [],
-   "stays": {
-    "type": "decision",
-    "text": "Il pilota parte a dicembre, non a gennaio",
-    "project": null
-   },
-   "copy": {
-    "type": "decision",
-    "text": "Il pilota parte a gennaio",
-    "project": null
-   },
-   "guard": "conflict"
-  },
-  {
-   "why": "#235 tuning: a negation only the copy says is lost by folding: refused",
-   "people": [],
-   "stays": {
-    "type": "action",
-    "text": "Sistemare il crash su Android",
-    "owner": "Chiara",
-    "status": "open",
-    "due_on": null,
-    "project": null
-   },
-   "copy": {
-    "type": "action",
-    "text": "Risolvere il crash su Android (timeout non gestito)",
-    "owner": "Chiara",
-    "status": "open",
-    "due_on": null,
-    "project": null
-   },
-   "guard": "conflict"
-  },
-  {
-   "why": "#235 tuning: a negation whose clause says nothing after it negates what comes before: refused",
-   "people": [],
-   "stays": {
-    "type": "decision",
-    "text": "Rinnovare il contratto con Acme: il cliente dice no",
-    "project": null
-   },
-   "copy": {
-    "type": "decision",
-    "text": "Rinnovare il contratto con Acme",
-    "project": null
-   },
-   "guard": "conflict"
-  },
-  {
-   "why": "#235 tuning: the item that stays says a word of scope again of a detail it keeps",
-   "people": [],
-   "stays": {
-    "type": "decision",
-    "text": "La regola dei punti cambia: un punto ogni due euro spesi invece di un punto per ogni euro, con cinquanta punti di benvenuto alla registrazione",
-    "project": null
-   },
-   "copy": {
-    "type": "decision",
-    "text": "La nuova regola dei punti prevede un punto ogni due euro spesi e cinquanta punti di benvenuto",
+    "type": "requirement",
+    "text": "Le giacenze di magazzino devono essere aggiornate almeno ogni ora",
     "project": null
    },
    "guard": null
@@ -1024,22 +935,103 @@
    "guard": "scope"
   },
   {
-   "why": "#235 tuning: two words of scope said of one word on both sides are not swapped",
+   "why": "#235 tuning: a negated clause the copy says a word of tells them apart",
    "people": [],
    "stays": {
-    "type": "requirement",
-    "text": "Le giacenze nella nuova dashboard devono essere aggiornate almeno ogni ora",
+    "type": "decision",
+    "text": "Il pilota parte a dicembre, non a gennaio",
     "project": null
    },
    "copy": {
-    "type": "requirement",
-    "text": "Le giacenze di magazzino devono essere aggiornate almeno ogni ora",
+    "type": "decision",
+    "text": "Il pilota parte a gennaio",
     "project": null
    },
-   "guard": null
+   "guard": "conflict"
   },
   {
-   "why": "#235 tuning: a word of scope in another gender is the same word",
+   "why": "#235 tuning: a negation only the copy says is lost by folding",
+   "people": [],
+   "stays": {
+    "type": "action",
+    "text": "Sistemare il crash su Android",
+    "owner": "Chiara",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "copy": {
+    "type": "action",
+    "text": "Risolvere il crash su Android (timeout non gestito)",
+    "owner": "Chiara",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 tuning: a bare \"No.\" reverses the item",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Rinnoviamo il contratto con Acme? No.",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Rinnoviamo il contratto con Acme",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 tuning: a negation said apart from what it negates reverses the item",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Rinnovare il contratto con Acme: il cliente dice no",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Rinnovare il contratto con Acme",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 review: a negated aside of the item that stays is not set aside, even when it adds only a detail (setting it aside folded reversals)",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Le notifiche push si inviano solo a chi ha dato il consenso esplicito (opt-in, mai di default)",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Le notifiche push vengono inviate solo con consenso dell'utente",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 review: a word of scope said again by the item that stays is not dropped (dropping it folded one of two facts)",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "La regola dei punti cambia: un punto ogni due euro spesi invece di un punto per ogni euro, con cinquanta punti di benvenuto alla registrazione",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "La nuova regola dei punti prevede un punto ogni due euro spesi e cinquanta punti di benvenuto",
+    "project": null
+   },
+   "guard": "scope"
+  },
+  {
+   "why": "#235 review: a word of scope in another gender is another word (reading it as one folded \"tariffa massima\" into \"sconto massimo\")",
    "people": [],
    "stays": {
     "type": "requirement",
@@ -1051,7 +1043,202 @@
     "text": "Il testo minimo dell'app deve essere a diciotto",
     "project": null
    },
-   "guard": null
+   "guard": "scope"
+  },
+  {
+   "why": "#235 review: a negated clause about the whole item reverses it",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Rinnovare il contratto con Acme: non se ne parla",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Rinnovare il contratto con Acme",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 review: a negated question reverses the item",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il rilascio di venerdì? Non si fa.",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il rilascio di venerdì",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 review: a negated clause about the whole item reverses it, in English",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Launch the beta to customers: not happening",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Launch the beta to customers",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 review: a negated clause contradicts the copy's other clause",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Ship the new checkout; QA has not signed off",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Ship the new checkout, testing passed",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 review: a negated clause excludes whom the copy includes",
+   "people": [],
+   "stays": {
+    "type": "requirement",
+    "text": "Formazione obbligatoria per il personale, non per gli esterni",
+    "project": null
+   },
+   "copy": {
+    "type": "requirement",
+    "text": "Formazione obbligatoria per il personale e i freelance",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 review: a negated aside contradicts the copy's funds",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il pilota parte a dicembre (budget non stanziato)",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il pilota parte a dicembre, fondi disponibili",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 review: a negated aside contradicts the copy's \"subito\"",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Assumere due sviluppatori (non prima di marzo)",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Assumere due sviluppatori subito",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 review: a word of scope said twice of two things: the copy crosses them",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Every invoice goes to accounting and every refund to support",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Every refund goes to accounting",
+    "project": null
+   },
+   "guard": "scope"
+  },
+  {
+   "why": "#235 review: \"più\" said twice of two things: the copy crosses them",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Più budget al marketing e più persone alle vendite",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Più persone al marketing",
+    "project": null
+   },
+   "guard": "scope"
+  },
+  {
+   "why": "#235 review: \"ogni\" said twice of two things: the copy says it of a third",
+   "people": [],
+   "stays": {
+    "type": "requirement",
+    "text": "Rimborso automatico per ogni ordine sotto soglia e per ogni reso",
+    "project": null
+   },
+   "copy": {
+    "type": "requirement",
+    "text": "Rimborso automatico di ogni abbonamento",
+    "project": null
+   },
+   "guard": "scope"
+  },
+  {
+   "why": "#235 review: \"solo\" said twice of two things: the copy says it of a third",
+   "people": [],
+   "stays": {
+    "type": "requirement",
+    "text": "Solo gli admin leggono i log di produzione, e solo in lettura",
+    "project": null
+   },
+   "copy": {
+    "type": "requirement",
+    "text": "I log di produzione si leggono solo dalla rete aziendale",
+    "project": null
+   },
+   "guard": "scope"
+  },
+  {
+   "why": "#235 review: \"prima e dopo\" of one thing is not \"prima\" of one and \"dopo\" of another",
+   "people": [],
+   "stays": {
+    "type": "requirement",
+    "text": "Fare i test prima e dopo il deploy in produzione",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Prima il deploy in produzione, dopo i test",
+    "project": null
+   },
+   "guard": "scope"
+  },
+  {
+   "why": "#235 review: \"massima\" of one thing is not \"massimo\" of another",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Sconto ai clienti fedeli, con la tariffa massima di spedizione",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Sconto massimo ai clienti fedeli sulla spedizione",
+    "project": null
+   },
+   "guard": "scope"
   }
  ]
 }

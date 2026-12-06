@@ -580,6 +580,10 @@ pub struct Recopied {
     pub proposed: usize,
     pub folded: Folded,
     pub refused: usize,
+    /// The sources of the lines replayed, each once, in order: what the counts cover. A
+    /// source the step skipped (read in one part) has no reply to replay, though the
+    /// evaluation's totals still sum its items.
+    pub sources: Vec<String>,
 }
 
 /// Replays the `copies` lines of `calls` (a `calls.jsonl` of a run made with the copies
@@ -640,6 +644,11 @@ pub fn recopy(cases: &Cases, calls: &Path, out: &Path) -> std::io::Result<Recopi
                 done.folded.same_kind += count("same_kind");
                 done.folded.other_kind += count("other_kind");
                 done.refused += count("refused");
+                if let Some(id) = line["source_id"].as_str()
+                    && !done.sources.iter().any(|s| s == id)
+                {
+                    done.sources.push(id.to_owned());
+                }
                 writeln!(file, "{new}")?;
             }
             None => {

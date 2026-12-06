@@ -134,6 +134,66 @@ fn the_checks_give_the_cases_verdicts() {
     }
 }
 
+/// On a small context the larger reply of #235 leaves less room for the items: a list that
+/// fitted beside the reply asked before is sent with that reply, not skipped.
+#[test]
+fn a_list_that_fitted_before_the_larger_reply_is_still_sent() {
+    let (context, overhead) = (16_000, 1_500);
+    let output = crate::providers::reply_tokens(
+        crate::storage::ModelLimits {
+            context_tokens: Some(context),
+            ..crate::storage::ModelLimits::default()
+        },
+        COPIES_OUTPUT_TOKENS,
+    )
+    .unwrap();
+    assert!(output > COPIES_SMALL_OUTPUT_TOKENS);
+    let large = super::super::input_room(context, overhead, output);
+    let small = super::super::input_room(context, overhead, COPIES_SMALL_OUTPUT_TOKENS);
+    assert!(small > large);
+    assert_eq!(reply_room(large, context, overhead, output), Some(output));
+    assert_eq!(
+        reply_room(large + 1, context, overhead, output),
+        Some(COPIES_SMALL_OUTPUT_TOKENS)
+    );
+    assert_eq!(
+        reply_room(small, context, overhead, output),
+        Some(COPIES_SMALL_OUTPUT_TOKENS)
+    );
+    assert_eq!(reply_room(small + 1, context, overhead, output), None);
+    // A model that gives less than the smaller reply keeps its own.
+    assert_eq!(reply_room(10, context, overhead, 1_000), Some(1_000));
+}
+
+/// The pairs of the review of #235 (two facts each, which the dropped relaxations of the
+/// conflict and scope checks folded) stay two through the whole step, at a group
+/// confidence above the step's threshold, whichever the step keeps and whichever the
+/// source says first.
+#[test]
+fn the_pairs_of_the_review_of_235_stay_two() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../evals/curator/tests/copies_cases.json");
+    let file: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let pairs: Vec<&Value> = file["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["why"].as_str().unwrap().starts_with("#235 review"))
+        .collect();
+    assert_eq!(pairs.len(), 16);
+    for case in pairs {
+        for (first, second) in [("stays", "copy"), ("copy", "stays")] {
+            let candidates = vec![
+                case_item(&case[first], 0..10),
+                case_item(&case[second], 100..110),
+            ];
+            let g = grouped(candidates, &[group(&["i1", "i2"], 0.85)], &[None, None]);
+            assert!(g.applied.is_empty(), "{}: {first} first", case["why"]);
+            assert_eq!(g.kept.len(), 2, "{}", case["why"]);
+        }
+    }
+}
+
 #[test]
 fn a_recap_folds_into_the_detailed_item_and_keeps_its_quote() {
     let candidates = vec![

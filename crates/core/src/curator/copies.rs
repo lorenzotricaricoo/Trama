@@ -44,11 +44,9 @@
 //! - **conflict** ([`fold::compatible_in_concord`]), against the item that stays and every
 //!   copy already accepted into it: the same negation and negated word (a negation that
 //!   repeats another of its clause, "non … nulla", negates nothing new: here only, since
-//!   the model proposed the pair; the fold keeps the strict reading), but for a negation
-//!   only the item that stays says, in a clause of its own that says what it negates and
-//!   no word of the copy ("…(opt-in, mai di default)"), which it keeps
-//!   ([`fold::compatible_keeping`]); no two projects; for two actions the same owner (an
-//!   owner and none are two), the same state, no two deadlines;
+//!   the model proposed the pair; the fold keeps the strict reading); no two projects; for
+//!   two actions the same owner (an owner and none are two), the same state, no two
+//!   deadlines;
 //! - **chain**: the same, and no two projects, between every item either side stands for
 //!   (it and the items the fold, or this step, folded into it before,
 //!   [`ProposedItem::folded`]);
@@ -67,11 +65,11 @@
 //!   moves something ("spostare", "passare", "migrare"), so do the words both say ("dallo
 //!   staging alla produzione" is not "dalla produzione allo staging");
 //! - **scope**: every word of scope of the copy ("solo", "anche", "ogni", "più", "prima",
-//!   "only"…) is a word of the item that stays, or one in another gender ("minimo" of
-//!   "minima"); when both say some, the same ones in the same order of first saying, none
-//!   more often in the copy, and none said of what the other says another of unless both
-//!   say the two of it ("più personale e meno consulenti" is not "meno personale e più
-//!   consulenti"; "almeno ogni ora" is "almeno ogni ora"). A later read's match through a
+//!   "only"…) is a word of the item that stays; when both say some, the same ones, as many
+//!   times and in the same order, and neither says one of what the other says another of,
+//!   unless it says that one of it too ("più personale e meno consulenti" is not "meno
+//!   personale e più consulenti", "i test prima e dopo il deploy" is not "prima il deploy,
+//!   dopo i test"; "almeno ogni ora" is "almeno ogni ora"). A later read's match through a
 //!   copy's quote keeps the reading of #255 (`guards::same_specifics`);
 //! - **time**: a copy that says when says it with the same words of time: a month, a day,
 //!   "entro", a unit ("giorni" and "ore", "settimane" and "mesi" are two; "ora" is an hour
@@ -139,8 +137,15 @@ use crate::storage::{Id, ItemKind, ItemState};
 /// asked again with twice the limit, once or twice, sending the whole request each time
 /// (by the tokens recorded: the raw replies were not kept); at 8192 none of them would
 /// have been cut (the most was some 6,100). A model with a smaller limit or context gets
-/// less ([`reply_tokens`]).
+/// less ([`reply_tokens`]). The larger ask takes room from the items: on a context where
+/// the items no longer fit beside it, the step asks for [`COPIES_SMALL_OUTPUT_TOKENS`]
+/// instead, so it skips no list it took before.
 pub const COPIES_OUTPUT_TOKENS: u32 = 8192;
+
+/// The reply asked for when the items do not fit beside [`COPIES_OUTPUT_TOKENS`]: the
+/// limit before #235's tuning. A reply cut there is asked again with a larger limit, as
+/// before.
+pub const COPIES_SMALL_OUTPUT_TOKENS: u32 = 2048;
 
 /// Most items one copies request lists. Above it (or above the room of the context) the
 /// step is skipped and the fold's result stays: splitting the items would miss the
@@ -174,6 +179,15 @@ impl Skipped {
             Self::Failed(code) => code,
         }
     }
+}
+
+/// The reply to ask for a request of `needed` tokens: `output` when the items fit beside
+/// it, else [`COPIES_SMALL_OUTPUT_TOKENS`] (or `output` if less) when they fit beside that,
+/// as they did before #235 raised the ask; `None` when they fit beside neither.
+pub(crate) fn reply_room(needed: u32, context: u32, overhead: u32, output: u32) -> Option<u32> {
+    [output, output.min(COPIES_SMALL_OUTPUT_TOKENS)]
+        .into_iter()
+        .find(|&output| needed <= super::input_room(context, overhead, output))
 }
 
 /// What the copies step did on a source: counts only, never content.
@@ -277,10 +291,10 @@ pub(crate) fn fold_copies(
     let overhead = estimate_tokens(&system)
         .saturating_add(estimate_tokens(&schema.schema.to_string()))
         .saturating_add(budget::allowance::CURATOR);
-    if estimate_tokens(&user) > super::input_room(context, overhead, output) {
+    let Some(output) = reply_room(estimate_tokens(&user), context, overhead, output) else {
         skip(curation, Skipped::TooMany);
         return Ok(run);
-    }
+    };
     if should_stop() {
         return Err(JobError::stopped());
     }

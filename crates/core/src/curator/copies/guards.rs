@@ -611,7 +611,7 @@ pub(crate) struct Said {
     numbers: BTreeSet<String>,
     /// Names and numbers in the order the text says them, each once.
     keys: Vec<String>,
-    /// Words of [`SCOPE`], plain: each once, and every time the text says one, in order.
+    /// Words of [`SCOPE`], plain, each once, and in the order the text says them.
     scope: BTreeSet<String>,
     scope_said: Vec<String>,
     /// Each word of scope with the first word that carries meaning after it: what it is
@@ -767,11 +767,9 @@ pub(crate) fn kinds(stays: ItemKind, copy: ItemKind) -> bool {
 
 /// Something tells them apart, by the rules of the fold read with negative concord
 /// ([`fold::compatible_in_concord`]): a negation or negated word of one side only, two
-/// projects, done and open, for two actions two owners or two deadlines. A negation said
-/// only by the side that stays, in a clause of its own the copy says no word of, is that
-/// side's detail and tells nothing apart ([`fold::compatible_keeping`], #235).
+/// projects, done and open, for two actions two owners or two deadlines.
 pub(crate) fn conflict(stays: &Facts, copy: &Facts) -> bool {
-    !fold::compatible_keeping(stays, copy)
+    !fold::compatible_in_concord(stays, copy)
 }
 
 /// Whether an item either side stands for (the side and the items folded into it before)
@@ -832,55 +830,32 @@ pub(crate) fn order(stays: &Said, copy: &Said) -> bool {
     keys && moved
 }
 
-/// Every word of scope of the copy is a word of the item that stays, or one of its words
-/// in another gender or number ("testo minimo" of "dimensione minima"); when both say
-/// some, they say the same ones, in the same order of first saying ("prima il deploy, dopo
-/// i test" is not "prima i test, dopo il deploy"), none more often in the copy (the item
-/// that stays may say one again of a detail it keeps: "un punto ogni due euro invece di
-/// uno per ogni euro" holds "un punto ogni due euro"; a copy that says "solo" again says it
-/// of something the item does not hold: "solo a chi ha dato il consenso, quindi la
-/// campagna arriva solo agli iscritti" is not "solo con il consenso"), and none said of what
-/// the other says another of but where both say the two of it ("almeno ogni ora" and
-/// "almeno ogni ora").
+/// Every word of scope of the copy is a word of the item that stays; when both say some,
+/// they say the same ones, as many times and in the same order, and neither says a word
+/// of scope of something the other says another word of scope of, unless it says that
+/// word of it too ("prima il deploy, dopo i test" is not "prima i test, dopo il deploy",
+/// nor "i test prima e dopo il deploy"; "almeno ogni ora" is "almeno ogni ora").
 pub(crate) fn scope(stays: &Said, copy: &Said) -> bool {
     if !stays.scope_said.is_empty() && !copy.scope_said.is_empty() {
-        let swapped = copy.scope_of.iter().any(|(w, of)| {
-            !stays
-                .scope_of
-                .iter()
-                .any(|(v, other)| v == w && other == of)
-                && stays
-                    .scope_of
-                    .iter()
-                    .any(|(v, other)| w != v && of == other)
-        });
-        let times = |of: &Said, w: &String| of.scope_said.iter().filter(|v| *v == w).count();
-        let more_often = copy
-            .scope_said
-            .iter()
-            .any(|w| times(copy, w) > times(stays, w));
-        return once(&stays.scope_said) == once(&copy.scope_said) && !more_often && !swapped;
+        return stays.scope_said == copy.scope_said
+            && !swapped(stays, copy)
+            && !swapped(copy, stays);
     }
-    copy.scope.iter().all(|w| {
-        stays.vocabulary.contains(w)
-            || fold::word(w).is_some_and(|stem| stays.vocabulary.contains(&stem))
+    copy.scope.is_subset(&stays.vocabulary)
+}
+
+/// Whether `one` says a word of scope of something `other` says another word of scope of,
+/// and `other` does not say that word of it too.
+fn swapped(one: &Said, other: &Said) -> bool {
+    one.scope_of.iter().any(|(w, of)| {
+        !other.scope_of.iter().any(|(v, x)| v == w && x == of)
+            && other.scope_of.iter().any(|(v, x)| v != w && x == of)
     })
 }
 
-/// The words in the order first said, each once.
-fn once(words: &[String]) -> Vec<&String> {
-    let mut out: Vec<&String> = Vec::new();
-    for w in words {
-        if !out.contains(&w) {
-            out.push(w);
-        }
-    }
-    out
-}
-
-/// [`scope`] as the copies step read it before #235's tuning, every word as said: what a
-/// later read's match through a copy's quote keeps ([`same_specifics`]), so the tuning of
-/// the step does not widen it.
+/// [`scope`] as the copies step read it before #235's tuning: what a later read's match
+/// through a copy's quote keeps ([`same_specifics`]), so the tuning of the step does not
+/// widen it.
 fn scope_as_said(stays: &Said, copy: &Said) -> bool {
     if !stays.scope_said.is_empty() && !copy.scope_said.is_empty() {
         // The same words, and none said of what the other says another of.

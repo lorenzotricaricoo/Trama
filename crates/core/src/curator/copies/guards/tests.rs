@@ -352,18 +352,68 @@ fn scope_refuses_the_same_words_of_scope_in_another_order() {
     assert!(scope(&s, &c));
 }
 
-/// The tuning of #235, on pairs of the run of 6 December 2026: a word of scope the item
-/// that stays says again, two said of one word on both sides, one in another gender.
+/// Two words of scope said of one word on both sides are not swapped ("almeno ogni ora",
+/// the stock counts of the run of 6 December 2026, #235); the check runs both ways, so a
+/// word of scope said of one word by the item that stays and of another by the copy is
+/// refused from either side.
 #[test]
-fn scope_reads_a_word_said_again_and_another_gender() {
+fn scope_reads_two_words_said_of_one_word_on_both_sides() {
+    let stays = "Le giacenze nella dashboard aggiornate almeno ogni ora";
+    let copy = "Le giacenze di magazzino aggiornate almeno ogni ora";
+    let (s, c) = pair(stays, copy);
+    assert!(scope(&s, &c));
+    // A later read's match keeps the reading of #255 (`apply`): not widened.
+    assert!(!same_specifics(stays, copy, None));
     for (stays, copy) in [
+        // "dopo" of the deploy by the item that stays only.
+        (
+            "Fare i test prima e dopo il deploy in produzione",
+            "Prima il deploy in produzione, dopo i test",
+        ),
+        // The same, the other way.
+        (
+            "Prima il deploy in produzione, dopo i test",
+            "Fare i test prima e dopo il deploy in produzione",
+        ),
+    ] {
+        let (s, c) = pair(stays, copy);
+        assert!(!scope(&s, &c), "refused: {stays} / {copy}");
+    }
+}
+
+/// The review of #235: a word of scope said again, or in another gender, is not the same
+/// words of scope. Reading them as the same folded two facts.
+#[test]
+fn scope_refuses_a_word_said_again_or_in_another_gender() {
+    for (stays, copy) in [
+        (
+            "Every invoice goes to accounting and every refund to support",
+            "Every refund goes to accounting",
+        ),
+        (
+            "Più budget al marketing e più persone alle vendite",
+            "Più persone al marketing",
+        ),
+        (
+            "Rimborso automatico per ogni ordine sotto soglia e per ogni reso",
+            "Rimborso automatico di ogni abbonamento",
+        ),
+        (
+            "Solo gli admin leggono i log di produzione, e solo in lettura",
+            "I log di produzione si leggono solo dalla rete aziendale",
+        ),
+        // A right copy of the run of 6 December that stays apart for it.
         (
             "Un punto ogni due euro spesi invece di un punto per ogni euro",
             "Un punto ogni due euro spesi",
         ),
         (
-            "Le giacenze nella dashboard aggiornate almeno ogni ora",
-            "Le giacenze di magazzino aggiornate almeno ogni ora",
+            "Le push solo con il consenso dell'utente",
+            "Le push solo a chi ha dato il consenso, quindi la campagna arriva solo agli iscritti",
+        ),
+        (
+            "Sconto ai clienti fedeli, con la tariffa massima di spedizione",
+            "Sconto massimo ai clienti fedeli sulla spedizione",
         ),
         (
             "Il testo deve avere una dimensione minima di 18",
@@ -371,34 +421,57 @@ fn scope_reads_a_word_said_again_and_another_gender() {
         ),
     ] {
         let (s, c) = pair(stays, copy);
-        assert!(scope(&s, &c), "folds: {stays} / {copy}");
+        assert!(!scope(&s, &c), "refused: {stays} / {copy}");
     }
-    // Said again by the copy only: of something the item that stays does not hold.
-    let (s, c) = pair(
-        "Le push solo con il consenso dell'utente",
-        "Le push solo a chi ha dato il consenso, quindi la campagna arriva solo agli iscritti",
-    );
-    assert!(!scope(&s, &c));
-    // Another word, not another gender of one.
-    let (s, c) = pair("Il testo a 18 punti", "Il testo minimo a 18 punti");
-    assert!(!scope(&s, &c));
 }
 
-/// A later read's match through a copy's quote keeps the reading of #255 (`apply`): the
-/// tuning of the step's scope does not widen it.
+/// The review of #235: a negated clause of the item that stays, even one that shares no
+/// word with the copy, tells them apart; setting it aside folded reversals.
 #[test]
-fn same_specifics_keeps_the_strict_scope() {
-    let stays = "Un punto ogni due euro spesi invece di un punto per ogni euro";
-    let copy = "Un punto ogni due euro spesi";
-    let (s, c) = pair(stays, copy);
-    assert!(scope(&s, &c));
-    assert!(!same_specifics(stays, copy, None));
-}
-
-#[test]
-fn conflict_leaves_aside_a_negated_clause_only_the_item_that_stays_says() {
+fn conflict_refuses_a_negated_clause_of_one_side() {
     let facts = |text: &str| Facts::of(&item(text), 0);
     for (stays, copy) in [
+        (
+            "Rinnovare il contratto con Acme: non se ne parla",
+            "Rinnovare il contratto con Acme",
+        ),
+        (
+            "Il rilascio di venerdì? Non si fa.",
+            "Il rilascio di venerdì",
+        ),
+        (
+            "Launch the beta to customers: not happening",
+            "Launch the beta to customers",
+        ),
+        (
+            "Ship the new checkout; QA has not signed off",
+            "Ship the new checkout, testing passed",
+        ),
+        (
+            "Formazione obbligatoria per il personale, non per gli esterni",
+            "Formazione obbligatoria per il personale e i freelance",
+        ),
+        (
+            "Il pilota parte a dicembre (budget non stanziato)",
+            "Il pilota parte a dicembre, fondi disponibili",
+        ),
+        (
+            "Assumere due sviluppatori (non prima di marzo)",
+            "Assumere due sviluppatori subito",
+        ),
+        (
+            "Il pilota parte a dicembre, non a gennaio",
+            "Il pilota parte a gennaio",
+        ),
+        (
+            "Rinnoviamo il contratto con Acme? No.",
+            "Rinnoviamo il contratto con Acme",
+        ),
+        (
+            "Rinnovare il contratto con Acme: il cliente dice no",
+            "Rinnovare il contratto con Acme",
+        ),
+        // Right copies of the run of 6 December that stay apart for it.
         (
             "Le notifiche push solo a chi ha dato il consenso (opt-in, mai di default)",
             "Le notifiche push solo con consenso dell'utente",
@@ -409,34 +482,12 @@ fn conflict_leaves_aside_a_negated_clause_only_the_item_that_stays_says() {
         ),
     ] {
         assert!(
-            !conflict(&facts(stays), &facts(copy)),
-            "folds: {stays} / {copy}"
-        );
-    }
-    for (stays, copy) in [
-        // The copy says a word of the negated clause.
-        (
-            "Il pilota parte a dicembre, non a gennaio",
-            "Il pilota parte a gennaio",
-        ),
-        // The negation is the copy's: folding would lose it.
-        (
-            "Sistemare il crash su Android",
-            "Risolvere il crash su Android (timeout non gestito)",
-        ),
-        // A negation with nothing it negates in its clause reaches past it.
-        (
-            "Rinnoviamo il contratto con Acme? No.",
-            "Rinnoviamo il contratto con Acme",
-        ),
-        (
-            "Rinnovare il contratto con Acme: il cliente dice no",
-            "Rinnovare il contratto con Acme",
-        ),
-    ] {
-        assert!(
             conflict(&facts(stays), &facts(copy)),
             "refused: {stays} / {copy}"
+        );
+        assert!(
+            conflict(&facts(copy), &facts(stays)),
+            "refused: {copy} / {stays}"
         );
     }
 }
