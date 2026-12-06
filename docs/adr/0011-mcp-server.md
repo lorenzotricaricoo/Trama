@@ -145,6 +145,41 @@ Before this is accepted, three things are checked on a prototype and recorded he
 socket path and its permissions on a real install, a real MCP client reading a brief end
 to end, and the time a tool call takes while the app is busy.
 
+### Measured on the prototype (6 December 2026)
+
+The prototype is in three draft pull requests: the brief in the core
+([#296](https://github.com/lorenzotricaricoo/Trama/pull/296)), the local API
+([#304](https://github.com/lorenzotricaricoo/Trama/pull/304)) and `trama-mcp`
+([#305](https://github.com/lorenzotricaricoo/Trama/pull/305)). Everything below comes from
+their tests on one Mac; the app was not run.
+
+- **Socket path and permissions.** The socket is `<TMPDIR>trama-<pid>-<n>/api.sock`. On
+  macOS `$TMPDIR` is per user and 49 bytes long, so the path is about 71 bytes and at most
+  77, under the limit of 103. If `$TMPDIR` were too long the folder goes in `/tmp`. The
+  folder is `0700`, the socket and `api.json` are `0600`, and all three are removed when
+  the setting is turned off or the app quits. **Not checked:** an installed, signed app.
+- **Time of a tool call.** `project_brief` on a project with 20 items, 50 calls through
+  the socket: 1.08 ms median, 4.49 ms the slowest, with nothing else running. Sent 10 ms
+  into a 200 ms hold of the library by another thread: 203 ms. So a call waits for
+  whatever holds the library and adds about a millisecond. **Not checked:** how long the
+  transcription and the curator hold the library in the running app, which is what
+  decides whether the API needs its own read connection.
+- **A real MCP client.** **Not checked.** An end-to-end test starts the built `trama-mcp`
+  and speaks both generations of the protocol to it over stdio, against a listener that
+  answers from a temporary library. No client (Claude Code, Claude Desktop) was connected,
+  because that needs the app running with the setting on.
+- **Is full-text search enough for `task_brief`?** Measured on 39 questions over the 26
+  synthetic sources ([#300](https://github.com/lorenzotricaricoo/Trama/pull/300)). Of the
+  33 that have an answer, the search finds what the answer needs in its first 10 results
+  for 5% when the question is typed as it is, 19% with all its content words, 80% with any
+  of them (87% following the links the data already has), and then 82% of what comes back
+  is noise. Word forms ("punti", "punto"), paraphrases and a question in another language
+  are what it misses. The core's search has no "any word" mode today: the tool needs one,
+  or vectors, before `task_brief` is useful on a question in plain words.
+
+Still open in the prototype: the toggle in Settings (the setting exists, off, with its
+command), the binary inside the `.app` bundle, the named pipe on Windows.
+
 ## Alternatives considered
 
 - **`trama-mcp` opens the database read-only** (SQLite in WAL mode allows it): works with
