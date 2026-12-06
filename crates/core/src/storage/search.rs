@@ -241,7 +241,8 @@ impl Default for AnyWord {
 
 impl AnyWord {
     /// The words searched for `question`, lower case, once each: split at anything that
-    /// is not a letter or a digit, as the index splits text.
+    /// is not a letter or a digit, as the index splits text. A word typed in capitals,
+    /// with two letters or more, is never left out as a stop word.
     pub fn words(&self, question: &str) -> Vec<String> {
         let mut words: Vec<String> = Vec::new();
         for word in question
@@ -250,7 +251,11 @@ impl AnyWord {
         {
             let lower = word.to_lowercase();
             let folded: String = lower.chars().map(fold).collect();
+            // A word typed in capitals is a name ("IT", "HR", "SSO"), never a stop word.
+            let capitals = word.chars().filter(|c| c.is_alphabetic()).count() >= 2
+                && !word.chars().any(char::is_lowercase);
             if self.skip_stop_words
+                && !capitals
                 && (folded.chars().count() < 2 || STOP_WORDS.contains(&folded.as_str()))
             {
                 continue;
@@ -910,6 +915,16 @@ mod tests {
         assert_eq!(
             AnyWord::default().words("Chi manda l'invito?"),
             ["manda", "invito"]
+        );
+    }
+
+    #[test]
+    fn a_word_in_capitals_is_never_a_stop_word() {
+        // "IT" the department, not "it" the pronoun; one capital letter is still a
+        // single character.
+        assert_eq!(
+            AnyWord::default().words("Is it in IT, HR or SSO? I ask: A, Ok, API."),
+            ["it", "hr", "sso", "ask", "ok", "api"]
         );
     }
 

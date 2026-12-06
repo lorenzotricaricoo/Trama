@@ -276,7 +276,7 @@ core (`AnyWord::word_forms`), off by default; (d) was tried and removed:
 | | variant | what it does |
 |---|---|---|
 | (a) | none | every word of the question, `bm25` |
-| (b) | stop words left out | (a) without the words of one character and those of a list of 166 Italian and English articles, prepositions, pronouns, question words and forms of the auxiliary verbs (in the code, no dependency) |
+| (b) | stop words left out | (a) without the words of one character and those of a list of 166 Italian and English articles, prepositions, pronouns, question words and forms of the auxiliary verbs (in the code, no dependency); a word typed in capitals with two letters or more ("IT", "HR", "SSO") is never left out |
 | (c) | word forms | (b), and a word of 4 characters or more loses one final vowel (`punti` → `punt`, `città` → `citt`), then is cut to at most 5 or 6 characters (`stimava` → `stima` with 5, `stimav` with 6), never under 3; it still matches as the start of a word. Tried with no cut, 6 and 5 |
 | (d) | titles first (removed) | (b), and a source whose title has words of the question comes before the others, the one with more of them first, as the search box does with a title that has every word |
 
@@ -317,7 +317,7 @@ The default (b), by kind of question:
 | change_over_time | 7 | 75% | 89% | 70% | 82% | 0 | 75% | 93% | 81% |
 | owner | 5 | 68% | 75% | 79% | 88% | 0 | 88% | 95% | 86% |
 | open_question | 4 | 95% | 95% | 75% | 86% | 0 | 95% | 95% | 86% |
-| person | 3 | 67% | 67% | 27% | 29% | 0 | 83% | 83% | 37% |
+| person | 3 | 67% | 67% | 27% | 30% | 0 | 83% | 83% | 37% |
 | paraphrase | 5 | 30% | 55% | 94% | 93% | 0 | 30% | 55% | 93% |
 | unanswerable | 6 | - | - | - | - | 0 | - | - | - |
 | all with an answer | 33 | 70% | 82% | 75% | 82% | 0 | 75% | 89% | 82% |
@@ -377,7 +377,8 @@ would move, and is read as noise here:
 - The set is synthetic: 26 sources and 39 questions written for the evaluation, with items
   worded as the truth words them. The numbers are measured on the same questions the
   options were chosen on: the list of stop words was written by someone who had read them,
-  and the cuts of the word forms were picked after seeing the first results. Read the
+  the rule that keeps a word in capitals came from reading Q28 ("IT" dropped as the
+  pronoun "it"), and the cuts of the word forms were picked after seeing the first results. Read the
   choice of default as tuned on this set, not as proof on other questions.
 - With 33 questions, one question is 3 points of recall. Differences under about 5 points
   ((b) against the merge, (c) at 10, (d)) say nothing either way.
@@ -440,13 +441,13 @@ every kind (items, people, projects, sources).
 | queries | form | recall@5 | recall@10 (union: all read) | noise@5 | noise@10 (union: all read) | items found of 43 | results to read per question | answerable with nothing back | unanswerable: nothing back |
 |---|---|---|---|---|---|---|---|---|---|
 | the question | every word (search box) | 5% | 5% | 0% | 0% | 2 | 0.2 | 30 of 33 | 6 of 6 |
-| the question | any word (b) | 70% | 82% | 75% | 82% | 33 | 18.3 | 0 of 33 | 0 of 6 |
+| the question | any word (b) | 70% | 82% | 75% | 82% | 33 | 18.5 | 0 of 33 | 0 of 6 |
 | Haiku | first query, every word (search box) | 25% | 25% | 31% | 31% | 10 | 1.0 | 18 of 33 | 6 of 6 |
-| Haiku | first query, any word (b) | 80% | 85% | 73% | 81% | 34 | 17.4 | 0 of 33 | 0 of 6 |
-| Haiku | all queries, any word (b), union | - | 87% | - | 86% | 35 | 21.9 | 0 of 33 | 0 of 6 |
+| Haiku | first query, any word (b) | 80% | 85% | 73% | 81% | 34 | 17.7 | 0 of 33 | 0 of 6 |
+| Haiku | all queries, any word (b), union | - | 87% | - | 86% | 35 | 22.1 | 0 of 33 | 0 of 6 |
 | Sonnet | first query, every word (search box) | 19% | 19% | 29% | 29% | 8 | 0.7 | 20 of 33 | 5 of 6 |
-| Sonnet | first query, any word (b) | 79% | 84% | 73% | 81% | 33 | 17.8 | 0 of 33 | 0 of 6 |
-| Sonnet | all queries, any word (b), union | - | 92% | - | 82% | 39 | 21.7 | 0 of 33 | 0 of 6 |
+| Sonnet | first query, any word (b) | 79% | 84% | 73% | 82% | 33 | 18.1 | 0 of 33 | 0 of 6 |
+| Sonnet | all queries, any word (b), union | - | 92% | - | 82% | 39 | 22.0 | 0 of 33 | 0 of 6 |
 
 - **Key words move results into the first 5.** The first query of either model, with any
   word, has 79% to 80% of what is expected in the first 5, against 70% for the question
@@ -476,9 +477,20 @@ Expected results that no form finds, in what each form reads (without the links)
   the queries, and the items about the portal and its customers rank above it.
 - Q26 (`S15-a1`), Q27 (`S22-a5`): an action owned by the person asked about, whose name is
   not in the text of the action; the links find them.
-- Q28: Elena Sartori, who follows the IT of Valmora. The role of a person is not indexed;
-  besides, "it" is an English stop word, so the any-word search drops "IT" from every
-  query that has it and searches "Valmora" alone.
+- Q28: Elena Sartori, who follows the IT of Valmora. The role of a person is not indexed.
+  "IT" was first dropped as the English stop word "it"; a word in capitals is now kept,
+  which finds nothing more here and brings in "italiano" (the search matches the start of
+  a word), so the rows above moved by a few tenths of a result to read and at most one point of
+  noise.
+
+What the misses have in common: six of the eight ask who owns an action (Q17, Q18, Q19,
+Q26, Q27) or who a person is (Q28), and the owner's name and the role are not in what the
+index holds, so no query finds them. In the MCP server of ADR 0011 those are questions
+for `person` and for the actions of `project_brief`, not for `search`; that is not
+measured here. Making `search` find them would mean indexing the owner's name with the
+item: a change to what `knowledge_search` stores (today one row per item, its text), with
+new rows or a new column, triggers that follow the owner and a renamed person, and a
+migration that fills it for every library. Not done.
 
 ### What it means for `task_brief`
 
