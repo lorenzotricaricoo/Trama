@@ -55,6 +55,12 @@ The version is written in three places, and `npm run bundle` stops if they diffe
    The script prints the version, the signing certificate, the designated requirement
    and the SHA-256 of the `.dmg`. The designated requirement must be the same as the
    previous release's, or macOS will ask for the audio permissions again.
+
+   A release links only the pinned sherpa-onnx libraries, whose checksums
+   `crates/core/build.rs` verifies. `SHERPA_ONNX_LIB_DIR` skips that check: `build.rs`
+   refuses it only when `CI` is set, so the script stops if it is set in your shell.
+   Unset it before building; it is for development builds only (`npm run bundle --
+   --debug` still accepts it).
 6. Run the [manual checks](#manual-checks) on the built app.
 7. Tag and publish, attaching the `.dmg`:
 
