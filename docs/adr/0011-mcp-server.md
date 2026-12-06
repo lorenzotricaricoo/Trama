@@ -186,9 +186,16 @@ their tests on one Mac; the app was not run.
   with stop words left out. On the same questions it finds 82% in the first 10 results
   and 70% in the first 5, and 82% of what comes back is still noise: one query instead of
   one per word, not more found. The set is synthetic and the stop words were chosen after
-  reading it. **Not checked:** an agent that rewrites its own query in key words and
-  searches again, which is how an MCP client would use `search`. The numbers do not
-  decide whether `task_brief` needs vectors.
+  reading it. An MCP client writes its own key words, so two models (Claude Haiku 5.5
+  and Claude Sonnet 5.5, one run each) wrote up to three queries per question without
+  seeing the sources: the first query finds 85% and 84% in the first 10 results, all
+  the queries together 87% and 92%, at about 22 results to read per question, more
+  than 80% of them noise. What no form finds is mostly who owns an action and what
+  role a person has: neither is in what the index holds, and they are questions for
+  `person` and `project_brief`, not for `search`. **Not checked:** a second round, in
+  which the agent reads the results and searches again, and whether a model answers
+  right from what it reads. The numbers do not decide whether `task_brief` needs
+  vectors.
 
 A security review of the prototype (in #304) found two things to fix before the setting
 is turned on, both fixed there: `api.json` in the library folder made "Delete the library"
