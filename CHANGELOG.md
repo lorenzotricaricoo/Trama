@@ -7,6 +7,15 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
+### Fixed
+
+- A meeting that says an earlier action is done without naming who did it now closes that
+  action ([#273](https://github.com/lorenzotricaricoo/Trama/issues/273)). The curator
+  used to drop such a closed action for having no owner, so the earlier action stayed
+  open. It is now compared with the open actions, and closes the one it matches when the
+  match is sure enough; otherwise it is still dropped. An open action with no owner is
+  still dropped as before. Not yet measured with a real model.
+
 ## [0.2.6] - 2026-12-06
 
 A patch release for long meetings: the curator folds about twice as many copies of what a

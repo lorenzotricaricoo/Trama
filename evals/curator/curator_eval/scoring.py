@@ -38,6 +38,9 @@ Linking over what the curator recorded (#177: the line of the Rust curator has
     item that matches no truth item is wrong (and counted apart, ``unmatched``), a truth
     link whose item the extraction missed, or lost to the filter or a fold, is missed. So it
     measures the extraction and the linking together, which the oracle input does not.
+    A closed action with no owner that the filter dropped is still given to the linking
+    step, which may only close with it (#273, ``closes_only``): a link on one counts as the
+    truth item it matched in the extraction, before the filter. It is never a recorded item.
 
 Confidence usefulness (``threshold_row``): for each threshold t, among items with a
 confidence,
@@ -334,6 +337,19 @@ def kept_indices(kept: dict, preds: dict, applied: list[dict]) -> dict:
     return out
 
 
+def closes_only(preds: list[dict], dropped: set[int], res) -> dict:
+    """The closed actions with no owner the filter dropped (#273), which the Rust curator
+    still gives the linking step to close a known action with, and the truth item each
+    matched in the extraction before the filter, optional ones included: ``("actions",
+    index in the extraction) -> ("actions", truth index)``."""
+    def ownerless_closed(i: int) -> bool:
+        p = preds[i]
+        return (i in dropped and str(p.get("status") or "").strip().lower() == "closed"
+                and not str(p.get("owner") or "").strip())
+    pairs = [(i, j) for i, j, _, _ in res.pairs] + list(res.optional_pairs)
+    return {("actions", i): ("actions", j) for i, j in pairs if ownerless_closed(i)}
+
+
 def truth_of_kept(indices: dict, results: dict) -> dict:
     """The truth item each item left after the copies step matched, optional ones included:
     ``(type, index in the extraction) -> (type, truth index)``."""
@@ -478,6 +494,7 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                 sid, truth = s["id"], s["truth"]
                 lat = cost = 0.0
                 final_matched = {}  # (type, index in the extraction) -> (type, truth index)
+                linked_only = {}  # the same for the closed actions with no owner dropped (#273)
                 have_any = False
                 for task in RECORDED_TASKS:
                     c = latest.get((model, sid, rep, task))
@@ -545,6 +562,8 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                             wrong = {i for i, _, _, ok in res.pairs if not ok} | set(res.unmatched_pred)
                             fc["dropped_true"] += len(dropped & right)
                             fc["dropped_false"] += len(dropped & wrong)
+                            if typ == "actions":
+                                linked_only = closes_only(preds, dropped, res)
                         if typ in ITEM_TYPES:
                             kept_items[typ], kept_results[typ], all_preds[typ] = kept, after, preds
                         if typ in CORE_TYPES:
@@ -613,7 +632,8 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                 if case and cl is not None:
                     parsed, shown = (cl.get("parsed") if cl.get("ok") else None), case
                     if cl.get("input") == "recorded":
-                        parsed, shown, unmatched, on_copies = recorded_links(parsed, case, final_matched, truth)
+                        parsed, shown, unmatched, on_copies = recorded_links(
+                            parsed, case, {**linked_only, **final_matched}, truth)
                         lk["recorded"] += 1
                         lk["unmatched"] += unmatched
                         lk["unmatched_expected"] += on_copies

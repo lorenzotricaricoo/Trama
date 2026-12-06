@@ -652,6 +652,32 @@ class RecordedLinksTests(unittest.TestCase):
         self.assertIn("| rust | recorded | 1 | 0% | 0% | 0.00 | 0.00 | 0% | – | – | 0 | 1 | 1 |",
                       scoring.markdown_summary({"rust": s}))
 
+    def test_a_closed_action_with_no_owner_the_filter_dropped_still_closes(self):
+        """#273: the extraction reads S23-a3 as done with no owner, and the filter drops it
+        for that; the Rust curator still gives it to the linking step, which closes S19-a2
+        with it. The link counts as S23-a3's. The same item kept open, or with an owner,
+        is not linked when dropped, so a link on it stays unmatched."""
+        extraction = self.extraction()
+        a3 = next(e for e in self.truth["entities"]["actions"] if e["id"] == "S23-a3")
+        place = self.place(extraction, a3["text"])
+        at = int(place.split(":")[1])
+        extraction["parsed"]["actions"][at]["owner"] = None
+        actions = extraction["parsed"]["actions"]
+        verdicts = [{"index": i, "keep": i != at, "reason": "x", "confidence": 0.9} for i in range(len(actions))]
+        filtered = dict(self.base, task="filter", parsed={"actions": verdicts, "requirements": [
+            {"index": i, "keep": True, "reason": "x", "confidence": 0.9}
+            for i in range(len(extraction["parsed"]["requirements"]))]})
+        s = self.score([extraction, filtered, self.linking(place)])
+        lk = s["agg"]["linking"]
+        self.assertEqual((lk["p"][0], lk["r"][0], lk["unmatched"]), (1.0, 1.0, 0))
+        # not a recorded item: the filter dropped it
+        self.assertEqual(s["per_repeat"][0]["recorded"]["recorded"],
+                         sum(len(v) for t, v in extraction["parsed"].items() if t in scoring.ITEM_TYPES) - 1)
+        # an open action with no owner the filter dropped is not one
+        extraction["parsed"]["actions"][at]["status"] = "open"
+        s = self.score([extraction, filtered, self.linking(place)])
+        self.assertEqual((s["agg"]["linking"]["p"][0], s["agg"]["linking"]["unmatched"]), (0.0, 1))
+
     def test_a_failed_linking_misses_every_link(self):
         extraction = self.extraction()
         failed = dict(self.base, task="linking", input="recorded", ok=False, error="budget_exceeded: x")
