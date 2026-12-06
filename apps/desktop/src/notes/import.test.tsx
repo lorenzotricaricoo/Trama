@@ -63,7 +63,7 @@ fakeCore(
           ? Promise.resolve({
               ...note,
               versionNumber: 1,
-              occurredAt: Date.UTC(2025, 4, 1),
+              occurredAt: new Date(2025, 4, 1).getTime(),
               createdAt: 0,
               updatedAt: 0,
             })
@@ -74,7 +74,7 @@ fakeCore(
           id: note.id,
           kind: 'note',
           title: note.title,
-          occurredAt: Date.UTC(2025, 4, 1),
+          occurredAt: new Date(2025, 4, 1).getTime(),
           updatedAt: 0,
           preview: null,
           status: null,

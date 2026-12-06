@@ -151,7 +151,7 @@ function meeting(overrides: Partial<Meeting> = {}): Meeting {
   return {
     id: MEETING_ID,
     title: '',
-    occurredAt: Date.UTC(2026, 10, 28, 14, 0),
+    occurredAt: new Date(2026, 10, 28, 14, 0).getTime(),
     status: 'processing',
     durationMs: 3 * 60_000,
     errorCode: null,

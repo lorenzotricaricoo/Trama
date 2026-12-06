@@ -67,7 +67,7 @@ fakeCore(core, (cmd, args) => {
   }
 });
 
-const NOV = (day: number) => Date.UTC(2026, 10, day, 10, 0);
+const NOV = (day: number) => new Date(2026, 10, day, 10, 0).getTime();
 
 const KICKOFF = sourceRow(NOV(12), {
   id: 'kickoff',
