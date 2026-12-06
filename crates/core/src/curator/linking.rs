@@ -231,7 +231,9 @@ pub fn link(
         links.extend(request.links(&chunk, OutputLimit::new(output), 0)?);
     }
     Ok(Linked {
-        links: at_most_once(links),
+        links: at_most_once(links, |candidate| {
+            curation.candidates[candidate].closes_only()
+        }),
         known_left_out,
     })
 }
@@ -383,9 +385,16 @@ fn check(
     })
 }
 
-/// Each new item and each known item in at most one link, the most confident first.
-fn at_most_once(mut links: Vec<Link>) -> Vec<Link> {
-    links.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+/// Each new item and each known item in at most one link, the most confident first. A
+/// candidate that may only close ([`ProposedItem::closes_only`], #273) never takes a known
+/// item from a kept one: its closing may not be made, and the kept item would have lost
+/// its link for nothing.
+fn at_most_once(mut links: Vec<Link>, closes_only: impl Fn(usize) -> bool) -> Vec<Link> {
+    links.sort_by(|a, b| {
+        closes_only(a.candidate)
+            .cmp(&closes_only(b.candidate))
+            .then(b.confidence.total_cmp(&a.confidence))
+    });
     let mut new = HashSet::new();
     let mut known = HashSet::new();
     links.retain(|link| new.insert(link.candidate) && known.insert(link.known));
@@ -532,8 +541,38 @@ mod tests {
             confidence,
             reason: String::new(),
         };
-        let links = at_most_once(vec![link(0, 0, 0.6), link(1, 0, 0.9), link(0, 1, 0.8)]);
+        let links = at_most_once(
+            vec![link(0, 0, 0.6), link(1, 0, 0.9), link(0, 1, 0.8)],
+            |_| false,
+        );
         assert_eq!(links, vec![link(0, 1, 0.8), link(1, 0, 0.9)]);
+    }
+
+    /// #273: a candidate that may only close never takes a known item from a kept one,
+    /// whatever their confidences. As for any candidate, a link refused for its known item
+    /// still counts as its one link (the rule as it was), so it takes no other.
+    #[test]
+    fn a_closes_only_candidate_never_takes_a_known_item_from_a_kept_one() {
+        let link = |candidate, known, confidence| Link {
+            candidate,
+            known,
+            relation: Relation::Closes,
+            confidence,
+            reason: String::new(),
+        };
+        // Candidate 0 may only close; 1 and 2 are kept.
+        let closes_only = |candidate: usize| candidate == 0;
+        let links = at_most_once(
+            vec![link(0, 0, 0.95), link(1, 0, 0.5), link(0, 1, 0.9)],
+            closes_only,
+        );
+        assert_eq!(links, vec![link(1, 0, 0.5)]);
+        // Among kept ones the most confident still wins.
+        let links = at_most_once(
+            vec![link(0, 0, 0.95), link(1, 0, 0.5), link(2, 0, 0.7)],
+            closes_only,
+        );
+        assert_eq!(links, vec![link(2, 0, 0.7)]);
     }
 
     #[test]
