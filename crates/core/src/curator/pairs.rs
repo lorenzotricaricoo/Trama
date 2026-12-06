@@ -44,7 +44,12 @@ impl Pair {
 
 /// The pairs of `candidates` that could be one fact: both kept by the filter, of the same
 /// kind, with a [`Pair::similarity`] of at least `min_similarity`. In the order of `a`,
-/// then `b`. The same input gives the same pairs.
+/// then `b`. The same input gives the same pairs, and the order of the items changes only
+/// their indices.
+///
+/// [`word`] drops a negation with the other common words, so "Usare Postgres" and "Non
+/// usare Postgres" pair at 1.0. That is fine for a proposer, and it is why the model must
+/// answer each pair rather than code folding it.
 pub fn candidate_pairs(candidates: &[ProposedItem], min_similarity: f64) -> Vec<Pair> {
     let words: Vec<(BTreeSet<String>, BTreeSet<String>)> = candidates
         .iter()
@@ -271,5 +276,76 @@ mod tests {
         let first = candidate_pairs(&items, 0.2);
         assert_eq!(found(&first), vec![(0, 1), (0, 2), (1, 2)]);
         assert_eq!(first, candidate_pairs(&items, 0.2));
+    }
+
+    #[test]
+    fn the_order_of_the_items_changes_only_their_indices() {
+        let texts = [
+            "Rinnovare il contratto con Acme",
+            "Preparare la stima per il pilota",
+            "Contratto Acme da rinnovare entro marzo",
+            "La stima per il pilota",
+            "Rinnovo del contratto Acme",
+        ];
+        let by_text = |order: &[usize]| {
+            let items: Vec<ProposedItem> = order
+                .iter()
+                .map(|&i| item(ItemKind::Action, texts[i], texts[i], i * 100))
+                .collect();
+            candidate_pairs(&items, 0.2)
+                .iter()
+                .map(|p| {
+                    let (a, b) = (order[p.a], order[p.b]);
+                    ((a.min(b), a.max(b)), p.text.to_bits(), p.quote.to_bits())
+                })
+                .collect::<BTreeSet<_>>()
+        };
+        let forward = by_text(&[0, 1, 2, 3, 4]);
+        assert!(!forward.is_empty());
+        assert_eq!(forward, by_text(&[4, 3, 2, 1, 0]));
+        assert_eq!(forward, by_text(&[2, 0, 4, 1, 3]));
+    }
+
+    #[test]
+    fn an_empty_text_or_quote_pairs_with_nothing_through_it() {
+        let items = vec![
+            item(ItemKind::Action, "", "", 0),
+            item(ItemKind::Action, "", "", 100),
+            item(ItemKind::Action, "Preparare la stima", "", 200),
+            item(ItemKind::Action, "Preparare la stima", "il", 300),
+        ];
+        let pairs = candidate_pairs(&items, 0.0);
+        // Two empty items: no word on either side, similarity 0, a pair only at a cut of 0.
+        assert!(pairs.iter().all(|p| p.quote == 0.0));
+        assert_eq!(
+            pairs
+                .iter()
+                .find(|p| (p.a, p.b) == (0, 1))
+                .unwrap()
+                .similarity(),
+            0.0
+        );
+        // The texts alone make the pair; a quote of common words only counts as empty.
+        assert_eq!(
+            pairs.iter().find(|p| (p.a, p.b) == (2, 3)).unwrap().text,
+            1.0
+        );
+        assert!(found(&candidate_pairs(&items, 0.1)) == vec![(2, 3)]);
+    }
+
+    #[test]
+    fn a_negation_is_dropped_and_left_to_the_model() {
+        let items = vec![
+            item(ItemKind::Decision, "Usare Postgres", "usiamo Postgres", 0),
+            item(
+                ItemKind::Decision,
+                "Non usare Postgres",
+                "non usiamo Postgres",
+                100,
+            ),
+        ];
+        let pairs = candidate_pairs(&items, 0.9);
+        assert_eq!(found(&pairs), vec![(0, 1)]);
+        assert_eq!(pairs[0].similarity(), 1.0);
     }
 }

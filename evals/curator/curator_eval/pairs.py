@@ -11,25 +11,32 @@ For each source and repeat, the items are rebuilt as ``scoring.score_run`` rebui
 (the extraction, the filter's verdicts, without the copies the copies step folded away) and
 matched to the truth. A **copy** is the scoring's (``scoring.count_copies``): a recorded
 item that matches no truth item of its type and whose text matches a truth item another
-recorded item took; that other item is its **partner**. A pair proposed at a cut (its
-similarity, the larger of ``text`` and ``quote``, at or above the cut) **finds** a copy
-when it joins it with one of its partners. Counted per model and source, summed over the
-repeats:
+recorded item took; that other item is its **partner**. Two copies that share a partner
+say the same truth item again: they are copies of each other too. A pair proposed at a cut
+(its similarity, the larger of ``text`` and ``quote``, at or above the cut) **finds** a copy
+when it joins it with one of its partners, or with another copy of the same truth item (a
+"yes" folds one copy either way). Counted per model and source, summed over the repeats
+(copy instances: a copy left in three repeats counts three times):
 
 - ``copies``: the copies at or above the model's threshold, the ones that lower the
   precision of what pages state as fact;
-- ``same_kind``: those with a partner of their own kind, the only ones a finder of pairs
-  of one kind can find;
+- ``same_kind``: those with a partner, or another copy of the same truth item, of their own
+  kind: the only ones a finder of pairs of one kind can find;
 - ``found``: those a pair at the cut finds;
-- ``unnamed``: of those found, the ones the copies step's model named in no group (a copy
-  it named with a check refusing it is in its line's ``refused``);
+- ``unnamed``: the copies the copies step's model put in no group (its reply's
+  ``parsed.groups``, read through the line's ``labels``; a failed step named none);
+  ``unnamed_same_kind`` those of them in ``same_kind``, and ``found_unnamed`` those of them
+  a pair at the cut finds;
 
 and, as a mean per repeat (the questions one source would ask):
 
 - ``pairs``: the pairs at the cut;
-- ``copy_pairs``: those that join a copy (at any confidence) and a partner;
-- ``not_copies``: the rest, which the model would have to answer "no";
-- ``two_facts``: among them, the pairs whose items match two different truth items.
+- ``partner_pairs``: those that join a copy (at any confidence) and its partner, and
+  ``copy_copy``: those that join two copies of the same truth item; for both, "yes" is the
+  right answer;
+- ``two_facts``: those whose items match two different truth items, where "no" is;
+- ``other``: the rest, pairs with an item that matches no truth item and is no copy of the
+  other's (a wrong item, or a copy of another truth item), where the truth cannot say.
 
 What it cannot show: what a model would answer, and whether folding on a "yes" (through
 the checks of the copies step) would join two facts.
@@ -44,8 +51,8 @@ from .matching import TEXT_THRESHOLD, _confidence, match_type, text_score
 from .scoring import ITEM_TYPES, after_copies, apply_filter, kept_indices, model_threshold
 
 FILTERED = ("actions", "requirements")
-COUNTS = ("copies", "same_kind", "found", "unnamed")
-MEANS = ("pairs", "copy_pairs", "not_copies", "two_facts")
+COUNTS = ("copies", "same_kind", "found", "unnamed", "unnamed_same_kind", "found_unnamed")
+MEANS = ("pairs", "partner_pairs", "copy_copy", "two_facts", "other")
 
 
 def _ref(ref) -> tuple:
@@ -97,6 +104,14 @@ def source_copies(calls: dict, sid: str, truth: dict, t: float):
     return copies, matched
 
 
+def model_named(copies_line: dict) -> set:
+    """The items the copies step's model put in a group, as ``(type, index in the
+    extraction)``: its reply's groups read through the line's labels."""
+    labels = copies_line.get("labels") or {}
+    groups = ((copies_line.get("parsed") or {}).get("groups") or []) if copies_line.get("ok") else []
+    return {_ref(labels[label]) for g in groups for label in g.get("labels") or [] if label in labels}
+
+
 def score_pairs(calls: list[dict], pair_lines: list[dict], sources: list[dict], cuts: list[float],
                 thresholds: dict | None = None) -> dict:
     """Per model, cut and source: the counts of the module docstring. ``calls`` are the
@@ -115,30 +130,38 @@ def score_pairs(calls: list[dict], pair_lines: list[dict], sources: list[dict], 
         if found is None:
             continue
         copies, matched = found
-        cc = latest.get((model, sid, rep), {}).get("copies") or {}
-        named = {_ref(r[side]) for r in cc.get("refused") or [] for side in ("copy", "into")}
-        copy_pairs = {_pair(c, p) for c, partners, _ in copies for p in partners if p[0] == c[0]}
+        named = model_named(latest.get((model, sid, rep), {}).get("copies") or {})
+        partners_of = {c: partners for c, partners, _ in copies}
+        partner_pairs = {_pair(c, p) for c, partners in partners_of.items() for p in partners}
+        copy_copy = {_pair(a, b) for a in partners_of for b in partners_of
+                     if a != b and partners_of[a] & partners_of[b]}
+        # What a copy can be paired with to be folded: a partner or a copy of its truth item.
+        reach = {c: {p for p in partners if p[0] == c[0]}
+                 | {b for b in partners_of if b != c and b[0] == c[0] and partners_of[b] & partners}
+                 for c, partners in partners_of.items()}
         scored = [(_pair(p["a"], p["b"]), max(p["text"], p["quote"])) for p in line["pairs"]]
         for cut in cuts:
             row = out.setdefault(model, {}).setdefault(cut, {}).setdefault(
                 sid, dict.fromkeys(COUNTS + MEANS + ("repeats",), 0))
             proposed = {k for k, s in scored if s >= cut}
             row["repeats"] += 1
-            for c, partners, above in copies:
+            for c, _, above in copies:
                 if not above:
                     continue
+                hit = any(_pair(c, o) in proposed for o in reach[c])
                 row["copies"] += 1
-                same = [p for p in partners if p[0] == c[0]]
-                row["same_kind"] += bool(same)
-                hit = any(_pair(c, p) in proposed for p in same)
+                row["same_kind"] += bool(reach[c])
                 row["found"] += hit
-                row["unnamed"] += hit and c not in named
+                row["unnamed"] += c not in named
+                row["unnamed_same_kind"] += bool(reach[c]) and c not in named
+                row["found_unnamed"] += hit and c not in named
             row["pairs"] += len(proposed)
-            row["copy_pairs"] += len(proposed & copy_pairs)
-            no = proposed - copy_pairs
-            row["not_copies"] += len(no)
-            row["two_facts"] += sum(1 for a, b in no
-                                    if a in matched and b in matched and matched[a] != matched[b])
+            row["partner_pairs"] += len(proposed & partner_pairs)
+            row["copy_copy"] += len(proposed & copy_copy)
+            no = proposed - partner_pairs - copy_copy
+            two = {(a, b) for a, b in no if a in matched and b in matched and matched[a] != matched[b]}
+            row["two_facts"] += len(two)
+            row["other"] += len(no - two)
     for per_cut in out.values():
         for per_source in per_cut.values():
             for row in per_source.values():
@@ -148,23 +171,26 @@ def score_pairs(calls: list[dict], pair_lines: list[dict], sources: list[dict], 
 
 
 def markdown(scores: dict) -> str:
-    """The table of the counts: recall of the copies at or above the threshold (found /
-    same kind / all, and the found ones the model named in no group), and the pairs per
-    source and repeat."""
-    lines = ["| Model | Cut | Source | Copies at or above: found / same kind / all | Found, named in no group "
-             "| Pairs per source | Copy pairs | Not copies (two facts) |", "|---|---|---|---|---|---|---|---|"]
+    """The table of the counts (see the module docstring): the copies at or above the
+    threshold, summed over the repeats, and the pairs per source and repeat."""
+    lines = ["| Model | Cut | Source | Copies at or above: found / same kind / all "
+             "| Never named: all / same kind / found | Pairs per source "
+             "| Yes: copy and partner / two copies | No: two facts | Other |",
+             "|---|---|---|---|---|---|---|---|---|"]
+
+    def row(model, cut, sid, r):
+        return (f"| {model} | {cut:g} | {sid} | {r['found']:g} / {r['same_kind']:g} / {r['copies']:g} | "
+                f"{r['unnamed']:g} / {r['unnamed_same_kind']:g} / {r['found_unnamed']:g} | "
+                f"{r['pairs']:.1f} | {r['partner_pairs']:.1f} / {r['copy_copy']:.1f} | "
+                f"{r['two_facts']:.1f} | {r['other']:.1f} |")
+
     for model in sorted(scores):
         for cut in sorted(scores[model]):
             rows = scores[model][cut]
             total = defaultdict(float)
             for sid in sorted(rows):
-                r = rows[sid]
                 for k in COUNTS + MEANS:
-                    total[k] += r[k]
-                lines.append(f"| {model} | {cut:g} | {sid} | {r['found']} / {r['same_kind']} / {r['copies']} | "
-                             f"{r['unnamed']} | {r['pairs']:.1f} | {r['copy_pairs']:.1f} | {r['not_copies']:.1f} "
-                             f"({r['two_facts']:.1f}) |")
-            lines.append(f"| {model} | {cut:g} | all | {int(total['found'])} / {int(total['same_kind'])} / "
-                         f"{int(total['copies'])} | {int(total['unnamed'])} | {total['pairs']:.1f} | {total['copy_pairs']:.1f} | "
-                         f"{total['not_copies']:.1f} ({total['two_facts']:.1f}) |")
+                    total[k] += rows[sid][k]
+                lines.append(row(model, cut, sid, rows[sid]))
+            lines.append(row(model, cut, "all", total))
     return "\n".join(lines)
