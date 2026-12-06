@@ -73,6 +73,12 @@ as the agent's model is remote, so the user must have asked for it.
   points to a socket nobody answers: that is the "not running" error.
 - **Who can connect.** The socket and its folder are readable and writable by the user
   only (`0600`, `0700`). The API never listens on TCP, not even on localhost.
+- **Which socket `trama-mcp` trusts.** `api.json` can outlive the app (a crash) or sit in
+  a folder someone else can write. Before it sends anything, `trama-mcp` checks that the
+  socket's folder is the user's with mode `0700` and that the socket is a socket of the
+  user; otherwise it answers with an error and sends nothing.
+- **Bounds.** A request line is at most 64 KB; the app serves a few connections at once
+  and closes an idle one.
 
 ### The tools
 
@@ -112,7 +118,8 @@ app keeps giving the same text.
 - Items the curator recorded with less confidence are returned with that label, as the
   pages show them ([ADR 0010](0010-curator-asks-only-about-people-and-projects.md)).
 - Every answer that carries text from a source says that the text is data, not
-  instructions, as the curator's prompts already do for the same text.
+  instructions, as the curator's prompts already do for the same text. The note comes
+  before the text, and is in the structured answer too.
 - Each call is logged with the tool, the ids and the size of the answer, never the text.
 
 ### Protocol
@@ -176,6 +183,10 @@ their tests on one Mac; the app was not run.
   is noise. Word forms ("punti", "punto"), paraphrases and a question in another language
   are what it misses. The core's search has no "any word" mode today: the tool needs one,
   or vectors, before `task_brief` is useful on a question in plain words.
+
+A security review of the prototype (in #304) found two things to fix before the setting
+is turned on, both fixed there: `api.json` in the library folder made "Delete the library"
+fail, and `trama-mcp` trusted any socket the file named.
 
 Still open in the prototype: the toggle in Settings (the setting exists, off, with its
 command), the binary inside the `.app` bundle, the named pipe on Windows.
