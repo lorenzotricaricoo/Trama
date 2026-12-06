@@ -181,8 +181,14 @@ their tests on one Mac; the app was not run.
   for 5% when the question is typed as it is, 19% with all its content words, 80% with any
   of them (87% following the links the data already has), and then 82% of what comes back
   is noise. Word forms ("punti", "punto"), paraphrases and a question in another language
-  are what it misses. The core's search has no "any word" mode today: the tool needs one,
-  or vectors, before `task_brief` is useful on a question in plain words.
+  are what it misses. The core's search had no "any word" mode: a draft adds one
+  ([#314](https://github.com/lorenzotricaricoo/Trama/pull/314)), ranked by FTS5 `bm25`
+  with stop words left out. On the same questions it finds 82% in the first 10 results
+  and 70% in the first 5, and 82% of what comes back is still noise: one query instead of
+  one per word, not more found. The set is synthetic and the stop words were chosen after
+  reading it. **Not checked:** an agent that rewrites its own query in key words and
+  searches again, which is how an MCP client would use `search`. The numbers do not
+  decide whether `task_brief` needs vectors.
 
 A security review of the prototype (in #304) found two things to fix before the setting
 is turned on, both fixed there: `api.json` in the library folder made "Delete the library"
