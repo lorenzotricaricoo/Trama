@@ -234,6 +234,10 @@ impl Carried {
 fn is_trama_file(name: &str) -> bool {
     name == AUDIO_DIR
         || name == LOCK_FILE
+        // The local API's file, and the one it is written through: a crash can leave
+        // either (`crate::api::API_FILE`).
+        || name == crate::api::API_FILE
+        || name == crate::api::API_FILE_TEMPORARY
         || name == DATABASE_FILE
         || name
             .strip_prefix(DATABASE_FILE)

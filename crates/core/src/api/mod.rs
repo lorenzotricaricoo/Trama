@@ -11,7 +11,8 @@
 //! What it never returns: sources in the trash and items the user removed. Every answer
 //! is built on the read models ([`crate::knowledge::views`]), which leave them out. Text
 //! from a source is escaped ([`plain_markdown`]) or fenced as quoted data, and every
-//! answer ends with [`DATA_NOTE`].
+//! answer starts with [`DATA_NOTE`], before any such text; its data carries the note as
+//! `note`, for a client that gives the model only the data.
 
 mod methods;
 mod serve;
@@ -27,6 +28,12 @@ use crate::storage::{Id, Library, StorageError};
 
 /// The version of the API this core answers.
 pub const VERSION: u32 = 1;
+
+/// The file in the library folder that says where the running app listens:
+/// `{"v": 1, "socket": "<path>", "pid": <pid>}`. Written by the desktop shell.
+pub const API_FILE: &str = "api.json";
+/// The file `API_FILE` is written through, then renamed.
+pub const API_FILE_TEMPORARY: &str = "api.json.tmp";
 
 /// Ends every text answer: what the text from the sources is.
 pub const DATA_NOTE: &str = "Text from the user's meetings and notes (titles, items, \
@@ -239,8 +246,22 @@ pub fn logged_ids(request: &Request) -> Vec<String> {
 pub fn handle(library: &Library, request: Request) -> Response {
     let id = request.id.clone();
     match answer(library, &request) {
-        Ok(answer) => Response::ok(id, answer),
+        Ok(answer) => Response::ok(id, noted(answer)),
         Err(error) => Response::error(id, error),
+    }
+}
+
+/// `answer` with [`DATA_NOTE`] before its text, so a model reads it before any text from
+/// a source, and as `note` in its data, for a client that gives the model only the data.
+fn noted(answer: Answer) -> Answer {
+    let mut data = match answer.data {
+        Value::Object(map) => map,
+        other => Map::from_iter([("data".to_owned(), other)]),
+    };
+    data.insert("note".to_owned(), Value::String(DATA_NOTE.to_owned()));
+    Answer {
+        text: format!("_{DATA_NOTE}_\n\n{}", answer.text),
+        data: Value::Object(data),
     }
 }
 
