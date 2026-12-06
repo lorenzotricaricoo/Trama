@@ -263,15 +263,25 @@ pub async fn set_note_title(app: AppHandle, id: String, title: String) -> Comman
     .await
 }
 
+/// Whether a link may be handed to the system: a web or mail link with something after the
+/// scheme, and no control characters. `get` returns `None` instead of panicking when a
+/// multi-byte character straddles the end of the scheme.
+fn is_openable_link(url: &str) -> bool {
+    let has_scheme = ["https://", "http://", "mailto:"].iter().any(|scheme| {
+        url.len() > scheme.len()
+            && url
+                .get(..scheme.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    });
+    has_scheme && !url.chars().any(char::is_control)
+}
+
 /// Opens a link of a note's preview in the default browser or mail app. Only web and mail
 /// links: anything else could start a program.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub fn open_link(url: String) -> CommandResult<()> {
-    let allowed = ["https://", "http://", "mailto:"]
-        .iter()
-        .any(|scheme| url.len() > scheme.len() && url[..scheme.len()].eq_ignore_ascii_case(scheme));
-    if !allowed || url.chars().any(char::is_control) {
+    if !is_openable_link(&url) {
         return Err(CommandError::new(UNSUPPORTED_LINK));
     }
     #[cfg(target_os = "macos")]
@@ -590,6 +600,59 @@ mod tests {
             project_filter(Some("nope".into()), None),
             Err(CommandError::new("invalid_id"))
         );
+    }
+
+    #[test]
+    fn links_that_break_a_character_do_not_panic() {
+        // A multi-byte character straddles the end of a scheme (8, 7 and 7 bytes long).
+        for url in [
+            "é…",
+            "é",
+            "ht–tps://x",
+            "https:/é/x",
+            "https:/é",
+            "http–://x",
+            "ht–p://x",
+            "mailt–:a@b.c",
+            "mail–to:a@b.c",
+            "mailtoé",
+            "😀😀😀😀",
+            "",
+            "h",
+            "mailto",
+        ] {
+            assert!(!is_openable_link(url), "{url:?}");
+            assert_eq!(
+                open_link(url.into()).unwrap_err().code(),
+                "unsupported_link"
+            );
+        }
+    }
+
+    #[test]
+    fn web_and_mail_links_pass_the_check() {
+        for url in [
+            "https://example.com",
+            "http://example.com/é",
+            "HTTPS://EXAMPLE.COM",
+            "Http://x",
+            "mailto:a@b.c",
+            "MAILTO:a@b.c",
+            "mailto:é",
+        ] {
+            assert!(is_openable_link(url), "{url:?}");
+        }
+        for url in [
+            "https://",
+            "http://",
+            "mailto:",
+            "https://a\nb",
+            "https://a\u{7f}",
+            " https://x",
+            "ftp://x",
+        ] {
+            assert!(!is_openable_link(url), "{url:?}");
+        }
     }
 
     #[test]
