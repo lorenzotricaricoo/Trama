@@ -31,8 +31,9 @@
 //!
 //! The checks, in this order:
 //!
-//! - **confidence**: the group's is at least [`guards::COPIES_THRESHOLD`] (0.9, fixed and
-//!   provisional), whatever the review threshold of the items;
+//! - **confidence**: the group's is at least [`guards::COPIES_THRESHOLD`] (0.8, fixed and
+//!   provisional: set from the replay of the run of 6 December 2026, to be measured by a
+//!   paid run), whatever the review threshold of the items;
 //! - **pin**, **more_detailed** (earlier reads): a candidate that is an item an earlier
 //!   run on the source recorded (or one the user undid) is never folded away, unless the
 //!   item that stays is that same item; it stays in preference to a new one
@@ -64,9 +65,12 @@
 //!   moves something ("spostare", "passare", "migrare"), so do the words both say ("dallo
 //!   staging alla produzione" is not "dalla produzione allo staging");
 //! - **scope**: every word of scope of the copy ("solo", "anche", "ogni", "più", "prima",
-//!   "only"…) is a word of the item that stays; when both say some, the same ones in the
-//!   same order, and none said of what the other says another of ("più personale e meno
-//!   consulenti" is not "meno personale e più consulenti");
+//!   "only"…) is a word of the item that stays; when both say some, the same ones, as many
+//!   times and in the same order, and neither says one of what the other says another of,
+//!   unless it says that one of it too ("più personale e meno consulenti" is not "meno
+//!   personale e più consulenti", "i test prima e dopo il deploy" is not "prima il deploy,
+//!   dopo i test"; "almeno ogni ora" is "almeno ogni ora"). A later read's match through a
+//!   copy's quote keeps the reading of #255 (`guards::same_specifics`);
 //! - **time**: a copy that says when says it with the same words of time: a month, a day,
 //!   "entro", a unit ("giorni" and "ore", "settimane" and "mesi" are two; "ora" is an hour
 //!   only after a number), and the words that say a time only near one ("prossimo",
@@ -126,8 +130,22 @@ use crate::jobs::JobError;
 use crate::providers::{OutputLimit, budget, estimate_tokens, reply_tokens};
 use crate::storage::{Id, ItemKind, ItemState};
 
-/// Longest copies reply asked for, in tokens: some fifty groups.
-pub const COPIES_OUTPUT_TOKENS: u32 = 2048;
+/// Longest copies reply asked for, in tokens, as for an extraction. The groups themselves
+/// take far fewer (some fifty fit in 2048), but a model may spend more output tokens than
+/// its reply shows: in the run of 6 December 2026 (#235) Haiku spent some 1,250 to give no
+/// group at all, and on three sources of four its replies went past 2048, so the client
+/// asked again with twice the limit, once or twice, sending the whole request each time
+/// (by the tokens recorded: the raw replies were not kept); at 8192 none of them would
+/// have been cut (the most was some 6,100). A model with a smaller limit or context gets
+/// less ([`reply_tokens`]). The larger ask takes room from the items: on a context where
+/// the items no longer fit beside it, the step asks for [`COPIES_SMALL_OUTPUT_TOKENS`]
+/// instead, so it skips no list it took before.
+pub const COPIES_OUTPUT_TOKENS: u32 = 8192;
+
+/// The reply asked for when the items do not fit beside [`COPIES_OUTPUT_TOKENS`]: the
+/// limit before #235's tuning. A reply cut there is asked again with a larger limit, as
+/// before.
+pub const COPIES_SMALL_OUTPUT_TOKENS: u32 = 2048;
 
 /// Most items one copies request lists. Above it (or above the room of the context) the
 /// step is skipped and the fold's result stays: splitting the items would miss the
@@ -161,6 +179,15 @@ impl Skipped {
             Self::Failed(code) => code,
         }
     }
+}
+
+/// The reply to ask for a request of `needed` tokens: `output` when the items fit beside
+/// it, else [`COPIES_SMALL_OUTPUT_TOKENS`] (or `output` if less) when they fit beside that,
+/// as they did before #235 raised the ask; `None` when they fit beside neither.
+pub(crate) fn reply_room(needed: u32, context: u32, overhead: u32, output: u32) -> Option<u32> {
+    [output, output.min(COPIES_SMALL_OUTPUT_TOKENS)]
+        .into_iter()
+        .find(|&output| needed <= super::input_room(context, overhead, output))
 }
 
 /// What the copies step did on a source: counts only, never content.
@@ -264,10 +291,10 @@ pub(crate) fn fold_copies(
     let overhead = estimate_tokens(&system)
         .saturating_add(estimate_tokens(&schema.schema.to_string()))
         .saturating_add(budget::allowance::CURATOR);
-    if estimate_tokens(&user) > super::input_room(context, overhead, output) {
+    let Some(output) = reply_room(estimate_tokens(&user), context, overhead, output) else {
         skip(curation, Skipped::TooMany);
         return Ok(run);
-    }
+    };
     if should_stop() {
         return Err(JobError::stopped());
     }
@@ -290,26 +317,68 @@ pub(crate) fn fold_copies(
             return Ok(run);
         }
     };
-    let Ok(parsed) = serde_json::from_value::<CopiesReply>(value.clone()) else {
+    let people: Vec<String> = curation.people.iter().map(|p| p.name.clone()).collect();
+    if !use_reply(curation, &mut run, value, &pins, &people, projects) {
         // The check read it: it cannot happen, and it would change nothing.
         skip(
             curation,
             Skipped::Failed(crate::providers::error_code::SCHEMA_MISMATCH),
         );
-        return Ok(run);
+    }
+    Ok(run)
+}
+
+/// Folds the groups of `value`, a reply of the step to the request `run.labels` names, into
+/// `curation`, and records what was done in `run` and [`Curation::copies`]. `people` are
+/// the names of the source's people. `false`, and nothing done, when the reply is not one.
+fn use_reply(
+    curation: &mut Curation,
+    run: &mut CopiesRun,
+    value: Value,
+    pins: &[Option<Id>],
+    people: &[String],
+    projects: &[String],
+) -> bool {
+    let Ok(parsed) = serde_json::from_value::<CopiesReply>(value.clone()) else {
+        return false;
     };
     run.reply = Some(value);
     let model = curation.model.clone();
     let candidates = std::mem::take(&mut curation.candidates);
-    let names = name_words(&curation.people, &candidates, projects);
-    let grouped = apply_groups(candidates, &labels, &parsed.groups, &pins, &names, |kind| {
-        thresholds::review_threshold(&model, ReviewKind::Item(kind))
-    });
+    let names = name_words(people, &candidates, projects);
+    let grouped = apply_groups(
+        candidates,
+        &run.labels,
+        &parsed.groups,
+        pins,
+        &names,
+        |kind| thresholds::review_threshold(&model, ReviewKind::Item(kind)),
+    );
     curation.candidates = grouped.kept;
     curation.copies = grouped.copies;
     run.applied = grouped.applied;
     run.refused = grouped.refused;
-    Ok(run)
+    true
+}
+
+/// Replays a recorded reply of the step through the checks as they are now, with no call
+/// (the evaluation's replay, [`super::eval::recopy`]): `labels` is the candidate of each
+/// label of the recorded request, `people` the names of the source's people, `projects`
+/// the names of the projects the curator knows. No item is an earlier one, as in the
+/// evaluation. `None` when `reply` is not a reply of the step.
+pub(crate) fn replay(
+    curation: &mut Curation,
+    labels: Vec<usize>,
+    reply: Value,
+    people: &[String],
+    projects: &[String],
+) -> Option<CopiesRun> {
+    let mut run = CopiesRun {
+        labels,
+        ..CopiesRun::default()
+    };
+    let pins = vec![None; curation.candidates.len()];
+    use_reply(curation, &mut run, reply, &pins, people, projects).then_some(run)
 }
 
 /// The candidates the step lists, by label: those the filter kept, in the order the
@@ -390,20 +459,12 @@ fn views<'a>(candidates: &'a [ProposedItem], labels: &[usize]) -> Vec<CopyView<'
 /// The words that tell a name in the source's items ([`guards::NameWords`]): its people,
 /// the owners of its actions, the words its items write with a capital letter after
 /// their first, and its projects' names.
-fn name_words(
-    people: &[super::ProposedPerson],
-    candidates: &[ProposedItem],
-    projects: &[String],
-) -> NameWords {
+fn name_words(people: &[String], candidates: &[ProposedItem], projects: &[String]) -> NameWords {
     let owners = candidates.iter().filter_map(|c| match &c.owner {
         Some(Owner::Named(name)) => Some(name.clone()),
         _ => None,
     });
-    let people: Vec<String> = people
-        .iter()
-        .map(|p| p.name.clone())
-        .chain(owners)
-        .collect();
+    let people: Vec<String> = people.iter().cloned().chain(owners).collect();
     NameWords::of(people, candidates.iter().map(|c| c.text.as_str()), projects)
 }
 

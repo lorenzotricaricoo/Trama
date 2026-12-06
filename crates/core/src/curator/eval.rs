@@ -228,11 +228,15 @@ pub fn run(
                         meter.reset();
                     }
                     let started = Instant::now();
+                    let raised = model.client.raises();
                     let mut after = curation.clone();
                     let run = copies_step(model, &source, &projects, &mut after);
                     if let Some(mut line) = copies_line(curation, &after, &run, &base) {
                         let latency = started.elapsed().as_secs_f64();
                         line["latency_s"] = json!((latency * 1000.0).round() / 1000.0);
+                        // Replies cut at the output limit and asked again (#235): each
+                        // sends the whole request once more.
+                        line["raises"] = json!(model.client.raises().saturating_sub(raised));
                         if let Some(meter) = meter {
                             let (tokens_in, tokens_out, cost) = meter.read();
                             line["tokens_in"] = json!(tokens_in);
@@ -811,6 +815,174 @@ pub fn refold(cases: &Cases, calls: &Path, out: &Path) -> std::io::Result<Refold
     }
     file.flush()?;
     Ok(done)
+}
+
+/// What [`recopy`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recopied {
+    /// Copies lines replayed through the checks as they are now.
+    pub replayed: usize,
+    /// Copies lines with a reply written as recorded: an item of their extraction line
+    /// whose quote is no longer found in the source, a label that names no item, or no
+    /// extraction line.
+    pub as_recorded: usize,
+    /// Over the lines replayed: the copies proposed, folded and refused.
+    pub proposed: usize,
+    pub folded: Folded,
+    pub refused: usize,
+    /// The sources of the lines replayed, each once, in order: what the counts cover. A
+    /// source the step skipped (read in one part) has no reply to replay, though the
+    /// evaluation's totals still sum its items.
+    pub sources: Vec<String>,
+}
+
+/// Replays the `copies` lines of `calls` (a `calls.jsonl` of a run made with the copies
+/// step) through the checks of the step as they are now, with no call, and writes every
+/// line to `<out>/calls.jsonl`: each copies line with a reply is written again from the
+/// recorded reply, the items of the extraction line of its source and repeat (the items
+/// before the step) and the people of that line, with the tokens, cost and time of the
+/// recorded call; every other line as it was. So the evaluation's tables of the step
+/// (proposed, folded, refused by check, by the group's confidence) say what the checks of
+/// now would have done with the replies of then. What a replay cannot see: the items the
+/// fold folded before the step (the extraction line holds the items after the fold), which
+/// the `chain` check reads; and a quote said twice in the source maps to its first place.
+pub fn recopy(cases: &Cases, calls: &Path, out: &Path) -> std::io::Result<Recopied> {
+    let recorded: Vec<Value> = BufReader::new(std::fs::File::open(calls)?)
+        .lines()
+        .map(|line| serde_json::from_str(&line?).map_err(std::io::Error::other))
+        .collect::<std::io::Result<_>>()?;
+    std::fs::create_dir_all(out)?;
+    let mut file = std::fs::File::create(out.join("calls.jsonl"))?;
+    let projects: Vec<String> = cases.projects.iter().map(|p| p.name.clone()).collect();
+    let key = |line: &Value| {
+        (
+            line["model"].clone(),
+            line["source_id"].clone(),
+            line["repeat"].clone(),
+        )
+    };
+    let mut done = Recopied::default();
+    for line in &recorded {
+        let replayable = line["task"] == "copies"
+            && line["ok"] == true
+            && line["parsed"].is_object()
+            && line["labels"].as_object().is_some_and(|l| !l.is_empty());
+        if !replayable {
+            writeln!(file, "{line}")?;
+            continue;
+        }
+        let of = |task: &str| {
+            recorded
+                .iter()
+                .rev()
+                .find(|l| l["task"] == task && l["ok"] == true && key(l) == key(line))
+        };
+        let case = cases
+            .sources
+            .iter()
+            .find(|c| line["source_id"] == c.id.as_str());
+        let replayed = case.zip(of("extraction")).and_then(|(case, extraction)| {
+            replay_copies(case, extraction, of("filter"), line, &projects)
+        });
+        match replayed {
+            Some(new) => {
+                done.replayed += 1;
+                let counts = &new["copies"];
+                let count =
+                    |field: &str| usize::try_from(counts[field].as_u64().unwrap_or(0)).unwrap_or(0);
+                done.proposed += count("proposed");
+                done.folded.same_kind += count("same_kind");
+                done.folded.other_kind += count("other_kind");
+                done.refused += count("refused");
+                if let Some(id) = line["source_id"].as_str()
+                    && !done.sources.iter().any(|s| s == id)
+                {
+                    done.sources.push(id.to_owned());
+                }
+                writeln!(file, "{new}")?;
+            }
+            None => {
+                done.as_recorded += 1;
+                writeln!(file, "{line}")?;
+            }
+        }
+    }
+    file.flush()?;
+    Ok(done)
+}
+
+/// The copies line `line` written again by the checks of now, from its recorded reply and
+/// the items of `extraction` (with the verdicts of `filter`); `None` when an item of the
+/// extraction line is no longer found in the source or a label names no item.
+fn replay_copies(
+    case: &CaseSource,
+    extraction: &Value,
+    filter: Option<&Value>,
+    line: &Value,
+    projects: &[String],
+) -> Option<Value> {
+    let source_type = SourceType::parse(&case.source_type).unwrap_or(SourceType::Note);
+    let source = SourceText::from_text(source_type, &case.date, &case.language, &case.text);
+    let (candidates, unsupported) = recorded_items(&source, &extraction["parsed"], filter);
+    if unsupported > 0 {
+        return None;
+    }
+    // A label's `[type, index]` is the index-th item of that type in the extraction line,
+    // which `recorded_items` keeps in order, type by type.
+    let at = |reference: &Value| -> Option<usize> {
+        let name = reference[0].as_str()?;
+        let index = usize::try_from(reference[1].as_u64()?).ok()?;
+        candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| type_name(c.kind) == name)
+            .nth(index)
+            .map(|(i, _)| i)
+    };
+    let recorded = line["labels"].as_object()?;
+    let mut labels = Vec::with_capacity(recorded.len());
+    for n in 1..=recorded.len() {
+        labels.push(at(recorded.get(&format!("i{n}"))?)?);
+    }
+    let people: Vec<String> = extraction["parsed"]["people"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["name"].as_str().map(str::to_owned))
+        .collect();
+    let before = Curation {
+        model: line["model"].as_str().unwrap_or_default().to_owned(),
+        prompt_version: line["prompt_version"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        parts: usize::try_from(line["parts"].as_u64().unwrap_or(1)).unwrap_or(1),
+        halvings: 0,
+        assignment: AssignmentProposal::default(),
+        people: Vec::new(),
+        candidates,
+        unsupported: Vec::new(),
+        folded: Folded::default(),
+        copies: super::Copies::default(),
+    };
+    let mut after = before.clone();
+    let run = super::copies::replay(
+        &mut after,
+        labels,
+        line["parsed"].clone(),
+        &people,
+        projects,
+    )?;
+    let base = json!({"model": line["model"], "source_id": line["source_id"],
+                      "repeat": line["repeat"]});
+    let mut new = copies_line(&before, &after, &run, &base)?;
+    for field in ["latency_s", "tokens_in", "tokens_out", "cost_usd"] {
+        if let Some(value) = line.get(field) {
+            new[field] = value.clone();
+        }
+    }
+    new["replayed"] = json!(true);
+    Some(new)
 }
 
 /// The items of a recorded extraction, with the verdicts of its filter line, and how many

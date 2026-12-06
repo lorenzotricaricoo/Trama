@@ -17,9 +17,10 @@ use super::super::{Owner, ProposedItem};
 use crate::storage::ItemKind;
 
 /// Least confidence of a group for its copies to fold. A fixed number, not the review
-/// threshold of items, which measures another thing: provisional until a paid run
-/// measures the groups' confidence by band (`docs/development/curator-eval.md`).
-pub const COPIES_THRESHOLD: f64 = 0.9;
+/// threshold of items, which measures another thing. 0.8 since the replay of the run of 6
+/// December 2026 (#235): read by hand, the band 0.8–0.9 held no two facts, the band below
+/// it did. Provisional until a paid run measures it again (`docs/development/curator-eval.md`).
+pub const COPIES_THRESHOLD: f64 = 0.8;
 
 /// The check that refused a copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -764,9 +765,9 @@ pub(crate) fn kinds(stays: ItemKind, copy: ItemKind) -> bool {
     fold::kinds_may_fold(stays, copy)
 }
 
-/// Nothing tells them apart, by the rules of the fold read with negative concord
-/// ([`fold::compatible_in_concord`]): the same negation and negated word; no two projects; done and open; for two actions, the same
-/// owner and no two deadlines.
+/// Something tells them apart, by the rules of the fold read with negative concord
+/// ([`fold::compatible_in_concord`]): a negation or negated word of one side only, two
+/// projects, done and open, for two actions two owners or two deadlines.
 pub(crate) fn conflict(stays: &Facts, copy: &Facts) -> bool {
     !fold::compatible_in_concord(stays, copy)
 }
@@ -830,9 +831,32 @@ pub(crate) fn order(stays: &Said, copy: &Said) -> bool {
 }
 
 /// Every word of scope of the copy is a word of the item that stays; when both say some,
-/// they say the same ones in the same order ("prima il deploy, dopo i test" is not "prima
-/// i test, dopo il deploy").
+/// they say the same ones, as many times and in the same order, and neither says a word
+/// of scope of something the other says another word of scope of, unless it says that
+/// word of it too ("prima il deploy, dopo i test" is not "prima i test, dopo il deploy",
+/// nor "i test prima e dopo il deploy"; "almeno ogni ora" is "almeno ogni ora").
 pub(crate) fn scope(stays: &Said, copy: &Said) -> bool {
+    if !stays.scope_said.is_empty() && !copy.scope_said.is_empty() {
+        return stays.scope_said == copy.scope_said
+            && !swapped(stays, copy)
+            && !swapped(copy, stays);
+    }
+    copy.scope.is_subset(&stays.vocabulary)
+}
+
+/// Whether `one` says a word of scope of something `other` says another word of scope of,
+/// and `other` does not say that word of it too.
+fn swapped(one: &Said, other: &Said) -> bool {
+    one.scope_of.iter().any(|(w, of)| {
+        !other.scope_of.iter().any(|(v, x)| v == w && x == of)
+            && other.scope_of.iter().any(|(v, x)| v != w && x == of)
+    })
+}
+
+/// [`scope`] as the copies step read it before #235's tuning: what a later read's match
+/// through a copy's quote keeps ([`same_specifics`]), so the tuning of the step does not
+/// widen it.
+fn scope_as_said(stays: &Said, copy: &Said) -> bool {
     if !stays.scope_said.is_empty() && !copy.scope_said.is_empty() {
         // The same words, and none said of what the other says another of.
         let swapped = copy.scope_of.iter().any(|(w, of)| {
@@ -881,7 +905,7 @@ pub(crate) fn same_specifics(stays: &str, copy: &str, owner: Option<&str>) -> bo
     numbers(&x, &y)
         && names(&x, &y)
         && order(&x, &y)
-        && scope(&x, &y)
+        && scope_as_said(&x, &y)
         && time(&x, &y)
         && change_words(&x, &y)
 }

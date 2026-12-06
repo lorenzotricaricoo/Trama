@@ -384,7 +384,9 @@ versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
   `into`, that item's confidence after the step and the group's `group_confidence`),
   `refused` (each copy a check refused: `copy`, `into`, the `guard` that refused it first,
   as `curator::copies::guards` names it, and `group_confidence`), `copies` (`proposed`,
-  `same_kind`, `other_kind`, `refused`) and its own tokens, cost and time. When it makes
+  `same_kind`, `other_kind`, `refused`), `raises` (how many times the provider's client
+  asked the request again with a larger output limit because the reply was cut; each
+  pays the input again) and its own tokens, cost and time. When it makes
   none, the line says why in `skipped` (`one_part`, `too_few`, `too_many`, or the error
   code of a budget refusal), with `ok` false and empty `labels`; `score` counts it as no
   call and no failure. The extraction line holds the items **before** the step, so
@@ -485,6 +487,37 @@ This is how the numbers of the [calibration
 record](../adr/0009-curator-pipeline.md#copies-folded-across-parts-4-december-2026-235)
 were made, from the run of 3 December 2026. Like `out/`, the replayed folders hold the
 raw replies and stay local.
+
+### Replaying the copies step (#235)
+
+A run made with the copies step can be put again through the step's checks as they are
+now, without calling anything: `curator_refold --copies` writes each `copies` line again
+from its recorded reply (`parsed`), the items of the extraction line of its source and
+repeat (the items before the step, with the filter's verdicts) and the people of that
+line, keeping the recorded tokens, cost and time and adding `"replayed": true`. Every
+other line is written as it was; a copies line whose items can no longer be rebuilt (a
+quote no longer in the source, a label that names no item) is written as recorded and
+counted apart. It prints the sources of the lines it replayed: those are what its counts
+cover. Score the folder as usual: the **Copies step** tables then say what the checks of
+now do with the replies of then. Their Recorded and Right columns sum every source of the
+folder, those the step skipped too (S26 in the run of 6 December, read in one part), so
+they can be larger than a total over the sources the step called on.
+
+```sh
+cargo run -p trama-core --example curator_refold -- --copies \
+  --cases evals/curator/out/cases.json \
+  --calls evals/curator/out/copies-haiku/calls.jsonl \
+  --out evals/curator/out/copies-haiku-replayed
+python3 -I evals/curator/evaluate.py score evals/curator/out/copies-haiku-replayed
+```
+
+What a replay cannot see: the model's reply to another threshold or prompt (the replies
+are the recorded ones), the items the fold folded before the step (the extraction line
+holds the items after the fold, so the `chain` check sees none), and a quote said twice
+in the source maps to its first place. Replayed with the checks as they were, the run of
+6 December gives its recorded copies lines back exactly. This is how the [tuning
+record](../adr/0009-curator-pipeline.md#tuning-the-copies-step-on-the-replay-6-december-2026-235)
+was made.
 
 ## Languages
 
@@ -698,10 +731,16 @@ from the head of PR #255 (`e5431b2`): `claude-haiku-5-5` ×3 and `claude-sonnet-
 S21, S22, S23 and S25, 2.15 USD in all. The numbers, the hand reading of every fold and
 refused group, and the verdict are in the [record](../adr/0009-curator-pipeline.md#the-copies-step-6-december-2026-235). In short: the step folded no two
 facts and lost no item, but it folds few copies, and the criterion below is **not met**.
-`COPIES_THRESHOLD` stays 0.9 for now; #235 stays open to tune it. The evaluation cannot
-replay stored replies and call only the copies step (`curator_refold` calls nothing, and
-`curator_eval` resumes whole sources), so a new measurement is a new run with the commands
-below.
+The step was then tuned without a call, on that run's replies
+([replay](#replaying-the-copies-step-235), [record](../adr/0009-curator-pipeline.md#tuning-the-copies-step-on-the-replay-6-december-2026-235)):
+`COPIES_THRESHOLD` 0.8, the swap of the scope check read both ways, and
+`COPIES_OUTPUT_TOKENS` 8,192 so that Haiku's long replies are not cut and asked again (on
+a context too small for the items beside it, the step asks for 2,048 as before, rather
+than skip). On the replay the step folds 37 copies instead of 16 for Haiku (three
+repeats) and 22 instead of 7 for Sonnet, no right item gone on the replay, and the
+criterion below is **still not met**. Relaxations of the conflict and scope checks that
+folded two facts were tried and dropped (listed in the record). All of it waits for a
+paid run with the commands below; #235 stays open.
 
 Its cost, as estimated before the run without calling anything (the run's real cost is in
 the checklist below): the run of 3 December replayed through the
@@ -779,10 +818,11 @@ no right item is gone. Write down, per model:
   (50,225 in, 3,697 out), about one and a half times. Items per request: at most 105
   (Haiku) and 93 (Sonnet), within the bound of 150
 - [x] Update the record with the run, its date and cost
-- [ ] Set `COPIES_THRESHOLD` from the bands. **Not done**: the reading supports 0.8 (the
-  band 0.8–0.9 folds no two facts), but what 0.8 folds with the other checks running was
-  not measured; it stays 0.9 until a run measures it, with the checks that refused only
-  right copies (#235, open)
+- [x] Set `COPIES_THRESHOLD` from the bands, on the replay: 0.8, with the scope swap read
+  both ways ([record](../adr/0009-curator-pipeline.md#tuning-the-copies-step-on-the-replay-6-december-2026-235))
+- [ ] Measure the tuning on a paid run (the commands above): the folds, the two facts
+  folded, the right items gone, the precision per source, and the `raises` of the copies
+  lines (0 expected with Haiku) with their cost against 0.0677 USD (#235, open)
 
 ## Measured: source text as data (#250)
 

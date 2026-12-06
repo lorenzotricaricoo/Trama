@@ -146,6 +146,9 @@ enum CopiesAnswer {
     Fails,
     /// A reply cut at the output limit, every time.
     Cut,
+    /// No group, for this many output tokens: what Haiku spent in the run of 6 December
+    /// 2026 (#235) to give no group, or some groups.
+    Spending(u32),
 }
 
 fn chat(content: &Value) -> Reply {
@@ -153,12 +156,16 @@ fn chat(content: &Value) -> Reply {
 }
 
 fn chat_finished(content: &str, finish_reason: &str) -> Reply {
+    chat_spending(content, finish_reason, 80)
+}
+
+fn chat_spending(content: &str, finish_reason: &str, completion_tokens: u32) -> Reply {
     Reply::json(
         200,
         json!({
             "model": "m",
             "choices": [{"message": {"content": content}, "finish_reason": finish_reason}],
-            "usage": {"prompt_tokens": 400, "completion_tokens": 80}
+            "usage": {"prompt_tokens": 400, "completion_tokens": completion_tokens}
         })
         .to_string(),
     )
@@ -273,6 +280,7 @@ fn responder(
             CopiesAnswer::Groups(answer) => chat(&groups(request, &answer)),
             CopiesAnswer::Fails => Reply::json(500, "{\"error\": \"down\"}"),
             CopiesAnswer::Cut => chat_finished("{\"groups\": [{\"labels\": [\"i1\"", "length"),
+            CopiesAnswer::Spending(tokens) => chat_spending("{\"groups\": []}", "stop", tokens),
         },
         other => panic!("unexpected request {other}"),
     }
@@ -809,6 +817,18 @@ fn a_cut_copies_reply_leaves_the_items_as_the_fold_left_them() {
         matches!(copies.skipped, Some(Skipped::Failed(_))),
         "{copies:?}"
     );
+}
+
+/// A model that spends more output tokens than its reply shows (Haiku spent up to some
+/// 6,100 in the run of 6 December 2026, #235) is not cut and asked again, sending the
+/// whole request each time: one request, and its reply used.
+#[test]
+fn a_reply_that_spends_many_output_tokens_is_asked_once() {
+    let app = App::new(CopiesAnswer::Spending(6_200));
+    app.read();
+    assert_eq!(app.copies_requests(), 1);
+    let copies = app.last_copies();
+    assert_eq!(copies.skipped, None, "{copies:?}");
 }
 
 #[test]
