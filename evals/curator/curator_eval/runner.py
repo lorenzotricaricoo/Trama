@@ -10,6 +10,7 @@ have a linking case."""
 from __future__ import annotations
 
 import json
+import re
 import sys
 import threading
 import time
@@ -109,6 +110,11 @@ def check_calls(calls: list[dict], source_ids: set[str], project_ids: set[str]) 
                             "'applied' ([{copy, into, confidence}]), 'refused' ([{copy, into, guard}]) "
                             "when it has them, and 'skipped' as a string when it has one")
             continue
+        if c["task"] == "linking" and not _linking_line_ok(c):
+            problems.append(f"{where}: a linking line over recorded items has 'input': \"recorded\" and, when "
+                            "ok, links whose 'new_id' is '<type>:<index>' in the extraction line "
+                            "(decisions or actions)")
+            continue
         c = dict(c)
         if c["ok"]:
             if not isinstance(c.get("parsed"), dict):
@@ -140,6 +146,21 @@ def _copies_line_ok(c: dict) -> bool:
         isinstance(a, dict) and _ref_ok(a.get("copy")) and _ref_ok(a.get("into")) for a in xs)
     return (pairs_ok(applied) and pairs_ok(refused)
             and all(isinstance(r.get("guard"), str) for r in refused))
+
+
+def _linking_line_ok(c: dict) -> bool:
+    """The linking step's line of the Rust curator (``curator::eval::linking_line``), which
+    works on the items it recorded: ``input`` is ``recorded`` and each link names its new
+    item as ``<type>:<index>`` in the extraction line's list of that type, the way the copies
+    line does. A line of the runner here (the truth's new items) has no ``input``."""
+    if "input" not in c:
+        return True
+    if c["input"] != "recorded":
+        return False
+    links = c["parsed"].get("links") if c["ok"] and isinstance(c.get("parsed"), dict) else []
+    return isinstance(links, list) and all(
+        isinstance(v, dict) and isinstance(v.get("new_id"), str)
+        and re.fullmatch(r"(decisions|actions):\d+", v["new_id"]) for v in links)
 
 
 def filter_candidates(extraction_call: dict) -> dict | None:

@@ -1,5 +1,7 @@
 //! Runs the Rust curator over the evaluation cases against a real provider and writes
-//! `calls.jsonl` for `evaluate.py score`. It costs money: see
+//! `calls.jsonl` for `evaluate.py score`: assignment, extraction, filter, the copies step
+//! and the linking step (#177), the last two as the app runs them after the extraction;
+//! `--no-linking` leaves linking out. It costs money: see
 //! `docs/development/curator-eval.md`, "Running the Rust curator".
 //!
 //! ```sh
@@ -29,8 +31,12 @@ use trama_core::storage::{Id, ModelLimits, ModelPrices, ModelTask, Provider, Pro
 
 const USAGE: &str = "usage: curator_eval --cases <cases.json> --out <dir> --model <id> \
 --context <tokens> [--max-output <tokens>] [--repeats <n>] [--sources S01,S07] \
-[--label <name>] [--no-auth] --price-in <USD per 1M> --price-out <USD per 1M> \
+[--label <name>] [--no-auth] [--no-linking] --price-in <USD per 1M> --price-out <USD per 1M> \
 --max-cost-usd <USD>
+
+Linking runs by default, after the copies step, over the items the curator recorded and \
+the known items of the case; --no-linking leaves it out (a run comparable with the \
+earlier ones, which had none).
 
 Environment: CURATOR_BASE_URL (the provider), CURATOR_KEYCHAIN_SERVICE (the Keychain item \
 with its API key, unless --no-auth).";
@@ -45,6 +51,7 @@ struct Args {
     sources: Vec<String>,
     label: Option<String>,
     no_auth: bool,
+    linking: bool,
     price_in: f64,
     price_out: f64,
     max_cost: f64,
@@ -54,9 +61,14 @@ fn parse_args() -> Result<Args, String> {
     let mut args = std::env::args().skip(1);
     let mut map = std::collections::HashMap::new();
     let mut no_auth = false;
+    let mut linking = true;
     while let Some(flag) = args.next() {
         if flag == "--no-auth" {
             no_auth = true;
+            continue;
+        }
+        if flag == "--no-linking" {
+            linking = false;
             continue;
         }
         if flag == "--help" || flag == "-h" {
@@ -98,6 +110,7 @@ fn parse_args() -> Result<Args, String> {
             .unwrap_or_default(),
         label: map.get("--label").cloned(),
         no_auth,
+        linking,
         price_in: number("--price-in", required("--price-in")?)?,
         price_out: number("--price-out", required("--price-out")?)?,
         max_cost: number("--max-cost-usd", required("--max-cost-usd")?)?,
@@ -236,6 +249,7 @@ fn run(args: Args) -> Result<(), String> {
         label: args.label.unwrap_or_else(|| format!("rust-{}", args.model)),
         repeats: args.repeats,
         only: args.sources,
+        linking: args.linking,
     };
     let summary = eval::run(
         &cases,
@@ -253,6 +267,13 @@ fn run(args: Args) -> Result<(), String> {
         summary.skipped,
         *usage.total_cost.lock().unwrap()
     );
+    if summary.linking_failed > 0 {
+        println!(
+            "{} sources curated with their linking failed: run again with the same --out to do \
+             them again (the failed lines are replaced; their cost stays in the spent total above)",
+            summary.linking_failed
+        );
+    }
     println!(
         "score: python3 -I evals/curator/evaluate.py score {}",
         args.out.display()
