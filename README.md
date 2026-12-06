@@ -226,6 +226,7 @@ Tests that need the transcription model are ignored by default; see
 - [Curator evaluation](docs/development/curator-eval.md) — the synthetic test set, the mock run in CI and a real run with a budget
 - [TypeScript bindings](docs/development/bindings.md) — the types the frontend gets from Rust, how to regenerate them and the values on the wire
 - [Test helpers](docs/development/testing.md) — where the shared fixtures and the fake core of the tests live
+- [Screenshots](docs/development/screenshots.md) — where the images of a pull request or a review live, and for how long
 - [Principles](docs/principles.md) — rules for process and architecture
 - [Architecture Decision Records](docs/adr/) — decisions and their reasons
 
