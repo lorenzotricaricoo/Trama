@@ -382,3 +382,66 @@ fn sources_are_listed_and_counted_by_project() {
             .is_empty()
     );
 }
+
+#[test]
+fn any_word_finds_what_shares_a_word_with_a_question_best_first() {
+    let (_dir, _clock, mut library) = library();
+    let kevin = user_creates(
+        &mut library,
+        TargetKind::Person,
+        json!({"name": "Kevin Walsh"}),
+    );
+    let budget = user_creates(
+        &mut library,
+        TargetKind::Item,
+        json!({"kind": "decision", "text": "Budget del kit approvato: 80 euro"}),
+    );
+    let kit = user_creates(
+        &mut library,
+        TargetKind::Item,
+        json!({"kind": "action", "text": "Il kit di benvenuto arriva il primo giorno"}),
+    );
+    for n in 0..3 {
+        user_creates(
+            &mut library,
+            TargetKind::Item,
+            json!({"kind": "decision", "text": format!("Il budget di marketing {n}")}),
+        );
+    }
+    let question = "Chi è Kevin, e qual è il budget del kit?";
+
+    // The search box needs every word of the question: nothing has them all.
+    let typed = library.search_knowledge(question, 10).unwrap();
+    assert!(typed.items.is_empty() && typed.people.is_empty());
+
+    let found = library
+        .search_knowledge_any(question, AnyWord::default(), 10)
+        .unwrap();
+    assert_eq!(found.people.len(), 1);
+    assert_eq!(found.people[0].record.id, kevin);
+    assert_eq!(marked(&found.people[0].excerpt), "[Kevin] Walsh");
+    // Every item with a word of the question; the one with both words first, then the
+    // one with the rarer word ("kit"), then those with "budget" only.
+    let items: Vec<Id> = found.items.iter().map(|m| m.record.id).collect();
+    assert_eq!(items.len(), 5);
+    assert_eq!(&items[..2], [budget, kit]);
+    assert_eq!(
+        library
+            .search_knowledge_any(question, AnyWord::default(), 2)
+            .unwrap()
+            .items
+            .len(),
+        2
+    );
+
+    // Query syntax in the question is read as words, and never fails.
+    let found = library
+        .search_knowledge_any("kit\" OR NEAR(walsh", AnyWord::default(), 10)
+        .unwrap();
+    assert_eq!(found.people.len(), 1);
+    assert_eq!(found.items.len(), 2);
+    let nothing = library
+        .search_knowledge_any("\" * ( ) :", AnyWord::default(), 10)
+        .unwrap();
+    assert_eq!(nothing, KnowledgeResults::default());
+}
