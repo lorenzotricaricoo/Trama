@@ -25,9 +25,10 @@ described in the [data model](data-model.md#provider). The code is in
   them by hand. A model whose context window is unknown can't be used for a task.
 - Each **task** uses the model the user chose for it: `summary`, and the curator's
   `extraction` (assignment, extraction, filter and linking, on a cheap model) and
-  `page_writing` (on a strong model; its job comes later in phase 2), see
+  `page_writing` (on a strong model; the `write_page` job, in
+  `crates/core/src/curator/pages/`, writes the pages of projects and people with it), see
   [ADR 0009](../adr/0009-curator-pipeline.md#models). The review threshold depends on the
-  extraction model: Settings › Models says when a model was not calibrated. Spike
+  extraction model: Settings › Providers and models says when a model was not calibrated. Spike
   [#12](https://github.com/lorenzotricaricoo/Trama/issues/12) found that cheap models are
   enough for the curator. The calibration runs
   ([ADR 0009](../adr/0009-curator-pipeline.md#calibration-record)) recommend
@@ -57,9 +58,11 @@ described in the [data model](data-model.md#provider). The code is in
 - **Budget.** A monthly budget (UTC calendar month) with a warning threshold, 80% by
   default. Settings shows the month's spend and warns from the threshold on. If the user
   turns on the limit, the budget is checked when a task gets its client and again before
-  every request of that client (`providers::check_budget`), so a task with many calls
-  stops at the budget: `budget_exceeded`, not retried (the user raises the budget or
-  turns the limit off). A request already sent is never cut off. The limit can only
+  every chat request of that client, each retry of a request included
+  (`providers::check_budget`, through the client's request guard); the model catalogue
+  request (`GET /models`) is not checked. A task with many calls so stops at the budget:
+  `budget_exceeded`, not retried (the user raises the budget or turns the limit off). A
+  request already sent is never cut off. The limit can only
   count what has a price, so with it on a model without both prices is refused with
   `price_missing`, and Settings says so next to the limit.
 
@@ -73,6 +76,7 @@ translates (`locales/<locale>/providers.ftl`).
 |-----------|----------------------|------|-------------------|
 | No reply within the timeout (120 s per exchange, 10 s to connect; a request asked again with a raised output limit gets the timeout times the raise, up to 4×, 480 s) | A completion is asked again once, with backoff, and not at all when its timeout was raised; the model catalogue is retried like a network failure | `timeout` | yes |
 | Network, DNS or TLS failure | Retries with backoff | `network` | yes |
+| HTTP 408 (the provider gave up waiting for the request) | Handled as a timeout: the same retries as the row above | `timeout` | yes |
 | HTTP 429 | Waits for `Retry-After` (seconds or HTTP date) or `retry-after-ms`, at least the backoff's first delay (1 s, so `Retry-After: 0` never retries back to back), else backs off; a wait over 60 s, or a `Retry-After` it can't read, ends the call at once | `rate_limited` | yes |
 | HTTP 5xx | Retries with backoff | `server_error` | yes |
 | HTTP 401, 403 | Stops | `auth_failed` | no |
@@ -85,7 +89,7 @@ translates (`locales/<locale>/providers.ftl`).
 | Structured reply that matches the schema but is empty or placeholder text | Asks again | `degenerate_output` | no for `summarize`, `curate` and `write_page` (below) |
 | Prompt too long for the context window | Refuses before sending | `context_exceeded` | no |
 | Unknown context window, no model for the task, missing key | Refuses before sending | `limits_unknown`, `no_model_for_task`, `missing_key` | no |
-| The month's spend reached an enforced budget (checked before every request) | Refuses before sending | `budget_exceeded` | no |
+| The month's spend reached an enforced budget (checked when the task gets its client and before every chat request, retries included) | Refuses before sending | `budget_exceeded` | no |
 | An enforced budget and a model without a price | Refuses before sending | `price_missing` | no |
 
 - **Backoff**: 1 s before the first retry, doubling up to 30 s, with up to 25% jitter;
