@@ -144,6 +144,9 @@ impl Default for Options {
 pub struct Summary {
     pub sources_ok: usize,
     pub sources_failed: usize,
+    /// Sources curated whose linking step failed (their line says why): the next run with
+    /// the same output folder does them again.
+    pub linking_failed: usize,
     /// Already in `calls.jsonl` from an earlier run with the same output folder.
     pub skipped: usize,
 }
@@ -158,7 +161,7 @@ pub trait Meter {
 
 /// Runs every case and appends its lines to `<out>/calls.jsonl`. Sources already
 /// recorded as successful for the same label and repeat are skipped, so a run can be
-/// resumed.
+/// resumed; with linking on, that includes its linking step ([`done_sources`]).
 pub fn run(
     cases: &Cases,
     model: &TaskModelClient,
@@ -169,7 +172,8 @@ pub fn run(
 ) -> std::io::Result<Summary> {
     std::fs::create_dir_all(out)?;
     let path = out.join("calls.jsonl");
-    let done = done_sources(&path, &options.label)?;
+    let wants_linking = |id: &str| options.linking && cases.linking.contains_key(id);
+    let done = done_sources(&path, &options.label, &wants_linking)?;
     let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
     let projects: Vec<KnownProject> = cases
         .projects
@@ -262,6 +266,7 @@ pub fn run(
                                 line["cost_usd"] = json!(cost);
                             }
                         }
+                        summary.linking_failed += usize::from(result.is_err());
                         links = match &result {
                             Ok(linked) => format!(
                                 ", {} links from {} known items{}",
@@ -329,26 +334,46 @@ pub fn run(
     Ok(summary)
 }
 
-/// (source, repeat) pairs whose extraction is already recorded as successful.
-fn done_sources(path: &Path, label: &str) -> std::io::Result<HashSet<(String, u32)>> {
-    let mut done = HashSet::new();
+/// (source, repeat) pairs already recorded: their extraction is recorded as successful
+/// and, for a source `wants_linking` names, its last `linking` line too. A source whose
+/// linking failed, or was left out by an earlier run (`--no-linking`), is not done: it is
+/// run again whole, since the linking needs the items of the curation, which are not kept.
+/// The new lines come after the old ones, and `evaluate.py score` takes the last line of
+/// each step, so the old ones are not scored (the money they cost is not in its totals).
+fn done_sources(
+    path: &Path,
+    label: &str,
+    wants_linking: &dyn Fn(&str) -> bool,
+) -> std::io::Result<HashSet<(String, u32)>> {
+    let mut extracted = HashSet::new();
+    let mut linked: HashMap<(String, u32), bool> = HashMap::new();
     let Ok(file) = std::fs::File::open(path) else {
-        return Ok(done);
+        return Ok(extracted);
     };
     for line in BufReader::new(file).lines() {
         let Ok(value) = serde_json::from_str::<Value>(&line?) else {
             continue;
         };
-        if value["model"] == label
-            && value["task"] == "extraction"
-            && value["ok"] == true
-            && let (Some(id), Some(repeat)) =
-                (value["source_id"].as_str(), value["repeat"].as_u64())
-        {
-            done.insert((id.to_owned(), u32::try_from(repeat).unwrap_or(u32::MAX)));
+        if value["model"] != label {
+            continue;
+        }
+        let (Some(id), Some(repeat)) = (value["source_id"].as_str(), value["repeat"].as_u64())
+        else {
+            continue;
+        };
+        let key = (id.to_owned(), u32::try_from(repeat).unwrap_or(u32::MAX));
+        match value["task"].as_str() {
+            Some("extraction") if value["ok"] == true => {
+                extracted.insert(key);
+            }
+            Some("linking") => {
+                linked.insert(key, value["ok"] == true);
+            }
+            _ => {}
         }
     }
-    Ok(done)
+    extracted.retain(|key| !wants_linking(&key.0) || linked.get(key) == Some(&true));
+    Ok(extracted)
 }
 
 /// The lines of a successful curation, in the evaluation's schemas.
@@ -509,6 +534,13 @@ fn linking_step(
 /// The place in `before.candidates` of each of `after.candidates`, which the copies step
 /// took the copies out of (`run.applied`, by index before it); `None` when the two lists
 /// do not match, which would make the line name another item.
+///
+/// The step keeps the candidates in their order and takes out only the copies
+/// (`apply_groups`), so the places are those that were not taken out: by construction. The
+/// check is only a guard, and it must not look at the quote: the item that stays takes the
+/// quote said first of its group, which is not its own when the later mention stays (a
+/// fuller recap, a more confident restatement), while its kind and its text are the ones
+/// it had.
 fn places_before(before: &Curation, after: &Curation, run: &CopiesRun) -> Option<Vec<usize>> {
     let gone: HashSet<usize> = run.applied.iter().map(|a| a.copy).collect();
     let places: Vec<usize> = (0..before.candidates.len())
@@ -516,7 +548,7 @@ fn places_before(before: &Curation, after: &Curation, run: &CopiesRun) -> Option
         .collect();
     let same = |&at: &usize, item: &ProposedItem| {
         let first = &before.candidates[at];
-        first.kind == item.kind && first.evidence.span.start == item.evidence.span.start
+        first.kind == item.kind && first.text == item.text
     };
     (places.len() == after.candidates.len()
         && places
@@ -836,4 +868,119 @@ fn recorded_items(
         }
     }
     (items, unsupported)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::curator::copies::Applied;
+    use crate::curator::linking::{Link, Relation};
+    use crate::curator::{Anchor, Evidence};
+
+    fn item(kind: ItemKind, text: &str, span: std::ops::Range<usize>) -> ProposedItem {
+        ProposedItem {
+            kind,
+            text: text.into(),
+            state: kind.initial_state(),
+            owner: None,
+            due_on: None,
+            decided_on: None,
+            reason: None,
+            supersedes: None,
+            project: None,
+            evidence: Evidence {
+                quote: text.into(),
+                anchor: Anchor::Segment(1),
+                span,
+            },
+            confidence: 0.9,
+            verdict: None,
+            also_said: Vec::new(),
+            folded: Vec::new(),
+            part: 0,
+        }
+    }
+
+    fn curation(candidates: Vec<ProposedItem>) -> Curation {
+        Curation {
+            model: String::new(),
+            prompt_version: "curator-test".into(),
+            parts: 2,
+            halvings: 0,
+            assignment: AssignmentProposal::default(),
+            people: Vec::new(),
+            candidates,
+            unsupported: Vec::new(),
+            folded: Folded::default(),
+            copies: super::super::Copies::default(),
+        }
+    }
+
+    /// The copies step folds a copy said first into a fuller item said later: the item
+    /// that stays takes the quote said first (`apply_groups`), so its place in the text
+    /// moves while its place in the list does not. A link on it is still attributed to
+    /// it, by its place in the extraction line (#177).
+    #[test]
+    fn a_link_on_the_item_that_stays_is_named_by_its_place_before_the_step() {
+        let before = curation(vec![
+            item(ItemKind::Decision, "Lancio a maggio", 0..10),
+            item(ItemKind::Action, "Paola prepara il piano", 10..40),
+            item(
+                ItemKind::Action,
+                "Preparare il piano di comunicazione di Orsa",
+                900..940,
+            ),
+            item(ItemKind::Action, "Mandare la stima", 950..970),
+        ]);
+        // The fuller mention (index 2) stays, with the quote of the first one (10..40).
+        let mut stays = before.candidates[2].clone();
+        stays.evidence = before.candidates[1].evidence.clone();
+        let after = curation(vec![
+            before.candidates[0].clone(),
+            stays,
+            before.candidates[3].clone(),
+        ]);
+        let run = CopiesRun {
+            applied: vec![Applied {
+                copy: 1,
+                into: 2,
+                confidence: 0.9,
+                group_confidence: 0.95,
+            }],
+            ..CopiesRun::default()
+        };
+        let known = CaseLinking {
+            known: vec![CaseKnown {
+                id: "S01-a1".into(),
+                kind: "actions".into(),
+                text: "Preparare il piano".into(),
+                owner: None,
+                due_on: None,
+                date: "2026-09-01".into(),
+            }],
+        };
+        let linked = |candidate| {
+            Ok(Linked {
+                links: vec![Link {
+                    candidate,
+                    known: 0,
+                    relation: Relation::Updates,
+                    confidence: 0.9,
+                    reason: String::new(),
+                }],
+                known_left_out: 0,
+            })
+        };
+        // after[1] is the fuller action: the second of the actions before the step.
+        let line = linking_line(&before, &after, &run, &known, &linked(1), &json!({}));
+        assert_eq!(line["ok"], true, "{line}");
+        assert_eq!(line["parsed"]["links"][0]["new_id"], "actions:1");
+        // after[2] is the last action.
+        let line = linking_line(&before, &after, &run, &known, &linked(2), &json!({}));
+        assert_eq!(line["parsed"]["links"][0]["new_id"], "actions:2");
+        // Lists that do not match are not guessed at.
+        let short = curation(vec![before.candidates[0].clone()]);
+        let line = linking_line(&before, &short, &run, &known, &linked(0), &json!({}));
+        assert_eq!(line["ok"], false);
+    }
 }

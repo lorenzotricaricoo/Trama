@@ -627,10 +627,30 @@ class RecordedLinksTests(unittest.TestCase):
         extraction["parsed"]["actions"].append(
             dict(extraction["parsed"]["actions"][0], text="Rifare il logo in vettoriale", evidence="x"))
         at = len(extraction["parsed"]["actions"]) - 1
-        s = self.score([extraction, self.linking(f"actions:{at}")])
+        other = next(k["id"] for k in self.cases["S23"]["known"] if k["id"] != "S19-a2" and k["type"] == "actions")
+        s = self.score([extraction, self.linking(f"actions:{at}", known_id=other)])
         lk = s["agg"]["linking"]
         self.assertEqual((lk["unmatched"], lk["invalid"], lk["p"][0], lk["r"][0]), (1, 0, 0.0, 0.0))
+        # to a known item the truth links nothing of this source to: not to an expected target
+        self.assertEqual(lk["unmatched_expected"], 0)
         self.assertIn("| rust | recorded | 1 | 0% | 0% |", scoring.markdown_summary({"rust": s}))
+
+    def test_a_link_on_a_copy_is_counted_apart(self):
+        """The curator records the item that should be linked twice, the model links the copy,
+        which matches no truth item: precision and recall do not change (a false link and a
+        missed one), and the link is counted as one to an expected target."""
+        extraction = self.extraction()
+        a3 = next(e for e in self.truth["entities"]["actions"] if e["id"] == "S23-a3")
+        original = next(i for i in extraction["parsed"]["actions"] if i["text"] == a3["text"])
+        extraction["parsed"]["actions"].append(
+            dict(original, text="Il manuale dell'API e i codici sono gia stati mandati ad Andrea",
+                 evidence="mandati lunedi"))
+        copy = len(extraction["parsed"]["actions"]) - 1
+        s = self.score([extraction, self.linking(f"actions:{copy}")])
+        lk = s["agg"]["linking"]
+        self.assertEqual((lk["p"][0], lk["r"][0], lk["unmatched"], lk["unmatched_expected"]), (0.0, 0.0, 1, 1))
+        self.assertIn("| rust | recorded | 1 | 0% | 0% | 0.00 | 0.00 | 0% | – | – | 0 | 1 | 1 |",
+                      scoring.markdown_summary({"rust": s}))
 
     def test_a_failed_linking_misses_every_link(self):
         extraction = self.extraction()

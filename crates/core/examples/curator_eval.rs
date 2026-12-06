@@ -267,6 +267,13 @@ fn run(args: Args) -> Result<(), String> {
         summary.skipped,
         *usage.total_cost.lock().unwrap()
     );
+    if summary.linking_failed > 0 {
+        println!(
+            "{} sources curated with their linking failed: run again with the same --out to do \
+             them again (the failed lines are replaced; their cost stays in the spent total above)",
+            summary.linking_failed
+        );
+    }
     println!(
         "score: python3 -I evals/curator/evaluate.py score {}",
         args.out.display()

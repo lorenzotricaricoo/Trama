@@ -833,6 +833,76 @@ fn a_failed_source_has_a_failed_linking_line() {
     }
 }
 
+/// A run is resumed whole for a source whose linking failed, or was left out by the run
+/// before (#177): the linking needs the curation, which is not kept. The new lines come
+/// after the old ones, which `evaluate.py score` skips (it takes the last line of each
+/// step); a source whose linking is recorded is not run again.
+#[test]
+fn a_source_whose_linking_failed_or_was_left_out_is_run_again() {
+    let (cases, truths) = eval_cases();
+    let inner = truth_responder(&cases, &truths);
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let flag = Arc::clone(&failing);
+    let server = MockServer::start_with(move |request: &Recorded| {
+        if step(request) == "linking" && flag.load(Ordering::SeqCst) {
+            return chat(&json!({"nothing": true}));
+        }
+        inner(request)
+    });
+    let (_dir, _library, client) = configured(&server, 200_000);
+    let scratch = TempDir::new().unwrap();
+    let run = |out: &Path, linking: bool| {
+        let options = eval::Options {
+            label: "rust-fake".into(),
+            only: vec!["S23".into()],
+            linking,
+            ..eval::Options::default()
+        };
+        let summary = eval::run(&cases, &client, &options, out, None, &|_| {}).unwrap();
+        let linking: Vec<bool> = std::fs::read_to_string(out.join("calls.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|l| l["task"] == "linking")
+            .map(|l| l["ok"] == true)
+            .collect();
+        (summary, linking)
+    };
+
+    // Its linking fails: the source is curated, and is not done.
+    let out = scratch.path().join("failed");
+    let (summary, linking) = run(&out, true);
+    assert_eq!(
+        (summary.sources_ok, summary.linking_failed, summary.skipped),
+        (1, 1, 0)
+    );
+    assert_eq!(linking, [false]);
+    // Again, with the step working: run again, its line comes after the failed one.
+    failing.store(false, Ordering::SeqCst);
+    let (summary, linking) = run(&out, true);
+    assert_eq!(
+        (summary.sources_ok, summary.linking_failed, summary.skipped),
+        (1, 0, 0)
+    );
+    assert_eq!(linking, [false, true]);
+    // Now it is done.
+    let (summary, linking) = run(&out, true);
+    assert_eq!((summary.sources_ok, summary.skipped), (0, 1));
+    assert_eq!(linking, [false, true]);
+
+    // A folder made with the step left out has no linking line: with it on, the source is
+    // run again, and then it is done.
+    let out = scratch.path().join("left-out");
+    let (summary, linking) = run(&out, false);
+    assert_eq!((summary.sources_ok, summary.skipped), (1, 0));
+    assert!(linking.is_empty());
+    assert_eq!(run(&out, false).0.skipped, 1);
+    let (summary, linking) = run(&out, true);
+    assert_eq!((summary.sources_ok, summary.skipped), (1, 0));
+    assert_eq!(linking, [true]);
+    assert_eq!(run(&out, true).0.skipped, 1);
+}
+
 // --- Sources from the library ---
 
 /// A synthetic meeting about a made-up product, with a note taken while recording.

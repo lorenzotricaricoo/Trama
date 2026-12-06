@@ -430,7 +430,23 @@ versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
   count as missed. `score` matches each recorded item to the truth, as for the recorded
   items, after the copies step: a link on an item that matches no truth item is wrong
   (**Links on unmatched items**), a truth link whose item the extraction missed, or lost to
-  the filter or the fold, is missed. `--no-linking` leaves the step out, for a run that can
+  the filter or the fold, is missed. When the curator records the item that should be
+  linked twice and the model links the copy, the matcher pairs the other one: that link
+  scores as a false link and a missed one though it is right, and the column **of which to
+  an expected target** counts it (a link on an unmatched item to a known item the truth
+  links an item of the source to: probably a link on a copy; read S25's, where recap copies
+  are the largest class of wrong items). Precision and recall are not changed by it.
+  The precision and recall are over **every** link the model proposed, while the app makes
+  only those at or above the review threshold (`apply.rs`; a link below it is not made):
+  the confidence table (**Threshold**, linking) is where to read what the app would do.
+  **Resuming**: a source is done when its extraction is recorded and, with linking on,
+  its last `linking` line is ok. One whose linking failed (an error, or the budget cap
+  reached before its request) or was left out by the earlier run (`--no-linking`) is run
+  again **whole** with the same `--out`, since linking needs the items of the curation,
+  which are not kept: it pays for all its steps again. `score` takes the last line of each
+  step, so the old lines are not scored twice, and their cost is not in its totals (it is
+  in the example's `spent` line). To add linking to a finished run, use a new folder; the
+  example says how many sources curated had their linking fail. `--no-linking` leaves the step out, for a run that can
   be compared with those of 3 and 6 December 2026, which had none; **it is on by default**,
   since the step is part of what the app does and of what a run should measure, and it
   adds one request per source with something to link (about 0.01 USD for Haiku and 0.1 USD
@@ -598,14 +614,21 @@ python3 -I evals/curator/evaluate.py score evals/curator/out/links-haiku
 cargo run -p trama-core --example curator_eval -- \
   --cases evals/curator/out/cases.json --out evals/curator/out/links-sonnet \
   --model claude-sonnet-5-5 --label claude-sonnet-5-5 --context 128000 \
-  --sources S21,S22,S23,S25,S26 --repeats 2 --price-in 2.20 --price-out 11.00 --max-cost-usd 4
+  --sources S21,S22,S23,S25,S26 --repeats 2 --price-in 2.20 --price-out 11.00 --max-cost-usd 5
 python3 -I evals/curator/evaluate.py score evals/curator/out/links-sonnet
 ```
 
 It is the whole pipeline again (extraction, filter, copies step and linking) on five
 sources, so it costs more than the run of the copies step (2.15 USD for four sources, Haiku
 ×3 and Sonnet ×1): about 0.5 USD for Haiku and 3.3 for Sonnet, whose second repeat doubles
-its share, from the costs recorded for that run. Linking alone, estimated without calling anything from the evaluation's
+its share, from the costs recorded for that run; the caps (1 and 5 USD) leave a wide
+margin over those estimates. The cap is checked before each request: once the spent total
+reaches it, the next requests are refused (`budget_exceeded`), the sources not reached fail
+and the one in progress fails from its next request on (if that is the copies step or
+the linking, the source is kept without it and its linking line is failed); the run ends
+having overshot by at most one request. Run again with the same `--out` and a larger cap
+to do the failed ones (the old lines are not scored, and their cost stays in the `spent`
+line, so give the new cap with that in mind). Linking alone, estimated without calling anything from the evaluation's
 token estimate of each source's request (the true new items and the known items, about
 22,400 input tokens in all, the five sources once) and a reply of at most about 100
 tokens per link: about 0.01 USD for Haiku ×3 and 0.12 USD for Sonnet ×2. The recorded
@@ -615,7 +638,8 @@ S26 has 18 known items and no link in its truth: every link made there is wrong.
 
 In each `summary.md`, write down under **Linking across sources**, per model: the
 precision, recall, F1, the F1 ignoring the relation and the recall of `closes`,
-`updates` and `replaces`, **Links to unknown ids** and **Links on unmatched items**; and
+`updates` and `replaces`, **Links to unknown ids**, **Links on unmatched items** and
+**of which to an expected target**; and
 per source (**Per source**, the linking F1) S21, S22, S23, S25 and S26.
 
 - [ ] `claude-haiku-5-5` ×3, `claude-sonnet-5-5` ×2: the table above, and the cost of the
@@ -935,7 +959,11 @@ of its sentences.
   says what the model was given: `truth` (the Python runner: the true new items), or
   `recorded` (the Rust curator: the items it recorded, #177), where a link on an item that
   matches no truth item is wrong and counted in "Links on unmatched items", and a link
-  whose item the extraction missed is a missed link. Do not compare the two.
+  whose item the extraction missed is a missed link. Do not compare the two. "Of which to
+  an expected target" counts the unmatched links to a known item the truth links this
+  source to: probably a right link on a copy. The precision and recall are over every
+  link proposed, the app makes only those at or above the threshold: read the confidence
+  table for that.
 - **Threshold**: every item is recorded, so what matters is how right the items at or
   above the threshold are, and that most items reach it. For links and assignments the
   threshold decides what the curator does on its own: a link below it is not made, an
