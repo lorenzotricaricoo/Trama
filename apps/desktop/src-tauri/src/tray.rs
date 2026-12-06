@@ -223,8 +223,7 @@ pub fn progress<R: Runtime>(app: &AppHandle<R>) {
 /// and the locale are ready.
 pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let icon = TrayIconBuilder::with_id(TRAY_ID)
-        .icon(Image::from_bytes(ICON)?)
-        .icon_as_template(true)
+        .icon_templated(Image::from_bytes(ICON)?)
         .show_menu_on_left_click(true)
         .build(app)?;
     let (sender, receiver) = channel();
@@ -363,13 +362,13 @@ fn update_all<R: Runtime>(
     let (menu, rows) = build_menu(app, l10n, &model)?;
     icon.set_menu(Some(menu))?;
     if recording_before != Some(model.recording) {
-        let png = if model.recording {
-            RECORDING_ICON
+        // The recording icon keeps its colour; the usual one is a template, drawn by the
+        // system in the colour of the menu bar.
+        if model.recording {
+            icon.set_icon(Some(Image::from_bytes(RECORDING_ICON)?))?;
         } else {
-            ICON
-        };
-        icon.set_icon(Some(Image::from_bytes(png)?))?;
-        icon.set_icon_as_template(!model.recording)?;
+            icon.set_icon_templated(Some(Image::from_bytes(ICON)?))?;
+        }
     }
     icon.set_title(icon_title(&model))?;
     icon.set_tooltip(Some(tooltip(l10n, &model)))?;
