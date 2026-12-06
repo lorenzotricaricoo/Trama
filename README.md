@@ -111,7 +111,7 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 
 | Platform | Status |
 |----------|--------|
-| macOS    | **0.2.5** — macOS 14.2 or later, Apple silicon |
+| macOS    | **0.2.6** — macOS 14.2 or later, Apple silicon |
 | Windows  | Planned |
 
 Next, in phase 3: a chat over everything Trama knows, with citations; a connection to

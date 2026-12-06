@@ -7,6 +7,14 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-06
+
+A patch release for long meetings: the curator folds about twice as many copies of what a
+meeting says again in other words, and the step that finds them costs half as much with
+Claude Haiku. Some copies still stay: finding the ones the model never points out is
+[#270](https://github.com/lorenzotricaricoo/Trama/issues/270). The library is not
+upgraded: 0.2.5 can still open it.
+
 ### Changed
 
 - A long meeting records fewer copies of what it says again in other words
@@ -574,6 +582,7 @@ the menu bar and audio retention are not there yet.
   providers (keys kept in the macOS Keychain) and data.
 - **App shell** with sidebar and command bar, in Italian and English.
 
+[0.2.6]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.6
 [0.2.5]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.5
 [0.2.4]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.4
 [0.2.3]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.3
