@@ -286,9 +286,13 @@ fn answer(library: &Library, request: &Request) -> Result<Answer, ApiError> {
 /// `text` from a source, on one line and as literal Markdown, with the matches of a search
 /// excerpt (between U+0002 and U+0003) in bold.
 pub(crate) fn excerpt_markdown(text: &str) -> String {
-    plain_markdown(text)
-        .replace(crate::storage::HIGHLIGHT_START, "**")
-        .replace(crate::storage::HIGHLIGHT_END, "**")
+    plain_markdown(text).replace(
+        [
+            crate::storage::HIGHLIGHT_START,
+            crate::storage::HIGHLIGHT_END,
+        ],
+        "**",
+    )
 }
 
 /// A search excerpt without its match marks, for `data`.
