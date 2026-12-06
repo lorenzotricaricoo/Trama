@@ -51,7 +51,8 @@ needs every word of the input, and a question has many words that say nothing:
 |---|---|
 | question as typed | the whole question to `search_knowledge` and `search_sources`, as the command bar sends it: every word must be there, as the start of a word |
 | content words, all of them | the question without its question and function words (a list in the test, Italian and English), to the same two functions |
-| content words, any of them | one search per word, merged and ranked by the rarity of the words each result has. It is not a function of the core: it stands in for an `OR` query, which the core does not offer (it turns every word it is given into a prefix term and requires all of them) |
+| content words, any of them | one search per word, merged and ranked by the rarity of the words each result has. It is not a function of the core: it stood in for an `OR` query, which the core did not offer before [#312](https://github.com/lorenzotricaricoo/Trama/issues/312), and it stays as the point of comparison |
+| core, any word | the whole question to `search_knowledge_any` and `search_sources_any` ([#312](https://github.com/lorenzotricaricoo/Trama/issues/312)): any of its words, ranked by FTS5 `bm25`, with the options of [Any word in the core](#any-word-in-the-core) |
 
 A search returns four lists: items, people, projects and sources. **Recall** is, of what a
 question expects, the share in the first 5 or 10 results of its kind. **Noise** is, of the
@@ -255,6 +256,165 @@ The cut of half the words does not tell these from a real answer.
   is not in these numbers.
 - This evaluation does not measure vectors, and nothing here says how many of these misses
   they would fix.
+
+## Any word in the core
+
+[#312](https://github.com/lorenzotricaricoo/Trama/issues/312) adds to the core a search for
+a question in plain words, next to the one of the search box, which does not change:
+`Library::search_knowledge_any` and `Library::search_sources_any`. The question is split
+into words as the index splits text (at anything that is not a letter or a digit, an
+apostrophe too), each word is quoted and matched as the start of a word, and the words are
+joined with `OR`, so any of them is enough. FTS5 ranks what it finds with `bm25`: a result
+with more of the rarer words, in a shorter text, comes first. Nothing typed reaches FTS5 as
+query syntax: `OR`, `NEAR(`, quotes, `*`, `^`, `:` and `-` become words or are split away.
+A source keeps its best 3 hits and is ranked by its best one. No schema, no tokenizer and
+no dependency changed.
+
+The options (`AnyWord`), each measured as its own row:
+
+| | option | what it does |
+|---|---|---|
+| (a) | none | every word of the question, `bm25` |
+| (b) | stop words left out | (a) without the words of one character and those of a list of 166 Italian and English articles, prepositions, pronouns, question words and forms of the auxiliary verbs (in the code, no dependency) |
+| (c) | word forms | (b), and a word of 4 characters or more loses one final vowel (`punti` → `punt`, `città` → `citt`), then is cut to at most 5 or 6 characters (`stimava` → `stima` with 5, `stimav` with 6), never under 3; it still matches as the start of a word. Tried with no cut, 6 and 5 |
+| (d) | titles first | (b), and a source whose title has words of the question comes before the others, the one with more of them first, as the search box does with a title that has every word |
+
+What (d) stands for: the issue asked for `bm25` weights for names and titles over the body
+text, and the tables have no such columns. Each FTS5 table indexes one column, `text`. In the
+index of the knowledge, names, other names and item texts are rows told apart by a column
+that is not indexed, and the results are already split by kind (projects and people match
+on names only, items on text only), so a weight between them would change no list. The
+titles of sources are not in any FTS5 table: the search box matches them with `LIKE`. A
+weight on titles would need a title column in the index, which is a schema change; (d)
+measures what putting titles first does without one.
+
+### Numbers
+
+The 33 questions with an answer, the same denominators as above. The first three rows are
+those of #287; "links" is the baseline with the links.
+
+| form | recall@5 | recall@10 | noise@5 | noise@10 | items in first 5 | items in first 10 | links: recall@10 | unanswerable: nothing back | unanswerable: nothing with half the words |
+|---|---|---|---|---|---|---|---|---|---|
+| question as typed (every word) | 5% | 5% | 0% | 0% | 2 of 43 | 2 of 43 | 6% | 6 of 6 | 6 of 6 |
+| content words, all of them | 19% | 19% | 10% | 10% | 8 of 43 | 8 of 43 | 24% | 6 of 6 | 6 of 6 |
+| content words, any of them (merged in the test) | 71% | 80% | 75% | 82% | 29 of 43 | 32 of 43 | 87% | 0 of 6 | 2 of 6 |
+| (a) core, any word, `bm25` | 68% | 80% | 81% | 89% | 28 of 43 | 31 of 43 | 86% | 0 of 6 | 1 of 6 |
+| **(b) (a) without stop words, the default** | **70%** | **82%** | **75%** | **82%** | **30 of 43** | **33 of 43** | **89%** | **0 of 6** | **2 of 6** |
+| (c) (b) + word forms, final vowel only | 71% | 81% | 76% | 84% | 29 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
+| (c) (b) + word forms, cut to 6 | 74% | 81% | 76% | 84% | 30 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
+| (c) (b) + word forms, cut to 5 | 77% | 81% | 75% | 84% | 30 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
+| (d) (b) + titles first | 70% | 82% | 75% | 82% | 30 of 43 | 33 of 43 | 86% | 0 of 6 | 2 of 6 |
+
+The default (b), by kind of question:
+
+| kind | questions | recall@5 | recall@10 | noise@5 | noise@10 | nothing back | links: recall@5 | links: recall@10 | links: noise@10 |
+|---|---|---|---|---|---|---|---|---|---|
+| fact | 5 | 70% | 90% | 86% | 89% | 0 | 70% | 100% | 88% |
+| decision | 4 | 94% | 100% | 77% | 88% | 0 | 94% | 100% | 88% |
+| change_over_time | 7 | 75% | 89% | 70% | 82% | 0 | 75% | 93% | 81% |
+| owner | 5 | 68% | 75% | 79% | 88% | 0 | 88% | 95% | 86% |
+| open_question | 4 | 95% | 95% | 75% | 86% | 0 | 95% | 95% | 86% |
+| person | 3 | 67% | 67% | 27% | 29% | 0 | 83% | 83% | 37% |
+| paraphrase | 5 | 30% | 55% | 94% | 93% | 0 | 30% | 55% | 93% |
+| unanswerable | 6 | - | - | - | - | 0 | - | - | - |
+| all with an answer | 33 | 70% | 82% | 75% | 82% | 0 | 75% | 89% | 82% |
+
+Of what the 33 questions expect, with (b): items 30 of 43 in the first 5 and 33 in the first
+10 (36 with the links), people 3 and 3 of 8 (6), sources 35 and 43 of 45 (44).
+
+What each variant changes, question by question (recall at 5, then at 10). A change carried
+by one or two questions of 33 is within what a different wording of the same questions
+would move, and is read as noise here:
+
+| variant | against | better | worse |
+|---|---|---|---|
+| (b) | the merge in the test (#287) | 4: Q03, Q12, Q15, Q28 | 4: Q02, Q13, Q14, Q20 |
+| (b) | (a) | 4: Q06, Q09, Q11, Q30 | 1: Q23 |
+| (c) final vowel only | (b) | 2: Q20, Q30 | 2: Q13, Q15 |
+| (c) cut to 6 | (b) | 4: Q06, Q20, Q30, Q32 | 2: Q13, Q15 |
+| (c) cut to 5 | (b) | 5: Q03, Q06, Q20, Q30, Q32 | 2: Q13, Q15 |
+| (d) | (b) | 1: Q14 | 2: Q12, Q15 |
+
+### What the numbers say
+
+- **The core's `bm25` does what the merge in the test did.** With the same words, (b) and the
+  stand-in of #287 are within 2 points everywhere (70% against 71% at 5, 82% against 80% at
+  10, the same noise), and they differ on 8 questions, 4 each way. The 80% that #287
+  measured was not an artefact of the merge.
+- **Stop words matter for the ranking, not for what is found.** (a) finds about as much at 10
+  (80%) but ranks worse: the noise at 10 goes from 82% to 89%, and 4 questions lose an
+  expected result from the first 5 or 10. `bm25` gives a common word a small weight, not
+  none, and a short text that has only "di" and "il" still comes up. (b) is the default.
+- **Word forms move results into the first 5, and cost a little at 10.** Cut to 5, they raise
+  recall at 5 from 70% to 77% and lower it at 10 from 82% to 81%, with 2 points more noise
+  at 10; the items found do not change (30 and 33 of 43), the gain is in sources (35 to 39
+  in the first 5). Q03 ("stimava") brings the transcript that says "la stima" into the
+  first 5; Q15
+  ("punti") does not find `S04-d1` ("un punto") any better, because "punt" also matches
+  every other item about points, and loses a source from the first 5. Q13 loses a source
+  from the first 10 (`segue` → `segu`, `tempo` → `temp` match more). What the cut breaks:
+  a short prefix matches unrelated words (`portale` → `porta`: porta, portare, portafoglio;
+  `move` → `mov`: movie), words of 3 characters are not touched (`ore` does not find `ora`),
+  and the rule knows nothing of irregular forms or of English (`stimava` is reached only
+  with a cut of 5). It is not the default: its gain is at 5 only, the cut was picked among
+  three tried on this set, and the noise it adds in a library of real size is not measured.
+  It stays an option.
+- **Titles first makes things worse.** One question better (Q14), two worse (Q12, Q15), and
+  the links lose 3 points at 10: in this set the titles of notes and documents repeat words
+  that their text has anyway, and putting them first pushes down sources that the ranking had
+  right. Off by default.
+- **Unanswerable questions still get results.** No variant returns nothing for any of the 6,
+  and the cut of half the words separates them no better than before (2 of 6 for (b)).
+  Telling "no answer" from a weak answer needs a cut on the score or a reading by a model,
+  and neither is here.
+
+### Honesty notes
+
+- The set is synthetic: 26 sources and 39 questions written for the evaluation, with items
+  worded as the truth words them. The numbers are measured on the same questions the
+  options were chosen on: the list of stop words was written by someone who had read them,
+  and the cuts of the word forms were picked after seeing the first results. Read the
+  choice of default as tuned on this set, not as proof on other questions.
+- With 33 questions, one question is 3 points of recall. Differences under about 5 points
+  ((b) against the merge, (c) at 10, (d)) say nothing either way.
+- Not checked: a library of real size (the noise of the word forms and of common words grows
+  with it), the speed of an `OR` query with many words on a large library (`bm25` ranks
+  every row that has any word), questions in other languages than Italian and English
+  (the stop words cover those two only), and the wiring of these functions into the local
+  API (`task_brief`, `search`), which comes after #285.
+
+### What is still missed
+
+With the default (b), 16 of 33 questions miss something in the first 10. By cause:
+
+- **Words that live in another record.** The owner of an action (Q17, Q19: Tommaso Rinaldi;
+  Q18: Federico) is found only through the action, which the links do; the role of a
+  person (Q28: who follows the IT of Valmora) is not indexed at all; Q23 finds the decision
+  that names Luca Galli and not the person, whose name is not in the question.
+- **Links the data does not have.** Q14 finds the requirement on the languages and not the
+  decision that took German away (`S18-d1`); Q21 does not find `S23-d6`.
+- **Different words for the same thing.** Q11 ("login") and the old decision "l'accesso al
+  portale avviene in SSO" (`S01-d1`, found only through the links); Q29 ("si collegano da
+  casa", "presentarsi in ufficio") and `S25-d2`; Q33 (payment at the till, loyalty balance)
+  finds nothing it expects.
+- **Another language.** Q32, in English, does not find `S23-d1` ("poi gli esteri a
+  gennaio"), and Q30 finds the Italian requirement (`S12-r1`, 8th) but not the English one
+  (`S24-r1`).
+- **Word forms.** Q15 does not find `S04-d1` ("un punto") among the items, with or without
+  the word forms.
+- **Found through the links only.** The person questions (Q26, Q27) miss an action the
+  person owns, and Q02 finds the decision (2nd) but not the meeting it was said in (`S13`);
+  the links bring all three into the first 10.
+
+Of these, only the word forms are a matter of the index. A stemming tokenizer would match
+them without the noise of a short prefix, but FTS5 ships only `porter`, which is English;
+an Italian one would be a tokenizer written in Rust and registered with SQLite, a stemmer
+crate (a new dependency), and a migration that rebuilds the three FTS5 tables of every
+library. The numbers do not ask for it: the crude cut finds nothing more in the first 10,
+moves 5 questions up into the first 5 and 2 down, and a stemmer would act on the same
+questions (Q03, Q15 and the like). The rest is
+paraphrase, another language, or knowledge kept in another record: what vectors would be
+measured against, and what the links already recover in part.
 
 ## What is not measured
 
