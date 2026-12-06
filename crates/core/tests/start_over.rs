@@ -1238,7 +1238,10 @@ fn a_local_api_file_left_behind_does_not_stop_it() {
     let mut setup = Setup::new();
     fill(&mut setup.library, &setup.clock);
     let root = setup.root();
-    for name in [trama_core::api::API_FILE, trama_core::api::API_FILE_TEMPORARY] {
+    for name in [
+        trama_core::api::API_FILE,
+        trama_core::api::API_FILE_TEMPORARY,
+    ] {
         std::fs::write(root.join(name), br#"{"v":1}"#).unwrap();
     }
     let trash = setup.trash();
