@@ -266,7 +266,9 @@ pub fn queue_curations(runner: &Runner, report: &ImportReport) {
     }
 }
 
-/// Like [`import_files`], storing the files into an open library.
+/// Test support, not used by the app: like [`import_files`], storing the files into an
+/// open library.
+#[doc(hidden)]
 pub fn import_into(library: &mut Library, paths: &[PathBuf]) -> Result<ImportReport, StorageError> {
     import_with(paths, |files| {
         files

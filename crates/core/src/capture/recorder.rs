@@ -399,10 +399,6 @@ impl Recording {
         self.start_ns
     }
 
-    pub fn meeting_id(&self) -> Id {
-        self.meeting_id
-    }
-
     /// Whether a capture thread failed ([`CaptureEvent::Failed`]): the recording stopped
     /// by itself, and waits for [`stop`](Self::stop) to finish the files.
     pub fn failed(&self) -> bool {

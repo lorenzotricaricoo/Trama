@@ -88,9 +88,6 @@ use prompt::{
 };
 use source::Line;
 
-/// The model recommended for the `extraction` task (spike #12).
-pub const RECOMMENDED_MODEL: &str = "claude-haiku-5-5";
-
 /// Longest extraction reply asked for, in tokens; less when the model's output limit, or
 /// a quarter of its context window, is smaller.
 pub const EXTRACTION_OUTPUT_TOKENS: u32 = 8192;
