@@ -44,7 +44,7 @@ fakeCore(
           title: 'Roles',
           body: core.body,
           versionNumber: 2,
-          occurredAt: Date.UTC(2026, 10, 27, 9, 40),
+          occurredAt: new Date(2026, 10, 27, 9, 40).getTime(),
           createdAt: 0,
           updatedAt: 0,
           name: 'Roles',

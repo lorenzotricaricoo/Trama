@@ -90,7 +90,7 @@ function meeting(overrides: Partial<Meeting> = {}): Meeting {
   return {
     id: MEETING_ID,
     title: 'Roadmap sync',
-    occurredAt: Date.UTC(2026, 10, 28, 14, 0),
+    occurredAt: new Date(2026, 10, 28, 14, 0).getTime(),
     status: 'ready',
     durationMs: 48 * 60_000,
     errorCode: null,

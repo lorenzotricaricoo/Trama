@@ -67,7 +67,13 @@ fakeCore(core, (cmd, args) => {
   }
 });
 
-const NOV = (day: number) => Date.UTC(2026, 10, day, 10, 0);
+const NOV = (day: number) => new Date(2026, 10, day, 10, 0).getTime();
+/** The local day of a time as `2026-11-12`: the days of the tests are local, as the app's. */
+const isoDay = (at: number) => {
+  const date = new Date(at);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+};
 
 const KICKOFF = sourceRow(NOV(12), {
   id: 'kickoff',
@@ -805,7 +811,7 @@ describe('Brief', () => {
     const text = projectBrief(page(), {
       t,
       sourceName: (source) => source.title,
-      day: (at) => (typeof at === 'string' ? at : new Date(at).toISOString().slice(0, 10)),
+      day: (at) => (typeof at === 'string' ? at : isoDay(at)),
     });
     expect(text).toBe(
       [
@@ -885,7 +891,7 @@ describe('Lists and counts from the core', () => {
     const text = projectBrief(unlisted(), {
       t,
       sourceName: (source) => source.title,
-      day: (at) => (typeof at === 'string' ? at : new Date(at).toISOString().slice(0, 10)),
+      day: (at) => (typeof at === 'string' ? at : isoDay(at)),
     });
     expect(text).toContain('OAuth for the SSO');
     expect(text).not.toContain('Passwords for the portal');
