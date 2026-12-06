@@ -7,6 +7,18 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
+### Changed
+
+- A long meeting records fewer copies of what it says again in other words
+  ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)). The curator now folds
+  a copy the model is fairly sure of, not only one it is very sure of, and no longer keeps
+  two copies apart only because one of them adds a negated aside ("never by default"),
+  says a word like "every" twice, or says "minimum" in another form. On the replies of the
+  last measured run it folds two to three times as many copies, with no item lost; a new
+  run will confirm it.
+- The step that finds those copies no longer pays twice for a long reply with Claude
+  Haiku: its reply had room for too little and was asked again with more.
+
 ## [0.2.5] - 2026-12-06
 
 A patch release that makes the curator safer and a little tidier: what a meeting or a
