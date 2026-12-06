@@ -1084,46 +1084,62 @@ same number of pairs (the weighted words found two more copies for Haiku and thr
 for Sonnet at about 70 pairs, and make a pair depend on the other items of the source), so
 the simplest is kept.
 
-The copies are the scoring's, at or above 0.8, summed over the repeats (Haiku ×3, Sonnet
-×2): **same kind** have a partner of their kind (the others, a copy recorded as another
-kind, no finder of pairs of one kind can find); **found** at a cut, a pair at or above it
-joins the copy and its partner. **Pairs** is per source and repeat (the yes/no questions);
-**no** the pairs that are not a copy and its partner, what the model would have to refuse
-(in brackets, two items matching two truth items).
+The copies are the scoring's, at or above 0.8. **Copy counts are copy instances summed
+over the repeats** (Haiku ×3, Sonnet ×2: a copy left in three repeats counts three times);
+per run that is about 21 copies for Haiku and 46 for Sonnet over the four sources. **Same
+kind**: the copy has a partner (the recorded item that took the truth item it says
+again), or another copy of the same truth item, of its own kind; the others, recorded as
+another kind, no finder of pairs of one kind can find. **Found** at a cut: a pair at or
+above it joins the copy with its partner or with another copy of the same truth item (a
+"yes" folds one copy either way). **Never named**: the model of the copies step put the
+copy in no group of its reply (`parsed.groups`; a failed step named none); its "found"
+column counts, out of all the copies never named, those a pair at the cut finds.
+**Pairs**, **yes** and **no** are per source and repeat (the questions one run would
+ask): yes when the pair joins a copy and its partner, or two copies of the same truth
+item; no when its items match two different truth items; **other** for the rest, a pair
+with an item that matches no truth item and is no copy of the other (a wrong item, or a
+copy of another truth item), where the truth cannot say.
 
-| Model | Source | Copies: same kind / all | Found at 0.3 / 0.4 / 0.5 | Pairs at 0.3 / 0.4 / 0.5 | No at 0.3 / 0.4 / 0.5 |
-|---|---|---|---|---|---|
-| `claude-haiku-5-5` ×3 | S21 | 15 / 22 | 13 / 9 / 5 | 26.3 / 15 / 10.3 | 11.7 (3.3) / 3.3 (1.7) / 1 (1) |
-| `claude-haiku-5-5` ×3 | S22 | 16 / 18 | 7 / 5 / 5 | 24.3 / 12.3 / 8 | 12.7 (4) / 2.7 (1.3) / 1.3 (0.3) |
-| `claude-haiku-5-5` ×3 | S23 | 0 / 4 | 0 / 0 / 0 | 9.7 / 2.7 / 1.3 | 8 (5) / 1.7 (1.3) / 0.3 (0) |
-| `claude-haiku-5-5` ×3 | S25 | 16 / 18 | 14 / 13 / 10 | 67.7 / 37.7 / 20.3 | 45.7 (23) / 18.3 (6.7) / 8.7 (1.7) |
-| `claude-haiku-5-5` ×3 | all | 47 / 62 | 34 / 27 / 20 | 128 / 67.7 / 40 | 78 (35.3) / 26 (11) / 11.3 (3) |
-| `claude-sonnet-5-5` ×2 | S21 | 15 / 21 | 13 / 8 / 7 | 24 / 13.5 / 8 | 11 (5) / 5.5 (4) / 2.5 (2) |
-| `claude-sonnet-5-5` ×2 | S22 | 11 / 14 | 8 / 7 / 6 | 11.5 / 7.5 / 5.5 | 4 (1) / 2 (0.5) / 0.5 (0) |
-| `claude-sonnet-5-5` ×2 | S23 | 4 / 10 | 0 / 0 / 0 | 17.5 / 5 / 1.5 | 14 (7.5) / 4 (3) / 1.5 (1) |
-| `claude-sonnet-5-5` ×2 | S25 | 31 / 47 | 28 / 26 / 18 | 78.5 / 40 / 22.5 | 53 (19) / 19 (7) / 8 (1) |
-| `claude-sonnet-5-5` ×2 | all | 61 / 92 | 49 / 41 / 31 | 131.5 / 66 / 37.5 | 82 (32.5) / 30.5 (14.5) / 12.5 (4) |
+| Model | Source | Copies: all / same kind | Never named: all / same kind | Found at 0.3 / 0.4 / 0.5 | Never named, found at 0.3 / 0.4 / 0.5 | Pairs at 0.3 / 0.4 / 0.5 | At 0.4, yes: copy and partner / two copies | At 0.4, no: two facts / other |
+|---|---|---|---|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | S21 | 22 / 17 | 8 / 8 | 13 / 9 / 5 | 6 / 5 / 3 | 26.3 / 15 / 10.3 | 11.7 / 0.3 | 1.7 / 1.3 |
+| `claude-haiku-5-5` ×3 | S22 | 18 / 16 | 10 / 8 | 8 / 5 / 5 | 5 / 4 / 4 | 24.3 / 12.3 / 8 | 9.7 / 0.7 | 1.3 / 0.7 |
+| `claude-haiku-5-5` ×3 | S23 | 4 / 0 | 4 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 9.7 / 2.7 / 1.3 | 1 / 0.3 | 1.3 / 0 |
+| `claude-haiku-5-5` ×3 | S25 | 18 / 18 | 11 / 11 | 14 / 13 / 10 | 7 / 6 / 5 | 67.7 / 37.7 / 20.3 | 19.3 / 5.3 | 6.7 / 6.3 |
+| `claude-haiku-5-5` ×3 | all | 62 / 51 | 33 / 27 | 35 / 27 / 20 | 18 / 15 / 12 | 128 / 67.7 / 40 | 41.7 / 6.7 | 11 / 8.3 |
+| `claude-sonnet-5-5` ×2 | S21 | 21 / 17 | 10 / 9 | 13 / 8 / 7 | 6 / 3 / 3 | 24 / 13.5 / 8 | 8 / 0.5 | 4 / 1 |
+| `claude-sonnet-5-5` ×2 | S22 | 14 / 12 | 12 / 11 | 9 / 8 / 7 | 8 / 7 / 6 | 11.5 / 7.5 / 5.5 | 5.5 / 1 | 0.5 / 0.5 |
+| `claude-sonnet-5-5` ×2 | S23 | 10 / 6 | 7 / 6 | 0 / 0 / 0 | 0 / 0 / 0 | 17.5 / 5 / 1.5 | 1 / 1 | 3 / 0 |
+| `claude-sonnet-5-5` ×2 | S25 | 47 / 41 | 25 / 22 | 35 / 32 / 26 | 19 / 16 / 12 | 78.5 / 40 / 22.5 | 21 / 5 | 7 / 7 |
+| `claude-sonnet-5-5` ×2 | all | 92 / 76 | 54 / 48 | 57 / 48 / 40 | 33 / 26 / 21 | 131.5 / 66 / 37.5 | 35.5 / 7.5 | 14.5 / 8.5 |
 
-- **The finder sees copies the model never named.** Of the copies at or above 0.8, the
-  model of the copies step named in no group 35 of 62 (Haiku) and 55 of 92 (Sonnet); 27
-  and 34 of those are of one kind. At 0.4 the finder finds 15 of Haiku's 27 and 20 of
-  Sonnet's 34 (at 0.3, 18 and 25; at 0.5, 12 and 15). The others it finds the model had
-  named in a group that the confidence or another check refused; a "yes" to the same pair
-  would meet the same checks.
-- **What it cannot reach**: a quarter to a third of the copies are of another kind (15 of
-  62, 31 of 92), and the copies of one kind that share few words fall below every cut
+At 0.3 the "no" side over the four sources is 35.3 two facts and 33 other (Haiku), 32.5 and
+37.5 (Sonnet); at 0.5, 3 and 2.3, 4 and 3.5.
+
+- **The finder sees copies the model never named.** The model of the copies step named in
+  no group 33 of Haiku's 62 copies and 54 of Sonnet's 92: about 55 to 60% (53% and 59%), a
+  bit under the "about two thirds" of the issue. 27 and 48 of those are of one kind.
+- **The realistic gain is the copies found that were never named**: those named and found
+  were in a group that the confidence or another check refused, and a "yes" to the same
+  pair would meet the same checks. At 0.4 that is 15 of the 51 copies of one kind left
+  (Haiku, 29%) and 26 of 76 (Sonnet, 34%); at 0.3, 18 and 33; at 0.5, 12 and 21. Against
+  all the copies left, 15 of 62 and 26 of 92 at 0.4.
+- **What it cannot reach**: about a sixth of the copies are of another kind (11 of 62,
+  16 of 92), and the copies of one kind that share few words fall below every cut
   ("Decidere sui duplicati" and "Preparare l'elenco dei codici duplicati", "Cosa succede ai
   punti in caso di reso?" and "Come gestire i punti quando un cliente restituisce un
   prodotto").
 - **The cost in questions**: at 0.4, about 68 (Haiku) and 66 (Sonnet) pairs per repeat
-  over the four sources, 38 to 40 of them on S25; about four in ten are not copies, and
-  one in six (Haiku) to one in five (Sonnet) joins two truth items ("Aprire la richiesta
-  alla sicurezza per la connessione" and "… per i gruppi", "Inviare a Tommaso i profili"
-  and "Inviare il riassunto"). At 0.3 the questions about double for a fifth to a quarter
-  more copies found; at 0.5 they fall by two fifths and a quarter of the copies found is
-  lost. On S23, the control, the finder finds no copy (Haiku left none of one kind) and
-  asks 3 to 5 questions per repeat at 0.4 (10 to 18 at 0.3), most of them to be answered
-  "no".
+  over the four sources, 38 to 40 of them on S25. About seven in ten (Haiku) and two in
+  three (Sonnet) are a "yes"; one in six (11 of 67.7) and one in five (14.5 of 66) join two
+  truth items ("Aprire la richiesta alla sicurezza per la connessione" and "… per i
+  gruppi", "Inviare a Tommaso i profili" and "Inviare il riassunto"); about one in eight is
+  other. A first count of this record put the pairs of two copies of the same truth item
+  among those to answer "no" (26 and 30.5 at 0.4): they are a "yes", and the "no" side is
+  the two facts alone. At 0.3 the questions about double for a fifth to a third more copies
+  found, and the two facts grow two to three times; at 0.5 they fall by two fifths, and a
+  sixth to a quarter of the copies found is lost. On S23, the control, the finder finds no copy and asks 3 to
+  5 questions per repeat at 0.4 (10 to 18 at 0.3), about half of them on two facts.
 - **The truth is the scoring's**: about a third of its copies are matcher errors or
   relations the step should not fold ([above](#the-copies-step-6-december-2026-235));
   among those found here is the first day of January's hires on two dates ("lunedì 11

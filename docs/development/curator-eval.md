@@ -541,14 +541,20 @@ cargo run -p trama-core --example curator_refold -- --pairs \
 python3 -I evals/curator/evaluate.py pairs evals/curator/out/pairs-haiku --cuts 0.3,0.4,0.5
 ```
 
-Per model, cut and source: the copies at or above the threshold left after the step (the
-scoring's copies, [What it measures](#what-it-measures)), those with a partner of their
-own kind (the recorded item that took the truth item the copy says again: the only ones a
-finder of pairs of one kind can find) and those a pair at the cut finds; of those found,
-the ones the model of the copies step named in no group; and, per source and repeat, the
-pairs at the cut (the yes/no questions), those that join a copy and its partner, and the
-rest, which the model would have to answer "no" (in brackets, the pairs of items that
-match two truth items). What it cannot show: what a model would answer to each question,
+Per model, cut and source, counted as copy instances summed over the repeats (a copy left
+in three repeats counts three times): the copies at or above the threshold left after the
+step (the scoring's copies, [What it measures](#what-it-measures)); those of one kind,
+whose partner (the recorded item that took the truth item the copy says again) or another
+copy of the same truth item is of their own kind, the only ones a finder of pairs of one
+kind can find; and those a pair at the cut finds, joining the copy with its partner or
+with another copy of the same truth item. Then the copies never named: all those the model
+of the copies step put in no group of its reply (`parsed.groups`, read through the line's
+labels; a failed step named none), those of one kind, and those a pair at the cut finds,
+out of all the copies never named. Then, per source and repeat, the pairs at the cut (the
+yes/no questions), split into those where "yes" is right (a copy and its partner, two
+copies of the same truth item), those where "no" is (items that match two different truth
+items) and the other pairs (an item that matches no truth item and is no copy of the
+other), where the truth cannot say. What it cannot show: what a model would answer to each question,
 and whether folding on a "yes", through the checks of the copies step, would join two
 facts. The numbers on the runs of 6 December are in the [calibration
 record](../adr/0009-curator-pipeline.md#candidate-pairs-found-by-code-6-december-2026-270).
