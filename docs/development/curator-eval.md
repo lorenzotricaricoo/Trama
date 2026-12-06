@@ -90,7 +90,7 @@ not measured by those runs, which had no linking step; the example has it now an
 | `curator_eval/` | Dataset, prompt building, HTTP client, mock provider, runner, matching, scoring |
 | `prompts/`, `schemas/` | One prompt and one JSON schema per step |
 | `data/projects.json` | The four fictional projects the assignment chooses from |
-| `data/sources/`, `data/truth/` | 25 sources and their ground truth |
+| `data/sources/`, `data/truth/` | 26 sources and their ground truth |
 | `data/questions.json` | The questions of the [search evaluation](search-eval.md), checked against the truth by `validate` |
 | `data/pages/` | Page-writing cases: the input of a page and its ground truth ([Page writing](#page-writing)) |
 | `prices.json` | Prices per model, for the budget guard and the cost columns |
