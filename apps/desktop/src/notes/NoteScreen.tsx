@@ -64,7 +64,7 @@ interface NoteScreenProps {
   onOpenProject?: (projectId: string) => void;
   onOpenPerson?: (personId: string) => void;
   /** Moves the note to the trash (the "…" menu), once it exists. */
-  onTrash?: (target: TrashTarget) => void;
+  onTrash: (target: TrashTarget) => void;
 }
 
 const noop = () => undefined;
@@ -404,7 +404,7 @@ export default function NoteScreen({
         <span className="note-status" data-status={status}>
           {statusText}
         </span>
-        {noteId !== undefined && onTrash && (
+        {noteId !== undefined && (
           <SourceMenu
             onTrash={() =>
               onTrash({ id: noteId, kind: 'note', shownName: title.trim() || loaded?.name })

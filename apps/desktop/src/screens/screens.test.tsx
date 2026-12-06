@@ -52,6 +52,7 @@ function show(id: 'project' | 'people', navigation: Navigation) {
       jobs={[]}
       onNotice={vi.fn()}
       projects={{ list: [], failed: false, retry: vi.fn() }}
+      onTrash={vi.fn()}
     />,
   );
 }
@@ -68,6 +69,7 @@ function App() {
         jobs={[]}
         onNotice={vi.fn()}
         projects={{ list: [], failed: false, retry: vi.fn() }}
+        onTrash={vi.fn()}
       />
     </>
   );
