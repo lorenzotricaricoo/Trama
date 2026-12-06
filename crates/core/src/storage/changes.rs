@@ -58,6 +58,16 @@ struct Table {
     aliases: Option<(&'static str, &'static str)>,
 }
 
+impl Table {
+    /// Whether a change may write `key`, which then goes into SQL as a column name: the
+    /// one check for every path that writes fields, from a request or from the history.
+    fn allows(&self, key: &str, creating: bool) -> bool {
+        self.mutable.contains(&key)
+            || (creating && self.create_only.contains(&key))
+            || (key == ALIASES && self.aliases.is_some())
+    }
+}
+
 fn table(kind: TargetKind) -> &'static Table {
     match kind {
         TargetKind::Project => &Table {
@@ -905,12 +915,7 @@ fn write(
         ),
     };
 
-    let allowed = |key: &str, creating: bool| {
-        table.mutable.contains(&key)
-            || (creating && table.create_only.contains(&key))
-            || (key == ALIASES && table.aliases.is_some())
-    };
-    if let Some(key) = after.keys().find(|key| !allowed(key, creating)) {
+    if let Some(key) = after.keys().find(|key| !table.allows(key, creating)) {
         return Err(if table.create_only.contains(&key.as_str()) {
             StorageError::Invalid("this field is set when the record is created")
         } else {
@@ -1309,6 +1314,12 @@ fn revert(conn: &Connection, now: Timestamp, change: &Change) -> Result<(Fields,
             }
         }
         Some(before) => {
+            // The names come from the stored change: refuse one `write()` would refuse
+            // (an update never creates), before any of them goes into SQL.
+            let table = table(change.target_kind);
+            if change.after.keys().any(|key| !table.allows(key, false)) {
+                return Err(StorageError::Invalid("unknown field"));
+            }
             let current = read_fields(
                 conn,
                 change.target_kind,
@@ -1695,6 +1706,102 @@ mod tests {
             .apply_change(NewChange::assign(Actor::User, source, c, None))
             .unwrap();
         assert_eq!(single_project(&library.conn, source).unwrap(), Some((c, c)));
+    }
+
+    #[test]
+    fn undo_refuses_a_stored_field_write_would_refuse() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        let mut fields = Fields::new();
+        fields.insert("name".into(), "A".into());
+        let project = library
+            .apply_change(NewChange::create(Actor::User, TargetKind::Project, fields))
+            .unwrap()
+            .applied()
+            .unwrap()
+            .target_id;
+        let rename = |library: &mut Library| {
+            let mut fields = Fields::new();
+            fields.insert("name".into(), "B".into());
+            library
+                .apply_change(NewChange::update(
+                    Actor::User,
+                    TargetKind::Project,
+                    project,
+                    fields,
+                ))
+                .unwrap()
+                .applied()
+                .unwrap()
+                .id
+        };
+        let row = |library: &Library| -> (String, i64, i64) {
+            library
+                .conn
+                .query_row(
+                    "SELECT name, created_at, updated_at FROM project WHERE id = ?1",
+                    [project.to_string()],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap()
+        };
+
+        // A change row edited in the library file: a real column outside the allowlist,
+        // holding its current value so that undo would write `before` into it.
+        let change = rename(&mut library);
+        let (_, created_at, _) = row(&library);
+        library
+            .conn
+            .execute(
+                "UPDATE change SET after = json_set(after, '$.created_at', ?2),
+                                   before = json_set(before, '$.created_at', 0)
+                 WHERE id = ?1",
+                params![change.to_string(), created_at],
+            )
+            .unwrap();
+        let untouched = row(&library);
+        let err = library.undo_change(change).unwrap_err();
+        assert!(
+            matches!(err, StorageError::Invalid("unknown field")),
+            "{err}"
+        );
+        assert_eq!(row(&library), untouched);
+        assert_eq!(
+            load_change(&library.conn, change).unwrap().state,
+            ChangeState::Applied
+        );
+
+        // A name with a quote, which would end the quoted identifier.
+        library
+            .conn
+            .execute(
+                "UPDATE change SET after = json_object('name', 'B', 'name\" = 1, \"text', 1),
+                                   before = json_object('name', 'A')
+                 WHERE id = ?1",
+                [change.to_string()],
+            )
+            .unwrap();
+        let err = library.undo_change(change).unwrap_err();
+        assert!(
+            matches!(err, StorageError::Invalid("unknown field")),
+            "{err}"
+        );
+        assert_eq!(row(&library), untouched);
+
+        // An untouched change still undoes and redoes.
+        library
+            .conn
+            .execute(
+                "UPDATE change SET after = json_object('name', 'B'),
+                                   before = json_object('name', 'A')
+                 WHERE id = ?1",
+                [change.to_string()],
+            )
+            .unwrap();
+        library.undo_change(change).unwrap();
+        assert_eq!(row(&library).0, "A");
+        library.redo_change(change).unwrap();
+        assert_eq!(row(&library).0, "B");
     }
 
     #[test]
