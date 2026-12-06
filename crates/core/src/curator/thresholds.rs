@@ -101,12 +101,6 @@ pub fn is_calibrated(model_id: &str) -> bool {
     calibration(model_id).is_some()
 }
 
-/// The ids of the calibrated models. Settings asks about each listed model instead
-/// ([`is_calibrated`]), so decorated ids count too.
-pub fn calibrated_models() -> Vec<&'static str> {
-    CALIBRATIONS.iter().map(|c| c.model_id).collect()
-}
-
 /// The model recommended for each task by the calibration runs (ADR 0009, "Models"). The
 /// interface names it and proposes it when a provider offers it, also as
 /// `claude-haiku-5-5*` ([`is_recommended`]).
@@ -158,10 +152,6 @@ mod tests {
             0.8
         ));
         assert!(!applies_on_its_own("other", ReviewKind::Assignment, 0.89));
-        assert_eq!(
-            calibrated_models(),
-            ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
-        );
     }
 
     #[test]

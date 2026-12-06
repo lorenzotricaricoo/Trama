@@ -41,11 +41,11 @@ const DETAIL_CHARS: usize = 300;
 const MESSAGE_OVERHEAD_TOKENS: u32 = 8;
 
 /// How many times a truncated reply is asked again with twice the output limit.
-pub const MAX_OUTPUT_RAISES: u32 = 2;
+pub(crate) const MAX_OUTPUT_RAISES: u32 = 2;
 
 /// Largest output limit a truncated reply is asked again with when the model's own
 /// limit is unknown. A model that refuses it (HTTP 400) fails the call as `truncated`.
-pub const UNKNOWN_OUTPUT_CEILING: u32 = 16_384;
+pub(crate) const UNKNOWN_OUTPUT_CEILING: u32 = 16_384;
 
 /// How often and how long to retry.
 #[derive(Debug, Clone, PartialEq, Eq)]

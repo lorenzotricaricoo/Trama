@@ -198,8 +198,10 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Stores a transcription of a meeting as a new, sealed version with its segments
-    /// (in order). It becomes the current version.
+    /// Test support, not used by the app: stores a transcription of a meeting as a new,
+    /// sealed version with its segments (in order). It becomes the current version. The
+    /// app stores a transcription through [`Self::complete_transcription`].
+    #[doc(hidden)]
     pub fn add_transcription(
         &mut self,
         meeting_id: Id,

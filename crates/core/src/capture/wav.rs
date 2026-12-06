@@ -92,11 +92,6 @@ impl WavWriter {
         self.data_bytes / (u64::from(self.format.channels) * 4)
     }
 
-    /// Frames that still fit in the file.
-    pub fn remaining_frames(&self) -> u64 {
-        (self.max_data_bytes - self.data_bytes) / (u64::from(self.format.channels) * 4)
-    }
-
     /// Appends interleaved samples (whole frames). Fails with `FileTooLarge` past the
     /// WAV size limit, without writing anything.
     pub fn write(&mut self, samples: &[f32]) -> io::Result<()> {
@@ -214,7 +209,10 @@ pub fn repair_wav(path: &Path) -> Result<WavInfo> {
     inspect(path)
 }
 
-/// Reads all the samples of a WAV written by [`WavWriter`], interleaved.
+/// Test support, not used by the app: reads all the samples of a WAV written by
+/// [`WavWriter`], interleaved, so the tests and the capture example can check what was
+/// recorded.
+#[doc(hidden)]
 pub fn read(path: &Path) -> Result<(StreamFormat, Vec<f32>)> {
     let info = inspect(path)?;
     let bytes = std::fs::read(path).map_err(|e| invalid(path, &e.to_string()))?;
@@ -292,7 +290,6 @@ mod tests {
         let path = dir.path().join("a.wav");
         let mut w = WavWriter::create_with_limit(&path, MONO, 40).unwrap();
         w.write(&[0.0; 8]).unwrap();
-        assert_eq!(w.remaining_frames(), 2);
         let err = w.write(&[0.0; 4]).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::FileTooLarge);
         assert_eq!(w.frames(), 8);
