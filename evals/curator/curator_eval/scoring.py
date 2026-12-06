@@ -30,6 +30,14 @@ Linking (decisions and actions, oracle input: see dataset.linking_case)
     pair    = same, ignoring the relation (the right items were linked);
     recall per relation (closes / updates / replaces) on the expected links.
     A failed linking call counts every expected link of that source as missed.
+Linking over what the curator recorded (#177: the line of the Rust curator has
+``input: "recorded"``, see ``recorded_links``)
+    the model is given the items the curator recorded and the known items of the case, not
+    the truth's new items; a link names a recorded item (``"actions:3"``, as the copies line
+    does), which counts as the truth item it matches. The same triples, then: a link on an
+    item that matches no truth item is wrong (and counted apart, ``unmatched``), a truth
+    link whose item the extraction missed, or lost to the filter or a fold, is missed. So it
+    measures the extraction and the linking together, which the oracle input does not.
 
 Confidence usefulness (``threshold_row``): for each threshold t, among items with a
 confidence,
@@ -315,6 +323,53 @@ def truth_of_preds(kept: dict, results: dict, preds: dict) -> dict:
     return out
 
 
+def kept_indices(kept: dict, preds: dict, applied: list[dict]) -> dict:
+    """For each type, the extraction index of each item ``after_copies`` leaves, in its order
+    (``kept`` as before ``after_copies``, ``applied`` the copies line's)."""
+    gone = {(a["copy"][0], a["copy"][1]) for a in applied}
+    out = {}
+    for typ, items in kept.items():
+        ids = {id(p) for p in items}
+        out[typ] = [i for i, p in enumerate(preds.get(typ, [])) if id(p) in ids and (typ, i) not in gone]
+    return out
+
+
+def truth_of_kept(indices: dict, results: dict) -> dict:
+    """The truth item each item left after the copies step matched, optional ones included:
+    ``(type, index in the extraction) -> (type, truth index)``."""
+    out = {}
+    for typ, res in results.items():
+        for i, j in [(i, j) for i, j, _, _ in res.pairs] + list(res.optional_pairs):
+            out[(typ, indices[typ][i])] = (typ, j)
+    return out
+
+
+def recorded_links(parsed: dict | None, case: dict, matched: dict,
+                   truth: dict) -> tuple[dict | None, dict, int, int]:
+    """The links of a linking line over the recorded items (``input: "recorded"``) in the
+    truth's ids, to score as ``score_links`` does: each ``new_id`` (``"<type>:<index in the
+    extraction>"``) becomes the id of the truth item that item matched (``matched``, see
+    ``truth_of_kept``), or ``unmatched <new_id>`` when it matched none. Returns the links,
+    the case with those unmatched ids among its new items (so they are wrong links, not
+    unknown ids), how many links were on an unmatched item, and how many of those link to a
+    known item the truth links a truth item of this source to: probably a link on a copy of
+    the item that should be linked (a copy the matcher did not pair with it), which scores as a
+    false link and a missed one though the link is right. Counted apart, never as right."""
+    if parsed is None:
+        return None, case, 0, 0
+    expected = {known for _, known, _ in case["links"] + case["optional"]}
+    links, extra, on_copies = [], [], 0
+    for link in parsed.get("links", []):
+        typ, _, index = link["new_id"].partition(":")
+        found = matched.get((typ, int(index))) if index.isdigit() else None
+        new_id = truth["entities"][found[0]][found[1]]["id"] if found else f"unmatched {link['new_id']}"
+        if not found:
+            extra.append({"id": new_id})
+            on_copies += link["known_id"] in expected
+        links.append(dict(link, new_id=new_id))
+    return {"links": links}, dict(case, new=case["new"] + extra), len(extra), on_copies
+
+
 def judge_copy(copy: list, into: list, matched: dict, preds: dict, truth: dict) -> str:
     """Whether a proposed copy (``[type, index]`` in the extraction) is a copy of the item
     it would go into, by the truth: ``same`` when that item matches a truth item and the copy
@@ -422,6 +477,7 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
             for s in sources:
                 sid, truth = s["id"], s["truth"]
                 lat = cost = 0.0
+                final_matched = {}  # (type, index in the extraction) -> (type, truth index)
                 have_any = False
                 for task in RECORDED_TASKS:
                     c = latest.get((model, sid, rep, task))
@@ -497,6 +553,7 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                             stp, sfp, sfn = stp + res.tp, sfp + res.fp, sfn + res.fn
                     before = count_items(kept_items, kept_results, truth, t)
                     now = before
+                    indices = kept_indices(kept_items, all_preds, [])
                     cc = latest.get((model, sid, rep, "copies"))
                     two_facts = gone = 0
                     if cc is not None and not cc.get("labels"):
@@ -531,12 +588,14 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                         stepped["refused"] += step.get("refused") or 0
                         if cc.get("applied"):
                             right_before = right_truth(kept_results)
+                            indices = kept_indices(kept_items, all_preds, cc["applied"])
                             kept_items = after_copies(kept_items, all_preds, cc["applied"])
                             kept_results = {typ: match_type(typ, items, truth["entities"][typ], names)
                                             for typ, items in kept_items.items()}
                             now = count_items(kept_items, kept_results, truth, t)
                             gone = len(right_before - right_truth(kept_results))
                         stepped["right_gone"] += gone
+                    final_matched = truth_of_kept(indices, kept_results)
                     for k, v in now.items():
                         recorded[k] += v
                     for k in ("recorded", "right", "copies", "copies_at_or_above"):
@@ -552,7 +611,13 @@ def score_run(calls: list[dict], sources: list[dict], linking_cases: dict | None
                 case = linking_cases.get(sid)
                 cl = latest.get((model, sid, rep, "linking"))
                 if case and cl is not None:
-                    lr = score_links(cl.get("parsed") if cl.get("ok") else None, case)
+                    parsed, shown = (cl.get("parsed") if cl.get("ok") else None), case
+                    if cl.get("input") == "recorded":
+                        parsed, shown, unmatched, on_copies = recorded_links(parsed, case, final_matched, truth)
+                        lk["recorded"] += 1
+                        lk["unmatched"] += unmatched
+                        lk["unmatched_expected"] += on_copies
+                    lr = score_links(parsed, shown)
                     for k in ("tp", "fp", "fn", "tp_pair", "fp_pair", "fn_pair", "absorbed", "invalid"):
                         lk[k] += lr[k]
                     lk["cases"] += 1
@@ -728,6 +793,10 @@ def _aggregate(per_rep: list[dict]) -> dict:
         "by_rel": {rel: _mean_range([x["by_rel"][rel] for x in lks]) for rel in RELATION_NAMES},
         "cases": lks[0]["counts"]["cases"],
         "invalid": sum(x["counts"].get("invalid", 0) for x in lks),
+        # The input of the step: the truth's new items, or the items the curator recorded.
+        "input": "recorded" if any(x["counts"].get("recorded") for x in lks) else "truth",
+        "unmatched": sum(x["counts"].get("unmatched", 0) for x in lks),
+        "unmatched_expected": sum(x["counts"].get("unmatched_expected", 0) for x in lks),
     }
     recs = [r["recorded"] for r in per_rep if r["recorded_complete"]]
     agg["recorded"] = {k: _mean_range([r.get(k, 0) for r in recs])
@@ -816,19 +885,28 @@ def markdown_summary(scores: dict, title: str = "Curator evaluation — results"
             L.append(f"| {m} | {typ} | {_mr(b['p'])} → {_mr(f['p'])} | {_mr(b['r'])} → {_mr(f['r'])} | "
                      f"{_mr(b['f1'], False)} → {_mr(f['f1'], False)} | {f['dropped_true']} / {f['dropped_false']} | "
                      f"{s['filter_missing']} |")
-    L += ["", "### Linking across sources (decisions and actions, from the ground truth)", "",
-          "| Model | Cases | Precision | Recall | F1 | F1 ignoring the relation | Recall: closes | "
-          "Recall: updates | Recall: replaces | Links to unknown ids |",
-          "|---|---|---|---|---|---|---|---|---|---|"]
+    L += ["", "### Linking across sources (decisions and actions)", "",
+          "Input **truth**: the true items of the source and of the knowledge base, so extraction errors "
+          "do not count. Input **recorded**: the items the curator recorded and the known items, so an "
+          "item the extraction missed loses its link and a link on an item that matches no truth item "
+          "is wrong (#177). **Of which to an expected target**: a link on an item that matched nothing, to a "
+          "known item the truth links an item of this source to, probably a link on a copy of the item "
+          "that should be linked: it is a false link and a missed one here, though it is right.", "",
+          "| Model | Input | Cases | Precision | Recall | F1 | F1 ignoring the relation | Recall: closes | "
+          "Recall: updates | Recall: replaces | Links to unknown ids | Links on unmatched items | "
+          "of which to an expected target |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for m in models:
         lk = scores[m]["agg"]["linking"]
         if not lk:
-            L.append(f"| {m} | 0 | – | – | – | – | – | – | – | – |")
+            L.append(f"| {m} | – | 0 | – | – | – | – | – | – | – | – | – | – |")
             continue
         br = lk["by_rel"]
-        L.append(f"| {m} | {lk['cases']} | {_mr(lk['p'])} | {_mr(lk['r'])} | {_mr(lk['f1'], False)} | "
-                 f"{_mr(lk['f1_pair'], False)} | {_mr(br['closes'])} | {_mr(br['updates'])} | "
-                 f"{_mr(br['replaces'])} | {lk['invalid']} |")
+        L.append(f"| {m} | {lk['input']} | {lk['cases']} | {_mr(lk['p'])} | {_mr(lk['r'])} | "
+                 f"{_mr(lk['f1'], False)} | {_mr(lk['f1_pair'], False)} | {_mr(br['closes'])} | "
+                 f"{_mr(br['updates'])} | {_mr(br['replaces'])} | {lk['invalid']} | "
+                 f"{lk['unmatched'] if lk['input'] == 'recorded' else '–'} | "
+                 f"{lk['unmatched_expected'] if lk['input'] == 'recorded' else '–'} |")
     L += ["", "### Field accuracy on matched items", "",
           "| Model | " + " | ".join(["people.role", "decisions.date", "decisions.reason_present",
                                      "decisions.supersedes", "actions.owner", "actions.status",

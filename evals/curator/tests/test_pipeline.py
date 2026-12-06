@@ -530,6 +530,150 @@ class RecordedItemsTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
 
 
+class RecordedLinksTests(unittest.TestCase):
+    """#177: the linking line of the Rust curator works on the items it recorded, not on the
+    truth's new items: a link names a recorded item (``"actions:3"``) and counts as the truth
+    item that item matches."""
+
+    def setUp(self):
+        self.sources = dataset.load_sources(DATA, ["S23"])
+        self.cases = cases_for(self.sources)
+        self.truth = self.sources[0]["truth"]
+        self.base = {"model": "rust", "source_id": "S23", "repeat": 0, "ok": True}
+
+    def extraction(self, skip=()):
+        """What a model that found every scored truth item records, in the order of the
+        truth (``skip``: ids of truth items it missed)."""
+        parsed = {t: [] for t in dataset.ENTITY_TYPES}
+        for typ in scoring.ITEM_TYPES:
+            for e in self.truth["entities"][typ]:
+                if e.get("optional") or e.get("id") in skip:
+                    continue
+                item = {"text": e["text"], "evidence": e["evidence"], "confidence": 0.9, "project": None}
+                if typ == "actions":
+                    item.update(owner=e["owner"], status=e["status"], due_on=dataset.due_on(e))
+                if typ == "decisions":
+                    item.update(date=e["date"], reason=e.get("reason"), supersedes=None)
+                parsed[typ].append(item)
+        return dict(self.base, task="extraction", parsed=parsed, parts=2)
+
+    def place(self, extraction, text):
+        for typ in ("decisions", "actions"):
+            for at, item in enumerate(extraction["parsed"][typ]):
+                if item["text"] == text:
+                    return f"{typ}:{at}"
+        raise AssertionError(text)
+
+    def linking(self, new_id, known_id="S19-a2", relation="closes", **extra):
+        return dict(self.base, task="linking", input="recorded", known=13, new=18, tokens_in=700,
+                    tokens_out=40, cost_usd=0.001, parts=2,
+                    parsed={"links": [{"new_id": new_id, "known_id": known_id, "relation": relation,
+                                       "confidence": 0.9, "reason": "stesso impegno"}]}, **extra)
+
+    def score(self, calls):
+        checked, problems = runner.check_calls(calls, {"S23"}, set())
+        self.assertEqual(problems, [])
+        return scoring.score_run(checked, self.sources, self.cases)["rust"]
+
+    def test_the_case_is_a_split_source_with_a_link(self):
+        self.assertEqual(self.cases["S23"]["links"], [("S23-a3", "S19-a2", "closes")])
+
+    def test_a_link_on_the_recorded_item_counts_as_the_truth_link(self):
+        extraction = self.extraction()
+        a3 = next(e for e in self.truth["entities"]["actions"] if e["id"] == "S23-a3")
+        s = self.score([extraction, self.linking(self.place(extraction, a3["text"]))])
+        lk = s["agg"]["linking"]
+        self.assertEqual((lk["input"], lk["cases"], lk["unmatched"], lk["invalid"]), ("recorded", 1, 0, 0))
+        self.assertEqual((lk["p"][0], lk["r"][0], lk["f1"][0]), (1.0, 1.0, 1.0))
+        self.assertEqual(lk["by_rel"]["closes"][0], 1.0)
+        # the cost of the call is counted with the others
+        self.assertEqual(s["calls"]["linking"], 1)
+        self.assertEqual((s["tokens"]["in"], s["tokens"]["out"]), (700, 40))
+        self.assertAlmostEqual(s["cost_total"], 0.001)
+        md = scoring.markdown_summary({"rust": s})
+        self.assertIn("| rust | recorded | 1 | 100% | 100% | 1.00 | 1.00 | 100% | – | – | 0 | 0 |", md)
+        self.assertIn("linking 1", md)
+
+    def test_the_index_is_the_one_of_the_extraction_line_after_the_copies_step(self):
+        """The copies step takes an item out of the list the link is named in, not the
+        numbers: the item a link names is the one at that place in the extraction line."""
+        extraction = self.extraction()
+        a3 = next(e for e in self.truth["entities"]["actions"] if e["id"] == "S23-a3")
+        recap = dict(extraction["parsed"]["actions"][0], text="Un riepilogo di questa azione")
+        extraction["parsed"]["actions"].insert(0, recap)
+        copies = dict(self.base, task="copies", labels={"i1": ["actions", 0], "i2": ["actions", 1]},
+                      applied=[{"copy": ["actions", 0], "into": ["actions", 1], "confidence": 0.9}],
+                      refused=[], parsed={"groups": [{"labels": ["i1", "i2"], "confidence": 0.95, "reason": "x"}]},
+                      copies={"proposed": 1, "same_kind": 1, "other_kind": 0, "refused": 0})
+        s = self.score([extraction, copies, self.linking(self.place(extraction, a3["text"]))])
+        self.assertEqual((s["agg"]["linking"]["p"][0], s["agg"]["linking"]["r"][0]), (1.0, 1.0))
+
+    def test_an_item_the_extraction_missed_loses_its_link(self):
+        extraction = self.extraction(skip={"S23-a3"})
+        other = extraction["parsed"]["actions"][0]["text"]
+        # no link at all: the truth link is missed
+        s = self.score([extraction, dict(self.linking("actions:0"), parsed={"links": []})])
+        lk = s["agg"]["linking"]
+        self.assertEqual((lk["r"][0], lk["by_rel"]["closes"][0]), (0.0, 0.0))
+        # a link on another recorded item, which matches a truth item that has no link, is
+        # wrong: a false link, neither an unknown id nor an unmatched item
+        s = self.score([extraction, self.linking(self.place(extraction, other))])
+        lk = s["agg"]["linking"]
+        self.assertEqual((lk["p"][0], lk["r"][0], lk["invalid"], lk["unmatched"]), (0.0, 0.0, 0, 0))
+        self.assertEqual(s["per_repeat"][0]["linking"]["counts"]["fp"], 1)
+
+    def test_a_link_on_an_item_that_matches_no_truth_item(self):
+        extraction = self.extraction()
+        extraction["parsed"]["actions"].append(
+            dict(extraction["parsed"]["actions"][0], text="Rifare il logo in vettoriale", evidence="x"))
+        at = len(extraction["parsed"]["actions"]) - 1
+        other = next(k["id"] for k in self.cases["S23"]["known"] if k["id"] != "S19-a2" and k["type"] == "actions")
+        s = self.score([extraction, self.linking(f"actions:{at}", known_id=other)])
+        lk = s["agg"]["linking"]
+        self.assertEqual((lk["unmatched"], lk["invalid"], lk["p"][0], lk["r"][0]), (1, 0, 0.0, 0.0))
+        # to a known item the truth links nothing of this source to: not to an expected target
+        self.assertEqual(lk["unmatched_expected"], 0)
+        self.assertIn("| rust | recorded | 1 | 0% | 0% |", scoring.markdown_summary({"rust": s}))
+
+    def test_a_link_on_a_copy_is_counted_apart(self):
+        """The curator records the item that should be linked twice, the model links the copy,
+        which matches no truth item: precision and recall do not change (a false link and a
+        missed one), and the link is counted as one to an expected target."""
+        extraction = self.extraction()
+        a3 = next(e for e in self.truth["entities"]["actions"] if e["id"] == "S23-a3")
+        original = next(i for i in extraction["parsed"]["actions"] if i["text"] == a3["text"])
+        extraction["parsed"]["actions"].append(
+            dict(original, text="Il manuale dell'API e i codici sono gia stati mandati ad Andrea",
+                 evidence="mandati lunedi"))
+        copy = len(extraction["parsed"]["actions"]) - 1
+        s = self.score([extraction, self.linking(f"actions:{copy}")])
+        lk = s["agg"]["linking"]
+        self.assertEqual((lk["p"][0], lk["r"][0], lk["unmatched"], lk["unmatched_expected"]), (0.0, 0.0, 1, 1))
+        self.assertIn("| rust | recorded | 1 | 0% | 0% | 0.00 | 0.00 | 0% | – | – | 0 | 1 | 1 |",
+                      scoring.markdown_summary({"rust": s}))
+
+    def test_a_failed_linking_misses_every_link(self):
+        extraction = self.extraction()
+        failed = dict(self.base, task="linking", input="recorded", ok=False, error="budget_exceeded: x")
+        s = self.score([extraction, failed])
+        self.assertEqual(s["failures"]["linking"], 1)
+        self.assertEqual(s["agg"]["linking"]["r"][0], 0.0)
+
+    def test_the_line_names_its_items_as_the_extraction_line_does(self):
+        line = self.linking("actions:2")
+        self.assertEqual(runner.check_calls([line], {"S23"}, set())[1], [])
+        for bad in ("n1", "requirements:1", "actions:x", "actions"):
+            self.assertEqual(len(runner.check_calls([self.linking(bad)], {"S23"}, set())[1]), 1, bad)
+        self.assertEqual(len(runner.check_calls([dict(line, input="truth")], {"S23"}, set())[1]), 1)
+        # a line of the runner here has no input, and names the truth's ids
+        oracle = dict(line, parsed={"links": [{"new_id": "S23-a3", "known_id": "S19-a2", "relation": "closes",
+                                               "confidence": 0.9, "reason": "x"}]})
+        del oracle["input"]
+        self.assertEqual(runner.check_calls([oracle], {"S23"}, set())[1], [])
+        s = self.score([self.extraction(), oracle])
+        self.assertEqual((s["agg"]["linking"]["input"], s["agg"]["linking"]["r"][0]), ("truth", 1.0))
+
+
 class DatasetTests(unittest.TestCase):
     def test_dataset_valid(self):
         self.assertEqual(dataset.validate(DATA), [])
@@ -705,6 +849,23 @@ class EvaluateCommandTests(unittest.TestCase):
             out = Path(tmp) / "out" / "cases.json"
             evaluate.main(["cases", "--out", str(out)])
             self.assertIn("sources", json.loads(out.read_text(encoding="utf-8")))
+
+    def test_cases_carry_the_known_items_of_the_linking_step(self):
+        """#177: the Rust example reads the known items of each source from the cases file:
+        the fields its `CaseKnown` takes (an action has an owner and a deadline), and the action S23 closes among S23's."""
+        import evaluate
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "cases.json"
+            evaluate.main(["cases", "--out", str(out)])
+            doc = json.loads(out.read_text(encoding="utf-8"))
+        known = doc["linking"]["S23"]["known"]
+        self.assertIn("S19-a2", [k["id"] for k in known])
+        for k in known:
+            self.assertEqual({"id", "type", "text", "date"} - set(k), set(), k)
+            self.assertIn(k["type"], ("decisions", "actions"))
+            if k["type"] == "actions":
+                self.assertEqual({"owner", "due_on"} - set(k), set(), k)
+        self.assertEqual([s["id"] for s in doc["sources"]][:1], ["S01"])
 
     def test_copies_cost_sums_the_copies_lines_per_model(self):
         import evaluate
