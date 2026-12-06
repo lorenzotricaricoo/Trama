@@ -985,22 +985,8 @@ fn search_sources_any_matches_any_word_and_ranks_rare_words_first() {
         .unwrap()
         .hits;
     assert_eq!(meeting_hits.len(), 2);
-    // Titles are not read unless asked for.
+    // Titles are not read.
     assert!(!ids.contains(&titled.id));
-
-    let titles_first = AnyWord {
-        titles_first: true,
-        ..AnyWord::default()
-    };
-    let found = library
-        .search_sources_any(question, titles_first, None, 10)
-        .unwrap();
-    assert_eq!(found[0].item.source.id, titled.id);
-    assert_eq!(found[0].hits[0].target, HitTarget::Title);
-    assert_eq!(
-        found[0].hits[0].excerpt,
-        format!("{HIGHLIGHT_START}Zafferano{HIGHLIGHT_END}")
-    );
 
     let notes = library
         .search_sources_any(question, AnyWord::default(), Some(SourceKind::Note), 10)

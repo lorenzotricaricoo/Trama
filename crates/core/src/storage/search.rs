@@ -226,17 +226,15 @@ pub struct AnyWord {
     /// `stima` with 5). `None` keeps each word whole, as the search box does. Either way
     /// a word matches as the start of a word.
     pub word_forms: Option<usize>,
-    /// A source whose title has words of the question comes before the others, the one
-    /// with more of them first, as the search box puts the titles that match first.
-    pub titles_first: bool,
 }
 
 impl Default for AnyWord {
+    /// Stop words left out, whole words: word forms are off, as their gain on the
+    /// question set is in the first 5 results only and their cut is tuned on it.
     fn default() -> Self {
         Self {
             skip_stop_words: true,
             word_forms: None,
-            titles_first: false,
         }
     }
 }
@@ -459,9 +457,9 @@ impl Library {
     /// Sources that contain any word of `question` (see [`AnyWord`]) in their text,
     /// transcript or recording notes, best first by relevance (FTS5 `bm25`: the rarer
     /// words a hit has, the better), at most `limit`, optionally of one `kind`. Each keeps
-    /// its [`HITS_PER_SOURCE`] best hits; with [`AnyWord::titles_first`], a source whose
-    /// title has words of the question also has a [`HitTarget::Title`] hit and comes
-    /// first. Meant for a question in plain words; the search box keeps
+    /// its [`HITS_PER_SOURCE`] best hits. Titles are not read: a title that is not also in
+    /// the text is found only by [`search_sources`](Self::search_sources). Meant for a
+    /// question in plain words; the search box keeps
     /// [`search_sources`](Self::search_sources).
     pub fn search_sources_any(
         &self,
@@ -473,64 +471,8 @@ impl Library {
         let Some(query) = options.query(question) else {
             return Ok(Vec::new());
         };
-        let mut order: Vec<Id> = Vec::new();
-        let mut hits: HashMap<Id, Vec<SearchHit>> = HashMap::new();
-        if options.titles_first {
-            let words = options.words(question);
-            let folded_words: Vec<Vec<char>> = words
-                .iter()
-                .map(|word| word.chars().map(fold).collect())
-                .collect();
-            let filter: String = (0..folded_words.len())
-                .map(|i| format!("title LIKE ?{}", 2 + i))
-                .collect::<Vec<_>>()
-                .join(" OR ");
-            let sql = format!(
-                "SELECT id, title FROM source
-                 WHERE deleted_at IS NULL AND title != '' AND (?1 IS NULL OR kind = ?1)
-                   AND ({filter})
-                 ORDER BY occurred_at DESC, id DESC"
-            );
-            let mut args: Vec<rusqlite::types::Value> = vec![match kind.map(SourceKind::as_str) {
-                Some(s) => rusqlite::types::Value::Text(s.into()),
-                None => rusqlite::types::Value::Null,
-            }];
-            args.extend(
-                folded_words
-                    .iter()
-                    .map(|word| rusqlite::types::Value::Text(title_pattern(word))),
-            );
-            let mut stmt = self.conn.prepare_cached(&sql)?;
-            let rows = stmt.query_map(rusqlite::params_from_iter(args), |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?;
-            let mut titled: Vec<(usize, Id, String)> = Vec::new();
-            for row in rows {
-                let (id, title) = row?;
-                let matched: Vec<String> = words
-                    .iter()
-                    .filter(|word| title_excerpt(&title, std::slice::from_ref(word)).is_some())
-                    .cloned()
-                    .collect();
-                if let Some(excerpt) = title_excerpt(&title, &matched) {
-                    titled.push((matched.len(), parse_id(&id)?, excerpt));
-                }
-            }
-            // More words first; the most recent first among the same number (stable sort).
-            titled.sort_by_key(|(matched, _, _)| std::cmp::Reverse(*matched));
-            for (_, id, excerpt) in titled {
-                order.push(id);
-                hits.entry(id).or_default().push(SearchHit {
-                    source_id: id,
-                    target: HitTarget::Title,
-                    excerpt,
-                    at_ms: None,
-                    rank: f64::NEG_INFINITY,
-                });
-            }
-        }
         let text_hits = self.hits(&query, GROUPED_HITS)?;
-        self.group_sources(order, hits, text_hits, kind, limit)
+        self.group_sources(Vec::new(), HashMap::new(), text_hits, kind, limit)
     }
 
     /// The sources of `order` (those whose title matched, with their title hit in `hits`)
@@ -901,7 +843,6 @@ mod tests {
     const ALL: AnyWord = AnyWord {
         skip_stop_words: false,
         word_forms: None,
-        titles_first: false,
     };
 
     #[test]

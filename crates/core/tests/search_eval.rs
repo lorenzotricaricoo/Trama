@@ -515,7 +515,8 @@ enum Form {
 }
 
 /// The options of the core's any-word search that the measure compares, each adding one
-/// thing to (b) (the word forms are tried with three cuts).
+/// thing to the one before (the word forms are tried with three cuts). Titles first,
+/// variant (d), was measured in commit 4edd120 and removed: it made things worse.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 enum Variant {
     /// (a) Every word of the question, any of them, ranked by `bm25`.
@@ -525,8 +526,6 @@ enum Variant {
     /// (c) And word forms: the final vowel dropped, then the word cut to at most so many
     /// characters (`None`: the final vowel only).
     Forms(Option<usize>),
-    /// (d) Without word forms, titles that have words of the question first.
-    Titles,
 }
 
 impl Variant {
@@ -534,7 +533,6 @@ impl Variant {
         let none = AnyWord {
             skip_stop_words: false,
             word_forms: None,
-            titles_first: false,
         };
         match self {
             Self::Bm25 => none,
@@ -547,16 +545,11 @@ impl Variant {
                 word_forms: Some(cut.unwrap_or(usize::MAX)),
                 ..none
             },
-            Self::Titles => AnyWord {
-                skip_stop_words: true,
-                titles_first: true,
-                ..none
-            },
         }
     }
 }
 
-const FORMS: [Form; 9] = [
+const FORMS: [Form; 8] = [
     Form::Verbatim,
     Form::Keywords,
     Form::AnyWord,
@@ -565,7 +558,6 @@ const FORMS: [Form; 9] = [
     Form::Core(Variant::Forms(None)),
     Form::Core(Variant::Forms(Some(6))),
     Form::Core(Variant::Forms(Some(5))),
-    Form::Core(Variant::Titles),
 ];
 
 impl Form {
@@ -580,7 +572,6 @@ impl Form {
             Self::Core(Variant::Forms(Some(cut))) => {
                 format!("(c) (b) + word forms, final vowel, cut to {cut}")
             }
-            Self::Core(Variant::Titles) => "(d) (b) + titles first".into(),
         }
     }
 }
@@ -1439,7 +1430,6 @@ fn report() {
         (base, Form::Core(Variant::Forms(None))),
         (base, Form::Core(Variant::Forms(Some(6)))),
         (base, Form::Core(Variant::Forms(Some(5)))),
-        (base, Form::Core(Variant::Titles)),
     ];
     for (from, to) in pairs {
         let mut better: Vec<String> = Vec::new();

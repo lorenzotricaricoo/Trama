@@ -270,23 +270,26 @@ query syntax: `OR`, `NEAR(`, quotes, `*`, `^`, `:` and `-` become words or are s
 A source keeps its best 3 hits and is ranked by its best one. No schema, no tokenizer and
 no dependency changed.
 
-The options (`AnyWord`), each measured as its own row:
+The variants, each measured as its own row. (b) is the default; (c) is an option of the
+core (`AnyWord::word_forms`), off by default; (d) was tried and removed:
 
-| | option | what it does |
+| | variant | what it does |
 |---|---|---|
 | (a) | none | every word of the question, `bm25` |
 | (b) | stop words left out | (a) without the words of one character and those of a list of 166 Italian and English articles, prepositions, pronouns, question words and forms of the auxiliary verbs (in the code, no dependency) |
 | (c) | word forms | (b), and a word of 4 characters or more loses one final vowel (`punti` → `punt`, `città` → `citt`), then is cut to at most 5 or 6 characters (`stimava` → `stima` with 5, `stimav` with 6), never under 3; it still matches as the start of a word. Tried with no cut, 6 and 5 |
-| (d) | titles first | (b), and a source whose title has words of the question comes before the others, the one with more of them first, as the search box does with a title that has every word |
+| (d) | titles first (removed) | (b), and a source whose title has words of the question comes before the others, the one with more of them first, as the search box does with a title that has every word |
 
-What (d) stands for: the issue asked for `bm25` weights for names and titles over the body
+What (d) stood for: the issue asked for `bm25` weights for names and titles over the body
 text, and the tables have no such columns. Each FTS5 table indexes one column, `text`. In the
 index of the knowledge, names, other names and item texts are rows told apart by a column
 that is not indexed, and the results are already split by kind (projects and people match
 on names only, items on text only), so a weight between them would change no list. The
 titles of sources are not in any FTS5 table: the search box matches them with `LIKE`. A
 weight on titles would need a title column in the index, which is a schema change; (d)
-measures what putting titles first does without one.
+measured what putting titles first does without one. It made things worse and was removed
+from the core and from the test; its row can be reproduced at commit `4edd120` (the option
+is in the core at `906c61e`).
 
 ### Numbers
 
@@ -303,7 +306,7 @@ those of #287; "links" is the baseline with the links.
 | (c) (b) + word forms, final vowel only | 71% | 81% | 76% | 84% | 29 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
 | (c) (b) + word forms, cut to 6 | 74% | 81% | 76% | 84% | 30 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
 | (c) (b) + word forms, cut to 5 | 77% | 81% | 75% | 84% | 30 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
-| (d) (b) + titles first | 70% | 82% | 75% | 82% | 30 of 43 | 33 of 43 | 86% | 0 of 6 | 2 of 6 |
+| (d) (b) + titles first, removed (commit `4edd120`) | 70% | 82% | 75% | 82% | 30 of 43 | 33 of 43 | 86% | 0 of 6 | 2 of 6 |
 
 The default (b), by kind of question:
 
@@ -333,7 +336,7 @@ would move, and is read as noise here:
 | (c) final vowel only | (b) | 2: Q20, Q30 | 2: Q13, Q15 |
 | (c) cut to 6 | (b) | 4: Q06, Q20, Q30, Q32 | 2: Q13, Q15 |
 | (c) cut to 5 | (b) | 5: Q03, Q06, Q20, Q30, Q32 | 2: Q13, Q15 |
-| (d) | (b) | 1: Q14 | 2: Q12, Q15 |
+| (d), removed | (b) | 1: Q14 | 2: Q12, Q15 |
 
 ### What the numbers say
 
@@ -356,13 +359,14 @@ would move, and is read as noise here:
   a short prefix matches unrelated words (`portale` → `porta`: porta, portare, portafoglio;
   `move` → `mov`: movie), words of 3 characters are not touched (`ore` does not find `ora`),
   and the rule knows nothing of irregular forms or of English (`stimava` is reached only
-  with a cut of 5). It is not the default: its gain is at 5 only, the cut was picked among
-  three tried on this set, and the noise it adds in a library of real size is not measured.
-  It stays an option.
-- **Titles first makes things worse.** One question better (Q14), two worse (Q12, Q15), and
-  the links lose 3 points at 10: in this set the titles of notes and documents repeat words
-  that their text has anyway, and putting them first pushes down sources that the ranking had
-  right. Off by default.
+  with a cut of 5). **Word forms are off by default**, for three reasons: their gain is in
+  the first 5 only and none in the first 10, the cut was picked among three tried on this
+  set, and the noise a short prefix adds in a library of real size is not measured. They stay
+  an option of the core (`AnyWord::word_forms`), as the one variant that moves the first 5.
+- **Titles first makes things worse, and was removed.** One question better (Q14), two worse
+  (Q12, Q15), and the links lose 3 points at 10: in this set the titles of notes and
+  documents repeat words that their text has anyway, and putting them first pushes down
+  sources that the ranking had right. `search_sources_any` does not read titles.
 - **Unanswerable questions still get results.** No variant returns nothing for any of the 6,
   and the cut of half the words separates them no better than before (2 of 6 for (b)).
   Telling "no answer" from a weak answer needs a cut on the score or a reading by a model,
@@ -415,6 +419,16 @@ moves 5 questions up into the first 5 and 2 down, and a stemmer would act on the
 questions (Q03, Q15 and the like). The rest is
 paraphrase, another language, or knowledge kept in another record: what vectors would be
 measured against, and what the links already recover in part.
+
+### What it means for `task_brief`
+
+For the `task_brief` and `search` of the MCP server ([ADR 0011](https://github.com/lorenzotricaricoo/Trama/blob/docs/adr-0011-mcp-server/docs/adr/0011-mcp-server.md)),
+any word with `bm25` in the core finds what the merge by hand of #287 found: 82% of what is
+expected in the first 10 against 80%, with the same noise (82%). The gain of this change is
+one query instead of one per word, and a mode the core now has; it is not more found. What
+was not measured is how an MCP client would use `search`: an agent that reads the first
+results, rewrites its own query in key words and searches again. Whether vectors are needed
+is not decided by these numbers.
 
 ## What is not measured
 
