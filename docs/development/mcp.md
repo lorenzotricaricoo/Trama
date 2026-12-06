@@ -21,19 +21,32 @@ MCP client ──stdio──▶ trama-mcp ──Unix socket──▶ Trama (loca
   private folder (`0700`) in the user's temporary folder with the socket (`0600`), and
   writes `api.json` in the library folder: `{"v": 1, "socket": "<path>", "pid": <pid>}`.
   Turning the setting off or quitting removes them; a file left by a crash is removed at
-  the next start. The listener is `apps/desktop/src-tauri/src/local_api.rs`.
+  the next start. If the listener cannot start, the setting is saved off again and the
+  command answers `local_api_failed`. Deleting the library (Start over) stops the
+  listener while the folder is checked and moved, then starts it again. The listener
+  serves at most **8 connections at once** (a new one over that is closed at once) and
+  closes a connection idle for **30 seconds**, freeing its thread. The listener is
+  `apps/desktop/src-tauri/src/local_api.rs`.
 - **The local API** is in the core (`crates/core/src/api`): one JSON object per line each
   way, `{"v": 1, "id": …, "method": "project_brief", "params": {"project": "…"}}`, and an
   answer with `result` (`text` in Markdown, `data` as JSON) or `error` (`code`,
   `message`). The methods are the tools below. Sources in the trash and removed items are
-  never returned, and every answer says that the text from the sources is data, not
-  instructions. Each call is logged with its method, the ids and the size of the answer,
+  never returned, and every answer starts with a note that the text from the sources is
+  data, not instructions (also `data.note`). Each call is logged with its method, the ids and the size of the answer,
   never the text.
 - **`trama-mcp`** (`crates/mcp`) never opens the library and does not link the core. It
   finds the library folder the way the app does: `TRAMA_LIBRARY` if set, then
   `libraryDir` in `~/Library/Application Support/io.github.lorenzotricaricoo.trama/settings.json`,
-  then `Library` in that folder. It reads `api.json` there, connects for each tool call,
-  sends one request and turns the answer into the tool's result.
+  then `Library` in that folder. It reads `api.json` there and **connects once per tool
+  call**: one request, one answer, then it closes, so it never holds one of the app's 8
+  connections between calls. Before connecting it checks that the socket's folder belongs
+  to the user with mode `0700` and that the socket is a socket of the user (links not
+  followed); otherwise the tool says *The local API file cannot be trusted* and nothing
+  is sent. The uid is the owner of a file it has just created in the temporary folder:
+  the standard library has no `getuid`, and the `libc` one needs `unsafe`, denied in this
+  workspace. It reads at most **1 MiB** per message on stdin (a longer one gets
+  `-32600` and is skipped) and at most **16 MiB** per answer from the app (a longer one
+  fails the call).
 
 When nothing answers (no `api.json`, a socket nobody listens on, a refused connection),
 every tool call returns a result with `isError: true` and the text *Trama is not running,
@@ -65,8 +78,10 @@ MCP over stdio, newline-delimited JSON-RPC 2.0, written by hand with `serde_json
   `tools/list`, `tools/call`.
 - **Stateless**, `2026-07-28`: `server/discover`, and the version and client capabilities
   in each request's `_meta` (`io.modelcontextprotocol/protocolVersion`,
-  `io.modelcontextprotocol/clientCapabilities`). Results carry `resultType: "complete"`;
-  an unknown version gets `-32022` with the supported versions.
+  `io.modelcontextprotocol/clientCapabilities`; without them `-32602`). Results carry
+  `resultType: "complete"`; `server/discover` and `tools/list` also carry
+  `ttlMs: 3600000` and `cacheScope: "public"` (both are fixed for a build). An unknown
+  version gets `-32022` with the supported versions.
 
 A request without the version in `_meta` is read as session-based. Unknown methods get
 `-32601`, malformed JSON `-32700`; notifications get no answer.
@@ -126,3 +141,6 @@ A request without the version in `_meta` is read as session-based. Unknown metho
   Trama is not running.
 - Write tools (add a note, close an action): each needs the user's confirmation in the
   app, a design of its own.
+- Known: after a crash the private socket folder (`trama-<pid>-<n>` in the temporary
+  folder) is left behind; the next start removes only the stale `api.json`. The system
+  clears the temporary folder in time.

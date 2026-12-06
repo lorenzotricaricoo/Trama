@@ -93,6 +93,9 @@ fn the_session_generation_lists_and_calls_tools() {
     let list = answer(&app, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#).unwrap();
     assert_eq!(list["result"], tools::list());
     assert!(list["result"].get("resultType").is_none());
+    // Caching hints belong to the stateless generation only.
+    assert!(list["result"].get("ttlMs").is_none());
+    assert!(list["result"].get("cacheScope").is_none());
 
     golden(
         &app,
@@ -145,7 +148,7 @@ fn the_stateless_generation_discovers_and_marks_results_complete() {
         r#"{{"jsonrpc":"2.0","id":"d","method":"server/discover","params":{{{STATELESS_META}}}}}"#
     );
     let expected = format!(
-        r#"{{"jsonrpc":"2.0","id":"d","result":{{"resultType":"complete","supportedVersions":["2026-07-28","2025-11-25","2025-06-18"],"capabilities":{{"tools":{{}}}},"instructions":{},"_meta":{{"io.modelcontextprotocol/serverInfo":{{"name":"trama-mcp","title":"Trama","version":"{}"}}}}}}}}"#,
+        r#"{{"jsonrpc":"2.0","id":"d","result":{{"resultType":"complete","ttlMs":3600000,"cacheScope":"public","supportedVersions":["2026-07-28","2025-11-25","2025-06-18"],"capabilities":{{"tools":{{}}}},"instructions":{},"_meta":{{"io.modelcontextprotocol/serverInfo":{{"name":"trama-mcp","title":"Trama","version":"{}"}}}}}}}}"#,
         json!(INSTRUCTIONS),
         version()
     );
@@ -159,6 +162,8 @@ fn the_stateless_generation_discovers_and_marks_results_complete() {
     )
     .unwrap();
     assert_eq!(list["result"]["resultType"], "complete");
+    assert_eq!(list["result"]["ttlMs"], 3_600_000);
+    assert_eq!(list["result"]["cacheScope"], "public");
     assert_eq!(list["result"]["tools"], tools::list()["tools"]);
 
     golden(

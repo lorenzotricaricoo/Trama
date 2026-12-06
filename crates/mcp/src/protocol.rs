@@ -29,6 +29,10 @@ const VERSION_META: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_META: &str = "io.modelcontextprotocol/clientCapabilities";
 const SERVER_INFO_META: &str = "io.modelcontextprotocol/serverInfo";
 
+/// How long a stateless client may keep what `server/discover` and `tools/list` say:
+/// one hour. Both are fixed for a build of trama-mcp.
+pub const CACHE_TTL_MS: u64 = 60 * 60 * 1000;
+
 /// JSON-RPC error codes.
 pub mod code {
     pub const PARSE_ERROR: i64 = -32700;
@@ -55,6 +59,17 @@ fn error(id: Value, code: i64, message: &str, data: Option<Value>) -> Value {
         error["data"] = data;
     }
     json!({"jsonrpc": "2.0", "id": id, "error": error})
+}
+
+/// The answer to a message longer than [`crate::MAX_MESSAGE`]: it was not read, so its
+/// `id` is unknown.
+pub fn too_long() -> Value {
+    error(
+        Value::Null,
+        code::INVALID_REQUEST,
+        "Invalid Request: the message is too long.",
+        None,
+    )
 }
 
 fn success(id: Value, result: Value) -> Value {
@@ -138,6 +153,10 @@ impl<B: Backend> Server<B> {
         let generation = match requested {
             None => Generation::Session,
             Some(Value::String(version)) if version == STATELESS_VERSION => {
+                // Specification 2026-07-28, Basic › `_meta`: protocolVersion and
+                // clientCapabilities are required on every request, and "A request missing
+                // any required field is malformed; the server MUST reject it with JSON-RPC
+                // error code -32602".
                 if meta.and_then(|meta| meta.get(CAPABILITIES_META)).is_none() {
                     return error(
                         id,
@@ -161,8 +180,10 @@ impl<B: Backend> Server<B> {
                     id,
                     code::UNSUPPORTED_VERSION,
                     "Unsupported protocol version",
-                    // UNCERTAIN: `supported` lists the session-based versions too, as the
-                    // example of the specification does for a server of both generations.
+                    // `supported` lists the session-based versions too, as the -32022
+                    // example of the specification 2026-07-28 (Basic › Versioning,
+                    // UnsupportedProtocolVersionError) does for a server of both
+                    // generations: `"supported": ["2026-07-28", "2025-11-25"]`.
                     Some(json!({"supported": SUPPORTED_VERSIONS, "requested": requested})),
                 );
             }
@@ -184,6 +205,11 @@ impl<B: Backend> Server<B> {
             Ok(mut result) => {
                 if let Generation::Stateless = generation {
                     result["resultType"] = json!("complete");
+                    // Both are the same for every client of this build: cacheable by all.
+                    if matches!(method, "server/discover" | "tools/list") {
+                        result["ttlMs"] = json!(CACHE_TTL_MS);
+                        result["cacheScope"] = json!("public");
+                    }
                 }
                 success(id, result)
             }
