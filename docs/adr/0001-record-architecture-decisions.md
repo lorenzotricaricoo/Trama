@@ -19,6 +19,13 @@ Significant decisions are recorded as **Architecture Decision Records (ADRs)** i
   and optionally **Alternatives considered**.
 - Status values: `Proposed`, `Accepted`, `Superseded by NNNN`, `Deprecated`.
 - An accepted ADR is not rewritten. A changed decision gets a new ADR that supersedes it.
+  An accepted ADR may still get **dated entries** that record what happened after it was
+  accepted, without changing what it decided: a measurement, a calibration or the status of
+  what was built (see the dated sections of
+  [ADR 0009](0009-curator-pipeline.md) and the status at the end of
+  [ADR 0007](0007-tech-stack.md)). An ADR whose decision is changed in part says so in its
+  status and links the ADR that amends it, as ADR 0009 does for
+  [ADR 0010](0010-curator-asks-only-about-people-and-projects.md).
 - ADRs go through the normal workflow: issue → pull request → squash merge.
 
 ## Consequences

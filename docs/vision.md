@@ -106,7 +106,7 @@ meetings start piling up while the rest is still being built.
 
 | Phase | What the user can do | Why in this order |
 |-------|----------------------|-------------------|
-| **1. Record and summarize** | Record meetings on two tracks (the user's microphone and the other participants) with local transcription, notes pinned to the minute while recording, and a global shortcut; get a summary and a title for each meeting; write Markdown notes; browse and search sources; configure providers with a model per task; choose how long audio is kept | Start collecting real meetings as early as possible |
+| **1. Record and summarize** | Record meetings on two tracks (the user's microphone and the other participants) with local transcription, notes pinned to the minute while recording, and a global shortcut; get a summary and a title for each meeting; write Markdown notes; browse and search sources; configure providers with a model per task, see the tokens and cost of each model and set a monthly budget; choose how long audio is kept | Start collecting real meetings as early as possible |
 | **2. The curator** | Projects and people found automatically; decisions, actions, requirements and open questions; wiki pages for projects and people, with citations; review queue; undoable change history | The curator also processes the sources recorded in phase 1 |
 | **3. Use the knowledge** | Chat and search with citations; MCP server with project brief, task brief and access to sources; import of documents and files (PDF, DOCX, MD, TXT) | Arrives when the pages are already full |
 
@@ -122,7 +122,6 @@ Screens, navigation and flows are described in the
 - Telling apart speakers among the other participants (diarization)
 - Graphs and advanced visualizations
 - Detecting ongoing calls
-- Token and cost tracking
 
 ## How we work
 

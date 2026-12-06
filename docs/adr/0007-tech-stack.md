@@ -89,3 +89,21 @@ rich, smooth animation.
   and VAD would have to be written by hand.
 - **A separate vector database** (for example LanceDB or Qdrant): more capacity than one
   user's library needs, and a second store to keep consistent with SQLite.
+
+## Status at 0.2.6 (6 December 2026)
+
+The decision above is unchanged. This entry records which rows exist in the code at
+release 0.2.6 and which are still planned; it is not a new decision.
+
+| Row | Built | Planned, not built |
+|-----|-------|--------------------|
+| **Core language** | The Cargo workspace: `crates/core` (no UI dependency) and the Tauri shell | |
+| **Audio capture** | `cpal` for the microphone and the Core Audio process tap, on two tracks with a timing sidecar. ScreenCaptureKit exists as a fallback behind the cargo feature `screencapturekit`, off by default | WASAPI loopback and process loopback on Windows |
+| **Transcription** | `sherpa-onnx` with the Parakeet Ultra fp32 export and Silero VAD, on the CPU, with the model downloaded on explicit user action and checked by checksum | |
+| **UI** | Tauri 2, React and TypeScript, React Aria Components and Motion; on macOS the window uses Liquid Glass with a sidebar effect | Mica on Windows |
+| **Storage** | SQLite (`rusqlite`, bundled) with FTS5 search and versioned migrations | Vectors with `sqlite-vec`, the embedding model recorded on each vector: no `sqlite-vec` dependency and no vector table exist, and search is full-text only |
+| **LLM and embedding providers** | OpenAI-compatible chat clients in the core, with the keys in the macOS Keychain | Embedding calls; the Credential Manager on Windows (outside macOS the key store answers "no credential store on this platform yet") |
+| **MCP server and CLI** | | Both: there is no binary, no local API (Unix socket or named pipe) and no Cargo target for them. The Settings section "Claude (MCP)" is listed but arrives with phase 3 |
+| **Packaging** | `.app` and `.dmg` signed with a stable identity, as replaced by [ADR 0008](0008-distribution-without-notarization.md) | Windows installers |
+
+The risk "Windows not tested" still stands: Windows is not supported yet.

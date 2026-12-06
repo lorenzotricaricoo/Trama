@@ -35,9 +35,10 @@ body:
     id: os
     attributes:
       label: Operating system
+      description: Trama runs on macOS only; Windows is planned and not supported yet.
       options:
         - macOS
-        - Windows
+        - Other (not supported yet)
     validations:
       required: true
   - type: input
