@@ -36,6 +36,17 @@ Linked statically into the app, pinned and verified by checksum at build time
 - **ONNX Runtime**, by Microsoft, <https://github.com/microsoft/onnxruntime>, included in
   the sherpa-onnx static libraries. License: MIT.
 
+## Fonts
+
+Bundled in the app: the interface loads them from the `@fontsource-variable/geist` and
+`@fontsource-variable/geist-mono` packages (version in `apps/desktop/package.json`),
+which ship the font files with their license text.
+
+- **Geist** and **Geist Mono**, Copyright 2024 The Geist Project Authors,
+  <https://github.com/vercel/geist-font>. License: SIL Open Font License 1.1
+  ([text](https://openfontlicense.org/open-font-license-official-text/)). Trama uses them as
+  packaged by [Fontsource](https://fontsource.org), without changes of its own.
+
 ## Test data
 
 Downloaded by tests that are not run by default; not bundled with the app and not stored

@@ -411,8 +411,8 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
     0.8 for `claude-haiku-5-5`, the recommended extraction model, and 0.8 for
     `claude-sonnet-5-5` and `claude-opus-5-5`, measured with one repeat each. The same
     value holds for every type of item: no type called for another one;
-  - a model that was not calibrated uses a conservative 0.9, and Settings › Models says
-    so next to it. That includes models whose confidence does not separate errors from
+  - a model that was not calibrated uses a conservative 0.9, and Settings › Providers and
+    models says so next to it. That includes models whose confidence does not separate errors from
     correct items (`gpt-6-luna`, `gemini-3.5-flash-lite`,
     `deepseek-v4-flash-sovereign`): no threshold helps them, so they are not
     recommended for the curator;
@@ -480,7 +480,7 @@ change is shown in the page's history, by the curator with its source or "by you
 
 ### Models
 
-- The curator adds two tasks to Settings › Models
+- The curator adds two tasks to Settings › Providers and models
   ([providers](../architecture/providers.md)):
   - **extraction**, for assignment, extraction, the filter and linking. It is cheap and
     `claude-haiku-5-5` is recommended;
