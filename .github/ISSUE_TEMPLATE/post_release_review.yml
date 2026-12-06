@@ -1,7 +1,7 @@
 name: Post-release review
 description: Look back at a release once it is out, and plan the refactors (maintainer).
 title: "Post-release review of "
-labels: ["chore"]
+labels: ["chore", "area: repo"]
 body:
   - type: markdown
     attributes:
