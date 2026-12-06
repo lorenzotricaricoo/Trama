@@ -820,10 +820,12 @@ prices), 2.54 USD for the whole of 6 December. The numbers are in
   above); every S26 item of every repeat is right. **Forbidden** is 0 on the pages of both
   models, P07 included.
 - **No loss on the long meetings for Haiku** against the run of 3 December: 115–117 right
-  items per repeat against 113–115, the same 81 at or above 0.8. **Sonnet** has 3 right
-  items fewer in its one repeat (116 against 119): two owner judgements on the shared
-  `Altri` track of S25 and one closed action of S21 not extracted, none tied to the rule.
-  One repeat cannot tell this from its variation; it stays open.
+  items per repeat against 113–115, and 81 right at or above 0.8 on the mean in both.
+  **Sonnet** has 3 right items fewer in its one repeat (116 against 119; 112 against 116
+  at or above 0.8): a closed action of S21 not extracted, and on the shared `Altri` track
+  of S25 an action extracted without an owner and dropped by the filter for it, and one
+  recorded with another owner; none tied to the rule. One repeat cannot tell this from
+  its variation; it stays open.
 - The thresholds stay those of `curator-v4` (`measured_with` in `thresholds.json`): this
   run measured five long or planted sources, not the short ones, linking or
   `claude-opus-5-5`.

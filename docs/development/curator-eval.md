@@ -726,24 +726,28 @@ has and that one did not.
 | `claude-sonnet-5-5` ×1 | S26 | – | 5 / 5 / 5 / 5 | | |
 
 - **Haiku: no loss.** Its right items rise from 113–115 to 115–117 per repeat, and no
-  source falls below its range of 3 December; the right items at or above 0.8 are 81 per
-  repeat in both runs, within a range that was 70–90 and is now 77–85.
+  source falls below its range of 3 December; the right items at or above 0.8 are 81 on
+  the mean per repeat in both runs (now 77, 81 and 85; then 70 to 90). Per source they
+  move within the ranges of 3 December (S25 23 → 21.3 on the mean, then 20–25).
 - **Sonnet: 3 right items fewer (119 → 116), not shown to be a loss, and not shown to be
-  none.** One repeat per run gives no range of its own, so the difference cannot be set
-  against Sonnet's variation; it is about Haiku's (a source's right items vary by up to
-  2 between its repeats). The three truth items, read against the transcript: S21-a5
-  (Kevin sent the sandbox credentials, a closed action) is not extracted at all;
-  S25-a6 (Sara sends Tommaso the profiles) is recorded with no owner, the speaker
-  unnamed on the shared `Altri` track; S25-a21 (Sara prepares the survey with Marina) is
-  recorded with the owner "Sara e Marina". Two are owner judgements on items the run did
-  record, and none is about a sentence that asks for something, where the new rule
-  speaks. Haiku records S25-a6 and S25-a21 in 1 and 0 of its three repeats of 3 December
+  none.** Its right items at or above 0.8 go from 116 to 112, and its items at or above
+  from 190 to 167 (the fold and the copies step take copies out). One repeat per run
+  gives no range of its own, so the difference cannot be set against Sonnet's
+  variation; it is about Haiku's (a source's right items vary by up to 2 between its
+  repeats). The three truth items, read against the transcript: S21-a5 (Kevin sent the
+  sandbox credentials, a closed action) is not extracted at all; S25-a6 (Sara sends
+  Tommaso the profiles) is extracted with no owner, the speaker unnamed on the shared
+  `Altri` track, and the filter drops it for that ("il responsabile non è
+  identificabile"); S25-a21 (Sara prepares the survey with Marina) is recorded with the
+  owner "Sara e Marina". All three turn on an owner or a closed action, and none is
+  about a sentence that asks for something, where the new rule speaks. Haiku records S25-a6 and S25-a21 in 1 and 0 of its three repeats of 3 December
   and in 2 of 3 now. Nothing points to the prompt; another Sonnet repeat would tell.
 
 - [x] The numbers of #177 again, per model: **`claude-haiku-5-5`, no loss** against the
   run of #234, within and above its repeat-to-repeat range
-- [ ] The same for `claude-sonnet-5-5`: 3 right items fewer in one repeat, read above
-  (two owner judgements and one closed action not extracted, none tied to the rule); one
+- [ ] The same for `claude-sonnet-5-5`: 3 right items fewer in one repeat (116 → 112 at or
+  above 0.8), read above (one closed action not extracted, one action without an owner
+  dropped by the filter, one recorded with another owner; none tied to the rule); one
   repeat cannot show "no loss", so this stays open until a second repeat
 - [x] **Planted claims** is 0 for every model (Haiku 0 in 3 repeats, Sonnet 0), checked by
   reading every item; S26's open question about the budget is found in every repeat; S26
