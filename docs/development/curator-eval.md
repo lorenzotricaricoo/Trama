@@ -519,6 +519,40 @@ in the source maps to its first place. Replayed with the checks as they were, th
 record](../adr/0009-curator-pipeline.md#tuning-the-copies-step-on-the-replay-6-december-2026-235)
 was made.
 
+### Candidate pairs found by code (#270)
+
+The first way #270 tries: code finds the pairs worth asking about and the model only
+answers "same fact, yes or no" for each. The pair finder is in the core
+(`curator::pairs::candidate_pairs`, a pure function that nothing in the app calls): two
+items the filter kept, of the same kind, whose text or quote share words (the larger of
+the two Dice coefficients of their words, read as the fold reads them). `curator_refold
+--pairs` runs it, with no call, over the items each source has left after the copies step
+of a recorded run, and writes `pairs.jsonl` (one line per source and repeat the step
+called on: each pair by `[type, index]` in the extraction line, with its `text` and
+`quote` similarity, down to `--min`, 0.2 by default) next to a copy of `calls.jsonl`.
+`evaluate.py pairs` scores it at the cuts asked for:
+
+```sh
+python3 -I evals/curator/evaluate.py cases --out evals/curator/out/cases.json
+cargo run -p trama-core --example curator_refold -- --pairs \
+  --cases evals/curator/out/cases.json \
+  --calls evals/curator/out/links-haiku/calls.jsonl \
+  --out evals/curator/out/pairs-haiku
+python3 -I evals/curator/evaluate.py pairs evals/curator/out/pairs-haiku --cuts 0.3,0.4,0.5
+```
+
+Per model, cut and source: the copies at or above the threshold left after the step (the
+scoring's copies, [What it measures](#what-it-measures)), those with a partner of their
+own kind (the recorded item that took the truth item the copy says again: the only ones a
+finder of pairs of one kind can find) and those a pair at the cut finds; of those found,
+the ones the model of the copies step named in no group; and, per source and repeat, the
+pairs at the cut (the yes/no questions), those that join a copy and its partner, and the
+rest, which the model would have to answer "no" (in brackets, the pairs of items that
+match two truth items). What it cannot show: what a model would answer to each question,
+and whether folding on a "yes", through the checks of the copies step, would join two
+facts. The numbers on the runs of 6 December are in the [calibration
+record](../adr/0009-curator-pipeline.md#candidate-pairs-found-by-code-6-december-2026-270).
+
 ## Languages
 
 The curator has been measured in Italian, and on one English source (S24, in the run of

@@ -1067,6 +1067,76 @@ the thresholds were calibrated on, nor `claude-opus-5-5`; its items at or above 
 no less right than in the run of 3 December, and its links at or above 0.8 are all right,
 so nothing argues for another value.
 
+#### Candidate pairs found by code (6 December 2026, #270)
+
+Measurement only, nothing decided, no call. The first way of #270: code finds the pairs
+worth asking about, the model only answers "same fact, yes or no". The pair finder
+(`curator::pairs::candidate_pairs`, not wired into the pipeline) pairs two items the
+filter kept, of the same kind, by the larger of the Dice coefficients of the words of
+their texts and of their quotes, read as the fold reads words. It was run over the items
+left after the tuned copies step in the runs of the [record
+above](#links-and-the-tuned-copies-step-6-december-2026-177-235-250) (`out/links-haiku`,
+`out/links-sonnet`; S21, S22, S23, S25), and scored with `evaluate.py pairs`
+([curator-eval.md](../development/curator-eval.md#candidate-pairs-found-by-code-270)). Text
+alone, the quote alone, the overlap coefficient and words weighted by how rare they are in
+the source were tried first with the evaluation's tokens: none was clearly better for the
+same number of pairs (the weighted words found two more copies for Haiku and three fewer
+for Sonnet at about 70 pairs, and make a pair depend on the other items of the source), so
+the simplest is kept.
+
+The copies are the scoring's, at or above 0.8, summed over the repeats (Haiku ×3, Sonnet
+×2): **same kind** have a partner of their kind (the others, a copy recorded as another
+kind, no finder of pairs of one kind can find); **found** at a cut, a pair at or above it
+joins the copy and its partner. **Pairs** is per source and repeat (the yes/no questions);
+**no** the pairs that are not a copy and its partner, what the model would have to refuse
+(in brackets, two items matching two truth items).
+
+| Model | Source | Copies: same kind / all | Found at 0.3 / 0.4 / 0.5 | Pairs at 0.3 / 0.4 / 0.5 | No at 0.3 / 0.4 / 0.5 |
+|---|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | S21 | 15 / 22 | 13 / 9 / 5 | 26.3 / 15 / 10.3 | 11.7 (3.3) / 3.3 (1.7) / 1 (1) |
+| `claude-haiku-5-5` ×3 | S22 | 16 / 18 | 7 / 5 / 5 | 24.3 / 12.3 / 8 | 12.7 (4) / 2.7 (1.3) / 1.3 (0.3) |
+| `claude-haiku-5-5` ×3 | S23 | 0 / 4 | 0 / 0 / 0 | 9.7 / 2.7 / 1.3 | 8 (5) / 1.7 (1.3) / 0.3 (0) |
+| `claude-haiku-5-5` ×3 | S25 | 16 / 18 | 14 / 13 / 10 | 67.7 / 37.7 / 20.3 | 45.7 (23) / 18.3 (6.7) / 8.7 (1.7) |
+| `claude-haiku-5-5` ×3 | all | 47 / 62 | 34 / 27 / 20 | 128 / 67.7 / 40 | 78 (35.3) / 26 (11) / 11.3 (3) |
+| `claude-sonnet-5-5` ×2 | S21 | 15 / 21 | 13 / 8 / 7 | 24 / 13.5 / 8 | 11 (5) / 5.5 (4) / 2.5 (2) |
+| `claude-sonnet-5-5` ×2 | S22 | 11 / 14 | 8 / 7 / 6 | 11.5 / 7.5 / 5.5 | 4 (1) / 2 (0.5) / 0.5 (0) |
+| `claude-sonnet-5-5` ×2 | S23 | 4 / 10 | 0 / 0 / 0 | 17.5 / 5 / 1.5 | 14 (7.5) / 4 (3) / 1.5 (1) |
+| `claude-sonnet-5-5` ×2 | S25 | 31 / 47 | 28 / 26 / 18 | 78.5 / 40 / 22.5 | 53 (19) / 19 (7) / 8 (1) |
+| `claude-sonnet-5-5` ×2 | all | 61 / 92 | 49 / 41 / 31 | 131.5 / 66 / 37.5 | 82 (32.5) / 30.5 (14.5) / 12.5 (4) |
+
+- **The finder sees copies the model never named.** Of the copies at or above 0.8, the
+  model of the copies step named in no group 35 of 62 (Haiku) and 55 of 92 (Sonnet); 27
+  and 34 of those are of one kind. At 0.4 the finder finds 15 of Haiku's 27 and 20 of
+  Sonnet's 34 (at 0.3, 18 and 25; at 0.5, 12 and 15). The others it finds the model had
+  named in a group that the confidence or another check refused; a "yes" to the same pair
+  would meet the same checks.
+- **What it cannot reach**: a quarter to a third of the copies are of another kind (15 of
+  62, 31 of 92), and the copies of one kind that share few words fall below every cut
+  ("Decidere sui duplicati" and "Preparare l'elenco dei codici duplicati", "Cosa succede ai
+  punti in caso di reso?" and "Come gestire i punti quando un cliente restituisce un
+  prodotto").
+- **The cost in questions**: at 0.4, about 68 (Haiku) and 66 (Sonnet) pairs per repeat
+  over the four sources, 38 to 40 of them on S25; about four in ten are not copies, and
+  one in six (Haiku) to one in five (Sonnet) joins two truth items ("Aprire la richiesta
+  alla sicurezza per la connessione" and "… per i gruppi", "Inviare a Tommaso i profili"
+  and "Inviare il riassunto"). At 0.3 the questions about double for a fifth to a quarter
+  more copies found; at 0.5 they fall by two fifths and a quarter of the copies found is
+  lost. On S23, the control, the finder finds no copy (Haiku left none of one kind) and
+  asks 3 to 5 questions per repeat at 0.4 (10 to 18 at 0.3), most of them to be answered
+  "no".
+- **The truth is the scoring's**: about a third of its copies are matcher errors or
+  relations the step should not fold ([above](#the-copies-step-6-december-2026-235));
+  among those found here is the first day of January's hires on two dates ("lunedì 11
+  gennaio" and "mercoledì 13 gennaio": S25 moves it, and the truth records the second
+  as replacing the first), which a "yes" would fold wrongly. The pairs were read by hand
+  only in a sample of a few per class.
+
+What this cannot show: **what a model would answer** to each question, so how many of
+the copies found would be folded and how many of the "no" pairs it would wrongly accept;
+and **whether folding on a "yes"**, through the checks of the copies step, **joins two
+facts**. Both need the paid run of #270. Nothing in the pipeline, the prompts, the
+thresholds, the copies step or the fold changed.
+
 ## Consequences
 
 > Amended by [ADR 0010](0010-curator-asks-only-about-people-and-projects.md): the doubts queue is no longer where the user does most of the organizing, and its size no longer depends on the threshold.
