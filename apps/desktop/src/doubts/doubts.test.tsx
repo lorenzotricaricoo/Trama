@@ -502,6 +502,35 @@ describe('Doubts (flow F5)', () => {
     await waitFor(() => expect(back).toHaveFocus());
   });
 
+  it('focuses a card that comes back into an empty queue when the frame comes first', async () => {
+    // On a busy machine the frame the refocus waits for can come before the render that
+    // brings the card back. Here the frame is taken as soon as the answer asks for it,
+    // which is before any render it causes.
+    const sibling = doubt({ ...NEW_PROJECT, id: 'd3', together: ['d1'] });
+    core.doubts = [{ ...NEW_PROJECT, together: ['d3'] }, sibling];
+    core.holding = true;
+    const { user } = renderScreen();
+    await heading(/Create the project/);
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(commands('answer_doubt')).toHaveLength(1));
+    await waitFor(() => {
+      expect(document.querySelector('.ds-empty')).not.toBeNull();
+      expect(screen.queryByRole('heading', { name: /Create the project/ })).toBeNull();
+      expect(document.body).toHaveFocus();
+    });
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      queueMicrotask(() => callback(performance.now()));
+      return 0;
+    });
+    try {
+      act(() => core.held.splice(0).forEach((release) => release()));
+      const back = await heading(/Create the project/);
+      await waitFor(() => expect(back).toHaveFocus());
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
   it('puts the cards set aside back in place when the answer fails', async () => {
     // d5 was skipped, d3 still to do: both settle with d1, whose answer fails.
     const skippedSibling = doubt({ ...NEW_PROJECT, id: 'd5', together: ['d1', 'd3'] });
