@@ -543,7 +543,6 @@ impl Variant {
             Self::Forms(cut) => AnyWord {
                 skip_stop_words: true,
                 word_forms: Some(cut.unwrap_or(usize::MAX)),
-                ..none
             },
         }
     }
