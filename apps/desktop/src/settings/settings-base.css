@@ -1,0 +1,534 @@
+/* Settings screen. Uses the roles of docs/design/tokens.css; red stays reserved for recording. */
+
+.set-screen {
+  min-height: 0;
+}
+
+.set-load {
+  margin: 18px 28px;
+  color: var(--mute);
+}
+
+.set-body {
+  flex: 1;
+  min-height: 0;
+  padding: 18px 28px 28px;
+}
+
+/* Section list on the left, the chosen section on the right. */
+
+.set-tabs {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.set-tablist {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.set-tab {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  color: var(--mute);
+  font-weight: 500;
+  cursor: default;
+  outline: none;
+  transition:
+    background-color var(--d2),
+    color var(--d2);
+}
+
+.set-tab[data-hovered] {
+  background: var(--panel-2);
+  color: var(--ink);
+}
+
+.set-tab[data-selected] {
+  background: var(--panel-2);
+  color: var(--ink);
+}
+
+.set-tab[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
+
+.set-tab-ic {
+  flex: none;
+  font-size: 16px;
+}
+
+.set-tab-ic {
+  opacity: 0.8;
+}
+
+.set-tab[data-selected] .set-tab-ic {
+  opacity: 1;
+}
+
+.set-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 720px;
+  min-width: 0;
+  outline: none;
+  animation: set-in var(--d3) var(--e-out);
+}
+
+@keyframes set-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .set-panel {
+    animation: none;
+  }
+}
+
+.set-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 28px 0;
+}
+
+.set-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.set-note {
+  color: var(--faint);
+}
+
+.set-empty {
+  margin: 0;
+  color: var(--mute);
+}
+
+.set-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Radio groups: segments for the theme, swatches for the accent, choices for retention */
+
+.set-radios {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.set-segments {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.set-segment {
+  padding: 4px 14px;
+  border-radius: 6px;
+  color: var(--mute);
+  font-weight: 500;
+  transition:
+    background-color var(--d2),
+    color var(--d2);
+}
+
+.set-segment[data-selected] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 1px 3px oklch(0 0 0 / 0.15);
+}
+
+.set-segment[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
+}
+
+/* Theme thumbnails */
+
+.set-themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.set-theme {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  outline: none;
+}
+
+.set-theme-preview {
+  display: flex;
+  width: 132px;
+  height: 84px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  outline: 2px solid transparent;
+  outline-offset: 3px;
+  transition: outline-color var(--d2);
+}
+
+.set-theme-side {
+  width: 34px;
+  border-right: 1px solid oklch(0.5 0 0 / 0.12);
+}
+
+.set-theme-main {
+  flex: 1;
+}
+
+.set-theme-preview[data-theme='light'] .set-theme-side {
+  background: oklch(0.92 0.008 270);
+}
+
+.set-theme-preview[data-theme='light'] .set-theme-main {
+  background: oklch(0.995 0.002 270);
+}
+
+.set-theme-preview[data-theme='dark'] .set-theme-side {
+  background: oklch(0.27 0.01 270);
+}
+
+.set-theme-preview[data-theme='dark'] .set-theme-main {
+  background: oklch(0.17 0.006 270);
+}
+
+.set-theme-preview[data-theme='system'] {
+  background: linear-gradient(
+    90deg,
+    oklch(0.92 0.008 270) 0 34px,
+    oklch(0.995 0.002 270) 34px 50%,
+    oklch(0.17 0.006 270) 50% 100%
+  );
+}
+
+.set-theme[data-hovered] .set-theme-preview {
+  outline-color: var(--edge);
+}
+
+.set-theme[data-selected] .set-theme-preview {
+  outline-color: var(--acc);
+}
+
+.set-theme[data-focus-visible] .set-theme-preview {
+  outline-color: var(--ink);
+}
+
+.set-theme-name {
+  color: var(--mute);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.set-theme[data-selected] .set-theme-name {
+  color: var(--ink);
+}
+
+/* Accent swatches with their names */
+
+.set-accents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.set-accent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 52px;
+  outline: none;
+}
+
+.set-swatch {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: oklch(0.8 var(--c) var(--h));
+  color: oklch(0.2 0.04 var(--h));
+  font-size: 13px;
+  box-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.12);
+  outline: 2px solid transparent;
+  outline-offset: 3px;
+  transition:
+    transform var(--d1) var(--e-out),
+    outline-color var(--d2);
+}
+
+.set-accent[data-hovered] .set-swatch {
+  transform: scale(1.08);
+}
+
+.set-accent[data-selected] .set-swatch,
+.set-accent[data-focus-visible] .set-swatch {
+  outline-color: var(--ink);
+}
+
+.set-accent-name {
+  color: var(--mute);
+  font-size: 11.5px;
+}
+
+.set-accent[data-selected] .set-accent-name {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* Live preview of the accent */
+
+.set-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.set-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  background: var(--acc);
+  color: var(--acc-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.set-preview-badge {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--acc-soft);
+  color: var(--acc-t);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.set-preview-bar {
+  flex: 1;
+  max-width: 160px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.set-preview-bar > span {
+  display: block;
+  width: 62%;
+  height: 100%;
+  background: var(--acc);
+}
+
+.set-preview-label {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+/* Microphones: radio rows in a bordered box */
+
+.set-devices {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.set-device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  outline: none;
+  transition: background-color var(--d2);
+}
+
+.set-device + .set-device {
+  border-top: 1px solid var(--line);
+}
+
+.set-device[data-hovered] {
+  background: var(--panel-2);
+}
+
+.set-device[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
+
+.set-radio {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--edge);
+  border-radius: 50%;
+  box-sizing: border-box;
+  transition:
+    border-color var(--d2),
+    border-width var(--d2);
+}
+
+.set-device[data-selected] .set-radio {
+  border: 4.5px solid var(--acc);
+}
+
+.set-device-ic {
+  flex: none;
+  color: var(--mute);
+  font-size: 16px;
+}
+
+.set-device-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.set-device-detail {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+/* Shortcut keycap */
+
+.set-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.set-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-bottom-width: 2px;
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.set-keycap[data-hovered] {
+  background: var(--panel-2);
+}
+
+.set-keycap[data-recording] {
+  border-color: var(--acc);
+  color: var(--acc-t);
+  font-family: var(--font);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+.set-keycap[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+/* Text button in the accent colour (Prova connessione, Ripristina) */
+
+.set-link {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--acc-t);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.set-link[data-hovered] {
+  text-decoration: underline;
+}
+
+.set-link[data-pending] {
+  opacity: 0.6;
+}
+
+.set-link[data-focus-visible] {
+  border-radius: 4px;
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+/* Status dot: accent when ready, ink ring when something is missing */
+
+.set-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--mute);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.set-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.set-status[data-tone='ok'] .set-dot {
+  background: var(--acc);
+  box-shadow: 0 0 0 3px var(--acc-soft);
+}
+
+.set-status[data-tone='warn'] {
+  color: var(--ink);
+}
+
+.set-status[data-tone='warn'] .set-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}

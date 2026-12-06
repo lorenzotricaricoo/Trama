@@ -1,0 +1,431 @@
+/* ---------- Overview: versions and empty states (#86) */
+
+.ov-link {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--acc-t);
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+}
+
+.ov-link[data-hovered] {
+  text-decoration: underline;
+}
+
+.ov-link[data-focus-visible] {
+  box-shadow: 0 0 0 2px var(--acc);
+}
+
+.ov-why {
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.ov-why svg {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 3px;
+}
+
+.ov-why span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Under the reason, in line with its text (the icon and the gap come first). */
+.ov-why-versions {
+  margin-top: 4px;
+  padding-left: 18px;
+}
+
+.ov-list {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 34%;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  outline: none;
+  scrollbar-width: thin;
+}
+
+.ov-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: default;
+  outline: none;
+  transition: background-color var(--d2);
+}
+
+.ov-row[data-hovered] {
+  background: var(--panel);
+}
+
+.ov-row[data-selected] {
+  background: var(--panel-2);
+}
+
+.ov-row[data-focus-visible] {
+  box-shadow: 0 0 0 2px var(--acc);
+}
+
+.ov-row-n {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.ov-current {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--acc-soft);
+  color: var(--acc-t);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.ov-read {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 14px 18px;
+  scrollbar-width: thin;
+}
+
+.ov-read .pj-wiki-text {
+  font-size: 14px;
+}
+
+.pj-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 270px;
+  align-items: start;
+  gap: 14px;
+}
+
+.pj-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.pj-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pj-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 14px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.pj-text {
+  min-width: 0;
+  line-height: 1.5;
+  user-select: text;
+}
+
+.pj-strong {
+  font-weight: 600;
+}
+
+.pj-meta {
+  color: var(--mute);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.pj-none {
+  margin: 2px 0 4px;
+  color: var(--mute);
+  font-size: 12.5px;
+}
+
+/* Actions: a check that shows the state, the text, the owner and the state in words. */
+/* The check and the text take their columns; owner, project, state and menu follow. */
+.pj-act {
+  grid-template-columns: 18px minmax(0, 1fr);
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.pj-check {
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--faint);
+  border-radius: 50%;
+  color: transparent;
+  font-size: 11px;
+}
+
+.pj-act[data-closed] .pj-check {
+  border-color: var(--acc);
+  background: var(--acc);
+  color: var(--acc-ink);
+}
+
+.pj-act[data-closed] .pj-act-text {
+  color: var(--mute);
+  text-decoration: line-through;
+}
+
+.pj-due {
+  margin-left: 8px;
+  color: var(--mute);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.chip.pj-status {
+  color: var(--mute);
+}
+
+.chip.pj-status[data-open] {
+  background: var(--acc-soft);
+  color: var(--acc-t);
+}
+
+.chip.pj-chip-btn {
+  gap: 6px;
+  border: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--d2),
+    transform var(--d1) var(--e-out);
+}
+
+.chip.pj-chip-btn[data-hovered] {
+  background: color-mix(in oklch, var(--panel-2), var(--ink) 8%);
+}
+
+.chip.pj-chip-btn[data-pressed] {
+  transform: scale(0.96);
+}
+
+.pj-act .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.pj-act .pj-status {
+  color: var(--mute);
+}
+
+.pj-act .pj-status[data-open] {
+  color: var(--acc-t);
+}
+
+.pj-pi {
+  color: var(--pc);
+  font-size: 14px;
+}
+
+/* People */
+.pj-av {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--panel-2);
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.pj-av-sm {
+  width: 16px;
+  height: 16px;
+  font-size: 8px;
+}
+
+.pj-plain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pj-pers {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  text-align: left;
+  transition: background-color var(--d1);
+}
+
+button.pj-pers[data-hovered] {
+  background: var(--panel-2);
+}
+
+.pj-pers-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pj-pers-name {
+  font-weight: 500;
+}
+
+.pj-role {
+  color: var(--mute);
+  font-size: 12px;
+}
+
+/* The user, in the People list. */
+.pp-you {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--acc-soft);
+  color: var(--acc-t);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* Sources */
+.pj-src {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  box-sizing: border-box;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  transition: background-color var(--d1);
+}
+
+.pj-rows li:first-child .pj-src {
+  border-top-color: transparent;
+}
+
+.pj-src[data-hovered] {
+  border-radius: 7px;
+  border-top-color: transparent;
+  background: var(--panel-2);
+}
+
+.pj-src-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Timeline */
+.pj-tl {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pj-tl-row {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  gap: 10px;
+  padding: 4px 0;
+  line-height: 1.5;
+}
+
+.pj-tl-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.pj-tl-dot[data-latest] {
+  background: var(--acc);
+  box-shadow: 0 0 0 3px var(--acc-soft);
+}
+
+/* Notes for the curator */
+.pj-notes-h {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.pj-notes-h svg {
+  color: var(--acc-t);
+  font-size: 14px;
+}
+
+.pj-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.pj-note-q {
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 13px;
+  line-height: 1.5;
+  text-wrap: pretty;
+  user-select: text;
+}
+
+.pj-note-m {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--mute);
+  font-size: 11.5px;
+}
+
+.pj-note-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--acc-t);
+  font-weight: 500;
+}
