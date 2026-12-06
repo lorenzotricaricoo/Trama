@@ -54,6 +54,7 @@ mod labels;
 pub mod linking;
 pub mod maintain;
 pub mod pages;
+pub mod pairs;
 mod prompt;
 pub mod replies;
 mod source;
