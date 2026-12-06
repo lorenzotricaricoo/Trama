@@ -51,7 +51,8 @@ class RedirectTest(unittest.TestCase):
                 length = int(self.headers.get("Content-Length") or 0)
                 self.rfile.read(length)
                 self.send_response(self.code)
-                self.send_header("Location", target_url + self.path)
+                # A fixed target: nothing from the request goes into the header.
+                self.send_header("Location", target_url + "/redirected")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
