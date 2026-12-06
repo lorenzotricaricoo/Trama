@@ -9,7 +9,7 @@
 //! leaves out it leaves out too: replaced decisions, dropped requirements, answered
 //! questions, removed items and sources in the trash.
 
-mod markdown;
+pub(crate) mod markdown;
 
 use std::collections::{HashMap, HashSet};
 
@@ -148,14 +148,43 @@ fn cite(numbers: &HashMap<&str, u32>, citations: &[CitationView]) -> Vec<BriefCi
         .collect()
 }
 
+/// The number of each source of `sources` by its id: its position, from 1.
+pub(crate) fn source_numbers(sources: &[SourceRow]) -> HashMap<&str, u32> {
+    sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| (source.id.as_str(), index as u32 + 1))
+        .collect()
+}
+
+/// `item` as an entry, its citations numbered by `numbers` and its owner said when they
+/// are among `people`.
+pub(crate) fn entry_of(
+    item: &ItemView,
+    numbers: &HashMap<&str, u32>,
+    people: &HashMap<&str, &PersonView>,
+) -> BriefEntry {
+    BriefEntry {
+        id: item.id.clone(),
+        kind: item.kind,
+        text: item.text.clone(),
+        state: item.state,
+        decided_on: item.decided_on.clone(),
+        created_at: item.created_at,
+        owner: item
+            .owner_id
+            .as_deref()
+            .and_then(|id| people.get(id))
+            .map(|&person| person.clone()),
+        due_on: item.due_on.clone(),
+        citations: cite(numbers, &item.citations),
+        confident: item.confident,
+    }
+}
+
 impl From<ProjectPage> for ProjectBrief {
     fn from(page: ProjectPage) -> Self {
-        let numbers: HashMap<&str, u32> = page
-            .sources
-            .iter()
-            .enumerate()
-            .map(|(index, source)| (source.id.as_str(), index as u32 + 1))
-            .collect();
+        let numbers = source_numbers(&page.sources);
         let people: HashMap<&str, &PersonView> = page
             .people
             .iter()
@@ -166,22 +195,7 @@ impl From<ProjectPage> for ProjectBrief {
             .iter()
             .map(|item| (item.id.as_str(), item))
             .collect();
-        let entry = |item: &ItemView| BriefEntry {
-            id: item.id.clone(),
-            kind: item.kind,
-            text: item.text.clone(),
-            state: item.state,
-            decided_on: item.decided_on.clone(),
-            created_at: item.created_at,
-            owner: item
-                .owner_id
-                .as_deref()
-                .and_then(|id| people.get(id))
-                .map(|&person| person.clone()),
-            due_on: item.due_on.clone(),
-            citations: cite(&numbers, &item.citations),
-            confident: item.confident,
-        };
+        let entry = |item: &ItemView| entry_of(item, &numbers, &people);
         let pick = |ids: &[String]| -> Vec<BriefEntry> {
             ids.iter()
                 .filter_map(|id| items.get(id.as_str()))
