@@ -11,6 +11,7 @@
     python3 -I evaluate.py pages --models m1 --max-cost-usd 1
     python3 -I evaluate.py pages-score out/<pages-run-dir>
     python3 -I evaluate.py copies-cost out/<run-dir>
+    python3 -I evaluate.py pairs out/<pairs-dir> --cuts 0.3,0.4,0.5
 
 Provider settings come from flags or environment variables, so no endpoint needs to be
 written in a committed file: CURATOR_BASE_URL, CURATOR_KEYCHAIN_SERVICE, CURATOR_MODELS.
@@ -30,6 +31,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))  # `python3 -I` does not add the script directory
 
 from curator_eval import dataset, estimate, pages, runner, scoring  # noqa: E402
+from curator_eval import pairs as pair_scoring  # noqa: E402
 from curator_eval.mock import MockClient  # noqa: E402
 from curator_eval.prompts import TASKS, PromptKit  # noqa: E402
 from curator_eval.provider import ChatClient, Pricing, read_keychain_secret  # noqa: E402
@@ -244,6 +246,28 @@ def cmd_copies_cost(args):
               f"{r['tokens_out']} | {r['cost_usd']:.4f} | {r['missing']} |")
 
 
+def cmd_pairs(args):
+    """Scores the pairs `curator_refold --pairs` wrote (#270): see curator_eval/pairs.py."""
+    out_dir = Path(args.run_dir)
+    sources = dataset.load_sources(DATA)
+    projects = dataset.load_projects(DATA)
+    calls = runner.load_calls(out_dir)
+    path = out_dir / "pairs.jsonl"
+    if not calls or not path.exists():
+        raise SystemExit(f"no calls.jsonl or pairs.jsonl in {out_dir}")
+    calls, problems = runner.check_calls(calls, {s["id"] for s in sources}, {p["id"] for p in projects})
+    if problems:
+        print("\n".join(problems[:50]))
+        raise SystemExit(f"{len(problems)} problem(s) in {out_dir / 'calls.jsonl'}")
+    with open(path, encoding="utf-8") as f:
+        lines = [json.loads(line) for line in f if line.strip()]
+    cuts = [float(c) for c in _csv(args.cuts)]
+    low = max((line.get("min_similarity", 0.0) for line in lines), default=0.0)
+    if any(c < low for c in cuts):
+        raise SystemExit(f"a cut below {low}, the lowest similarity written: run curator_refold with a lower --min")
+    print(pair_scoring.markdown(pair_scoring.score_pairs(calls, lines, sources, cuts, load_thresholds())))
+
+
 def cmd_estimate(args):
     projects = dataset.load_projects(DATA)
     sources = dataset.load_sources(DATA)
@@ -392,6 +416,11 @@ def main(argv=None):
     p = sub.add_parser("copies-cost", help="tokens and cost of the copies lines of a recorded run")
     p.add_argument("run_dir")
     p.set_defaults(fn=cmd_copies_cost)
+
+    p = sub.add_parser("pairs", help="score the candidate pairs curator_refold --pairs wrote (#270)")
+    p.add_argument("run_dir")
+    p.add_argument("--cuts", default="0.3,0.4,0.5", help="similarity cuts, comma-separated")
+    p.set_defaults(fn=cmd_pairs)
 
     p = sub.add_parser("estimate", help="token and cost estimate, no calls")
     p.add_argument("--prices", default=str(ROOT / "prices.json"))

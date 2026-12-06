@@ -30,7 +30,9 @@
 //!
 //! [`refold`] replays recorded lines through the fold of the copies (#235) without calling
 //! anything: the extraction and the filter of a run made before the fold, folded as the
-//! pipeline folds them now (the example `curator_refold`).
+//! pipeline folds them now (the example `curator_refold`). [`pair`] runs the code's pair
+//! finder of #270 ([`super::pairs`], not part of the pipeline) over the items a recorded
+//! run left after the copies step, also without calling anything.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -985,6 +987,143 @@ fn replay_copies(
     Some(new)
 }
 
+/// What [`pair`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Paired {
+    /// Sources (of a model and repeat) whose candidates were paired.
+    pub paired: usize,
+    /// Sources the copies step called on that could not be paired: an item of their
+    /// extraction line whose quote is no longer found in the source, or no extraction line.
+    pub left_out: usize,
+    /// Pairs written, over the sources paired.
+    pub pairs: usize,
+    /// The sources paired, each once, in order.
+    pub sources: Vec<String>,
+}
+
+/// Runs the code's pair finder of #270 ([`super::pairs::candidate_pairs`], not part of the
+/// pipeline) over a recorded run with the copies step, with no call: for every source the
+/// step called on, the candidates left after the step (the items of the extraction line,
+/// with the filter's verdicts, without the copies the copies line folded away) are paired,
+/// and one `pairs` line per source and repeat goes to `<out>/pairs.jsonl`: `candidates`
+/// (the kept items), `min_similarity`, and each pair as `a` and `b` (`[type, index]` in the
+/// extraction line, as the copies line names items) with its `text` and `quote`
+/// similarity. `calls` is copied to `<out>/calls.jsonl`, so the folder scores as the run
+/// (`evaluate.py pairs`).
+pub fn pair(
+    cases: &Cases,
+    calls: &Path,
+    out: &Path,
+    min_similarity: f64,
+) -> std::io::Result<Paired> {
+    let recorded: Vec<Value> = BufReader::new(std::fs::File::open(calls)?)
+        .lines()
+        .map(|line| serde_json::from_str(&line?).map_err(std::io::Error::other))
+        .collect::<std::io::Result<_>>()?;
+    std::fs::create_dir_all(out)?;
+    let mut copy = std::fs::File::create(out.join("calls.jsonl"))?;
+    for line in &recorded {
+        writeln!(copy, "{line}")?;
+    }
+    copy.flush()?;
+    let mut file = std::fs::File::create(out.join("pairs.jsonl"))?;
+    let key = |line: &Value| {
+        (
+            line["model"].clone(),
+            line["source_id"].clone(),
+            line["repeat"].clone(),
+        )
+    };
+    // The last line of each step wins, as in the scoring (a source run again).
+    let last = |task: &str, of: &Value| {
+        recorded
+            .iter()
+            .rev()
+            .find(|l| l["task"] == task && key(l) == key(of))
+    };
+    let mut seen = HashSet::new();
+    let mut done = Paired::default();
+    for line in recorded.iter().rev() {
+        let called =
+            line["task"] == "copies" && line["labels"].as_object().is_some_and(|l| !l.is_empty());
+        if !called || !seen.insert(key(line)) {
+            continue;
+        }
+        let case = cases
+            .sources
+            .iter()
+            .find(|c| line["source_id"] == c.id.as_str());
+        let extraction = last("extraction", line).filter(|l| l["ok"] == true);
+        let (Some(case), Some(extraction)) = (case, extraction) else {
+            done.left_out += 1;
+            continue;
+        };
+        let filter = last("filter", line).filter(|l| l["ok"] == true);
+        let source_type = SourceType::parse(&case.source_type).unwrap_or(SourceType::Note);
+        let source = SourceText::from_text(source_type, &case.date, &case.language, &case.text);
+        let (candidates, unsupported) = recorded_items(&source, &extraction["parsed"], filter);
+        if unsupported > 0 {
+            done.left_out += 1;
+            continue;
+        }
+        // `[type, index]` of each candidate in the extraction line, as `recorded_items`
+        // keeps them in order, type by type; then without the copies folded away.
+        let reference = |index: usize| {
+            let kind = candidates[index].kind;
+            let at = candidates[..index]
+                .iter()
+                .filter(|c| c.kind == kind)
+                .count();
+            json!([type_name(kind), at])
+        };
+        let folded_away: Vec<Value> = if line["ok"] == true {
+            line["applied"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|a| a["copy"].clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (references, left): (Vec<Value>, Vec<ProposedItem>) = candidates
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (reference(i), c.clone()))
+            .filter(|(r, _)| !folded_away.contains(r))
+            .unzip();
+        let pairs = super::pairs::candidate_pairs(&left, min_similarity);
+        let written: Vec<Value> = pairs
+            .iter()
+            .map(|p| {
+                json!({"a": references[p.a], "b": references[p.b],
+                       "text": round(p.text), "quote": round(p.quote)})
+            })
+            .collect();
+        done.paired += 1;
+        done.pairs += written.len();
+        if let Some(id) = line["source_id"].as_str()
+            && !done.sources.iter().any(|s| s == id)
+        {
+            done.sources.push(id.to_owned());
+        }
+        let new = json!({"model": line["model"], "source_id": line["source_id"],
+                         "repeat": line["repeat"], "task": "pairs",
+                         "min_similarity": min_similarity,
+                         "candidates": left.iter().filter(|c| c.kept()).count(),
+                         "pairs": written});
+        writeln!(file, "{new}")?;
+    }
+    file.flush()?;
+    done.sources.sort();
+    Ok(done)
+}
+
+/// A similarity to four decimals, for the line.
+fn round(value: f64) -> f64 {
+    (value * 10_000.0).round() / 10_000.0
+}
+
 /// The items of a recorded extraction, with the verdicts of its filter line, and how many
 /// were left out because their quote is not in the source.
 fn recorded_items(
@@ -1154,5 +1293,83 @@ mod tests {
         let short = curation(vec![before.candidates[0].clone()]);
         let line = linking_line(&before, &short, &run, &known, &linked(0), &json!({}));
         assert_eq!(line["ok"], false);
+    }
+
+    /// The pair finder of #270 runs over the items left after the copies step: not an
+    /// item the filter dropped, not a copy the step folded away, and each pair names its
+    /// items by their place in the extraction line.
+    #[test]
+    fn pairs_are_found_among_the_items_left_after_the_copies_step() {
+        let text = "Mandiamo il preventivo ad Acme. Il preventivo ad Acme lo manda Sara. \
+                    Prima rinnoviamo il contratto con Acme. Acme vuole uno sconto. \
+                    Quindi Sara manda ad Acme il preventivo.";
+        let cases: Cases = serde_json::from_value(json!({
+            "projects": [],
+            "sources": [{"id": "S90", "type": "note", "date": "2026-12-01", "text": text}],
+        }))
+        .unwrap();
+        let action = |text: &str, evidence: &str| json!({"text": text, "evidence": evidence, "owner": "Sara", "confidence": 0.9});
+        let base = json!({"model": "m", "source_id": "S90", "repeat": 0});
+        let line = |task: &str, rest: Value| {
+            let mut line = base.clone();
+            line["task"] = json!(task);
+            line["ok"] = json!(true);
+            for (k, v) in rest.as_object().unwrap() {
+                line[k] = v.clone();
+            }
+            line.to_string()
+        };
+        let calls = [
+            line(
+                "extraction",
+                json!({"parts": 2, "parsed": {
+                    "decisions": [{"text": "Rinnovare il contratto con Acme",
+                                   "evidence": "Prima rinnoviamo il contratto con Acme",
+                                   "confidence": 0.9}],
+                    "actions": [
+                        action("Mandare il preventivo ad Acme", "Mandiamo il preventivo ad Acme"),
+                        action("Sara manda il preventivo ad Acme", "Il preventivo ad Acme lo manda Sara"),
+                        action("Mandare il preventivo ad Acme, scontato", "Acme vuole uno sconto"),
+                        action("Sara manda ad Acme il preventivo", "Quindi Sara manda ad Acme il preventivo"),
+                    ],
+                    "requirements": [], "open_questions": [], "people": []}}),
+            ),
+            line(
+                "filter",
+                json!({"parsed": {"actions": [{"index": 2, "keep": false, "reason": "x",
+                                               "confidence": 0.9}],
+                                  "requirements": []}}),
+            ),
+            line(
+                "copies",
+                json!({"labels": {"i1": ["actions", 0], "i2": ["actions", 1]},
+                       "applied": [{"copy": ["actions", 3], "into": ["actions", 1],
+                                    "confidence": 0.9, "group_confidence": 0.9}],
+                       "refused": []}),
+            ),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("in.jsonl");
+        std::fs::write(&input, calls.join("\n") + "\n").unwrap();
+        let out = dir.path().join("out");
+        let done = pair(&cases, &input, &out, 0.2).unwrap();
+        assert_eq!((done.paired, done.left_out), (1, 0));
+        assert_eq!(done.sources, vec!["S90".to_owned()]);
+        let written = std::fs::read_to_string(out.join("pairs.jsonl")).unwrap();
+        let line: Value = serde_json::from_str(written.trim()).unwrap();
+        assert_eq!(line["task"], "pairs");
+        // The decision, actions 0 and 1: action 2 was dropped, action 3 folded away.
+        assert_eq!(line["candidates"], 3);
+        let pairs: Vec<(Value, Value)> = line["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["a"].clone(), p["b"].clone()))
+            .collect();
+        assert_eq!(pairs, vec![(json!(["actions", 0]), json!(["actions", 1]))]);
+        assert_eq!(done.pairs, 1);
+        // The calls are copied, so the folder scores as the run.
+        let copied = std::fs::read_to_string(out.join("calls.jsonl")).unwrap();
+        assert_eq!(copied.lines().count(), 3);
     }
 }
