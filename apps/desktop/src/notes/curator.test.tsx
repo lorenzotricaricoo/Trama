@@ -127,6 +127,7 @@ function show() {
     onCreated: vi.fn(),
     onOpenProject: vi.fn(),
     onOpenPerson: vi.fn(),
+    onTrash: vi.fn(),
   };
   render(
     <I18nProvider locale="en">
