@@ -185,6 +185,7 @@ pub fn call(backend: &dyn Backend, name: &str, arguments: Value) -> Value {
         }
         Answer::Error { code, message } => failure(&code, message),
         Answer::Unavailable => failure("not_running", NOT_RUNNING.into()),
+        Answer::Untrusted => failure("untrusted", crate::client::UNTRUSTED.into()),
         Answer::Failed(message) => failure("failed", message),
     }
 }

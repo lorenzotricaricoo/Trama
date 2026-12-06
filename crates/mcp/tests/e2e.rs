@@ -131,6 +131,12 @@ fn serve(library_dir: &Path, library: SharedLibrary) -> App {
         .prefix("trama-e2e")
         .tempdir_in("/tmp")
         .unwrap();
+    // Private, as the app makes it: trama-mcp connects to nothing else.
+    std::fs::set_permissions(
+        socket_dir.path(),
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
     let socket = socket_dir.path().join("api.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     std::fs::write(
