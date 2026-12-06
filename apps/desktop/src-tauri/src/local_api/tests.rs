@@ -78,7 +78,7 @@ fn the_socket_parent_leaves_room_for_the_socket() {
 fn it_listens_in_a_private_folder_and_says_where() {
     let (dir, library, _) = library();
     let sockets = socket_folder();
-    let api = LocalApi::start(dir.path(), library, sockets.path()).unwrap();
+    let api = LocalApi::start(dir.path(), library, sockets.path(), Limits::default()).unwrap();
 
     let socket = api.socket().to_path_buf();
     assert!(socket.as_os_str().len() <= MAX_SOCKET_PATH);
@@ -99,7 +99,7 @@ fn it_listens_in_a_private_folder_and_says_where() {
 fn it_answers_on_the_socket_and_stopping_removes_everything() {
     let (dir, library, project) = library();
     let sockets = socket_folder();
-    let api = LocalApi::start(dir.path(), library, sockets.path()).unwrap();
+    let api = LocalApi::start(dir.path(), library, sockets.path(), Limits::default()).unwrap();
     let socket = api.socket().to_path_buf();
 
     let mut stream = UnixStream::connect(&socket).unwrap();
@@ -143,7 +143,7 @@ fn dropping_the_listener_stops_it() {
     let (dir, library, _) = library();
     let sockets = socket_folder();
     let socket = {
-        let api = LocalApi::start(dir.path(), library, sockets.path()).unwrap();
+        let api = LocalApi::start(dir.path(), library, sockets.path(), Limits::default()).unwrap();
         api.socket().to_path_buf()
     };
     assert!(!socket.exists());
@@ -155,22 +155,35 @@ fn a_stale_file_is_removed() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join(API_FILE);
     fs::write(&file, r#"{"v":1,"socket":"/tmp/gone/api.sock","pid":1}"#).unwrap();
+    let temporary = dir.path().join(API_FILE_TEMPORARY);
+    fs::write(&temporary, "{").unwrap();
     remove_stale(dir.path());
     assert!(!file.exists());
+    assert!(!temporary.exists());
     // Nothing to remove is fine.
     remove_stale(dir.path());
 }
 
 /// The app's state as `apply` reads it: the settings and the core of `dir`.
 fn mock_app(dir: &Path, library: SharedLibrary, on: bool) -> tauri::App<tauri::test::MockRuntime> {
+    mock_app_in(dir, dir, library, on)
+}
+
+/// [`mock_app`] with the library in `library_dir` and the settings file in `data_dir`.
+fn mock_app_in(
+    library_dir: &Path,
+    data_dir: &Path,
+    library: SharedLibrary,
+    on: bool,
+) -> tauri::App<tauri::test::MockRuntime> {
     let app = tauri::test::mock_app();
     let mut config = trama_core::config::AppConfig::default();
     config.agents_read_library = on;
     app.manage(crate::settings::Settings {
-        path: dir.join("settings.json"),
+        path: data_dir.join("settings.json"),
         config: Mutex::new(config),
-        open_library: dir.to_path_buf(),
-        default_library: dir.to_path_buf(),
+        open_library: library_dir.to_path_buf(),
+        default_library: library_dir.to_path_buf(),
         library_overridden: false,
         home: None,
         save_blocked: false,
@@ -228,6 +241,126 @@ fn the_setting_starts_and_stops_it() {
     app.state::<crate::jobs::Core>().runner.stop();
 }
 
+/// Starting over checks and moves the library folder: the listener stops (and its
+/// `api.json` goes) for that time, and starts again after.
+#[test]
+fn the_listener_stops_while_the_library_folder_is_worked_on() {
+    let (dir, library, _) = library();
+    let app = mock_app(dir.path(), library, true);
+    apply(app.handle()).unwrap();
+    assert!(dir.path().join(API_FILE).exists());
+    let seen = while_stopped(app.handle(), || {
+        (running(&app), dir.path().join(API_FILE).exists())
+    });
+    assert_eq!(seen, (false, false));
+    assert!(running(&app));
+    assert!(dir.path().join(API_FILE).exists());
+    stop(app.handle());
+    app.state::<crate::jobs::Core>().runner.stop();
+}
+
+/// When the listener cannot start, the setting is not left on, in memory or on disk.
+#[test]
+fn the_setting_is_turned_off_when_nothing_can_listen() {
+    let (dir, library, _) = library();
+    let data = tempfile::tempdir().unwrap();
+    // A library folder that is gone: `api.json` cannot be written there.
+    let gone = dir.path().join("gone");
+    let app = mock_app_in(&gone, data.path(), library, true);
+    assert!(apply_or_turn_off(app.handle()).is_err());
+    assert!(!running(&app));
+    assert!(
+        !app.state::<crate::settings::Settings>()
+            .config()
+            .agents_read_library
+    );
+    let saved = trama_core::config::AppConfig::load(data.path().join("settings.json"));
+    assert!(!saved.config.agents_read_library);
+    app.state::<crate::jobs::Core>().runner.stop();
+}
+
+/// Sends a request on a new connection and waits for its answer: then it is counted.
+fn served_connection(socket: &Path) -> (UnixStream, BufReader<UnixStream>) {
+    let mut stream = UnixStream::connect(socket).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let answer = call(
+        &mut stream,
+        &mut reader,
+        &json!({"v": 1, "method": "list_projects"}),
+    );
+    assert!(answer["result"].is_object());
+    (stream, reader)
+}
+
+/// Reads until the end of `reader`; the count of bytes read.
+fn read_to_end(reader: &mut impl Read) -> usize {
+    let mut rest = Vec::new();
+    reader.read_to_end(&mut rest).unwrap();
+    rest.len()
+}
+
+/// Waits (at most 5 s) until `api` serves `count` connections.
+fn wait_for_connections(api: &LocalApi, count: usize) {
+    let start = Instant::now();
+    while api.open_connections() != count {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{} open",
+            api.open_connections()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_connection_over_the_cap_is_closed() {
+    let (dir, library, _) = library();
+    let sockets = socket_folder();
+    let limits = Limits {
+        connections: 2,
+        idle: Duration::from_secs(10),
+    };
+    let api = LocalApi::start(dir.path(), library, sockets.path(), limits).unwrap();
+    let first = served_connection(api.socket());
+    let _second = served_connection(api.socket());
+    wait_for_connections(&api, 2);
+
+    // The third is closed at once, without an answer.
+    let mut third = UnixStream::connect(api.socket()).unwrap();
+    third
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let _ = third.write_all(b"{\"v\":1,\"method\":\"list_projects\"}\n");
+    assert_eq!(read_to_end(&mut third), 0);
+
+    // One closes: there is room again.
+    drop(first);
+    wait_for_connections(&api, 1);
+    let _again = served_connection(api.socket());
+    api.stop();
+}
+
+#[test]
+fn an_idle_connection_is_closed_and_frees_its_thread() {
+    let (dir, library, _) = library();
+    let sockets = socket_folder();
+    let limits = Limits {
+        connections: 2,
+        idle: Duration::from_millis(200),
+    };
+    let api = LocalApi::start(dir.path(), library, sockets.path(), limits).unwrap();
+    let (_stream, mut reader) = served_connection(api.socket());
+    let start = Instant::now();
+    // Nothing more is sent: the app closes it after the idle time.
+    assert_eq!(read_to_end(&mut reader), 0);
+    assert!(start.elapsed() >= Duration::from_millis(150));
+    wait_for_connections(&api, 0);
+    api.stop();
+}
+
 /// Milliseconds of each of `rounds` calls of `project_brief` over the socket: median and
 /// slowest.
 fn brief_round_trips(socket: &Path, project: Id, rounds: usize) -> (f64, f64) {
@@ -254,7 +387,13 @@ fn brief_round_trips(socket: &Path, project: Id, rounds: usize) -> (f64, f64) {
 fn measure_a_brief_over_the_socket() {
     let (dir, library, project) = library();
     let sockets = socket_folder();
-    let api = LocalApi::start(dir.path(), Arc::clone(&library), sockets.path()).unwrap();
+    let api = LocalApi::start(
+        dir.path(),
+        Arc::clone(&library),
+        sockets.path(),
+        Limits::default(),
+    )
+    .unwrap();
 
     let (median, slowest) = brief_round_trips(api.socket(), project, 50);
     println!("idle: median {median:.2} ms, slowest {slowest:.2} ms (50 calls)");

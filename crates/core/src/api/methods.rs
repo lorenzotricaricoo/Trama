@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::{Answer, ApiError, DATA_NOTE, ErrorCode, excerpt_markdown, excerpt_plain};
+use super::{Answer, ApiError, ErrorCode, excerpt_markdown, excerpt_plain};
 use crate::curator::job::local_utc_offset_minutes;
 use crate::knowledge::brief::markdown::{
     clock, entry_line, person_name, source_lines, source_name,
@@ -42,12 +42,12 @@ fn to_data(value: &impl serde::Serialize) -> Result<Value, ApiError> {
         .map_err(|_| ApiError::new(ErrorCode::Internal, "The answer could not be written."))
 }
 
-/// `text` ended with the data note.
+/// The text of `lines`, without trailing blank lines. [`super::handle`] puts the data note
+/// before it.
 fn finish(mut lines: Vec<String>) -> String {
     while lines.last().is_some_and(String::is_empty) {
         lines.pop();
     }
-    lines.extend([String::new(), format!("_{DATA_NOTE}_")]);
     format!("{}\n", lines.join("\n"))
 }
 

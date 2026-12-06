@@ -552,9 +552,8 @@ pub fn run() {
                 // A file left by a crash points to a socket nobody answers.
                 local_api::remove_stale(&app.state::<settings::Settings>().open_library);
                 app.manage(local_api::Listener::default());
-                if let Err(err) = local_api::apply(app.handle()) {
-                    trama_core::diagnostic!("WARN", "cannot start the local API: {:?}", err.kind());
-                }
+                // When it cannot start, the setting is turned off (and logged).
+                let _ = local_api::apply_or_turn_off(app.handle());
             }
             app.manage(models::start(app.handle())?);
             app.manage(onboarding::Permissions::from_env());

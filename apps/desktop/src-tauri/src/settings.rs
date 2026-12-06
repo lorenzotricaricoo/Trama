@@ -21,6 +21,9 @@ pub const INVALID_SETTING: &str = "invalid_setting";
 /// Code of a change of audio retention that would delete existing audio and that the
 /// user has not confirmed.
 pub const AUDIO_DELETION_UNCONFIRMED: &str = "audio_deletion_unconfirmed";
+/// Code of *Let agents read this library* turned on when the local API could not start:
+/// the setting stays off.
+pub const LOCAL_API_FAILED: &str = "local_api_failed";
 
 /// The app configuration and where the library is, owned by the app for its whole life.
 pub struct Settings {
@@ -272,7 +275,8 @@ pub fn set_notify_doubts(settings: State<'_, Settings>, enabled: bool) -> Comman
 }
 
 /// Lets agents read this library, or stops them: starts or stops the local API (ADR 0011)
-/// at once.
+/// at once. When it cannot start, the setting is saved off again and the answer is
+/// `local_api_failed`: the setting is never on while nothing answers agents.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub fn set_agents_read_library<R: Runtime>(
@@ -280,17 +284,18 @@ pub fn set_agents_read_library<R: Runtime>(
     settings: State<'_, Settings>,
     enabled: bool,
 ) -> CommandResult<()> {
+    // No local API here yet (a named pipe on Windows): nothing would answer.
+    #[cfg(not(unix))]
+    if enabled {
+        let _ = app;
+        return Err(CommandError::new(LOCAL_API_FAILED));
+    }
     settings.update(|config| {
         config.agents_read_library = enabled;
         Ok(())
     })?;
     #[cfg(unix)]
-    crate::local_api::apply(&app).map_err(|err| {
-        trama_core::diagnostic!("WARN", "cannot start the local API: {:?}", err.kind());
-        CommandError::new(INTERNAL)
-    })?;
-    #[cfg(not(unix))]
-    let _ = app;
+    crate::local_api::apply_or_turn_off(&app).map_err(|_| CommandError::new(LOCAL_API_FAILED))?;
     Ok(())
 }
 
