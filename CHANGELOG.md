@@ -17,7 +17,9 @@ release ([releasing](docs/development/releasing.md)).
   would read back as a heading or carries a citation marker of its own is dropped, and
   the brief copied for an assistant keeps any Markdown the curator wrote as plain text, so
   a link cannot hide where it points. Nothing already in the library is read or written
-  again for it.
+  again for it. Measured with Claude Haiku and Claude Sonnet on a meeting of the
+  evaluation set that holds such a sentence and on a page that quotes it: no item and no
+  page sentence followed it, and the open question it tried to settle was still recorded.
 - A long meeting read in parts records a few fewer copies of what it says again in other
   words, such as a recap at the end
   ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)). After the parts are
