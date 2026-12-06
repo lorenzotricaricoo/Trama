@@ -507,18 +507,80 @@ enum Form {
     /// Its content words only, to the same search: every one must be there.
     Keywords,
     /// Its content words, any of them, best first. Not a function of the core: one search
-    /// per word, merged here (see [`any_word`]).
+    /// per word, merged here (see [`any_word`]). The stand-in measured before the core
+    /// had an any-word search (#287).
     AnyWord,
+    /// The any-word search of the core (#312), with the options of the variant.
+    Core(Variant),
 }
 
-const FORMS: [Form; 3] = [Form::Verbatim, Form::Keywords, Form::AnyWord];
+/// The options of the core's any-word search that the measure compares, each adding one
+/// thing to (b) (the word forms are tried with three cuts).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
+enum Variant {
+    /// (a) Every word of the question, any of them, ranked by `bm25`.
+    Bm25,
+    /// (b) Without the stop words and the words of one character.
+    StopWords,
+    /// (c) And word forms: the final vowel dropped, then the word cut to at most so many
+    /// characters (`None`: the final vowel only).
+    Forms(Option<usize>),
+    /// (d) Without word forms, titles that have words of the question first.
+    Titles,
+}
+
+impl Variant {
+    fn options(self) -> AnyWord {
+        let none = AnyWord {
+            skip_stop_words: false,
+            word_forms: None,
+            titles_first: false,
+        };
+        match self {
+            Self::Bm25 => none,
+            Self::StopWords => AnyWord {
+                skip_stop_words: true,
+                ..none
+            },
+            Self::Forms(cut) => AnyWord {
+                skip_stop_words: true,
+                word_forms: Some(cut.unwrap_or(usize::MAX)),
+                ..none
+            },
+            Self::Titles => AnyWord {
+                skip_stop_words: true,
+                titles_first: true,
+                ..none
+            },
+        }
+    }
+}
+
+const FORMS: [Form; 9] = [
+    Form::Verbatim,
+    Form::Keywords,
+    Form::AnyWord,
+    Form::Core(Variant::Bm25),
+    Form::Core(Variant::StopWords),
+    Form::Core(Variant::Forms(None)),
+    Form::Core(Variant::Forms(Some(6))),
+    Form::Core(Variant::Forms(Some(5))),
+    Form::Core(Variant::Titles),
+];
 
 impl Form {
-    fn name(self) -> &'static str {
+    fn name(self) -> String {
         match self {
-            Self::Verbatim => "question as typed (every word)",
-            Self::Keywords => "content words, all of them",
-            Self::AnyWord => "content words, any of them",
+            Self::Verbatim => "question as typed (every word)".into(),
+            Self::Keywords => "content words, all of them".into(),
+            Self::AnyWord => "content words, any of them (merged in the test, #287)".into(),
+            Self::Core(Variant::Bm25) => "(a) core, any word, bm25".into(),
+            Self::Core(Variant::StopWords) => "(b) core, any word, no stop words".into(),
+            Self::Core(Variant::Forms(None)) => "(c) (b) + word forms, final vowel".into(),
+            Self::Core(Variant::Forms(Some(cut))) => {
+                format!("(c) (b) + word forms, final vowel, cut to {cut}")
+            }
+            Self::Core(Variant::Titles) => "(d) (b) + titles first".into(),
         }
     }
 }
@@ -661,6 +723,55 @@ fn any_word(world: &World, words: &[String]) -> Found {
     found
 }
 
+/// The any-word search of the core, with `options`, as an agent would call it.
+fn core_any(world: &World, options: AnyWord, question: &str) -> Found {
+    let library = &world.library;
+    let knowledge = library
+        .search_knowledge_any(question, options, LIMIT)
+        .unwrap();
+    let sources = library
+        .search_sources_any(question, options, None, LIMIT)
+        .unwrap();
+    let words = options.words(question);
+    let mut found = Found {
+        items: knowledge.items.iter().map(|m| m.record.id).collect(),
+        people: knowledge.people.iter().map(|m| m.record.id).collect(),
+        projects: knowledge.projects.iter().map(|m| m.record.id).collect(),
+        sources: sources.iter().map(|s| s.item.source.id).collect(),
+        matched: HashMap::new(),
+        words: words.len(),
+    };
+    // How many of the words searched each result has in one place.
+    let one = |text: &str| coverage(&[words_of(text)], &words);
+    let mut matched: Vec<(Id, usize)> = Vec::new();
+    matched.extend(
+        knowledge
+            .items
+            .iter()
+            .map(|m| (m.record.id, one(&m.record.text))),
+    );
+    matched.extend(
+        knowledge
+            .people
+            .iter()
+            .map(|m| (m.record.id, one(&m.record.name))),
+    );
+    matched.extend(
+        knowledge
+            .projects
+            .iter()
+            .map(|m| (m.record.id, one(&m.record.name))),
+    );
+    matched.extend(
+        found
+            .sources
+            .iter()
+            .map(|id| (*id, coverage(&world.units[id], &words))),
+    );
+    found.matched = matched.into_iter().collect();
+    found
+}
+
 fn ask(world: &World, form: Form, question: &str) -> Found {
     let words = content_words(question);
     match form {
@@ -671,6 +782,7 @@ fn ask(world: &World, form: Form, question: &str) -> Found {
         ),
         Form::Keywords => typed(&world.library, &words.join(" "), words.len()),
         Form::AnyWord => any_word(world, &words),
+        Form::Core(variant) => core_any(world, variant.options(), question),
     }
 }
 
@@ -918,6 +1030,24 @@ fn the_forms_ask_the_search_of_the_core() {
     assert!(keywords.items.iter().all(|id| any.items.contains(id)));
     assert!(keywords.sources.iter().all(|id| any.sources.contains(id)));
     assert_eq!(any.items.first(), Some(&magic));
+    // The core's any-word search, with and without the stop words.
+    for variant in [Variant::Bm25, Variant::StopWords] {
+        let core = ask(
+            &world,
+            Form::Core(variant),
+            "Dopo quante ore scade il magic link?",
+        );
+        assert_eq!(core.items.first(), Some(&magic), "{variant:?}");
+        assert!(keywords.sources.iter().all(|id| core.sources.contains(id)));
+    }
+    let core = ask(
+        &world,
+        Form::Core(Variant::StopWords),
+        "Dopo quante ore scade il magic link?",
+    );
+    assert_eq!(core.words, 5, "dopo, ore, scade, magic, link");
+    let text = &world.items.iter().find(|i| i.id == magic).unwrap().text;
+    assert_eq!(core.matched[&magic], 5, "{text}");
 }
 
 #[test]
@@ -1242,10 +1372,6 @@ fn report() {
         println!();
     }
 
-    // The detail of each answerable question, by form, to see where the forms differ.
-    println!("## By question (recall@10, then with the links)\n");
-    println!("| question | kind | as typed | all words | any word |");
-    println!("|---|---|---|---|---|");
     let by_form: BTreeMap<Form, Vec<(Outcome, Outcome)>> = FORMS
         .iter()
         .map(|form| {
@@ -1263,25 +1389,117 @@ fn report() {
             (*form, outcomes)
         })
         .collect();
+
+    // One row per form, over the questions with an answer.
+    println!("## All forms, the 33 questions with an answer\n");
+    println!(
+        "| form | recall@5 | recall@10 | noise@5 | noise@10 | items in first 5 | items in first 10 | links: recall@10 | unanswerable: nothing back | unanswerable: nothing with half the words |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    let answerable: Vec<&Question> = questions
+        .iter()
+        .filter(|q| q.kind != "unanswerable")
+        .collect();
+    for form in FORMS {
+        let rows: Vec<&(Outcome, Outcome)> = questions
+            .iter()
+            .zip(&by_form[&form])
+            .filter(|(q, _)| q.kind != "unanswerable")
+            .map(|(_, o)| o)
+            .collect();
+        let missed: Vec<&Outcome> = questions
+            .iter()
+            .zip(&by_form[&form])
+            .filter(|(q, _)| q.kind == "unanswerable")
+            .map(|(_, (plain, _))| plain)
+            .collect();
+        let [wanted, in_5, in_10] = found_of(&world, &answerable, form, 0, false);
+        println!(
+            "| {} | {} | {} | {} | {} | {in_5} of {wanted} | {in_10} of {wanted} | {} | {} of {} | {} of {} |",
+            form.name(),
+            percent(mean(rows.iter().map(|(o, _)| o.recall_5))),
+            percent(mean(rows.iter().map(|(o, _)| o.recall_10))),
+            percent(mean(rows.iter().filter_map(|(o, _)| o.noise_5))),
+            percent(mean(rows.iter().filter_map(|(o, _)| o.noise))),
+            percent(mean(rows.iter().map(|(_, l)| l.recall_10))),
+            missed.iter().filter(|o| !o.returned).count(),
+            missed.len(),
+            missed.iter().filter(|o| !o.above_cut).count(),
+            missed.len(),
+        );
+    }
+
+    // Which questions a variant changes, against the one it adds to: a change carried by
+    // one question is noise.
+    println!("\n## What each variant changes, by question (recall@5 / recall@10)\n");
+    let base = Form::Core(Variant::StopWords);
+    let pairs = [
+        (Form::AnyWord, base),
+        (Form::Core(Variant::Bm25), base),
+        (base, Form::Core(Variant::Forms(None))),
+        (base, Form::Core(Variant::Forms(Some(6)))),
+        (base, Form::Core(Variant::Forms(Some(5)))),
+        (base, Form::Core(Variant::Titles)),
+    ];
+    for (from, to) in pairs {
+        let mut better: Vec<String> = Vec::new();
+        let mut worse: Vec<String> = Vec::new();
+        for (at, question) in questions.iter().enumerate() {
+            if question.kind == "unanswerable" {
+                continue;
+            }
+            let (a, b) = (&by_form[&from][at].0, &by_form[&to][at].0);
+            let tag = format!(
+                "{} ({}→{} / {}→{})",
+                question.id,
+                percent(Some(a.recall_5)),
+                percent(Some(b.recall_5)),
+                percent(Some(a.recall_10)),
+                percent(Some(b.recall_10))
+            );
+            let delta = (b.recall_5 - a.recall_5) + (b.recall_10 - a.recall_10);
+            if delta > 1e-9 {
+                better.push(tag);
+            } else if delta < -1e-9 {
+                worse.push(tag);
+            }
+        }
+        println!(
+            "- {} against {}: better {} [{}]; worse {} [{}]",
+            to.name(),
+            from.name(),
+            better.len(),
+            better.join(", "),
+            worse.len(),
+            worse.join(", ")
+        );
+    }
+
+    // The detail of each answerable question, by form, to see where the forms differ.
+    println!("\n## By question (recall@10, then with the links)\n");
+    let names: Vec<String> = FORMS.iter().map(|f| f.name()).collect();
+    println!("| question | kind | {} |", names.join(" | "));
+    println!("|---|---|{}", "---|".repeat(FORMS.len()));
     for (at, question) in questions.iter().enumerate() {
         if question.kind == "unanswerable" {
             continue;
         }
-        let cell = |form: Form| {
-            let (plain, linked) = &by_form[&form][at];
-            format!(
-                "{} -> {}",
-                percent(Some(plain.recall_10)),
-                percent(Some(linked.recall_10))
-            )
-        };
+        let cells: Vec<String> = FORMS
+            .iter()
+            .map(|form| {
+                let (plain, linked) = &by_form[form][at];
+                format!(
+                    "{} -> {}",
+                    percent(Some(plain.recall_10)),
+                    percent(Some(linked.recall_10))
+                )
+            })
+            .collect();
         println!(
-            "| {} | {} | {} | {} | {} |",
+            "| {} | {} | {} |",
             question.id,
             question.kind,
-            cell(Form::Verbatim),
-            cell(Form::Keywords),
-            cell(Form::AnyWord)
+            cells.join(" | ")
         );
     }
 }
