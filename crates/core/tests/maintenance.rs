@@ -25,8 +25,7 @@ const KEY: &str = "sk-test-maintenance-0123";
 
 impl Events {
     /// Waits until the maintenance pass `id` finishes, or is paused by the budget, and
-    /// returns it. Other passes are skipped: the runner's first sweep may queue and finish
-    /// one of its own first.
+    /// returns it. Other jobs are skipped.
     #[track_caller]
     fn pass_settles(&self, id: Id) -> Job {
         // A pass resumed after a pause is queued with the pause's code until it runs.
@@ -92,13 +91,25 @@ impl Setup {
     }
 
     fn pass_with(&self, handler: Maintain) -> Job {
+        // Queued before the runner starts, so it is the only pass: the sweep finds it
+        // already there and queues none of its own. Queuing it after the start would
+        // leave it to the thread that goes first, the worker or this one: a pass the
+        // worker finishes before this call is followed by a second one (#311).
+        let queued = self.lib().enqueue_pass(JobKind::Maintain).unwrap();
+        self.settle(handler, queued.id)
+    }
+
+    /// Starts a runner and waits for the `paused` pass itself, which the runner picks up
+    /// as it starts: the budget settings made it due again. Nothing is queued here.
+    fn resume(&self, paused: &Job) -> Job {
+        self.settle(Maintain::new(self.secrets.clone(), config()), paused.id)
+    }
+
+    /// Starts a runner with `handler` and waits for the pass `id` to finish or pause.
+    fn settle(&self, handler: Maintain, id: Id) -> Job {
         let (sink, events) = Events::sink();
         let runner = Runner::start(Arc::clone(&self.library), vec![Arc::new(handler)], sink);
-        // The same pass as the sweep's while that one is queued or running; a new one
-        // when it has already finished. Waiting for any pass could stop the runner in
-        // the middle of this one and leave it queued, so the library would look busy.
-        let queued = runner.enqueue_pass(JobKind::Maintain).unwrap();
-        let job = events.pass_settles(queued.id);
+        let job = events.pass_settles(id);
         runner.stop();
         job
     }
@@ -876,16 +887,18 @@ fn over_the_budget_what_needs_no_model_is_asked_and_the_pass_waits() {
     assert!(server.requests().is_empty(), "no call over the budget");
     assert_eq!(open_kinds(&setup.lib()), ["SameProject"]);
 
-    // Raising the budget lets the same pass run again.
+    // Raising the budget makes the paused pass due again, and the next runner picks it
+    // up as it starts: the pass that finishes is that one, not a new one.
     {
         let mut library = setup.lib();
         let mut settings = library.library_settings().unwrap();
         settings.usage.monthly_budget_micros = Some(50_000_000);
         library.set_library_settings(&settings).unwrap();
     }
-    let resumed = setup.pass();
+    let resumed = setup.resume(&paused);
     assert_eq!(resumed.id, paused.id);
     assert_eq!(resumed.state, JobState::Done);
+    assert_eq!(setup.lib().job(paused.id).unwrap().state, JobState::Done);
     assert!(!server.requests().is_empty());
     assert_eq!(open_kinds(&setup.lib()), ["SamePerson", "SameProject"]);
 }
