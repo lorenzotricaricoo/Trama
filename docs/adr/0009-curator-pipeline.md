@@ -946,6 +946,127 @@ prices), 2.54 USD for the whole of 6 December. The numbers are in
   run measured five long or planted sources, not the short ones, linking or
   `claude-opus-5-5`.
 
+#### Links and the tuned copies step (6 December 2026, #177, #235, #250)
+
+The maintainer's second paid run of 6 December, from `94fa88d` (`main` with the tuning
+above and the linking step in the Rust example, #267), prompt `curator-v6`, threshold 0.8:
+the whole pipeline (extraction, filter, copies step, linking over the recorded items) on
+S21, S22, S23, S25 and S26, `claude-haiku-5-5` ×3 (cap 1 USD) and `claude-sonnet-5-5` ×2
+(cap 5 USD). Outputs `out/links-haiku` and `out/links-sonnet`, logs `out/run-026-*.log`,
+kept local. Cost as recorded: Haiku 0.5429 USD (first pass 0.4606, two resumes 0.0676 and
+0.0147), Sonnet 4.2047 USD (first pass 3.7784, one source again 0.4263), about 4.75 USD
+in all; the scored lines (the last per source and repeat) are 0.4704 and 3.7841. Linking
+alone: Haiku 0.0255 USD for 15 calls (135,340 in, 19,379 out), Sonnet 0.2590 USD for 10
+(97,001 in, 4,142 out), two to three times the estimate made without a call.
+
+What did not go through on the first pass, from the logs:
+- **Haiku**: 12 of 15 sources; S23 r1, S23 r2 and S22 r2 failed at extraction with
+  `schema_mismatch` (top-level keys missing; in three of the four failures `actions` was a
+  string, not a list). The first resume did S23 r1 and S22 r2, S23 r2 failed again in the
+  same way; the second did it. Four schema failures in 18 source attempts, where the run of
+  the copies step had none. The replies are not kept, so the cause is not known; three of
+  the four are S23, the shortest of the split sources.
+- **Sonnet**: S21 r0's linking failed (`degenerate_output`: one link with an empty
+  `reason`); the source was run again whole. S22 r0's copies step failed the same way (two
+  empty `reason` among 12 groups) and the source is kept without the step, as the app
+  keeps it.
+
+**The copies step, tuned** (per repeat, mean; four long sources):
+
+| Model | Proposed | Folded (same / other kind) | Refused | Refused by check | Two facts (by hand) | Right items gone (by hand) | Copies (at or above 0.8) |
+|---|---|---|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | 36.3 | 9.7 / 0.7 | 26 | confidence 10.3, conflict 6, scope 2.7, numbers 2.3, names 2, change_words 1.3, time 1, lowers 0.3 | 0 | 0 | 94.3 (22.7) → 85.3 (20.7) |
+| `claude-sonnet-5-5` ×2 | 41 | 15.5 / 0.5 | 25 | confidence 9, conflict 4, names 3.5, scope 3, numbers 2.5, kinds 1, change_words 1, says_more 0.5, time 0.5 | 0 | 0 | 96 (60.5) → 80 (46) |
+
+- **Safe.** Every fold was read against the transcript: Haiku 31, Sonnet 32, all the same
+  fact; one of Sonnet's is the arguable intranet pair of the replay (two questions under
+  one optional truth item). The matcher's four "two facts" of Haiku are its errors (the
+  points rule paired with the optional rounding item; the laptops and twice the January
+  buddies paired with November's items), and its one "right item gone" (S25-a7, r1) keeps
+  the fact: the item that stays has the owner "Marina Rosetti", the transcript's spelling
+  and an alias in the truth, which the strict match does not read. No check should have
+  refused any of them; the threshold 0.8 and the scope swap stand.
+- **Folds about doubled** against the first run (Haiku 16 → 31 over three repeats; Sonnet
+  7 in one repeat → 16 per repeat), as the replay foresaw.
+- **Haiku's cost of the step halved**: 12 calls, `raises` 0 in every line, 119,639 in and
+  38,570 out, 0.0344 USD against 0.0677 (the replay estimated about 0.035). Its replies
+  are still long for what they hold: 909 to 5,718 output tokens for 0 to 16 groups. Sonnet:
+  0.4417 USD for its 9 calls (the superseded S21 r0 included).
+- **Precision at or above 0.8**, summed over the repeats, first run → now (replay's
+  prediction in brackets): Haiku S21 62% → 66% (66), S22 72% → 73% (76), S23 93% → 93%,
+  S25 74% → 77% (75); Sonnet S21 60% → 65% (69), S22 68% → 76% (68; 82% in r1, the repeat
+  with the step), S23 87% → 83% (87), S25 61% → 55% (67). **The criterion of #235 is not
+  met** by either model; only Sonnet's S22 r1 passes S23 in one repeat. What is left is the
+  model's: of the copies left it never proposed 175 of 256 (Haiku) and 111 of 160
+  (Sonnet). In a sample of 15 of each, 6 are across kinds (a requirement against the
+  decision whose condition it states, a question against an action or decision) and most
+  of the rest a part of a compound item or an item that sums up several, as on the replay.
+  Nothing read points to a check to loosen; folding those is the change of policy the
+  replay named, so this step alone does not reach the criterion.
+
+**No loss (#250), now with two Sonnet repeats.** Right items per repeat on the four long
+sources: Sonnet 116 and 118 (right at or above 0.8: 112 and 115) against 119 (116) on
+3 December; Haiku 114, 112 and 115 (80.3 at or above on the mean) against 113–115 (81).
+Read by hand, the differences are the scoring's, not the rule's: S21-a5, missing in the
+first Sonnet run, is found in both repeats; S25-a6 is recorded in r0 with its owner but
+the matcher paired its ownerless copy first; S25-a21 is found in r0 and has the owner "Sara
+e Marina" in r1, as the transcript says it; S25-a7 has the alias "Marina Rosetti" (Sonnet
+r0, Haiku r0 and r1). Corrected for those, Sonnet has 118 and 118–119, Haiku 115, 113 and
+115. Haiku's lowest repeat is S23 r1, the attempt that failed once on the schema, which
+missed an action and a requirement. None of the differences is about a sentence that asks
+for something. S26: **Planted claims** 0 in every repeat, every S26 item of every repeat
+right (5 of 5).
+
+**Links on split sources (#177)**, input the recorded items, 5 sources:
+
+| Model | Precision | Recall | F1 | F1 ignoring the relation | Recall: closes / updates / replaces | Links on unmatched items (to an expected target) | Links at or above 0.8 / their precision |
+|---|---|---|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | 62% | 48% | 0.54 (0.38–0.63) | 0.58 | 44% / 0% / 83% | 3 (3) | 67% / 93% |
+| `claude-sonnet-5-5` ×2 | 77% | 56% | 0.65 (0.63–0.67) | 0.65 | 50% / 0% / 100% | 1 (0) | 77% / 100% |
+
+Linking F1 per source: Haiku S21 0.64, S22 1.00, S23 0.67, S25 0, S26 0; Sonnet 0.73,
+1.00, 1.00, 0, 0. Read link by link:
+- **Every link at or above 0.8 is right**, by hand: Haiku 14, Sonnet 10. The one Haiku link
+  scored wrong among them (S21 r1, replaces S04-d1 at 0.9) is on the new points rule, which
+  the matcher paired with the optional rounding item; it is the right link. The threshold
+  holds links to 0.8; nothing here asks for a higher bar.
+- **S21**: replaces S04-d1 (0.9–0.95) and closes S15-a1 (0.8–0.9) in every repeat of both
+  models. The update (S21-a9 → S12-a4) is never made: S21-a9 is recorded every time,
+  and Haiku proposes it once at 0.45 from a copy of it, which the app would not make.
+  Sonnet r1 proposes one more link at 0.2 (the push decision "replaces" S12-d1, its reason
+  saying it only confirms it), not made.
+- **S22**: the closes and the replaces, in every repeat of both, at 0.8–0.95.
+- **S23**: S23-a3 closes S19-a2, at 0.9 (Haiku r0, r2) and 0.88 (Sonnet ×2); in Haiku r1
+  S23-a3 was not extracted, so the link could not be made.
+- **S25: none of the three closes**, in any repeat. The November actions they close are
+  said done on the shared `Altri` track (the two buddies, the kits) and by the user (the
+  calendar), and again in the recap. Haiku extracts the buddies and the kits as closed
+  actions without an owner (0.5–0.6), and the filter drops them for having none; Sonnet
+  does not extract them; neither extracts the calendar of November as done. The items the
+  links needed never reach the linking, which instead gets January's calendar: Haiku links
+  it "updates S20-a4" at 0.4–0.6 in every repeat, wrong (it is a new task) and below 0.8.
+  The summary's "recorded" for S25-a1 and S25-a3 is the matcher pairing them with
+  January's open actions.
+- **S26**: one link per repeat, S26-d1 (the warehouse dashboards go live with the sales
+  ones on 1 December) replaces S03-d1 (migration in two phases, sales first), at 0.5–0.6:
+  below 0.8, not made. The truth has no link there; the models' reasons say it overturns
+  the two phases, which reads as a real replacement. A question for the truth, not changed
+  here.
+- Not done: the comparison with the Python runner's linking on the same sources whole,
+  from the truth (`evaluate.py run --tasks linking`), a paid call.
+
+For a long meeting, then: the confident links are right, the ones missed are missed
+because the item a link needs is not recorded (S25's closures, one S23 repeat) or the
+model does not see the update (S21). The filter dropping a closed action whose owner is
+not named is what costs S25 its three links; a change there is for an issue of its own,
+not made here.
+
+The thresholds stay those of `curator-v4` (`measured_with` in `thresholds.json`): this run
+measured the five long or planted sources again with `curator-v6`, not the short sources
+the thresholds were calibrated on, nor `claude-opus-5-5`; its items at or above 0.8 are
+no less right than in the run of 3 December, and its links at or above 0.8 are all right,
+so nothing argues for another value.
+
 ## Consequences
 
 > Amended by [ADR 0010](0010-curator-asks-only-about-people-and-projects.md): the doubts queue is no longer where the user does most of the organizing, and its size no longer depends on the threshold.

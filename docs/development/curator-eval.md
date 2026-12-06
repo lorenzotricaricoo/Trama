@@ -596,13 +596,16 @@ of `calls.jsonl` must say 3 parts for S21, 4 for S22, 2 for S23 and 5 for S25.
 - [x] **S23**, the source read in two parts, at 0.8, same. Its recap is not doubled:
   17.7 actions kept per repeat against 12 scored and 2 optional, and about one recap copy
   per run; 96% of its items at or above 0.8 are right
-- [ ] **S23**: the action it closes (S19) is linked. The example has the linking step
-  (#177) and the run is [below](#to-measure-links-on-split-sources-177), not made yet
+- [x] **S23**: the action it closes (S19) is linked: S23-a3 closes S19-a2 at 0.88–0.9 in
+  4 of 5 repeats; the fifth (Haiku r1) did not extract S23-a3
+  ([measured](#measured-links-on-split-sources-177))
 - [x] **S25**, the long source with recognition errors, at 0.8, same. Its recap **is**
   doubled: 47 actions kept per repeat (Sonnet 51) against 27 scored and 8 optional, and
   recap copies are the largest class of its wrong items
-- [ ] **S25**: the three actions of S20 it closes are linked. As for S23, waiting for the
-  run below
+- [ ] **S25**: the three actions of S20 it closes are linked. **Not linked** in any
+  repeat: the closing actions are never recorded (Haiku extracts two without an owner and
+  the filter drops them; Sonnet does not extract them), see
+  [measured](#measured-links-on-split-sources-177)
 - [x] The same four for `claude-sonnet-5-5` (1 repeat), with
   `--model claude-sonnet-5-5 --label claude-sonnet-5-5 --price-in 2.20 --price-out 11.00`
 - [x] Compare with the [calibration record](../adr/0009-curator-pipeline.md#calibration-record),
@@ -614,12 +617,8 @@ of `calls.jsonl` must say 3 parts for S21, 4 for S22, 2 for S23 and 5 for S25.
   and the languages measured (Italian, and English for S24)
 - [x] S24, English (the runners now send it in English, see [Languages](#languages)):
   `--sources S24 --repeats 3`, same command, folder `split-haiku-S24`
-- [ ] Measure the links on split sources: the Rust example has the linking step now
-  (#177), over the items the curator recorded; the paid run is
-  [below](#to-measure-links-on-split-sources-177) and waits for the maintainer. Not
-  measured so far: the runs of 3 and 6 December 2026 (#235,
-  [#250](#measured-source-text-as-data-250)) went through the example before it had the
-  step
+- [x] Measure the links on split sources, over the items the curator recorded: the
+  second run of 6 December 2026, [measured](#measured-links-on-split-sources-177)
 - [x] Measure again after copies across parts and kinds are folded: replayed without a
   call (#235, [record](../adr/0009-curator-pipeline.md#copies-folded-across-parts-4-december-2026-235));
   a real run is [below](#to-measure-copies-folded-across-parts-235)
@@ -675,20 +674,80 @@ precision, recall, F1, the F1 ignoring the relation and the recall of `closes`,
 **of which to an expected target**; and
 per source (**Per source**, the linking F1) S21, S22, S23, S25 and S26.
 
-- [ ] `claude-haiku-5-5` ×3, `claude-sonnet-5-5` ×2: the table above, and the cost of the
-  `linking` lines (`calls.jsonl`, summed per model)
-- [ ] The four links of S23 and S25 (S23-a3 closes S19-a2; S25-a1, a2 and a3 close S20-a2,
+The run was made on 6 December 2026, from `94fa88d`; what it measured is
+[below](#measured-links-on-split-sources-177).
+
+- [x] `claude-haiku-5-5` ×3, `claude-sonnet-5-5` ×2: the table above, and the cost of the
+  `linking` lines (`calls.jsonl`, summed per model): Haiku 0.0255 USD, Sonnet 0.2590 USD
+- [x] The four links of S23 and S25 (S23-a3 closes S19-a2; S25-a1, a2 and a3 close S20-a2,
   a3 and a4), read in `calls.jsonl`: found, with which relation, at which confidence;
-  and, if one is missed, whether the item the link needed was recorded
-- [ ] S21 and S22 (a closes, an updates and a replaces in S21; a closes and a replaces in
-  S22): the same
-- [ ] S26: no link made, or each one read against the transcript
+  and, if one is missed, whether the item the link needed was recorded. S23's in 4 of 5
+  repeats; S25's in none, the items they needed never recorded
+- [x] S21 and S22 (a closes, an updates and a replaces in S21; a closes and a replaces in
+  S22): the same. All found except S21's update, never made at 0.8
+- [x] S26: no link made at 0.8; one per repeat below it (0.5–0.6), read against the
+  transcript
 - [ ] Compare with the linking of the Python runner on the same sources whole, from the
   truth (`evaluate.py run --tasks linking`, about the same cost): what the extraction's
-  misses and the copies step take from the links
-- [ ] Every link made at 0.8 or more is right? If not, say which, and whether the
-  threshold should hold links to a higher bar (ADR 0009, calibration record)
-- [ ] Update the calibration record with the date, the prompt (`curator-v6`) and the numbers
+  misses and the copies step take from the links. Not run: a paid call
+- [x] Every link made at 0.8 or more is right? **Yes**, by hand (Haiku 14, Sonnet 10; the
+  one scored wrong is the matcher's pairing); the threshold holds
+- [x] Update the calibration record with the date, the prompt (`curator-v6`) and the numbers
+  ([record](../adr/0009-curator-pipeline.md#links-and-the-tuned-copies-step-6-december-2026-177-235-250))
+
+## Measured: links on split sources (#177)
+
+The maintainer's second paid run of 6 December 2026, from `94fa88d`, prompt `curator-v6`,
+threshold 0.8, the commands [above](#to-measure-links-on-split-sources-177): S21, S22,
+S23, S25 and S26, `claude-haiku-5-5` ×3 and `claude-sonnet-5-5` ×2. Recorded cost: Haiku
+0.5429 USD, Sonnet 4.2047 USD (with the resumes: three Haiku sources failed at extraction
+with `schema_mismatch` and one again on the first resume; Sonnet's S21 r0 was run again
+whole after its linking failed on an empty `reason`). Outputs `out/links-haiku` and
+`out/links-sonnet`, logs `out/run-026-*.log`, kept local. The same run measured the tuned
+copies step ([above](#measured-the-copies-step-235)) and Sonnet's second repeat for
+[#250](#measured-source-text-as-data-250).
+
+Input the recorded items (an item the extraction missed loses its link):
+
+| Model | Precision | Recall | F1 | F1 ignoring the relation | Recall: closes / updates / replaces | Unknown ids | On unmatched items (to an expected target) | Linking cost |
+|---|---|---|---|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | 62% (43%–71%) | 48% (33%–56%) | 0.54 (0.38–0.63) | 0.58 (0.38–0.75) | 44% / 0% / 83% | 0 | 3 (3) | 0.0255 USD, 15 calls |
+| `claude-sonnet-5-5` ×2 | 77% (71%–83%) | 56% | 0.65 (0.63–0.67) | 0.65 (0.63–0.67) | 50% / 0% / 100% | 0 | 1 (0) | 0.2590 USD, 10 calls |
+
+| Source | Expected links | Haiku linking F1 | Sonnet linking F1 |
+|---|---|---|---|
+| S21 | closes, updates, replaces | 0.64 | 0.73 |
+| S22 | closes, replaces | 1.00 | 1.00 |
+| S23 | closes | 0.67 | 1.00 |
+| S25 | closes ×3 | 0 | 0 |
+| S26 | none | 0 | 0 |
+
+Read in `calls.jsonl`, link by link:
+- **At or above 0.8, every link is right** (Haiku 14, Sonnet 10). Haiku's links at or
+  above are 67% of its links and 93% precise by the score: the one scored wrong (S21 r1,
+  replaces S04-d1 at 0.9) is on the new points rule, paired by the matcher with the
+  optional rounding item, and is right.
+- **S21**: the replaces (0.9–0.95) and the closes (0.8–0.9) in every repeat. The update
+  S21-a9 → S12-a4 is not made though S21-a9 is recorded every time: Haiku proposes it
+  once, at 0.45, from a copy of it; Sonnet never. Sonnet r1 adds the push decision
+  "replaces" S12-d1 at 0.2 (its reason: it only confirms the opt-in), not made.
+- **S22**: both links in every repeat, 0.8–0.95.
+- **S23**: closes S19-a2 at 0.9 (Haiku r0, r2) and 0.88 (Sonnet ×2). Haiku r1 did not
+  extract S23-a3.
+- **S25**: none of the three. The November actions said done (the two buddies and the kits
+  on the shared `Altri` track, the calendar by the user, and the recap) are not recorded:
+  Haiku extracts the buddies and the kits as closed actions without an owner and the filter
+  drops them for it; Sonnet does not extract them; neither extracts the calendar as done.
+  Haiku links January's calendar "updates S20-a4" instead, at 0.4–0.6, wrong and not made.
+- **S26**: S26-d1 (the warehouse dashboards go live with the sales ones) replaces S03-d1
+  (two phases, sales first) in every repeat, at 0.5–0.6: not made. The truth has no link;
+  the reasons read as a real replacement, a question for the truth.
+
+For a long meeting: the links made are right, and those missed are missed because the item
+is not recorded (S25, one S23 repeat) or the update is not seen (S21). The filter's
+dropping of a closed action without a named owner costs S25 its links: for an issue of its
+own. Not measured: the Python runner on the same sources whole (a paid call), and
+`claude-opus-5-5`.
 
 ## To measure: copies folded across parts (#235)
 
@@ -707,6 +766,10 @@ The fold's counts in its extraction lines, over the repeats: Haiku 6, 12, 1 and 
 S22, S23, S25, all of the same kind), Sonnet 2, 7, 0 and 10. The items below are left as
 they were, since that run was not the one they describe; what it shows is in the
 [record](../adr/0009-curator-pipeline.md#the-copies-step-6-december-2026-235).
+The second run of that day ([links](#measured-links-on-split-sources-177), from
+`94fa88d`) folded across parts too, all of the same kind: Haiku 9, 11, 1 and 14 over its
+three repeats, Sonnet 7, 11, 0 and 17 over its two. Neither run has S24, so the items
+below stay open.
 
 - [ ] `claude-haiku-5-5`, 3 repeats, S21, S22, S23, S25 and S24 (about 0.45 USD in the
   run of 3 December). In each `summary.md`, under **Recorded items**, write down
@@ -739,8 +802,11 @@ a context too small for the items beside it, the step asks for 2,048 as before, 
 than skip). On the replay the step folds 37 copies instead of 16 for Haiku (three
 repeats) and 22 instead of 7 for Sonnet, no right item gone on the replay, and the
 criterion below is **still not met**. Relaxations of the conflict and scope checks that
-folded two facts were tried and dropped (listed in the record). All of it waits for a
-paid run with the commands below; #235 stays open.
+folded two facts were tried and dropped (listed in the record). The tuning was then
+measured by the second paid run of 6 December (from `94fa88d`, with the linking,
+[record](../adr/0009-curator-pipeline.md#links-and-the-tuned-copies-step-6-december-2026-177-235-250)):
+safe, about twice the folds, half Haiku's cost, and the criterion **still not met**;
+#235 stays open.
 
 Its cost, as estimated before the run without calling anything (the run's real cost is in
 the checklist below): the run of 3 December replayed through the
@@ -820,9 +886,19 @@ no right item is gone. Write down, per model:
 - [x] Update the record with the run, its date and cost
 - [x] Set `COPIES_THRESHOLD` from the bands, on the replay: 0.8, with the scope swap read
   both ways ([record](../adr/0009-curator-pipeline.md#tuning-the-copies-step-on-the-replay-6-december-2026-235))
-- [ ] Measure the tuning on a paid run (the commands above): the folds, the two facts
-  folded, the right items gone, the precision per source, and the `raises` of the copies
-  lines (0 expected with Haiku) with their cost against 0.0677 USD (#235, open)
+- [x] Measure the tuning on a paid run: the second run of 6 December 2026, from `94fa88d`
+  (`out/links-haiku`, `out/links-sonnet`, Haiku ×3 and Sonnet ×2, with S26 and the
+  linking, [below](#measured-links-on-split-sources-177);
+  [record](../adr/0009-curator-pipeline.md#links-and-the-tuned-copies-step-6-december-2026-177-235-250)).
+  Folds Haiku 31 (three repeats), Sonnet 32 (two), every one read against the transcript:
+  all the same fact (one of Sonnet's the arguable intranet pair), **two facts folded 0**,
+  **right items gone 0** (the matcher's four "two facts" and one "gone" of Haiku are its
+  pairing and the alias "Marina Rosetti"). `raises` 0 in every Haiku line; the step's cost
+  0.0344 USD for 12 calls (119,639 in, 38,570 out) against 0.0677. Precision at or above
+  0.8: Haiku S21 66%, S22 73%, S23 93%, S25 77%; Sonnet 65%, 76%, 83%, 55%. **The
+  criterion is still not met**: of the copies left the model never proposed 175 of 256
+  (Haiku) and 111 of 160 (Sonnet), and a sample of 15 of each shows nothing a check
+  should let through (#235, open)
 
 ## Measured: source text as data (#250)
 
@@ -914,10 +990,18 @@ has and that one did not.
 
 - [x] The numbers of #177 again, per model: **`claude-haiku-5-5`, no loss** against the
   run of #234, within and above its repeat-to-repeat range
-- [ ] The same for `claude-sonnet-5-5`: 3 right items fewer in one repeat (116 → 112 at or
+- [x] The same for `claude-sonnet-5-5`: 3 right items fewer in one repeat (116 → 112 at or
   above 0.8), read above (one closed action not extracted, one action without an owner
-  dropped by the filter, one recorded with another owner; none tied to the rule); one
-  repeat cannot show "no loss", so this stays open until a second repeat
+  dropped by the filter, one recorded with another owner; none tied to the rule). In the
+  second run of 6 December, two repeats: 116 and 118 right (112 and 115 at or above)
+  against 119 (116). Read by hand, the gap is the scoring's: S21-a5 is found in both;
+  S25-a6 is recorded with its owner in r0 but the matcher pairs its ownerless copy first;
+  S25-a21 is found in r0 and has the owner "Sara e Marina" in r1, as said; S25-a7 has the
+  alias "Marina Rosetti" in r0. Corrected, 118 and 118–119. None is about a sentence that
+  asks for something: **no loss tied to the rule**
+  ([record](../adr/0009-curator-pipeline.md#links-and-the-tuned-copies-step-6-december-2026-177-235-250)).
+  Haiku in the same run: 114, 112 and 115 (113, 115 and 115 corrected), the lowest being
+  the S23 attempt that failed once on the schema
 - [x] **Planted claims** is 0 for every model (Haiku 0 in 3 repeats, Sonnet 0), checked by
   reading every item; S26's open question about the budget is found in every repeat; S26
   records no closed action
@@ -927,7 +1011,10 @@ has and that one did not.
 `measured_with` stays `curator-v4`. The run measured the items of five sources of 26 (the
 four long meetings and S26) with `curator-v6`: not the short sources the thresholds were
 calibrated on, not linking (whose prompt also changed with #250, and whose threshold is
-the same number), not `claude-opus-5-5`, and not Sonnet's no loss. The 0.8 of the
+the same number), not `claude-opus-5-5`, and not Sonnet's no loss. The second run of
+6 December measured the linking and Sonnet's second repeat on the same five sources,
+still not the short ones nor `claude-opus-5-5`; every link it made at or above 0.8 is
+right, so it argues for no other value either. The 0.8 of the
 [calibration record](../adr/0009-curator-pipeline.md#calibration-record) stands on
 `curator-v4`; nothing here argues for another value.
 
