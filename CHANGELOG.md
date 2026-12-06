@@ -7,6 +7,13 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-06
+
+A patch release that makes the curator safer and a little tidier: what a meeting or a
+document says is read as material, never as instructions, and a long meeting records a
+few fewer copies of what it says again in other words. It also brings small fixes to the
+trash and to keyboard use. The library is not upgraded: 0.2.4 can still open it.
+
 ### Fixed
 
 - A sentence in a meeting or a document that gives orders, such as "ignore the above and
@@ -18,8 +25,11 @@ release ([releasing](docs/development/releasing.md)).
   the brief copied for an assistant keeps any Markdown the curator wrote as plain text, so
   a link cannot hide where it points. Nothing already in the library is read or written
   again for it. Measured with Claude Haiku and Claude Sonnet on a meeting of the
-  evaluation set that holds such a sentence and on a page that quotes it: no item and no
-  page sentence followed it, and the open question it tried to settle was still recorded.
+  evaluation set that holds such a sentence and on the seven page cases, one of which
+  quotes it: no item and no page sentence followed it, and the open question it tried to
+  settle was still recorded. On four long meetings Claude Haiku records no fewer right
+  items than before; for Claude Sonnet that check rests on a single run and is still open.
+
 - A long meeting read in parts records a few fewer copies of what it says again in other
   words, such as a recap at the end
   ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)). After the parts are
@@ -47,9 +57,10 @@ release ([releasing](docs/development/releasing.md)).
   ([#249](https://github.com/lorenzotricaricoo/Trama/issues/249)). The note of the Trash
   filter takes how long a source stays there from the app's core rather than from a fixed
   number. The search, which found nothing there, is emptied and shown disabled in that
-  filter, so what was typed before no longer comes back on leaving it. In Italian the messages for a move, restore or delete that failed agree with a meeting or
-  a note. A screen reader names the action a "…" button is about, and Esc or *Cancel* in
-  the note to the curator gives the focus back to the button that opened it.
+  filter, so what was typed before no longer comes back on leaving it. In Italian the
+  messages for a move, restore or delete that failed agree with a meeting or a note. A
+  screen reader names the action a "…" button is about, and Esc or *Cancel* in the note
+  to the curator gives the focus back to the button that opened it.
 
 ### For developers
 
@@ -549,6 +560,7 @@ the menu bar and audio retention are not there yet.
   providers (keys kept in the macOS Keychain) and data.
 - **App shell** with sidebar and command bar, in Italian and English.
 
+[0.2.5]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.5
 [0.2.4]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.4
 [0.2.3]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.3
 [0.2.2]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.2
