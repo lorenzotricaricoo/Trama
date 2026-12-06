@@ -18,9 +18,10 @@
 //!   The extraction line holds the items before that step, so the evaluation reports the
 //!   copies before and after it;
 //! - `linking`: the linking step ([`linking_line`], #177), after the copies step, over the
-//!   kept decisions and actions the curator recorded and the known items of the earlier
-//!   sources of the case's projects (the cases file's `linking`), with its own tokens and
-//!   cost. The links name the new items as the copies line does (`"actions:3"`: the
+//!   kept decisions and actions the curator recorded (and the closed actions with no
+//!   owner the filter dropped, which may only close, #273) and the known items of the
+//!   earlier sources of the case's projects (the cases file's `linking`), with its own
+//!   tokens and cost. The links name the new items as the copies line does (`"actions:3"`: the
 //!   extraction line's list of their type, and the place in it) and the known items by
 //!   their id in the truth. Without `--no-linking`; no line when the case has no known
 //!   item.
@@ -572,8 +573,9 @@ fn places_before(before: &Curation, after: &Curation, run: &CopiesRun) -> Option
 /// against the truth: a link counts when the recorded item matches the truth item that
 /// should be linked, so an item the extraction missed loses its link. `input` says so
 /// (`recorded`); `new` is how many items the step looked at (the kept decisions and
-/// actions) and `known_left_out` how many known items did not fit the request. A step
-/// that failed has `ok: false` and its error.
+/// actions, and the closed actions with no owner the filter dropped, #273) and
+/// `known_left_out` how many known items did not fit the request. A step that failed has
+/// `ok: false` and its error.
 pub fn linking_line(
     before: &Curation,
     after: &Curation,
@@ -588,13 +590,7 @@ pub fn linking_line(
     line["prompt_version"] = json!(before.prompt_version);
     line["parts"] = json!(before.parts);
     line["known"] = json!(known.known.len());
-    line["new"] = json!(
-        after
-            .candidates
-            .iter()
-            .filter(|c| c.kept() && matches!(c.kind, ItemKind::Decision | ItemKind::Action))
-            .count()
-    );
+    line["new"] = json!(after.candidates.iter().filter(|c| c.linkable()).count());
     let linked = match result {
         Ok(linked) => linked,
         Err(err) => {

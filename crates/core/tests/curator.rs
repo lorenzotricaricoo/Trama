@@ -365,6 +365,21 @@ fn truth_links(truth: &Value) -> BTreeSet<(String, String, String)> {
         .collect()
 }
 
+/// The texts of the truth actions of a source that the fake model reads with no owner
+/// (#273): S25's three actions of November said done, which close S20's.
+fn ownerless_closings(truth: &Value) -> Vec<Value> {
+    if truth["id"] != "S25" {
+        return Vec::new();
+    }
+    truth["entities"]["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["status"] == "closed" && a["links"].is_array())
+        .map(|a| a["text"].clone())
+        .collect()
+}
+
 const INVENTED: &str = "Questa frase non compare da nessuna parte nella fonte originale";
 const WISH: &str = "Prima o poi rifare tutto da capo";
 
@@ -431,7 +446,18 @@ fn truth_responder(
                 )
             }
             "extraction" => {
-                let mut actions = quoted("actions");
+                // #273: as `claude-haiku-5-5` read them on 6 December, S25's actions of
+                // November said done have no owner; the filter drops them for it.
+                let ownerless = ownerless_closings(truth);
+                let mut actions: Vec<Value> = quoted("actions")
+                    .into_iter()
+                    .map(|mut action| {
+                        if ownerless.contains(&action["text"]) {
+                            action["owner"] = Value::Null;
+                        }
+                        action
+                    })
+                    .collect();
                 actions.push(
                     json!({"text": "Azione inventata", "owner": null, "status": "open", "due_on": null,
                                     "evidence": INVENTED, "confidence": 0.7, "project": null}),
@@ -473,6 +499,10 @@ fn truth_responder(
                     if candidate["text"] == WISH {
                         verdict["keep"] = json!(false);
                         verdict["reason"] = json!("Un desiderio, senza impegno");
+                    } else if candidate["owner"].is_null() {
+                        // As the filter prompt says: an action needs an owner.
+                        verdict["keep"] = json!(false);
+                        verdict["reason"] = json!("Nessun responsabile");
                     }
                 }
                 chat(&verdicts)
@@ -694,12 +724,23 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
             assert_eq!(got["due_on"], expected["due_on"], "{id}: {expected}");
         }
 
-        // The filter judged every candidate and dropped the wish.
+        // The filter judged every candidate and dropped the wish and the actions with no
+        // owner: S25's three closings among them, which the linking step still made.
         let filter = &line("filter")["parsed"];
         let verdicts = filter["actions"].as_array().unwrap();
         assert_eq!(verdicts.len(), actions.len(), "{id}");
         for (verdict, action) in verdicts.iter().zip(actions) {
-            assert_eq!(verdict["keep"], action["text"] != WISH, "{id}");
+            assert_eq!(
+                verdict["keep"],
+                action["text"] != WISH && !action["owner"].is_null(),
+                "{id}"
+            );
+        }
+        let ownerless = ownerless_closings(truth);
+        assert_eq!(ownerless.len(), if id == "S25" { 3 } else { 0 }, "{id}");
+        for text in &ownerless {
+            let at = actions.iter().position(|a| a["text"] == *text).unwrap();
+            assert_eq!(verdicts[at]["keep"], false, "{id}: {text}");
         }
     }
     // Links were found on sources read in parts: S21, S22, S23 and S25.

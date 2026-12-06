@@ -86,15 +86,14 @@ pub struct Linked {
     pub known_left_out: usize,
 }
 
-/// The new items the linking step looks at: kept decisions and actions.
+/// The new items the linking step looks at: kept decisions and actions, and the closed
+/// actions with no named owner the filter dropped ([`ProposedItem::linkable`], #273).
 fn linkable(curation: &Curation) -> Vec<usize> {
     curation
         .candidates
         .iter()
         .enumerate()
-        .filter(|(_, item)| {
-            item.kept() && matches!(item.kind, ItemKind::Decision | ItemKind::Action)
-        })
+        .filter(|(_, item)| item.linkable())
         .map(|(index, _)| index)
         .collect()
 }
@@ -551,6 +550,38 @@ mod tests {
             item(ItemKind::Action, "Preparo la demo.", ItemState::Open),
         ]);
         assert_eq!(linkable(&curation), vec![2]);
+    }
+
+    /// #273: a closed action with no named owner that the filter dropped is still looked
+    /// at, to close a known action; an open one with no owner, or a closed one with an
+    /// owner, that the filter dropped is not.
+    #[test]
+    fn a_dropped_closed_action_with_no_owner_is_linked() {
+        let dropped = |text: &str, state: ItemState, owner: Option<Owner>| {
+            let mut item = item(ItemKind::Action, text, state);
+            item.owner = owner;
+            item.verdict = Some(Verdict {
+                keep: false,
+                reason: "Nessun responsabile.".into(),
+                confidence: 0.9,
+            });
+            item
+        };
+        let curation = curation(vec![
+            dropped("I kit sono arrivati.", ItemState::Done, None),
+            dropped("La pagina va aggiornata.", ItemState::Open, None),
+            dropped(
+                "Forse l'ho già fatto.",
+                ItemState::Done,
+                Some(Owner::Named("Sara".into())),
+            ),
+        ]);
+        assert_eq!(linkable(&curation), vec![0]);
+        assert!(curation.candidates[0].closes_only());
+        assert!(!curation.candidates[1].closes_only());
+        assert!(!curation.candidates[2].closes_only());
+        // Never an item of its own.
+        assert_eq!(curation.items().count(), 0);
     }
 
     #[test]

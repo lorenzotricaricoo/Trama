@@ -8,7 +8,9 @@
 //!    with a verbatim evidence quote, a confidence and, when the source has more than
 //!    one project, the project it is about.
 //! 3. **Filter**: a second pass on actions (an owner and a commitment) and requirements
-//!    (a stated need); the candidates it rejects are dropped. A part with more
+//!    (a stated need); the candidates it rejects are dropped, except a closed action
+//!    with no named owner, which may still close a known action
+//!    ([`ProposedItem::closes_only`], #273). A part with more
 //!    candidates than one reply can judge ([`VERDICT_TOKENS`]) is judged in several
 //!    requests.
 //!
@@ -301,6 +303,25 @@ impl ProposedItem {
     /// Whether the filter kept it (items it does not check are always kept).
     pub fn kept(&self) -> bool {
         self.verdict.as_ref().is_none_or(|v| v.keep)
+    }
+
+    /// A closed action with no named owner that the filter dropped (#273): it is there
+    /// only to close a known action, which has its owner, so the linking step looks at
+    /// it. It closes that action when the link is made; otherwise it is dropped, as the
+    /// filter said, and never recorded as an item of its own. An open action with no
+    /// owner the filter dropped stays dropped.
+    pub fn closes_only(&self) -> bool {
+        self.kind == ItemKind::Action
+            && self.state == ItemState::Done
+            && self.owner.is_none()
+            && !self.kept()
+    }
+
+    /// Whether the linking step looks at it: a kept decision or action, or a closed
+    /// action [`Self::closes_only`].
+    pub fn linkable(&self) -> bool {
+        (self.kept() && matches!(self.kind, ItemKind::Decision | ItemKind::Action))
+            || self.closes_only()
     }
 }
 

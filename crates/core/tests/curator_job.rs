@@ -475,6 +475,163 @@ fn a_closing_at_the_threshold_closes_the_action() {
     );
 }
 
+/// A line of the second meeting: a task nobody takes on.
+const INTRANET: &str = "La pagina dell'intranet di Orsa va aggiornata prima del lancio.";
+/// The closed action with no named owner the second meeting is read as.
+const SENT: &str = "Il piano di comunicazione di Orsa è stato inviato";
+
+/// The fake model for [`two_meetings`]' first meeting, then a meeting that says the plan
+/// is ready without saying who made it ([`PLAN_DONE`] read with no owner, #273) and a
+/// task nobody takes on ([`INTRANET`]). The filter drops every action with no owner, as
+/// its prompt says; the linking step closes the plan with `confidence`, and must never
+/// be given the open action with no owner.
+fn ownerless_closing_at(request: &Recorded, confidence: f64) -> Reply {
+    if user(request).contains("preparo io il piano") {
+        return two_meetings(request);
+    }
+    match step(request).as_str() {
+        "meeting_summary" => summary(),
+        "assignment" => assignment(&[(prompt_id(request, "Orsa"), 0.95)], Value::Null),
+        "extraction" => extraction(
+            json!([]),
+            json!([]),
+            json!([
+                {"text": SENT, "owner": null, "status": "closed", "due_on": null,
+                 "evidence": "il piano di comunicazione di Orsa è pronto", "confidence": 0.94,
+                 "project": null},
+                {"text": "Aggiornare la pagina dell'intranet di Orsa", "owner": null,
+                 "status": "open", "due_on": null,
+                 "evidence": "La pagina dell'intranet di Orsa va aggiornata", "confidence": 0.9,
+                 "project": null},
+            ]),
+        ),
+        "filter" => {
+            let user = user(request);
+            let (_, list) = user.split_once("\nCANDIDATES\n").unwrap();
+            let candidates: Value = serde_json::from_str(list).unwrap();
+            let verdicts: Vec<Value> = candidates["actions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| {
+                    let owned = !c["owner"].is_null();
+                    json!({"index": c["index"], "keep": owned, "confidence": 0.9,
+                           "reason": if owned { "Impegno con un responsabile." } else { "Nessun responsabile." }})
+                })
+                .collect();
+            chat(&json!({"actions": verdicts, "requirements": []}))
+        }
+        "linking" => {
+            let new = linking_list(request, "NEW ITEMS");
+            let new = new.as_array().unwrap();
+            assert!(
+                new.iter()
+                    .all(|i| !i["text"].as_str().unwrap().contains("intranet")),
+                "an open action with no owner the filter dropped is linked: {new:?}"
+            );
+            let sent = new
+                .iter()
+                .find(|i| i["text"] == SENT)
+                .expect("the closed action");
+            assert!(sent["owner"].is_null());
+            let known = linking_list(request, "KNOWN ITEMS");
+            let plan = known
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["text"] == "Preparare il piano di comunicazione di Orsa")
+                .unwrap();
+            links(&[(
+                sent["id"].as_str().unwrap(),
+                plan["id"].as_str().unwrap(),
+                "closes",
+                confidence,
+            )])
+        }
+        other => panic!("unexpected request {other}"),
+    }
+}
+
+/// #273: a meeting says an action is done without naming who did it. The filter drops
+/// the closed action for having no owner, but the linking step still gets it, and it
+/// closes the known action, which keeps its owner and gets the quote where it was said
+/// done. Neither the closed action nor the open one with no owner is recorded as an item.
+#[test]
+fn a_closed_action_with_no_owner_closes_the_known_action() {
+    let (setup, orsa, second, server) = second_meeting_says(&[PLAN_DONE, INTRANET], |request| {
+        ownerless_closing_at(request, 0.9)
+    });
+    let library = setup.lib();
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert_eq!(
+        orsa_items(&library, orsa, ItemKind::Action),
+        [(
+            "Preparare il piano di comunicazione di Orsa".to_owned(),
+            ItemState::Done
+        )]
+    );
+    let actions = library
+        .items(&ItemFilter {
+            project_id: Some(orsa),
+            kind: Some(ItemKind::Action),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    let plan = &actions[0];
+    assert_eq!(plan.item.closed_by, Some(Actor::Curator));
+    let paola = library
+        .people()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.name == "Paola Neri")
+        .unwrap();
+    assert_eq!(plan.item.owner_id, Some(paola.id));
+    let second_version = library.current_version(second).unwrap().unwrap().id;
+    let closed: Vec<(&str, Id)> = plan
+        .evidence
+        .iter()
+        .filter(|e| e.role == EvidenceRole::Closed)
+        .map(|e| (e.quote.as_str(), e.version_id))
+        .collect();
+    assert_eq!(
+        closed,
+        [("il piano di comunicazione di Orsa è pronto", second_version)]
+    );
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|r| step(r) == "linking" && user(r).contains(SENT))
+    );
+}
+
+/// #273: the same closed action with no owner, linked below the threshold: the link is
+/// not made and, unlike a kept item, it is not recorded either: it was there only to
+/// close. The known action stays open, nothing is asked, and the open action with no
+/// owner is still dropped.
+#[test]
+fn a_closed_action_with_no_owner_linked_below_the_threshold_is_dropped() {
+    let (setup, orsa, _, server) = second_meeting_says(&[PLAN_DONE, INTRANET], |request| {
+        ownerless_closing_at(request, 0.6)
+    });
+    let library = setup.lib();
+    assert!(library.open_doubts().unwrap().is_empty());
+    assert_eq!(
+        orsa_items(&library, orsa, ItemKind::Action),
+        [(
+            "Preparare il piano di comunicazione di Orsa".to_owned(),
+            ItemState::Open
+        )]
+    );
+    // The linking step was given it all the same.
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|r| step(r) == "linking" && user(r).contains(SENT))
+    );
+}
+
 /// ADR 0010, "Done when": a meeting whose items are all at 0.4, far below the threshold
 /// of a calibrated model, records every one of them with its confidence and its quote,
 /// and asks nothing.

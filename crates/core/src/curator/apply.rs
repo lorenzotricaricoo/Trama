@@ -1935,9 +1935,13 @@ impl<'a, 'l> Applier<'a, 'l> {
         let mut links: HashMap<usize, &Link> =
             input.links.iter().map(|l| (l.candidate, l)).collect();
         // The closings and updates of known items first: one that is not made leaves its
-        // item unlinked, a new item like the others (ADR 0010).
+        // item unlinked, a new item like the others (ADR 0010). A closed action with no
+        // owner the filter dropped only closes: unlinked, it stays dropped (#273).
         for (index, item) in input.curation.candidates.iter().enumerate() {
-            let Some(&link) = links.get(&index).filter(|_| item.kept()) else {
+            let Some(&link) = links
+                .get(&index)
+                .filter(|_| item.kept() || item.closes_only())
+            else {
                 continue;
             };
             let made = match link.relation {
