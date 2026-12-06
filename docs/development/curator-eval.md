@@ -497,8 +497,11 @@ repeat (the items before the step, with the filter's verdicts) and the people of
 line, keeping the recorded tokens, cost and time and adding `"replayed": true`. Every
 other line is written as it was; a copies line whose items can no longer be rebuilt (a
 quote no longer in the source, a label that names no item) is written as recorded and
-counted apart. Score the folder as usual: the **Copies step** tables then say what the
-checks of now do with the replies of then.
+counted apart. It prints the sources of the lines it replayed: those are what its counts
+cover. Score the folder as usual: the **Copies step** tables then say what the checks of
+now do with the replies of then. Their Recorded and Right columns sum every source of the
+folder, those the step skipped too (S26 in the run of 6 December, read in one part), so
+they can be larger than a total over the sources the step called on.
 
 ```sh
 cargo run -p trama-core --example curator_refold -- --copies \
@@ -730,11 +733,14 @@ refused group, and the verdict are in the [record](../adr/0009-curator-pipeline.
 facts and lost no item, but it folds few copies, and the criterion below is **not met**.
 The step was then tuned without a call, on that run's replies
 ([replay](#replaying-the-copies-step-235), [record](../adr/0009-curator-pipeline.md#tuning-the-copies-step-on-the-replay-6-december-2026-235)):
-`COPIES_THRESHOLD` 0.8, the conflict and scope checks narrowed, and
-`COPIES_OUTPUT_TOKENS` 8,192 so that Haiku's long replies are not cut and asked again.
-On the replay the step folds 42 copies instead of 16 for Haiku and 23 instead of 7 for
-Sonnet, no right item gone, and the criterion below is **still not met**. All of it waits
-for a paid run with the commands below; #235 stays open.
+`COPIES_THRESHOLD` 0.8, the swap of the scope check read both ways, and
+`COPIES_OUTPUT_TOKENS` 8,192 so that Haiku's long replies are not cut and asked again (on
+a context too small for the items beside it, the step asks for 2,048 as before, rather
+than skip). On the replay the step folds 37 copies instead of 16 for Haiku (three
+repeats) and 22 instead of 7 for Sonnet, no right item gone on the replay, and the
+criterion below is **still not met**. Relaxations of the conflict and scope checks that
+folded two facts were tried and dropped (listed in the record). All of it waits for a
+paid run with the commands below; #235 stays open.
 
 Its cost, as estimated before the run without calling anything (the run's real cost is in
 the checklist below): the run of 3 December replayed through the
@@ -812,8 +818,8 @@ no right item is gone. Write down, per model:
   (50,225 in, 3,697 out), about one and a half times. Items per request: at most 105
   (Haiku) and 93 (Sonnet), within the bound of 150
 - [x] Update the record with the run, its date and cost
-- [x] Set `COPIES_THRESHOLD` from the bands, on the replay: 0.8, with the conflict and
-  scope checks narrowed ([record](../adr/0009-curator-pipeline.md#tuning-the-copies-step-on-the-replay-6-december-2026-235))
+- [x] Set `COPIES_THRESHOLD` from the bands, on the replay: 0.8, with the scope swap read
+  both ways ([record](../adr/0009-curator-pipeline.md#tuning-the-copies-step-on-the-replay-6-december-2026-235))
 - [ ] Measure the tuning on a paid run (the commands above): the folds, the two facts
   folded, the right items gone, the precision per source, and the `raises` of the copies
   lines (0 expected with Haiku) with their cost against 0.0677 USD (#235, open)

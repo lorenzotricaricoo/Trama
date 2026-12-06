@@ -12,12 +12,12 @@ release ([releasing](docs/development/releasing.md)).
 - A long meeting records fewer copies of what it says again in other words
   ([#235](https://github.com/lorenzotricaricoo/Trama/issues/235)). The curator now folds
   a copy the model is fairly sure of, not only one it is very sure of, and no longer keeps
-  two copies apart only because one of them adds a negated aside ("never by default"),
-  says a word like "every" twice, or says "minimum" in another form. On the replies of the
-  last measured run it folds two to three times as many copies, with no item lost; a new
-  run will confirm it.
+  apart two copies that say "at least every hour" of the same thing. On the replies of the
+  last measured run it folds two to three times as many copies, with no right item lost on
+  the replay; a new run will confirm it.
 - The step that finds those copies no longer pays twice for a long reply with Claude
-  Haiku: its reply had room for too little and was asked again with more.
+  Haiku: its reply had room for too little and was asked again with more. A model with a
+  small context still gets the smaller reply, so no meeting it checked before is skipped.
 
 ## [0.2.5] - 2026-12-06
 

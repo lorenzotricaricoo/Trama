@@ -220,16 +220,12 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
     Only here: the fold, and the match of a later read, keep the strict reading, so "Non
     serve nessuna modifica al contratto" and "Non serve il contratto" stay two there, and
     the fold is what shipped in 0.2.4 (the run of 3 December replayed through it gives the
-    same output byte for byte). One more allowance, also only here (`compatible_keeping`):
-    a negated clause only the item that stays says (a clause between punctuation that
-    shares no word with the copy, whose every negation is followed in it by a word it
-    negates) is left aside before the comparison, so "Inviare le notifiche push solo agli
-    iscritti (opt-in, mai di default)" takes "Le push vanno solo a chi ha dato il
-    consenso", and nothing is lost since the item that stays keeps its clause. A negation
-    of the copy, a clause that shares a word with the copy ("non a gennaio" against
-    "Spostare la migrazione a gennaio"), or a bare "No." still refuse; no two projects;
-    for two actions the same owner (an owner and none are two), the same state and no two
-    deadlines;
+    same output byte for byte). A negated clause of one side refuses even when it shares
+    no word with the other: "Rinnovare il contratto con Acme: non se ne parla" is not
+    "Rinnovare il contratto con Acme" (an allowance for such clauses was tried and
+    dropped, [below](#tuning-the-copies-step-on-the-replay-6-december-2026-235)); no two
+    projects; for two actions the same owner (an owner and none are two), the same state
+    and no two deadlines;
   - **chain**: the same, and no two projects, between every item either side stands for:
     it and the items the fold or this step folded into it before. "Aggiornare la
     documentazione" of Alpha, folded by the fold into an item of no project, never brings
@@ -258,15 +254,15 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
     "dalla produzione allo staging", "dal piano mensile al trimestrale" is not the other
     way);
   - **scope**: every word of scope of the copy ("solo", "anche", "ogni", "prima", "più",
-    "minimo", "only"…) is a word of the item that stays, as written or in another gender
-    or number ("minima" and "minimo"); when both say some, the same ones in the same order
-    of first saying, the copy says none more often than the item that stays ("solo …
-    quindi … solo agli iscritti" is not a copy of "solo con il consenso"), and no word of
-    scope said of a word the other also says, which the other says another word of scope
-    of ("più personale e meno consulenti" is not "meno personale e più consulenti",
-    "prima il deploy, dopo i test" is not "prima i test, dopo il deploy"). A word the item
-    that stays says twice ("ogni 1.000 punti … ogni punto") no longer refuses a copy that
-    says it once. The match of a later read keeps the reading of #255 (`same_specifics`);
+    "minimo", "only"…) is a word of the item that stays, as written ("massima" is not
+    "massimo"); when both say some, the same ones, as many times and in the same order
+    ("ogni fattura … e ogni rimborso" is not "ogni rimborso"), and neither says a word of
+    scope of a word the other says another word of scope of, unless it says that one of it
+    too ("più personale e meno consulenti" is not "meno personale e più consulenti",
+    "prima il deploy, dopo i test" is not "prima i test, dopo il deploy" nor "i test prima
+    e dopo il deploy"; "aggiornate almeno ogni ora" is "aggiornate almeno ogni ora", #235).
+    The match of a later read keeps the reading of #255 (`same_specifics`), which refuses
+    that last pair too;
   - **time**: a copy that says when says it with the same words of time as the item that
     stays: days, months, "entro", "trimestre", "weekend", "stasera",
     "dopodomani"…, and units of time, one word for singular and plural ("giorni" and
@@ -825,34 +821,63 @@ No call: the copies lines of the run above replayed through the checks of now
 [curator-eval.md](../development/curator-eval.md#replaying-the-copies-step-235)), with the
 recorded replies, the items of each extraction line and the people of that line. The
 replay of the checks as they were gives the recorded lines back exactly. Per repeat
-(mean, the four sources summed); "two facts" is the scoring's matcher:
+(mean, summed over S21, S22, S23 and S25, the four sources the step called on; the
+evaluation's own Recorded and Right also sum S26, read in one part, which the step skips:
+5 recorded and 5 right items per repeat for each model, so its summary says 240.3 / 120.7
+where the table above says 235.3 / 115.7 for Haiku, and 230 / 121 for 225 / 116 for
+Sonnet); "two facts" is the scoring's matcher:
 
 | Model, setting | Proposed | Folded (same / other kind) | Refused | Refused by check | Right items gone | Copies (at or above 0.8) | Two facts (matcher) |
 |---|---|---|---|---|---|---|---|
 | `claude-haiku-5-5` ×3, as run (0.9) | 36.3 | 5.3 / 0 | 31 | confidence 23, conflict 2.3, scope 2, names 1.3, time 1, change_words 1, numbers 0.3 | 0 | 95.7 (24.7) → 91 (23.7) | 0.7 |
-| `claude-haiku-5-5` ×3, threshold 0.8 | 36.3 | 11.7 / 0 | 24.7 | confidence 10, conflict 4.7, scope 3.3, numbers 2.3, names 1.7, change_words 1.3, time 1, lowers 0.3 | 0 | → 85 (21.3) | |
-| `claude-haiku-5-5` ×3, 0.8 and the checks below | 36.3 | 14 / 0 | 22.3 | confidence 10, numbers 3.7, conflict 2, scope 2, names 1.7, change_words 1.3, time 1, order 0.3, lowers 0.3 | 0 | → 82.7 (19.7) | 1 |
+| `claude-haiku-5-5` ×3, threshold 0.8 | 36.3 | 11.7 / 0 | 24.7 | confidence 10, conflict 4.7, scope 3.3, numbers 2.3, names 1.7, change_words 1.3, time 1, lowers 0.3 | 0 | → 85 (21.3) | 1 |
+| `claude-haiku-5-5` ×3, 0.8 and the scope swap read both ways (shipped) | 36.3 | 12.3 / 0 | 24 | confidence 10, conflict 4.7, scope 2.7, numbers 2.3, names 1.7, change_words 1.3, time 1, lowers 0.3 | 0 | → 84.3 (20.7) | 1 |
 | `claude-sonnet-5-5` ×1, as run (0.9) | 50 | 5 / 2 | 43 | confidence 39, conflict 2, names 1, scope 1 | 0 | 90 (53) → 83 (47) | 0 |
-| `claude-sonnet-5-5` ×1, threshold 0.8 | 50 | 19 / 3 | 28 | | 0 | → 70 (38) | |
-| `claude-sonnet-5-5` ×1, 0.8 and the checks below | 50 | 20 / 3 | 27 | confidence 11, kinds 3, conflict 3, numbers 3, names 3, scope 3, change_words 1 | 0 | → 69 (37) | 1 |
+| `claude-sonnet-5-5` ×1, threshold 0.8 (shipped: the swap changes nothing here) | 50 | 19 / 3 | 28 | confidence 11, conflict 4, kinds 3, numbers 3, names 3, scope 3, change_words 1 | 0 | → 70 (38) | 1 |
 
-Folds over the run: Haiku 16 → 35 → 42 of 109 proposed, Sonnet 7 → 22 → 23 of 50. Every
-new fold was read by hand: Haiku's 19 from the threshold and 7 from the checks, and
-Sonnet's 14 and 1, are the same fact, but one of Sonnet's is arguable (S25, the intranet:
-the copy's "chi ha l'accesso in scrittura" is a question the item that stays does not
-ask). The matcher's four "two facts" over the repeats are its errors: the points rule and
-the buddy of January (as above), the laptops on loan paired with the optional item on the
-laptops of November's hires, and Sonnet's item paired with the credentials item.
+Folds over the run: Haiku 16 → 35 → 37 of 109 proposed, Sonnet 7 → 22 → 22 of 50. Every
+new fold was read by hand: Haiku's 19 from the threshold and 2 from the swap, and
+Sonnet's 15 from the threshold, are the same fact, but one of Sonnet's is arguable (S25,
+the intranet: the copy's "chi ha l'accesso in scrittura" is a question the item that
+stays does not ask). The matcher's "two facts" are its errors: the points rule (rounding)
+and the buddy of January (as above), the laptops on loan paired with the optional item
+on the laptops of November's hires, and Sonnet's item paired with the credentials item.
 
-The checks narrowed, each with the copies it refused and the test that fails without it:
-- **conflict**: a negated clause only the item that stays says is left aside (the push
-  notifications "mai di default", Haiku ×3; the crash "non gestito", Sonnet);
-- **scope**: a word the item that stays says twice (the points rule), a word of scope
-  read with the next content word, so "solo" of another word is no swap (the stock
-  counts, ×2), and another gender or number ("minima" / "minimo", ×1). The copy may still
-  say no word more often than the item that stays: without that rule the push decision of
-  Sonnet folded "… arriva solo agli iscritti" into "solo con il consenso" and lost the
-  panettone campaign.
+The one check narrowed: **scope** reads a word of scope with the next word that carries
+meaning, and a swap needs one side to say a word of scope of a word the other says
+another of without saying that one of it too, read both ways. "Aggiornate almeno ogni
+ora" on both sides is no longer a swap (the stock counts of S22, Haiku ×2); "i test prima
+e dopo il deploy" against "prima il deploy, dopo i test" still is.
+
+**Tried and dropped**, because an independent review found pairs of two facts each
+folded (all now shared cases in `evals/curator/tests/copies_cases.json`, which stay two
+through the whole step at a group confidence of 0.85; do not try them again without a
+rule that refuses those pairs):
+- *Setting aside a negated clause only the item that stays says* (one sharing no word
+  with the copy). It folded the push notifications "(opt-in, mai di default)" ×3 and the
+  crash "(timeout … non gestito)" ×1, but also reversals: "Rinnovare il contratto con
+  Acme: non se ne parla" took in "Rinnovare il contratto con Acme", and so did "Il
+  rilascio di venerdì? Non si fa.", "Launch the beta to customers: not happening", "Ship
+  the new checkout; QA has not signed off" (against "testing passed"), "… per il
+  personale, non per gli esterni" (against "il personale e i freelance"), "(budget non
+  stanziato)" (against "fondi disponibili"), "(non prima di marzo)" (against "subito").
+  The item with the negation stays, so the affirmative fact disappears as an item.
+- *A word of scope said again*: comparing the words of scope once each, the copy saying
+  none more often. It folded the points rule ("un punto ogni due euro … invece di uno per
+  ogni euro") ×1, but also "Every invoice goes to accounting and every refund to support"
+  with "Every refund goes to accounting", "Più budget al marketing e più persone alle
+  vendite" with "Più persone al marketing", "… per ogni ordine sotto soglia e per ogni
+  reso" with "… di ogni abbonamento", "Solo gli admin …, e solo in lettura" with "… solo
+  dalla rete aziendale".
+- *A word of scope in another gender or number* (by its stem). It folded "dimensione
+  minima" with "testo minimo" ×1, but also "la tariffa massima di spedizione" with "Sconto
+  massimo".
+- *The swap read one way only*: "Fare i test prima e dopo il deploy" took in "Prima il
+  deploy, dopo i test". Read both ways now.
+
+Against the first version of this tuning the replay loses 5 folds of Haiku (the push
+decision ×3, the points rule, the minimum text size) and 1 of Sonnet (the crash), all
+right copies: the price of refusing the pairs above.
 
 Looked at and left as they are, because no rule told them from the two facts the checks
 are for: the order of "prima / dopo" in the coupons ("Più costi e meno ricavi" needs it),
@@ -861,16 +886,16 @@ are for: the order of "prima / dopo" in the coupons ("Più costi e meno ricavi" 
 "Marina" (ambiguous in a roster with Rosetti and Rossetti, so refused by design), the
 freeze cases and "le due fasi" (numbers).
 
-Precision at or above 0.8, as run → with the tuning: Haiku S21 62% → 68%, S22 72% → 76%,
-S23 93% → 93%, S25 74% → 75%; Sonnet S21 60% → 71%, S22 68% → 68%, S23 87% → 87%, S25 61% →
-67%. **The criterion of #235 is still not met.** The rest is the model's: of the copies
-left, it never proposed 183 of 274 for Haiku and 46 of 85 for Sonnet. In a sample of 15
-of each, most are a part of a compound item (the copy says one of its parts, or each side
-has a part the other lacks), two facts under one truth item, or two dates; about three
-or four of Haiku's and at most one of Sonnet's are plain rewordings it missed. The prompt
-asks to keep apart a different scope and to leave apart when in doubt, which plausibly
-leaves out the part of a compound item; folding those is a change of policy, not a fix,
-so the prompt is unchanged and it is a candidate for a measured run.
+Precision at or above 0.8, as run → tuned: Haiku S21 62% → 66%, S22 72% → 76%, S23 93% →
+93%, S25 74% → 75%; Sonnet S21 60% → 69%, S22 68% → 68%, S23 87% → 87%, S25 61% → 67%.
+**The criterion of #235 is still not met.** The rest is the model's: of the copies left
+as run, it never proposed 183 of 274 for Haiku and 46 of 85 for Sonnet. In a sample of
+15 of each, most are a part of a compound item (the copy says one of its parts, or each
+side has a part the other lacks), two facts under one truth item, or two dates; about
+three or four of Haiku's and at most one of Sonnet's are plain rewordings it missed. The
+prompt asks to keep apart a different scope and to leave apart when in doubt, which
+plausibly leaves out the part of a compound item; folding those is a change of policy,
+not a fix, so the prompt is unchanged and it is a candidate for a measured run.
 
 Haiku's cost. The raw replies are not kept, so the evidence is the recorded tokens: on
 S21 and S22 the output is 2,048 plus the rest, on S25 2,048 + 4,096 plus the rest, and
@@ -882,11 +907,16 @@ fills them is not known (no reasoning parameter is sent). The limit is now 8,192
 replies of this run take one request: estimated 0.0677 → about 0.035 USD for the step
 over the Haiku run. A test with a mock reply that spends 6,200 tokens makes three requests
 at the old limit and one now. The copies line records the requests asked again
-(`raises`).
+(`raises`). The larger ask takes room from the items (the room is the context less the
+reply asked for, and the reply is at most a quarter of the context): on a context where
+the items no longer fit beside it, the step asks for 2,048 as before
+(`COPIES_SMALL_OUTPUT_TOKENS`), so it skips with `too_many` no list it sent before; such
+a reply may still be cut and asked again.
 
-All of it waits for a paid run: the threshold, the checks and the cost are measured here
-only on the replies of 6 December, and the chain check is blind in the replay (it reads
-the items the fold folded before the step, which the extraction line does not hold).
+All of it waits for a paid run: the threshold, the scope swap and the cost are measured
+here only on the replies of 6 December, and the chain check is blind in the replay (it
+reads the items the fold folded before the step, which the extraction line does not
+hold).
 
 #### Source text as data (6 December 2026, #250)
 
