@@ -128,6 +128,8 @@ pub struct AppSettingsPayload {
     pub reduce_motion: bool,
     /// A system notification when the curator asks new doubts.
     pub notify_doubts: bool,
+    /// The app answers agents (`trama-mcp`) on the local API while it runs.
+    pub agents_read_library: bool,
     /// Microphone by device id; `None` follows the system default.
     pub microphone: Option<String>,
     pub global_shortcut: String,
@@ -162,6 +164,7 @@ fn payload(settings: &Settings, shortcut_error: Option<&'static str>) -> AppSett
         reduce_transparency: config.reduce_transparency,
         reduce_motion: config.reduce_motion,
         notify_doubts: config.notify_doubts,
+        agents_read_library: config.agents_read_library,
         microphone: config.microphone,
         global_shortcut: config.global_shortcut,
         default_global_shortcut: trama_core::config::DEFAULT_GLOBAL_SHORTCUT,
@@ -266,6 +269,29 @@ pub fn set_notify_doubts(settings: State<'_, Settings>, enabled: bool) -> Comman
             Ok(())
         })
         .map(drop)
+}
+
+/// Lets agents read this library, or stops them: starts or stops the local API (ADR 0011)
+/// at once.
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub fn set_agents_read_library<R: Runtime>(
+    app: AppHandle<R>,
+    settings: State<'_, Settings>,
+    enabled: bool,
+) -> CommandResult<()> {
+    settings.update(|config| {
+        config.agents_read_library = enabled;
+        Ok(())
+    })?;
+    #[cfg(unix)]
+    crate::local_api::apply(&app).map_err(|err| {
+        trama_core::diagnostic!("WARN", "cannot start the local API: {:?}", err.kind());
+        CommandError::new(INTERNAL)
+    })?;
+    #[cfg(not(unix))]
+    let _ = app;
+    Ok(())
 }
 
 /// Sets the microphone (`None` follows the system default). The recording flow reads it.
@@ -857,6 +883,7 @@ mod tests {
         assert_eq!(json["theme"], "system");
         assert_eq!(json["globalShortcut"], "Alt+Super+KeyR");
         assert_eq!(json["globalShortcutError"], "shortcut_taken");
+        assert_eq!(json["agentsReadLibrary"], false);
         assert_eq!(json["library"]["restartRequired"], false);
 
         let library: LibrarySettingsPayload = LibrarySettings::default().into();

@@ -1,0 +1,272 @@
+//! The listener on a temporary library and a temporary socket folder: what it creates and
+//! with which rights, the answers over the socket, what stopping removes, the stale file,
+//! the setting, and (ignored) how long a brief takes over the socket.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tauri::Manager;
+use trama_core::storage::{Actor, Id, Library, NewChange, TargetKind};
+
+use super::*;
+
+/// A short folder for sockets, as `socket_parent` picks in the app.
+fn socket_folder() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix("trama-test")
+        .tempdir_in("/tmp")
+        .unwrap()
+}
+
+fn create(library: &mut Library, kind: TargetKind, values: Value) -> Id {
+    let Value::Object(fields) = values else {
+        panic!("fields are an object");
+    };
+    library
+        .apply_change(NewChange::create(Actor::User, kind, fields))
+        .unwrap()
+        .applied()
+        .unwrap()
+        .target_id
+}
+
+/// A library with a project of a few items, in a temporary folder.
+fn library() -> (tempfile::TempDir, SharedLibrary, Id) {
+    let (dir, mut library) = crate::test_support::test_library();
+    let project = create(
+        &mut library,
+        TargetKind::Project,
+        json!({"name": "Atlas", "description": "Customer portal"}),
+    );
+    for n in 0..20 {
+        create(
+            &mut library,
+            TargetKind::Item,
+            json!({"kind": "decision", "text": format!("Decision {n} of the portal"),
+                   "project_id": project.to_string()}),
+        );
+    }
+    (dir, Arc::new(Mutex::new(library)), project)
+}
+
+/// Sends `request` on `stream` and reads the answer.
+fn call(stream: &mut UnixStream, reader: &mut impl BufRead, request: &Value) -> Value {
+    let mut line = request.to_string();
+    line.push('\n');
+    stream.write_all(line.as_bytes()).unwrap();
+    let mut answer = String::new();
+    reader.read_line(&mut answer).unwrap();
+    serde_json::from_str(&answer).unwrap()
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn the_socket_parent_leaves_room_for_the_socket() {
+    let parent = socket_parent();
+    let longest = parent.join("trama-4294967295-99").join(SOCKET_NAME);
+    assert!(longest.as_os_str().len() <= MAX_SOCKET_PATH);
+}
+
+#[test]
+fn it_listens_in_a_private_folder_and_says_where() {
+    let (dir, library, _) = library();
+    let sockets = socket_folder();
+    let api = LocalApi::start(dir.path(), library, sockets.path()).unwrap();
+
+    let socket = api.socket().to_path_buf();
+    assert!(socket.as_os_str().len() <= MAX_SOCKET_PATH);
+    assert_eq!(mode(socket.parent().unwrap()), 0o700);
+    assert_eq!(mode(&socket), 0o600);
+
+    let file = dir.path().join(API_FILE);
+    assert_eq!(mode(&file), 0o600);
+    let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(
+        written,
+        json!({"v": 1, "socket": socket.to_string_lossy(), "pid": std::process::id()})
+    );
+    api.stop();
+}
+
+#[test]
+fn it_answers_on_the_socket_and_stopping_removes_everything() {
+    let (dir, library, project) = library();
+    let sockets = socket_folder();
+    let api = LocalApi::start(dir.path(), library, sockets.path()).unwrap();
+    let socket = api.socket().to_path_buf();
+
+    let mut stream = UnixStream::connect(&socket).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let listed = call(
+        &mut stream,
+        &mut reader,
+        &json!({"v": 1, "id": 1, "method": "list_projects"}),
+    );
+    assert_eq!(listed["id"], 1);
+    assert_eq!(
+        listed["result"]["data"]["projects"][0]["id"],
+        project.to_string()
+    );
+    // Two connections at once.
+    let mut other = UnixStream::connect(&socket).unwrap();
+    let mut other_reader = BufReader::new(other.try_clone().unwrap());
+    let brief = call(
+        &mut other,
+        &mut other_reader,
+        &json!({"v": 1, "method": "project_brief", "params": {"project": project.to_string()}}),
+    );
+    assert!(brief["result"]["text"].as_str().unwrap().contains("Atlas"));
+
+    api.stop();
+    assert!(!dir.path().join(API_FILE).exists());
+    assert!(!socket.exists());
+    assert!(!socket.parent().unwrap().exists());
+    // The open connections are closed: reading ends (the timeout, set before, only keeps
+    // a failure from hanging).
+    let mut rest = String::new();
+    assert_eq!(reader.read_to_string(&mut rest).unwrap(), 0);
+    assert!(UnixStream::connect(&socket).is_err());
+}
+
+#[test]
+fn dropping_the_listener_stops_it() {
+    let (dir, library, _) = library();
+    let sockets = socket_folder();
+    let socket = {
+        let api = LocalApi::start(dir.path(), library, sockets.path()).unwrap();
+        api.socket().to_path_buf()
+    };
+    assert!(!socket.exists());
+    assert!(!dir.path().join(API_FILE).exists());
+}
+
+#[test]
+fn a_stale_file_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(API_FILE);
+    fs::write(&file, r#"{"v":1,"socket":"/tmp/gone/api.sock","pid":1}"#).unwrap();
+    remove_stale(dir.path());
+    assert!(!file.exists());
+    // Nothing to remove is fine.
+    remove_stale(dir.path());
+}
+
+/// The app's state as `apply` reads it: the settings and the core of `dir`.
+fn mock_app(dir: &Path, library: SharedLibrary, on: bool) -> tauri::App<tauri::test::MockRuntime> {
+    let app = tauri::test::mock_app();
+    let mut config = trama_core::config::AppConfig::default();
+    config.agents_read_library = on;
+    app.manage(crate::settings::Settings {
+        path: dir.join("settings.json"),
+        config: Mutex::new(config),
+        open_library: dir.to_path_buf(),
+        default_library: dir.to_path_buf(),
+        library_overridden: false,
+        home: None,
+        save_blocked: false,
+        notices: Vec::new(),
+    });
+    let sink: Arc<dyn trama_core::jobs::EventSink> = Arc::new(|_: trama_core::jobs::JobEvent| {});
+    let runner = trama_core::jobs::Runner::start(Arc::clone(&library), Vec::new(), sink);
+    app.manage(crate::jobs::Core { library, runner });
+    app.manage(Listener::default());
+    app
+}
+
+fn running(app: &tauri::App<tauri::test::MockRuntime>) -> bool {
+    app.state::<Listener>()
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some()
+}
+
+#[test]
+fn the_setting_starts_and_stops_it() {
+    let (dir, library, _) = library();
+    // Off, as by default: no socket, no file.
+    assert!(!trama_core::config::AppConfig::default().agents_read_library);
+    let app = mock_app(dir.path(), library, false);
+    apply(app.handle()).unwrap();
+    assert!(!running(&app));
+    assert!(!dir.path().join(API_FILE).exists());
+
+    app.state::<crate::settings::Settings>()
+        .config()
+        .agents_read_library = true;
+    apply(app.handle()).unwrap();
+    assert!(running(&app));
+    assert!(dir.path().join(API_FILE).exists());
+    // Applying again keeps the same listener.
+    apply(app.handle()).unwrap();
+    assert!(running(&app));
+
+    app.state::<crate::settings::Settings>()
+        .config()
+        .agents_read_library = false;
+    apply(app.handle()).unwrap();
+    assert!(!running(&app));
+    assert!(!dir.path().join(API_FILE).exists());
+
+    app.state::<crate::settings::Settings>()
+        .config()
+        .agents_read_library = true;
+    apply(app.handle()).unwrap();
+    stop(app.handle());
+    assert!(!running(&app));
+    assert!(!dir.path().join(API_FILE).exists());
+    app.state::<crate::jobs::Core>().runner.stop();
+}
+
+/// Milliseconds of each of `rounds` calls of `project_brief` over the socket: median and
+/// slowest.
+fn brief_round_trips(socket: &Path, project: Id, rounds: usize) -> (f64, f64) {
+    let mut stream = UnixStream::connect(socket).unwrap();
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let request =
+        json!({"v": 1, "method": "project_brief", "params": {"project": project.to_string()}});
+    let mut times: Vec<f64> = (0..rounds)
+        .map(|_| {
+            let start = Instant::now();
+            let answer = call(&mut stream, &mut reader, &request);
+            assert!(answer["result"].is_object());
+            start.elapsed().as_secs_f64() * 1_000.0
+        })
+        .collect();
+    times.sort_by(f64::total_cmp);
+    (times[times.len() / 2], times[times.len() - 1])
+}
+
+/// How long a brief takes over the socket, idle and while a job holds the library for
+/// 200 ms. Run with `cargo test -p trama-desktop --lib local_api -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn measure_a_brief_over_the_socket() {
+    let (dir, library, project) = library();
+    let sockets = socket_folder();
+    let api = LocalApi::start(dir.path(), Arc::clone(&library), sockets.path()).unwrap();
+
+    let (median, slowest) = brief_round_trips(api.socket(), project, 50);
+    println!("idle: median {median:.2} ms, slowest {slowest:.2} ms (50 calls)");
+
+    let held = Arc::clone(&library);
+    let holder = std::thread::spawn(move || {
+        let _library = trama_core::jobs::lock(&held);
+        std::thread::sleep(Duration::from_millis(200));
+    });
+    std::thread::sleep(Duration::from_millis(10));
+    let (busy, _) = brief_round_trips(api.socket(), project, 1);
+    holder.join().unwrap();
+    println!("library held 200 ms by another thread: {busy:.2} ms (1 call, sent 10 ms in)");
+    api.stop();
+}

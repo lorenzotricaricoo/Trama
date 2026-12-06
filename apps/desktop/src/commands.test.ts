@@ -5,7 +5,10 @@ import { commands } from './bindings';
  * Commands of the shell that the frontend does not call yet. They are wired in a later
  * release; remove each from here when it is.
  */
-const NOT_YET_WIRED: string[] = [];
+const NOT_YET_WIRED: string[] = [
+  // The toggle "Let agents read this library" in Settings (#285).
+  'setAgentsReadLibrary',
+];
 
 /**
  * The commands the frontend calls, in non-test source files. A command can only be called

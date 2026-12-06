@@ -52,6 +52,11 @@ export const commands = {
 	setReduceMotion: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_reduce_motion", { enabled }, options),
 	/**  Turns the notification of new doubts on or off. */
 	setNotifyDoubts: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notify_doubts", { enabled }, options),
+	/**
+	 *  Lets agents read this library, or stops them: starts or stops the local API (ADR 0011)
+	 *  at once.
+	 */
+	setAgentsReadLibrary: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_agents_read_library", { enabled }, options),
 	/**  Sets the microphone (`None` follows the system default). The recording flow reads it. */
 	setMicrophone: (device: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_microphone", { device }, options),
 	/**
@@ -434,6 +439,8 @@ export type AppSettingsPayload = {
 	reduceMotion: boolean,
 	/**  A system notification when the curator asks new doubts. */
 	notifyDoubts: boolean,
+	/**  The app answers agents (`trama-mcp`) on the local API while it runs. */
+	agentsReadLibrary: boolean,
 	/**  Microphone by device id; `None` follows the system default. */
 	microphone: string | null,
 	globalShortcut: string,
