@@ -936,6 +936,134 @@ fn percent(value: Option<f64>) -> String {
     value.map_or("-".into(), |v| format!("{:.0}%", v * 100.0))
 }
 
+// --- The queries of a model ---
+
+/// The key-word queries a model wrote for each question, best first, without seeing the
+/// sources (`evals/curator/data/queries/`).
+struct Agent {
+    model: String,
+    queries: HashMap<String, Vec<String>>,
+}
+
+fn agents() -> Vec<Agent> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(data_root().join("queries"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "json"))
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .map(|path| {
+            let file = read(path);
+            Agent {
+                model: file["model"].as_str().unwrap().to_owned(),
+                queries: file["queries"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .map(|(id, list)| (id.clone(), strings(list)))
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+/// How an agent's queries are searched.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum AgentForm {
+    /// Its first query, to the search box: every word must be there.
+    FirstEveryWord,
+    /// Its first query, to the any-word search with the default options.
+    FirstAnyWord,
+    /// Every query, each to the any-word search, the first 10 of each kind read.
+    AllAnyWord,
+}
+
+const AGENT_FORMS: [AgentForm; 3] = [
+    AgentForm::FirstEveryWord,
+    AgentForm::FirstAnyWord,
+    AgentForm::AllAnyWord,
+];
+
+impl AgentForm {
+    fn name(self) -> &'static str {
+        match self {
+            Self::FirstEveryWord => "first query, every word (search box)",
+            Self::FirstAnyWord => "first query, any word (b)",
+            Self::AllAnyWord => "all queries, any word (b), union of the first 10 of each",
+        }
+    }
+}
+
+/// The results of every query, each cut to its first 10 of each kind, in the order they
+/// come: those of the first query, then the new ones of the second, and so on.
+fn union(found: &[Found]) -> Found {
+    let mut all = Found::default();
+    for one in found {
+        let lists = [
+            (&mut all.items, &one.items),
+            (&mut all.people, &one.people),
+            (&mut all.projects, &one.projects),
+            (&mut all.sources, &one.sources),
+        ];
+        for (into, from) in lists {
+            for id in from.iter().take(LIMIT as usize) {
+                if !into.contains(id) {
+                    into.push(*id);
+                }
+            }
+        }
+        for (id, words) in &one.matched {
+            let known = all.matched.entry(*id).or_default();
+            *known = (*known).max(*words);
+        }
+        all.words = all.words.max(one.words);
+    }
+    all
+}
+
+/// What an agent's queries find for one question.
+fn ask_agent(world: &World, form: AgentForm, queries: &[String]) -> Found {
+    let first = &queries[0];
+    match form {
+        AgentForm::FirstEveryWord => typed(&world.library, first, first.split_whitespace().count()),
+        AgentForm::FirstAnyWord => core_any(world, AnyWord::default(), first),
+        AgentForm::AllAnyWord => union(
+            &queries
+                .iter()
+                .map(|query| core_any(world, AnyWord::default(), query))
+                .collect::<Vec<_>>(),
+        ),
+    }
+}
+
+/// Every result read, not the first 10: for a union of several searches. Of what the
+/// question expects, the share found; of the results of the kinds it expects, the share
+/// not expected; and how many results of any kind there are to read.
+fn judge_all(expected: &Expected, found: &Found) -> (f64, Option<f64>, usize) {
+    let (mut wanted, mut got_wanted, mut returned, mut unexpected) = (0, 0, 0, 0);
+    for (want, got) in expected.channels.iter().zip(channels(found)) {
+        if want.is_empty() {
+            continue;
+        }
+        wanted += want.len();
+        got_wanted += got.iter().filter(|id| want.contains(id)).count();
+        returned += got.len();
+        unexpected += got.iter().filter(|id| !want.contains(id)).count();
+    }
+    let read = channels(found).iter().map(|list| list.len()).sum();
+    (
+        if wanted == 0 {
+            0.0
+        } else {
+            got_wanted as f64 / wanted as f64
+        },
+        (returned > 0).then(|| unexpected as f64 / returned as f64),
+        read,
+    )
+}
+
 // --- The tests ---
 
 #[test]
@@ -1122,6 +1250,77 @@ fn the_measure_counts_what_is_found_and_what_is_not_expected() {
     };
     assert!(judge(&expected, &weak).returned);
     assert!(!judge(&expected, &weak).above_cut);
+}
+
+#[test]
+fn the_agent_queries_cover_every_question_and_hold_only_queries() {
+    let ids: HashSet<String> = questions().into_iter().map(|q| q.id).collect();
+    let agents = agents();
+    assert_eq!(agents.len(), 2);
+    for path in std::fs::read_dir(data_root().join("queries")).unwrap() {
+        let file = read(&path.unwrap().path());
+        let keys: HashSet<&str> = file
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys, ["_comment", "model", "queries"].into());
+    }
+    for agent in &agents {
+        let asked: HashSet<String> = agent.queries.keys().cloned().collect();
+        assert_eq!(asked, ids, "{}", agent.model);
+        for (id, queries) in &agent.queries {
+            assert!((1..=3).contains(&queries.len()), "{} {id}", agent.model);
+            assert!(queries.iter().all(|q| !q.trim().is_empty() && q.len() < 80));
+        }
+    }
+}
+
+#[test]
+fn the_union_of_queries_reads_the_first_10_of_each_and_counts_them_all() {
+    let id = |n: u128| Id::from_u128(n);
+    let many: Vec<Id> = (100..115).map(id).collect();
+    let first = Found {
+        items: many.clone(),
+        sources: vec![id(1)],
+        matched: [(id(1), 1)].into(),
+        words: 2,
+        ..Found::default()
+    };
+    let second = Found {
+        items: vec![id(100), id(2)],
+        sources: vec![id(1), id(3)],
+        matched: [(id(1), 2)].into(),
+        words: 3,
+        ..Found::default()
+    };
+    let all = union(&[first, second]);
+    // The first 10 of the first query, then what the second adds; nothing twice.
+    assert_eq!(all.items.len(), 11);
+    assert_eq!(&all.items[..10], &many[..10]);
+    assert_eq!(all.items[10], id(2));
+    assert_eq!(all.sources, [id(1), id(3)]);
+    assert_eq!((all.matched[&id(1)], all.words), (2, 3));
+
+    // Every result counts, beyond the first 10.
+    let expected = Expected {
+        channels: vec![
+            [id(2)].into(),
+            HashSet::new(),
+            HashSet::new(),
+            [id(9)].into(),
+        ],
+    };
+    let (recall, noise, read) = judge_all(&expected, &all);
+    assert_eq!(recall, 0.5, "the item 11th, not the source");
+    assert_eq!(noise, Some(12.0 / 13.0));
+    assert_eq!(read, 13);
+    assert_eq!(
+        judge(&expected, &all).recall_10,
+        0.0,
+        "the first 10 miss it"
+    );
 }
 
 /// One question's outcome for a form and a baseline.
@@ -1490,5 +1689,170 @@ fn report() {
             question.kind,
             cells.join(" | ")
         );
+    }
+
+    report_agents(&world, &questions);
+}
+
+/// A list cut to the first 10 of each kind: what a client reads of one search.
+fn first_10(found: &Found) -> Found {
+    let cut = |list: &[Id]| list.iter().take(LIMIT as usize).copied().collect();
+    Found {
+        items: cut(&found.items),
+        people: cut(&found.people),
+        projects: cut(&found.projects),
+        sources: cut(&found.sources),
+        matched: found.matched.clone(),
+        words: found.words,
+    }
+}
+
+/// The queries the models wrote, against the question itself, and what no form finds.
+fn report_agents(world: &World, questions: &[Question]) {
+    println!("\n## The queries of a model\n");
+    println!(
+        "| queries | form | recall@5 | recall@10 (union: all read) | noise@5 | noise@10 (union: all read) | items found of 43 | results to read per question | answerable with nothing back | unanswerable: nothing back |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|");
+    let answerable: Vec<&Question> = questions
+        .iter()
+        .filter(|q| q.kind != "unanswerable")
+        .collect();
+    let unanswerable: Vec<&Question> = questions
+        .iter()
+        .filter(|q| q.kind == "unanswerable")
+        .collect();
+    // What some form finds of what each question expects, in what it reads.
+    let mut found_by_any: HashMap<String, HashSet<Id>> = HashMap::new();
+    // What a client reads: the first 10 of a search, every result of a union (which is
+    // already cut to the first 10 of each of its searches).
+    let reads = |found: &Found, union: bool| {
+        if union {
+            found.clone()
+        } else {
+            first_10(found)
+        }
+    };
+    let mut note = |question: &Question, read: &Found| {
+        found_by_any
+            .entry(question.id.clone())
+            .or_default()
+            .extend(channels(read).into_iter().flatten().copied());
+    };
+    let mut row = |name: String, form: &str, ask: &dyn Fn(&Question) -> Found, union: bool| {
+        let (mut r5, mut r10, mut n5, mut n10, mut items, mut read, mut empty) =
+            (vec![], vec![], vec![], vec![], 0, vec![], 0);
+        for question in &answerable {
+            let expected = expected(world, question);
+            let found = ask(question);
+            let seen = reads(&found, union);
+            note(question, &seen);
+            let outcome = judge(&expected, &found);
+            let (all_recall, all_noise, all_read) = judge_all(&expected, &seen);
+            if union {
+                r10.push(all_recall);
+                n10.extend(all_noise);
+            } else {
+                r5.push(outcome.recall_5);
+                r10.push(outcome.recall_10);
+                n5.extend(outcome.noise_5);
+                n10.extend(outcome.noise);
+            }
+            read.push(all_read as f64);
+            items += seen
+                .items
+                .iter()
+                .filter(|id| expected.channels[0].contains(id))
+                .count();
+            empty += usize::from(!outcome.returned);
+        }
+        let nothing = unanswerable
+            .iter()
+            .filter(|q| !judge(&expected(world, q), &ask(q)).returned)
+            .count();
+        let dash = |v: &[f64], opt: bool| {
+            if v.is_empty() && opt {
+                "-".to_owned()
+            } else {
+                percent(mean(v.iter().copied()))
+            }
+        };
+        println!(
+            "| {name} | {form} | {} | {} | {} | {} | {items} | {:.1} | {empty} of {} | {nothing} of {} |",
+            dash(&r5, true),
+            dash(&r10, false),
+            dash(&n5, true),
+            dash(&n10, false),
+            mean(read.iter().copied()).unwrap_or(0.0),
+            answerable.len(),
+            unanswerable.len(),
+        );
+    };
+    row(
+        "the question".into(),
+        "every word (search box)",
+        &|q| ask(world, Form::Verbatim, &q.text),
+        false,
+    );
+    row(
+        "the question".into(),
+        "any word (b)",
+        &|q| ask(world, Form::Core(Variant::StopWords), &q.text),
+        false,
+    );
+    let agents = agents();
+    for agent in &agents {
+        for form in AGENT_FORMS {
+            let queries = &agent.queries;
+            row(
+                agent.model.clone(),
+                form.name(),
+                &|q| ask_agent(world, form, &queries[&q.id]),
+                form == AgentForm::AllAnyWord,
+            );
+        }
+    }
+    // The other forms of the question, for what no form finds.
+    for form in FORMS {
+        for question in &answerable {
+            note(question, &first_10(&ask(world, form, &question.text)));
+        }
+    }
+
+    println!(
+        "\nExpected and found by no form, in what each form reads (the first 10 of a search, every result of a union; without the links):\n"
+    );
+    let mut missed: Vec<&Question> = Vec::new();
+    for question in &answerable {
+        let expected = expected(world, question);
+        let seen = &found_by_any[&question.id];
+        let missing: Vec<String> = expected
+            .channels
+            .iter()
+            .flatten()
+            .filter(|id| !seen.contains(id))
+            .map(|id| world.names[id].clone())
+            .collect();
+        if !missing.is_empty() {
+            missed.push(question);
+            println!(
+                "- {} ({}): {} - {}",
+                question.id,
+                question.kind,
+                question.text,
+                missing.join(", ")
+            );
+        }
+    }
+    println!("\nThe queries, for the questions above:\n");
+    for question in missed {
+        for agent in &agents {
+            println!(
+                "- {} {}: {}",
+                question.id,
+                agent.model,
+                agent.queries[&question.id].join(" | ")
+            );
+        }
     }
 }

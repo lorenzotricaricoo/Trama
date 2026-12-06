@@ -420,15 +420,83 @@ questions (Q03, Q15 and the like). The rest is
 paraphrase, another language, or knowledge kept in another record: what vectors would be
 measured against, and what the links already recover in part.
 
+### Queries written by a model
+
+An MCP client does not send the question as the user asked it: the agent writes its own
+query. To measure the first half of that, two models were given the 39 questions and
+nothing else (no sources, no expected answers, no tools), the description of the search
+("matches any word of the query, each as the start of a word; ranked by relevance; no
+synonyms, no stemming, no translation") and the hint that the library is mostly in
+Italian, and each wrote 1 to 3 key-word queries per question, best first:
+[`evals/curator/data/queries/`](../../evals/curator/data/queries/) (Claude Haiku 5.5, 117
+queries; Claude Sonnet 5.5, 78 queries; written on 7 December 2026). The test runs them
+through the core three ways: the first query to the search box (every word), the first
+query to the any-word search (b), and every query to (b), reading the first 10 of each kind
+of each and keeping the union, as a client that searches up to three times and reads
+everything. For the union, recall and noise are over every result read, not the first 10.
+The same 33 questions with an answer and 43 items; "results to read" counts results of
+every kind (items, people, projects, sources).
+
+| queries | form | recall@5 | recall@10 (union: all read) | noise@5 | noise@10 (union: all read) | items found of 43 | results to read per question | answerable with nothing back | unanswerable: nothing back |
+|---|---|---|---|---|---|---|---|---|---|
+| the question | every word (search box) | 5% | 5% | 0% | 0% | 2 | 0.2 | 30 of 33 | 6 of 6 |
+| the question | any word (b) | 70% | 82% | 75% | 82% | 33 | 18.3 | 0 of 33 | 0 of 6 |
+| Haiku | first query, every word (search box) | 25% | 25% | 31% | 31% | 10 | 1.0 | 18 of 33 | 6 of 6 |
+| Haiku | first query, any word (b) | 80% | 85% | 73% | 81% | 34 | 17.4 | 0 of 33 | 0 of 6 |
+| Haiku | all queries, any word (b), union | - | 87% | - | 86% | 35 | 21.9 | 0 of 33 | 0 of 6 |
+| Sonnet | first query, every word (search box) | 19% | 19% | 29% | 29% | 8 | 0.7 | 20 of 33 | 5 of 6 |
+| Sonnet | first query, any word (b) | 79% | 84% | 73% | 81% | 33 | 17.8 | 0 of 33 | 0 of 6 |
+| Sonnet | all queries, any word (b), union | - | 92% | - | 82% | 39 | 21.7 | 0 of 33 | 0 of 6 |
+
+- **Key words move results into the first 5.** The first query of either model, with any
+  word, has 79% to 80% of what is expected in the first 5, against 70% for the question
+  itself, with a little less noise (73% against 75%). In the first 10 the gain is 2 to 3
+  points (84% and 85% against 82%), about one question: noise.
+- **Key words are not enough for the search box.** Every word of the first query must
+  match, and 18 (Haiku) and 20 (Sonnet) of the 33 questions get nothing back: 25% and 19%
+  of what is expected, against 5% for the question as typed. An agent's key words still
+  include words the record does not have.
+- **More queries find more, and cost more reading.** Reading the first 10 of every query
+  raises what is found to 87% (Haiku) and 92% (Sonnet), 35 and 39 of 43 items, for about 22
+  results per question instead of 18. Part of that is reading more, not searching better:
+  this measure does not say what the question itself would find if read to 22 results.
+  Sonnet's one extra query adds more than Haiku's two (several of Haiku's are the first
+  query in another order, as "Walsh Kevin").
+- **Unanswerable questions still get results** from every any-word form; only the search
+  box returns nothing for them, as it does for most answerable ones.
+
+Expected results that no form finds, in what each form reads (without the links), and why:
+
+- Q15: `S04-d1` ("un punto per ogni euro"). Every query says "punti"; a word form, the one
+  miss of the index.
+- Q17, Q19 (Tommaso Rinaldi), Q18 (Federico): the owner of an action. No query names a
+  person, since the question asks who; the person is not in the text of the action, and
+  the links find them.
+- Q21: `S23-d6` ("L'invito lo manda il customer care di Valmora"). It shares "invito" with
+  the queries, and the items about the portal and its customers rank above it.
+- Q26 (`S15-a1`), Q27 (`S22-a5`): an action owned by the person asked about, whose name is
+  not in the text of the action; the links find them.
+- Q28: Elena Sartori, who follows the IT of Valmora. The role of a person is not indexed;
+  besides, "it" is an English stop word, so the any-word search drops "IT" from every
+  query that has it and searches "Valmora" alone.
+
 ### What it means for `task_brief`
 
-For the `task_brief` and `search` of the MCP server ([ADR 0011](https://github.com/lorenzotricaricoo/Trama/blob/docs/adr-0011-mcp-server/docs/adr/0011-mcp-server.md)),
-any word with `bm25` in the core finds what the merge by hand of #287 found: 82% of what is
-expected in the first 10 against 80%, with the same noise (82%). The gain of this change is
-one query instead of one per word, and a mode the core now has; it is not more found. What
-was not measured is how an MCP client would use `search`: an agent that reads the first
-results, rewrites its own query in key words and searches again. Whether vectors are needed
-is not decided by these numbers.
+For the `task_brief` and `search` of the MCP server ([ADR 0011](https://github.com/lorenzotricaricoo/Trama/blob/docs/adr-0011-mcp-server/docs/adr/0011-mcp-server.md)):
+
+- The any-word search is the mode to wire. On the question as asked it finds what the
+  merge by hand of #287 found (82% in the first 10 against 80%, the same noise), in one
+  query instead of one per word. On a model's key words the search box fails one question
+  in two.
+- An agent that writes its own key words does better than the question itself in the first
+  5 (79% to 80% against 70%), and about the same in the first 10. Searching two or three
+  times and reading everything reaches 87% to 92%, at about 22 results to read per
+  question, with 82% to 86% of them noise.
+- What remains missed by every form is mostly knowledge kept in another record (the owner
+  of an action, the role of a person), which the links recover in part, and one word form.
+- Limits: two models, one run each, one prompt; no second round in which the agent reads
+  the results and searches again; a synthetic set of 26 sources, on which the stop words
+  were chosen. Whether vectors are needed is not decided by these numbers.
 
 ## What is not measured
 
