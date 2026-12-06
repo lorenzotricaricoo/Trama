@@ -55,24 +55,32 @@ On top of that the summary shows:
   the project of each item in sources with more than one project), cost, tokens and
   latency per source.
 
-Linking is measured **from the ground truth**: the model receives the true items of the
-source and what the knowledge base holds at that point, so its score does not depend on
-extraction errors. Matching extracted items to known ones by name, alias and full-text
-search, before the call, is the app's job and is not measured here.
+Linking is measured **from the ground truth** by the Python runner: the model receives
+the true items of the source and what the knowledge base holds at that point, so its score
+does not depend on extraction errors. The Rust curator measures it **over what it
+recorded** (#177, [below](#running-the-rust-curator)): the model receives the decisions
+and actions the curator kept, after the fold and the copies step, with the same known
+items, and a link counts when the recorded item matches the truth item that should be
+linked. That one includes the extraction's errors (an item it missed loses its link), and
+is the one that says how the app links a long meeting. The summary's table says which of
+the two it holds (**Input**). Matching extracted items to known ones by name, alias and
+full-text search, before the call, is the app's job and is not measured here.
 
 Not measured yet: matching people to known people, and the evidence check (quotes are
 compared with the source by the matcher, not mapped to segments). Splitting is measured
 only by the Rust curator, on S21, S22, S23 and S25 (see [below](#running-the-rust-curator)): the
 Python runner sends every source whole, and neither folds the copies across parts nor
 runs the copies step as the app does (#235): its numbers on the long meetings, recorded items and copies above all,
-are not comparable with those of the Rust curator.
+are not comparable with those of the Rust curator. Linking over the recorded items is
+also the Rust curator's alone (#177).
 
 The thresholds of [ADR 0009](../adr/0009-curator-pipeline.md#calibration-record) were
 measured on 1–4 minute sources sent whole, in Italian, and the two long meetings failed
 in that run (#140). The run of 3 December 2026 (#177) measured the long meetings read in
 parts, and S24 in English: the record has its numbers, and what is still to measure is in
-[the checklist](#to-measure-split-sources-and-english-177). Linking is not measured on
-split sources: the Rust `curator_eval` example does not run it.
+[the checklist](#to-measure-split-sources-and-english-177). Linking on split sources was
+not measured by those runs, which had no linking step; the example has it now and the
+[paid run](#to-measure-links-on-split-sources-177) is waiting.
 
 ## Layout
 
@@ -292,7 +300,11 @@ reference: an implementation that changes them should change them here too, so t
      ([below](#running-the-rust-curator));
    - the filter's `index` refers to the actions and requirements of the extraction
      with the same `model`, `source_id` and `repeat`;
-   - `linking` answers the linking input of `cases`, with its ids;
+   - `linking` answers the linking input of `cases`, with its ids. An implementation that
+     links the items it recorded, as the Rust curator does, writes `"input": "recorded"`
+     on the line and names each new item `"<type>:<index>"` (`actions:3`: the fourth
+     action of its extraction line, `decisions` or `actions`) and each known item by its
+     id in `known`; `score` takes a link as the truth item that recorded item matched;
    - `ok: false` (and no `parsed`) records a failed step, which counts as wrong;
    - `model` is a free label, for example `rust-fake` or the model id; `repeat` counts
      from 0. Optional fields used in the summary when present: `cost_usd`,
@@ -344,7 +356,7 @@ versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
   `--price-in` and `--price-out` are USD per million tokens and must match the
   provider (the ones above are those of `claude-haiku-5-5` in
   [`prices.json`](../../evals/curator/prices.json), as of November 2026: check them); `--max-cost-usd` stops the run before a call that could pass it. Other
-  options: `--repeats`, `--sources S07,S21`, `--label` (the `model` field,
+  options: `--repeats`, `--sources S07,S21`, `--no-linking`, `--label` (the `model` field,
   `rust-<model id>` by default), `--max-output` (the model's output limit; without it
   the limit is unknown, and a truncated reply is asked again with at most 16,384
   tokens), and `--no-auth` for a local server. Running again with the same `--out`
@@ -393,6 +405,39 @@ versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
   counts the same. The fake provider of `cargo test` answers it with one right group
   (S25's recap, reworded so that the fold leaves it) and wrong ones (two owners, an open
   question with a decision), which the test checks are refused.
+
+  Last comes the linking step ([ADR 0009](../adr/0009-curator-pipeline.md), step 4;
+  #177), after the copies step and through `curator::linking::link`, the code the job
+  runs: the same prompt, schema, request size and budget accounting. **What it links is
+  what the curator recorded**: the kept decisions and actions that are left after the fold
+  and the copies step, against the known items of the case, the decisions in force and
+  the open actions of the earlier sources that share a project with the source, the
+  `linking.known` of `cases.json`. The known items are the truth's, not what an earlier
+  run recorded, and the projects are the truth's, not the curator's assignment: the sources
+  are curated one at a time with no library, so the knowledge base is what the truth says
+  it holds, and a wrong assignment or an earlier extraction error cannot hide the step's
+  own errors (the assignment is scored apart). That, and not the oracle input of the Python
+  runner (which gives the true new items too), is what the app does: it links what it
+  just recorded. The two measures differ by the extraction's misses, and a source read in
+  parts is where they differ most. No call is made when the source has no known item or no
+  recorded item of a kind the known items have, as in the app. The `linking` line has
+  `input: "recorded"`, `parsed.links` (`new_id` as `<type>:<index>` in the extraction
+  line, `known_id` the truth's id, `relation`, `confidence`, `reason`: the relation the
+  app records, an action said done closes and one still open updates), `new` (the kept
+  decisions and actions it looked at), `known`, `known_left_out`, and its own tokens, cost
+  and time, counted in the run's cost and its budget. A failed call has `ok` false and its
+  `error`; a source that failed before has a failed linking line too, so its expected links
+  count as missed. `score` matches each recorded item to the truth, as for the recorded
+  items, after the copies step: a link on an item that matches no truth item is wrong
+  (**Links on unmatched items**), a truth link whose item the extraction missed, or lost to
+  the filter or the fold, is missed. `--no-linking` leaves the step out, for a run that can
+  be compared with those of 3 and 6 December 2026, which had none; **it is on by default**,
+  since the step is part of what the app does and of what a run should measure, and it
+  adds one request per source with something to link (about 0.01 USD for Haiku and 0.1 USD
+  for Sonnet on the five sources of the [run below](#to-measure-links-on-split-sources-177)). The
+  fake provider of `cargo test` answers it from the truth, and the test checks that
+  S21, S22, S23 and S25, read in parts, are linked as the truth says and nothing else.
+
   To run only the long meetings, S23 and S25 included:
 
   ```sh
@@ -502,12 +547,13 @@ of `calls.jsonl` must say 3 parts for S21, 4 for S22, 2 for S23 and 5 for S25.
 - [x] **S23**, the source read in two parts, at 0.8, same. Its recap is not doubled:
   17.7 actions kept per repeat against 12 scored and 2 optional, and about one recap copy
   per run; 96% of its items at or above 0.8 are right
-- [ ] **S23**: the action it closes (S19) is linked. Not measured: the Rust example does
-  not run linking
+- [ ] **S23**: the action it closes (S19) is linked. The example has the linking step
+  (#177) and the run is [below](#to-measure-links-on-split-sources-177), not made yet
 - [x] **S25**, the long source with recognition errors, at 0.8, same. Its recap **is**
   doubled: 47 actions kept per repeat (Sonnet 51) against 27 scored and 8 optional, and
   recap copies are the largest class of its wrong items
-- [ ] **S25**: the three actions of S20 it closes are linked. Not measured, as for S23
+- [ ] **S25**: the three actions of S20 it closes are linked. As for S23, waiting for the
+  run below
 - [x] The same four for `claude-sonnet-5-5` (1 repeat), with
   `--model claude-sonnet-5-5 --label claude-sonnet-5-5 --price-in 2.20 --price-out 11.00`
 - [x] Compare with the [calibration record](../adr/0009-curator-pipeline.md#calibration-record),
@@ -519,14 +565,73 @@ of `calls.jsonl` must say 3 parts for S21, 4 for S22, 2 for S23 and 5 for S25.
   and the languages measured (Italian, and English for S24)
 - [x] S24, English (the runners now send it in English, see [Languages](#languages)):
   `--sources S24 --repeats 3`, same command, folder `split-haiku-S24`
-- [ ] Measure the links on split sources: the Rust example would need a linking step, or
-  the linking cases of S23 and S25 run through `evaluate.py run --tasks linking`. Still
-  not measured: the runs of 6 December 2026 (#235, [#250](#measured-source-text-as-data-250))
-  went through the same example, which has no linking
+- [ ] Measure the links on split sources: the Rust example has the linking step now
+  (#177), over the items the curator recorded; the paid run is
+  [below](#to-measure-links-on-split-sources-177) and waits for the maintainer. Not
+  measured so far: the runs of 3 and 6 December 2026 (#235,
+  [#250](#measured-source-text-as-data-250)) went through the example before it had the
+  step
 - [x] Measure again after copies across parts and kinds are folded: replayed without a
   call (#235, [record](../adr/0009-curator-pipeline.md#copies-folded-across-parts-4-december-2026-235));
   a real run is [below](#to-measure-copies-folded-across-parts-235)
 - [ ] `claude-opus-5-5` on the split sources: not run
+
+## To measure: links on split sources (#177)
+
+The linking step is in the Rust example ([above](#running-the-rust-curator)) and nothing
+in this repository has run it against a model: its numbers do not exist yet. The runs of
+3 and 6 December 2026 had no linking, so they do not show what linking does after the
+fold and the copies step, nor the linking prompt as changed by #250 and #252, on the
+sources the Rust path reads in parts. The run is paid and started by the maintainer; this
+is its command, from the repository root, with the preparation of [a real
+run](#a-real-run). `--label` is the plain model id (so `thresholds.json` gives 0.8); pass
+`--model` the id the gateway lists if it is not that one, and add the gateway's price to a
+copy of `prices.json` if its id ends in `*`. One folder per model, all five sources in it:
+
+```sh
+python3 -I evals/curator/evaluate.py cases --out evals/curator/out/cases.json
+cargo run -p trama-core --example curator_eval -- \
+  --cases evals/curator/out/cases.json --out evals/curator/out/links-haiku \
+  --model claude-haiku-5-5 --label claude-haiku-5-5 --context 128000 \
+  --sources S21,S22,S23,S25,S26 --repeats 3 --price-in 0.11 --price-out 0.55 --max-cost-usd 1
+python3 -I evals/curator/evaluate.py score evals/curator/out/links-haiku
+cargo run -p trama-core --example curator_eval -- \
+  --cases evals/curator/out/cases.json --out evals/curator/out/links-sonnet \
+  --model claude-sonnet-5-5 --label claude-sonnet-5-5 --context 128000 \
+  --sources S21,S22,S23,S25,S26 --repeats 2 --price-in 2.20 --price-out 11.00 --max-cost-usd 4
+python3 -I evals/curator/evaluate.py score evals/curator/out/links-sonnet
+```
+
+It is the whole pipeline again (extraction, filter, copies step and linking) on five
+sources, so it costs more than the run of the copies step (2.15 USD for four sources, Haiku
+×3 and Sonnet ×1): about 0.5 USD for Haiku and 3.3 for Sonnet, whose second repeat doubles
+its share, from the costs recorded for that run. Linking alone, estimated without calling anything from the evaluation's
+token estimate of each source's request (the true new items and the known items, about
+22,400 input tokens in all, the five sources once) and a reply of at most about 100
+tokens per link: about 0.01 USD for Haiku ×3 and 0.12 USD for Sonnet ×2. The recorded
+items are a bit more than the true ones (S25 records about 45 decisions and actions),
+so the real figure is a little higher; the `linking` lines of `calls.jsonl` carry it.
+S26 has 18 known items and no link in its truth: every link made there is wrong.
+
+In each `summary.md`, write down under **Linking across sources**, per model: the
+precision, recall, F1, the F1 ignoring the relation and the recall of `closes`,
+`updates` and `replaces`, **Links to unknown ids** and **Links on unmatched items**; and
+per source (**Per source**, the linking F1) S21, S22, S23, S25 and S26.
+
+- [ ] `claude-haiku-5-5` ×3, `claude-sonnet-5-5` ×2: the table above, and the cost of the
+  `linking` lines (`calls.jsonl`, summed per model)
+- [ ] The four links of S23 and S25 (S23-a3 closes S19-a2; S25-a1, a2 and a3 close S20-a2,
+  a3 and a4), read in `calls.jsonl`: found, with which relation, at which confidence;
+  and, if one is missed, whether the item the link needed was recorded
+- [ ] S21 and S22 (a closes, an updates and a replaces in S21; a closes and a replaces in
+  S22): the same
+- [ ] S26: no link made, or each one read against the transcript
+- [ ] Compare with the linking of the Python runner on the same sources whole, from the
+  truth (`evaluate.py run --tasks linking`, about the same cost): what the extraction's
+  misses and the copies step take from the links
+- [ ] Every link made at 0.8 or more is right? If not, say which, and whether the
+  threshold should hold links to a higher bar (ADR 0009, calibration record)
+- [ ] Update the calibration record with the date, the prompt (`curator-v6`) and the numbers
 
 ## To measure: copies folded across parts (#235)
 
@@ -826,7 +931,11 @@ of its sentences.
 - **Filter pass**: precision should rise and recall drop as little as possible.
   "Dropped right / wrong" says what the filter cost and what it saved.
 - **Linking**: the F1 ignoring the relation tells whether the right items were linked
-  even when the relation was wrong; "Links to unknown ids" counts invented ids.
+  even when the relation was wrong; "Links to unknown ids" counts invented ids. **Input**
+  says what the model was given: `truth` (the Python runner: the true new items), or
+  `recorded` (the Rust curator: the items it recorded, #177), where a link on an item that
+  matches no truth item is wrong and counted in "Links on unmatched items", and a link
+  whose item the extraction missed is a missed link. Do not compare the two.
 - **Threshold**: every item is recorded, so what matters is how right the items at or
   above the threshold are, and that most items reach it. For links and assignments the
   threshold decides what the curator does on its own: a link below it is not made, an

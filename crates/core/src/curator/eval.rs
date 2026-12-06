@@ -16,7 +16,14 @@
 //!   the fold ([`copies_line`]): the request's labels, the reply, and the copies code
 //!   folded away, by their place in the extraction line, with their own tokens and cost.
 //!   The extraction line holds the items before that step, so the evaluation reports the
-//!   copies before and after it.
+//!   copies before and after it;
+//! - `linking`: the linking step ([`linking_line`], #177), after the copies step, over the
+//!   kept decisions and actions the curator recorded and the known items of the earlier
+//!   sources of the case's projects (the cases file's `linking`), with its own tokens and
+//!   cost. The links name the new items as the copies line does (`"actions:3"`: the
+//!   extraction line's list of their type, and the place in it) and the known items by
+//!   their id in the truth. Without `--no-linking`; no line when the case has no known
+//!   item.
 //!
 //! A source that fails records `ok: false` for its steps. The example
 //! `curator_eval` runs this against a real provider; the tests run it against a fake one.
@@ -26,7 +33,7 @@
 //! pipeline folds them now (the example `curator_refold`).
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -36,12 +43,14 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::copies::{CopiesRun, fold_copies};
+use super::linking::{self, KnownItem, Linked};
 use super::{
     Asker, AssignmentProposal, Curation, Folded, KnownProject, NoReplies, Owner, ProposedItem,
     SourceText, SourceType, Verdict, curate, evidence, fold, is_date,
 };
+use crate::jobs::JobError;
 use crate::providers::TaskModelClient;
-use crate::storage::{ItemKind, ItemState};
+use crate::storage::{Id, ItemKind, ItemState};
 
 /// The file `evaluate.py cases` writes.
 #[derive(Debug, Clone, Deserialize)]
@@ -49,6 +58,35 @@ pub struct Cases {
     pub projects: Vec<CaseProject>,
     /// In processing order.
     pub sources: Vec<CaseSource>,
+    /// The known items of the linking step, by source id: what the knowledge base holds
+    /// when the source arrives (the `linking` of the file `evaluate.py cases` writes; its
+    /// `new` items are not used, the curator's own are). A source with no entry has
+    /// nothing to link to.
+    #[serde(default)]
+    pub linking: HashMap<String, CaseLinking>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct CaseLinking {
+    pub known: Vec<CaseKnown>,
+}
+
+/// A decision in force or an open action of an earlier source of the same projects, as
+/// the truth has it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CaseKnown {
+    /// Its id in the truth (`S15-a1`), which the line names it by.
+    pub id: String,
+    /// `decisions` or `actions`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub text: String,
+    #[serde(default)]
+    pub owner: Option<String>,
+    #[serde(default)]
+    pub due_on: Option<String>,
+    /// Date of the source it was said in, `YYYY-MM-DD`.
+    pub date: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -85,6 +123,9 @@ pub struct Options {
     pub repeats: u32,
     /// Only these sources; all when empty.
     pub only: Vec<String>,
+    /// Runs the linking step after the copies step. `false` leaves the run as the runs
+    /// of 3 and 6 December 2026 were, which had none.
+    pub linking: bool,
 }
 
 impl Default for Options {
@@ -93,6 +134,7 @@ impl Default for Options {
             label: "rust".into(),
             repeats: 1,
             only: Vec::new(),
+            linking: true,
         }
     }
 }
@@ -197,8 +239,45 @@ pub fn run(
                         }
                         lines.push(line);
                     }
+                    // The linking step, as the job runs it after the copies step (#177),
+                    // over what the curator recorded and the known items of the case.
+                    let mut links = String::new();
+                    if options.linking
+                        && let Some(known) = cases.linking.get(&case.id)
+                    {
+                        if let Some(meter) = meter {
+                            meter.reset();
+                        }
+                        let started = Instant::now();
+                        let items = known_items(known);
+                        let result = linking_step(model, &source, &after, &items);
+                        let mut line = linking_line(curation, &after, &run, known, &result, &base);
+                        let latency = started.elapsed().as_secs_f64();
+                        line["latency_s"] = json!((latency * 1000.0).round() / 1000.0);
+                        if let Some(meter) = meter {
+                            let (tokens_in, tokens_out, cost) = meter.read();
+                            line["tokens_in"] = json!(tokens_in);
+                            line["tokens_out"] = json!(tokens_out);
+                            if let Some(cost) = cost {
+                                line["cost_usd"] = json!(cost);
+                            }
+                        }
+                        links = match &result {
+                            Ok(linked) => format!(
+                                ", {} links from {} known items{}",
+                                linked.links.len(),
+                                items.len(),
+                                match linked.known_left_out {
+                                    0 => String::new(),
+                                    left => format!(" ({left} left out)"),
+                                }
+                            ),
+                            Err(err) => format!(", linking failed: {}", err.code),
+                        };
+                        lines.push(line);
+                    }
                     log(&format!(
-                        "{} r{repeat}: {} parts, {} candidates, {} kept, {} unsupported, {} copies folded, {} by the copies step ({} proposed, {} refused{})",
+                        "{} r{repeat}: {} parts, {} candidates, {} kept, {} unsupported, {} copies folded, {} by the copies step ({} proposed, {} refused{}){links}",
                         case.id,
                         curation.parts,
                         curation.candidates.len(),
@@ -221,11 +300,19 @@ pub fn run(
                         "{} r{repeat}: failed: {}: {}",
                         case.id, err.code, err.detail
                     ));
+                    // A failed source has no links: its linking line says so, so the
+                    // evaluation counts the links it should have made as missed.
+                    let linking = (options.linking && cases.linking.contains_key(&case.id))
+                        .then_some("linking");
                     ["assignment", "extraction"]
-                        .iter()
+                        .into_iter()
+                        .chain(linking)
                         .map(|task| {
                             let mut line = base.clone();
                             line["task"] = json!(task);
+                            if task == "linking" {
+                                line["input"] = json!("recorded");
+                            }
                             line["ok"] = json!(false);
                             line["error"] = json!(format!("{}: {}", err.code, err.detail));
                             line
@@ -378,6 +465,137 @@ fn copies_step(
         &|| false,
     )
     .unwrap_or_default()
+}
+
+/// The known items of a case as the linking step takes them, oldest first as the file
+/// gives them. The line names each by its id in the truth, by its place in this list.
+fn known_items(known: &CaseLinking) -> Vec<KnownItem> {
+    known
+        .known
+        .iter()
+        .enumerate()
+        .map(|(at, k)| KnownItem {
+            id: Id::from_u128(at as u128 + 1),
+            kind: if k.kind == "actions" {
+                ItemKind::Action
+            } else {
+                ItemKind::Decision
+            },
+            text: k.text.clone(),
+            owner: k.owner.clone(),
+            due_on: k.due_on.clone(),
+            project_id: None,
+            date: k.date.clone(),
+        })
+        .collect()
+}
+
+/// Runs the linking step on `curation` (after the copies step) as the job does, with no
+/// notes and no earlier read.
+fn linking_step(
+    model: &TaskModelClient,
+    source: &SourceText,
+    curation: &Curation,
+    known: &[KnownItem],
+) -> Result<Linked, JobError> {
+    let asker = Asker {
+        model,
+        replies: &NoReplies,
+        halvings: &Cell::new(0),
+    };
+    linking::link(&asker, source, curation, known, &[], &|| false)
+}
+
+/// The place in `before.candidates` of each of `after.candidates`, which the copies step
+/// took the copies out of (`run.applied`, by index before it); `None` when the two lists
+/// do not match, which would make the line name another item.
+fn places_before(before: &Curation, after: &Curation, run: &CopiesRun) -> Option<Vec<usize>> {
+    let gone: HashSet<usize> = run.applied.iter().map(|a| a.copy).collect();
+    let places: Vec<usize> = (0..before.candidates.len())
+        .filter(|at| !gone.contains(at))
+        .collect();
+    let same = |&at: &usize, item: &ProposedItem| {
+        let first = &before.candidates[at];
+        first.kind == item.kind && first.evidence.span.start == item.evidence.span.start
+    };
+    (places.len() == after.candidates.len()
+        && places
+            .iter()
+            .zip(&after.candidates)
+            .all(|(at, item)| same(at, item)))
+    .then_some(places)
+}
+
+/// The line of the linking step (#177): the links the app would make over what the
+/// curator recorded. `before` is the curation as the extraction line records it, `after`
+/// the one the step linked (after the copies step, `run`), `known` the case's known items,
+/// which the step was given in order. Each link names the new item as `"<type>:<index>"`
+/// in the extraction line's list of its type (the copies line's `[type, index]`) and the
+/// known item by its id in the truth, with the relation the app would record (an action
+/// said done closes, one still open updates) and the confidence. The evaluation scores it
+/// against the truth: a link counts when the recorded item matches the truth item that
+/// should be linked, so an item the extraction missed loses its link. `input` says so
+/// (`recorded`); `new` is how many items the step looked at (the kept decisions and
+/// actions) and `known_left_out` how many known items did not fit the request. A step
+/// that failed has `ok: false` and its error.
+pub fn linking_line(
+    before: &Curation,
+    after: &Curation,
+    run: &CopiesRun,
+    known: &CaseLinking,
+    result: &Result<Linked, JobError>,
+    base: &Value,
+) -> Value {
+    let mut line = base.clone();
+    line["task"] = json!("linking");
+    line["input"] = json!("recorded");
+    line["prompt_version"] = json!(before.prompt_version);
+    line["parts"] = json!(before.parts);
+    line["known"] = json!(known.known.len());
+    line["new"] = json!(
+        after
+            .candidates
+            .iter()
+            .filter(|c| c.kept() && matches!(c.kind, ItemKind::Decision | ItemKind::Action))
+            .count()
+    );
+    let linked = match result {
+        Ok(linked) => linked,
+        Err(err) => {
+            line["ok"] = json!(false);
+            line["error"] = json!(format!("{}: {}", err.code, err.detail));
+            return line;
+        }
+    };
+    let Some(places) = places_before(before, after, run) else {
+        line["ok"] = json!(false);
+        line["error"] = json!("the items after the copies step do not match those before it");
+        return line;
+    };
+    let rows: Vec<Value> = linked
+        .links
+        .iter()
+        .map(|link| {
+            let index = places[link.candidate];
+            let kind = before.candidates[index].kind;
+            let at = before.candidates[..index]
+                .iter()
+                .filter(|c| c.kind == kind)
+                .count();
+            json!({"new_id": format!("{}:{at}", type_name(kind)),
+                   "known_id": known.known[link.known].id,
+                   "relation": match link.relation {
+                       linking::Relation::Closes => "closes",
+                       linking::Relation::Updates => "updates",
+                       linking::Relation::Replaces => "replaces",
+                   },
+                   "confidence": link.confidence, "reason": link.reason})
+        })
+        .collect();
+    line["ok"] = json!(true);
+    line["parsed"] = json!({"links": rows});
+    line["known_left_out"] = json!(linked.known_left_out);
+    line
 }
 
 /// The name of a kind in the evaluation's schema.

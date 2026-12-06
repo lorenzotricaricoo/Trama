@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,7 +14,7 @@ use common::llm::{MODEL, chat_reply, config, context_window, message, mock_provi
 use common::{ManualClock, library};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use trama_core::curator::eval::{self, CaseProject, CaseSource, Cases};
+use trama_core::curator::eval::{self, CaseKnown, CaseLinking, CaseProject, CaseSource, Cases};
 use trama_core::curator::{
     self, Anchor, KnownProject, Owner, PROMPT_VERSION, SourceText, SourceType,
 };
@@ -121,7 +122,64 @@ fn eval_cases() -> (Cases, Vec<Value>) {
             description: p["description"].as_str().unwrap().into(),
         })
         .collect();
-    (Cases { projects, sources }, truths)
+    let linking = linking_known(&truths);
+    (
+        Cases {
+            projects,
+            sources,
+            linking,
+        },
+        truths,
+    )
+}
+
+/// The known items of each source, as `evaluate.py cases` writes them (its
+/// `dataset.linking_case`): the decisions in force and the open actions of the earlier
+/// sources that share a project with it, after the links of every earlier source; the
+/// optional items are left out. `truths` are in processing order.
+fn linking_known(truths: &[Value]) -> HashMap<String, CaseLinking> {
+    let projects = |truth: &Value| -> Vec<Value> { truth["projects"].as_array().unwrap().clone() };
+    let mut out = HashMap::new();
+    for (at, target) in truths.iter().enumerate() {
+        let mine = projects(target);
+        let mut known: Vec<(String, CaseKnown)> = Vec::new();
+        for earlier in &truths[..at] {
+            let shared = projects(earlier).iter().any(|p| mine.contains(p));
+            for kind in ["decisions", "actions"] {
+                for item in earlier["entities"][kind].as_array().unwrap() {
+                    for link in item["links"].as_array().into_iter().flatten() {
+                        known.retain(|(id, _)| link["to"] != id.as_str());
+                    }
+                    if !shared
+                        || item["optional"] == true
+                        || (kind == "actions" && item["status"] != "open")
+                    {
+                        continue;
+                    }
+                    known.push((
+                        item["id"].as_str().unwrap().to_owned(),
+                        CaseKnown {
+                            id: item["id"].as_str().unwrap().to_owned(),
+                            kind: kind.to_owned(),
+                            text: item["text"].as_str().unwrap().to_owned(),
+                            owner: item["owner"].as_str().map(str::to_owned),
+                            due_on: truth_due_on(item).as_str().map(str::to_owned),
+                            date: earlier["date"].as_str().unwrap().to_owned(),
+                        },
+                    ));
+                }
+            }
+        }
+        if !mine.is_empty() && !known.is_empty() {
+            out.insert(
+                target["id"].as_str().unwrap().to_owned(),
+                CaseLinking {
+                    known: known.into_iter().map(|(_, k)| k).collect(),
+                },
+            );
+        }
+    }
+    out
 }
 
 /// The deadline of a truth action: a date, null, or a list of accepted values (the first
@@ -246,6 +304,67 @@ fn copies_reply(request: &Recorded) -> Value {
     json!({ "groups": groups })
 }
 
+/// What the fake model answers to the linking step (#177), from the truth: every new item
+/// whose text is that of a truth item with a link goes to the known item whose text is the
+/// one it links to, with the truth's relation.
+fn linking_reply(request: &Recorded, truths: &[Value]) -> Value {
+    let user = message(request, 1);
+    let rows = |heading: &str, until: &str| -> Vec<Value> {
+        let (_, rest) = user.split_once(heading).expect("a list of items");
+        serde_json::from_str(rest.split_once(until).map_or(rest, |(json, _)| json)).unwrap()
+    };
+    let known = rows("same projects)\n", "\n\nNEW ITEMS");
+    let new = rows("NEW ITEMS (from this source)\n", "\n\nNOTES");
+    let items: Vec<&Value> = truths
+        .iter()
+        .flat_map(|t| ["decisions", "actions"].map(|kind| t["entities"][kind].as_array().unwrap()))
+        .flatten()
+        .collect();
+    let text_of = |id: &Value| items.iter().find(|i| i["id"] == *id).unwrap()["text"].clone();
+    // The source is the one of the header's date: texts repeat across sources.
+    let said: Vec<&Value> = truths
+        .iter()
+        .filter(|t| user.contains(&format!("date: {})", t["date"].as_str().unwrap())))
+        .flat_map(|t| ["decisions", "actions"].map(|kind| t["entities"][kind].as_array().unwrap()))
+        .flatten()
+        .collect();
+    let mut links = Vec::new();
+    for item in &new {
+        let Some(truth) = said.iter().find(|i| i["text"] == item["text"]) else {
+            continue;
+        };
+        for link in truth["links"].as_array().into_iter().flatten() {
+            let target = known
+                .iter()
+                .find(|k| k["text"] == text_of(&link["to"]))
+                .unwrap_or_else(|| panic!("{} is not among the known items", link["to"]));
+            links.push(json!({"new_id": item["id"], "known_id": target["id"],
+                              "relation": link["relation"], "confidence": 0.9,
+                              "reason": "Lo stesso impegno"}));
+        }
+    }
+    json!({ "links": links })
+}
+
+/// The links of the truth of a source as `(new text, known id, relation)`: those of items
+/// that are not optional, whose links may be optional too.
+fn truth_links(truth: &Value) -> BTreeSet<(String, String, String)> {
+    ["decisions", "actions"]
+        .iter()
+        .flat_map(|kind| truth["entities"][kind].as_array().unwrap())
+        .filter(|item| item["optional"] != true)
+        .flat_map(|item| {
+            item["links"].as_array().into_iter().flatten().map(|link| {
+                (
+                    item["text"].as_str().unwrap().to_owned(),
+                    link["to"].as_str().unwrap().to_owned(),
+                    link["relation"].as_str().unwrap().to_owned(),
+                )
+            })
+        })
+        .collect()
+}
+
 const INVENTED: &str = "Questa frase non compare da nessuna parte nella fonte originale";
 const WISH: &str = "Prima o poi rifare tutto da capo";
 
@@ -270,10 +389,14 @@ fn truth_responder(
         .zip(truths)
         .map(|(case, truth)| (case.text.trim().to_owned(), truth.clone()))
         .collect();
+    let all_truths = truths.to_vec();
     let degenerate_sent = AtomicU32::new(0);
     move |request| {
         if step(request) == "copies" {
             return chat(&copies_reply(request));
+        }
+        if step(request) == "linking" {
+            return chat(&linking_reply(request, &all_truths));
         }
         let user = message(request, 1);
         let part = request_text(&user);
@@ -389,6 +512,7 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
+    let mut split_links = 0;
     for truth in &truths {
         let id = truth["id"].as_str().unwrap();
         let line = |task: &str| {
@@ -523,6 +647,44 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
                 );
             }
         }
+        // The linking step runs after the copies step on the items recorded, against the
+        // known items of the case, in sources read in parts too (#177): it finds the links
+        // of the truth and no other, and names each new item by its place in the
+        // extraction line. A source with nothing known has no line.
+        let linking = calls
+            .iter()
+            .find(|c| c["source_id"] == id && c["task"] == "linking");
+        match cases.linking.get(id) {
+            None => assert!(linking.is_none(), "{id}: linking without known items"),
+            Some(known) => {
+                let linking = linking.unwrap_or_else(|| panic!("{id}: no linking line"));
+                assert_eq!(linking["ok"], true, "{id}");
+                assert_eq!(linking["input"], "recorded", "{id}");
+                assert_eq!(linking["parts"], parts, "{id}");
+                assert_eq!(linking["known"], known.known.len(), "{id}");
+                assert_eq!(linking["known_left_out"], 0, "{id}");
+                assert_eq!(linking["prompt_version"], PROMPT_VERSION, "{id}");
+                let found: BTreeSet<(String, String, String)> = linking["parsed"]["links"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|link| {
+                        let new_id = link["new_id"].as_str().unwrap();
+                        let (kind, at) = new_id.split_once(':').unwrap();
+                        let text = &extraction[kind][at.parse::<usize>().unwrap()]["text"];
+                        (
+                            text.as_str().unwrap().to_owned(),
+                            link["known_id"].as_str().unwrap().to_owned(),
+                            link["relation"].as_str().unwrap().to_owned(),
+                        )
+                    })
+                    .collect();
+                assert_eq!(found, truth_links(truth), "{id}: links");
+                if !truth_links(truth).is_empty() && parts > 1 {
+                    split_links += 1;
+                }
+            }
+        }
         // Every deadline of the truth comes out as it went in.
         for expected in truth_items(truth, "actions") {
             let got = actions
@@ -540,6 +702,8 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
             assert_eq!(verdict["keep"], action["text"] != WISH, "{id}");
         }
     }
+    // Links were found on sources read in parts: S21, S22, S23 and S25.
+    assert_eq!(split_links, 4);
     // S07's first, degenerate extraction was asked again.
     let s07 = server
         .requests()
@@ -576,6 +740,97 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
     // A second run in the same folder resumes: nothing left to do.
     let again = eval::run(&cases, &client, &options, &out, None, &|_| {}).unwrap();
     assert_eq!(again.skipped, cases.sources.len());
+}
+
+/// `linking: false` leaves the step out (#177): a run comparable with those made before
+/// it existed, with no linking request and no linking line; with it, S23 (read in two
+/// parts) is linked to the action of S19 it closes, and the request carries the items the
+/// curator recorded and the known ones.
+#[test]
+fn the_linking_step_can_be_left_out() {
+    let (cases, truths) = eval_cases();
+    let server = MockServer::start_with(truth_responder(&cases, &truths));
+    let (_dir, _library, client) = configured(&server, 200_000);
+    let scratch = TempDir::new().unwrap();
+    let run = |linking: bool| {
+        let out = scratch.path().join(format!("linking-{linking}"));
+        let options = eval::Options {
+            label: "rust-fake".into(),
+            only: vec!["S23".into()],
+            linking,
+            ..eval::Options::default()
+        };
+        let before = server.requests().len();
+        eval::run(&cases, &client, &options, &out, None, &|_| {}).unwrap();
+        let lines: Vec<Value> = std::fs::read_to_string(out.join("calls.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let linking: Vec<Recorded> = server.requests()[before..]
+            .iter()
+            .filter(|r| step(r) == "linking")
+            .cloned()
+            .collect();
+        (lines, linking)
+    };
+    let (lines, requests) = run(false);
+    assert!(requests.is_empty());
+    assert!(lines.iter().all(|l| l["task"] != "linking"));
+    assert!(lines.iter().any(|l| l["task"] == "copies"));
+
+    let (lines, requests) = run(true);
+    assert_eq!(requests.len(), 1);
+    let user = message(&requests[0], 1);
+    assert!(user.contains("\"id\": \"k1\""), "{user}");
+    // What the curator recorded of S23, not its truth: the wish the filter dropped and the
+    // action nobody said are not there.
+    assert!(user.contains("Mandare a Marco i codici di esempio del corriere estero"));
+    assert!(!user.contains(WISH) && !user.contains("Azione inventata"));
+    let linking = lines.iter().find(|l| l["task"] == "linking").unwrap();
+    assert_eq!(linking["parts"], 2);
+    assert_eq!(linking["ok"], true);
+    let links = linking["parsed"]["links"].as_array().unwrap();
+    assert_eq!(links.len(), 1, "{links:?}");
+    assert_eq!(links[0]["known_id"], "S19-a2");
+    assert_eq!(links[0]["relation"], "closes");
+}
+
+/// A source that fails records a failed `linking` line too (#177), so that the links the
+/// evaluation expects of it count as missed; with the step left out, it does not.
+#[test]
+fn a_failed_source_has_a_failed_linking_line() {
+    let (cases, _) = eval_cases();
+    // The reply is valid JSON and not what the step asks for, whatever the step.
+    let server = MockServer::start_with(|_: &Recorded| chat(&json!({"nothing": true})));
+    let (_dir, _library, client) = configured(&server, 200_000);
+    let scratch = TempDir::new().unwrap();
+    for linking in [true, false] {
+        let out = scratch.path().join(format!("failed-{linking}"));
+        let options = eval::Options {
+            label: "rust-fake".into(),
+            only: vec!["S23".into()],
+            linking,
+            ..eval::Options::default()
+        };
+        let summary = eval::run(&cases, &client, &options, &out, None, &|_| {}).unwrap();
+        assert_eq!(summary.sources_failed, 1);
+        let tasks: Vec<(String, Value)> = std::fs::read_to_string(out.join("calls.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .map(|l| (l["task"].as_str().unwrap().to_owned(), l))
+            .collect();
+        assert!(tasks.iter().all(|(_, l)| l["ok"] == false));
+        let names: Vec<&str> = tasks.iter().map(|(t, _)| t.as_str()).collect();
+        if linking {
+            assert_eq!(names, ["assignment", "extraction", "linking"]);
+            assert_eq!(tasks[2].1["input"], "recorded");
+            assert!(tasks[2].1["error"].as_str().is_some());
+        } else {
+            assert_eq!(names, ["assignment", "extraction"]);
+        }
+    }
 }
 
 // --- Sources from the library ---
