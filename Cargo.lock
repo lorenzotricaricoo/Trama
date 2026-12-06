@@ -5071,6 +5071,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "trama-mcp"
+version = "0.2.6"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "trama-core",
+]
+
+[[package]]
 name = "tray-icon"
 version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
