@@ -61,11 +61,12 @@ does not depend on extraction errors. The Rust curator measures it **over what i
 recorded** (#177, [below](#running-the-rust-curator)): the model receives the decisions
 and actions the curator kept, after the fold and the copies step, with the same known
 items, and a link counts when the recorded item matches the truth item that should be
-linked. A closed action with no named owner that the filter dropped is given to the step
-too, as the app gives it (#273): it can only close a known action, and a link on it counts
-as the truth item it matched before the filter; it is never a recorded item. That one includes the extraction's errors (an item it missed loses its link), and
+linked. That one includes the extraction's errors (an item it missed loses its link), and
 is the one that says how the app links a long meeting. The summary's table says which of
-the two it holds (**Input**). Matching extracted items to known ones by name, alias and
+the two it holds (**Input**). In the Rust curator's line, a closed action with no named
+owner that the filter dropped is given to the step too, as the app gives it (#273): it can
+only close a known action, and a link on it counts as the truth item it matched before the
+filter; it is never a recorded item. Matching extracted items to known ones by name, alias and
 full-text search, before the call, is the app's job and is not measured here.
 
 Not measured yet: matching people to known people, and the evidence check (quotes are

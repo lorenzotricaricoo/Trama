@@ -73,17 +73,27 @@ alone:
    Candidates that fail are dropped.
 
    > **6 December 2026 (#273).** A closed action with no named owner that the filter
-   > drops is not dropped at once. It exists only to close an earlier action, which has
+   > drops is not dropped at once. It is meant only to close an earlier action, which has
    > its owner, so it needs what was done, not an owner: it goes to the linking step
    > (step 4), and can only close a known open action there. When the link is made at or
    > above the threshold (its confidence is the lower of the link's and the item's, as
    > for every closing), the known action is closed by the curator, keeps its owner and
    > gets the quote where it was said done. Otherwise the closed action is dropped, as the
    > filter said, and never recorded as an item of its own. An open action with no owner
-   > is dropped as before. The filter prompt is unchanged (`curator-v6`). Measured only
-   > with the mock provider so far, not on a paid run: S25 with `claude-haiku-5-5` and
-   > `claude-sonnet-5-5`, linking included, has to show its three closings at or above
-   > the threshold and no new open action with no owner.
+   > is dropped as before. A closing-only action never takes a known action from a kept
+   > new action that links to it, whatever their confidences.
+   >
+   > A known limit: the code does not look at why the filter dropped the closed action. One
+   > dropped as not a fact (a wish, a plan, something not said to be done) goes to the
+   > linking step too, and the filter's verdict and its confidence play no part in the
+   > closing: only the link's confidence and the extraction's do. Two guards are possible
+   > and not decided: a minimum confidence of the filter's verdict, or a reason code in the
+   > filter's reply that says the owner was the only thing missing.
+   >
+   > The filter prompt is unchanged (`curator-v6`). Measured only with the mock provider
+   > so far, not on a paid run: S25 with `claude-haiku-5-5` and `claude-sonnet-5-5`,
+   > linking included, has to show its three closings at or above the threshold and no
+   > new open action with no owner.
 4. **Linking.** The items are compared with the open items of the same projects and with
    the known people:
    - a person matches someone already known, or is new;
