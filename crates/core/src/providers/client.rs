@@ -12,7 +12,7 @@
 //! output token it was allowed: some providers close a cut structured reply and report
 //! `stop`, so it reads as valid JSON missing its last fields (#140). A truncated reply is
 //! asked again with twice the output limit, while the model allows it
-//! ([`MAX_OUTPUT_RAISES`] times per call, across its attempts: [`OutputLimit`]), before
+//! (`MAX_OUTPUT_RAISES` times per call, across its attempts: [`OutputLimit`]), before
 //! the call fails with `truncated`.
 
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -169,7 +169,7 @@ pub struct OutputLimit {
 }
 
 impl OutputLimit {
-    /// `tokens` first, raised up to [`MAX_OUTPUT_RAISES`] times.
+    /// `tokens` first, raised up to `MAX_OUTPUT_RAISES` times.
     pub fn new(tokens: u32) -> Self {
         Self {
             tokens,
@@ -192,7 +192,7 @@ impl OutputLimit {
 
     /// The largest output limit a request of `messages` may reach from this one, its
     /// raises included, as the client raises it: within the model's limit
-    /// ([`UNKNOWN_OUTPUT_CEILING`] when unknown) and the room the messages leave in the
+    /// (`UNKNOWN_OUTPUT_CEILING` when unknown) and the room the messages leave in the
     /// context window. The client may add the schema to the prompt, which leaves less
     /// room: this never says less than the client would reach.
     pub fn highest(self, messages: &[Message], limits: ModelLimits) -> u32 {
