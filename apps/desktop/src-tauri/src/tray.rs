@@ -41,6 +41,11 @@ const ICON: &[u8] = include_bytes!("../icons/tray/tray.png");
 /// The icon while recording: the red record dot.
 const RECORDING_ICON: &[u8] = include_bytes!("../icons/tray/tray-recording.png");
 
+/// Pixels per point of both icons: 36 px drawn at 18 pt, sharp on Retina displays. Only
+/// macOS draws an icon at a scale.
+#[cfg(any(target_os = "macos", test))]
+const ICON_SCALE: f64 = 2.0;
+
 /// Prefix of the ids of the menu bar item's entries, apart from the app menu's.
 const ID_PREFIX: &str = "tray:";
 
@@ -226,6 +231,8 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .icon_templated(Image::from_bytes(ICON)?)
         .show_menu_on_left_click(true)
         .build(app)?;
+    // The builder takes the icon at one pixel per point; set it again at its real scale.
+    set_icon(&icon, ICON, true)?;
     let (sender, receiver) = channel();
     app.manage(Tray {
         updates: Mutex::new(sender),
@@ -365,15 +372,46 @@ fn update_all<R: Runtime>(
         // The recording icon keeps its colour; the usual one is a template, drawn by the
         // system in the colour of the menu bar.
         if model.recording {
-            icon.set_icon(Some(Image::from_bytes(RECORDING_ICON)?))?;
+            set_icon(icon, RECORDING_ICON, false)?;
         } else {
-            icon.set_icon_templated(Some(Image::from_bytes(ICON)?))?;
+            set_icon(icon, ICON, true)?;
         }
     }
     icon.set_title(icon_title(&model))?;
     icon.set_tooltip(Some(tooltip(l10n, &model)))?;
     *built = Some(Built { model, rows });
     Ok(())
+}
+
+/// Sets the menu bar icon from `png`, drawn as a template when `templated`.
+///
+/// On macOS this goes through `tray-icon`: Tauri's `Image` carries no scale, so Tauri hands
+/// it over at one pixel per point and tray-icon 0.27 draws our 36 px icon at 22 pt (its
+/// cap) instead of 18. `Icon::from_rgba_with_scale` keeps the 36 px and draws them at
+/// 18 pt, as tray-icon 0.25 (Tauri 2.12) did.
+#[cfg(target_os = "macos")]
+fn set_icon<R: Runtime>(icon: &TrayIcon<R>, png: &[u8], templated: bool) -> tauri::Result<()> {
+    let image = Image::from_bytes(png)?;
+    let scaled = tray_icon::Icon::from_rgba_with_scale(
+        image.rgba().to_vec(),
+        image.width(),
+        image.height(),
+        ICON_SCALE,
+    )?;
+    icon.with_inner_tray_icon(move |inner| {
+        if templated {
+            inner.set_icon_templated(Some(scaled))
+        } else {
+            inner.set_icon(Some(scaled))
+        }
+    })??;
+    Ok(())
+}
+
+/// Sets the menu bar icon from `png`. Only macOS has template images and a scale.
+#[cfg(not(target_os = "macos"))]
+fn set_icon<R: Runtime>(icon: &TrayIcon<R>, png: &[u8], _templated: bool) -> tauri::Result<()> {
+    icon.set_icon(Some(Image::from_bytes(png)?))
 }
 
 /// Updates the progress of the meetings being processed, in place.
@@ -782,6 +820,8 @@ mod tests {
         for png in [ICON, RECORDING_ICON] {
             let image = Image::from_bytes(png).unwrap();
             assert_eq!((image.width(), image.height()), (36, 36));
+            // Drawn at pixels / scale points: 18 pt, as with Tauri 2.12.
+            assert_eq!(f64::from(image.height()) / ICON_SCALE, 18.0);
         }
         // The template icon has no colour: only black with transparency.
         let image = Image::from_bytes(ICON).unwrap();

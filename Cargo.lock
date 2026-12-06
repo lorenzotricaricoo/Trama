@@ -5067,6 +5067,7 @@ dependencies = [
  "tauri-specta",
  "tempfile",
  "trama-core",
+ "tray-icon",
 ]
 
 [[package]]
