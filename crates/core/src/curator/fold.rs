@@ -166,6 +166,9 @@ pub(crate) struct Facts {
     /// step, where the model proposed the pair ([`compatible_in_concord`]). The fold, which
     /// no model checks, keeps the strict reading.
     concord_words: BTreeSet<String>,
+    /// The words of the text with the clause each is in ([`clause_tokens`]): what
+    /// [`compatible_keeping`] reads.
+    clauses: Vec<(String, usize)>,
     /// The owner's names (a person may have several), each as folded words; an owner
     /// with no name is the same as nobody else.
     owner: Option<Vec<Vec<String>>>,
@@ -213,8 +216,9 @@ impl Facts {
     ) -> Self {
         let tokens = tokens(text);
         let sequence: Vec<String> = tokens.iter().filter_map(|t| word(t)).collect();
-        let concord_words = negated_words(text, true);
-        let negated_words = negated_words(text, false);
+        let clauses = clause_tokens(text);
+        let concord_words = negated_in(&clauses, true, &BTreeSet::new());
+        let negated_words = negated_in(&clauses, false, &BTreeSet::new());
         Self {
             kind,
             words: sequence.iter().cloned().collect(),
@@ -223,6 +227,7 @@ impl Facts {
             negated: tokens.iter().any(|t| NEGATIONS.contains(&t.as_str())),
             negated_words,
             concord_words,
+            clauses,
             owner,
             due_on,
             done,
@@ -273,6 +278,68 @@ pub(crate) fn compatible(a: &Facts, b: &Facts) -> bool {
 /// serve il contratto" without one.
 pub(crate) fn compatible_in_concord(a: &Facts, b: &Facts) -> bool {
     compatible_reading(a, b, true)
+}
+
+/// [`compatible_in_concord`], with a negation `stays` says in a clause of its own left
+/// aside: a clause of `stays` that has a negation, says what it negates within itself and
+/// shares no word with `copy` ("…solo a chi ha dato il consenso (opt-in, mai di default)"
+/// and "…solo con consenso dell'utente", "Risolvere il crash (timeout non gestito)" and
+/// "Sistemare il crash") is a detail of the item that stays, which keeps it: folding the
+/// copy loses nothing and contradicts nothing it says. A negated clause the copy says a
+/// word of ("non a gennaio" and "a gennaio"), one whose negation reaches past it, and a
+/// negation of the copy still tell them apart. Only for the copies step (#235), where
+/// `stays` is the item that stays (or a copy already folded into it).
+pub(crate) fn compatible_keeping(stays: &Facts, copy: &Facts) -> bool {
+    if compatible_in_concord(stays, copy) {
+        return true;
+    }
+    let own = own_negated_clauses(&stays.clauses, &copy.words);
+    if own.is_empty() {
+        return false;
+    }
+    let mut rest = stays.clone();
+    rest.negated = rest
+        .clauses
+        .iter()
+        .any(|(t, clause)| !own.contains(clause) && NEGATIONS.contains(&t.as_str()));
+    rest.concord_words = negated_in(&rest.clauses, true, &own);
+    compatible_reading(&rest, copy, true)
+}
+
+/// The clauses of `tokens` that have a negation, say each word they negate within
+/// themselves (the concord reading), and share no word with `other`.
+fn own_negated_clauses(tokens: &[(String, usize)], other: &BTreeSet<String>) -> BTreeSet<usize> {
+    let mut negated: BTreeSet<usize> = BTreeSet::new();
+    let mut reaching: BTreeSet<usize> = BTreeSet::new();
+    let mut said: BTreeSet<usize> = BTreeSet::new();
+    for (at, (token, clause)) in tokens.iter().enumerate() {
+        if let Some(w) = word(token) {
+            said.insert(*clause);
+            if other.contains(&w) {
+                // Shares a word with the other side.
+                reaching.insert(*clause);
+            }
+        }
+        if !NEGATIONS.contains(&token.as_str()) {
+            continue;
+        }
+        negated.insert(*clause);
+        let within = tokens[at + 1..]
+            .iter()
+            .take_while(|(_, c)| c == clause)
+            .any(|(t, _)| word(t).is_some());
+        let repeats = tokens[..at]
+            .iter()
+            .any(|(t, c)| c == clause && NEGATIONS.contains(&t.as_str()))
+            && CONCORD.contains(&token.as_str());
+        if !within && !repeats {
+            reaching.insert(*clause);
+        }
+    }
+    negated
+        .into_iter()
+        .filter(|c| said.contains(c) && !reaching.contains(c))
+        .collect()
 }
 
 fn compatible_reading(a: &Facts, b: &Facts, concord: bool) -> bool {
@@ -628,14 +695,18 @@ const CONCORD: &[&str] = &[
     "nulla", "niente", "mai", "nessun", "nessuna", "nessuno", "mica",
 ];
 
-/// The words a text negates: the first word after each negation; with `concord`, but a
-/// negation of [`CONCORD`] that follows another in the same clause.
-fn negated_words(text: &str, concord: bool) -> BTreeSet<String> {
-    let tokens = clause_tokens(text);
+/// The words a text ([`clause_tokens`]) negates: the first word after each negation; with
+/// `concord`, but a negation of [`CONCORD`] that follows another in the same clause. The
+/// negations of the clauses in `skip` are left out.
+fn negated_in(
+    tokens: &[(String, usize)],
+    concord: bool,
+    skip: &BTreeSet<usize>,
+) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut negated_clause: Option<usize> = None;
     for (at, (token, clause)) in tokens.iter().enumerate() {
-        if !NEGATIONS.contains(&token.as_str()) {
+        if !NEGATIONS.contains(&token.as_str()) || skip.contains(clause) {
             continue;
         }
         let repeats =

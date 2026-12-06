@@ -409,8 +409,19 @@ fn a_group_needs_the_copies_threshold_not_the_review_one() {
             item(ItemKind::Decision, "Postgres per il portale", 90..120, 0.9),
         ]
     };
-    // Above the review threshold of these tests (0.8), below the copies one.
-    let refused = refused_by(candidates(), &[group(&["i1", "i2"], 0.85)], &[None; 2]);
+    // Above a review threshold of 0.7, below the copies one.
+    let labels = labelled(&candidates());
+    let names = name_words(&[], &candidates(), &[]);
+    let below = COPIES_THRESHOLD - 0.05;
+    let g = apply_groups(
+        candidates(),
+        &labels,
+        &[group(&["i1", "i2"], below)],
+        &[None; 2],
+        &names,
+        |_| 0.7,
+    );
+    let refused: Vec<Guard> = g.refused.iter().map(|r| r.guard).collect();
     assert_eq!(refused, [Guard::Confidence]);
     let (kept, _, _) = fold_groups(
         candidates(),

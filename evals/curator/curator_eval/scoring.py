@@ -930,8 +930,9 @@ def markdown_summary(scores: dict, title: str = "Curator evaluation — results"
         L += ["", "#### Copies step by the group's confidence", "",
               "Per repeat, summed over the sources: the copies the model proposed, by the confidence of "
               "their group; those that are copies of one fact by the truth; those folded (the checks "
-              "accepted them, and none below 0.9); the right folds; and the two facts folded. The data "
-              "to set the step's threshold (0.9, provisional).", "",
+              "accepted them, and none below the step's threshold the run used); the right folds; and "
+              "the two facts folded. The data to set the step's threshold (provisional: 0.9 in the "
+              "run of 6 December 2026, 0.8 since the replay of #235).", "",
               "| Model | Group confidence | Proposed | Copies of one fact | Folded | Right folds | "
               "Two facts folded |",
               "|---|---|---|---|---|---|---|"]

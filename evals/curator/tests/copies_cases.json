@@ -903,6 +903,155 @@
     "project": null
    },
    "guard": null
+  },
+  {
+   "why": "#235 tuning: a negation only the item that stays says, in a clause of its own the copy says no word of, is its detail (run of 6 December 2026)",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Le notifiche push si inviano solo a chi ha dato il consenso esplicito (opt-in, mai di default)",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Le notifiche push vengono inviate solo con consenso dell'utente",
+    "project": null
+   },
+   "guard": null
+  },
+  {
+   "why": "#235 tuning: the same, in brackets, for two actions of one owner and deadline",
+   "people": [
+    "Chiara"
+   ],
+   "stays": {
+    "type": "action",
+    "text": "Risolvere il crash al login su Android (timeout della chiamata di login non gestito)",
+    "owner": "Chiara",
+    "status": "open",
+    "due_on": "2026-11-06",
+    "project": null
+   },
+   "copy": {
+    "type": "action",
+    "text": "Sistemare il crash su Android",
+    "owner": "Chiara",
+    "status": "open",
+    "due_on": "2026-11-06",
+    "project": null
+   },
+   "guard": null
+  },
+  {
+   "why": "#235 tuning: a negated clause the copy says a word of tells them apart",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Il pilota parte a dicembre, non a gennaio",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Il pilota parte a gennaio",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 tuning: a negation only the copy says is lost by folding: refused",
+   "people": [],
+   "stays": {
+    "type": "action",
+    "text": "Sistemare il crash su Android",
+    "owner": "Chiara",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "copy": {
+    "type": "action",
+    "text": "Risolvere il crash su Android (timeout non gestito)",
+    "owner": "Chiara",
+    "status": "open",
+    "due_on": null,
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 tuning: a negation whose clause says nothing after it negates what comes before: refused",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "Rinnovare il contratto con Acme: il cliente dice no",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Rinnovare il contratto con Acme",
+    "project": null
+   },
+   "guard": "conflict"
+  },
+  {
+   "why": "#235 tuning: the item that stays says a word of scope again of a detail it keeps",
+   "people": [],
+   "stays": {
+    "type": "decision",
+    "text": "La regola dei punti cambia: un punto ogni due euro spesi invece di un punto per ogni euro, con cinquanta punti di benvenuto alla registrazione",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "La nuova regola dei punti prevede un punto ogni due euro spesi e cinquanta punti di benvenuto",
+    "project": null
+   },
+   "guard": null
+  },
+  {
+   "why": "#235 tuning: a copy that says a word of scope again says it of something the item does not hold",
+   "people": [],
+   "stays": {
+    "type": "requirement",
+    "text": "Le notifiche push si inviano solo con il consenso dell'utente",
+    "project": null
+   },
+   "copy": {
+    "type": "decision",
+    "text": "Le notifiche push si inviano solo a chi ha dato il consenso esplicito (opt-in), quindi la campagna del panettone arriva solo agli iscritti",
+    "project": null
+   },
+   "guard": "scope"
+  },
+  {
+   "why": "#235 tuning: two words of scope said of one word on both sides are not swapped",
+   "people": [],
+   "stays": {
+    "type": "requirement",
+    "text": "Le giacenze nella nuova dashboard devono essere aggiornate almeno ogni ora",
+    "project": null
+   },
+   "copy": {
+    "type": "requirement",
+    "text": "Le giacenze di magazzino devono essere aggiornate almeno ogni ora",
+    "project": null
+   },
+   "guard": null
+  },
+  {
+   "why": "#235 tuning: a word of scope in another gender is the same word",
+   "people": [],
+   "stays": {
+    "type": "requirement",
+    "text": "Il testo dell'app deve avere una dimensione minima di 18 in tutta l'app",
+    "project": null
+   },
+   "copy": {
+    "type": "requirement",
+    "text": "Il testo minimo dell'app deve essere a diciotto",
+    "project": null
+   },
+   "guard": null
   }
  ]
 }

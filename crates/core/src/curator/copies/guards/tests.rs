@@ -352,6 +352,95 @@ fn scope_refuses_the_same_words_of_scope_in_another_order() {
     assert!(scope(&s, &c));
 }
 
+/// The tuning of #235, on pairs of the run of 6 December 2026: a word of scope the item
+/// that stays says again, two said of one word on both sides, one in another gender.
+#[test]
+fn scope_reads_a_word_said_again_and_another_gender() {
+    for (stays, copy) in [
+        (
+            "Un punto ogni due euro spesi invece di un punto per ogni euro",
+            "Un punto ogni due euro spesi",
+        ),
+        (
+            "Le giacenze nella dashboard aggiornate almeno ogni ora",
+            "Le giacenze di magazzino aggiornate almeno ogni ora",
+        ),
+        (
+            "Il testo deve avere una dimensione minima di 18",
+            "Il testo minimo deve essere a 18",
+        ),
+    ] {
+        let (s, c) = pair(stays, copy);
+        assert!(scope(&s, &c), "folds: {stays} / {copy}");
+    }
+    // Said again by the copy only: of something the item that stays does not hold.
+    let (s, c) = pair(
+        "Le push solo con il consenso dell'utente",
+        "Le push solo a chi ha dato il consenso, quindi la campagna arriva solo agli iscritti",
+    );
+    assert!(!scope(&s, &c));
+    // Another word, not another gender of one.
+    let (s, c) = pair("Il testo a 18 punti", "Il testo minimo a 18 punti");
+    assert!(!scope(&s, &c));
+}
+
+/// A later read's match through a copy's quote keeps the reading of #255 (`apply`): the
+/// tuning of the step's scope does not widen it.
+#[test]
+fn same_specifics_keeps_the_strict_scope() {
+    let stays = "Un punto ogni due euro spesi invece di un punto per ogni euro";
+    let copy = "Un punto ogni due euro spesi";
+    let (s, c) = pair(stays, copy);
+    assert!(scope(&s, &c));
+    assert!(!same_specifics(stays, copy, None));
+}
+
+#[test]
+fn conflict_leaves_aside_a_negated_clause_only_the_item_that_stays_says() {
+    let facts = |text: &str| Facts::of(&item(text), 0);
+    for (stays, copy) in [
+        (
+            "Le notifiche push solo a chi ha dato il consenso (opt-in, mai di default)",
+            "Le notifiche push solo con consenso dell'utente",
+        ),
+        (
+            "Risolvere il crash al login (timeout della chiamata non gestito)",
+            "Sistemare il crash su Android",
+        ),
+    ] {
+        assert!(
+            !conflict(&facts(stays), &facts(copy)),
+            "folds: {stays} / {copy}"
+        );
+    }
+    for (stays, copy) in [
+        // The copy says a word of the negated clause.
+        (
+            "Il pilota parte a dicembre, non a gennaio",
+            "Il pilota parte a gennaio",
+        ),
+        // The negation is the copy's: folding would lose it.
+        (
+            "Sistemare il crash su Android",
+            "Risolvere il crash su Android (timeout non gestito)",
+        ),
+        // A negation with nothing it negates in its clause reaches past it.
+        (
+            "Rinnoviamo il contratto con Acme? No.",
+            "Rinnoviamo il contratto con Acme",
+        ),
+        (
+            "Rinnovare il contratto con Acme: il cliente dice no",
+            "Rinnovare il contratto con Acme",
+        ),
+    ] {
+        assert!(
+            conflict(&facts(stays), &facts(copy)),
+            "refused: {stays} / {copy}"
+        );
+    }
+}
+
 #[test]
 fn change_words_refuse_two_changes_or_one_on_one_side() {
     for (stays, copy) in [

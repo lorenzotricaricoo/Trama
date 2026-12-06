@@ -17,9 +17,10 @@ use super::super::{Owner, ProposedItem};
 use crate::storage::ItemKind;
 
 /// Least confidence of a group for its copies to fold. A fixed number, not the review
-/// threshold of items, which measures another thing: provisional until a paid run
-/// measures the groups' confidence by band (`docs/development/curator-eval.md`).
-pub const COPIES_THRESHOLD: f64 = 0.9;
+/// threshold of items, which measures another thing. 0.8 since the replay of the run of 6
+/// December 2026 (#235): read by hand, the band 0.8–0.9 held no two facts, the band below
+/// it did. Provisional until a paid run measures it again (`docs/development/curator-eval.md`).
+pub const COPIES_THRESHOLD: f64 = 0.8;
 
 /// The check that refused a copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -610,7 +611,7 @@ pub(crate) struct Said {
     numbers: BTreeSet<String>,
     /// Names and numbers in the order the text says them, each once.
     keys: Vec<String>,
-    /// Words of [`SCOPE`], plain, each once, and in the order the text says them.
+    /// Words of [`SCOPE`], plain: each once, and every time the text says one, in order.
     scope: BTreeSet<String>,
     scope_said: Vec<String>,
     /// Each word of scope with the first word that carries meaning after it: what it is
@@ -764,11 +765,13 @@ pub(crate) fn kinds(stays: ItemKind, copy: ItemKind) -> bool {
     fold::kinds_may_fold(stays, copy)
 }
 
-/// Nothing tells them apart, by the rules of the fold read with negative concord
-/// ([`fold::compatible_in_concord`]): the same negation and negated word; no two projects; done and open; for two actions, the same
-/// owner and no two deadlines.
+/// Something tells them apart, by the rules of the fold read with negative concord
+/// ([`fold::compatible_in_concord`]): a negation or negated word of one side only, two
+/// projects, done and open, for two actions two owners or two deadlines. A negation said
+/// only by the side that stays, in a clause of its own the copy says no word of, is that
+/// side's detail and tells nothing apart ([`fold::compatible_keeping`], #235).
 pub(crate) fn conflict(stays: &Facts, copy: &Facts) -> bool {
-    !fold::compatible_in_concord(stays, copy)
+    !fold::compatible_keeping(stays, copy)
 }
 
 /// Whether an item either side stands for (the side and the items folded into it before)
@@ -829,10 +832,56 @@ pub(crate) fn order(stays: &Said, copy: &Said) -> bool {
     keys && moved
 }
 
-/// Every word of scope of the copy is a word of the item that stays; when both say some,
-/// they say the same ones in the same order ("prima il deploy, dopo i test" is not "prima
-/// i test, dopo il deploy").
+/// Every word of scope of the copy is a word of the item that stays, or one of its words
+/// in another gender or number ("testo minimo" of "dimensione minima"); when both say
+/// some, they say the same ones, in the same order of first saying ("prima il deploy, dopo
+/// i test" is not "prima i test, dopo il deploy"), none more often in the copy (the item
+/// that stays may say one again of a detail it keeps: "un punto ogni due euro invece di
+/// uno per ogni euro" holds "un punto ogni due euro"; a copy that says "solo" again says it
+/// of something the item does not hold: "solo a chi ha dato il consenso, quindi la
+/// campagna arriva solo agli iscritti" is not "solo con il consenso"), and none said of what
+/// the other says another of but where both say the two of it ("almeno ogni ora" and
+/// "almeno ogni ora").
 pub(crate) fn scope(stays: &Said, copy: &Said) -> bool {
+    if !stays.scope_said.is_empty() && !copy.scope_said.is_empty() {
+        let swapped = copy.scope_of.iter().any(|(w, of)| {
+            !stays
+                .scope_of
+                .iter()
+                .any(|(v, other)| v == w && other == of)
+                && stays
+                    .scope_of
+                    .iter()
+                    .any(|(v, other)| w != v && of == other)
+        });
+        let times = |of: &Said, w: &String| of.scope_said.iter().filter(|v| *v == w).count();
+        let more_often = copy
+            .scope_said
+            .iter()
+            .any(|w| times(copy, w) > times(stays, w));
+        return once(&stays.scope_said) == once(&copy.scope_said) && !more_often && !swapped;
+    }
+    copy.scope.iter().all(|w| {
+        stays.vocabulary.contains(w)
+            || fold::word(w).is_some_and(|stem| stays.vocabulary.contains(&stem))
+    })
+}
+
+/// The words in the order first said, each once.
+fn once(words: &[String]) -> Vec<&String> {
+    let mut out: Vec<&String> = Vec::new();
+    for w in words {
+        if !out.contains(&w) {
+            out.push(w);
+        }
+    }
+    out
+}
+
+/// [`scope`] as the copies step read it before #235's tuning, every word as said: what a
+/// later read's match through a copy's quote keeps ([`same_specifics`]), so the tuning of
+/// the step does not widen it.
+fn scope_as_said(stays: &Said, copy: &Said) -> bool {
     if !stays.scope_said.is_empty() && !copy.scope_said.is_empty() {
         // The same words, and none said of what the other says another of.
         let swapped = copy.scope_of.iter().any(|(w, of)| {
@@ -881,7 +930,7 @@ pub(crate) fn same_specifics(stays: &str, copy: &str, owner: Option<&str>) -> bo
     numbers(&x, &y)
         && names(&x, &y)
         && order(&x, &y)
-        && scope(&x, &y)
+        && scope_as_said(&x, &y)
         && time(&x, &y)
         && change_words(&x, &y)
 }
