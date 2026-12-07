@@ -1,0 +1,448 @@
+//! Backups of the library (#345): a verified copy, written through a connection of its
+//! own, before a migration, once a day, and pruned.
+
+mod common;
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use common::{DAY, MINUTE, ManualClock, library};
+use tempfile::TempDir;
+use trama_core::jobs::{SharedLibrary, lock};
+use trama_core::storage::backup::{
+    back_up, back_up_daily, backup_file_name, list_backups, parse_backup_file_name,
+};
+use trama_core::storage::*;
+
+/// The schema version the old library of these tests was written with.
+const OLD_SCHEMA: u32 = SCHEMA_VERSION - 1;
+
+/// The migration scripts of the old schema, as the earlier release ran them.
+const OLD_MIGRATIONS: &[&str] = &[
+    include_str!("../src/storage/migrations/0001_initial.sql"),
+    include_str!("../src/storage/migrations/0002_jobs.sql"),
+    include_str!("../src/storage/migrations/0003_providers.sql"),
+    include_str!("../src/storage/migrations/0004_model_usage.sql"),
+    include_str!("../src/storage/migrations/0005_audio_retention.sql"),
+    include_str!("../src/storage/migrations/0006_knowledge.sql"),
+    include_str!("../src/storage/migrations/0007_knowledge_search.sql"),
+    include_str!("../src/storage/migrations/0008_change_source.sql"),
+    include_str!("../src/storage/migrations/0009_maintenance.sql"),
+    include_str!("../src/storage/migrations/0010_page_sections.sql"),
+    include_str!("../src/storage/migrations/0011_curation_replies.sql"),
+    include_str!("../src/storage/migrations/0012_retired_doubts.sql"),
+];
+
+/// A library folder whose database an earlier release wrote, at [`OLD_SCHEMA`], with one
+/// setting in it.
+fn old_library() -> TempDir {
+    assert_eq!(OLD_MIGRATIONS.len() as u32, OLD_SCHEMA);
+    let dir = TempDir::new().unwrap();
+    let conn = rusqlite::Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+    conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    for (index, script) in OLD_MIGRATIONS.iter().enumerate() {
+        conn.execute_batch(script).unwrap();
+        conn.pragma_update(None, "user_version", index as u32 + 1)
+            .unwrap();
+    }
+    conn.execute(
+        "INSERT INTO setting (key, value) VALUES ('meeting.language', 'it')",
+        [],
+    )
+    .unwrap();
+    dir
+}
+
+fn shared(library: Library) -> SharedLibrary {
+    Arc::new(Mutex::new(library))
+}
+
+/// The names of the files in `dir`, sorted.
+fn files(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = match std::fs::read_dir(dir) {
+        Ok(entries) => entries
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    names.sort();
+    names
+}
+
+fn schema_of(path: &Path) -> u32 {
+    let conn =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    conn.pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_backup_has_every_committed_row_still_in_the_write_ahead_log() {
+    let (dir, _clock, mut library) = library();
+    let mut notes = Vec::new();
+    for n in 0..50 {
+        notes.push(
+            library
+                .create_note(&format!("Nota {n}"), "Il budget del progetto Atlas")
+                .unwrap()
+                .id,
+        );
+    }
+    // Nothing has been checkpointed yet: the rows are in the log, not in the database.
+    let wal = dir.path().join(format!("{DATABASE_FILE}-wal"));
+    assert!(std::fs::metadata(&wal).unwrap().len() > 0);
+    let library = shared(library);
+    let backups = TempDir::new().unwrap();
+
+    let backup = back_up(&library, backups.path(), BackupReason::Manual).unwrap();
+    // The app went on writing meanwhile; the copy is the snapshot it read.
+    lock(&library)
+        .create_note("Dopo", "Non nel backup")
+        .unwrap();
+
+    assert_eq!(backup.reason, BackupReason::Manual);
+    assert_eq!(backup.schema_version, SCHEMA_VERSION);
+    assert_eq!(backup.size, std::fs::metadata(&backup.path).unwrap().len());
+    assert_eq!(
+        parse_backup_file_name(&backup.path.file_name().unwrap().to_string_lossy()),
+        Some((ManualClock::START, SCHEMA_VERSION, BackupReason::Manual))
+    );
+    // One file, which needs no log beside it: its header says rollback journal, not WAL.
+    let header = std::fs::read(&backup.path).unwrap();
+    assert_eq!(header[18..20], [1, 1]);
+    assert_eq!(
+        files(backups.path()),
+        [backup.path.file_name().unwrap().to_string_lossy()]
+    );
+    assert_eq!(
+        list_backups(backups.path()).unwrap(),
+        std::slice::from_ref(&backup)
+    );
+
+    // It opens as a library in a new folder, with every row and the search index.
+    let restored_dir = TempDir::new().unwrap();
+    std::fs::copy(&backup.path, restored_dir.path().join(DATABASE_FILE)).unwrap();
+    let restored = Library::open(restored_dir.path()).unwrap();
+    for id in &notes {
+        assert!(restored.source(*id).is_ok());
+    }
+    assert_eq!(restored.search("Atlas", 100).unwrap().len(), notes.len());
+    assert!(restored.search("Dopo", 10).unwrap().is_empty());
+}
+
+#[test]
+fn a_copy_that_fails_the_check_is_deleted_and_reported() {
+    let (_dir, _clock, mut library) = library();
+    for n in 0..20 {
+        library
+            .create_note(&format!("Nota {n}"), &"testo ".repeat(200))
+            .unwrap();
+    }
+    let backups = TempDir::new().unwrap();
+    let truncate = |path: &Path| {
+        let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        let len = file.metadata().unwrap().len();
+        file.set_len(len / 2).unwrap();
+    };
+
+    let err = library
+        .prepare_backup(BackupReason::Manual)
+        .unwrap()
+        .write_damaged(backups.path(), &truncate)
+        .unwrap_err();
+    assert!(matches!(err, StorageError::BackupDamaged(_)), "{err:?}");
+    assert_eq!(err.code(), "backup_damaged");
+    assert!(
+        files(backups.path()).is_empty(),
+        "{:?}",
+        files(backups.path())
+    );
+
+    // An empty file is a valid database, but not the library's: also refused.
+    let empty = |path: &Path| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_len(0)
+            .unwrap();
+    };
+    let err = library
+        .prepare_backup(BackupReason::Manual)
+        .unwrap()
+        .write_damaged(backups.path(), &empty)
+        .unwrap_err();
+    assert!(matches!(err, StorageError::BackupDamaged(_)), "{err:?}");
+    assert!(files(backups.path()).is_empty());
+
+    // The next backup works.
+    library
+        .prepare_backup(BackupReason::Manual)
+        .unwrap()
+        .write(backups.path())
+        .unwrap();
+    assert_eq!(list_backups(backups.path()).unwrap().len(), 1);
+}
+
+#[test]
+fn a_backup_cut_short_is_removed_by_the_next_one() {
+    let (_dir, clock, library) = library();
+    let library = shared(library);
+    let backups = TempDir::new().unwrap();
+    // What a crash during the copy leaves, and files that are not Trama's backups.
+    let name = backup_file_name(clock.now() - DAY, SCHEMA_VERSION, BackupReason::Daily);
+    let partial = format!("{name}.partial");
+    std::fs::write(backups.path().join(&partial), b"half a copy").unwrap();
+    std::fs::write(backups.path().join("notes.txt"), b"mine").unwrap();
+    std::fs::write(backups.path().join("other.partial"), b"mine too").unwrap();
+    assert!(list_backups(backups.path()).unwrap().is_empty());
+
+    let backup = back_up(&library, backups.path(), BackupReason::Manual).unwrap();
+    let mut expected = vec![
+        backup
+            .path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
+        "notes.txt".to_owned(),
+        "other.partial".to_owned(),
+    ];
+    expected.sort();
+    assert_eq!(files(backups.path()), expected);
+}
+
+#[test]
+fn old_backups_are_pruned_and_other_files_are_left() {
+    let (_dir, clock, library) = library();
+    let library = shared(library);
+    let backups = TempDir::new().unwrap();
+    std::fs::write(backups.path().join("notes.txt"), b"mine").unwrap();
+    let mut taken = Vec::new();
+    for _ in 0..9 {
+        taken.push(back_up_daily(&library, backups.path()).unwrap().unwrap());
+        clock.advance(DAY);
+    }
+
+    let kept = list_backups(backups.path()).unwrap();
+    assert_eq!(kept.len(), 7);
+    // The newest seven, newest first.
+    let expected: Vec<_> = taken.iter().rev().take(7).cloned().collect();
+    assert_eq!(kept, expected);
+    assert!(backups.path().join("notes.txt").exists());
+}
+
+#[test]
+fn an_old_library_is_backed_up_at_its_old_schema_before_it_is_migrated() {
+    let dir = old_library();
+    let backups = TempDir::new().unwrap();
+    let library = Library::open_with(
+        dir.path(),
+        OpenOptions::new()
+            .clock(Box::new(ManualClock::new()))
+            .backups(backups.path()),
+    )
+    .unwrap();
+    assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(library.meeting_language().unwrap(), "it");
+
+    let taken = list_backups(backups.path()).unwrap();
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0].reason, BackupReason::BeforeMigration);
+    assert_eq!(taken[0].schema_version, OLD_SCHEMA);
+    assert_eq!(taken[0].taken_at, ManualClock::START);
+    // The copy is the library as it was, at the old schema, with its data.
+    assert_eq!(schema_of(&taken[0].path), OLD_SCHEMA);
+    let conn = rusqlite::Connection::open_with_flags(
+        &taken[0].path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let language: String = conn
+        .query_row(
+            "SELECT value FROM setting WHERE key = 'meeting.language'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(language, "it");
+    drop(conn);
+
+    // Up to date now: opening it again takes no other backup.
+    drop(library);
+    let library =
+        Library::open_with(dir.path(), OpenOptions::new().backups(backups.path())).unwrap();
+    drop(library);
+    assert_eq!(list_backups(backups.path()).unwrap().len(), 1);
+}
+
+#[test]
+fn a_failed_backup_stops_the_migration() {
+    let dir = old_library();
+    let other = TempDir::new().unwrap();
+    // The backups "folder" is a file: no backup can be written there.
+    let backups = other.path().join("Backups");
+    std::fs::write(&backups, b"not a folder").unwrap();
+
+    let err = Library::open_with(dir.path(), OpenOptions::new().backups(&backups)).unwrap_err();
+    assert!(
+        matches!(err, StorageError::MigrationBackupFailed(_)),
+        "{err:?}"
+    );
+    assert!(
+        err.code().starts_with("migration_backup_failed:"),
+        "{}",
+        err.code()
+    );
+    // The library is as it was, at the old schema, and closed: it opens again.
+    assert_eq!(schema_of(&dir.path().join(DATABASE_FILE)), OLD_SCHEMA);
+    std::fs::remove_file(&backups).unwrap();
+    let library = Library::open_with(dir.path(), OpenOptions::new().backups(&backups)).unwrap();
+    assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(list_backups(&backups).unwrap().len(), 1);
+}
+
+#[test]
+fn a_new_library_takes_no_backup() {
+    let dir = TempDir::new().unwrap();
+    let backups = dir.path().join("Backups");
+    let library = Library::open_with(
+        dir.path().join("Library"),
+        OpenOptions::new().backups(&backups),
+    )
+    .unwrap();
+    assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
+    drop(library);
+    let library = Library::open_with(
+        dir.path().join("Library"),
+        OpenOptions::new().backups(&backups),
+    )
+    .unwrap();
+    drop(library);
+    assert!(list_backups(&backups).unwrap().is_empty());
+    assert!(!backups.exists());
+}
+
+#[test]
+fn the_daily_backup_is_taken_once_a_day_across_a_restart() {
+    let dir = TempDir::new().unwrap();
+    let backups = TempDir::new().unwrap();
+    let clock = ManualClock::new();
+    let open = || shared(Library::open_with_clock(dir.path(), Box::new(clock.clone())).unwrap());
+
+    let library = open();
+    let first = back_up_daily(&library, backups.path()).unwrap().unwrap();
+    assert_eq!(first.reason, BackupReason::Daily);
+    clock.advance(MINUTE);
+    assert_eq!(back_up_daily(&library, backups.path()).unwrap(), None);
+    // A backup asked for does not move the daily one.
+    back_up(&library, backups.path(), BackupReason::Manual).unwrap();
+    drop(library);
+
+    // The app starts again an hour later: the copy of this morning is enough.
+    clock.advance(60 * MINUTE);
+    let library = open();
+    assert_eq!(back_up_daily(&library, backups.path()).unwrap(), None);
+    clock.advance(DAY - 61 * MINUTE - 1);
+    assert_eq!(back_up_daily(&library, backups.path()).unwrap(), None);
+    clock.advance(1);
+    let second = back_up_daily(&library, backups.path()).unwrap().unwrap();
+    assert_eq!(second.taken_at, first.taken_at + DAY);
+    assert_eq!(list_backups(backups.path()).unwrap().len(), 3);
+}
+
+#[test]
+fn no_backup_while_a_meeting_records() {
+    let (_dir, _clock, mut library) = library();
+    let meeting = library.create_meeting("it", ManualClock::START).unwrap();
+    let library = shared(library);
+    let backups = TempDir::new().unwrap();
+
+    assert_eq!(back_up_daily(&library, backups.path()).unwrap(), None);
+    let err = back_up(&library, backups.path(), BackupReason::Manual).unwrap_err();
+    assert!(
+        matches!(err, StorageError::LibraryBusy(SourceBusy::Recording)),
+        "{err:?}"
+    );
+    assert!(files(backups.path()).is_empty());
+
+    lock(&library)
+        .set_meeting_status(meeting.id, MeetingStatus::Processing, Some(60_000))
+        .unwrap();
+    assert!(back_up_daily(&library, backups.path()).unwrap().is_some());
+}
+
+#[test]
+fn one_backup_at_a_time() {
+    let (_dir, _clock, library) = library();
+    let backups = TempDir::new().unwrap();
+    let first = library.prepare_backup(BackupReason::Manual).unwrap();
+    let err = library.prepare_backup(BackupReason::Daily).unwrap_err();
+    assert!(matches!(err, StorageError::BackupRunning), "{err:?}");
+    first.write(backups.path()).unwrap();
+    for _ in 0..2 {
+        library
+            .prepare_backup(BackupReason::Daily)
+            .unwrap()
+            .write(backups.path())
+            .unwrap();
+    }
+    // Two daily copies in the same millisecond of the test clock: the second takes the
+    // next one, and neither replaces the other.
+    let taken = list_backups(backups.path()).unwrap();
+    assert_eq!(taken.len(), 3);
+    assert_eq!(taken[0].taken_at, ManualClock::START + 1);
+}
+
+/// How long a backup of a large library takes, and how long it holds the library: run by
+/// hand (`cargo test -p trama-core --test backup -- --ignored --nocapture`). The copy runs
+/// on a connection of its own, so the app goes on writing meanwhile.
+#[test]
+#[ignore = "a measure, not a check: writes a library of about 200 MB"]
+fn a_large_library_is_copied_without_holding_it() {
+    use std::time::{Duration, Instant};
+
+    let dir = TempDir::new().unwrap();
+    drop(Library::open(dir.path()).unwrap());
+    {
+        let conn = rusqlite::Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+        let text = "parola ".repeat(14_000);
+        let tx = conn.unchecked_transaction().unwrap();
+        for n in 0..2_000 {
+            tx.execute(
+                "INSERT INTO setting (key, value) VALUES (?1, ?2)",
+                rusqlite::params![format!("filler.{n}"), text],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+    }
+    let library = shared(Library::open(dir.path()).unwrap());
+    let backups = TempDir::new().unwrap();
+
+    let started = Instant::now();
+    let source = lock(&library).prepare_backup(BackupReason::Manual).unwrap();
+    let held = started.elapsed();
+    let writer = {
+        let library = Arc::clone(&library);
+        std::thread::spawn(move || {
+            let mut slowest = Duration::ZERO;
+            for n in 0..20 {
+                let at = Instant::now();
+                lock(&library).create_note(&format!("N {n}"), "x").unwrap();
+                slowest = slowest.max(at.elapsed());
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            slowest
+        })
+    };
+    let backup = source.write(backups.path()).unwrap();
+    let total = started.elapsed();
+    let slowest_write = writer.join().unwrap();
+    println!(
+        "{} MB: library held {held:?} to prepare, backup written and checked in {total:?}; \
+         slowest write meanwhile {slowest_write:?}",
+        backup.size / 1_000_000
+    );
+}

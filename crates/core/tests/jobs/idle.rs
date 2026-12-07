@@ -152,3 +152,50 @@ fn idle_maintenance_runs_at_once_when_the_clock_is_set_back() {
 
     runner.stop();
 }
+
+/// Says when the idle sweep ran, and whether the library was unlocked then.
+struct SweepEvents(std::sync::mpsc::Sender<(Timestamp, bool)>);
+
+impl EventSink for SweepEvents {
+    fn send(&self, _event: JobEvent) {}
+
+    fn idle_sweep(&self, library: &SharedLibrary) {
+        let result = match library.try_lock() {
+            Ok(library) => (library.now(), true),
+            Err(_) => (0, false),
+        };
+        let _ = self.0.send(result);
+    }
+}
+
+/// The idle sweep (the daily backup checks there whether it is due) runs at first idle,
+/// outside the lock, then once every sweep interval, and at once after the clock is set
+/// back further than that.
+#[test]
+fn the_idle_sweep_runs_at_first_idle_then_every_sweep_interval() {
+    let (_dir, clock, library) = common::library();
+    let library = Arc::new(Mutex::new(library));
+    let (tx, runs) = channel();
+    let runner = Runner::start(Arc::clone(&library), vec![], Arc::new(SweepEvents(tx)));
+
+    assert_eq!(
+        runs.recv_timeout(PATIENCE).unwrap(),
+        (ManualClock::START, true)
+    );
+    clock.advance(SWEEP_INTERVAL_MS - 1);
+    runner.request_sweep();
+    assert!(runs.recv_timeout(Duration::from_millis(300)).is_err());
+    clock.advance(1);
+    runner.request_sweep();
+    let at = ManualClock::START + SWEEP_INTERVAL_MS;
+    assert_eq!(runs.recv_timeout(PATIENCE).unwrap(), (at, true));
+
+    clock.advance(-2 * SWEEP_INTERVAL_MS);
+    runner.request_sweep();
+    assert_eq!(
+        runs.recv_timeout(PATIENCE).unwrap(),
+        (at - 2 * SWEEP_INTERVAL_MS, true)
+    );
+
+    runner.stop();
+}

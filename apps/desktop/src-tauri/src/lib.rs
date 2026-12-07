@@ -7,6 +7,7 @@ mod activity;
 mod agent_server;
 mod background;
 mod backlog;
+mod backup;
 mod command;
 mod dock_icon;
 mod doubts;
@@ -47,7 +48,7 @@ use trama_core::curator::{Curate, Maintain};
 use trama_core::i18n::{Catalog, Localizer, system_locales};
 use trama_core::jobs::{DeleteAudio, JobHandler, Runner, Transcribe};
 use trama_core::providers::{ClientConfig, Keychain};
-use trama_core::storage::Library;
+use trama_core::storage::{Library, OpenOptions};
 use trama_core::summary::Summarize;
 use trama_core::transcription::SherpaLoader;
 
@@ -257,7 +258,12 @@ fn start_core<R: Runtime>(
     app: &AppHandle<R>,
     library_dir: &Path,
 ) -> Result<jobs::Core, Box<dyn std::error::Error>> {
-    let mut library = Library::open(library_dir)?;
+    // A library at an older schema is backed up before it is migrated; when that fails,
+    // it is not migrated, and not opened.
+    let options = OpenOptions::new().backups(backup::backups_dir(app)?);
+    let mut library = Library::open_with(library_dir, options).inspect_err(|err| {
+        trama_core::diagnostic!("WARN", "cannot open the library: {}", err.code());
+    })?;
     jobs::observe_knowledge(&mut library, app.clone())?;
     // The meeting page plays the tracks through the asset protocol, from this library only.
     app.asset_protocol_scope()
@@ -339,6 +345,8 @@ macro_rules! commands {
             start_over::start_over_state,
             start_over::clear_curator_knowledge,
             start_over::delete_library,
+            backup::backup_now,
+            backup::list_backups,
             settings::library_settings,
             settings::set_library_settings,
             settings::audio_retention_impact,

@@ -11,6 +11,7 @@ mod model;
 mod names;
 
 mod backlog;
+pub mod backup;
 mod changes;
 mod doubts;
 mod error;
@@ -38,11 +39,13 @@ mod usage;
 use std::fs::{File, TryLockError};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
 pub use backlog::{BacklogPause, CuratorBacklog};
+pub use backup::{Backup, BackupReason, BackupSource};
 pub use changes::Fields;
 pub use error::{Result, SourceBusy, StorageError};
 pub use jobs::*;
@@ -132,6 +135,8 @@ pub struct Library {
     clock: Box<dyn Clock>,
     recovery: Recovery,
     knowledge_tracking: Option<knowledge_events::KnowledgeTracking>,
+    /// Whether a backup reads the database through a connection of its own.
+    backup_gate: Arc<backup::BackupGate>,
     // Held for the lifetime of the library; the OS releases it when the file is closed.
     // `None` only while *Delete the library* moves the folder on Windows, and once it
     // failed and closed the library (see `start_over`).
@@ -149,21 +154,59 @@ impl std::fmt::Debug for Library {
 impl Library {
     /// Opens the library in `root`, creating it if needed, and brings its schema up to date.
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
-        Self::open_with_clock(root, Box::new(SystemClock))
+        Self::open_with(root, OpenOptions::new())
     }
 
     /// Like [`Library::open`], with the given clock.
     pub fn open_with_clock(root: impl AsRef<Path>, clock: Box<dyn Clock>) -> Result<Self> {
+        Self::open_with(root, OpenOptions::new().clock(clock))
+    }
+
+    /// Like [`Library::open`], with the given options: the clock, and the folder of the
+    /// backup taken before a migration.
+    pub fn open_with(root: impl AsRef<Path>, options: OpenOptions) -> Result<Self> {
         let root = root.as_ref().to_path_buf();
-        let opened = Opened::open(&root, clock.now(), true, None)?;
+        let clock = options.clock.unwrap_or_else(|| Box::new(SystemClock));
+        let opened = Opened::open(&root, clock.now(), true, None, options.backups.as_deref())?;
         Ok(Self {
             root,
             conn: opened.conn,
             clock,
             recovery: opened.recovery,
             knowledge_tracking: None,
+            backup_gate: Arc::default(),
             lock: Some(opened.lock),
         })
+    }
+}
+
+/// How [`Library::open_with`] opens a library.
+#[derive(Default)]
+pub struct OpenOptions {
+    clock: Option<Box<dyn Clock>>,
+    backups: Option<PathBuf>,
+}
+
+impl OpenOptions {
+    /// The system clock, and no backup before a migration.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The clock of the library, instead of the system's.
+    pub fn clock(mut self, clock: Box<dyn Clock>) -> Self {
+        self.clock = Some(clock);
+        self
+    }
+
+    /// The backups folder ([`backup`]): when the library's schema is older than this
+    /// build's, a backup is written there before the first migration runs, and when it
+    /// can't be, the library is not upgraded and opening fails with
+    /// [`StorageError::MigrationBackupFailed`]. A new library, or one already up to date,
+    /// takes none. Without it, no backup is taken.
+    pub fn backups(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.backups = Some(dir.into());
+        self
     }
 }
 
@@ -194,8 +237,15 @@ impl Opened {
     /// Opens the library in `root`; `recover` repairs what a run that did not stop
     /// cleanly left (jobs left running, recordings cut short), which only a start may do.
     /// `held` is the lock of this library already held by the caller, which goes on
-    /// holding it; otherwise the lock file is opened and locked here.
-    fn open(root: &Path, now: Timestamp, recover: bool, held: Option<File>) -> Result<Self> {
+    /// holding it; otherwise the lock file is opened and locked here. With `backups`, a
+    /// library at an older schema is backed up there before it is migrated.
+    fn open(
+        root: &Path,
+        now: Timestamp,
+        recover: bool,
+        held: Option<File>,
+        backups: Option<&Path>,
+    ) -> Result<Self> {
         std::fs::create_dir_all(root.join(AUDIO_DIR))?;
 
         let lock = match held {
@@ -211,6 +261,9 @@ impl Opened {
         // Migrations check foreign keys themselves once they are done, so a migration
         // can rebuild a table; normal operation enforces them on every statement.
         conn.pragma_update(None, "foreign_keys", false)?;
+        if let Some(dir) = backups {
+            backup::back_up_before_migration(&conn, dir, now)?;
+        }
         migrations::migrate(&mut conn, migrations::MIGRATIONS)?;
         conn.pragma_update(None, "foreign_keys", true)?;
         let recovery = if recover {
@@ -243,19 +296,6 @@ impl Library {
     /// Schema version of the open database.
     pub fn schema_version(&self) -> Result<u32> {
         migrations::schema_version(&self.conn)
-    }
-
-    /// Test support, not used by the app: writes a consistent copy of the database to
-    /// `dest`, which must not exist. Safe while the library is in use; the audio folder
-    /// is copied separately.
-    #[doc(hidden)]
-    pub fn backup_database(&self, dest: impl AsRef<Path>) -> Result<()> {
-        let dest = dest.as_ref();
-        let dest = dest
-            .to_str()
-            .ok_or(StorageError::Invalid("backup path is not valid UTF-8"))?;
-        self.conn.execute("VACUUM INTO ?1", [dest])?;
-        Ok(())
     }
 
     /// A library setting, if set.

@@ -13,6 +13,7 @@ import { NEED_STEPS } from '../onboarding/SetupTile';
 import { STEPS } from '../onboarding/steps';
 import { CURATOR_TASKS } from '../profile/CuratorWelcome';
 import {
+  BACKUP_REASONS,
   LEAVES_ITEMS,
   MODEL_FACTS,
   MODEL_STATES,
@@ -47,6 +48,10 @@ const TEMPLATES: {
   {
     id: (value) => `settings-start-over-${value.replace(/_/g, '-')}`,
     values: START_OVER_BUSY,
+  },
+  {
+    id: (value) => `settings-backups-reason-${value.replace(/_/g, '-')}`,
+    values: BACKUP_REASONS,
   },
   { id: (value) => `settings-model-fact-${value}`, values: MODEL_FACTS, suffixes: ['', '-desc'] },
   { id: (value) => `curator-welcome-proposed-${value}`, values: CURATOR_TASKS },

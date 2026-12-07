@@ -776,14 +776,18 @@ fn settings_round_trip() {
 fn backs_up_a_consistent_copy() {
     let (dir, _, mut library) = library();
     let note = library.create_note("Salvata", "nel backup").unwrap();
-    let backup_dir = TempDir::new().unwrap();
-    library
-        .backup_database(backup_dir.path().join(DATABASE_FILE))
+    let backups = TempDir::new().unwrap();
+    let backup = library
+        .prepare_backup(BackupReason::Manual)
+        .unwrap()
+        .write(backups.path())
         .unwrap();
     drop(library);
     drop(dir);
 
-    let restored = Library::open(backup_dir.path()).unwrap();
+    let restored_dir = TempDir::new().unwrap();
+    std::fs::copy(&backup.path, restored_dir.path().join(DATABASE_FILE)).unwrap();
+    let restored = Library::open(restored_dir.path()).unwrap();
     assert_eq!(restored.source(note.id).unwrap().title, "Salvata");
     assert_eq!(
         hit_sources(&restored.search("backup", 10).unwrap()),

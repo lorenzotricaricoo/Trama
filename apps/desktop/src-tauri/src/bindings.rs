@@ -19,9 +19,9 @@ use tauri::Wry;
 use tauri_specta::Builder;
 
 use crate::{
-    agent_server, app_locale, background, backlog, command::CommandError, doubts, history, home,
-    jobs, knowledge, meetings, menu, models, notes, onboarding, pages, profile, providers, quit,
-    recording, search, settings, source_knowledge, start_over, summary, trash,
+    agent_server, app_locale, background, backlog, backup, command::CommandError, doubts, history,
+    home, jobs, knowledge, meetings, menu, models, notes, onboarding, pages, profile, providers,
+    quit, recording, search, settings, source_knowledge, start_over, summary, trash,
 };
 
 /// The values of the shell's text fields, as unions for the bindings (the core's are in
@@ -134,6 +134,10 @@ pub(crate) mod unions {
         pub TitleOrigin { Auto = "auto", User = "user" }
     }
     ts_union! {
+        /// Why a backup was taken (`trama_core::storage::BackupReason`).
+        pub BackupReason { Daily = "daily", BeforeMigration = "before_migration", Manual = "manual" }
+    }
+    ts_union! {
         /// Why the library can't start over now (`start_over`).
         pub StartOverBusy { LibraryRecording = "library_recording", LibraryTranscribing = "library_transcribing" }
     }
@@ -187,6 +191,9 @@ pub(crate) mod unions {
             LibraryPutBack = "library_put_back",
             LibraryPutBackClosed = "library_put_back_closed",
             LibraryNotRecreated = "library_not_recreated",
+            BackupRunning = "backup_running",
+            BackupDamaged = "backup_damaged",
+            BackupFailed = "backup_failed",
             // The knowledge views, edits and doubts.
             ProjectNotFound = "project_not_found",
             PersonNotFound = "person_not_found",
@@ -514,6 +521,9 @@ fn every_error_code_is_in_the_union() {
         start_over::LIBRARY_PUT_BACK,
         start_over::LIBRARY_PUT_BACK_CLOSED,
         start_over::LIBRARY_NOT_RECREATED,
+        backup::BACKUP_RUNNING,
+        backup::BACKUP_DAMAGED,
+        backup::BACKUP_FAILED,
         trama_core::models::PANICKED,
         capture::MICROPHONE_DENIED,
         capture::MICROPHONE_RESTRICTED,

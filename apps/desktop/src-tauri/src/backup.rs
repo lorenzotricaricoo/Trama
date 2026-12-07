@@ -1,0 +1,244 @@
+//! Backups of the library (#345): the folder they go to, the daily backup the job runner
+//! takes when it is idle, and the commands that take one now and list them (for Settings,
+//! in a follow-up). The core writes, checks and prunes them
+//! (`trama_core::storage::backup`); the backup before a migration is taken when the
+//! library is opened (`start_core` in `lib.rs`).
+//!
+//! The folder is `Backups` in the app data folder, next to `Library`, `Models` and
+//! `settings.json`, never inside the library: deleting the library (#153) moves its folder
+//! to the Trash, and its backups must not go with it.
+
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use tauri::{AppHandle, Manager, Runtime};
+use trama_core::jobs::SharedLibrary;
+use trama_core::storage::backup::{self, Backup, BackupReason};
+use trama_core::storage::{SourceBusy, StorageError};
+
+use crate::command::{CommandError, CommandResult, blocking, core};
+use crate::settings::path_text;
+use crate::start_over::{LIBRARY_RECORDING, is_recording};
+
+/// Another backup is being written: the daily one, most likely.
+pub const BACKUP_RUNNING: &str = "backup_running";
+/// The copy did not pass its check, and was deleted: the earlier backups are as they were.
+pub const BACKUP_DAMAGED: &str = "backup_damaged";
+/// The backup could not be written or listed (a full disk, a folder without permission).
+pub const BACKUP_FAILED: &str = "backup_failed";
+
+/// Overrides the backups folder, for example to keep the backups of a library chosen with
+/// `TRAMA_LIBRARY` apart from the real ones: `TRAMA_BACKUPS=/tmp/trama-backups`.
+const BACKUPS_OVERRIDE_ENV: &str = "TRAMA_BACKUPS";
+
+/// Name of the backups folder inside the app data folder, next to the library.
+const BACKUPS_DIR: &str = "Backups";
+
+/// The backups folder: the override if set, otherwise inside the app data folder
+/// (`~/Library/Application Support/<identifier>/Backups` on macOS). The development
+/// build has an app data folder of its own, so its backups stay apart too.
+pub fn backups_dir<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<PathBuf> {
+    match std::env::var_os(BACKUPS_OVERRIDE_ENV) {
+        Some(dir) if !dir.is_empty() => Ok(PathBuf::from(dir)),
+        _ => Ok(app.path().app_data_dir()?.join(BACKUPS_DIR)),
+    }
+}
+
+/// A backup as the frontend sees it.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct BackupPayload {
+    /// The file's name, which says when and why it was taken.
+    pub file_name: String,
+    /// Where the file is, to show it in the Finder.
+    pub path: String,
+    /// When it was taken (UTC milliseconds).
+    pub taken_at: i64,
+    /// The schema version of the database it holds.
+    pub schema_version: u32,
+    /// `daily`, `before_migration` or `manual`.
+    #[cfg_attr(test, specta(type = crate::bindings::unions::BackupReason))]
+    pub reason: &'static str,
+    /// Size of the file, in bytes.
+    pub size: u64,
+}
+
+impl From<&Backup> for BackupPayload {
+    fn from(backup: &Backup) -> Self {
+        Self {
+            file_name: backup
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            path: path_text(&backup.path),
+            taken_at: backup.taken_at,
+            schema_version: backup.schema_version,
+            reason: backup.reason.as_str(),
+            size: backup.size,
+        }
+    }
+}
+
+/// A core error as a code the interface translates; its kind goes to the log.
+fn error_code(err: StorageError) -> CommandError {
+    trama_core::diagnostic!("WARN", "cannot back up the library: {}", err.code());
+    match err {
+        StorageError::LibraryBusy(SourceBusy::Recording) => CommandError::new(LIBRARY_RECORDING),
+        StorageError::BackupRunning => CommandError::new(BACKUP_RUNNING),
+        StorageError::BackupDamaged(_) => CommandError::new(BACKUP_DAMAGED),
+        _ => CommandError::new(BACKUP_FAILED),
+    }
+}
+
+/// The daily backup, from the job runner when it is idle (`EventSink::idle_sweep`): taken
+/// when the newest daily copy is a day old, then the old ones are pruned. Not while a
+/// meeting records, nor while the app starts or stops a recording; it is then tried at
+/// the next idle sweep. The library is locked only to prepare the copy.
+pub fn run_daily<R: Runtime>(app: &AppHandle<R>, library: &SharedLibrary) {
+    if is_recording(app) {
+        return;
+    }
+    let dir = match backups_dir(app) {
+        Ok(dir) => dir,
+        Err(_) => {
+            trama_core::diagnostic!("WARN", "cannot find the backups folder");
+            return;
+        }
+    };
+    match backup::back_up_daily(library, &dir) {
+        Ok(Some(backup)) => {
+            trama_core::diagnostic!("INFO", "backed up the library ({} bytes)", backup.size)
+        }
+        Ok(None) => {}
+        Err(err) => trama_core::diagnostic!("WARN", "cannot take the daily backup: {}", err.code()),
+    }
+}
+
+/// A backup of `library` into `dir`, asked for by the user: refused while the app
+/// starts, runs or stops a recording (`recording`), then as the core refuses it.
+fn back_up_now(
+    library: &SharedLibrary,
+    recording: bool,
+    dir: &Path,
+) -> CommandResult<BackupPayload> {
+    if recording {
+        return Err(CommandError::new(LIBRARY_RECORDING));
+    }
+    let backup = backup::back_up(library, dir, BackupReason::Manual).map_err(error_code)?;
+    Ok(BackupPayload::from(&backup))
+}
+
+/// The backups in `dir`, newest first.
+fn backups_in(dir: &Path) -> CommandResult<Vec<BackupPayload>> {
+    let backups = backup::list_backups(dir).map_err(error_code)?;
+    Ok(backups.iter().map(BackupPayload::from).collect())
+}
+
+/// Takes a backup now and prunes the old ones. Refused with `library_recording` while a
+/// meeting records, `backup_running` while another backup is being written; a copy that
+/// fails its check is deleted and answers `backup_damaged`, anything else
+/// `backup_failed`.
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub async fn backup_now(app: AppHandle) -> CommandResult<BackupPayload> {
+    blocking(app, |app| {
+        let core = core(app)?;
+        let dir = backups_dir(app).map_err(|_| CommandError::new(BACKUP_FAILED))?;
+        back_up_now(&core.library, is_recording(app), &dir)
+    })
+    .await
+}
+
+/// The backups, newest first; `backup_failed` when the folder can't be read.
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub async fn list_backups(app: AppHandle) -> CommandResult<Vec<BackupPayload>> {
+    blocking(app, |app| {
+        let dir = backups_dir(app).map_err(|_| CommandError::new(BACKUP_FAILED))?;
+        backups_in(&dir)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn a_backup_crosses_with_the_frontend_names() {
+        let backup = Backup {
+            path: Path::new("Backups").join(backup::backup_file_name(
+                1_796_657_412_345,
+                13,
+                BackupReason::BeforeMigration,
+            )),
+            taken_at: 1_796_657_412_345,
+            schema_version: 13,
+            reason: BackupReason::BeforeMigration,
+            size: 4096,
+        };
+        let json = serde_json::to_value(BackupPayload::from(&backup)).unwrap();
+        assert_eq!(
+            json["fileName"],
+            "trama-backup-20261207T153012.345Z-schema13-before_migration.db"
+        );
+        assert_eq!(json["takenAt"], 1_796_657_412_345_i64);
+        assert_eq!(json["schemaVersion"], 13);
+        assert_eq!(json["reason"], "before_migration");
+        assert_eq!(json["size"], 4096);
+        assert!(json["path"].as_str().unwrap().ends_with(".db"));
+    }
+
+    #[test]
+    fn core_refusals_become_the_backup_codes() {
+        let code = |err: StorageError| error_code(err).code().to_owned();
+        assert_eq!(
+            code(StorageError::LibraryBusy(SourceBusy::Recording)),
+            LIBRARY_RECORDING
+        );
+        assert_eq!(code(StorageError::BackupRunning), BACKUP_RUNNING);
+        assert_eq!(
+            code(StorageError::BackupDamaged("integrity check".into())),
+            BACKUP_DAMAGED
+        );
+        assert_eq!(
+            code(StorageError::Io(std::io::Error::other("disk full"))),
+            BACKUP_FAILED
+        );
+    }
+
+    /// What the commands do, on a library and a backups folder of the test's own.
+    #[test]
+    fn a_backup_asked_for_is_written_and_listed() {
+        use std::sync::{Arc, Mutex};
+        use trama_core::storage::Library;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path().join("Library")).unwrap();
+        library.create_note("Kickoff", "Some words").unwrap();
+        let library: SharedLibrary = Arc::new(Mutex::new(library));
+        let backups = dir.path().join("Backups");
+        assert_eq!(backups_in(&backups), Ok(Vec::new()));
+
+        assert_eq!(
+            back_up_now(&library, true, &backups),
+            Err(CommandError::new(LIBRARY_RECORDING))
+        );
+        let taken = back_up_now(&library, false, &backups).unwrap();
+        assert_eq!(taken.reason, "manual");
+        assert_eq!(backups_in(&backups).unwrap(), [taken]);
+
+        // A meeting the core sees recording: the same refusal, and nothing written.
+        trama_core::jobs::lock(&library)
+            .create_meeting("it", 1_000)
+            .unwrap();
+        assert_eq!(
+            back_up_now(&library, false, &backups),
+            Err(CommandError::new(LIBRARY_RECORDING))
+        );
+        assert_eq!(backups_in(&backups).unwrap().len(), 1);
+    }
+}

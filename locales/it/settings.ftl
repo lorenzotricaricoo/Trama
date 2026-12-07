@@ -287,6 +287,26 @@ settings-library-confirm = Usa questa cartella
 settings-warning-library-maybe-synced = Questa cartella potrebbe essere sincronizzata da iCloud Drive, che può danneggiare una libreria aperta. Una cartella fuori da Documenti e Scrivania è più sicura.
 settings-warning-library-exists = Questa cartella contiene già una libreria di Trama: verrà aperta così com'è.
 
+## Copie di sicurezza (Impostazioni › Dati e privacy)
+
+settings-group-backups = Copie di sicurezza
+settings-backups-desc = Copie della libreria, tenute in una cartella Backups nella cartella di Trama su questo computer, separata dalla libreria. Una copia contiene riunioni, note, trascrizioni, riassunti e quello che sa il curatore. Non contiene l'audio, le chiavi dei provider né le impostazioni.
+settings-backups-last = Ultima copia { $date }
+settings-backups-count = { $count ->
+    [one] 1 copia conservata
+   *[other] { $count } copie conservate
+}
+settings-backups-none = Ancora nessuna copia
+settings-backups-empty = Trama fa la prima qualche minuto dopo l'apertura, se non si sta registrando una riunione. Puoi anche farne una adesso.
+settings-backups-now = Fai una copia ora
+settings-backups-list = Copie della libreria
+settings-backups-item = { $reason } · { $size }
+settings-backups-reason-daily = Giornaliera
+settings-backups-reason-before-migration = Prima di un aggiornamento
+settings-backups-reason-manual = Fatta da te
+settings-backups-rule = Trama fa una copia ogni giorno mentre è aperta, mai durante una registrazione, e una prima che un aggiornamento cambi la libreria. Tiene le ultime 7 copie giornaliere e le ultime 3 fatte prima di un aggiornamento.
+settings-backups-failed = Non riesco a leggere le copie di sicurezza.
+
 ## Ricominciare (Impostazioni › Dati e privacy › Libreria)
 
 settings-start-over-reread = Rileggere tutto
@@ -400,6 +420,9 @@ settings-error-library-is-link = La cartella della libreria è un collegamento a
 settings-error-library-put-back = Non è stato possibile creare una libreria nuova, quindi la vecchia è stata rimessa al suo posto. Non è stato cancellato niente.
 settings-error-library-put-back-closed = Non è stato possibile creare una libreria nuova, quindi la vecchia è stata rimessa al suo posto, e non è stato cancellato niente, ma non è stato possibile riaprirla. Esci da Trama e riaprilo.
 settings-error-library-not-recreated = La libreria è nel Cestino, ma non è stato possibile crearne una nuova. Esci da Trama; per tenere la vecchia libreria, ripristinala dal Cestino prima di riaprire Trama.
+settings-error-backup-running = Trama sta già facendo il backup della libreria. Aspetta che finisca, poi riprova.
+settings-error-backup-damaged = Il backup non ha superato il controllo, quindi è stato cancellato. I backup precedenti sono rimasti com'erano. Riprova.
+settings-error-backup-failed = Trama non è riuscita a scrivere il backup. Controlla che sul disco ci sia spazio libero, poi riprova.
 settings-error-model-not-enough-space = Non c'è abbastanza spazio libero sul disco per il modello.
 settings-error-model-network = Il download si è interrotto. Controlla la connessione e riprendilo.
 settings-error-model-http-status = Il server del download ha rifiutato la richiesta. Riprova più tardi.
