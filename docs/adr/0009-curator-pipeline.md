@@ -370,7 +370,12 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   place in the half, the known items keeping their ids) or of maintenance candidates.
   The assignment and a page have nothing to split. Otherwise the job fails for good
   with `truncated`, its detail naming the reply and the limit, never with an incomplete
-  reply. The raises are counted per call: a reply asked again because it was not valid
+  reply. An extraction or filter reply that is still not JSON, or still off the schema,
+  after the client's attempts is read again in halves the same way, within the same
+  three halvings, keeping its output limit (#342): a cheaper model answers a long part
+  with only some of its lists now and then. A missing list is never taken as empty, which
+  would drop people and decisions without a trace; at the smallest size the job fails
+  for good as before, its detail saying what each attempt got. The raises are counted per call: a reply asked again because it was not valid
   JSON starts from the limit already raised, and the halves of a request start at the
   limit it was cut at,
   with no raise of their own (#174). Starting above the base limit, the halves get the
@@ -388,7 +393,9 @@ Checks before anything is stored ([principle A4](../principles.md#a4--llm-calls-
   messages and its schema, so a changed source, provider, model, prompt version, list of
   projects or of known items pays again. The
   replies go when a run of any version of the source ends done, when a curate job of the
-  source fails for good (those of earlier jobs too, which a retry would reuse), with
+  source fails for good (those of earlier jobs too, which a retry would reuse) other than
+  on a bad reply of the model, which is never kept, so asking the job again pays only for
+  that request and those not asked yet (#342), with
   the source, and, when the library opens, after seven days if no queued job will use
   them; they are never logged. Failing to read or keep one only logs it and asks the
   request; failing to delete them fails the step that deletes them (see the data model). The maintenance pass keeps none.

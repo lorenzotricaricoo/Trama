@@ -16,7 +16,8 @@
 //! ```
 //!
 //! The key is read from the Keychain and only sent to the provider; the URL is never
-//! written to the output.
+//! written to the output. The start of each reply that failed its checks goes to
+//! `bad_replies.jsonl` in the output folder, with its source, part and attempt (#342).
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -216,9 +217,13 @@ fn run(args: Args) -> Result<(), String> {
         }
         Ok(())
     });
+    // The start of every reply that fails its checks goes to `bad_replies.jsonl` (#342):
+    // the sources are invented, so it may be kept.
+    let bad_replies = eval::BadReplies::default();
     let client = Client::new(&base_url, key, ClientConfig::default())
         .with_usage_hook(hook)
-        .with_request_guard(guard);
+        .with_request_guard(guard)
+        .with_bad_reply_hook(bad_replies.hook());
     let limits = ModelLimits {
         context_tokens: Some(args.context),
         max_output_tokens: args.max_output,
@@ -250,6 +255,7 @@ fn run(args: Args) -> Result<(), String> {
         repeats: args.repeats,
         only: args.sources,
         linking: args.linking,
+        bad_replies: Some(bad_replies),
     };
     let summary = eval::run(
         &cases,

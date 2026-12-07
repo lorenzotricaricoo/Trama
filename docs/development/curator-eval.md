@@ -380,6 +380,15 @@ versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
   makes only the missing or failed sources; a failure is logged with its code and
   detail.
 
+  Every structured reply that fails its checks, on any attempt and whether its source
+  then fails or not, gets a line in `bad_replies.jsonl` next to `calls.jsonl` (#342):
+  the source and repeat, the step (`task`), the part (the first line of the request,
+  `part 2 of 5`) and the request's length in characters (a half of a part is shorter),
+  the attempt, the format (`json_schema`, `json_object` after a reply off the schema),
+  the error, the finish reason, the tokens and the first 400 characters of the reply
+  (`reply_start`). The sources are invented, so the reply may be kept; the app never
+  keeps or logs it. Like `calls.jsonl`, keep it local.
+
   Long sources are split as in the app ([ADR 0009](../adr/0009-curator-pipeline.md),
   "Long sources"): the extraction and the filter read parts of about 4,000 tokens, so
   the extraction reply fits its 8,192-token limit. S21 (36 minutes) is read in 3 parts,

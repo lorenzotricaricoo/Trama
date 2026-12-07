@@ -560,6 +560,184 @@ fn a_retry_with_another_list_of_projects_pays_again() {
     assert_eq!(count(&server, "extraction"), 2);
 }
 
+// --- A failure for good on a reply off the schema (#342) ---
+
+const TASK: &str = "Marco si occupa del compito numero ";
+
+/// The lines of a meeting long enough to be read in several parts: a numbered task each.
+fn task_lines(count: usize) -> Vec<String> {
+    (0..count)
+        .map(|i| format!("{TASK}{i} del progetto Orsa e lo chiude entro la settimana prossima."))
+        .collect()
+}
+
+/// The quote of task `n`.
+fn task_quote(n: usize) -> String {
+    format!("{TASK}{n} del progetto Orsa")
+}
+
+/// The tasks a request reads (in its source, or in its list of candidates).
+fn tasks_read(request: &Recorded) -> Vec<usize> {
+    message(request, 1)
+        .split(TASK)
+        .skip(1)
+        .map(|rest| rest.split(' ').next().unwrap().parse().unwrap())
+        .collect()
+}
+
+/// The task the broken model answers off the schema for: a request that reads it gets
+/// only its actions (or its verdicts on actions) back while the model is broken, whatever
+/// its size.
+const BAD_TASK: usize = 150;
+
+/// Which step the broken model answers off the schema.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Broken {
+    Extraction,
+    Filter,
+}
+
+fn off_schema(
+    which: Broken,
+    broken: Arc<AtomicBool>,
+) -> impl Fn(&Recorded) -> Reply + Send + 'static {
+    move |request| {
+        let off = broken.load(Ordering::SeqCst) && tasks_read(request).contains(&BAD_TASK);
+        match step(request).as_str() {
+            "assignment" => chat(&json!({"assignments": [], "decision_confidence": 0.9,
+                                         "new_project": null})),
+            "extraction" => {
+                let actions: Vec<Value> = tasks_read(request)
+                    .into_iter()
+                    .map(|n| {
+                        json!({"text": task_quote(n), "owner": "Marco", "status": "open",
+                               "due_on": null, "evidence": task_quote(n), "confidence": 0.9,
+                               "project": null})
+                    })
+                    .collect();
+                if off && which == Broken::Extraction {
+                    return chat(&json!({"actions": actions}));
+                }
+                chat(&json!({"people": [], "decisions": [], "actions": actions,
+                             "requirements": [], "open_questions": []}))
+            }
+            "filter" => {
+                let user = message(request, 1);
+                let (_, list) = user.split_once("\nCANDIDATES\n").unwrap();
+                let candidates: Value = serde_json::from_str(list).unwrap();
+                let verdicts: Vec<Value> = candidates["actions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| {
+                        json!({"index": c["index"], "keep": true,
+                               "reason": "Impegno chiaro.", "confidence": 0.9})
+                    })
+                    .collect();
+                if off && which == Broken::Filter {
+                    return chat(&json!({"actions": verdicts}));
+                }
+                chat(&json!({"actions": verdicts, "requirements": []}))
+            }
+            "copies" => chat(&json!({"groups": []})),
+            "linking" => chat(&json!({"links": []})),
+            other => panic!("unexpected request {other:?}"),
+        }
+    }
+}
+
+/// The user messages of the requests for `name`, from the `from`th request on.
+fn asked(server: &MockServer, name: &str, from: usize) -> Vec<String> {
+    server.requests()[from..]
+        .iter()
+        .filter(|r| step(r) == name)
+        .map(|r| message(r, 1))
+        .collect()
+}
+
+/// A long meeting whose `which` step is answered off the schema, at any size, for what
+/// holds [`BAD_TASK`]: the job fails for good, and keeps the replies it paid for. Asked
+/// again by the user once the model answers properly, it pays only for what it did not
+/// get. Returns the server and the number of requests of the first job.
+fn fail_off_the_schema_then_retry(which: Broken) -> (MockServer, usize) {
+    let broken = Arc::new(AtomicBool::new(true));
+    let server = MockServer::start_with(off_schema(which, broken.clone()));
+    let setup = Setup::new(&server);
+    let lines = task_lines(300);
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (meeting, _) = setup.seed(&lines);
+
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Curate, meeting).unwrap();
+    let failed = events.curation_settles();
+    assert_eq!(failed.state, JobState::Failed, "{failed:?}");
+    assert_eq!(failed.attempts, 1);
+    assert_eq!(failed.error_code.as_deref(), Some("schema_mismatch"));
+    // What each attempt got, without what the model wrote.
+    let detail = failed.error_detail.clone().unwrap_or_default();
+    for expected in [
+        "after halving the request 3 times",
+        "attempt 1 (json_schema, finish_reason stop, 400 tokens in, 80 out): schema_mismatch: ",
+        "attempt 3 (json_object, finish_reason stop, 400 tokens in, 80 out): schema_mismatch: ",
+    ] {
+        assert!(detail.contains(expected), "{expected}\nin\n{detail}");
+    }
+    assert!(!detail.contains(TASK), "{detail}");
+    // The replies paid for are kept for a retry by the user.
+    assert!(setup.lib().kept_curation_replies(meeting).unwrap() > 0);
+    let first = server.requests().len();
+    let answered: Vec<String> = server
+        .requests()
+        .iter()
+        .filter(|r| !tasks_read(r).contains(&BAD_TASK))
+        .map(|r| format!("{}\n{}", step(r), message(r, 1)))
+        .collect();
+    assert!(!answered.is_empty());
+
+    broken.store(false, Ordering::SeqCst);
+    setup.lib().retry_job(failed.id).unwrap();
+    runner.notify();
+    let retry = events.curation_settles();
+    runner.stop();
+    assert_eq!(retry.state, JobState::Done, "{retry:?}");
+    assert_eq!(setup.lib().kept_curation_replies(meeting).unwrap(), 0);
+    // No request answered properly by the first job is asked again.
+    for request in &server.requests()[first..] {
+        let key = format!("{}\n{}", step(request), message(request, 1));
+        assert!(!answered.contains(&key), "asked again: {key}");
+    }
+    assert!(asked(&server, "assignment", first).is_empty());
+    (server, first)
+}
+
+#[test]
+fn a_retry_after_an_extraction_off_the_schema_pays_only_for_the_parts_it_lacks() {
+    let (server, first) = fail_off_the_schema_then_retry(Broken::Extraction);
+    // The part with the bad task, read whole this time, and the parts never read: not the
+    // part read before it.
+    let retried = asked(&server, "extraction", first);
+    let bad = format!("{TASK}{BAD_TASK} ");
+    assert_eq!(retried.iter().filter(|user| user.contains(&bad)).count(), 1);
+    let first_part = &asked(&server, "extraction", 0)[0];
+    assert!(!first_part.contains(&bad));
+    assert!(!retried.contains(first_part));
+}
+
+#[test]
+fn a_retry_after_a_filter_off_the_schema_pays_only_for_the_verdicts_it_lacks() {
+    let (server, first) = fail_off_the_schema_then_retry(Broken::Filter);
+    // Every extraction was kept, and the verdicts on the part judged before the one that
+    // failed: only that part and those after it are judged.
+    assert!(asked(&server, "extraction", first).is_empty());
+    let retried = asked(&server, "filter", first);
+    assert!(!retried.is_empty());
+    assert!(
+        retried.iter().all(|user| !user.contains("part 1 of")),
+        "{retried:?}"
+    );
+    assert!(!asked(&server, "filter", 0)[0].contains(&format!("{TASK}{BAD_TASK} ")));
+}
+
 #[test]
 fn a_job_failed_for_good_forgets_the_replies_of_every_run_of_its_source() {
     // The meeting goes to the trash while the model filters it, the first time only; the

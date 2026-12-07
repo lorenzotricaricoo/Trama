@@ -119,6 +119,7 @@ pub(super) fn parse_chat_reply(text: &str) -> Result<ChatReply, ProviderError> {
             .and_then(Value::as_str)
             .map(str::to_owned),
         finish_reason,
+        usage: None,
     })
 }
 

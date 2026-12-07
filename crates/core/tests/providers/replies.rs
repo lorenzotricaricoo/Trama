@@ -108,6 +108,99 @@ fn invalid_json_and_schema_mismatches_are_asked_again() {
     assert_eq!(err.kind, ErrorKind::SchemaMismatch);
 }
 
+/// A reply off the schema is asked again with the schema in the prompt too (#342), for
+/// that call only: the next call asks with the JSON schema again.
+#[test]
+fn a_reply_off_the_schema_is_asked_again_with_the_schema_in_the_prompt() {
+    let server = MockServer::start();
+    server
+        .push(ok(r#"{"title":"T","body":"B"}"#))
+        .push(ok(GOOD_SUMMARY))
+        .push(ok(GOOD_SUMMARY));
+    let (client, _) = fast_client(&server);
+    for _ in 0..2 {
+        client
+            .chat_structured(&request(), &summary_schema(), limits())
+            .unwrap();
+    }
+    let requests = server.requests();
+    let format = |i: usize| requests[i].json()["response_format"]["type"].clone();
+    assert_eq!(
+        [format(0), format(1), format(2)],
+        ["json_schema", "json_object", "json_schema"]
+    );
+    let messages = requests[1].json()["messages"].as_array().unwrap().clone();
+    assert!(
+        messages.last().unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .contains("JSON schema")
+    );
+
+    // A provider that refuses a JSON object request: that call asks plainly, and the
+    // next one with the JSON schema it accepts.
+    let server = MockServer::start();
+    server
+        .push(ok(r#"{"title":"T","body":"B"}"#))
+        .push(Reply::json(400, r#"{"error":"json_object unsupported"}"#))
+        .push(ok(GOOD_SUMMARY))
+        .push(ok(GOOD_SUMMARY));
+    let (client, _) = fast_client(&server);
+    for _ in 0..2 {
+        client
+            .chat_structured(&request(), &summary_schema(), limits())
+            .unwrap();
+    }
+    let requests = server.requests();
+    let format = |i: usize| {
+        requests[i]
+            .json()
+            .get("response_format")
+            .map(|f| f["type"].clone())
+    };
+    assert_eq!(
+        [format(0), format(1), format(2), format(3)],
+        [
+            Some(json!("json_schema")),
+            Some(json!("json_object")),
+            None,
+            Some(json!("json_schema"))
+        ]
+    );
+}
+
+/// A call that ends on a reply off the schema says what each attempt got: the format,
+/// the finish reason, the tokens and the paths, never the reply.
+#[test]
+fn a_call_off_the_schema_says_what_each_attempt_got() {
+    let server = MockServer::start();
+    for _ in 0..3 {
+        server.push(ok(r#"{"title":"Secret plan","body":"B"}"#));
+    }
+    let (client, _) = fast_client(&server);
+    let err = client
+        .chat_structured(&request(), &summary_schema(), limits())
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::SchemaMismatch);
+    let attempts: Vec<&str> = err.detail.split(" | ").collect();
+    assert_eq!(attempts.len(), 3, "{}", err.detail);
+    for (i, attempt) in attempts.iter().enumerate() {
+        let format = if i == 0 { "json_schema" } else { "json_object" };
+        assert!(
+            attempt.starts_with(&format!(
+                "attempt {} ({format}, finish_reason stop, ",
+                i + 1
+            )),
+            "{attempt}"
+        );
+        assert!(
+            attempt.ends_with("schema_mismatch: $.key_points: missing"),
+            "{attempt}"
+        );
+    }
+    assert!(!err.detail.contains("Secret plan"));
+}
+
 #[test]
 fn providers_without_json_schema_get_a_json_object_request() {
     let server = MockServer::start();

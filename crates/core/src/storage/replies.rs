@@ -4,8 +4,9 @@
 //! They are derived from the source, so they never outlive what they were made for: they
 //! go with their curation (and so with the source when it is purged), when a run of any
 //! version of the source ends done ([`Library::finish_curation`]), when a curate job of
-//! the source fails for good ([`Library::fail_job`], and the recovery after a crash),
-//! and when the library opens, a week old, if no queued or running job will use them.
+//! the source fails for good ([`Library::fail_job`], and the recovery after a crash)
+//! other than on a bad reply of the model (#342), and when the library opens, a week
+//! old, if no queued or running job will use them.
 //! Nothing here logs them.
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -112,10 +113,21 @@ pub(super) fn forget_unused(conn: &Connection, now: Timestamp) -> Result<usize> 
     )?)
 }
 
+/// Whether the replies of a curate job that failed for good with `error_code` are kept:
+/// it failed on a bad reply of the model (empty, not JSON, off the schema, degenerate),
+/// which is never kept, so a retry by the user asks that request again and reuses the
+/// replies already paid for (#342). They can only serve the same version of the source
+/// with the same provider, model, prompt version and requests (the key), each is checked
+/// again before it is used, and when the library opens they go a week after they were
+/// kept if nobody retried the job ([`forget_unused`]).
+pub(super) fn kept_after(error_code: &str) -> bool {
+    crate::providers::error_code::BAD_CONTENT.contains(&error_code)
+}
+
 /// Forgets the replies kept for the runs of every version of the source of the curate job
-/// `job_id`: it failed for good. Those of the runs of earlier jobs go too, since a run
-/// reuses any reply kept for its version, and a retry by the user must not be failed
-/// again by a reply it would reuse.
+/// `job_id`: it failed for good, other than on a bad reply ([`kept_after`]). Those of the
+/// runs of earlier jobs go too, since a run reuses any reply kept for its version, and a
+/// retry by the user must not be failed again by a reply it would reuse.
 pub(super) fn forget_for_job(conn: &Connection, job_id: Id) -> Result<()> {
     conn.execute(
         "DELETE FROM curation_reply WHERE curation_id IN (

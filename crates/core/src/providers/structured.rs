@@ -9,6 +9,13 @@
 //!    JSON Schema the tasks use);
 //! 3. it is not degenerate: no required string is empty or a placeholder, and the reply
 //!    is not made only of empty strings and zeros.
+//!
+//! One shape is repaired before the schema check, because it loses nothing: a list or an
+//! object written as a JSON string (`"actions": "[{…}]"`), which a model answering off
+//! the schema does (#342). The string is decoded where the schema expects that type and
+//! the content decodes to it; the decoded reply then goes through every check, as if the
+//! model had written it properly. Nothing else is repaired: a missing field is never
+//! filled in, so nothing the model left out is taken as "nothing found".
 
 use serde_json::{Map, Value};
 
@@ -39,9 +46,10 @@ pub fn parse_structured(content: &str, schema: &Value) -> Result<Value, Provider
             "no JSON in reply",
         ));
     }
-    let value: Value = serde_json::from_str(text).map_err(|err| {
+    let mut value: Value = serde_json::from_str(text).map_err(|err| {
         ProviderError::new(ErrorKind::InvalidJson, format!("reply is not JSON: {err}"))
     })?;
+    decode_quoted_json(&mut value, schema);
     let mut mismatches = Vec::new();
     check_schema(&value, schema, "$", &mut mismatches);
     if !mismatches.is_empty() {
@@ -123,6 +131,54 @@ fn type_name(value: &Value) -> &'static str {
 fn type_matches(value: &Value, expected: &str) -> bool {
     let actual = type_name(value);
     actual == expected || (expected == "number" && actual == "integer")
+}
+
+/// The types `schema` allows at its level, if it says.
+fn expected_types(schema: &Map<String, Value>) -> Vec<&str> {
+    match schema.get("type") {
+        Some(Value::String(expected)) => vec![expected.as_str()],
+        Some(Value::Array(types)) => types.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Decodes, in place, a JSON string where `schema` expects an array or an object and
+/// does not allow a string, when the string's content is JSON of an allowed type: the
+/// model quoted a list or an object (#342). Then goes down into the value, decoded or
+/// not, so a quoted list inside a quoted object is decoded too. Anything else is left
+/// as it is, for the schema check to refuse.
+fn decode_quoted_json(value: &mut Value, schema: &Value) {
+    let Some(schema) = schema.as_object() else {
+        return;
+    };
+    let expected = expected_types(schema);
+    if let Value::String(text) = value
+        && !expected.contains(&"string")
+        && let Ok(decoded) = serde_json::from_str::<Value>(text)
+        && matches!(decoded, Value::Array(_) | Value::Object(_))
+        && expected.iter().any(|t| type_matches(&decoded, t))
+    {
+        *value = decoded;
+    }
+    match value {
+        Value::Object(object) => {
+            if let Some(Value::Object(properties)) = schema.get("properties") {
+                for (name, property) in properties {
+                    if let Some(child) = object.get_mut(name) {
+                        decode_quoted_json(child, property);
+                    }
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(item_schema) = schema.get("items") {
+                for item in items {
+                    decode_quoted_json(item, item_schema);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn check_schema(value: &Value, schema: &Value, path: &str, out: &mut Vec<String>) {
@@ -484,6 +540,73 @@ mod tests {
             let reply = json!({"name": bad});
             assert_eq!(degenerate_fields(&reply, &schema), ["$.name"], "{bad}");
         }
+    }
+
+    fn people_schema() -> Value {
+        json!({
+            "type": "object",
+            "required": ["people", "actions"],
+            "properties": {
+                "people": {"type": "array", "items": {
+                    "type": "object",
+                    "required": ["name", "roles"],
+                    "properties": {
+                        "name": {"type": "string"},
+                        "roles": {"type": "array", "items": {"type": "string"}}
+                    }
+                }},
+                "actions": {"type": ["array", "null"], "items": {"type": "string"}}
+            }
+        })
+    }
+
+    /// A list quoted as a JSON string (#342) is decoded, at any depth, and then checked
+    /// as if the model had written it properly.
+    #[test]
+    fn a_list_written_as_a_json_string_is_decoded_and_checked() {
+        let roles = json!(["lead"]).to_string();
+        let people = json!([{"name": "Anna", "roles": roles}]).to_string();
+        let actions = json!(["Send the plan"]).to_string();
+        let reply = json!({"people": people, "actions": actions}).to_string();
+        let value = parse_structured(&reply, &people_schema()).unwrap();
+        assert_eq!(
+            value,
+            json!({"people": [{"name": "Anna", "roles": ["lead"]}], "actions": ["Send the plan"]})
+        );
+        // Decoded, the reply must still match: a wrong item inside is a mismatch.
+        let wrong = json!({"people": json!([{"name": "Anna", "roles": [1]}]).to_string(),
+                           "actions": []});
+        let err = parse_structured(&wrong.to_string(), &people_schema()).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::SchemaMismatch);
+        assert_eq!(
+            err.detail,
+            "$.people[0].roles[0]: expected string, got integer"
+        );
+        // And nothing missing is filled in.
+        let missing = json!({"actions": actions}).to_string();
+        let err = parse_structured(&missing, &people_schema()).unwrap_err();
+        assert_eq!(err.detail, "$.people: missing");
+    }
+
+    #[test]
+    fn only_a_string_holding_json_of_the_expected_type_is_decoded() {
+        // An object where a list is expected stays a string, and a mismatch.
+        let object = json!({"people": json!({"name": "Anna"}).to_string(), "actions": []});
+        let err = parse_structured(&object.to_string(), &people_schema()).unwrap_err();
+        assert_eq!(err.detail, "$.people: expected array, got string");
+        // A string that is not JSON stays a mismatch.
+        let prose = json!({"people": "Anna and Marco", "actions": []});
+        let err = parse_structured(&prose.to_string(), &people_schema()).unwrap_err();
+        assert_eq!(err.detail, "$.people: expected array, got string");
+        // "null" where null is allowed is not a list: still a string, still refused.
+        let null = json!({"people": [], "actions": "null"});
+        let err = parse_structured(&null.to_string(), &people_schema()).unwrap_err();
+        assert_eq!(err.detail, "$.actions: unexpected string");
+        // Where a string is expected, a string that holds JSON is left as it is.
+        let schema = json!({"type": "object", "required": ["note"],
+                            "properties": {"note": {"type": "string"}}});
+        let value = parse_structured(r#"{"note": "[\"a\", \"b\"]"}"#, &schema).unwrap();
+        assert_eq!(value, json!({"note": "[\"a\", \"b\"]"}));
     }
 
     #[test]

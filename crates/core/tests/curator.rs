@@ -835,6 +835,64 @@ fn a_failed_source_has_a_failed_linking_line() {
     }
 }
 
+/// The evaluation keeps the start of each reply that failed its checks, with its source,
+/// part and attempt (#342): its sources are invented.
+#[test]
+fn the_evaluation_keeps_the_start_of_the_replies_off_the_schema() {
+    let (cases, truths) = eval_cases();
+    let inner = truth_responder(&cases, &truths);
+    let sent = AtomicU32::new(0);
+    // The first extraction request answers only its actions.
+    let server = MockServer::start_with(move |request: &Recorded| {
+        if step(request) == "extraction" && sent.fetch_add(1, Ordering::SeqCst) == 0 {
+            return chat(&json!({"actions": []}));
+        }
+        inner(request)
+    });
+    let (_dir, _library, mut client) = configured(&server, 200_000);
+    let bad_replies = eval::BadReplies::default();
+    client.client = client.client.with_bad_reply_hook(bad_replies.hook());
+    let scratch = TempDir::new().unwrap();
+    let options = eval::Options {
+        label: "rust-fake".into(),
+        only: vec!["S23".into()],
+        linking: false,
+        bad_replies: Some(bad_replies),
+        ..eval::Options::default()
+    };
+    let summary = eval::run(&cases, &client, &options, scratch.path(), None, &|_| {}).unwrap();
+    assert_eq!(summary.sources_ok, 1);
+    let lines: Vec<Value> = std::fs::read_to_string(scratch.path().join("bad_replies.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let line = &lines[0];
+    assert_eq!(line["source_id"], "S23");
+    assert_eq!(line["repeat"], 0);
+    assert_eq!(line["task"], "extraction");
+    assert!(
+        line["part"]
+            .as_str()
+            .unwrap()
+            .starts_with("SOURCE (type: meeting"),
+        "{line}"
+    );
+    assert_eq!(line["attempt"], 1);
+    assert_eq!(line["format"], "json_schema");
+    assert_eq!(line["finish_reason"], "stop");
+    assert_eq!(line["tokens_out"], 100);
+    assert_eq!(line["reply_start"], r#"{"actions":[]}"#);
+    assert!(
+        line["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("schema_mismatch: $.people: missing"),
+        "{line}"
+    );
+}
+
 /// A run is resumed whole for a source whose linking failed, or was left out by the run
 /// before (#177): the linking needs the curation, which is not kept. The new lines come
 /// after the old ones, which `evaluate.py score` skips (it takes the last line of each
@@ -1107,24 +1165,25 @@ fn long_meeting(count: usize) -> String {
     text
 }
 
+/// The extraction of a part of [`long_meeting`]: one action per line it holds.
+fn per_line_extraction(request: &Recorded) -> Value {
+    let user = message(request, 1);
+    let actions: Vec<Value> = user
+        .lines()
+        .filter_map(|line| line.split_once("] Altri: ").map(|(_, text)| text))
+        .map(|text| {
+            let quote = text.split(" e lo chiude").next().unwrap();
+            json!({"text": quote, "owner": "Marco", "status": "open", "due_on": null, "evidence": quote, "confidence": 0.8, "project": null})
+        })
+        .collect();
+    json!({"people": [], "decisions": [], "actions": actions, "requirements": [], "open_questions": []})
+}
+
 /// Answers the extraction of a part with one action per line it holds.
 fn per_line_responder(request: &Recorded) -> Reply {
     match step(request).as_str() {
         "assignment" => chat(&no_assignment()),
-        "extraction" => {
-            let user = message(request, 1);
-            let actions: Vec<Value> = user
-                .lines()
-                .filter_map(|line| line.split_once("] Altri: ").map(|(_, text)| text))
-                .map(|text| {
-                    let quote = text.split(" e lo chiude").next().unwrap();
-                    json!({"text": quote, "owner": "Marco", "status": "open", "due_on": null, "evidence": quote, "confidence": 0.8, "project": null})
-                })
-                .collect();
-            chat(
-                &json!({"people": [], "decisions": [], "actions": actions, "requirements": [], "open_questions": []}),
-            )
-        }
+        "extraction" => chat(&per_line_extraction(request)),
         "filter" => chat(&keep_all(request)),
         other => panic!("{other}"),
     }
@@ -1308,6 +1367,173 @@ fn many_candidates_are_judged_in_several_filter_requests() {
         .map(|r| candidates(r)["actions"].as_array().unwrap().len())
         .collect();
     assert_eq!(judged, [51, 9]);
+}
+
+// --- Replies off the schema (#342) ---
+
+/// The lines of the meeting a request reads.
+fn lines_read(request: &Recorded) -> usize {
+    message(request, 1).matches("] Altri: ").count()
+}
+
+/// Only the actions of a reply, the shape a cheaper model answers a long part with now
+/// and then: every other list is missing.
+fn only_actions(reply: &Value) -> Value {
+    json!({"actions": reply["actions"]})
+}
+
+#[test]
+fn a_list_written_as_a_json_string_is_read_as_the_list() {
+    const LINES: usize = 120;
+    let server = MockServer::start_with(|request: &Recorded| {
+        if step(request) == "extraction" && message(request, 1).contains("part 2 of") {
+            let mut reply = per_line_extraction(request);
+            reply["actions"] = json!(reply["actions"].to_string());
+            return chat(&reply);
+        }
+        per_line_responder(request)
+    });
+    let (_dir, _library, client) = configured(&server, 8_000);
+    let source = SourceText::from_text(
+        SourceType::Meeting,
+        "2026-11-04",
+        "it",
+        &long_meeting(LINES),
+    );
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    assert!(curation.parts >= 3, "{} parts", curation.parts);
+    // Every action of part 2 is there, read from the string: nothing asked again.
+    assert_eq!(curation.items().count(), LINES);
+    let extractions = server
+        .requests()
+        .iter()
+        .filter(|r| step(r) == "extraction")
+        .count();
+    assert_eq!(extractions, curation.parts);
+    assert_eq!(curation.halvings, 0);
+}
+
+#[test]
+fn a_part_answered_off_the_schema_is_read_again_in_halves() {
+    const LINES: usize = 120;
+    // The lines of part 2, as first asked: that request is answered with only its
+    // actions, on every attempt; its halves are answered properly.
+    let whole = Arc::new(AtomicU32::new(0));
+    let seen = Arc::clone(&whole);
+    let server = MockServer::start_with(move |request: &Recorded| {
+        if step(request) == "extraction" && message(request, 1).contains("part 2 of") {
+            let lines = u32::try_from(lines_read(request)).unwrap();
+            let _ = seen.compare_exchange(0, lines, Ordering::SeqCst, Ordering::SeqCst);
+            if seen.load(Ordering::SeqCst) == lines {
+                return chat(&only_actions(&per_line_extraction(request)));
+            }
+        }
+        per_line_responder(request)
+    });
+    let (_dir, _library, client) = configured(&server, 8_000);
+    let source = SourceText::from_text(
+        SourceType::Meeting,
+        "2026-11-04",
+        "it",
+        &long_meeting(LINES),
+    );
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    // Nothing lost: the halves found every action of the part.
+    assert_eq!(curation.items().count(), LINES);
+    assert_eq!(curation.halvings, 1);
+    let whole = whole.load(Ordering::SeqCst) as usize;
+    let part_two: Vec<(usize, String)> = server
+        .requests()
+        .iter()
+        .filter(|r| step(r) == "extraction" && message(r, 1).contains("part 2 of"))
+        .map(|r| (lines_read(r), common::llm::format(r)))
+        .collect();
+    // The whole part asked three times, the second and third time with the schema in
+    // the prompt too; then its two halves, with the format the provider accepts.
+    let half = whole / 2;
+    assert_eq!(
+        part_two,
+        [
+            (whole, "json_schema".to_owned()),
+            (whole, "json_object".to_owned()),
+            (whole, "json_object".to_owned()),
+            (half, "json_schema".to_owned()),
+            (whole - half, "json_schema".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn a_part_still_off_the_schema_at_its_smallest_fails_saying_what_each_attempt_got() {
+    let server = MockServer::start_with(|request: &Recorded| {
+        if step(request) == "extraction" && message(request, 1).contains("part 2 of") {
+            return chat(&only_actions(&per_line_extraction(request)));
+        }
+        per_line_responder(request)
+    });
+    let (_dir, _library, client) = configured(&server, 8_000);
+    let source = SourceText::from_text(SourceType::Meeting, "2026-11-04", "it", &long_meeting(120));
+
+    let err = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap_err();
+    assert_eq!(err.code, "schema_mismatch");
+    // The part, then the first half of each half, down to the third halving: three
+    // attempts each.
+    let part_two = server
+        .requests()
+        .iter()
+        .filter(|r| step(r) == "extraction" && message(r, 1).contains("part 2 of"))
+        .count();
+    assert_eq!(
+        part_two,
+        4 * RetryPolicy::default().content_attempts as usize
+    );
+    let missing = "schema_mismatch: $.people: missing; $.decisions: missing; \
+                   $.requirements: missing; $.open_questions: missing";
+    for expected in [
+        "the extraction reply is still not the JSON asked for after halving the request 3 times: ",
+        &format!("attempt 1 (json_schema, finish_reason stop, 500 tokens in, 100 out): {missing}"),
+        &format!("attempt 2 (json_object, finish_reason stop, 500 tokens in, 100 out): {missing}"),
+        &format!("attempt 3 (json_object, finish_reason stop, 500 tokens in, 100 out): {missing}"),
+    ] {
+        assert!(
+            err.detail.contains(expected),
+            "{expected}\nin\n{}",
+            err.detail
+        );
+    }
+    // What the model wrote is not in it.
+    assert!(!err.detail.contains("Marco"), "{}", err.detail);
+}
+
+#[test]
+fn a_filter_answered_off_the_schema_judges_halves_of_the_list() {
+    // A filter of more than twenty candidates answers only its actions (the
+    // requirements are missing); one of fifteen answers properly.
+    let server = MockServer::start_with(|request: &Recorded| {
+        if step(request) == "filter"
+            && candidates(request)["actions"].as_array().unwrap().len() > 20
+        {
+            return chat(&only_actions(&keep_all(request)));
+        }
+        per_line_responder(request)
+    });
+    let (_dir, _library, client) = configured(&server, 100_000);
+    let source = SourceText::from_text(SourceType::Meeting, "2026-11-04", "it", &long_meeting(30));
+
+    let curation = curator::curate(&client, &source, &[], &|_| {}, &|| false).unwrap();
+    assert_eq!(curation.parts, 1);
+    assert_eq!(curation.items().count(), 30);
+    assert!(curation.candidates.iter().all(|c| c.verdict.is_some()));
+    assert_eq!(curation.halvings, 1);
+    let judged: Vec<usize> = server
+        .requests()
+        .iter()
+        .filter(|r| step(r) == "filter")
+        .map(|r| candidates(r)["actions"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(judged, [30, 30, 30, 15, 15]);
 }
 
 // --- Long meetings and the output limit (#140) ---

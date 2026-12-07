@@ -793,7 +793,10 @@ than they can serve:
 - they are deleted when a run of any version of the source ends `done`, in that run's
   transaction, and when a `curate` job of the source fails for good (also after a crash
   on its last attempt): those of the runs of earlier jobs too, since a retry would reuse
-  them;
+  them. Not when it failed on a bad reply of the model (`empty_reply`, `invalid_json`,
+  `schema_mismatch`, `degenerate_output`, #342): that reply is never kept, the others
+  are checked again before use, so *Try again* pays only for what failed and what was
+  not asked yet; if nobody tries again they go a week later, as below;
 - opening the library deletes those older than seven days whose run has no queued or
   running job: a job cancelled and never retried, a run of no job, or keys no request
   makes any more after a new prompt version;

@@ -133,6 +133,8 @@ pub struct ChatReply {
     /// The model that answered, as the provider reports it.
     pub model: Option<String>,
     pub finish_reason: Option<String>,
+    /// The tokens the provider says the reply used, if it says.
+    pub usage: Option<TokenUsage>,
 }
 
 /// A checked structured reply.
@@ -153,6 +155,26 @@ pub struct TokenUsage {
 /// Called with the usage of every chat reply the provider sends, retried and refused
 /// replies included, since they are billed too.
 pub type UsageHook = Arc<dyn Fn(TokenUsage) + Send + Sync>;
+
+/// A structured reply that failed its checks (not JSON, off the schema, degenerate), for
+/// the developer evaluation only ([`super::Client::with_bad_reply_hook`]): it holds what
+/// the model wrote, which in the app comes from the user's sources, so the app never sets
+/// the hook.
+#[derive(Debug)]
+pub struct BadReply<'a> {
+    /// The name of the schema asked for.
+    pub schema: &'a str,
+    /// The attempt of the call, from 1.
+    pub attempt: u32,
+    /// How the reply was asked for: `json_schema`, `json_object` or `prompted`.
+    pub format: &'static str,
+    pub error: &'a ProviderError,
+    pub reply: &'a ChatReply,
+    pub request: &'a ChatRequest,
+}
+
+/// Called with every structured reply that failed its checks; see [`BadReply`].
+pub type BadReplyHook = Arc<dyn Fn(&BadReply<'_>) + Send + Sync>;
 
 /// Called before every chat request; an error refuses the request without sending it.
 /// Used to stop at the monthly budget between the calls of one task.

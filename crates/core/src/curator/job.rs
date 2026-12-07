@@ -659,9 +659,10 @@ impl JobHandler for Curate {
         JobKind::Curate
     }
 
-    /// A bad reply the client already asked again for fails the job for good: the retry
-    /// would reuse the replies kept before it and ask the same request again, most
-    /// likely with the same result.
+    /// A bad reply the client already asked again for, and the curator read again in
+    /// halves where it could, fails the job for good: the retry would reuse the replies
+    /// kept before it and ask the same request again, most likely with the same result.
+    /// Those replies stay kept, so a retry by the user pays only for what failed (#342).
     fn run(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
         self.attempt(job, ctx)
             .map_err(providers::bad_content_is_final)

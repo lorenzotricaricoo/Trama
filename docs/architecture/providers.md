@@ -91,7 +91,7 @@ translates (`locales/<locale>/providers.ftl`).
 | Reply cut at the output limit: `finish_reason` `length` or `max_tokens`, or a reply that spent every output token it was allowed whatever its finish reason (some providers close a cut structured reply and say `stop`) | Asks again with twice the output limit, up to twice, within the model's limit (16,384 tokens when unknown) and the context window; a provider that refuses the larger limit ends the call | `truncated` | no |
 | Content filter or refusal | Stops | `content_filtered` | no |
 | Empty reply | Asks again | `empty_reply` | no for `summarize`, `curate` and `write_page` (below) |
-| Structured reply that isn't JSON, or doesn't match the schema | Asks again | `invalid_json`, `schema_mismatch` | no for `summarize`, `curate` and `write_page` (below) |
+| Structured reply that isn't JSON, or doesn't match the schema | Asks again; after a reply off the schema, with the schema in the prompt too (below) | `invalid_json`, `schema_mismatch` | no for `summarize`, `curate` and `write_page` (below) |
 | Structured reply that matches the schema but is empty or placeholder text | Asks again | `degenerate_output` | no for `summarize`, `curate` and `write_page` (below) |
 | Prompt too long for the context window | Refuses before sending | `context_exceeded` | no |
 | Unknown context window, no model for the task, missing key | Refuses before sending | `limits_unknown`, `no_model_for_task`, `missing_key` | no |
@@ -103,7 +103,9 @@ translates (`locales/<locale>/providers.ftl`).
   `summarize`, `curate` and `write_page` jobs make only structured calls, so a bad reply
   that is still bad after those 3 requests fails the job for good
   (`providers::bad_content_is_final`): running the job again would pay for the same
-  calls with the same prompt.
+  calls with the same prompt. The error's detail then says what each attempt got: the
+  format, the finish reason, the tokens and the check that failed (for a schema, the
+  paths missing or of the wrong type), never the reply (#342).
 - **Timeouts and usage**: a completion that timed out records no usage, since the client
   never reads a reply, though the provider may bill it. That is why a timed-out
   completion is asked again only once.
@@ -117,7 +119,13 @@ translates (`locales/<locale>/providers.ftl`).
 - **Structured output**: a client first asks for `response_format` `json_schema`; if the
   provider refuses it, it falls back to `json_object`, then to a plain request, with the
   schema in the prompt. The client remembers the format that last gave a valid reply and
-  starts from it on its next structured call. Code fences around the JSON are tolerated;
+  starts from it on its next structured call. A reply that is JSON but off the schema is
+  asked again as `json_object`, with the schema in the prompt, for the rest of that call
+  only: some providers take a `json_schema` request without holding the model to it
+  (#342); the format the client remembers changes only when a provider refuses one. A
+  list or an object the model wrote as a JSON string where the schema expects it
+  (`"actions": "[…]"`) is decoded and then checked like any reply; nothing else is
+  repaired, and a missing field is never filled in. Code fences around the JSON are tolerated;
   from a plain request, the first JSON object in the reply is read and the prose around
   it ignored, while a reply that is JSON already (an array, for example) is checked as
   it is.
@@ -213,8 +221,8 @@ the library; `curator::job` runs it all as the `curate` job.
   one candidate per 80 tokens of its output limit. Parts are merged: items with
   overlapping evidence or the same text once, at their highest confidence; people once
   by name; projects at their highest confidence. An extraction or filter still
-  truncated after the client's larger limits is split in half and asked again, up to
-  three times.
+  truncated after the client's larger limits, or still not JSON or off the schema after
+  its attempts (#342), is split in half and asked again, up to three times.
 - **Item projects**: when the source has more than one project, the extraction says
   which project each decision, action, requirement and open question is about (or
   none); with one project, every item goes to it.
