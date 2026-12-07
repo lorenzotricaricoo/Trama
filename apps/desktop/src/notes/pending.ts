@@ -10,7 +10,7 @@
 const writes = new Map<number, Promise<string | undefined>>();
 
 /** Longest wait for those writes: a stuck write must not keep notes from opening, in ms. */
-export const LEFT_SCREEN_WAIT_MS = 3000;
+const LEFT_SCREEN_WAIT_MS = 3000;
 
 /** Records the writes still running for the screen of `entry`, which was just left. */
 export function trackLeftScreen(entry: number, done: Promise<string | undefined>) {

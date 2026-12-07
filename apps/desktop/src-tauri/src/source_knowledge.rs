@@ -12,7 +12,7 @@ use trama_core::knowledge::edits;
 use trama_core::knowledge::views::source::{self, SourceKnowledge};
 use trama_core::storage::{Id, Library};
 
-use crate::command::{CommandResult, parse_id, with_library};
+use crate::command::{CommandResult, parse_id, with_library, with_library_then_sweep};
 use crate::knowledge::undo_id;
 
 /// Everything the meeting page and the note page show of the curator's work on a source:
@@ -38,7 +38,8 @@ pub async fn assign_source_project(
     project_id: String,
 ) -> CommandResult<Option<String>> {
     let (source_id, project_id) = (parse_id(&source_id)?, parse_id(&project_id)?);
-    with_library(app, move |library| {
+    // A second project leaves the source's items to place (#335).
+    with_library_then_sweep(app, move |library| {
         Ok(undo_id(edits::assign(library, source_id, project_id)?))
     })
     .await

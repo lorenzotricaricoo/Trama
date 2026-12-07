@@ -1,0 +1,13 @@
+// Unused files, exports, types and dependencies of the frontend (#275, #278).
+// Knip finds the entry points from the tools' own config: `index.html` and
+// `vite.config.ts` (Vite and Vitest, whose tests and setup file are entries too),
+// `eslint.config.js` and the scripts of `package.json`. Nothing else needs listing.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreIssues": {
+    // Generated from the Rust commands (see docs/development/bindings.md) and checked
+    // against them by a test: it declares every type the commands use, whether or not
+    // the frontend imports it by name.
+    "src/bindings.ts": ["exports", "types"],
+  },
+}

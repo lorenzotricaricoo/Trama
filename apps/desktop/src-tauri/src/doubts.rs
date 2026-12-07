@@ -11,7 +11,7 @@ use trama_core::knowledge::doubts::{self, OtherAnswerInput, ProjectOverridesInpu
 use trama_core::knowledge::views::doubts::{DoubtCardView, cards};
 use trama_core::storage::{Job, JobKind, JobState, Source};
 
-use crate::command::{CommandResult, found, parse_id, with_library};
+use crate::command::{CommandResult, found, parse_id, with_library, with_library_then_sweep};
 use crate::jobs::Core;
 use crate::settings::Settings;
 
@@ -52,7 +52,8 @@ pub async fn answer_doubt(
     other: Option<OtherAnswerInput>,
 ) -> CommandResult<Vec<String>> {
     let id = parse_id(&id)?;
-    with_library(app, move |library| {
+    // An answer may leave a source with several projects: its items are placed (#335).
+    with_library_then_sweep(app, move |library| {
         Ok(ids(doubts::answer(library, id, &option, project, other)?))
     })
     .await

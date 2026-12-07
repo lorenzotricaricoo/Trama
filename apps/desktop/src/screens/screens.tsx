@@ -21,7 +21,7 @@ const PeopleScreen = lazy(() => import('../knowledge/PeopleScreen'));
 const DoubtsScreen = lazy(() => import('../doubts/DoubtsScreen'));
 
 /** Opens a source from a list: a meeting from its start, a note at its top. */
-export function openSource(nav: Navigation, source: SourceRow) {
+function openSource(nav: Navigation, source: SourceRow) {
   if (source.kind === 'meeting') nav.navigate('meeting', source.id);
   else nav.navigate('note', source.id);
 }

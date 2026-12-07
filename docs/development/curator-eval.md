@@ -88,7 +88,7 @@ not measured by those runs, which had no linking step; the example has it now an
 |---|---|
 | `evaluate.py` | Command line: `validate`, `estimate`, `catalog`, `run`, `score`, `cases`, `pages`, `pages-score` |
 | `curator_eval/` | Dataset, prompt building, HTTP client, mock provider, runner, matching, scoring |
-| `prompts/`, `schemas/` | One prompt and one JSON schema per step |
+| `prompts/`, `schemas/` | One prompt and one JSON schema per step; `maintenance` and `placement` (#335, placing the items of a source with several projects) are kept in step with the app but not scored yet: no case has what they read, and the runner has no step for them |
 | `data/projects.json` | The four fictional projects the assignment chooses from |
 | `data/sources/`, `data/truth/` | 26 sources and their ground truth |
 | `data/questions.json` | The questions of the [search evaluation](search-eval.md), checked against the truth by `validate` |

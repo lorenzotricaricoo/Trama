@@ -57,7 +57,7 @@ export function useSourceKnowledge(sourceId: string | undefined, jobs: string) {
 }
 
 /** The label of an item's kind, with the owner of an action: "Action · Giulia R.". */
-export function itemLabel(t: Translate, item: Item, people: readonly Person[]): string {
+function itemLabel(t: Translate, item: Item, people: readonly Person[]): string {
   const kind = t('item-kind', { kind: item.kind });
   const owner = item.ownerId ? people.find((person) => person.id === item.ownerId) : undefined;
   return owner ? `${kind} · ${personName(t, owner)}` : kind;

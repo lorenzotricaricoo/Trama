@@ -98,7 +98,7 @@ What each job of [ci.yml](../../.github/workflows/ci.yml) covers:
 
 | Job | Runs on | Required | Covers |
 |-----|---------|----------|--------|
-| `Frontend` | Linux | yes | format, lint, typecheck, tests and build of the web app, and a warning (never a failure) listing the source files over 800 lines ([`scripts/long-files.py`](../../scripts/long-files.py)) |
+| `Frontend` | Linux | yes | format, lint, typecheck, [knip](https://knip.dev) (unused files, exports, types and dependencies), tests and build of the web app, and a warning (never a failure) listing the source files over 800 lines ([`scripts/long-files.py`](../../scripts/long-files.py)) |
 | `Rust` | Linux | yes | `cargo fmt`, [`cargo machete`](https://github.com/bnjbvr/cargo-machete) (dependencies that no code uses), `clippy` and `test` on the workspace, without the macOS-only code: the audio capture, the Keychain, the system Trash and the ScreenCaptureKit fallback are not built |
 | `Rust (macOS)` | macOS (Apple Silicon) | no | the same, on the target platform, plus `clippy` and the core's tests with the ScreenCaptureKit fallback |
 | `Curator eval` | Linux | no | the curator's test set, unit tests and a run against the mock provider |

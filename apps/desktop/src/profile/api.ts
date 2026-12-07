@@ -1,4 +1,4 @@
-import { commands, type CuratorWelcomePayload } from '../bindings';
+import { commands } from '../bindings';
 import type { Person } from '../knowledge/api';
 
 /**
@@ -50,9 +50,6 @@ export function sameProfile(a: Profile, b: Profile): boolean {
     JSON.stringify(sorted(x.aliases)) === JSON.stringify(sorted(y.aliases))
   );
 }
-
-/** Whether the phase 2 welcome is due (see `src-tauri/src/profile.rs`). */
-export type CuratorWelcome = CuratorWelcomePayload;
 
 export const profileApi = {
   get: () => commands.getProfile(),

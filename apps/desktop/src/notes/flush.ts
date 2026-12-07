@@ -30,7 +30,7 @@ export async function flushAll(): Promise<boolean> {
 export const QUIT_REQUESTED_EVENT = 'quit-requested';
 
 /** After a quit kept the app open, quitting again within this time quits anyway, in ms. */
-export const QUIT_AGAIN_MS = 30_000;
+const QUIT_AGAIN_MS = 30_000;
 
 /**
  * Lets the shell quit only after the open editors have saved.

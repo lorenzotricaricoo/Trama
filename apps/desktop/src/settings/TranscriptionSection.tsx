@@ -25,7 +25,7 @@ import '../ui/controls.css';
  * Languages the transcription model handles (Parakeet v3: 25 European languages), offered
  * as the meeting language. Names come from Intl, in the interface language.
  */
-export const MEETING_LANGUAGES = [
+const MEETING_LANGUAGES = [
   'bg',
   'cs',
   'da',

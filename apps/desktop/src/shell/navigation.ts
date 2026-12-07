@@ -39,7 +39,7 @@ export interface NotePassage {
 }
 
 /** An item to show highlighted on a project or person page, found by the command bar. */
-export interface ItemFocus {
+interface ItemFocus {
   itemId: string;
 }
 

@@ -54,6 +54,7 @@ mod labels;
 pub mod linking;
 pub mod maintain;
 pub mod pages;
+pub mod placement;
 mod prompt;
 pub mod replies;
 mod source;
@@ -122,7 +123,7 @@ pub const PART_TEXT_PERCENT: u32 = 50;
 
 /// How many times a part, a list of filter candidates, of new items to link or of
 /// maintenance candidates is halved after a reply cut at the output limit.
-const MAX_HALVINGS: u32 = 3;
+pub(crate) const MAX_HALVINGS: u32 = 3;
 
 /// A reply still cut at the output limit after the client's raises, and after any
 /// halving, with a detail that names the step: the job fails for good with `truncated`
@@ -1055,7 +1056,7 @@ fn fold_name(text: &str) -> String {
         .join(" ")
 }
 
-fn clamp(confidence: f64) -> f64 {
+pub(crate) fn clamp(confidence: f64) -> f64 {
     if confidence.is_finite() {
         confidence.clamp(0.0, 1.0)
     } else {

@@ -115,10 +115,6 @@
   background: var(--panel);
 }
 
-.set-note {
-  color: var(--faint);
-}
-
 .set-empty {
   margin: 0;
   color: var(--mute);

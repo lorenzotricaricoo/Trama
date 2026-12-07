@@ -11,6 +11,13 @@ describes the conflicting-decisions check, which the pass no longer sends (ADR 0
 it is left as it is so that the prompt version, and the checks the model already made,
 stay valid.
 
+`prompts/placement.txt` and `schemas/placement.schema.json` belong to the read that
+places the items of a source with several projects (#335, version `placement-v1`). The
+app uses them byte for byte too, and they are not scored yet either: no case of the test
+set has a source with several projects and items without one, and the runner has no
+step for this read. Its threshold is the model's review threshold for now
+(`ReviewKind::Placement`).
+
 The summary reports how right the items, assignments and links at or above each model's
 threshold are: the app records every item whatever its confidence (ADR 0010). Under
 "Recorded items" it gives, per model, how many items are recorded and how many are right,
