@@ -1,0 +1,25 @@
+[package]
+name = "trama-mcp"
+description = "Trama's read-only MCP server: forwards an agent's tool calls to the running app's local API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "trama-mcp"
+path = "src/main.rs"
+
+# JSON-RPC written by hand (ADR 0011): no MCP SDK, no async runtime, and never the core,
+# which owns the library (principle A2).
+[dependencies]
+serde_json = "1"
+
+[dev-dependencies]
+# The end-to-end test serves a temporary library with the core's own `serve_connection`.
+tempfile = "3"
+trama-core.workspace = true
+
+[lints]
+workspace = true

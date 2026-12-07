@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Builds Trama.app and the .dmg, signed with a stable identity, and checks the result.
+# trama-mcp is built first and ships in the app (scripts/build-mcp-sidecar.sh).
 #
 #   scripts/bundle-macos.sh            release build
 #   scripts/bundle-macos.sh --debug    debug build (faster, same signature), named
@@ -35,6 +36,14 @@ elif [[ -n "${1:-}" ]]; then
   exit 2
 fi
 
+# SHERPA_ONNX_LIB_DIR makes crates/core/build.rs link the libraries in that folder without
+# checking them. A release links only the pinned, checksum-verified ones.
+if [[ "$PROFILE" == release && -n "${SHERPA_ONNX_LIB_DIR+set}" ]]; then
+  echo "SHERPA_ONNX_LIB_DIR is set: a release must link the pinned, checksum-verified" >&2
+  echo "sherpa-onnx libraries. Unset it and run again (it is for development builds only)." >&2
+  exit 1
+fi
+
 IDENTITY="${TRAMA_SIGNING_IDENTITY:-}"
 if [[ -z "$IDENTITY" && -f "$REPO_ROOT/.signing-identity" ]]; then
   IDENTITY="$(head -n 1 "$REPO_ROOT/.signing-identity")"
@@ -60,6 +69,14 @@ if [[ "$IDENTITY" == "-" ]]; then
   echo "Warning: ad-hoc signature; permissions will not survive the next build." >&2
 fi
 
+# trama-mcp ships inside the app, next to its executable (tauri.bundle.conf.json).
+if [[ "$PROFILE" == debug ]]; then
+  scripts/build-mcp-sidecar.sh --debug
+else
+  scripts/build-mcp-sidecar.sh
+fi
+TAURI_ARGS+=(--config src-tauri/tauri.bundle.conf.json)
+
 APPLE_SIGNING_IDENTITY="$IDENTITY" npx tauri build ${TAURI_ARGS[@]+"${TAURI_ARGS[@]}"} --bundles app,dmg
 
 BUNDLE="$REPO_ROOT/target/$PROFILE/bundle"
@@ -77,12 +94,21 @@ if [[ "$BUNDLE_ID" != "$EXPECTED_ID" ]]; then
   exit 1
 fi
 
+# The MCP server must be in the app, signed with it (docs/development/mcp.md).
+MCP="$APP/Contents/MacOS/trama-mcp"
+if [[ ! -x "$MCP" ]]; then
+  echo "Missing: $MCP (bundle.externalBin in tauri.bundle.conf.json)." >&2
+  exit 1
+fi
+
 codesign --verify --strict --deep "$APP"
+codesign --verify --strict "$MCP"
 echo
 echo "Version:     $APP_VERSION"
 echo "Identifier:  $BUNDLE_ID"
 echo "App:         $APP"
 echo "DMG:         $DMG"
+echo "MCP server:  $MCP"
 echo "Signed by:   $(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)"
 echo "Designated:  $(codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => //p')"
 echo "SHA-256:     $(shasum -a 256 "$DMG" | cut -d ' ' -f 1)"

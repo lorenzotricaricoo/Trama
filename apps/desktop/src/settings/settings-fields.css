@@ -1,0 +1,434 @@
+/* Fields */
+
+.set-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.set-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.set-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.set-field-label {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.set-field-desc {
+  margin: 0;
+  color: var(--mute);
+  font-size: 11.5px;
+}
+
+.set-input {
+  height: 30px;
+  width: 100%;
+  max-width: 360px;
+  box-sizing: border-box;
+  padding: 0 9px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  user-select: text;
+}
+
+.set-row-control .set-input {
+  width: 160px;
+  text-align: end;
+}
+
+.set-input[data-focused] {
+  outline: 2px solid var(--acc);
+  outline-offset: 0;
+}
+
+.set-input[data-disabled] {
+  opacity: 0.5;
+}
+
+.set-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.set-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.set-check-box {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--edge);
+  border-radius: 4px;
+  box-sizing: border-box;
+  font-size: 11px;
+}
+
+.set-check[data-selected] .set-check-box {
+  border-color: transparent;
+  background: var(--acc);
+  color: var(--acc-ink);
+}
+
+.set-check[data-focus-visible] .set-check-box {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+/* Switch on the right of a row, 36×22 as in the prototype */
+
+.set-toggle {
+  outline: none;
+}
+
+.set-switch-track {
+  flex: none;
+  position: relative;
+  width: 36px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--edge);
+  transition: background-color var(--d2);
+}
+
+.set-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: oklch(1 0 0);
+  box-shadow: 0 1px 2px oklch(0 0 0 / 0.25);
+  transition: transform var(--d2) var(--e-out);
+}
+
+.set-toggle[data-selected] .set-switch-track {
+  background: var(--acc);
+}
+
+.set-toggle[data-selected] .set-switch-thumb {
+  transform: translateX(14px);
+}
+
+.set-toggle[data-focus-visible] .set-switch-track {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+.set-toggle[data-disabled] .set-switch-track {
+  opacity: 0.5;
+}
+
+/* Messages */
+
+.set-error,
+.set-warn,
+.set-ok {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.set-error svg,
+.set-warn svg,
+.set-ok svg {
+  flex: none;
+  margin-top: 1px;
+  font-size: 14px;
+}
+
+.set-error {
+  color: var(--ink);
+}
+
+.set-error svg,
+.set-warn svg {
+  color: var(--acc-t);
+}
+
+.set-warn {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--acc-soft);
+  color: var(--ink);
+}
+
+.set-ok {
+  color: var(--mute);
+}
+
+/* Audio recorded before retention existed, waiting for a confirmation */
+
+.set-held p {
+  margin: 0 0 4px;
+}
+
+.set-ok svg {
+  color: var(--acc-t);
+}
+
+.set-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--mute);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.set-chip[data-tone='warn'] {
+  background: var(--acc-soft);
+  color: var(--ink);
+}
+
+.set-credit {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+.set-path {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+}
+
+.set-recording-hint:empty {
+  display: none;
+}
+
+/* Callout under the retention choice */
+
+.set-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--mute);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.set-callout svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--acc-t);
+  font-size: 15px;
+}
+
+.set-callout p {
+  margin: 0;
+}
+
+/* What leaves the Mac */
+
+.set-table {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.set-table-row {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 16px;
+  padding: 10px 14px;
+}
+
+.set-table-row + .set-table-row {
+  border-top: 1px solid var(--line);
+}
+
+.set-table dt {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.set-table dd {
+  margin: 0;
+  color: var(--mute);
+}
+
+/* Where the data is */
+
+.set-pathbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.set-pathbox > svg {
+  flex: none;
+  color: var(--mute);
+  font-size: 16px;
+}
+
+.set-pathbox-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+  cursor: text;
+}
+
+/* A command to copy: all of it shows, broken anywhere, since a cut path would be wrong. */
+.set-pathbox-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Starting over: two rows under the library's folder, and what goes and what stays */
+
+.set-start-over {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.set-tally {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.set-tally-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 12px;
+  line-height: 1.45;
+}
+
+.set-tally-row + .set-tally-row {
+  border-top: 1px solid var(--line);
+}
+
+.set-tally dt {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.set-tally dd {
+  margin: 0;
+  color: var(--mute);
+}
+
+/* Transcription model card and facts */
+
+.set-engine-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.set-engine-ic {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--acc);
+  color: var(--acc-ink);
+  font-size: 22px;
+}
+
+.set-engine-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.set-engine-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.set-engine-spec {
+  color: var(--mute);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.set-engine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.set-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.set-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.set-fact b {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.set-fact span {
+  color: var(--mute);
+  font-size: 11.5px;
+}

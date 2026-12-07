@@ -1,0 +1,323 @@
+//! Which pages exist, which are stale and when their writing is queued.
+
+use super::*;
+
+#[test]
+fn changes_create_the_pages_they_touch_and_queue_one_debounced_job() {
+    let server = MockServer::start();
+    let setup = Setup::new(&server, true);
+    let start = setup.clock.now();
+    let atlas = atlas(&mut setup.lib());
+
+    let library = setup.lib();
+    let page = library
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .expect("the project has a page");
+    assert_eq!(page.stale_since, Some(start));
+    assert!(
+        library
+            .page_for(PageSubject::Person, atlas.giulia)
+            .unwrap()
+            .is_some()
+    );
+    // The user has no page.
+    let me = library.me().unwrap().id;
+    assert!(library.page_for(PageSubject::Person, me).unwrap().is_none());
+
+    let jobs: Vec<Job> = library
+        .active_jobs()
+        .unwrap()
+        .into_iter()
+        .filter(|j| j.kind == JobKind::WritePage)
+        .collect();
+    assert_eq!(jobs.len(), 2, "one per page: {jobs:#?}");
+    let project_job = jobs.iter().find(|j| j.target_id == Some(page.id)).unwrap();
+    assert_eq!(project_job.run_after, start + PAGE_WRITE_DELAY_MS);
+    drop(library);
+
+    // More changes keep pushing it back, up to the longest wait.
+    for minute in 1..=20 {
+        setup.clock.advance(MINUTE);
+        let mut library = setup.lib();
+        library
+            .apply_change(NewChange::update(
+                Actor::User,
+                TargetKind::Project,
+                atlas.project,
+                fields(json!({"description": format!("Portale clienti, giro {minute}")})),
+            ))
+            .unwrap();
+    }
+    let library = setup.lib();
+    let job = library.job(project_job.id).unwrap();
+    assert_eq!(job.state, JobState::Queued);
+    assert_eq!(job.run_after, start + PAGE_WRITE_MAX_DELAY_MS);
+    assert_eq!(
+        library
+            .active_jobs()
+            .unwrap()
+            .iter()
+            .filter(|j| j.target_id == Some(page.id))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn only_the_sections_whose_items_changed_are_rewritten() {
+    let server = MockServer::start_with(|request| chat(&good_reply(request)));
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (runner, events) = setup.start();
+    events.page_written();
+    events.page_written();
+    let page = setup
+        .lib()
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    let first = setup.lib().latest_page_version(page.id).unwrap().unwrap();
+    let requests = server.requests().len();
+
+    // Closing the action changes the state of the project, not its goal.
+    setup
+        .lib()
+        .apply_change(NewChange::close(Actor::User, atlas.action, ItemState::Done))
+        .unwrap();
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    runner.notify();
+    events.page_written();
+    events.page_written();
+
+    let library = setup.lib();
+    let versions = library.page_versions(page.id).unwrap();
+    assert_eq!(versions.len(), 2);
+    let second = &versions[0];
+    assert_eq!(second.number, 2);
+    let project_requests: Vec<Recorded> = server.requests()[requests..]
+        .iter()
+        .filter(|r| request_input(r)["page"]["kind"] == "project")
+        .cloned()
+        .collect();
+    assert_eq!(project_requests.len(), 1);
+    assert_eq!(keys(&project_requests[0]), vec!["state"]);
+    let (before, after) = (parse_body(&first.body), parse_body(&second.body));
+    assert_eq!(before[0], after[0], "the goal is copied");
+    assert_eq!(first.sections["goal"], second.sections["goal"]);
+    assert_ne!(first.sections["state"], second.sections["state"]);
+    // The first version is still there, unchanged.
+    assert_eq!(versions[1], first);
+}
+
+#[test]
+fn without_a_page_writer_the_page_stays_absent_and_nothing_fails() {
+    let server = MockServer::start();
+    let setup = Setup::new(&server, false);
+    let atlas = atlas(&mut setup.lib());
+    let page = {
+        let library = setup.lib();
+        assert!(
+            library
+                .active_jobs()
+                .unwrap()
+                .iter()
+                .all(|j| j.kind != JobKind::WritePage),
+            "nothing is queued without a page writer"
+        );
+        assert!(library.pages_to_write().unwrap().is_empty());
+        library
+            .page_for(PageSubject::Project, atlas.project)
+            .unwrap()
+            .unwrap()
+    };
+    // A job queued anyway (an older build, a model removed since) ends quietly.
+    setup
+        .lib()
+        .enqueue_job(JobKind::WritePage, page.id)
+        .unwrap();
+    let (runner, events) = setup.start();
+    assert_eq!(events.page_written().state, JobState::Done);
+    assert!(server.requests().is_empty());
+    {
+        let library = setup.lib();
+        assert!(library.page_versions(page.id).unwrap().is_empty());
+        assert!(library.page(page.id).unwrap().stale_since.is_some());
+    }
+
+    // Once a writer is chosen, the sweep finds the stale pages.
+    {
+        let mut library = setup.lib();
+        library
+            .set_task_model(ModelTask::PageWriting, setup.provider, WRITER)
+            .unwrap();
+        setup.clock.advance(PAGE_WRITE_DELAY_MS);
+        let due = library.pages_to_write().unwrap();
+        assert!(due.contains(&page.id), "{due:?}");
+    }
+    drop(runner);
+}
+
+#[test]
+fn a_page_whose_facts_are_all_gone_is_written_again_empty() {
+    let server = MockServer::start_with(|request| chat(&good_reply(request)));
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (runner, events) = setup.start();
+    events.page_written();
+    events.page_written();
+    let page = setup
+        .lib()
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    let first = setup.lib().latest_page_version(page.id).unwrap().unwrap();
+    let calls = server.requests().len();
+
+    // The user removes every item of the project: its page has nothing left to say.
+    {
+        let mut library = setup.lib();
+        let items = library
+            .items(&ItemFilter {
+                project_id: Some(atlas.project),
+                ..ItemFilter::default()
+            })
+            .unwrap();
+        assert_eq!(items.len(), 3);
+        for item in items {
+            library
+                .apply_change(NewChange::remove(
+                    Actor::User,
+                    TargetKind::Item,
+                    item.item.id,
+                ))
+                .unwrap();
+        }
+    }
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    runner.notify();
+    assert_eq!(events.page_written().state, JobState::Done);
+    // Giulia's page, whose only action is gone too.
+    assert_eq!(events.page_written().state, JobState::Done);
+
+    let library = setup.lib();
+    let versions = library.page_versions(page.id).unwrap();
+    assert_eq!(versions.len(), 2, "an empty version replaces the last one");
+    let empty = &versions[0];
+    assert_eq!(empty.number, 2);
+    assert!(parse_body(&empty.body).is_empty(), "{}", empty.body);
+    assert!(empty.sections.is_empty());
+    assert!(library.page_citations(empty.id).unwrap().is_empty());
+    // Its history stays, and nothing was asked of the model.
+    assert_eq!(versions[1], first);
+    assert_eq!(server.requests().len(), calls);
+    assert_eq!(library.page(page.id).unwrap().stale_since, None);
+    drop(library);
+
+    // Written once: a later change that leaves it empty adds no version.
+    setup
+        .lib()
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Project,
+            atlas.project,
+            fields(json!({"description": "Portale clienti, in pausa"})),
+        ))
+        .unwrap();
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    runner.notify();
+    assert_eq!(events.page_written().state, JobState::Done);
+    assert_eq!(setup.lib().page_versions(page.id).unwrap().len(), 2);
+    assert_eq!(server.requests().len(), calls);
+}
+
+#[test]
+fn a_page_emptied_by_the_trash_gets_its_sections_back_on_restore_without_the_model() {
+    let server = MockServer::start_with(|request| chat(&good_reply(request)));
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    let (runner, events) = setup.start();
+    events.page_written();
+    events.page_written();
+    let page = setup
+        .lib()
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    let first = setup.lib().latest_page_version(page.id).unwrap().unwrap();
+    assert!(!parse_body(&first.body).is_empty());
+    let calls = server.requests().len();
+
+    // The one meeting behind every item goes to the trash: the page is emptied.
+    let meeting = {
+        let library = setup.lib();
+        let evidence = &library.item(atlas.action).unwrap().evidence[0];
+        library.version(evidence.version_id).unwrap().source_id
+    };
+    {
+        let mut library = setup.lib();
+        library
+            .set_meeting_status(meeting, MeetingStatus::Ready, Some(60_000))
+            .unwrap();
+        library.trash(meeting).unwrap();
+    }
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    runner.notify();
+    assert_eq!(events.page_written().state, JobState::Done);
+    assert_eq!(events.page_written().state, JobState::Done);
+    let emptied = setup.lib().latest_page_version(page.id).unwrap().unwrap();
+    assert!(emptied.body.is_empty(), "{}", emptied.body);
+
+    // Restored, the items come back: the page gets its old sections, copied.
+    setup.lib().restore(meeting).unwrap();
+    setup.clock.advance(PAGE_WRITE_DELAY_MS);
+    runner.notify();
+    assert_eq!(events.page_written().state, JobState::Done);
+    assert_eq!(events.page_written().state, JobState::Done);
+    let library = setup.lib();
+    let versions = library.page_versions(page.id).unwrap();
+    assert_eq!(versions.len(), 3, "{versions:#?}");
+    let back = &versions[0];
+    assert_eq!(back.body, first.body);
+    assert_eq!(back.sections, first.sections);
+    assert_eq!(
+        library.page_citations(back.id).unwrap(),
+        library.page_citations(first.id).unwrap()
+    );
+    assert_eq!(server.requests().len(), calls, "the model was asked");
+}
+
+#[test]
+fn a_change_keeps_the_page_jobs_retry_deadline() {
+    let server = MockServer::start();
+    let setup = Setup::new(&server, true);
+    let atlas = atlas(&mut setup.lib());
+    let mut library = setup.lib();
+    let page = library
+        .page_for(PageSubject::Project, atlas.project)
+        .unwrap()
+        .unwrap();
+    setup.clock.advance(PAGE_WRITE_MAX_DELAY_MS + MINUTE);
+    let job = loop {
+        let next = library.claim_job(&[JobKind::WritePage]).unwrap().unwrap();
+        if next.target_id == Some(page.id) {
+            break next;
+        }
+        library.finish_job(next.id).unwrap();
+    };
+    let retry = library
+        .fail_job(job.id, "network", "private error", true)
+        .unwrap();
+    library
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Project,
+            atlas.project,
+            fields(json!({"description":"A changed description"})),
+        ))
+        .unwrap();
+    assert_eq!(library.job(job.id).unwrap().run_after, retry.run_after);
+}

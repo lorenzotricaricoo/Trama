@@ -1231,6 +1231,26 @@ fn the_metadata_files_macos_writes_beside_the_library_do_not_stop_it() {
     assert!(!root.join("._trama.db").exists());
 }
 
+/// The local API's file (and the one it is written through), left by a crash, is
+/// Trama's own: it does not stop the deletion.
+#[test]
+fn a_local_api_file_left_behind_does_not_stop_it() {
+    let mut setup = Setup::new();
+    fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    for name in [
+        trama_core::api::API_FILE,
+        trama_core::api::API_FILE_TEMPORARY,
+    ] {
+        std::fs::write(root.join(name), br#"{"v":1}"#).unwrap();
+    }
+    let trash = setup.trash();
+    let trashed = setup.library.delete_library(&trash).unwrap().unwrap();
+    assert!(trashed.join("api.json").is_file());
+    assert!(!root.join("api.json").exists());
+    assert!(!root.join("api.json.tmp").exists());
+}
+
 /// The Trash may not say where the folder went: the library is deleted all the same,
 /// and no made-up path is given.
 #[test]

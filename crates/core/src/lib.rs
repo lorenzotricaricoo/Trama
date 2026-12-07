@@ -37,6 +37,7 @@ macro_rules! ts_union {
     };
 }
 
+pub mod api;
 pub mod capture;
 pub mod config;
 pub mod curator;
@@ -51,6 +52,3 @@ pub mod storage;
 pub mod summary;
 pub mod transcription;
 pub mod util;
-
-/// Version of the core library.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -44,6 +44,11 @@ jobs:
       - run: npm test
       - run: npm run build
 
+      # A warning, never a failure: the script always exits 0 (#278).
+      - name: Long source files
+        working-directory: .
+        run: python3 -I scripts/long-files.py
+
   rust:
     name: Rust
     # Linux, so a macOS runner that is not available cannot block a merge. It builds
@@ -129,11 +134,15 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # The ScreenCaptureKit fallback is off by default, so the lines above never build it.
       - run: cargo clippy -p trama-core --all-targets --locked --features screencapturekit -- -D warnings
+      # Its tests too: they link the Swift bridge, whose runtime path `build.rs` sets. The
+      # tests that need audio devices or a permission are `#[ignore]`d, so none runs here.
+      - run: cargo test -p trama-core --locked --features screencapturekit
       - run: cargo test --workspace --locked
 
   # Quality gate of the curator's prompts (ADR 0009): dataset checks, unit tests and
   # a run against the mock provider. Standard library only, no network, no secrets,
-  # a few seconds, so it runs on every pull request. Not a required check.
+  # a few seconds, so it runs on every pull request. A required check of the `Protect main`
+  # ruleset.
   curator-eval:
     name: Curator eval
     runs-on: ubuntu-latest

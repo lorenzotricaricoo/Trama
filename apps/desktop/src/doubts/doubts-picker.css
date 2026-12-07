@@ -1,0 +1,458 @@
+/* ---------- "Yes, but": name, icon and colour of the new project */
+
+.ds-edit {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: ds-rise var(--d3) var(--e-out) both;
+}
+
+@keyframes ds-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.ds-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 12px 0 6px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--panel);
+  transition:
+    border-color var(--d2),
+    box-shadow var(--d2);
+}
+
+.ds-name:focus-within {
+  border-color: var(--acc);
+  box-shadow: 0 0 0 3px var(--acc-soft);
+}
+
+.ds-name .pj-big {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 18px;
+  transition:
+    color var(--d2),
+    background-color var(--d2);
+}
+
+.ds-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  user-select: text;
+}
+
+.pj-pop-icons.ds-icons {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+
+.ds-label-col {
+  margin-top: 12px;
+}
+
+.pj-pop-colors.ds-cols {
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 4px 2px;
+  border-top: 0;
+}
+
+.ds-eacts {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ds-eacts .ds-hint {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- "It's someone else…", "Another project…": the picker (#148) */
+
+.ds-pick-note {
+  margin: -4px 0 0;
+  color: var(--mute);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ds-pick-failed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+.ds-pick-failed svg {
+  flex: none;
+  font-size: 14px;
+}
+
+.ds-search {
+  height: 40px;
+  padding: 0 12px;
+}
+
+.ds-search .ds-input {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.ds-search-ic {
+  flex: none;
+  color: var(--faint);
+  font-size: 16px;
+}
+
+.ds-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ds-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 6px 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--acc-soft);
+  color: var(--acc-t);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.ds-chip svg {
+  font-size: 12px;
+}
+
+.ds-chip[data-hovered] {
+  background: color-mix(in oklch, var(--acc-soft), var(--acc) 14%);
+}
+
+.ds-chip[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
+}
+
+.ds-pick-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -6px;
+  padding: 2px 6px;
+  overflow-y: auto;
+  outline: none;
+}
+
+.ds-pick-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  outline: none;
+}
+
+.ds-pick-item[data-hovered],
+.ds-pick-item[data-focused] {
+  background: var(--panel-2);
+}
+
+.ds-pick-item[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
+
+.ds-pick-item[data-selected] {
+  background: var(--acc-soft);
+}
+
+.ds-pick-item .pj-big {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+
+.ds-pick-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ds-pick-name {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-pick-detail {
+  overflow: hidden;
+  color: var(--mute);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A tick on what is chosen, in a list where several can be. */
+.ds-pick-list[aria-multiselectable='true'] .ds-pick-item::after {
+  content: '';
+  flex: none;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--edge);
+  border-radius: 4px;
+}
+
+.ds-pick-list[aria-multiselectable='true'] .ds-pick-item[data-selected]::after {
+  border-color: var(--acc);
+  background: var(--acc)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+}
+
+.ds-pick-plus {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--edge);
+  border-radius: 50%;
+  color: var(--acc-t);
+  font-size: 13px;
+}
+
+.ds-pick-new .ds-pick-name {
+  color: var(--acc-t);
+}
+
+.ds-pick-empty {
+  padding: 18px 8px;
+  color: var(--mute);
+  font-size: 13px;
+  text-align: center;
+}
+
+.ds-pick-read {
+  flex: 1;
+}
+
+.kbd.ds-kbd-pri {
+  background: oklch(0.2 0.02 270 / 0.16);
+  color: inherit;
+}
+
+/* ---------- Below the stack */
+
+.ds-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: var(--ds-w);
+}
+
+.ds-acts .btn svg {
+  font-size: 14px;
+}
+
+.ds-hint {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--mute);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* ---------- Nothing left */
+
+.ds-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.ds-ok {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--acc);
+  color: var(--acc-ink);
+  font-size: 30px;
+  animation: ds-pop var(--d4) var(--e-spring) both;
+}
+
+.ds-ring {
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--acc);
+  border-radius: 50%;
+  opacity: 0;
+  animation: ds-ring 1.4s var(--e-out) 0.15s both;
+}
+
+.ds-ring2 {
+  animation-delay: 0.42s;
+}
+
+.ds-chk {
+  animation: ds-check var(--d4) var(--e-out) 0.2s both;
+}
+
+@keyframes ds-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes ds-ring {
+  from {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.5);
+  }
+}
+
+@keyframes ds-check {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.ds-et {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  animation: ds-rise var(--d4) var(--e-out) 0.12s both;
+}
+
+.ds-ed {
+  max-width: 380px;
+  margin: 0;
+  color: var(--mute);
+  line-height: 1.5;
+  text-wrap: pretty;
+  animation: ds-rise var(--d4) var(--e-out) 0.18s both;
+}
+
+.ds-ea {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  animation: ds-rise var(--d4) var(--e-out) 0.24s both;
+}
+
+/* The smallest window (800×560): the card, its choices and the buttons under it fit
+   under the title without scrolling. The quotes give way first: they are clipped rather
+   than pushing the choices out of the card. */
+@media (max-height: 600px) {
+  .ds-wrap {
+    padding-block: 4px 8px;
+  }
+
+  .ds-root {
+    --ds-h: 326px;
+    gap: 6px;
+  }
+
+  .ds-face {
+    gap: 7px;
+    padding: 14px 18px;
+    overflow: hidden;
+  }
+
+  .ds-q {
+    font-size: 19px;
+  }
+
+  .ds-np {
+    padding-block: 6px;
+  }
+
+  .ds-ev {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .ds-quote {
+    padding-block: 6px;
+    font-size: 12.5px;
+  }
+
+  .ds-opts {
+    flex: none;
+    gap: 4px;
+  }
+
+  .ds-opt {
+    height: 32px;
+  }
+
+  .ds-acts {
+    gap: 6px;
+  }
+
+  /* No room for the hint: its place keeps Accept at the right end. */
+  .ds-acts > .ds-hint {
+    visibility: hidden;
+  }
+}
