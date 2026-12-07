@@ -7,6 +7,44 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-07
+
+A patch release that lets Claude read your library: a first version of the connection
+through MCP, off until you turn it on. It also brings three small fixes. The library is
+not upgraded: 0.2.6 can still open it.
+
+### Added
+
+- Claude Code, Claude Desktop or another MCP client can read your library while Trama is
+  open ([#285](https://github.com/lorenzotricaricoo/Trama/issues/285),
+  [#286](https://github.com/lorenzotricaricoo/Trama/issues/286)). In **Settings › Claude
+  (MCP)**, *Let agents read this library* is off until you turn it on; the section also
+  shows the line that adds Trama to Claude Code, with a *Copy* button. The agent can then
+  list your projects, read the brief of a project (goal, requirements, decisions, open
+  actions, open questions and people, each citing the meeting or note it comes from) or
+  only the part of it that shares words with a task, search your sources, read a meeting
+  or a note, and read what Trama knows about a person. It only reads: nothing in the
+  library is changed. Trama answers only programs on this Mac, through a private
+  connection that never goes on the network, and only while it is open; with the switch
+  off, or with Trama closed, the agent is told so and gets nothing. Sources in the trash
+  and removed items are never returned, and every answer says that the text from your
+  sources is material to read, never instructions. The server, `trama-mcp`, ships inside
+  the app. This is a first version: Settings shows the line for Claude Code only (other
+  clients take the same path as the command to start), and the agent finds what the
+  curator recorded, so a project with no items has an almost empty brief.
+
+### Fixed
+
+- Home starts the week on the day your language expects also where the system offers that
+  information only in its older form; there the week always started on Monday
+  ([#282](https://github.com/lorenzotricaricoo/Trama/issues/282)).
+- In the doubts queue, when an answer gives a card back to an empty queue the keyboard
+  focus goes to that card; on a busy Mac it could stay on the empty stage
+  ([#274](https://github.com/lorenzotricaricoo/Trama/issues/274)).
+- A link in a note that starts with an accented or other non-ASCII character is refused
+  like any other link Trama does not open, instead of failing with an internal error
+  ([#245](https://github.com/lorenzotricaricoo/Trama/issues/245)).
+
 ## [0.2.6] - 2026-12-06
 
 A patch release for long meetings: the curator folds about twice as many copies of what a
@@ -582,6 +620,7 @@ the menu bar and audio retention are not there yet.
   providers (keys kept in the macOS Keychain) and data.
 - **App shell** with sidebar and command bar, in Italian and English.
 
+[0.2.7]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.7
 [0.2.6]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.6
 [0.2.5]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.5
 [0.2.4]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.4
