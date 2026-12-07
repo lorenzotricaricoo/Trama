@@ -20,6 +20,7 @@ import {
 } from '../bindings';
 import type { Accent, Theme } from '../appearance';
 import { allValues } from '../lib/values';
+import { setRecordShortcut } from '../shell/recordShortcut';
 
 /**
  * The settings commands of the desktop shell (see `src-tauri/src/settings.rs` and
@@ -114,7 +115,12 @@ export const api = {
   /** `null` where agents can't read the library on this platform (Windows for now). */
   agentServer: () => commands.agentServer(),
   setMicrophone: (device: string | null) => commands.setMicrophone(device),
-  setGlobalShortcut: (shortcut: string) => commands.setGlobalShortcut(shortcut),
+  setGlobalShortcut: async (shortcut: string) => {
+    const result = await commands.setGlobalShortcut(shortcut);
+    // The sidebar and the recording window name the shortcut the user chose.
+    setRecordShortcut(shortcut);
+    return result;
+  },
   openAtLogin: () => commands.openAtLogin(),
   setOpenAtLogin: (enabled: boolean) => commands.setOpenAtLogin(enabled),
   inputDevices: () => commands.inputDevices(),

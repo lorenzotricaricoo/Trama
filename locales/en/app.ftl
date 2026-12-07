@@ -21,7 +21,7 @@ record-show-panel = Show the recording window
 
 record-panel-label = Recording window
 record-in-progress = Recording
-# Follows the ⌥⌘R key.
+# Follows the shortcut that starts and stops a recording.
 record-stop-hint = to stop
 record-track-me = Me
 record-track-others = Others

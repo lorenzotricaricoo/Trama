@@ -18,6 +18,7 @@ import { ReadFailed } from '../ui/ReadFailed';
 import { duration, ease } from '../motion';
 import type { NotePassage } from '../shell/navigation';
 import type { ShowNotice } from '../shell/Notice';
+import { modShortcut } from '../shell/shortcuts';
 import { Hint } from '../ui/Hint';
 import { IconButton } from '../ui/IconButton';
 import {
@@ -103,10 +104,10 @@ const MODES: { id: NoteMode; label: string; icon: Icon }[] = [
   { id: 'read', label: 'note-mode-read', icon: EyeIcon },
 ];
 
-const TOOLS: ({ action: FormatAction; label: string; icon: Icon; shortcut?: string } | null)[] = [
+const TOOLS: ({ action: FormatAction; label: string; icon: Icon; key?: string } | null)[] = [
   { action: 'heading', label: 'note-format-heading', icon: TextHIcon },
-  { action: 'bold', label: 'note-format-bold', icon: TextBIcon, shortcut: '⌘B' },
-  { action: 'italic', label: 'note-format-italic', icon: TextItalicIcon, shortcut: '⌘I' },
+  { action: 'bold', label: 'note-format-bold', icon: TextBIcon, key: 'B' },
+  { action: 'italic', label: 'note-format-italic', icon: TextItalicIcon, key: 'I' },
   null,
   { action: 'bullets', label: 'note-format-bullets', icon: ListBulletsIcon },
   { action: 'numbers', label: 'note-format-numbers', icon: ListNumbersIcon },
@@ -436,7 +437,7 @@ export default function NoteScreen({
               <Hint
                 key={tool.action}
                 label={t(tool.label)}
-                shortcut={tool.shortcut}
+                shortcut={tool.key && modShortcut(tool.key)}
                 placement="bottom"
               >
                 <IconButton

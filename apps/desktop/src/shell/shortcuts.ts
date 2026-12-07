@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import type { Translate } from '../i18n/catalogs';
+import { onMac } from '../platform';
+import { keyCombo, MODIFIER_ORDER, type Modifier } from './keyLabels';
 
-/** Keyboard shortcuts of the shell. Labels use the macOS symbols, which are not translated. */
+/** Keyboard shortcuts of the shell. Labels are key names, which are not translated. */
 export type ShortcutId =
   'commandBar' | 'toggleSidebar' | 'settings' | 'back' | 'record' | 'newNote' | 'importNotes';
 
@@ -9,11 +11,6 @@ interface Shortcut {
   /** Shown in hint chips. */
   label: string;
   matches: (event: KeyboardEvent) => boolean;
-}
-
-/** Whether the app runs on macOS, where the shortcuts use ⌘. */
-function onMac(): boolean {
-  return /Mac/.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent);
 }
 
 /** Keys the labels show with their macOS symbol. */
@@ -40,54 +37,64 @@ export function modifierHeld(event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 
   return event.metaKey || event.ctrlKey || event.altKey;
 }
 
-/** The label of the app's modifier with a key: `⌘↵` on macOS, `Ctrl ↵` elsewhere. */
-export function modShortcut(key: string): string {
-  return onMac() ? `⌘${key}` : `Ctrl ${key}`;
+/** The modifier of the app's own shortcuts: ⌘ (`Super`) on macOS, Ctrl elsewhere. */
+function appModifier(): Modifier {
+  return onMac() ? 'Super' : 'Control';
+}
+
+/** The label of the app's modifier with a key: `⌘↵` on macOS, `Ctrl+↵` elsewhere. */
+export function modShortcut(key: string, ...more: Modifier[]): string {
+  return keyCombo([appModifier(), ...more], key);
+}
+
+/** A shortcut of the shell: the app's modifier, maybe ⌥, and a key; its label follows the system. */
+function shortcut(key: string, matches: Shortcut['matches'], ...more: Modifier[]): Shortcut {
+  return {
+    get label() {
+      return modShortcut(key, ...more);
+    },
+    matches,
+  };
 }
 
 export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
-  commandBar: {
-    label: '⌘K',
-    matches: (e) => modPressed(e) && !e.altKey && e.key.toLowerCase() === 'k',
-  },
-  toggleSidebar: {
-    label: '⌘\\',
-    matches: (e) => modPressed(e) && !e.altKey && (e.code === 'Backslash' || e.key === '\\'),
-  },
-  settings: {
-    label: '⌘,',
-    matches: (e) => modPressed(e) && !e.altKey && e.key === ',',
-  },
-  back: {
-    label: '⌘[',
+  commandBar: shortcut('K', (e) => modPressed(e) && !e.altKey && e.key.toLowerCase() === 'k'),
+  toggleSidebar: shortcut(
+    '\\',
+    (e) => modPressed(e) && !e.altKey && (e.code === 'Backslash' || e.key === '\\'),
+  ),
+  settings: shortcut(',', (e) => modPressed(e) && !e.altKey && e.key === ','),
+  back: shortcut(
+    '[',
     // The physical key too: on some layouts (Italian) [ needs ⌥.
-    matches: (e) => modPressed(e) && !e.altKey && (e.key === '[' || e.code === 'BracketLeft'),
-  },
-  record: {
-    label: '⌥⌘R',
+    (e) => modPressed(e) && !e.altKey && (e.key === '[' || e.code === 'BracketLeft'),
+  ),
+  record: shortcut(
+    'R',
     // The physical key: with ⌥ held, macOS turns R into another character.
-    matches: (e) => modPressed(e) && e.altKey && e.code === 'KeyR',
-  },
-  newNote: {
-    label: '⌘N',
+    (e) => modPressed(e) && e.altKey && e.code === 'KeyR',
+    'Alt',
+  ),
+  newNote: shortcut(
+    'N',
     // ⌘N has no editing meaning in text fields, so it acts there too, the editor included.
     // The physical key too, for layouts without Latin letters (Cyrillic, Greek…), but not
     // where another Latin letter sits on it (Dvorak's B).
-    matches: (e) =>
+    (e) =>
       modPressed(e) &&
       !e.altKey &&
       !e.shiftKey &&
       (e.key.toLowerCase() === 'n' || (e.code === 'KeyN' && !/^[a-z]$/i.test(e.key))),
-  },
-  importNotes: {
-    label: '⌘O',
+  ),
+  importNotes: shortcut(
+    'O',
     // Like ⌘N: no editing meaning in text fields, and the physical key on non-Latin layouts.
-    matches: (e) =>
+    (e) =>
       modPressed(e) &&
       !e.altKey &&
       !e.shiftKey &&
       (e.key.toLowerCase() === 'o' || (e.code === 'KeyO' && !/^[a-z]$/i.test(e.key))),
-  },
+  ),
 };
 
 /** Text fields where ⌘[ keeps its editing meaning. */
@@ -135,13 +142,13 @@ export function useShortcuts(
   }, []);
 }
 
-/** Modifiers of a stored shortcut, in order, with their macOS symbols. */
-const MODIFIERS = [
-  { name: 'Control', symbol: '⌃', pressed: (e: KeyboardEvent) => e.ctrlKey },
-  { name: 'Alt', symbol: '⌥', pressed: (e: KeyboardEvent) => e.altKey },
-  { name: 'Shift', symbol: '⇧', pressed: (e: KeyboardEvent) => e.shiftKey },
-  { name: 'Super', symbol: '⌘', pressed: (e: KeyboardEvent) => e.metaKey },
-] as const;
+/** Whether each modifier of a stored shortcut is held in a key event. */
+const PRESSED: Record<Modifier, (e: KeyboardEvent) => boolean> = {
+  Control: (e) => e.ctrlKey,
+  Alt: (e) => e.altKey,
+  Shift: (e) => e.shiftKey,
+  Super: (e) => e.metaKey,
+};
 
 const PUNCTUATION: Record<string, string> = {
   Minus: '-',
@@ -167,19 +174,19 @@ export function shortcutFromEvent(event: KeyboardEvent): string | null {
     code === 'Space' ||
     code in PUNCTUATION;
   if (!isKey) return null;
-  const modifiers = MODIFIERS.filter((m) => m.pressed(event)).map((m) => m.name);
+  const modifiers = MODIFIER_ORDER.filter((m) => PRESSED[m](event));
   return [...modifiers, code].join('+');
 }
 
-/** A stored shortcut written with the macOS symbols, for example ⌥⌘R. */
+/** A stored shortcut as the keys of this system name it: ⌥⌘R on macOS, Ctrl+Alt+R elsewhere. */
 export function formatShortcut(shortcut: string, t: Translate): string {
   const parts = shortcut.split('+');
   const key = parts.pop() ?? '';
-  const symbols = MODIFIERS.filter((m) => parts.includes(m.name)).map((m) => m.symbol);
+  const modifiers = MODIFIER_ORDER.filter((m) => parts.includes(m));
   const label =
     key.match(/^Key([A-Z])$/)?.[1] ??
     key.match(/^Digit([0-9])$/)?.[1] ??
     PUNCTUATION[key] ??
     (key === 'Space' ? t('settings-key-space') : key);
-  return [...symbols, label].join('');
+  return keyCombo(modifiers, label);
 }

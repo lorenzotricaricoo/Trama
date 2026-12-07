@@ -6,6 +6,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { loadAppearance } from './appearance';
+import { applyPlatform } from './platform';
 import './app.css';
 import { negotiateLocale } from './i18n/catalogs';
 import { I18nProvider } from './i18n/I18nProvider';
@@ -13,12 +14,15 @@ import { requestedLocales } from './i18n/locale';
 import { onboardingApi } from './onboarding/api';
 import { resumeStep } from './onboarding/steps';
 import { profileApi } from './profile/api';
+import { loadRecordShortcut } from './shell/recordShortcut';
 import { RecordingPanel } from './recording/RecordingPanel';
 
 const root = document.getElementById('root');
 if (!root) {
   throw new Error('Missing #root element');
 }
+
+applyPlatform();
 
 // The recording panel is a window of its own on the same page (see `recording.rs`).
 const panel = isTauri() && getCurrentWindow().label === 'recording';
@@ -46,11 +50,12 @@ async function loadCuratorWelcome() {
   }
 }
 
-// The language, the appearance, the onboarding and the welcome are read before the first
+// The language, the appearance, the recording shortcut, the onboarding and the welcome are read before the first
 // render, so nothing flashes.
-const [requested, , onboarding, curatorWelcome] = await Promise.all([
+const [requested, , , onboarding, curatorWelcome] = await Promise.all([
   requestedLocales(),
   loadAppearance(),
+  loadRecordShortcut(),
   loadOnboarding(),
   loadCuratorWelcome(),
 ]);

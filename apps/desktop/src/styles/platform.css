@@ -1,0 +1,64 @@
+/*
+ * The window chrome of the systems other than macOS. The styles above are drawn for macOS: a
+ * transparent title bar with the traffic lights over the sidebar, and vibrancy behind a
+ * transparent page. On Windows and Linux the window has its own title bar and is opaque.
+ * `data-platform` is set on <html> once at start (see `platform.ts`); nothing here applies on
+ * macOS.
+ */
+
+/* No vibrancy to show through: the page is the frame. */
+:root:is([data-platform='windows'], [data-platform='linux']),
+:root:is([data-platform='windows'], [data-platform='linux']) body {
+  background: var(--frame);
+}
+
+/* No title bar drawn by the page, so no drag strip (it is not rendered either). */
+:root:is([data-platform='windows'], [data-platform='linux']) .titlebar {
+  display: none;
+}
+
+/* No traffic lights: the sidebar toggle sits at the top, in line with the rows below it. */
+:root:is([data-platform='windows'], [data-platform='linux']) .side-head,
+:root:is([data-platform='windows'], [data-platform='linux']) .app[data-collapsed] .side-head {
+  height: 40px;
+}
+
+:root:is([data-platform='windows'], [data-platform='linux']) .side-toggle {
+  transform: none;
+}
+
+/* Collapsed: centred in the narrow column, at the same height. */
+:root:is([data-platform='windows'], [data-platform='linux']) .app[data-collapsed] .side-toggle {
+  transform: translateX(23px);
+}
+
+/*
+ * The recording window is transparent and undecorated, which on Windows has no shadow: it is
+ * opaque, square and drawn with a visible border, so it stands out over the call behind it.
+ */
+:root:is([data-platform='windows'], [data-platform='linux']).rec-window,
+:root:is([data-platform='windows'], [data-platform='linux']).rec-window body {
+  background: var(--pop);
+}
+
+:root:is([data-platform='windows'], [data-platform='linux']) .rec,
+:root:is([data-platform='windows'], [data-platform='linux']) .rec-pill {
+  border-radius: 0;
+  border-color: color-mix(in oklab, var(--fink) 40%, transparent);
+}
+
+/*
+ * "Ctrl+Alt+R" is longer than "⌥⌘R": beside it the label of the record button was cut
+ * ("Record meet…"). The label comes first: the hint shows when both fit on the line (a
+ * shorter shortcut), otherwise it wraps to a second line that the height of one line clips.
+ * The 9px are the button's vertical padding (`.side-rec` in shell.css).
+ */
+:root:is([data-platform='windows'], [data-platform='linux']) .side-rec {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  max-height: calc(1lh + 2 * 9px);
+}
+
+:root:is([data-platform='windows'], [data-platform='linux']) .side-rec .side-label {
+  flex: 1 0 auto;
+}
