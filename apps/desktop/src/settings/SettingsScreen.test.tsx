@@ -1001,7 +1001,16 @@ const SETTINGS_CODES = [
   'backup_failed',
 ];
 const WARNINGS = ['library_maybe_synced', 'library_exists'];
-const NOTICES = ['settings_reset', 'settings_unreadable', 'library_unavailable', 'library_failed'];
+const NOTICES = [
+  'settings_reset',
+  'settings_unreadable',
+  'library_unavailable',
+  'library_failed',
+  'library_newer',
+  'library_locked',
+  'library_backup_failed',
+  'library_damaged',
+];
 
 describe('error messages', () => {
   it.each(SUPPORTED_LOCALES)('has a message for every code in %s', (locale) => {

@@ -1683,10 +1683,25 @@ export type StartupNotice = {
 	code: StartupNoticeCode,
 	/**  The folder or file it is about. */
 	path: string | null,
+	/**
+	 *  The library open instead (`library_unavailable`): the user must see where new
+	 *  meetings go.
+	 */
+	openLibrary: string | null,
+	/**
+	 *  The schema version the library was written with, and the newest this Trama reads
+	 *  (`library_newer`).
+	 */
+	found: number | null,
+	supported: number | null,
+	/**  The newest backup's file name (`library_damaged`), when there is one. */
+	backup: string | null,
+	/**  The backups folder (`library_damaged`, `library_backup_failed`). */
+	backupsDir: string | null,
 };
 
 /**  A problem found at start (`trama_core::config::config_notice`). */
-export type StartupNoticeCode = "settings_reset" | "settings_unreadable" | "library_unavailable" | "library_failed";
+export type StartupNoticeCode = "settings_reset" | "settings_unreadable" | "library_unavailable" | "library_failed" | "library_newer" | "library_locked" | "library_backup_failed" | "library_damaged";
 
 /**  The newest summary of a source as the frontend sees it. */
 export type SummaryPayload = {

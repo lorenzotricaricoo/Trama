@@ -55,6 +55,17 @@ pub struct StartupNotice {
     pub code: &'static str,
     /// The folder or file it is about.
     pub path: Option<String>,
+    /// The library open instead (`library_unavailable`): the user must see where new
+    /// meetings go.
+    pub open_library: Option<String>,
+    /// The schema version the library was written with, and the newest this Trama reads
+    /// (`library_newer`).
+    pub found: Option<u32>,
+    pub supported: Option<u32>,
+    /// The newest backup's file name (`library_damaged`), when there is one.
+    pub backup: Option<String>,
+    /// The backups folder (`library_damaged`, `library_backup_failed`).
+    pub backups_dir: Option<String>,
 }
 
 impl StartupNotice {
@@ -62,6 +73,11 @@ impl StartupNotice {
         Self {
             code,
             path: path.map(path_text),
+            open_library: None,
+            found: None,
+            supported: None,
+            backup: None,
+            backups_dir: None,
         }
     }
 }

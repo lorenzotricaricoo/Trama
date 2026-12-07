@@ -434,9 +434,18 @@ settings-error-model-panicked = The download stopped because of an error in Tram
 settings-error-capture-no-input-device = No microphone is connected.
 settings-error-capture-device-open-failed = The microphone list can't be read right now.
 
-## Problems found at start ($path: the folder or file)
+## Problems found at start ($path: the folder or file; $openLibrary: the library open instead;
+## $found, $supported: schema versions; $backup: the newest backup's file name, or none;
+## $backupsDir: the backups folder)
 
 settings-notice-settings-reset = The settings file couldn't be read, so the defaults are in use. The damaged file is kept next to it as settings.json.corrupt.
 settings-notice-settings-unreadable = The settings file couldn't be read, so the defaults are in use. Changes aren't saved, so that the file is not overwritten: check { $path }.
-settings-notice-library-unavailable = The library in { $path } couldn't be opened, so Trama opened the default library. Connect its disk or check its permissions, then restart Trama.
-settings-notice-library-failed = No library could be opened in { $path }. Check that the disk is connected and that you can write to it, then restart Trama.
+settings-notice-library-unavailable = Trama couldn't open your library in { $path }: its disk isn't connected, or Trama can't read or write that folder. Meetings you record now go to the default library, in { $openLibrary }. Connect the disk or check the folder's permissions, then restart Trama.
+settings-notice-library-failed = No library could be opened in { $path }, so nothing can be recorded. Check that the disk is connected and that you can write to it, then restart Trama.
+settings-notice-library-newer = The library in { $path } was saved by a newer version of Trama (library version { $found }; this version reads up to { $supported }). It wasn't opened, and no other library was opened in its place. Update Trama, then open it again.
+settings-notice-library-locked = The library in { $path } is open in another Trama. It wasn't opened here, and no other library was opened in its place. Close the other Trama, then restart this one.
+settings-notice-library-backup-failed = The library in { $path } needs an update, and Trama first copies it to { $backupsDir }. The copy couldn't be written, so the library was left as it was and isn't open. Free some space on the disk or check that you can write to that folder, then restart Trama.
+settings-notice-library-damaged = { $backup ->
+    [none] The library in { $path } is damaged, so Trama didn't open it and changed nothing in it. There is no backup to restore in { $backupsDir }. Don't delete the folder: make a copy of it before you try anything else.
+   *[other] The library in { $path } is damaged, so Trama didn't open it and changed nothing in it. Restore the newest backup, { $backup }, from { $backupsDir }: quit Trama, move trama.db, trama.db-wal and trama.db-shm out of the library folder, copy the backup there and rename it trama.db, then open Trama.
+}

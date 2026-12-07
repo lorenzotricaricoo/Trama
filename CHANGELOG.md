@@ -41,6 +41,25 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Fixed
 
+- When your library can't be opened, Trama now says why and what to do, and never starts
+  working in another library without telling you
+  ([#368](https://github.com/lorenzotricaricoo/Trama/issues/368)). Until now every
+  problem gave the same advice, to connect the disk, and Trama quietly opened its default
+  library, so new meetings could be recorded in the wrong place. Now:
+  - if the library's disk is not connected, or its folder can't be read or written, Trama
+    opens the default library as before, and the message names it, so you know where new
+    meetings go;
+  - if a newer version of Trama saved the library, if another Trama has it open, or if
+    the copy Trama makes before updating a library could not be written, no library is
+    opened and the message tells you to update Trama, close the other one, or free some
+    space;
+  - Trama now checks the library quickly each time it opens it. A damaged library is
+    left exactly as it is, and the message names your newest backup and where it is,
+    with how to put it back.
+
+  The message stays at the top of the window until you close it, and again at the top of
+  Settings.
+
 - On Windows, *Settings › Data and privacy › Library › Delete the library…* now works
   ([#352](https://github.com/lorenzotricaricoo/Trama/issues/352)). It failed with an
   "access denied" error and left the library as it was. The library folder now goes to

@@ -84,6 +84,16 @@ pub enum StorageError {
     )]
     MigrationBackupFailed(#[source] Box<StorageError>),
 
+    /// The database failed the quick check run when the library is opened (`problem` is
+    /// the first thing SQLite found), so nothing was migrated nor written. `newest_backup`
+    /// is the newest backup in the backups folder given to [`crate::storage::OpenOptions`],
+    /// if any.
+    #[error("the library's database is damaged: {problem}")]
+    Damaged {
+        problem: String,
+        newest_backup: Option<PathBuf>,
+    },
+
     /// A stored value does not match the schema (a bug or a damaged database).
     #[error("corrupt value in the library: {0}")]
     Corrupt(String),
@@ -128,6 +138,7 @@ impl StorageError {
             Self::BackupRunning => "backup_running".into(),
             Self::BackupDamaged(_) => "backup_damaged".into(),
             Self::MigrationBackupFailed(err) => format!("migration_backup_failed:{}", err.code()),
+            Self::Damaged { .. } => "damaged".into(),
             Self::Corrupt(_) => "corrupt".into(),
             Self::Sqlite(rusqlite::Error::QueryReturnedNoRows) => "sqlite:no_rows".into(),
             Self::Sqlite(err) => err
@@ -143,4 +154,61 @@ impl StorageError {
             id: id.to_string(),
         }
     }
+
+    /// Why opening a library failed, for the app to tell the user what to do
+    /// ([`OpenFailure`]). Decided from the kind of error and SQLite's result code, never
+    /// from a message.
+    pub fn open_failure(&self) -> OpenFailure {
+        use rusqlite::ErrorCode;
+        match self {
+            Self::NewerSchema { found, supported } => OpenFailure::NewerSchema {
+                found: *found,
+                supported: *supported,
+            },
+            Self::Locked(_) => OpenFailure::Locked,
+            Self::MigrationBackupFailed(_) => OpenFailure::MigrationBackupFailed,
+            Self::Damaged { newest_backup, .. } => OpenFailure::Damaged {
+                newest_backup: newest_backup.clone(),
+            },
+            // A folder that can't be made or a lock file that can't be written: the disk
+            // is gone, or the folder is not the user's to write.
+            Self::Io(_) => OpenFailure::Unavailable,
+            Self::Sqlite(err) => match err.sqlite_error_code() {
+                // Found before the quick check could run, by the first read.
+                Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => {
+                    OpenFailure::Damaged {
+                        newest_backup: None,
+                    }
+                }
+                Some(
+                    ErrorCode::CannotOpen
+                    | ErrorCode::PermissionDenied
+                    | ErrorCode::ReadOnly
+                    | ErrorCode::SystemIoFailure,
+                ) => OpenFailure::Unavailable,
+                _ => OpenFailure::Other,
+            },
+            _ => OpenFailure::Other,
+        }
+    }
+}
+
+/// Why a library could not be opened ([`StorageError::open_failure`]): each says what the
+/// user can do about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenFailure {
+    /// A newer Trama wrote it: update Trama.
+    NewerSchema { found: u32, supported: u32 },
+    /// Another Trama has it open: close that one.
+    Locked,
+    /// The folder or its disk is not there, or can't be read or written: connect the disk
+    /// or check the permissions.
+    Unavailable,
+    /// It needed an upgrade, and the copy taken first could not be written, so it was left
+    /// as it was: free some space, or check the backups folder.
+    MigrationBackupFailed,
+    /// The database is damaged: restore a backup, the newest one if known.
+    Damaged { newest_backup: Option<PathBuf> },
+    /// Anything else.
+    Other,
 }

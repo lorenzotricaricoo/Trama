@@ -434,9 +434,18 @@ settings-error-model-panicked = Il download si è fermato per un errore di Trama
 settings-error-capture-no-input-device = Nessun microfono collegato.
 settings-error-capture-device-open-failed = L'elenco dei microfoni non si può leggere ora.
 
-## Problemi trovati all'avvio ($path: la cartella o il file)
+## Problemi trovati all'avvio ($path: la cartella o il file; $openLibrary: la libreria aperta al
+## suo posto; $found, $supported: versioni dello schema; $backup: il nome del backup più recente,
+## o none; $backupsDir: la cartella dei backup)
 
 settings-notice-settings-reset = Non è stato possibile leggere il file delle impostazioni, quindi sono in uso quelle predefinite. Il file danneggiato è conservato accanto come settings.json.corrupt.
 settings-notice-settings-unreadable = Non è stato possibile leggere il file delle impostazioni, quindi sono in uso quelle predefinite. Le modifiche non vengono salvate, per non sovrascrivere il file: controlla { $path }.
-settings-notice-library-unavailable = Non è stato possibile aprire la libreria in { $path }, quindi Trama ha aperto quella predefinita. Collega il suo disco o controlla i permessi, poi riavvia Trama.
-settings-notice-library-failed = Non è stato possibile aprire nessuna libreria in { $path }. Controlla che il disco sia collegato e che tu possa scriverci, poi riavvia Trama.
+settings-notice-library-unavailable = Trama non è riuscita ad aprire la tua libreria in { $path }: il suo disco non è collegato, oppure Trama non può leggere o scrivere in quella cartella. Le riunioni che registri ora vanno nella libreria predefinita, in { $openLibrary }. Collega il disco o controlla i permessi della cartella, poi riavvia Trama.
+settings-notice-library-failed = Non è stato possibile aprire nessuna libreria in { $path }, quindi non si può registrare. Controlla che il disco sia collegato e che tu possa scriverci, poi riavvia Trama.
+settings-notice-library-newer = La libreria in { $path } è stata salvata da una versione più recente di Trama (versione della libreria { $found }; questa versione legge fino alla { $supported }). Non è stata aperta, e nessun’altra libreria è stata aperta al suo posto. Aggiorna Trama, poi riaprila.
+settings-notice-library-locked = La libreria in { $path } è aperta in un’altra Trama. Qui non è stata aperta, e nessun’altra libreria è stata aperta al suo posto. Chiudi l’altra Trama, poi riavvia questa.
+settings-notice-library-backup-failed = La libreria in { $path } va aggiornata, e prima Trama ne fa una copia in { $backupsDir }. La copia non è stata scritta, quindi la libreria è rimasta com’era e non è aperta. Libera spazio sul disco o controlla di poter scrivere in quella cartella, poi riavvia Trama.
+settings-notice-library-damaged = { $backup ->
+    [none] La libreria in { $path } è danneggiata: Trama non l’ha aperta e non vi ha cambiato nulla. In { $backupsDir } non c’è nessun backup da ripristinare. Non eliminare la cartella: fanne una copia prima di provare qualsiasi altra cosa.
+   *[other] La libreria in { $path } è danneggiata: Trama non l’ha aperta e non vi ha cambiato nulla. Ripristina il backup più recente, { $backup }, che trovi in { $backupsDir }: chiudi Trama, sposta trama.db, trama.db-wal e trama.db-shm fuori dalla cartella della libreria, copiaci il backup e rinominalo trama.db, poi apri Trama.
+}

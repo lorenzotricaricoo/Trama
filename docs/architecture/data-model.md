@@ -536,12 +536,50 @@ in development. Debug builds also read `TRAMA_FAKE_PERMISSIONS=<microphone>,<sys
 (for example `not_determined,unknown`), so the onboarding can be tried without touching
 the real macOS permissions.
 
-A chosen library that can't be opened at start (a disconnected disk, no permission, a
-newer version of Trama, another copy of Trama using it) never stops Trama: it opens the
-default library instead and tells the user (`library_unavailable`); the chosen location
-stays saved and is tried again at the next start. If no library opens, Trama still
-starts and says so (`library_failed`). With `TRAMA_LIBRARY` there is no fallback, so
-development never touches the real library.
+### When a library does not open
+
+A library that can't be opened at start never stops Trama, and Trama never opens another
+one in silence ([#368](https://github.com/lorenzotricaricoo/Trama/issues/368)). The core
+tells the reasons apart (`StorageError::open_failure`, from the kind of error and SQLite's
+result code, never from a message), and each has a startup notice that says what happened
+and what to do:
+
+| Reason | Notice | What Trama does | What the user is told to do |
+|--------|--------|-----------------|-----------------------------|
+| The folder or its disk is not there, or can't be read or written | `library_unavailable` | Opens the default library instead; the notice names both libraries, so the user knows where new meetings go | Connect the disk or check the permissions, then restart |
+| A newer Trama wrote it (`NewerSchema`, with both versions) | `library_newer` | Opens no library | Update Trama |
+| Another Trama has it open (`Locked`) | `library_locked` | Opens no library | Close the other Trama, then restart |
+| The backup before a migration could not be written (`MigrationBackupFailed`) | `library_backup_failed` | Opens no library; the database stays at its old version | Free some space or check the backups folder, then restart |
+| The database failed its quick check (`Damaged`) | `library_damaged` | Opens no library, and writes nothing to it | Restore the newest backup, named with its folder (by hand: see [Backups](#the-library)) |
+| Anything else, or the default library is not there either | `library_failed` | Opens no library | Check the disk, then restart |
+
+Only a library that is not there is swapped for the default: the user can't do anything
+about it from Trama, and the default library is where the user's meetings went before a
+location was chosen. For every other reason the user must act on *that* library, and
+working in another one meanwhile would scatter meetings across two libraries; the daily
+backups of the other library would also push the last good copies of the chosen one out
+of the backups folder, which all libraries share. With no library open nothing can be
+recorded (every command answers `storage`), so recording can't start anywhere the user
+has not seen. When the default library is the one chosen, or is the fallback and does not
+open either, its own reason is shown the same way.
+
+The notices stay above the screens until the user closes them, unlike the short notices
+at the bottom of the window, and Settings shows them again at the top, even when no
+library is open. The chosen location stays saved and is tried again at the next start.
+With `TRAMA_LIBRARY` there is no fallback, so development never touches the real library.
+
+**The quick check at open**: before anything writes to the database (the switch to WAL,
+the backup before a migration, the migrations, the repairs of a start), SQLite's
+`PRAGMA quick_check` runs on it through a read-only connection of its own, which can't
+change the file nor fold the write-ahead log into it when it closes. A database that fails
+it, or is not a database at all, is `Damaged`: nothing is migrated nor written, the lock is
+released, and the error names the newest backup in the backups folder (every backup there
+passed its own `integrity_check` when it was written). A backup's name does not say which
+library it came from, so after the user changed libraries the newest copy may be of
+another one; the notice gives its date in the name. `quick_check` checks every page,
+table and index but not that each index matches its table, which the full
+`integrity_check` adds; on a library of 120 MB, mostly text and its search index, both took
+about half a second, and a library of ordinary size takes milliseconds.
 
 ## Search
 
