@@ -110,10 +110,10 @@ the baseline with the links.
 | change_over_time | 7 | 14% | 14% | 0% | 0% | 6 | 14% | 14% | 0% |
 | owner | 5 | 7% | 7% | 0% | 0% | 4 | 20% | 20% | 0% |
 | open_question | 4 | 45% | 45% | 0% | 0% | 1 | 57% | 57% | 0% |
-| person | 3 | 42% | 42% | 0% | 0% | 1 | 58% | 58% | 12% |
+| person | 3 | 36% | 36% | 25% | 25% | 1 | 56% | 56% | 25% |
 | paraphrase | 5 | 0% | 0% | - | - | 5 | 0% | 0% | - |
 | unanswerable | 6 | - | - | - | - | 6 | - | - | - |
-| all with an answer | 33 | 19% | 19% | 10% | 10% | 23 | 24% | 24% | 12% |
+| all with an answer | 33 | 19% | 19% | 15% | 15% | 23 | 24% | 24% | 15% |
 
 ### Content words, any of them
 
@@ -124,14 +124,14 @@ the baseline with the links.
 | change_over_time | 7 | 75% | 86% | 70% | 82% | 0 | 75% | 89% | 82% |
 | owner | 5 | 75% | 75% | 77% | 88% | 0 | 95% | 95% | 86% |
 | open_question | 4 | 95% | 95% | 75% | 86% | 0 | 95% | 95% | 86% |
-| person | 3 | 50% | 67% | 33% | 29% | 0 | 67% | 83% | 37% |
+| person | 3 | 47% | 64% | 44% | 40% | 0 | 67% | 83% | 43% |
 | paraphrase | 5 | 30% | 55% | 94% | 93% | 0 | 30% | 65% | 92% |
 | unanswerable | 6 | - | - | - | - | 0 | - | - | - |
-| all with an answer | 33 | 71% | 80% | 75% | 82% | 0 | 76% | 87% | 82% |
+| all with an answer | 33 | 71% | 79% | 76% | 83% | 0 | 76% | 87% | 83% |
 
 ### By kind of result
 
-Of what the 33 answerable questions expect (43 items, 8 people, 45 sources), how much is in
+Of what the 33 answerable questions expect (43 items, 8 people, 44 sources), how much is in
 the first results of its kind:
 
 | form | kind of result | in the first 5 | in the first 10 | links: first 10 |
@@ -141,10 +141,10 @@ the first results of its kind:
 | as typed | sources | 3 | 3 | 4 |
 | all words | items | 8 | 8 | 10 |
 | all words | people | 2 | 2 | 3 |
-| all words | sources | 8 | 8 | 10 |
+| all words | sources | 7 | 7 | 9 |
 | any word | items | 29 | 32 | 35 |
 | any word | people | 3 | 3 | 6 |
-| any word | sources | 37 | 43 | 44 |
+| any word | sources | 36 | 42 | 43 |
 
 ### Unanswerable questions
 
@@ -159,7 +159,7 @@ the first results of its kind:
 - The library is small. With 26 sources, the first 10 are 38% of them by chance, so the
   recall of sources at 10 says little; the first 5 and the items say more. A real library
   has hundreds of sources and thousands of items, and noise there will be higher.
-- With 1 to 3 expected results in a list of 10, noise cannot be low: the 82% of "any word"
+- With 1 to 3 expected results in a list of 10, noise cannot be low: the 83% of "any word"
   mostly says that 10 results were returned, not that the right ones are far down. Recall
   at 5 says more about it.
 - The wording of the items is that of the truth, short and clean. A model records them
@@ -239,17 +239,17 @@ The cut of half the words does not tell these from a real answer.
 ## What the numbers say
 
 - Most of what full-text fails to find in this set is a matter of how the question becomes a
-  search, not of meaning: from 5% (as typed) to 19% (all content words) to 80% (any word) of
+  search, not of meaning: from 5% (as typed) to 19% (all content words) to 79% (any word) of
   what is expected in the first 10, with the same index. Stop words, `OR` and ranking are
   decisions about the query, and none of them needs a model.
 - With the query decided, what remains missing is of four kinds: word forms ("punti" and
   "punto"), words that live in another record (the project of an item, the role of a
   person), links the data does not have (a decision that changes a requirement), and wording
   with nothing in common (Q33, the English question). The set has 5 paraphrases; with any
-  word they get 55% at 10 against 80% for the questions with an answer, and the group is
+  word they get 55% at 10 against 79% for the questions with an answer, and the group is
   too small to say more.
-- The links add 7 points of recall at 10 (80% to 87%) and none of noise. They help the
-  owners (95% against 75% at 5), the questions about a person (83% against 67%) and, once, a change over
+- The links add 8 points of recall at 10 (79% to 87%) and none of noise. They help the
+  owners (95% against 75% at 5), the questions about a person (83% against 64%) and, once, a change over
   time (89% against 86%); they cannot bring what the data does not link.
 - A question with no answer gets results from every form that is not as strict as the
   command bar. What would tell them apart (a cut on the score, on the words, on a distance)
@@ -299,13 +299,13 @@ those of #287; "links" is the baseline with the links.
 | form | recall@5 | recall@10 | noise@5 | noise@10 | items in first 5 | items in first 10 | links: recall@10 | unanswerable: nothing back | unanswerable: nothing with half the words |
 |---|---|---|---|---|---|---|---|---|---|
 | question as typed (every word) | 5% | 5% | 0% | 0% | 2 of 43 | 2 of 43 | 6% | 6 of 6 | 6 of 6 |
-| content words, all of them | 19% | 19% | 10% | 10% | 8 of 43 | 8 of 43 | 24% | 6 of 6 | 6 of 6 |
-| content words, any of them (merged in the test) | 71% | 80% | 75% | 82% | 29 of 43 | 32 of 43 | 87% | 0 of 6 | 2 of 6 |
-| (a) core, any word, `bm25` | 68% | 80% | 81% | 89% | 28 of 43 | 31 of 43 | 86% | 0 of 6 | 1 of 6 |
-| **(b) (a) without stop words, the default** | **70%** | **82%** | **75%** | **82%** | **30 of 43** | **33 of 43** | **89%** | **0 of 6** | **2 of 6** |
-| (c) (b) + word forms, final vowel only | 71% | 81% | 76% | 84% | 29 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
-| (c) (b) + word forms, cut to 6 | 74% | 81% | 76% | 84% | 30 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
-| (c) (b) + word forms, cut to 5 | 77% | 81% | 75% | 84% | 30 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
+| content words, all of them | 19% | 19% | 15% | 15% | 8 of 43 | 8 of 43 | 24% | 6 of 6 | 6 of 6 |
+| content words, any of them (merged in the test) | 71% | 79% | 76% | 83% | 29 of 43 | 32 of 43 | 87% | 0 of 6 | 2 of 6 |
+| (a) core, any word, `bm25` | 68% | 80% | 82% | 89% | 28 of 43 | 31 of 43 | 86% | 0 of 6 | 1 of 6 |
+| **(b) (a) without stop words, the default** | **70%** | **82%** | **76%** | **83%** | **30 of 43** | **33 of 43** | **89%** | **0 of 6** | **2 of 6** |
+| (c) (b) + word forms, final vowel only | 71% | 81% | 77% | 85% | 29 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
+| (c) (b) + word forms, cut to 6 | 73% | 81% | 77% | 85% | 30 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
+| (c) (b) + word forms, cut to 5 | 76% | 81% | 76% | 85% | 30 of 43 | 33 of 43 | 89% | 0 of 6 | 2 of 6 |
 | (d) (b) + titles first, removed (commit `4edd120`) | 70% | 82% | 75% | 82% | 30 of 43 | 33 of 43 | 86% | 0 of 6 | 2 of 6 |
 
 The default (b), by kind of question:
@@ -317,13 +317,15 @@ The default (b), by kind of question:
 | change_over_time | 7 | 75% | 89% | 70% | 82% | 0 | 75% | 93% | 81% |
 | owner | 5 | 68% | 75% | 79% | 88% | 0 | 88% | 95% | 86% |
 | open_question | 4 | 95% | 95% | 75% | 86% | 0 | 95% | 95% | 86% |
-| person | 3 | 67% | 67% | 27% | 30% | 0 | 83% | 83% | 37% |
+| person | 3 | 64% | 64% | 38% | 41% | 0 | 83% | 83% | 43% |
 | paraphrase | 5 | 30% | 55% | 94% | 93% | 0 | 30% | 55% | 93% |
 | unanswerable | 6 | - | - | - | - | 0 | - | - | - |
-| all with an answer | 33 | 70% | 82% | 75% | 82% | 0 | 75% | 89% | 82% |
+| all with an answer | 33 | 70% | 82% | 76% | 83% | 0 | 75% | 89% | 83% |
 
 Of what the 33 questions expect, with (b): items 30 of 43 in the first 5 and 33 in the first
-10 (36 with the links), people 3 and 3 of 8 (6), sources 35 and 43 of 45 (44).
+10 (36 with the links), people 3 and 3 of 8 (6), sources 34 and 42 of 44 (43).
+The row (d) is as measured at its commit, before Q26 was corrected: its noise is one point
+lower than it would be now.
 
 What each variant changes, question by question (recall at 5, then at 10). A change carried
 by one or two questions of 33 is within what a different wording of the same questions
@@ -341,16 +343,16 @@ would move, and is read as noise here:
 ### What the numbers say
 
 - **The core's `bm25` does what the merge in the test did.** With the same words, (b) and the
-  stand-in of #287 are within 2 points everywhere (70% against 71% at 5, 82% against 80% at
-  10, the same noise), and they differ on 8 questions, 4 each way. The 80% that #287
+  stand-in of #287 are within 3 points everywhere (70% against 71% at 5, 82% against 79% at
+  10, the same noise), and they differ on 8 questions, 4 each way. The 79% that #287
   measured was not an artefact of the merge.
 - **Stop words matter for the ranking, not for what is found.** (a) finds about as much at 10
-  (80%) but ranks worse: the noise at 10 goes from 82% to 89%, and 4 questions lose an
+  (80%) but ranks worse: the noise at 10 goes from 83% to 89%, and 4 questions lose an
   expected result from the first 5 or 10. `bm25` gives a common word a small weight, not
   none, and a short text that has only "di" and "il" still comes up. (b) is the default.
 - **Word forms move results into the first 5, and cost a little at 10.** Cut to 5, they raise
-  recall at 5 from 70% to 77% and lower it at 10 from 82% to 81%, with 2 points more noise
-  at 10; the items found do not change (30 and 33 of 43), the gain is in sources (35 to 39
+  recall at 5 from 70% to 76% and lower it at 10 from 82% to 81%, with 2 points more noise
+  at 10; the items found do not change (30 and 33 of 43), the gain is in sources (34 to 38
   in the first 5). Q03 ("stimava") brings the transcript that says "la stima" into the
   first 5; Q15
   ("punti") does not find `S04-d1` ("un punto") any better, because "punt" also matches
@@ -441,24 +443,24 @@ every kind (items, people, projects, sources).
 | queries | form | recall@5 | recall@10 (union: all read) | noise@5 | noise@10 (union: all read) | items found of 43 | results to read per question | answerable with nothing back | unanswerable: nothing back |
 |---|---|---|---|---|---|---|---|---|---|
 | the question | every word (search box) | 5% | 5% | 0% | 0% | 2 | 0.2 | 30 of 33 | 6 of 6 |
-| the question | any word (b) | 70% | 82% | 75% | 82% | 33 | 18.5 | 0 of 33 | 0 of 6 |
-| Haiku | first query, every word (search box) | 25% | 25% | 31% | 31% | 10 | 1.0 | 18 of 33 | 6 of 6 |
-| Haiku | first query, any word (b) | 80% | 85% | 73% | 81% | 34 | 17.7 | 0 of 33 | 0 of 6 |
-| Haiku | all queries, any word (b), union | - | 87% | - | 86% | 35 | 22.1 | 0 of 33 | 0 of 6 |
-| Sonnet | first query, every word (search box) | 19% | 19% | 29% | 29% | 8 | 0.7 | 20 of 33 | 5 of 6 |
-| Sonnet | first query, any word (b) | 79% | 84% | 73% | 82% | 33 | 18.1 | 0 of 33 | 0 of 6 |
-| Sonnet | all queries, any word (b), union | - | 92% | - | 82% | 39 | 22.0 | 0 of 33 | 0 of 6 |
+| the question | any word (b) | 70% | 82% | 76% | 83% | 33 | 18.5 | 0 of 33 | 0 of 6 |
+| Haiku | first query, every word (search box) | 24% | 24% | 35% | 35% | 10 | 1.0 | 18 of 33 | 6 of 6 |
+| Haiku | first query, any word (b) | 79% | 85% | 74% | 82% | 34 | 17.7 | 0 of 33 | 0 of 6 |
+| Haiku | all queries, any word (b), union | - | 86% | - | 87% | 35 | 22.1 | 0 of 33 | 0 of 6 |
+| Sonnet | first query, every word (search box) | 18% | 18% | 33% | 33% | 8 | 0.7 | 20 of 33 | 5 of 6 |
+| Sonnet | first query, any word (b) | 78% | 84% | 74% | 83% | 33 | 18.1 | 0 of 33 | 0 of 6 |
+| Sonnet | all queries, any word (b), union | - | 92% | - | 83% | 39 | 22.0 | 0 of 33 | 0 of 6 |
 
 - **Key words move results into the first 5.** The first query of either model, with any
-  word, has 79% to 80% of what is expected in the first 5, against 70% for the question
-  itself, with a little less noise (73% against 75%). In the first 10 the gain is 2 to 3
+  word, has 78% to 79% of what is expected in the first 5, against 70% for the question
+  itself, with a little less noise (74% against 76%). In the first 10 the gain is 2 to 3
   points (84% and 85% against 82%), about one question: noise.
 - **Key words are not enough for the search box.** Every word of the first query must
-  match, and 18 (Haiku) and 20 (Sonnet) of the 33 questions get nothing back: 25% and 19%
+  match, and 18 (Haiku) and 20 (Sonnet) of the 33 questions get nothing back: 24% and 18%
   of what is expected, against 5% for the question as typed. An agent's key words still
   include words the record does not have.
 - **More queries find more, and cost more reading.** Reading the first 10 of every query
-  raises what is found to 87% (Haiku) and 92% (Sonnet), 35 and 39 of 43 items, for about 22
+  raises what is found to 86% (Haiku) and 92% (Sonnet), 35 and 39 of 43 items, for about 22
   results per question instead of 18. Part of that is reading more, not searching better:
   this measure does not say what the question itself would find if read to 22 results.
   Sonnet's one extra query adds more than Haiku's two (several of Haiku's are the first
@@ -475,7 +477,7 @@ Expected results that no form finds, in what each form reads (without the links)
   the links find them.
 - Q21: `S23-d6` ("L'invito lo manda il customer care di Valmora"). It shares "invito" with
   the queries, and the items about the portal and its customers rank above it.
-- Q26 (`S15-a1`), Q27 (`S22-a5`): an action owned by the person asked about, whose name is
+- Q26 (`S21-a7`), Q27 (`S22-a5`): an action owned by the person asked about, whose name is
   not in the text of the action; the links find them.
 - Q28: Elena Sartori, who follows the IT of Valmora. The role of a person is not indexed.
   "IT" was first dropped as the English stop word "it"; a word in capitals is now kept,
@@ -497,13 +499,13 @@ migration that fills it for every library. Not done.
 For the `task_brief` and `search` of the MCP server ([ADR 0011](https://github.com/lorenzotricaricoo/Trama/blob/docs/adr-0011-mcp-server/docs/adr/0011-mcp-server.md)):
 
 - The any-word search is the mode to wire. On the question as asked it finds what the
-  merge by hand of #287 found (82% in the first 10 against 80%, the same noise), in one
+  merge by hand of #287 found (82% in the first 10 against 79%, the same noise), in one
   query instead of one per word. On a model's key words the search box fails one question
   in two.
 - An agent that writes its own key words does better than the question itself in the first
-  5 (79% to 80% against 70%), and about the same in the first 10. Searching two or three
-  times and reading everything reaches 87% to 92%, at about 22 results to read per
-  question, with 82% to 86% of them noise.
+  5 (78% to 79% against 70%), and about the same in the first 10. Searching two or three
+  times and reading everything reaches 86% to 92%, at about 22 results to read per
+  question, with 83% to 87% of them noise.
 - What remains missed by every form is mostly knowledge kept in another record (the owner
   of an action, the role of a person), which the links recover in part, and one word form.
 - Limits: two models, one run each, one prompt; no second round in which the agent reads
