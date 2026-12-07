@@ -21,7 +21,7 @@ record-show-panel = Mostra la finestra di registrazione
 
 record-panel-label = Finestra di registrazione
 record-in-progress = Registrazione in corso
-# Segue il tasto ⌥⌘R.
+# Segue la scorciatoia che avvia e ferma una registrazione.
 record-stop-hint = per fermare
 record-track-me = Io
 record-track-others = Altri

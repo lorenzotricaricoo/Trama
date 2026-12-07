@@ -328,7 +328,9 @@ export function Onboarding({
               <Button className="onb-skip-btn" onPress={finish}>
                 {t('onboarding-skip')}
               </Button>
-              <p className="onb-skip-hint">{t('onboarding-skip-hint')}</p>
+              <p className="onb-skip-hint">
+                {t('onboarding-skip-hint', { shortcut: SHORTCUTS.commandBar.label })}
+              </p>
             </div>
           )}
         </nav>

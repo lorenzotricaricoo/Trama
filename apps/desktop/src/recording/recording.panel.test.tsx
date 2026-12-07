@@ -1,8 +1,10 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { I18nProvider } from '../i18n/I18nProvider';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { meterFill } from './format';
 import { RecordingPanel } from './RecordingPanel';
 import { commands, emit } from '../test/core';
+import { resetRecordShortcut, setRecordShortcut } from '../shell/recordShortcut';
 import { formatClock } from '../i18n/dates';
 import { core, MEETING_ID, renderWith, resetCore } from './recording.fixtures';
 
@@ -10,6 +12,15 @@ vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreM
 vi.mock('@tauri-apps/api/event', () => import('../test/core').then((m) => m.eventModule));
 
 beforeEach(resetCore);
+beforeEach(resetRecordShortcut);
+
+function renderWithContainer() {
+  return render(
+    <I18nProvider locale="en">
+      <RecordingPanel />
+    </I18nProvider>,
+  );
+}
 
 describe('Recording panel', () => {
   beforeEach(() => {
@@ -25,6 +36,17 @@ describe('Recording panel', () => {
     await waitFor(() =>
       expect(screen.queryByText(/No sound from the microphone/)).not.toBeInTheDocument(),
     );
+  });
+
+  it('names the shortcut the user chose to stop, and follows a change', async () => {
+    const { container } = renderWithContainer();
+    const hint = () => container.querySelector('.rec-stophint .kbd');
+    await screen.findByRole('timer');
+    expect(hint()).toHaveTextContent('⌥⌘R');
+    act(() => setRecordShortcut('Control+Shift+Digit1'));
+    expect(hint()).toHaveTextContent('⌃⇧1');
+    act(() => setRecordShortcut(''));
+    expect(hint()).not.toBeInTheDocument();
   });
 
   it('shrinks to a pill and stops', async () => {

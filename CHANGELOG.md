@@ -39,6 +39,15 @@ release ([releasing](docs/development/releasing.md)).
   Backups**, with when each was made and why, and *Back up now* makes one at once.
   Restoring a copy comes in a later version.
 
+### Changed
+
+- Shortcuts and the window frame now fit the system
+  ([#355](https://github.com/lorenzotricaricoo/Trama/issues/355)). On Windows, hints name
+  the keys as Windows does ("Ctrl+K", "Ctrl+Alt+R", "Win") instead of the Mac symbols; the
+  sidebar and the recording window show the recording shortcut you chose in Settings rather
+  than always the default one; and the window no longer keeps room and a drag strip for the
+  Mac's traffic lights, with an opaque background. On a Mac nothing changes.
+
 ### Fixed
 
 - On Windows, *Settings › Data and privacy › Library › Delete the library…* now works

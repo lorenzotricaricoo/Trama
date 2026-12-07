@@ -145,6 +145,22 @@ describe('App shell', () => {
     expect(commandBar()).not.toBeInTheDocument();
   });
 
+  it('keeps the drag strip of the transparent title bar on macOS only', () => {
+    const mac = renderApp();
+    expect(mac.container.querySelector('.titlebar')).toBeInTheDocument();
+    mac.unmount();
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
+    const windows = renderApp();
+    expect(windows.container.querySelector('.titlebar')).not.toBeInTheDocument();
+  });
+
+  it('names the shortcuts with the keys of the platform', () => {
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
+    const { container } = renderApp();
+    expect(container.querySelector('.side-search .side-kbd')).toHaveTextContent('Ctrl+K');
+    expect(container.querySelector('.side-rec .side-kbd')).toHaveTextContent('Ctrl+Alt+R');
+  });
+
   it('uses Ctrl instead of ⌘ on other platforms', async () => {
     Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
     renderApp();

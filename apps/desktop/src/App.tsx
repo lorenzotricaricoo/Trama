@@ -35,7 +35,9 @@ import {
   useMenuState,
   useShellActions,
 } from './shell/actions';
+import { useRecordShortcutLabel } from './shell/recordShortcut';
 import { SHORTCUTS } from './shell/shortcuts';
+import { onMac } from './platform';
 import { Sidebar } from './shell/Sidebar';
 import { TopBar } from './shell/TopBar';
 import { useShellEvents } from './shell/useShellEvents';
@@ -116,6 +118,7 @@ function Shell({
   startedOver?: StartedOver | null;
 }) {
   const { t } = useI18n();
+  const recordShortcut = useRecordShortcutLabel();
   useThemeClasses();
   const { reduceMotion } = useAppearance();
   const nav = useNavigation();
@@ -289,7 +292,7 @@ function Shell({
       group: 'actions',
       label: recordLabel,
       icon: RecordIcon,
-      shortcut: SHORTCUTS.record.label,
+      shortcut: recordShortcut ?? undefined,
       run: record,
     },
     {
@@ -354,8 +357,9 @@ function Shell({
   return (
     <MotionConfig reducedMotion={reduceMotion ? 'always' : 'user'}>
       <div className="app" data-collapsed={collapsed || undefined}>
-        {/* The content extends under the transparent title bar; this strip moves the window. */}
-        <div className="titlebar" data-tauri-drag-region />
+        {/* On macOS the content extends under the transparent title bar; this strip moves the
+            window. Elsewhere the window has its own title bar. */}
+        {onMac() && <div className="titlebar" data-tauri-drag-region />}
         <Sidebar
           active={navItemOf(nav.screen)}
           activeProjectId={nav.projectId}

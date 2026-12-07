@@ -6,7 +6,8 @@ import { Button } from 'react-aria-components';
 import { useAppearance } from '../appearance';
 import { useI18n } from '../i18n/I18nProvider';
 import { duration, ease } from '../motion';
-import { SHORTCUTS, useShortcuts } from '../shell/shortcuts';
+import { useRecordShortcutLabel, loadRecordShortcut } from '../shell/recordShortcut';
+import { useShortcuts } from '../shell/shortcuts';
 import { ArrowsOutSimpleIcon } from '../ui/icons';
 import { useThemeClasses } from '../useThemeClasses';
 import {
@@ -64,6 +65,7 @@ type Warnings = Partial<Record<TrackSource, string>>;
  */
 export function RecordingPanel() {
   const { t } = useI18n();
+  const recordShortcut = useRecordShortcutLabel();
   useThemeClasses();
   const { reduceMotion } = useAppearance();
   const { status, receivedAt } = useRecordingState();
@@ -95,6 +97,12 @@ export function RecordingPanel() {
   // late) is dropped; one is shown only while nothing runs.
   if (failure && meetingId && failure.meetingId !== meetingId) setFailure(null);
   const failed = failure && !status ? failure : null;
+
+  // The shortcut may be changed in the main window while this one stays open.
+  useEffect(() => {
+    window.addEventListener('focus', loadRecordShortcut);
+    return () => window.removeEventListener('focus', loadRecordShortcut);
+  }, []);
 
   // The panel shows above a transparent window: no page background.
   useEffect(() => {
@@ -337,7 +345,7 @@ export function RecordingPanel() {
           <span className="rec-live" aria-hidden />
           <span data-tauri-drag-region>{t('record-in-progress')}</span>
           <span className="rec-stophint" data-tauri-drag-region>
-            <kbd className="kbd">{SHORTCUTS.record.label}</kbd>
+            {recordShortcut && <kbd className="kbd">{recordShortcut}</kbd>}
             {t('record-stop-hint')}
           </span>
         </div>

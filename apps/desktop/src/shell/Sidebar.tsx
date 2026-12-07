@@ -9,6 +9,7 @@ import { spring } from '../motion';
 import { Hint } from '../ui/Hint';
 import { MagnifyingGlassIcon, SidebarSimpleIcon, WarningIcon } from '../ui/icons';
 import { NAV_ITEMS, type NavItem } from './navigation';
+import { useRecordShortcutLabel } from './recordShortcut';
 import { SHORTCUTS } from './shortcuts';
 
 interface SidebarProps {
@@ -69,6 +70,7 @@ export function Sidebar({
   onCommandBar,
 }: SidebarProps) {
   const { t } = useI18n();
+  const recordShortcut = useRecordShortcutLabel();
   const toggleLabel = collapsed ? t('sidebar-expand') : t('sidebar-collapse');
 
   // On a project listed here, that project is the current item rather than Projects.
@@ -139,7 +141,7 @@ export function Sidebar({
         </Hint>
         <Hint
           label={recording ? t('record-stop-meeting') : t('record-meeting')}
-          shortcut={SHORTCUTS.record.label}
+          shortcut={recordShortcut ?? undefined}
           isDisabled={!collapsed && !recording}
         >
           <Button
@@ -150,9 +152,11 @@ export function Sidebar({
           >
             <span className="side-recdot" aria-hidden />
             <span className="side-label">{recording ? recording.label : t('record-meeting')}</span>
-            <kbd className="kbd side-kbd" aria-hidden>
-              {SHORTCUTS.record.label}
-            </kbd>
+            {recordShortcut && (
+              <kbd className="kbd side-kbd" aria-hidden>
+                {recordShortcut}
+              </kbd>
+            )}
           </Button>
         </Hint>
         <nav className="side-nav" aria-label={t('nav-label')} onKeyDown={onNavKeyDown}>
