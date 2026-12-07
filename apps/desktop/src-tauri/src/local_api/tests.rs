@@ -334,7 +334,13 @@ fn a_connection_over_the_cap_is_closed() {
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     let _ = third.write_all(b"{\"v\":1,\"method\":\"list_projects\"}\n");
-    assert_eq!(read_to_end(&mut third), 0);
+    // Closed with the request unread: the stream ends, or the system reports the
+    // unread request as a reset (Linux does when the request arrived first).
+    let mut answer = Vec::new();
+    if let Err(err) = third.read_to_end(&mut answer) {
+        assert_eq!(err.kind(), std::io::ErrorKind::ConnectionReset, "{err}");
+    }
+    assert!(answer.is_empty());
 
     // One closes: there is room again.
     drop(first);
