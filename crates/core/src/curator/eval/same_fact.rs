@@ -14,13 +14,17 @@
 //! or names an id the request does not have, and the client asks it again as any bad reply.
 //! One `same_fact` line per request goes to `<out>/answers.jsonl`, with its tokens, cost
 //! and time; a request already answered there is not asked again, so a run is resumed with
-//! the same `--out`. Before each request, the run stops if its cost could pass the budget.
+//! the same `--out` (and the same version, `--context` and `--max-output`: a folder asked
+//! otherwise is refused). Before each request, the run stops if its cost could pass the
+//! budget, which counts what the folder's earlier requests cost too.
 //!
 //! [`fold_answers`] then folds, with no call, each "yes" through the checks of the copies
 //! step (`copies::replay`, as `curator_refold --copies` replays them): the
 //! pairs answered yes are joined into groups (two pairs that share an item are one group),
-//! each group with the lowest confidence of its yes answers, and the groups go through the
-//! checks as a reply of the copies step would, over the items left after the step. One
+//! each group with the lowest confidence of its yes answers; a group with two items that
+//! were answered "no" is not folded (`conflicting`), since each pair is judged alone. The
+//! other groups go through the checks as a reply of the copies step would, over the items
+//! left after the step. One
 //! `same_fact_fold` line per source and repeat whose requests were all answered goes to
 //! `<out>/folds.jsonl`: the groups, the copies folded and those a check refused, with the
 //! check. `evaluate.py same-fact` scores both files against the truth.
@@ -354,6 +358,9 @@ pub struct Asked {
     pub pairs: usize,
     /// The cost of the requests asked, as the meter read it.
     pub spent: f64,
+    /// The cost of the requests of earlier runs on the folder (the `cost_usd` of its
+    /// lines): the budget covers the folder, not one run.
+    pub spent_before: f64,
     /// What [`plan`] left without a request.
     pub without_pairs: usize,
     pub left_out: usize,
@@ -410,9 +417,11 @@ pub fn ask(
         model.limits(),
     )
     .map_err(std::io::Error::other)?;
+    check_resume(&earlier, &plan, &options.label, &out.join(ANSWERS))?;
     let mut done = Asked {
         without_pairs: plan.without_pairs,
         left_out: plan.left_out,
+        spent_before: spent(&earlier),
         ..Asked::default()
     };
     let answered: HashSet<String> = last_lines(&earlier)
@@ -443,16 +452,12 @@ pub fn ask(
         }
         if let Some(cap) = options.budget {
             let could_cost = cap.cost(batch.tokens_in, batch.output);
-            if done.spent + could_cost > cap.max_cost {
+            let spent = done.spent_before + done.spent;
+            if spent + could_cost > cap.max_cost {
                 done.left_for_budget += 1;
                 log(&format!(
-                    "{} {} repeat {} batch {}: left, it could cost {could_cost:.4} USD and {:.4} of {} are spent",
-                    batch.run_model,
-                    batch.source_id,
-                    batch.repeat,
-                    batch.batch,
-                    done.spent,
-                    cap.max_cost
+                    "{} {} repeat {} batch {}: left, it could cost {could_cost:.4} USD and {spent:.4} of {} are spent in the folder",
+                    batch.run_model, batch.source_id, batch.repeat, batch.batch, cap.max_cost
                 ));
                 continue;
             }
@@ -519,6 +524,59 @@ fn questions_json(questions: &[Question]) -> Vec<Value> {
         .collect()
 }
 
+/// The cost of `lines` (their `cost_usd`; a line with none counts nothing).
+fn spent(lines: &[Value]) -> f64 {
+    lines.iter().filter_map(|l| l["cost_usd"].as_f64()).sum()
+}
+
+/// What the requests of `<out>/answers.jsonl` cost, for a budget that covers the folder.
+pub fn spent_in(out: &Path) -> std::io::Result<f64> {
+    Ok(spent(&read_file_lines(&out.join(ANSWERS))?))
+}
+
+/// Refuses to resume a folder whose answers were asked with another version of the prompt
+/// and schema, or with another batching of a source and repeat than `plan` makes now
+/// (another `--context` or `--max-output`): its old requests would never be answered again,
+/// and their pairs would be counted twice.
+fn check_resume(earlier: &[Value], plan: &Plan, label: &str, path: &Path) -> std::io::Result<()> {
+    if let Some(other) = earlier.iter().find(|l| l["version"] != SAME_FACT_VERSION) {
+        return Err(std::io::Error::other(format!(
+            "{} holds answers of the version {}, not {SAME_FACT_VERSION}: use a new folder",
+            path.display(),
+            other["version"]
+        )));
+    }
+    for line in earlier.iter().filter(|l| l["model"] == label) {
+        let planned: Vec<&Batch> = plan
+            .batches
+            .iter()
+            .filter(|b| {
+                b.run_model == line["run_model"]
+                    && b.source_id == line["source_id"]
+                    && b.repeat == line["repeat"]
+            })
+            .collect();
+        if planned.is_empty() {
+            continue;
+        }
+        let same = planned.iter().any(|b| {
+            line["batches"] == b.batches
+                && line["batch"] == b.batch
+                && line["pairs"] == json!(questions_json(&b.questions))
+        });
+        if !same {
+            return Err(std::io::Error::other(format!(
+                "{} holds requests of {} repeat {} split otherwise than now (another --context \
+                 or --max-output): use the same options or a new folder",
+                path.display(),
+                line["source_id"],
+                line["repeat"]
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// A request's line, by what makes it the same request: the model asked, the run, the
 /// source, the repeat, the batch and its pairs.
 fn batch_key(line: &Value) -> String {
@@ -579,6 +637,8 @@ pub struct Folds {
     pub proposed: usize,
     pub folded: usize,
     pub refused: usize,
+    /// Groups not folded because a "no" answer joins two of their items.
+    pub conflicting: usize,
 }
 
 /// Folds the "yes" answers of `<out>/answers.jsonl` through the checks of the copies step,
@@ -605,7 +665,14 @@ pub fn fold_answers(cases: &Cases, out: &Path) -> std::io::Result<Folds> {
     }
     let mut file = std::fs::File::create(out.join(FOLDS))?;
     let mut done = Folds::default();
-    for (_, lines) in runs {
+    for (key, mut lines) in runs {
+        // Only the requests of the batching last asked count (`ask` refuses to mix two).
+        let last = answers
+            .iter()
+            .rev()
+            .find(|l| json!([l["model"], l["run_model"], l["source_id"], l["repeat"]]) == key)
+            .map(|l| l["batches"].clone());
+        lines.retain(|l| Some(&l["batches"]) == last.as_ref());
         let first = lines[0];
         let batches = usize::try_from(first["batches"].as_u64().unwrap_or(0)).unwrap_or(0);
         let complete = lines.iter().all(|l| l["ok"] == true)
@@ -630,6 +697,7 @@ pub fn fold_answers(cases: &Cases, out: &Path) -> std::io::Result<Folds> {
         done.proposed += count("proposed").unwrap_or(0);
         done.folded += count("same_kind").unwrap_or(0) + count("other_kind").unwrap_or(0);
         done.refused += count("refused").unwrap_or(0);
+        done.conflicting += line["conflicting"].as_array().map_or(0, Vec::len);
         writeln!(file, "{line}")?;
     }
     file.flush()?;
@@ -646,25 +714,23 @@ fn fold_source(
     projects: &[String],
 ) -> Option<Value> {
     let index_of = |reference: &Value| left.references.iter().position(|r| r == reference);
-    // The yes pairs, by item index, with their id and confidence.
+    // The yes pairs, by item index, with their id and confidence, and the no pairs.
     let mut yes: Vec<(usize, usize, String, f64)> = Vec::new();
+    let mut no: Vec<(usize, usize, String)> = Vec::new();
     for line in lines {
         let asked = line["pairs"].as_array()?;
         for answer in line["parsed"]["answers"].as_array()? {
-            if answer["same_fact"] != true {
-                continue;
-            }
             let id = answer["pair"].as_str()?.trim();
             let pair = asked.iter().find(|p| p["id"] == id)?;
-            yes.push((
-                index_of(&pair["a"])?,
-                index_of(&pair["b"])?,
-                id.to_owned(),
-                answer["confidence"].as_f64()?,
-            ));
+            let (a, b) = (index_of(&pair["a"])?, index_of(&pair["b"])?);
+            if answer["same_fact"] == true {
+                yes.push((a, b, id.to_owned(), answer["confidence"].as_f64()?));
+            } else {
+                no.push((a, b, id.to_owned()));
+            }
         }
     }
-    let groups = groups_of(&yes);
+    let (groups, conflicting) = split_conflicting(groups_of(&yes), &no);
     let labels = copies::labelled(&left.items);
     let label_of = |index: usize| -> Option<String> {
         labels
@@ -710,6 +776,10 @@ fn fold_source(
             "items": g.items.iter().map(|&i| reference(i)).collect::<Vec<_>>(),
             "pairs": g.pairs, "confidence": g.confidence,
         })).collect::<Vec<_>>(),
+        "conflicting": conflicting.iter().map(|(g, no_ids)| json!({
+            "items": g.items.iter().map(|&i| reference(i)).collect::<Vec<_>>(),
+            "pairs": g.pairs, "no": no_ids, "confidence": g.confidence,
+        })).collect::<Vec<_>>(),
         "applied": run.applied.iter().map(|a| json!({
             "copy": reference(a.copy), "into": reference(a.into),
             "confidence": a.confidence, "group_confidence": a.group_confidence,
@@ -721,6 +791,30 @@ fn fold_source(
         "copies": {"proposed": copies.proposed, "same_kind": copies.folded.same_kind,
                    "other_kind": copies.folded.other_kind, "refused": copies.refused},
     }))
+}
+
+/// The groups no "no" answer cuts, and those one does (a–b yes, b–c yes, a–c no), each
+/// with the ids of the "no" pairs inside it: those are not folded, since each pair is
+/// judged alone and the answers do not say the group is one fact.
+pub(crate) fn split_conflicting(
+    groups: Vec<Group>,
+    no: &[(usize, usize, String)],
+) -> (Vec<Group>, Vec<(Group, Vec<String>)>) {
+    let mut kept = Vec::new();
+    let mut cut = Vec::new();
+    for group in groups {
+        let inside: Vec<String> = no
+            .iter()
+            .filter(|(a, b, _)| group.items.contains(a) && group.items.contains(b))
+            .map(|(_, _, id)| id.clone())
+            .collect();
+        if inside.is_empty() {
+            kept.push(group);
+        } else {
+            cut.push((group, inside));
+        }
+    }
+    (kept, cut)
 }
 
 /// Items joined by "yes" answers: a group of two or more items, the ids of the pairs that

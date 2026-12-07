@@ -54,6 +54,24 @@ fn a_reply_answers_every_pair_once_and_no_other() {
 }
 
 #[test]
+fn a_group_a_no_answer_cuts_is_set_apart() {
+    let yes = |a, b, id: &str| (a, b, id.to_owned(), 0.9);
+    let no = |a, b, id: &str| (a, b, id.to_owned());
+    // 1–2 yes, 2–3 yes, 1–3 no: one group by the yes answers, cut by the no; 5–6 stays.
+    let groups = groups_of(&[yes(1, 2, "p1"), yes(2, 3, "p2"), yes(5, 6, "p4")]);
+    let (kept, cut) = split_conflicting(groups, &[no(1, 3, "p3"), no(3, 5, "p5")]);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].items, vec![5, 6]);
+    assert_eq!(cut.len(), 1);
+    assert_eq!(cut[0].0.items, vec![1, 2, 3]);
+    assert_eq!(cut[0].1, vec!["p3".to_owned()]);
+    // A "no" between two groups cuts neither.
+    let groups = groups_of(&[yes(1, 2, "p1"), yes(5, 6, "p4")]);
+    let (kept, cut) = split_conflicting(groups, &[no(2, 5, "p2")]);
+    assert_eq!((kept.len(), cut.len()), (2, 0));
+}
+
+#[test]
 fn yes_pairs_that_share_an_item_are_one_group_with_the_lowest_confidence() {
     let yes = |a, b, id: &str, c| (a, b, id.to_owned(), c);
     let groups = groups_of(&[

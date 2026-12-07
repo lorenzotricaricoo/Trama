@@ -438,6 +438,11 @@ fn ask_same_fact(
             max_cost: args.max_cost,
         }),
     };
+    // The budget covers the folder: what its earlier requests cost counts, for the
+    // client's guard too.
+    let before =
+        same_fact::spent_in(&args.out).map_err(|err| format!("{}: {err}", args.out.display()))?;
+    *usage.total_cost.lock().unwrap() += before;
     let done = same_fact::ask(
         cases,
         &same.calls,
@@ -450,24 +455,26 @@ fn ask_same_fact(
     .map_err(|err| format!("{}: {err}", args.out.display()))?;
     println!(
         "{} requests asked ({} pairs), {} failed, {} answered before, {} left for the budget; \
-         spent {:.4} USD",
+         spent {:.4} USD now, {:.4} USD in the folder",
         done.asked,
         done.pairs,
         done.failed,
         done.done_before,
         done.left_for_budget,
+        done.spent,
         *usage.total_cost.lock().unwrap()
     );
     let folds = &done.folds;
     println!(
         "folded {} sources and repeats ({} with a request not answered): {} yes, {} copies \
-         proposed, {} folded, {} refused by a check",
+         proposed, {} folded, {} refused by a check, {} groups not folded for a \"no\" inside",
         folds.folded_sources,
         folds.incomplete,
         folds.yes,
         folds.proposed,
         folds.folded,
-        folds.refused
+        folds.refused,
+        folds.conflicting
     );
     if done.failed > 0 || done.left_for_budget > 0 {
         println!("run again with the same --out to ask the requests failed or left");

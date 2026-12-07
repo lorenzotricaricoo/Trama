@@ -8,18 +8,20 @@ mod common;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use common::http::{MockServer, Recorded, Reply};
 use common::library;
 use common::llm::{MODEL, chat_reply, config, context_window, message, mock_provider};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use trama_core::curator::eval::Cases;
 use trama_core::curator::eval::same_fact::{
     self, ANSWERS, AskOptions, Asked, Budget, DEFAULT_CUT, FOLDS, MAX_PAIRS,
 };
-use trama_core::providers::{self, MemorySecrets, TaskModelClient};
+use trama_core::curator::eval::{Cases, Meter};
+use trama_core::providers::{
+    self, ErrorKind, MemorySecrets, ProviderError, RequestGuard, TaskModelClient,
+};
 use trama_core::storage::*;
 
 const KEY: &str = "sk-test-same-fact-0123";
@@ -198,10 +200,29 @@ fn ask(
     model: &TaskModelClient,
     options: &AskOptions,
 ) -> std::io::Result<(Asked, Vec<Value>, Vec<Value>)> {
+    ask_metered(dir, model, options, None)
+}
+
+/// A meter that reads the same tokens and cost for every request.
+struct Fixed(u64, u64, f64);
+
+impl Meter for Fixed {
+    fn reset(&self) {}
+    fn read(&self) -> (u64, u64, Option<f64>) {
+        (self.0, self.1, Some(self.2))
+    }
+}
+
+fn ask_metered(
+    dir: &Path,
+    model: &TaskModelClient,
+    options: &AskOptions,
+    meter: Option<&dyn Meter>,
+) -> std::io::Result<(Asked, Vec<Value>, Vec<Value>)> {
     let calls = dir.join("calls.jsonl");
     std::fs::write(&calls, recorded()).unwrap();
     let out = dir.join("out");
-    let done = same_fact::ask(&cases(), &calls, &out, model, options, None, &|_| {})?;
+    let done = same_fact::ask(&cases(), &calls, &out, model, options, meter, &|_| {})?;
     let read = |name: &str| -> Vec<Value> {
         std::fs::read_to_string(out.join(name))
             .unwrap_or_default()
@@ -405,4 +426,217 @@ fn a_folder_of_another_cut_is_refused() {
     };
     let err = ask(scratch.path(), &model, &other).unwrap_err();
     assert!(err.to_string().contains("at the cut"), "{err}");
+}
+
+#[test]
+fn the_cost_of_each_request_is_on_its_line_and_adds_up() {
+    let server = MockServer::start_with(|request| reply(&answers(request, &[])));
+    let (_dir, _library, model) = client(&server);
+    let scratch = TempDir::new().unwrap();
+    let meter = Fixed(1200, 150, 0.0025);
+    let (done, lines, _) = ask_metered(scratch.path(), &model, &options(), Some(&meter)).unwrap();
+    assert_eq!(lines.len(), 2);
+    for line in &lines {
+        assert_eq!(line["tokens_in"], 1200);
+        assert_eq!(line["tokens_out"], 150);
+        assert_eq!(line["cost_usd"], 0.0025);
+        assert!(line["latency_s"].as_f64().is_some());
+    }
+    assert!((done.spent - 0.005).abs() < 1e-12, "{}", done.spent);
+    assert_eq!(done.spent_before, 0.0);
+    let out = scratch.path().join("out");
+    assert!((same_fact::spent_in(&out).unwrap() - 0.005).abs() < 1e-12);
+}
+
+/// What the plan says the requests of the recorded run could cost at 1 USD per million
+/// tokens, in and out.
+fn could_cost(model: &TaskModelClient) -> Vec<f64> {
+    let recorded: Vec<Value> = recorded()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let price = Budget {
+        price_in: 1.0,
+        price_out: 1.0,
+        max_cost: 0.0,
+    };
+    same_fact::plan(
+        &cases(),
+        &recorded,
+        DEFAULT_CUT,
+        &[],
+        MAX_PAIRS,
+        model.limits(),
+    )
+    .unwrap()
+    .batches
+    .iter()
+    .map(|b| price.cost(b.tokens_in, b.output))
+    .collect()
+}
+
+#[test]
+fn the_budget_stops_mid_run_and_covers_the_folder_on_a_resume() {
+    let server = MockServer::start_with(|request| reply(&answers(request, &[])));
+    let (_dir, _library, model) = client(&server);
+    let costs = could_cost(&model);
+    assert_eq!(costs.len(), 2);
+    // The first request fits; it spends the whole cap, so the second is left.
+    let cap = costs[0] + 0.0001;
+    let meter = Fixed(1000, 100, cap);
+    let with_cap = |max_cost| AskOptions {
+        budget: Some(Budget {
+            price_in: 1.0,
+            price_out: 1.0,
+            max_cost,
+        }),
+        ..options()
+    };
+    let scratch = TempDir::new().unwrap();
+    let (done, lines, folds) =
+        ask_metered(scratch.path(), &model, &with_cap(cap), Some(&meter)).unwrap();
+    assert_eq!((done.asked, done.left_for_budget), (1, 1));
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(lines.len(), 1);
+    assert_eq!((folds.len(), done.folds.incomplete), (1, 0));
+
+    // Run again with the same cap: what the folder spent counts, so nothing is asked.
+    let (done, _, _) = ask_metered(scratch.path(), &model, &with_cap(cap), Some(&meter)).unwrap();
+    assert_eq!(
+        (done.asked, done.done_before, done.left_for_budget),
+        (0, 1, 1)
+    );
+    assert!((done.spent_before - cap).abs() < 1e-12);
+    assert_eq!(server.requests().len(), 1);
+
+    // A larger cap asks the request left.
+    let (done, lines, folds) = ask_metered(
+        scratch.path(),
+        &model,
+        &with_cap(cap + costs[1] + 0.0001),
+        Some(&meter),
+    )
+    .unwrap();
+    assert_eq!((done.asked, done.left_for_budget), (1, 0));
+    assert_eq!((lines.len(), folds.len()), (2, 2));
+}
+
+#[test]
+fn the_client_guard_refusing_a_request_mid_run_fails_its_line() {
+    let server = MockServer::start_with(|request| reply(&answers(request, &[])));
+    let (_dir, _library, model) = client(&server);
+    // The guard lets one request through, as the example's does once the cap is spent.
+    let sent = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&sent);
+    let guard: RequestGuard = Arc::new(move || {
+        if count.fetch_add(1, Ordering::SeqCst) >= 1 {
+            return Err(ProviderError::new(ErrorKind::BudgetExceeded, "spent"));
+        }
+        Ok(())
+    });
+    let TaskModelClient {
+        task,
+        provider,
+        model,
+        client,
+    } = model;
+    let model = TaskModelClient {
+        task,
+        provider,
+        model,
+        client: client.with_request_guard(guard),
+    };
+    let scratch = TempDir::new().unwrap();
+    let (done, lines, folds) = ask(scratch.path(), &model, &options()).unwrap();
+    assert_eq!((done.asked, done.failed), (2, 1));
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(lines[0]["ok"], true);
+    assert_eq!(lines[1]["ok"], false);
+    assert!(
+        lines[1]["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("budget_exceeded"),
+        "{}",
+        lines[1]
+    );
+    assert_eq!((folds.len(), done.folds.incomplete), (1, 1));
+}
+
+#[test]
+fn a_folder_asked_with_another_version_or_batching_is_refused() {
+    let server = MockServer::start_with(|request| reply(&answers(request, &[])));
+    let (_dir, _library, model) = client(&server);
+    let scratch = TempDir::new().unwrap();
+    ask(scratch.path(), &model, &options()).unwrap();
+    // Another batching (here fewer pairs a request, as a smaller context would make).
+    let split = AskOptions {
+        max_pairs: 1,
+        ..options()
+    };
+    let err = ask(scratch.path(), &model, &split).unwrap_err();
+    assert!(err.to_string().contains("split otherwise"), "{err}");
+    // Another version of the prompt and schema.
+    let path = scratch.path().join("out").join(ANSWERS);
+    let old = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace(same_fact::SAME_FACT_VERSION, "same-fact-v0");
+    std::fs::write(&path, old).unwrap();
+    let err = ask(scratch.path(), &model, &options()).unwrap_err();
+    assert!(err.to_string().contains("same-fact-v0"), "{err}");
+    assert_eq!(server.requests().len(), 2);
+}
+
+/// The folder `evals/curator/tests/test_same_fact.py` scores: what this code writes for the
+/// note, with the pilot's two facts answered "yes" (so a fold joins them) and a fixed meter.
+/// `TRAMA_UPDATE_FIXTURES=1` writes it again.
+#[test]
+fn the_python_scorer_fixture_is_what_the_code_writes() {
+    let wrong = [(
+        "Inviare il preventivo del pilota con lo sconto",
+        "Inviare la bozza del contratto di pilota",
+    )];
+    let server = MockServer::start_with(move |request| reply(&answers(request, &wrong)));
+    let (_dir, _library, model) = client(&server);
+    let scratch = TempDir::new().unwrap();
+    let meter = Fixed(1000, 100, 0.001);
+    ask_metered(scratch.path(), &model, &options(), Some(&meter)).unwrap();
+    let out = scratch.path().join("out");
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/curator/tests/fixtures/same_fact");
+    let update = std::env::var("TRAMA_UPDATE_FIXTURES").is_ok_and(|v| v == "1");
+    for name in ["calls.jsonl", ANSWERS, FOLDS] {
+        let lines: Vec<Value> = std::fs::read_to_string(out.join(name))
+            .unwrap()
+            .lines()
+            .map(|l| {
+                let mut line: Value = serde_json::from_str(l).unwrap();
+                if line.get("latency_s").is_some() {
+                    line["latency_s"] = json!(0.0);
+                }
+                line
+            })
+            .collect();
+        let path = fixture.join(name);
+        if update {
+            std::fs::create_dir_all(&fixture).unwrap();
+            let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+            std::fs::write(&path, text).unwrap();
+            continue;
+        }
+        let kept: Vec<Value> = std::fs::read_to_string(&path)
+            .unwrap_or_else(|err| {
+                panic!(
+                    "{}: {err}; write it with TRAMA_UPDATE_FIXTURES=1",
+                    path.display()
+                )
+            })
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(
+            lines, kept,
+            "{name}: write it again with TRAMA_UPDATE_FIXTURES=1"
+        );
+    }
 }
