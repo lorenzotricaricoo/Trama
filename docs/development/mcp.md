@@ -7,8 +7,8 @@ MCP server next to the running app*); the work is tracked in
 [#285](https://github.com/lorenzotricaricoo/Trama/issues/285) (the local API) and
 [#286](https://github.com/lorenzotricaricoo/Trama/issues/286) (this binary).
 
-This is a prototype: it works end to end from a development build, but the app does not
-ship it yet (see [Not done yet](#not-done-yet)).
+This is a prototype: the app ships it and Settings turns it on, but it is not released yet
+(see [Not done yet](#not-done-yet)).
 
 ## How it is wired
 
@@ -86,16 +86,51 @@ MCP over stdio, newline-delimited JSON-RPC 2.0, written by hand with `serde_json
 A request without the version in `_meta` is read as session-based. Unknown methods get
 `-32601`, malformed JSON `-32700`; notifications get no answer.
 
+## In the app
+
+**Settings › Claude (MCP)** has the switch *Let agents read this library* (off by
+default) and the line that adds the server to Claude Code, with a *Copy* button:
+
+```sh
+claude mcp add trama -- /Applications/Trama.app/Contents/MacOS/trama-mcp
+```
+
+The path is not written in the app: the read-only command `agent_server`
+(`apps/desktop/src-tauri/src/agent_server.rs`) looks for `trama-mcp` next to the running
+executable, and the line quotes it for a POSIX shell (`'…'` when it holds a space, as in
+`Trama Dev.app`). When `trama-mcp` would not find the open library by itself (Trama Dev,
+or `TRAMA_LIBRARY` set) the line adds `-e 'TRAMA_LIBRARY=<library>'`. When the switch
+cannot turn on (`local_api_failed`) Settings says so and the switch stays off. Where the
+local API does not exist (Windows) `agent_server` answers `null` and the section is not
+shown. When no `trama-mcp` is next to the executable (a development run before `cargo
+build -p trama-mcp`) the section says how to build it instead of the line.
+
+### In the bundle
+
+`trama-mcp` ships in `Trama.app` as `Contents/MacOS/trama-mcp`, through Tauri's
+[`bundle.externalBin`](https://tauri.app/develop/sidecar/) (a "sidecar"): Tauri copies the
+file into the bundle and signs it with the app's identity and hardened runtime. The entry
+is in its own file, `apps/desktop/src-tauri/tauri.bundle.conf.json`, not in
+`tauri.conf.json`: `tauri-build` fails at compile time when an `externalBin` file is
+missing, and the file exists only after the server is built. `npm run bundle`
+(`scripts/bundle-macos.sh`) runs `scripts/build-mcp-sidecar.sh` first, which builds
+`trama-mcp` with the same profile and copies it to
+`target/sidecar/trama-mcp-<target triple>` (the name Tauri expects), then passes
+`--config src-tauri/tauri.bundle.conf.json` to `tauri build`; after the build it checks
+that `Contents/MacOS/trama-mcp` is there and signed. A plain `cargo build`, `cargo test`
+or `npm run dev:app` never reads that file. The app is built for the host only (no
+`--target`; the release `.dmg` is `aarch64`), so the server is built for the same triple.
+
 ## Try it from a development build
 
 1. Build the binary: `cargo build -p trama-mcp` (it is
    `target/debug/trama-mcp`; `cargo build -p trama-mcp --release` for
-   `target/release/trama-mcp`).
-2. Turn the setting on. There is no toggle in Settings yet: with Trama closed, add
-   `"agentsReadLibrary": true` to the app's `settings.json`, then open Trama. A
-   development run (`npm run dev:app`) uses
+   `target/release/trama-mcp`). A development run (`npm run dev:app`) then finds it next
+   to its own executable and shows the line in Settings.
+2. Turn on *Let agents read this library* in Settings › Claude (MCP). A development run
+   keeps it in
    `~/Library/Application Support/io.github.lorenzotricaricoo.trama.dev/settings.json`.
-3. Add it to the client. For Claude Code:
+3. Add it to the client: copy the line from Settings, or for Claude Code:
 
    ```sh
    claude mcp add trama -- /path/to/Trama/target/debug/trama-mcp
@@ -166,6 +201,11 @@ everything the text says: names next to ids, the owner and project of each actio
   `api.json`, their rights, what stopping removes, the stale file and the setting. The
   ignored `measure_a_brief_over_the_socket` times a brief over the socket, idle and while
   another thread holds the library (`-- --ignored --nocapture`).
+- `cargo test -p trama-desktop --lib agent_server`: where the server is found, when the
+  line names the library, and that `tauri.bundle.conf.json` ships it by its name.
+- `npm test` in `apps/desktop` (`src/settings/AgentsSection.test.tsx`): the switch (off,
+  on, `local_api_failed`), the quoting, the line and its copy, and the section hidden
+  where `agent_server` answers `null`.
 - `cargo test -p trama-mcp`: the protocol line by line for both generations, and
   `tests/e2e.rs`, which serves a temporary library on a temporary socket with the core's
   `serve_connection` and drives the built binary through every tool, then without the
@@ -173,12 +213,11 @@ everything the text says: names next to ids, the owner and project of each actio
 
 ## Not done yet
 
-- The toggle *Let agents read this library* in Settings, and the line that adds
-  `trama-mcp` to a client.
-- Shipping `trama-mcp` inside `Trama.app` (the bundle script and `tauri.conf.json` are
-  unchanged).
+- A release with `trama-mcp` inside: only a local debug bundle was built and checked.
+- Lines for other clients (Claude Desktop's JSON): the section shows the Claude Code line
+  only, and Trama never writes a client's configuration.
 - Windows: the local API there will be a named pipe; on Windows `trama-mcp` always says
-  Trama is not running.
+  Trama is not running, and Settings has no Claude (MCP) section.
 - Write tools (add a note, close an action): each needs the user's confirmation in the
   app, a design of its own.
 - Known: after a crash the private socket folder (`trama-<pid>-<n>` in the temporary

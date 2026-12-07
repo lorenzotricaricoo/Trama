@@ -4,6 +4,7 @@
 //! belongs to the core library (principle A1).
 
 mod activity;
+mod agent_server;
 mod background;
 mod backlog;
 mod command;
@@ -327,6 +328,7 @@ macro_rules! commands {
             settings::set_reduce_motion,
             settings::set_notify_doubts,
             settings::set_agents_read_library<Wry>,
+            agent_server::agent_server<Wry>,
             settings::set_microphone,
             settings::set_global_shortcut<Wry>,
             settings::input_devices,

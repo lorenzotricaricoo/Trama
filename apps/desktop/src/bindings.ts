@@ -58,6 +58,12 @@ export const commands = {
 	 *  `local_api_failed`: the setting is never on while nothing answers agents.
 	 */
 	setAgentsReadLibrary: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_agents_read_library", { enabled }, options),
+	/**
+	 *  Where `trama-mcp` is and which library it must be told about. `None` where the local
+	 *  API does not exist yet (Windows, where it will be a named pipe): Settings then offers
+	 *  nothing.
+	 */
+	agentServer: (options?: InvokeOptions) => __TAURI_INVOKE<AgentServerPayload | null>("agent_server", undefined, options),
 	/**  Sets the microphone (`None` follows the system default). The recording flow reads it. */
 	setMicrophone: (device: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_microphone", { device }, options),
 	/**
@@ -429,6 +435,17 @@ export type Accent = "lime" | "blue" | "purple" | "pink" | "red" | "orange" | "y
 
 /**  Who made a change, closed an action or linked a source. */
 export type Actor = "curator" | "user";
+
+/**  What Settings needs to write the line that adds `trama-mcp` to an MCP client. */
+export type AgentServerPayload = {
+	/**  The `trama-mcp` next to the app's executable; `None` when this build has none. */
+	command: string | null,
+	/**
+	 *  The library to give `trama-mcp` as `TRAMA_LIBRARY`, when it would not find it by
+	 *  itself: another app than the released one ("Trama Dev"), or `TRAMA_LIBRARY` set.
+	 */
+	library: string | null,
+};
 
 /**  The app configuration, as the frontend sees it. */
 export type AppSettingsPayload = {

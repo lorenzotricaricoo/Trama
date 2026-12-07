@@ -172,7 +172,7 @@ curator reading a source, and a page being written.
 | F8 | **Correct the curator** | 2 | Project, person or item → close an action by hand, or write a note to the curator → logged in the history; later runs take it into account |
 | F9 | **Ask a question** | 3 | Chat → answer with citations → click → the source |
 | F10 | **Import a document** | 3 | Drag the file onto the window or the Dock icon → processing → the document appears in Sources |
-| F11 | **Connect Claude** | 3 | Settings → "Connect to Claude" → MCP configuration to copy, or installed automatically |
+| F11 | **Connect Claude** | 3 | Settings › Claude (MCP) → *Let agents read this library* → the line that adds `trama-mcp` to Claude Code, to copy (no automatic install yet; not on Windows) |
 | F12 | **Move a source to the trash** | 2 | Meeting or note page ("…" menu), Sources (context menu or ⌫) or ⌘K on the page → the source leaves the lists and a notice offers *Undo* (= restore) → Sources › Trash → *Restore*, or *Delete for good* after a confirmation |
 | F13 | **Start over** | 2 | Settings › Data and privacy › Library → *Clear what the curator knows…* or *Delete the library…* → confirmation with what goes and what stays → Home, with a notice; after *Clear*, the top bar shows the sources being read again |
 
