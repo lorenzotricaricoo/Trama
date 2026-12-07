@@ -46,7 +46,7 @@ fakeCore(
 );
 
 /** Announces a change of the knowledge, as the core does after a write. */
-const NOV = (day: number) => Date.UTC(2026, 10, day, 10, 0);
+const NOV = (day: number) => new Date(2026, 10, day, 10, 0).getTime();
 
 const meeting = (id: string, title: string, day: number): SourceRow =>
   sourceRow(NOV(day), { id, kind: 'meeting', title, durationMs: 30 * 60_000 });

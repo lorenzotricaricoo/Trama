@@ -1,0 +1,177 @@
+//! What a client is configured with, what it sends and what it returns.
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use serde_json::Value;
+
+use super::super::error::ProviderError;
+
+/// How often and how long to retry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetryPolicy {
+    /// Attempts per HTTP request, including the first.
+    pub max_attempts: u32,
+    /// Delay before the first retry; it doubles with each attempt, plus up to 25% jitter.
+    pub base_delay: Duration,
+    /// Longest delay between two attempts.
+    pub max_delay: Duration,
+    /// Longest `Retry-After` the client waits for; a longer one fails the call with
+    /// `rate_limited`, so the job is retried later instead of blocking the runner.
+    pub max_retry_after: Duration,
+    /// Requests per call when the reply is empty, not JSON or degenerate.
+    pub content_attempts: u32,
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        Self {
+            max_attempts: 4,
+            base_delay: Duration::from_secs(1),
+            max_delay: Duration::from_secs(30),
+            max_retry_after: Duration::from_secs(60),
+            content_attempts: 3,
+        }
+    }
+}
+
+impl RetryPolicy {
+    /// Delay after `attempt` failed attempts (1-based), with jitter.
+    pub(super) fn backoff(&self, attempt: u32) -> Duration {
+        let doublings = attempt.saturating_sub(1).min(16);
+        let delay = self
+            .base_delay
+            .saturating_mul(1 << doublings)
+            .min(self.max_delay);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        delay + delay.mul_f64(f64::from(nanos % 250) / 1000.0)
+    }
+}
+
+/// Timeouts and retries of a client.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientConfig {
+    /// Longest wait for one HTTP exchange, from connecting to reading the whole reply.
+    pub timeout: Duration,
+    /// Longest wait to connect (DNS, TCP, TLS).
+    pub connect_timeout: Duration,
+    pub retry: RetryPolicy,
+}
+
+impl Default for ClientConfig {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(120),
+            connect_timeout: Duration::from_secs(10),
+            retry: RetryPolicy::default(),
+        }
+    }
+}
+
+/// Who wrote a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageRole {
+    System,
+    User,
+    Assistant,
+}
+
+/// One message of a conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Message {
+    pub role: MessageRole,
+    pub content: String,
+}
+
+impl Message {
+    pub fn system(content: impl Into<String>) -> Self {
+        Self {
+            role: MessageRole::System,
+            content: content.into(),
+        }
+    }
+
+    pub fn user(content: impl Into<String>) -> Self {
+        Self {
+            role: MessageRole::User,
+            content: content.into(),
+        }
+    }
+}
+
+/// A chat completion request.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatRequest {
+    pub model: String,
+    pub messages: Vec<Message>,
+    /// Longest reply wanted; `None` uses the model's limit. Clamped to the model's limit
+    /// and to the room left in the context window.
+    pub max_output_tokens: Option<u32>,
+    pub temperature: Option<f32>,
+}
+
+/// The JSON schema a structured reply must follow.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JsonSchema {
+    /// Name sent to the provider, for example `"summary"`.
+    pub name: String,
+    pub schema: Value,
+    /// Ask the provider to enforce the schema strictly (OpenAI `strict`).
+    pub strict: bool,
+}
+
+/// A checked reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatReply {
+    /// The reply text, never empty.
+    pub content: String,
+    /// The model that answered, as the provider reports it.
+    pub model: Option<String>,
+    pub finish_reason: Option<String>,
+}
+
+/// A checked structured reply.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructuredReply {
+    /// The reply, valid against the schema and not degenerate.
+    pub value: Value,
+    pub reply: ChatReply,
+}
+
+/// Tokens a provider reported for one reply (the `usage` object of a chat completion).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TokenUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+/// Called with the usage of every chat reply the provider sends, retried and refused
+/// replies included, since they are billed too.
+pub type UsageHook = Arc<dyn Fn(TokenUsage) + Send + Sync>;
+
+/// Called before every chat request; an error refuses the request without sending it.
+/// Used to stop at the monthly budget between the calls of one task.
+pub type RequestGuard = Arc<dyn Fn() -> Result<(), ProviderError> + Send + Sync>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_doubles_with_jitter_and_a_cap() {
+        let policy = RetryPolicy {
+            base_delay: Duration::from_millis(100),
+            max_delay: Duration::from_millis(350),
+            ..RetryPolicy::default()
+        };
+        for (attempt, base) in [(1, 100), (2, 200), (3, 350), (10, 350)] {
+            let delay = policy.backoff(attempt).as_millis();
+            assert!((base..=base * 5 / 4).contains(&delay), "{attempt}: {delay}");
+        }
+    }
+}

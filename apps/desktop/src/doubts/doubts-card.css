@@ -1,0 +1,456 @@
+/* Doubts: the review queue, one card at a time (#83). Shapes from the prototype
+   (DubbiStack, prefix ds-), on the tokens of docs/design/tokens.css. */
+
+.ds-screen {
+  min-height: 100%;
+}
+
+.ds-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 18px 28px 28px;
+}
+
+.ds-root {
+  --ds-w: min(600px, 100%);
+  --ds-h: 428px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+/* ---------- Progress */
+
+.ds-prog {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 18px;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.ds-progl {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.ds-steps {
+  display: flex;
+  gap: 4px;
+}
+
+.ds-step {
+  width: 16px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  transition:
+    width var(--d4) var(--e-soft),
+    background-color var(--d3);
+}
+
+.ds-step[data-step='done'] {
+  background: var(--acc);
+}
+
+.ds-step[data-step='cur'] {
+  width: 30px;
+  background: color-mix(in oklch, var(--acc) 50%, transparent);
+}
+
+.ds-step[data-step='skip'] {
+  background: var(--faint);
+}
+
+/* Past about 20 doubts the steps become one continuous bar of fixed width, so that it
+   and the counter stay inside the window whatever the count. */
+.ds-steps[data-compact] {
+  flex: none;
+  width: 220px;
+  gap: 0;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.ds-steps[data-compact] .ds-step {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  border-radius: 0;
+}
+
+/* The current doubt stays a visible mark, even when a slice is only 2 px wide. */
+.ds-steps[data-compact] .ds-step[data-step='cur'] {
+  flex: 0 0 6px;
+  width: 6px;
+  background: var(--ink);
+}
+
+/* ---------- The stack */
+
+.ds-stage {
+  position: relative;
+  flex: none;
+  width: var(--ds-w);
+  height: calc(var(--ds-h) + 28px);
+  outline: none;
+}
+
+.ds-card {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--ds-h);
+  transform-origin: 50% 100%;
+}
+
+.ds-lift {
+  height: 100%;
+  transform-origin: 50% 100%;
+}
+
+.ds-face {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 22px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 12px 32px oklch(0 0 0 / 0.2);
+  transform-origin: 50% 100%;
+}
+
+.t-light .ds-face {
+  box-shadow: 0 12px 32px oklch(0.3 0.02 270 / 0.12);
+}
+
+.ds-card[data-top] .ds-face {
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.ds-card[data-top] .ds-face:active {
+  cursor: grabbing;
+}
+
+.ds-dim {
+  position: absolute;
+  inset: -1px;
+  z-index: 3;
+  border-radius: inherit;
+  background: var(--sheet);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ds-stamp {
+  position: absolute;
+  top: 16px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 62%;
+  box-sizing: border-box;
+  padding: 5px 12px;
+  border: 2px solid currentColor;
+  border-radius: 9px;
+  background: var(--card);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ds-stamp span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-yes {
+  left: 16px;
+  color: var(--acc-t);
+  rotate: -7deg;
+}
+
+.ds-no {
+  right: 16px;
+  color: var(--mute);
+  rotate: 7deg;
+}
+
+/* ---------- A card */
+
+.ds-src {
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.ds-srca {
+  color: var(--acc-t);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  outline: none;
+}
+
+.ds-srca[data-hovered] {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ds-srca[data-focus-visible] {
+  border-radius: 3px;
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+.ds-q {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  text-wrap: pretty;
+  outline: none;
+}
+
+.ds-label {
+  margin-bottom: 6px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ds-ev {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ds-ev .ds-label {
+  margin-bottom: 0;
+}
+
+.ds-quote {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.ds-quote q {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  quotes: '«' '»';
+}
+
+.ds-ts {
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--acc-t);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  cursor: pointer;
+  outline: none;
+}
+
+.ds-ts[data-hovered],
+.ds-ts[data-focus-visible] {
+  background: var(--acc-soft);
+}
+
+.ds-ts[data-focus-visible] {
+  outline: 2px solid var(--acc);
+}
+
+.ds-opts {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.ds-opts2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ds-opt {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition:
+    transform var(--d1) var(--e-out),
+    border-color var(--d2),
+    background-color var(--d2);
+}
+
+.ds-opt[data-hovered] {
+  border-color: color-mix(in oklch, var(--edge), var(--ink) 22%);
+  background: var(--panel-2);
+  transform: translateY(-1px);
+}
+
+.ds-opt[data-pressed] {
+  transform: scale(0.98);
+}
+
+.ds-opt[data-proposal] {
+  border-color: var(--acc);
+  box-shadow: inset 0 0 0 1px var(--acc);
+}
+
+.ds-opt[data-focus-visible] {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+.ds-ol {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-pn {
+  color: var(--acc-t);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* A new project: the proposal, previewed. */
+.ds-np {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 8px;
+  border: 1px dashed var(--edge);
+  border-radius: 10px;
+}
+
+.ds-np .pj-big {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 18px;
+}
+
+.ds-npn {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ds-npd {
+  color: var(--mute);
+  font-size: 11.5px;
+}
+
+/* Two projects that may be the same (#88): side by side, the one that stays on the right. */
+.ds-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ds-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+
+.ds-side[data-kept] {
+  border-color: color-mix(in srgb, var(--acc) 55%, var(--edge));
+}
+
+.ds-sideh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ds-sideh .pj-big {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 18px;
+}
+
+.ds-sidet {
+  flex: 1;
+  min-width: 0;
+}
+
+.ds-sidet .ds-npn,
+.ds-sidet .ds-npd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-kept {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--acc-soft);
+  color: var(--acc-t);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ds-side .ds-quote {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.ds-side .ds-ts {
+  justify-self: start;
+  margin-left: -5px;
+}
+
+/* A stale action: when it was last heard of. */
+.ds-quiet {
+  margin: -4px 0 0;
+  color: var(--mute);
+  font-size: 12.5px;
+}

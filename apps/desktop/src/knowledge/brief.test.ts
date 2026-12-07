@@ -3,7 +3,7 @@ import { createBundle, createTranslate } from '../i18n/catalogs';
 import type { Item, Overview, ProjectPage } from './api';
 import { plainMarkdown, projectBrief } from './brief';
 
-const AT = Date.UTC(2026, 10, 24, 10, 0);
+const AT = new Date(2026, 10, 24, 10, 0).getTime();
 
 function item(overrides: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): Item {
   return {

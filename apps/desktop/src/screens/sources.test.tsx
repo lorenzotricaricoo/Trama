@@ -135,6 +135,7 @@ function showSources(jobs: Job[] = [], projects: Project[] | null = null) {
         onOpenNote={onOpenNote}
         onNewNote={vi.fn()}
         projects={projects}
+        onTrash={vi.fn()}
       />
     </I18nProvider>,
   );

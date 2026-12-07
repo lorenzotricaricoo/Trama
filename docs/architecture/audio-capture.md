@@ -56,7 +56,11 @@ flowchart LR
 The app's minimum macOS (14.2) always has the process tap, so the fallback is for
 unexpected failures only. It is off by default because the `screencapturekit` crate links
 a Swift bridge (the binary needs `/usr/lib/swift` on its rpath) and because its permission
-is broader and macOS asks to confirm it again periodically.
+is broader and macOS asks to confirm it again periodically. It is kept on purpose, as the
+way out when the process tap cannot be created. Because no build turns it on, the
+`Rust (macOS)` job in CI checks it on its own with `cargo clippy -p trama-core
+--all-targets --locked --features screencapturekit -- -D warnings`: the code is linted
+there, not run.
 
 Both tracks are timestamped on the same clock, `mach_absolute_time` in nanoseconds.
 

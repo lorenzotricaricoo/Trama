@@ -473,6 +473,16 @@ export default function DoubtsScreen({
     });
   }, []);
 
+  // A card back into an empty queue is focused once it is on the stage: the frame refocus
+  // waits for can come before the render that brings the card back, and would find only
+  // the stage.
+  const focusWhenBack = useRef(false);
+  useEffect(() => {
+    if (headId === undefined || !focusWhenBack.current) return;
+    focusWhenBack.current = false;
+    refocus();
+  }, [headId, refocus]);
+
   const leave = (id: string, direction: Direction) => {
     lift.set(0);
     setFlow({ direction, undo: false, reduced });
@@ -540,7 +550,8 @@ export default function DoubtsScreen({
         // Set aside but not answered after all: they come back.
         const backQueued = alongQueued.filter((other) => !gone.has(other));
         const backSkipped = alongSkipped.filter((other) => !gone.has(other));
-        if (backQueued.length > 0 && latest.current.queue.length === 0) refocus();
+        if (backQueued.length > 0 && latest.current.queue.length === 0)
+          focusWhenBack.current = true;
         unset();
         setQueue((current) =>
           putBack(
