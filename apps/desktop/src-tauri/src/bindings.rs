@@ -19,9 +19,9 @@ use tauri::Wry;
 use tauri_specta::Builder;
 
 use crate::{
-    app_locale, background, backlog, command::CommandError, doubts, history, home, jobs, knowledge,
-    meetings, menu, models, notes, onboarding, pages, profile, providers, quit, recording, search,
-    settings, source_knowledge, start_over, summary, trash,
+    agent_server, app_locale, background, backlog, command::CommandError, doubts, history, home,
+    jobs, knowledge, meetings, menu, models, notes, onboarding, pages, profile, providers, quit,
+    recording, search, settings, source_knowledge, start_over, summary, trash,
 };
 
 /// The values of the shell's text fields, as unions for the bindings (the core's are in
