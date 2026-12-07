@@ -167,7 +167,8 @@
       "id": "Q26",
       "question": "Chi è Kevin Walsh?",
       "kind": "person",
-      "expect": {"people": ["Kevin Walsh"], "items": ["S15-a1"], "sources": ["S21"]}
+      "expect": {"people": ["Kevin Walsh"], "items": ["S21-a7"]},
+      "note": "S15-a1, his earlier action, is closed by S21-a5: what he still owes is S21-a7."
     },
     {
       "id": "Q27",
