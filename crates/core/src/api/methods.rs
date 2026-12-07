@@ -15,7 +15,7 @@ use crate::knowledge::brief::{
 use crate::knowledge::views::lists::project_rows;
 use crate::knowledge::views::pages::person_page;
 use crate::knowledge::views::search::knowledge_hits;
-use crate::knowledge::views::{PersonView, SourceRow};
+use crate::knowledge::views::{ItemView, PersonView, ProjectView, SourceRow};
 use crate::storage::{HitTarget, Id, Library, SourceKind, StorageError, Timestamp, date_of};
 
 /// The most results of each kind [`search`] gives.
@@ -353,7 +353,9 @@ pub fn search(library: &Library, query: &str, limit: u32) -> Result<Answer, ApiE
         .map(|hit| {
             Ok(json!({
                 "item": to_data(&hit.item)?,
-                "projectId": hit.project.as_ref().map(|project| project.id.clone()),
+                "project": hit.project.as_ref().map(|project| {
+                    json!({ "id": project.id, "name": project.name })
+                }),
                 "excerpt": excerpt_plain(&hit.excerpt),
             }))
         })
@@ -551,17 +553,31 @@ pub fn read_source(library: &Library, id: Id, page: u32) -> Result<Answer, ApiEr
     })
 }
 
+/// `{id, name}` of the project `id` among `projects`; null for none.
+fn project_of(projects: &[ProjectView], id: Option<&str>) -> Value {
+    id.and_then(|id| projects.iter().find(|project| project.id == id))
+        .map_or(
+            Value::Null,
+            |project| json!({ "id": project.id, "name": project.name }),
+        )
+}
+
 /// What is known about a person: role, other names, projects, open actions with their
 /// citations, and the sources those point to. A removed person is `not_found`.
 pub fn person(library: &Library, id: Id) -> Result<Answer, ApiError> {
     let page = person_page(library, id)?;
     let numbers = source_numbers(&page.sources);
-    let nobody: HashMap<&str, &PersonView> = HashMap::new();
-    let actions: Vec<BriefEntry> = page
+    // They own every action of the page: the data says so on each, as a brief does.
+    let owner: HashMap<&str, &PersonView> =
+        HashMap::from([(page.person.id.as_str(), &page.person)]);
+    let open: Vec<&ItemView> = page
         .actions
         .iter()
         .filter(|item| item.state == "open")
-        .map(|item| entry_of(item, &numbers, &nobody))
+        .collect();
+    let actions: Vec<BriefEntry> = open
+        .iter()
+        .map(|item| entry_of(item, &numbers, &owner))
         .collect();
     let cited: HashSet<u32> = actions
         .iter()
@@ -602,7 +618,11 @@ pub fn person(library: &Library, id: Id) -> Result<Answer, ApiError> {
         lines.push("None.".into());
     }
     for entry in &actions {
-        lines.push(entry_with_confidence(entry));
+        // The page is theirs: the text does not repeat their name on each action.
+        lines.push(entry_with_confidence(&BriefEntry {
+            owner: None,
+            ..entry.clone()
+        }));
     }
     if !cited.is_empty() {
         lines.extend([String::new(), "## Sources".to_string(), String::new()]);
@@ -612,7 +632,15 @@ pub fn person(library: &Library, id: Id) -> Result<Answer, ApiError> {
     let data = json!({
         "person": to_data(person)?,
         "projects": to_data(&page.projects)?,
-        "openActions": to_data(&actions)?,
+        "openActions": open
+            .iter()
+            .zip(&actions)
+            .map(|(item, entry)| {
+                let mut data = to_data(entry)?;
+                data["project"] = project_of(&page.projects, item.project_id.as_deref());
+                Ok(data)
+            })
+            .collect::<Result<Vec<_>, ApiError>>()?,
         "sources": to_data(&page.sources)?,
         "meetings": page.meetings,
     });
