@@ -45,7 +45,8 @@ The version is written in three places, and `npm run bundle` stops if they diffe
    (macOS)` must be green on the merged `main`, or `cargo clippy --workspace
    --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` must pass
    on your Mac (see [CI](#ci)).
-5. On the merged `main`, build and sign from `apps/desktop`:
+5. On the merged `main`, build and sign from `apps/desktop` (on a Mac; a Windows
+   installer is built the same way, see [Windows build](#windows-build)):
 
    ```sh
    npm ci
@@ -91,6 +92,59 @@ The version is written in three places, and `npm run bundle` stops if they diffe
    skipped, the next one covers the whole codebase, not only the changes since the
    previous version: the review of `0.1.0`, skipped when it was released, covers the whole
    codebase.
+
+## Windows build
+
+Windows has no published release yet: no signing, no updater, nothing attached to the
+GitHub Release (#367). Whoever wants Trama on Windows builds the installer on a Windows
+x64 machine with the [requirements](../../README.md#requirements), from `apps/desktop`
+on the merged `main` (PowerShell, the Command Prompt or Git Bash):
+
+```sh
+npm ci
+npm run bundle
+```
+
+`npm run bundle` is `scripts/bundle.mjs`, the same command as on macOS; on Windows it
+does what `bundle-macos.sh` does there, without the signature:
+
+1. stops if the three versions differ, or if `SHERPA_ONNX_LIB_DIR` is set for a release;
+2. builds `trama-mcp.exe` (`scripts/build-mcp-sidecar.mjs`) and copies it to
+   `target/sidecar/trama-mcp-x86_64-pc-windows-msvc.exe`, where `bundle.externalBin`
+   expects it;
+3. runs `tauri build --config src-tauri/tauri.bundle.conf.json --bundles nsis`, with the
+   NSIS settings of `tauri.windows.conf.json` (installs for the current user, no
+   administrator rights; downloads the WebView2 runtime if it is missing). The first run
+   downloads NSIS into Tauri's cache;
+4. checks that the installer and `trama-mcp.exe` were built, and prints the version, the
+   identifier, the installer's path, size and SHA-256.
+
+The installer is `target/release/bundle/nsis/Trama_<version>_x64-setup.exe` (or under
+`CARGO_TARGET_DIR`, when it is set). `npm run bundle -- --debug` builds
+`Trama Dev_<version>_x64-setup.exe`, a debug build with the `.dev` identifier, the DEV icon
+and its own data folder.
+
+The release links the pinned sherpa-onnx libraries for Windows x64, which
+`crates/core/build.rs` verifies as on macOS. The installer is not signed: SmartScreen
+warns about a copy that was downloaded or copied from another computer
+([install](../../README.md#windows)).
+
+Checked by hand, on the installed app (there is no CI job that builds or runs it):
+
+- [ ] The installer opens without asking for administrator rights; the app is in the
+      Start menu as **Trama** with the Ordito icon, and *Settings › Apps › Installed apps*
+      shows it with the version.
+- [ ] `trama-mcp.exe` is in the install folder, next to the app.
+- [ ] The first launch opens the onboarding; the data folder is
+      `%APPDATA%\io.github.lorenzotricaricoo.trama`, and the log is in
+      `%LOCALAPPDATA%\Trama\logs`.
+- [ ] A meeting records the microphone and the system audio on two tracks, transcribes
+      and summarizes (F2), with a provider key saved in the Credential Manager.
+- [ ] Settings has no *Claude (MCP)* section: the local API that `trama-mcp` talks to is
+      not built on Windows yet, so there is nothing to offer.
+- [ ] Uninstalling from *Installed apps* with *Delete the application data* unchecked
+      removes the app and keeps the data folder (checked, Tauri's uninstaller deletes
+      `%APPDATA%\io.github.lorenzotricaricoo.trama`, library included).
 
 ## CI
 

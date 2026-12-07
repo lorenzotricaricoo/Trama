@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds Trama.app and the .dmg, signed with a stable identity, and checks the result.
-# trama-mcp is built first and ships in the app (scripts/build-mcp-sidecar.sh).
+# trama-mcp is built first and ships in the app (scripts/build-mcp-sidecar.mjs).
+# `npm run bundle` (scripts/bundle.mjs) runs it on macOS.
 #
 #   scripts/bundle-macos.sh            release build
 #   scripts/bundle-macos.sh --debug    debug build (faster, same signature), named
@@ -71,15 +72,16 @@ fi
 
 # trama-mcp ships inside the app, next to its executable (tauri.bundle.conf.json).
 if [[ "$PROFILE" == debug ]]; then
-  scripts/build-mcp-sidecar.sh --debug
+  node scripts/build-mcp-sidecar.mjs --debug
 else
-  scripts/build-mcp-sidecar.sh
+  node scripts/build-mcp-sidecar.mjs
 fi
 TAURI_ARGS+=(--config src-tauri/tauri.bundle.conf.json)
 
 APPLE_SIGNING_IDENTITY="$IDENTITY" npx tauri build ${TAURI_ARGS[@]+"${TAURI_ARGS[@]}"} --bundles app,dmg
 
-BUNDLE="$REPO_ROOT/target/$PROFILE/bundle"
+# Where Cargo builds: target/ at the root unless CARGO_TARGET_DIR moves it.
+BUNDLE="${CARGO_TARGET_DIR:-$REPO_ROOT/target}/$PROFILE/bundle"
 APP="$BUNDLE/macos/$APP_NAME.app"
 DMG="$(ls -t "$BUNDLE"/dmg/*.dmg | head -n 1)"
 

@@ -60,8 +60,9 @@ export const commands = {
 	setAgentsReadLibrary: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_agents_read_library", { enabled }, options),
 	/**
 	 *  Where `trama-mcp` is and which library it must be told about. `None` where the local
-	 *  API does not exist yet (Windows, where it will be a named pipe): Settings then offers
-	 *  nothing.
+	 *  API does not exist yet (Windows, where it will be a named pipe): the bundle ships
+	 *  `trama-mcp.exe` there too, but every tool would answer that Trama is not running, so
+	 *  Settings offers nothing.
 	 */
 	agentServer: (options?: InvokeOptions) => __TAURI_INVOKE<AgentServerPayload | null>("agent_server", undefined, options),
 	/**  Sets the microphone (`None` follows the system default). The recording flow reads it. */

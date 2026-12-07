@@ -9,6 +9,15 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Added
 
+- Trama can be installed on Windows from an installer you build yourself
+  ([#367](https://github.com/lorenzotricaricoo/Trama/issues/367)): `npm run bundle` in
+  `apps/desktop` makes `Trama_<version>_x64-setup.exe`, which installs Trama for your user
+  without administrator rights. There is no published Windows release yet, and the
+  installer is not signed: Windows SmartScreen may warn about it, and the README says how
+  to go on. Claude cannot read the library on Windows yet. The build commands no longer
+  need bash, and the development build ("Trama Dev") keeps its log in
+  `%LOCALAPPDATA%\Trama Dev\logs`.
+
 - Trama records meetings on Windows
   ([#347](https://github.com/lorenzotricaricoo/Trama/issues/347)): your microphone and
   what the computer plays (the other participants) on two tracks, as on the Mac. Settings

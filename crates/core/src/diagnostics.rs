@@ -7,8 +7,9 @@
 //! - [`LOGS_ENV`] (`TRAMA_LOGS`), when set, wins: tests and scripted runs point it at a
 //!   scratch folder.
 //! - Otherwise the app calls [`initialize`] first thing: `~/Library/Logs/Trama` on macOS,
-//!   `~/Library/Logs/Trama Dev` for the development build ([`default_directory`]), so a
-//!   development run never writes into the installed app's log.
+//!   `%LOCALAPPDATA%\Trama\logs` on Windows, and `Trama Dev` in place of `Trama` for the
+//!   development build ([`default_directory`]), so a development run never writes into
+//!   the installed app's log.
 //! - Without either (the core's tests, the evaluation tools) nothing is written to disk:
 //!   lines go to stderr, as before.
 //!
@@ -44,15 +45,25 @@ static WRITER: Mutex<Option<String>> = Mutex::new(None);
 /// The log folder the app uses when [`LOGS_ENV`] is not set; `dev` for the development
 /// build. `None` without a home folder.
 ///
-/// On macOS, `~/Library/Logs/Trama` (or `Trama Dev`). Elsewhere, where the app is not
-/// shipped but the core builds, `$XDG_STATE_HOME/Trama/logs` (or `~/.local/state/…`).
+/// On macOS, `~/Library/Logs/Trama` (or `Trama Dev`). On Windows, `%LOCALAPPDATA%\Trama\logs`
+/// (or `Trama Dev\logs`), with `~\AppData\Local` when the variable is not set. Elsewhere,
+/// where the app is not shipped but the core builds, `$XDG_STATE_HOME/Trama/logs` (or
+/// `~/.local/state/…`).
 pub fn default_directory(dev: bool) -> Option<PathBuf> {
     let name = if dev { "Trama Dev" } else { "Trama" };
     #[cfg(target_os = "macos")]
     {
         std::env::home_dir().map(|home| home.join("Library/Logs").join(name))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .filter(|local| local.is_absolute())
+            .or_else(|| std::env::home_dir().map(|home| home.join("AppData").join("Local")))
+            .map(|local| local.join(name).join("logs"))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         std::env::var_os("XDG_STATE_HOME")
             .map(PathBuf::from)
@@ -248,12 +259,15 @@ mod tests {
     use std::process::Command;
 
     /// Runs the test `name` of this module again in a child process with `home` as its
-    /// home folder and no [`LOGS_ENV`]: the log folder is resolved once per process.
+    /// home folder (on Windows also its profile, with `AppData\Local` in it) and no
+    /// [`LOGS_ENV`]: the log folder is resolved once per process.
     fn in_child(name: &str, home: &Path) {
         let output = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &format!("diagnostics::tests::{name}")])
             .env("TRAMA_TEST_DIAGNOSTICS_CHILD", "1")
             .env("HOME", home)
+            .env("USERPROFILE", home)
+            .env("LOCALAPPDATA", home.join("AppData").join("Local"))
             .env_remove(LOGS_ENV)
             .env_remove("XDG_STATE_HOME")
             .output()
@@ -341,6 +355,12 @@ mod tests {
             assert!(dev.starts_with(std::env::home_dir().unwrap()));
             #[cfg(target_os = "macos")]
             assert!(dev.ends_with("Library/Logs/Trama Dev"));
+            #[cfg(windows)]
+            {
+                let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());
+                assert_eq!(dev, local.join("Trama Dev").join("logs"));
+                assert_eq!(installed, local.join("Trama").join("logs"));
+            }
             fs::create_dir_all(&dev).unwrap();
             let today = date_of(SystemClock.now(), 0);
             fs::write(dev.join("trama-2000-01-01.log"), "old").unwrap();

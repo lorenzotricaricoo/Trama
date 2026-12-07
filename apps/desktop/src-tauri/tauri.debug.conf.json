@@ -10,7 +10,8 @@
       "icons/debug/32x32.png",
       "icons/debug/128x128.png",
       "icons/debug/128x128@2x.png",
-      "icons/debug/icon.icns"
+      "icons/debug/icon.icns",
+      "icons/debug/icon.ico"
     ]
   }
 }
