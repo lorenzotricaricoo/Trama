@@ -141,9 +141,7 @@ impl State {
 /// A progress from 0 to 1 in whole percent, never 100 before the end.
 pub fn percent(progress: f32) -> u32 {
     // Clamped to 0..=99 first, so the cast cannot truncate.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let value = (progress.clamp(0.0, 0.99) * 100.0).floor() as u32;
-    value
+    (progress.clamp(0.0, 0.99) * 100.0).floor() as u32
 }
 
 /// The state and the process that keeps the Mac awake.

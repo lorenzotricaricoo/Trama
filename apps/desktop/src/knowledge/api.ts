@@ -123,7 +123,10 @@ export const listPeople = () => commands.listPeople();
 
 export const getPersonPage = (id: string) => commands.getPersonPage(id);
 
-/** Renames a person; resolves to the change to undo, or null when nothing changed. */
+/**
+ * Renames a person; resolves to the change to undo, or null when nothing changed. The role
+ * is sent as null, which leaves it as it is.
+ */
 export const renamePerson = (id: string, name: string) =>
   commands.updatePersonDetails(id, name, null);
 

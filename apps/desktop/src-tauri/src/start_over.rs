@@ -208,7 +208,13 @@ pub async fn delete_library(app: AppHandle) -> CommandResult<Option<String>> {
     blocking(app, |app| {
         let core: State<'_, Core> = core(app)?;
         let events = crate::jobs::event_sink(app.clone());
-        delete(&events, &core, is_recording(app), &move_to_system_trash)
+        let work = || delete(&events, &core, is_recording(app), &move_to_system_trash);
+        // The listener's `api.json` leaves the folder before it is checked and moved; the
+        // listener starts again on the new library (or the old one, put back).
+        #[cfg(unix)]
+        return crate::local_api::while_stopped(app, work);
+        #[cfg(not(unix))]
+        work()
     })
     .await
 }

@@ -53,7 +53,7 @@ interface MeetingScreenProps {
   onOpenProject?: (projectId: string) => void;
   onOpenPerson?: (personId: string) => void;
   /** Moves the meeting to the trash (the "…" menu). */
-  onTrash?: (target: TrashTarget) => void;
+  onTrash: (target: TrashTarget) => void;
 }
 
 const noop = () => undefined;
@@ -586,12 +586,10 @@ export default function MeetingScreen({
               {t('meeting-copy-summary')}
             </Button>
           )}
-          {onTrash && (
-            <SourceMenu
-              blocked={meeting.trashBlocked}
-              onTrash={() => onTrash({ id: meeting.id, kind: 'meeting', name: shownTitle })}
-            />
-          )}
+          <SourceMenu
+            blocked={meeting.trashBlocked}
+            onTrash={() => onTrash({ id: meeting.id, kind: 'meeting', name: shownTitle })}
+          />
         </div>
       </motion.header>
       <div className="mt-body mt-grid">

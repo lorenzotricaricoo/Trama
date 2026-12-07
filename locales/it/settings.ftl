@@ -353,6 +353,21 @@ settings-cleared-notice = { $sources ->
 }
 settings-deleted-notice = La vecchia libreria è nel Cestino. Questa è nuova.
 
+## Claude (MCP)
+
+settings-group-agents = Agenti
+settings-agents-desc = Un client MCP come Claude Code o Claude Desktop può cercare nelle tue fonti e leggere il brief di un progetto mentre Trama è aperta. Legge soltanto: non modifica mai la libreria.
+settings-agents-read = Lascia leggere questa libreria agli agenti
+settings-agents-read-desc = Spento finché non lo accendi. Trama risponde solo agli agenti su questo Mac, con una connessione privata che non passa mai dalla rete, e solo mentre è aperta.
+settings-group-agents-add = Aggiungi Trama a un client
+settings-agents-add-desc = Esegui questa riga nel Terminale per aggiungere Trama a Claude Code. Gli altri client MCP usano lo stesso percorso come comando da avviare.
+settings-agents-line = Riga che aggiunge Trama a Claude Code
+settings-agents-copy = Copia
+settings-agents-copied = Copiata. Incollala nel Terminale.
+settings-agents-copy-failed = Non è stato possibile copiare la riga. Selezionala e copiala a mano.
+settings-agents-library-named = La riga indica questa libreria, perché il server non la troverebbe da solo.
+settings-agents-no-server = Questa build di Trama non ha trama-mcp accanto. Compilalo con cargo build -p trama-mcp, oppure usa l'app creata da npm run bundle.
+
 ## Errori, per codice
 
 settings-error-internal = Qualcosa è andato storto. Riprova.
@@ -370,6 +385,7 @@ settings-error-invalid-shortcut = Usa un tasto con almeno ⌘, ⌥ o ⌃, per es
 settings-error-shortcut-reserved = macOS o Trama usano già questa scorciatoia. Scegline un'altra, per esempio con ⌥ o ⌃.
 settings-error-shortcut-taken = Trama non riesce ad ascoltare questa scorciatoia: forse la usa un'altra app. Scegline un'altra.
 settings-error-login-item-failed = Non è stato possibile cambiare l'apertura all'accesso. Riprova o controlla Impostazioni di Sistema › Generali › Elementi login.
+settings-error-local-api-failed = Trama non è riuscita ad aprire la connessione che usano gli agenti, quindi l'impostazione resta spenta. Riprova; se continua a non riuscire, esci da Trama e riaprila.
 settings-error-library-not-absolute = Scegli una cartella su un disco.
 settings-error-library-not-a-folder = Questa non è una cartella.
 settings-error-library-folder-not-empty = Questa cartella contiene altri file. Scegli una cartella vuota o una che contiene già una libreria di Trama.

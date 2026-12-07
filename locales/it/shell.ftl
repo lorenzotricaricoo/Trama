@@ -28,6 +28,8 @@ tray-processing = In elaborazione
 tray-processing-row = { $title } — { $status }
 tray-transcribing = Trascrizione
 tray-transcribing-percent = Trascrizione { $percent }%
+# Next to the menu bar icon while a meeting is transcribing, for example "62%".
+tray-icon-percent = { $percent }%
 tray-summarizing = Riassunto
 tray-waiting = In attesa
 tray-retrying = Nuovo tentativo più tardi

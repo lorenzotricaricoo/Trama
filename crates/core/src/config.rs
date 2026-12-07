@@ -169,6 +169,9 @@ pub struct AppConfig {
     pub reduce_motion: bool,
     /// A system notification when the curator asks new doubts.
     pub notify_doubts: bool,
+    /// Let agents read this library: the app answers the local API (ADR 0011) while it
+    /// runs. Off unless the user turns it on.
+    pub agents_read_library: bool,
     /// Microphone by device id; `None` follows the system default.
     pub microphone: Option<String>,
     /// Global shortcut to start and stop recording, as `Modifier+…+Code` with
@@ -192,6 +195,7 @@ impl Default for AppConfig {
             reduce_transparency: false,
             reduce_motion: false,
             notify_doubts: true,
+            agents_read_library: false,
             microphone: None,
             global_shortcut: DEFAULT_GLOBAL_SHORTCUT.to_owned(),
             onboarding: None,
@@ -207,6 +211,7 @@ const KEY_ACCENT: &str = "accent";
 const KEY_REDUCE_TRANSPARENCY: &str = "reduceTransparency";
 const KEY_REDUCE_MOTION: &str = "reduceMotion";
 const KEY_NOTIFY_DOUBTS: &str = "notifyDoubts";
+const KEY_AGENTS_READ_LIBRARY: &str = "agentsReadLibrary";
 const KEY_MICROPHONE: &str = "microphone";
 const KEY_GLOBAL_SHORTCUT: &str = "globalShortcut";
 const KEY_ONBOARDING: &str = "onboarding";
@@ -218,6 +223,7 @@ const KNOWN_KEYS: &[&str] = &[
     KEY_REDUCE_TRANSPARENCY,
     KEY_REDUCE_MOTION,
     KEY_NOTIFY_DOUBTS,
+    KEY_AGENTS_READ_LIBRARY,
     KEY_MICROPHONE,
     KEY_GLOBAL_SHORTCUT,
     KEY_ONBOARDING,
@@ -310,6 +316,10 @@ impl AppConfig {
                 .get(KEY_NOTIFY_DOUBTS)
                 .and_then(Value::as_bool)
                 .unwrap_or(defaults.notify_doubts),
+            agents_read_library: map
+                .get(KEY_AGENTS_READ_LIBRARY)
+                .and_then(Value::as_bool)
+                .unwrap_or(defaults.agents_read_library),
             microphone: string(&map, KEY_MICROPHONE).filter(|id| !id.is_empty()),
             global_shortcut: string(&map, KEY_GLOBAL_SHORTCUT)
                 .filter(|shortcut| is_valid_shortcut(shortcut))
@@ -355,6 +365,10 @@ impl AppConfig {
         map.insert(
             KEY_NOTIFY_DOUBTS.to_owned(),
             Value::Bool(self.notify_doubts),
+        );
+        map.insert(
+            KEY_AGENTS_READ_LIBRARY.to_owned(),
+            Value::Bool(self.agents_read_library),
         );
         let mut text =
             serde_json::to_string_pretty(&Value::Object(map)).unwrap_or_else(|_| "{}".to_owned());
@@ -622,6 +636,7 @@ mod tests {
         config.reduce_transparency = true;
         config.reduce_motion = true;
         config.notify_doubts = false;
+        config.agents_read_library = true;
         config.library_dir = Some(PathBuf::from("/Volumes/Data/Trama"));
         config.set_onboarding("permissions").unwrap();
         config.save(&path).unwrap();
@@ -659,11 +674,12 @@ mod tests {
         let config = AppConfig::parse(
             r#"{"theme":"neon","accent":"blue","interfaceLanguage":"fr",
                 "libraryDir":"relative/path","globalShortcut":"KeyR",
-                "reduceTransparency":"yes","reduceMotion":1,"future":{"x":1}}"#,
+                "reduceTransparency":"yes","reduceMotion":1,"agentsReadLibrary":"yes","future":{"x":1}}"#,
         );
         assert!(!config.reduce_transparency);
         assert!(!config.reduce_motion);
         assert!(config.notify_doubts, "on unless turned off");
+        assert!(!config.agents_read_library, "off unless turned on");
         assert_eq!(config.theme, "system");
         assert_eq!(config.accent, "blue");
         assert_eq!(config.interface_language, None);

@@ -353,6 +353,21 @@ settings-cleared-notice = { $sources ->
 }
 settings-deleted-notice = The old library is in the Trash. This one is new.
 
+## Claude (MCP)
+
+settings-group-agents = Agents
+settings-agents-desc = An MCP client such as Claude Code or Claude Desktop can search your sources and read a project's brief while Trama is open. It only reads: it never changes the library.
+settings-agents-read = Let agents read this library
+settings-agents-read-desc = Off until you turn it on. Trama answers only agents on this Mac, through a private connection that never goes on the network, and only while it is open.
+settings-group-agents-add = Add Trama to a client
+settings-agents-add-desc = Run this line in Terminal to add Trama to Claude Code. Other MCP clients take the same path as the command to start.
+settings-agents-line = Line that adds Trama to Claude Code
+settings-agents-copy = Copy
+settings-agents-copied = Copied. Paste it in Terminal.
+settings-agents-copy-failed = Couldn't copy the line. Select it and copy it by hand.
+settings-agents-library-named = The line names this library, because the server wouldn't find it by itself.
+settings-agents-no-server = This build of Trama has no trama-mcp next to it. Build it with cargo build -p trama-mcp, or use the app made by npm run bundle.
+
 ## Errors, by code
 
 settings-error-internal = Something went wrong. Try again.
@@ -370,6 +385,7 @@ settings-error-invalid-shortcut = Use a key with at least ⌘, ⌥ or ⌃, for e
 settings-error-shortcut-reserved = macOS or Trama already uses this shortcut. Choose another, for example with ⌥ or ⌃.
 settings-error-shortcut-taken = Trama can't listen for this shortcut: another app may be using it. Choose another.
 settings-error-login-item-failed = Couldn't change opening at login. Try again, or check System Settings › General › Login Items.
+settings-error-local-api-failed = Trama couldn't open the connection agents use, so the setting is still off. Try again; if it keeps failing, quit Trama and open it again.
 settings-error-library-not-absolute = Choose a folder on a disk.
 settings-error-library-not-a-folder = This isn't a folder.
 settings-error-library-folder-not-empty = This folder has other files in it. Choose an empty folder or one that already holds a Trama library.

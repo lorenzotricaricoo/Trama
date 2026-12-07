@@ -65,6 +65,10 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
   searches too.
 - **Notes in Markdown**, saved as you type; import existing `.md` files by dropping them
   on the window.
+- **Claude can read it** (since 0.2.7, a first version): with a switch in Settings, Claude
+  Code, Claude Desktop or another MCP client reads a project's brief, searches your
+  sources and reads a meeting or a person's page while Trama is open. It only reads, on
+  your Mac, never over the network ([MCP server](docs/development/mcp.md)).
 - **Always at hand**: a menu bar item, a global shortcut (⌥⌘R) to start and stop a
   recording from any app, and recording that goes on with the window closed.
 - **Yours to keep**: audio retention you choose, data in a folder on your Mac, an
@@ -111,12 +115,13 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 
 | Platform | Status |
 |----------|--------|
-| macOS    | **0.2.6** — macOS 14.2 or later, Apple silicon |
+| macOS    | **0.2.7** — macOS 14.2 or later, Apple silicon |
 | Windows  | Planned |
 
-Next, in phase 3: a chat over everything Trama knows, with citations; a connection to
-Claude through MCP; and importing documents. Dictation (speak and get text wherever you
-are writing) and turning audio files into searchable text come later.
+Phase 3 has started: since 0.2.7 Claude can read the library through MCP. Next: a chat
+over everything Trama knows, with citations, and importing documents. Dictation (speak and
+get text wherever you are writing) and turning audio files into searchable text come
+later.
 
 ## Install
 
@@ -164,6 +169,7 @@ data and settings stay.
 | Path | Content |
 |------|---------|
 | `crates/core` | Core library, independent of the UI |
+| `crates/mcp` | `trama-mcp`, the read-only MCP server for agents ([how it works](docs/development/mcp.md)) |
 | `apps/desktop` | Desktop app: React frontend (`src/`) and Tauri shell (`src-tauri/`) |
 | `locales` | Interface text in [Fluent](https://projectfluent.org/), one folder per language |
 | `docs` | Vision, principles, design and ADRs |
@@ -224,7 +230,9 @@ Tests that need the transcription model are ignored by default; see
 - [Transcription](docs/architecture/transcription.md) — the local engine, how both tracks become one timeline, the background job and its tests
 - [Releasing](docs/development/releasing.md) — versions, how a release is built and published, manual checks
 - [Curator evaluation](docs/development/curator-eval.md) — the synthetic test set, the mock run in CI and a real run with a budget
+- [Search evaluation](docs/development/search-eval.md) — what full-text search finds on a set of questions, by kind, and what it misses
 - [TypeScript bindings](docs/development/bindings.md) — the types the frontend gets from Rust, how to regenerate them and the values on the wire
+- [MCP server](docs/development/mcp.md) — `trama-mcp`, the local API it reads, how to try it with a client, what is not done yet
 - [Test helpers](docs/development/testing.md) — where the shared fixtures and the fake core of the tests live
 - [Screenshots](docs/development/screenshots.md) — where the images of a pull request or a review live, and for how long
 - [Principles](docs/principles.md) — rules for process and architecture

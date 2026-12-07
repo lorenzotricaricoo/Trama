@@ -64,7 +64,7 @@ interface SourcesScreenProps {
   /** The projects, for the column and the filter; null while they are read. */
   projects?: readonly Project[] | null;
   /** Moves a source to the trash, with *Undo* (context menu and ⌫ on a row). */
-  onTrash?: MoveToTrash;
+  onTrash: MoveToTrash;
   onNotice?: ShowNotice;
 }
 
@@ -347,9 +347,8 @@ export function SourcesScreen({
   // Rows in the table now, for the context menu and ⌫.
   const listed: SourceRow[] = results ? shown.map((result) => result.source) : (rows ?? []);
   const toTrash = (row: SourceRow) =>
-    void onTrash?.({ id: row.id, kind: row.kind, name: format.name(row) });
+    void onTrash({ id: row.id, kind: row.kind, name: format.name(row) });
   const rowKeys = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!onTrash) return;
     const row = rowOfEvent(event.target, listed);
     if (!row) return;
     if (event.key === 'Backspace' || event.key === 'Delete') {
@@ -496,7 +495,7 @@ export function SourcesScreen({
             <div
               className="src-table"
               onContextMenu={(event) => {
-                const row = onTrash ? rowOfEvent(event.target, listed) : null;
+                const row = rowOfEvent(event.target, listed);
                 if (!row) return;
                 event.preventDefault();
                 setMenu({ row, x: event.clientX, y: event.clientY });
@@ -684,14 +683,12 @@ export function SourcesScreen({
           )}
         </motion.div>
       )}
-      {onTrash && (
-        <SourceContextMenu
-          at={menu}
-          onClose={() => setMenu(null)}
-          onOpen={(row) => open(row)}
-          onTrash={toTrash}
-        />
-      )}
+      <SourceContextMenu
+        at={menu}
+        onClose={() => setMenu(null)}
+        onOpen={(row) => open(row)}
+        onTrash={toTrash}
+      />
     </motion.div>
   );
 }
