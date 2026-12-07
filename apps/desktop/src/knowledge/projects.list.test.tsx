@@ -65,14 +65,13 @@ describe('Projects list', () => {
       </I18nProvider>,
     );
     const card = screen.getByRole('row', { name: 'Hosting move' });
-    expect(
-      within(card)
-        .getAllByText(/less certain/)
-        .map((n) => n.textContent),
-    ).toEqual(['+14 less certain', '+1 less certain']);
-    expect(
-      within(screen.getByRole('row', { name: 'Quiet one' })).queryByText(/less certain/),
-    ).toBeNull();
+    // Only the number shows, right after the count; the words are its name and tooltip.
+    const decisions = within(card).getByRole('img', { name: '+14 less certain' });
+    expect(decisions).toHaveTextContent('+14');
+    expect(decisions).toHaveAttribute('title', '+14 less certain');
+    expect(within(card).getByRole('img', { name: '+1 less certain' })).toHaveTextContent('+1');
+    expect(within(card).queryByText(/less certain/)).toBeNull();
+    expect(within(screen.getByRole('row', { name: 'Quiet one' })).queryByRole('img')).toBeNull();
   });
 
   it('counts the less certain items in Italian, feminine for decisions and actions (#336)', () => {
@@ -84,7 +83,7 @@ describe('Projects list', () => {
         />
       </I18nProvider>,
     );
-    expect(screen.getByText('+3 meno certe')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '+3 meno certe' })).toHaveTextContent('+3');
   });
 
   it('explains where projects come from when there are none', () => {
