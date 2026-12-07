@@ -359,7 +359,7 @@ pub(crate) fn filter_user(header: &str, text: &str, candidates: &CandidatesView<
 }
 
 /// JSON indented by one space, like the evaluation's `json.dumps(..., indent=1)`.
-fn python_json<T: Serialize + ?Sized>(value: &T) -> String {
+pub(crate) fn python_json<T: Serialize + ?Sized>(value: &T) -> String {
     let mut out = Vec::new();
     let formatter = serde_json::ser::PrettyFormatter::with_indent(b" ");
     let mut serializer = serde_json::Serializer::with_formatter(&mut out, formatter);

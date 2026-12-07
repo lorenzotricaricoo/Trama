@@ -2,8 +2,10 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::super::knowledge::{Actor, Change, NewChange, Operation, TargetKind};
-use super::super::{Id, MAX_MERGE_DEPTH, Result, Timestamp};
+use super::super::knowledge::{
+    Actor, Change, ChangeOutcome, NewChange, Operation, SkipReason, TargetKind,
+};
+use super::super::{Id, MAX_MERGE_DEPTH, Result, StorageError, Timestamp};
 use super::{Fields, Guard, assignment_change, load_change, root_of, write};
 
 fn ids(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Id>> {
@@ -12,15 +14,17 @@ fn ids(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<Ve
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The project a source belongs to when it belongs to exactly one, with the project of
-/// the assignment that brings it: assignments not removed, to projects not removed, a
-/// merged project read as the one it was merged into.
+/// The projects a source belongs to, each once, with the project of the assignment that
+/// brings it: assignments not removed, to projects not removed, a merged project read as
+/// the one it was merged into. In the order of the assignments; a project assigned
+/// itself and through a project merged into it comes with its own assignment.
 ///
 /// A merge chain longer than [`MAX_MERGE_DEPTH`] (a cycle, in a damaged library) is
-/// dropped like a removed project: on its own, the source has no project and its items
-/// get none; next to an assignment to a live project, the source counts as that
-/// project's alone, and its items go there.
-fn single_project(conn: &Connection, source_id: Id) -> Result<Option<(Id, Id)>> {
+/// dropped like a removed project.
+pub(in crate::storage) fn source_projects(
+    conn: &Connection,
+    source_id: Id,
+) -> Result<Vec<(Id, Id)>> {
     let assigned = ids(
         conn,
         "SELECT project_id FROM assignment WHERE source_id = ?1 AND removed_at IS NULL
@@ -47,23 +51,29 @@ fn single_project(conn: &Connection, source_id: Id) -> Result<Option<(Id, Id)>> 
                 }
             }
         }
-        if live {
-            found.push((current, project));
+        if !live {
+            continue;
+        }
+        match found.iter_mut().find(|(root, _)| *root == current) {
+            // The assignment to the project itself, rather than to one merged into it.
+            Some(entry) if project == current => entry.1 = project,
+            Some(_) => {}
+            None => found.push((current, project)),
         }
     }
-    let Some(&(root, _)) = found.first() else {
-        return Ok(None);
-    };
-    if found.iter().any(|(other, _)| *other != root) {
-        return Ok(None);
-    }
-    // The assignment to the project itself, rather than to one merged into it.
-    let through = found
-        .iter()
-        .find(|(_, project)| *project == root)
-        .unwrap_or(&found[0])
-        .1;
-    Ok(Some((root, through)))
+    Ok(found)
+}
+
+/// The project a source belongs to when it belongs to exactly one, with the project of
+/// the assignment that brings it ([`source_projects`]): on its own, a source whose only
+/// assignment is a broken merge chain has no project and its items get none; next to an
+/// assignment to a live project, the source counts as that project's alone, and its
+/// items go there.
+fn single_project(conn: &Connection, source_id: Id) -> Result<Option<(Id, Id)>> {
+    Ok(match source_projects(conn, source_id)?.as_slice() {
+        [only] => Some(*only),
+        _ => None,
+    })
 }
 
 /// Whether the user chose the project of an item, or chose to leave it without one: the
@@ -96,6 +106,88 @@ pub(super) fn project_set_by_user(conn: &Connection, item_id: Id) -> Result<bool
     Ok(load_change(conn, root)?.doubt_id.is_none())
 }
 
+/// The items first said in a source that have no project, neither removed nor merged,
+/// leaving out those whose project the user chose (or took away), oldest first: `only`
+/// limits it to one item.
+fn items_without_project(conn: &Connection, source_id: Id, only: Option<Id>) -> Result<Vec<Id>> {
+    let items = ids(
+        conn,
+        &format!(
+            "SELECT i.id FROM item i
+             WHERE i.project_id IS NULL AND i.removed_at IS NULL AND i.merged_into_id IS NULL
+               AND (?2 IS NULL OR i.id = ?2)
+               AND {}
+             ORDER BY i.created_at, i.id",
+            super::super::source_changes::opened_in_source()
+        ),
+        params![source_id.to_string(), only.map(|id| id.to_string())],
+    )?;
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if !project_set_by_user(conn, item)? {
+            out.push(item);
+        }
+    }
+    Ok(out)
+}
+
+/// The items of a source the curator may place in one of its projects (#335): those of
+/// [`items_without_project`].
+pub(in crate::storage) fn items_to_place(conn: &Connection, source_id: Id) -> Result<Vec<Id>> {
+    items_without_project(conn, source_id, None)
+}
+
+/// Places an item without a project in one of its source's projects, as a change by the
+/// curator with the model and the confidence of the read that placed it (#335). It
+/// depends on the assignment that brings the project, so undoing the assignment takes
+/// the item out again, and is recorded with the source. Skipped when the item is no
+/// longer one to place ([`items_to_place`]), or when the user undid the same change.
+/// A project the source does not belong to is refused.
+pub(in crate::storage) fn place_item(
+    conn: &Connection,
+    now: Timestamp,
+    source_id: Id,
+    item_id: Id,
+    project_id: Id,
+    model: &str,
+    confidence: f64,
+) -> Result<ChangeOutcome> {
+    let Some(&(project, through)) = source_projects(conn, source_id)?
+        .iter()
+        .find(|(root, _)| *root == project_id)
+    else {
+        return Err(StorageError::Invalid(
+            "the source does not belong to this project",
+        ));
+    };
+    if items_without_project(conn, source_id, Some(item_id))?.is_empty() {
+        return Ok(ChangeOutcome::Skipped(SkipReason::NoChange));
+    }
+    let mut after = Fields::new();
+    after.insert("project_id".into(), project.to_string().into());
+    let change = NewChange {
+        actor: Actor::Curator,
+        operation: Operation::Update,
+        target_kind: TargetKind::Item,
+        target_id: Some(item_id),
+        after,
+        evidence: Vec::new(),
+        curation_id: None,
+        confidence: Some(confidence),
+        depends_on_id: assignment_change(conn, source_id, through)?,
+        source_id: Some(source_id),
+        reason: None,
+    };
+    let outcome = write(conn, now, change, None, Guard::Checked)?;
+    if let ChangeOutcome::Applied(change) = &outcome {
+        conn.execute(
+            "UPDATE change SET model = ?2 WHERE id = ?1",
+            params![change.id.to_string(), model],
+        )?;
+    }
+    Ok(outcome)
+}
+
 /// Gives the items of a source that have no project the source's project, when it has
 /// exactly one (data model, "How the tables work together"): `only` limits it to one
 /// item. Each is a change by whoever made `trigger`, depending on `depends_on` or else on
@@ -116,22 +208,7 @@ fn give_items_the_project(
         Some(id) => Some(id),
         None => assignment_change(conn, source_id, through)?,
     };
-    let items = ids(
-        conn,
-        &format!(
-            "SELECT i.id FROM item i
-             WHERE i.project_id IS NULL AND i.removed_at IS NULL AND i.merged_into_id IS NULL
-               AND (?2 IS NULL OR i.id = ?2)
-               AND {}
-             ORDER BY i.created_at, i.id",
-            super::super::source_changes::opened_in_source()
-        ),
-        params![source_id.to_string(), only.map(|id| id.to_string())],
-    )?;
-    for item in items {
-        if project_set_by_user(conn, item)? {
-            continue;
-        }
+    for item in items_without_project(conn, source_id, only)? {
         let mut after = Fields::new();
         after.insert("project_id".into(), project.to_string().into());
         let change = NewChange {

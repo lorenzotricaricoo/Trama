@@ -204,6 +204,21 @@ pub async fn with_library<R: Runtime, T: Send + 'static>(
     with_core(app, move |_, core| work(&mut lock(&core.library))).await
 }
 
+/// As [`with_library`], then asks the runner for a sweep: for work that may leave a
+/// source with several projects and items to place (#335), read now rather than at the
+/// next periodic sweep.
+pub async fn with_library_then_sweep<R: Runtime, T: Send + 'static>(
+    app: AppHandle<R>,
+    work: impl FnOnce(&mut Library) -> CommandResult<T> + Send + 'static,
+) -> CommandResult<T> {
+    with_core(app, move |_, core| {
+        let result = work(&mut lock(&core.library))?;
+        core.runner.request_sweep();
+        Ok(result)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

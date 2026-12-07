@@ -11,7 +11,7 @@ use trama_core::knowledge::views::lists::{self, PersonRow, ProjectRow};
 use trama_core::knowledge::views::pages::{self, PersonPage, ProjectPage};
 use trama_core::storage::{Change, Id, Library};
 
-use crate::command::{CommandResult, parse_id, with_library};
+use crate::command::{CommandResult, parse_id, with_library, with_library_then_sweep};
 
 /// The change an edit made, the one *Undo* undoes.
 pub(crate) fn change_id(change: Change) -> String {
@@ -101,7 +101,8 @@ pub async fn merge_projects(app: AppHandle, id: String, into: String) -> Command
 #[cfg_attr(test, specta::specta)]
 pub async fn undo_change(app: AppHandle, change_id: String) -> CommandResult<()> {
     let id = parse_id(&change_id)?;
-    with_library(app, move |library| {
+    // Undoing the removal of a project may give a source several again (#335).
+    with_library_then_sweep(app, move |library| {
         library.undo_change(id)?;
         Ok(())
     })

@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "description": "One row for every item.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "Id of the item, exactly as written."},
+          "project_id": {"type": ["string", "null"], "description": "Id of the source's project the item is about; null for none, more than one, or can't tell."},
+          "confidence": {"type": "number", "description": "0 to 1."}
+        },
+        "required": ["id", "project_id", "confidence"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["items"],
+  "additionalProperties": false
+}

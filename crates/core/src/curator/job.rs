@@ -226,6 +226,10 @@ impl Curate {
 
     fn attempt(&self, job: &Job, ctx: &JobContext) -> Result<(), JobError> {
         let Some(mut prepared) = self.prepare(&mut ctx.library(), job)? else {
+            // The current version was read already, or there is nothing to read: what
+            // is left is to place the items of a source with several projects (#335),
+            // when it is due.
+            super::placement::place(self.secrets.as_ref(), &self.config, job, ctx)?;
             return Ok(());
         };
         prepared.model = prepared.model.recording_usage(ctx.shared_library());
@@ -416,6 +420,16 @@ impl Curate {
             let report = apply::apply(library, &input).map_err(apply_error)?;
             library
                 .finish_curation(prepared.curation_id, CurationState::Done)
+                .map_err(apply_error)?;
+            // A source it leaves with several projects, whose items to place it all
+            // created (its extraction chose no project for them), is not read again to
+            // place them until those change; items found again are read (#335).
+            library
+                .record_placement_after_curation(
+                    source_id,
+                    prepared.curation_id,
+                    &prepared.model.model.model_id,
+                )
                 .map_err(apply_error)?;
             Ok(report)
         })?;
@@ -627,7 +641,7 @@ fn apply_error(err: StorageError) -> JobError {
 /// Without a model for `extraction` the source waits in the queue instead of failing,
 /// until the user chooses one (#91): the processing indicator says why it waits, and the
 /// job runs as soon as a model is set ([`Library::set_task_model`]).
-fn wait_for_model(err: ProviderError) -> JobError {
+pub(super) fn wait_for_model(err: ProviderError) -> JobError {
     let waits = err.code() == JOB_ERROR_NO_MODEL;
     let err = JobError::from(err);
     if waits {
@@ -650,9 +664,17 @@ impl JobHandler for Curate {
             .map_err(providers::bad_content_is_final)
     }
 
-    /// Notes nobody has edited for [`NOTE_VERSION_PAUSE_MS`] whose version is still open.
+    /// Notes nobody has edited for [`NOTE_VERSION_PAUSE_MS`] whose version is still open,
+    /// and the sources with several projects whose items are to place (#335,
+    /// [`Library::sources_to_place`]).
     fn due(&self, library: &Library) -> Result<Vec<Id>> {
-        library.idle_open_notes(library.now() - NOTE_VERSION_PAUSE_MS)
+        let mut due = library.idle_open_notes(library.now() - NOTE_VERSION_PAUSE_MS)?;
+        for source in library.sources_to_place()? {
+            if !due.contains(&source) {
+                due.push(source);
+            }
+        }
+        Ok(due)
     }
 
     /// The next source of the backlog, the sources recorded before the curator (#87):

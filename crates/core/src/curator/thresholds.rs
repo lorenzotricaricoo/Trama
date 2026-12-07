@@ -36,6 +36,8 @@ pub enum ReviewKind {
     UpdateAction,
     /// Replacing a known decision.
     ReplaceDecision,
+    /// Placing an item without a project in one of its source's projects (#335).
+    Placement,
 }
 
 /// The thresholds calibrated for one model.

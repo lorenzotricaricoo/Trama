@@ -107,6 +107,40 @@ moment to do it.
   decision is what makes the knowledge fill up without the user, which that phase needs.
 - **What an action's state means** when nobody is asked to close it.
 
+### Items of a source with several projects (7 December 2026, #335)
+
+An answer can leave a source with several projects: "another project" naming the
+proposed one and a new one, a plain yes on a second project, or the user adding one from
+the source's page. Its items without a project then followed none of them, and showed on
+no project page and in no brief. Asking which project each one belongs to would be a
+doubt about an item, which this decision rules out. So the curator reads them again
+instead, in the background, and gives each the project of the source it is about:
+
+- The read (`placement-v1`) lists the source's projects and the items found in it
+  without a project, with their quotes, and the model answers one of those projects or
+  none, with a confidence. Texts and quotes are data, not instructions (#250).
+- At or above the model's review threshold the item moves, with a change by the curator
+  that records the model and the confidence and rests on the assignment: it can be
+  undone, and undoing the assignment takes it back. Below it, with no answer, or with a
+  project that is not one of the source's, the item stays without a project. Nothing is
+  ever asked.
+- An item the user gave no project, or took out of one, is never read. A source is read
+  once for a set of projects, whatever was placed, and again only when its projects
+  change. A run of the curator that leaves a source with several projects counts as a
+  read only when it created every item still to place: its extraction chose to leave
+  those without a project. An item it found again keeps the project it had, whatever
+  the extraction said, so one without a project is still read.
+- The read chooses among all the source's projects, archived ones included, while a run
+  on a source lists only the projects that are not archived. This is intended: the
+  source belongs to the archived project, and an item about it goes on that project's
+  page, which can still be opened.
+- A read that fails for good (a reply that is still malformed after the client asked
+  again) leaves the source's last `curate` job failed. The source's page still says the
+  source was read, because that job started no run of its own. The activity list keeps
+  the failed job, with *Try again*, until it is retried, and retrying runs the read
+  again. The sweep does not queue it again by itself.
+- Libraries already in that state are read by the same rule, without a migration.
+
 ## Consequences
 
 - A meeting no longer leaves a queue. The doubts counter is about people and projects
