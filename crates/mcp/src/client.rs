@@ -4,7 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::Value;
+// Only the Unix client builds a request; the tests build answers on every platform.
+#[cfg(any(unix, test))]
+use serde_json::json;
 
 use crate::library::API_FILE;
 
@@ -43,6 +46,8 @@ pub trait Backend {
 
 /// The running app, found through `api.json` in the library folder.
 pub struct App {
+    // Read by the Unix client only, until the local API has a Windows transport.
+    #[cfg_attr(not(unix), allow(dead_code))]
     library_dir: Option<PathBuf>,
 }
 

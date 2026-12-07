@@ -209,7 +209,12 @@ mod tests {
         let default = trama_core::config::DEFAULT_GLOBAL_SHORTCUT;
         assert!(!is_reserved(default));
         let parsed = Shortcut::from_str(default).unwrap();
-        assert!(parsed.matches(Modifiers::ALT | Modifiers::SUPER, Code::KeyR));
+        let modifiers = if cfg!(target_os = "macos") {
+            Modifiers::ALT | Modifiers::SUPER
+        } else {
+            Modifiers::CONTROL | Modifiers::ALT
+        };
+        assert!(parsed.matches(modifiers, Code::KeyR));
     }
 
     #[test]

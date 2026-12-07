@@ -1,2 +1,17 @@
-# Generated on every platform with LF; the bindings test compares it byte for byte.
-apps/desktop/src/bindings.ts text eol=lf
+# Text files keep LF on every platform, whatever core.autocrlf says. The curator embeds
+# its prompts with include_str!, so a CRLF checkout on Windows changes the bytes sent to
+# the model, and the tests that compare files byte for byte (the generated bindings, the
+# golden files) fail.
+* text=auto eol=lf
+
+# Scripts that Windows runs need CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Never text, whatever their bytes look like.
+*.png binary
+*.ico binary
+*.icns binary
+*.wav binary
+*.onnx binary

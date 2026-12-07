@@ -164,6 +164,12 @@ data and settings stay.
   automatically by `rustup`
 - [Node.js](https://nodejs.org/): the version is pinned in `.nvmrc` (`nvm use`)
 
+On Windows only a development build runs for now, without recording, provider keys or an
+installer ([Windows milestone](https://github.com/lorenzotricaricoo/Trama/milestone/13)).
+It needs Visual Studio 2022 with the "Desktop development with C++" workload (the MSVC
+v143 tools and a Windows SDK) and the WebView2 runtime, which Windows 11 includes. The
+prebuilt sherpa-onnx libraries do not link with the MSVC tools of Visual Studio 2019.
+
 ### Layout
 
 | Path | Content |

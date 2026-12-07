@@ -1190,6 +1190,7 @@ fn the_library_stays_locked_while_it_moves() {
     assert!(matches!(Library::open(&root), Err(StorageError::Locked(_))));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_library_path_that_is_a_link_is_not_deleted() {
     let mut setup = Setup::new();

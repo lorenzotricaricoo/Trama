@@ -1,7 +1,10 @@
 //! The local API on a temporary library: every method, every error, what is never
 //! returned, and the wire format over an in-memory stream and a real Unix socket.
 
-use std::io::{BufRead, BufReader, Cursor, Write};
+// Only the test over a real Unix socket reads lines from a stream.
+#[cfg(unix)]
+use std::io::{BufRead, BufReader};
+use std::io::{Cursor, Write};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};

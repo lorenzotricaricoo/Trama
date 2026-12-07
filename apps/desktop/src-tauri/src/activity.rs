@@ -4,7 +4,7 @@
 //! holds an idle-sleep assertion for as long as it runs).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::process::{Child, Command};
+use std::process::Child;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::{AppHandle, Manager, Runtime};
@@ -161,15 +161,10 @@ impl Activity {
     fn keep_awake(&self, on: bool) {
         let mut awake = self.awake.lock().unwrap_or_else(PoisonError::into_inner);
         match (on, awake.as_mut()) {
-            (true, None) => {
-                match Command::new("/usr/bin/caffeinate")
-                    .args(["-i", "-w", &std::process::id().to_string()])
-                    .spawn()
-                {
-                    Ok(child) => *awake = Some(child),
-                    Err(_) => trama_core::diagnostic!("WARN", "cannot keep the Mac awake"),
-                }
-            }
+            (true, None) => match stay_awake() {
+                Ok(child) => *awake = child,
+                Err(_) => trama_core::diagnostic!("WARN", "cannot keep the Mac awake"),
+            },
             (false, Some(child)) => {
                 if child.kill().is_err() {
                     trama_core::diagnostic!("WARN", "cannot let the Mac sleep again");
@@ -180,6 +175,22 @@ impl Activity {
             _ => {}
         }
     }
+}
+
+/// Starts `caffeinate`, which holds the sleep assertion until it is killed or Trama ends.
+#[cfg(target_os = "macos")]
+fn stay_awake() -> std::io::Result<Option<Child>> {
+    std::process::Command::new("/usr/bin/caffeinate")
+        .args(["-i", "-w", &std::process::id().to_string()])
+        .spawn()
+        .map(Some)
+}
+
+/// Nothing keeps the computer awake off macOS yet (on Windows it would be
+/// `SetThreadExecutionState`).
+#[cfg(not(target_os = "macos"))]
+fn stay_awake() -> std::io::Result<Option<Child>> {
+    Ok(None)
 }
 
 /// Follows a change: the sleep assertion, then the menu bar item.

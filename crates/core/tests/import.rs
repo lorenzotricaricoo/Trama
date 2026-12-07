@@ -208,10 +208,14 @@ fn a_folder_imports_the_markdown_files_inside_it() {
     let names: Vec<_> = found
         .iter()
         .map(|p| {
-            p.strip_prefix(&root)
+            // Joined with `/` whatever the platform's separator is.
+            let parts: Vec<_> = p
+                .strip_prefix(&root)
                 .unwrap()
-                .to_string_lossy()
-                .into_owned()
+                .iter()
+                .map(|part| part.to_string_lossy())
+                .collect();
+            parts.join("/")
         })
         .collect();
     assert_eq!(names, ["a.md", "b.md", "sub/c.MD"]);
