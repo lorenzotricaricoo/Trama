@@ -45,6 +45,7 @@ use super::{Id, Result, StorageError, Timestamp, new_id};
 use projects::follow_source_project;
 #[cfg(doc)] // For the links of the docs.
 use projects::project_set_by_user;
+pub(super) use projects::{items_to_place, place_item, source_projects};
 pub(super) use record::{Subject, item_subjects, mark_pages_stale};
 use record::{
     edited_by_user, fingerprint, insert_evidence, refused, refused_by_user, source_of, touch_pages,
