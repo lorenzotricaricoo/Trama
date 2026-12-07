@@ -117,7 +117,7 @@ error.
 
 ## Testing
 
-`crates/core/tests/models.rs` runs every case against a local fake HTTP server, with no
+`crates/core/tests/models/` runs every case against a local fake HTTP server, with no
 real download: a dropped connection resumed with a range (through a redirect), a resume
 after a restart, a wrong checksum (corrupt, then downloaded again), a file damaged on
 disk, a bad partial file, a server that ignores ranges, not enough space, HTTP errors,

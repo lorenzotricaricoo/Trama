@@ -155,7 +155,7 @@ fn row_text(l10n: &Localizer, row: &Row) -> String {
 }
 
 /// The text next to the icon: the transcription progress, never while recording.
-fn icon_title(model: &Model) -> Option<String> {
+fn icon_title(l10n: &Localizer, model: &Model) -> Option<String> {
     if model.recording {
         return None;
     }
@@ -164,7 +164,11 @@ fn icon_title(model: &Model) -> Option<String> {
         .iter()
         .find(|row| row.job.running && row.job.kind == JobKind::Transcribe)
         .and_then(|row| row.job.progress)
-        .map(|progress| format!("{}%", percent(progress)))
+        .map(|progress| {
+            let mut args = FluentArgs::new();
+            args.set("percent", percent(progress));
+            l10n.message("tray-icon-percent", Some(&args))
+        })
 }
 
 /// The tooltip of the icon.
@@ -377,7 +381,7 @@ fn update_all<R: Runtime>(
             set_icon(icon, ICON, true)?;
         }
     }
-    icon.set_title(icon_title(&model))?;
+    icon.set_title(icon_title(l10n, &model))?;
     icon.set_tooltip(Some(tooltip(l10n, &model)))?;
     *built = Some(Built { model, rows });
     Ok(())
@@ -438,7 +442,7 @@ fn update_progress<R: Runtime>(
             item.set_text(now)?;
         }
     }
-    icon.set_title(icon_title(&built.model))?;
+    icon.set_title(icon_title(l10n, &built.model))?;
     icon.set_tooltip(Some(tooltip(l10n, &built.model)))
 }
 
@@ -797,11 +801,12 @@ mod tests {
     #[test]
     fn progress_shows_next_to_the_icon_only_while_transcribing() {
         let mut model = idle();
-        assert_eq!(icon_title(&model), None);
+        let l10n = l10n("en");
+        assert_eq!(icon_title(&l10n, &model), None);
         model.processing = vec![row("", processing(JobKind::Transcribe, true, Some(0.42)))];
-        assert_eq!(icon_title(&model).as_deref(), Some("42%"));
+        assert_eq!(icon_title(&l10n, &model).as_deref(), Some("42%"));
         model.recording = true;
-        assert_eq!(icon_title(&model), None);
+        assert_eq!(icon_title(&l10n, &model), None);
     }
 
     #[test]
