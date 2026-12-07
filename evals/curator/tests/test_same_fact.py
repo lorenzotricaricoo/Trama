@@ -2,6 +2,7 @@
 of their folds (``curator_eval/same_fact.py``). The answers come from a fake that answers
 from the truth. No model, no network."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -76,9 +77,14 @@ def answer_line(parsed, repeat=0, ok=True, cost=0.001):
     return out
 
 
-def fold_line(applied=(), refused=(), repeat=0):
+def fold_line(applied=(), refused=(), repeat=0, groups=(), conflicting=()):
     return {"model": "asked", "run_model": "m", "source_id": "X1", "repeat": repeat, "task": "same_fact_fold",
-            "applied": list(applied), "refused": list(refused)}
+            "applied": list(applied), "refused": list(refused), "groups": list(groups),
+            "conflicting": list(conflicting)}
+
+
+def group(items, pairs):
+    return {"items": [["actions", i] for i in items], "pairs": list(pairs), "confidence": 0.9}
 
 
 def fold(copy, into, guard=None):
@@ -100,10 +106,12 @@ class SameFactTests(unittest.TestCase):
         r = score([answer_line(parsed)], [fold_line(applied=[fold(1, 0)])])[0]
         self.assertEqual({k: r[k] for k in same_fact.QUESTION_KEYS},
                          {"pairs": 3, "unanswered": 0, "right_pairs": 1, "yes_right": 1, "missed": 0,
-                          "two_facts": 1, "yes_two_facts": 0, "other": 1, "yes_other": 0})
+                          "ambiguous": 0, "yes_ambiguous": 0, "two_facts": 1, "yes_two_facts": 0, "other": 1,
+                          "yes_other": 0})
         self.assertEqual({k: r[k] for k in same_fact.FOLD_KEYS},
-                         {"folded": 1, "copies_folded": 1, "unnamed_folded": 1, "two_facts_joined": 0, "refused": 0,
-                          "stopped": 0, "copies_before": 1, "copies_after": 0, "truth_lost": 0})
+                         {"folded": 1, "copies_folded": 1, "unnamed_folded": 1, "two_facts_joined": 0,
+                          "joined_through_ambiguous": 0, "refused": 0, "stopped": 0, "stopped_ambiguous": 0,
+                          "conflicting": 0, "copies_before": 1, "copies_after": 0, "truth_lost": 0})
         self.assertEqual((r["calls"], r["failed"], r["tokens_in"], r["tokens_out"]), (1, 0, 1000, 100))
 
     def test_a_no_on_a_copy_is_missed(self):
@@ -146,10 +154,98 @@ class SameFactTests(unittest.TestCase):
         scores = same_fact.score_same_fact(recorded, lines, folds, [source()], TH)
         self.assertEqual((scores["asked"]["X1"][0]["folded"], scores["asked"]["X1"][1]["folded"]), (1, 0))
         md = same_fact.markdown(scores)
-        self.assertIn("| asked · X1 | 6 | 0 | 2 / 2 | 0 | 0 / 2 | 0 / 2 | 1 (1) / 1 | 0 | 0 (0) | 2 → 1 | 0 "
-                      "| 2 (0) | 2000 / 200 | 0.0020 |", md)
-        self.assertIn("| asked · X1 · 1 | 3 | 0 | 1 / 1 | 0 | 0 / 1 | 0 / 1 | 0 (0) / 0 | 0 | 0 (0) | 1 → 1 | 0 ", md)
+        self.assertIn("| asked · X1 | 6 | 0 | 2 / 2 | 0 | 0 / 0 | 0 / 2 | 0 / 2 | 1 (1) / 1 | 0 (0) | 0 (0 / 0) | 0 "
+                      "| 2 → 1 | 0 | 2 (0) | 2000 / 200 | 0.0020 |", md)
+        self.assertIn("| asked · X1 · 1 | 3 | 0 | 1 / 1 | 0 | 0 / 0 | 0 / 1 | 0 / 1 | 0 (0) / 0 | 0 (0) | 0 (0 / 0) | 0 "
+                      "| 1 → 1 | 0 ", md)
         self.assertIn("| asked · all |", md)
+
+
+    def test_two_copies_of_two_facts_folded_into_an_item_of_no_truth_are_a_join(self):
+        # The recap (a copy of the estimate) and the wish (the website) both folded into the
+        # chairs, which match nothing: each fold alone joins no two truth items.
+        parsed = truth_answers(calls(), wrong_yes=("p3",))
+        r = score([answer_line(parsed)], [fold_line(applied=[fold(1, 3), fold(2, 3)],
+                                                     groups=[group([0, 3], ["p3"])])])[0]
+        self.assertEqual((r["folded"], r["two_facts_joined"], r["joined_through_ambiguous"]), (2, 1, 0))
+        self.assertEqual(r["truth_lost"], 1)
+
+    def test_a_copy_of_two_truth_items_is_told_apart_from_a_wrong_yes(self):
+        # Item 5 is a copy whose text matches two truth items, taken by items 1 and 2: "yes"
+        # on 5–1 and on 5–2 are both backed by the truth, and their group joins 1 and 2.
+        a = lambda i: ("actions", i)  # noqa: E731
+        copies = [(a(5), {a(1), a(2)}, True), (a(6), {a(1)}, True)]
+        matched = {a(1): ("actions", 0), a(2): ("actions", 1), a(3): ("actions", 2)}
+        classify, truth_of, _ = same_fact.pair_classes(copies, matched)
+        self.assertEqual(classify(pairs._pair(a(5), a(1))), "ambiguous")
+        self.assertEqual(classify(pairs._pair(a(6), a(1))), "right")
+        self.assertEqual(classify(pairs._pair(a(1), a(2))), "two_facts")
+        self.assertEqual((truth_of(a(5)), truth_of(a(6))), (None, ("actions", 0)))
+        ids = {"p1": pairs._pair(a(5), a(1)), "p2": pairs._pair(a(5), a(2)), "p3": pairs._pair(a(2), a(3))}
+
+        def row(applied, refused, group_pairs):
+            r = dict.fromkeys(same_fact.KEYS, 0)
+            fold_ = {"applied": applied, "refused": refused,
+                     "groups": [{"items": [list(a(i)) for i in (1, 2, 3, 5)], "pairs": group_pairs}]}
+            same_fact.score_fold(r, fold_, copies, matched, ids, set())
+            return r
+
+        mv = lambda c, i, g=None: dict({"copy": list(a(c)), "into": list(a(i))}, **({"guard": g} if g else {}))  # noqa: E731
+        backed = row([mv(5, 1), mv(2, 1)], [], ["p1", "p2"])
+        self.assertEqual((backed["two_facts_joined"], backed["joined_through_ambiguous"]), (0, 1))
+        stopped = row([mv(5, 1)], [mv(2, 1, "names")], ["p1", "p2"])
+        self.assertEqual((stopped["stopped"], stopped["stopped_ambiguous"]), (0, 1))
+        # With a wrong "yes" in the group (2–3, two facts), the same join is the model's.
+        wrong = row([mv(5, 1), mv(2, 1), mv(3, 1)], [], ["p1", "p2", "p3"])
+        self.assertEqual((wrong["two_facts_joined"], wrong["joined_through_ambiguous"]), (1, 0))
+
+    def test_groups_cut_by_a_no_are_counted(self):
+        parsed = truth_answers(calls())
+        cut = {"items": [["actions", 0], ["actions", 1], ["actions", 2]], "pairs": ["p1", "p2"], "no": ["p3"]}
+        r = score([answer_line(parsed)], [fold_line(conflicting=[cut])])[0]
+        self.assertEqual((r["conflicting"], r["folded"]), (1, 0))
+
+    def test_only_the_last_batching_of_a_source_counts(self):
+        parsed = truth_answers(calls())
+        old = dict(answer_line(None, ok=False), batches=2, pairs=QUESTIONS[:2])
+        r = score([old, answer_line(parsed)], [fold_line(applied=[fold(1, 0)])])[0]
+        # The pairs of the old batching are not counted again; its cost is.
+        self.assertEqual((r["pairs"], r["unanswered"], r["yes_right"]), (3, 0, 1))
+        self.assertEqual((r["calls"], r["failed"]), (2, 1))
+
+    def test_the_folds_the_rust_code_writes_are_scored(self):
+        """``tests/fixtures/same_fact`` is what ``curator_eval --same-fact`` writes for a
+        made-up note with the Rust fake provider (``crates/core/tests/curator_same_fact.rs``
+        checks it is current): the recap of the quote folded, and a wrong "yes" on the two
+        pilot actions folded too."""
+        folder = ROOT / "tests" / "fixtures" / "same_fact"
+        read = lambda name: [json.loads(l) for l in (folder / name).read_text().splitlines() if l.strip()]  # noqa: E731,E741
+        item = lambda i, text, ev, kw: {"id": f"S90-{i}", "text": text, "evidence": ev, "keywords": kw}  # noqa: E731
+        action = lambda i, text, ev, kw, owner: dict(item(i, text, ev, kw), owner=owner, status="open")  # noqa: E731
+        truth = {"id": "S90", "projects": [], "entities": {
+            "people": [{"name": "Sara", "aliases": [], "evidence": "Sara"},
+                       {"name": "Federico", "aliases": [], "evidence": "Federico"}],
+            "decisions": [item("d1", "Lo sconto per Acme è del 20%", "Lo sconto per Acme è del 20%", ["sconto"]),
+                          item("d2", "Lo sconto per Acme è del 30%", "lo sconto per Acme è del 30%", ["sconto"])],
+            "actions": [action("a1", "Mandare il preventivo ad Acme", "Mandiamo il preventivo ad Acme",
+                               ["preventivo"], "Sara"),
+                        action("a2", "Inviare il preventivo del pilota con lo sconto",
+                               "Federico, invii il preventivo del pilota con lo sconto", ["pilota"], "Federico"),
+                        action("a3", "Inviare la bozza del contratto di pilota",
+                               "la bozza del contratto di pilota la invii tu, Federico", ["contratto"], "Federico")],
+            "requirements": [], "open_questions": []}}
+        src = {"id": "S90", "type": "note", "date": "2026-12-01", "text": "", "truth": truth}
+        scores = same_fact.score_same_fact(read("calls.jsonl"), read("answers.jsonl"), read("folds.jsonl"), [src],
+                                           {"default": 0.8})
+        rows = scores["fake"]["S90"]
+        self.assertEqual(sorted(rows), [0, 1])
+        for r in rows.values():
+            self.assertEqual((r["pairs"], r["unanswered"], r["calls"], r["failed"]), (3, 0, 1, 0))
+            self.assertEqual((r["tokens_in"], r["tokens_out"]), (1000, 100))
+            self.assertAlmostEqual(r["cost_usd"], 0.001)
+            self.assertEqual((r["right_pairs"], r["yes_right"], r["two_facts"], r["yes_two_facts"]), (1, 1, 2, 1))
+            self.assertEqual((r["folded"], r["copies_folded"], r["two_facts_joined"]), (2, 1, 1))
+            self.assertEqual((r["copies_before"], r["copies_after"], r["truth_lost"]), (1, 0, 1))
 
 
 if __name__ == "__main__":

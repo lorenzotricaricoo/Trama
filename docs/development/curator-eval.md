@@ -582,7 +582,10 @@ calls it (`curator::eval::same_fact`).
   ([`same_fact.schema.json`](../../crates/core/src/curator/eval/same_fact.schema.json):
   `answers`, each with `pair`, `same_fact` and `confidence`). A reply that names a pair
   not asked, answers one twice, leaves one out or gives a confidence outside 0–1 is
-  refused and asked again by the client, as any malformed reply (at most 3 times).
+  refused and asked again by the client, as any malformed reply (at most 3 times). The
+  schema does not bound the confidence with `minimum` and `maximum`, as no curator schema
+  does: Claude's structured outputs refuse a schema with numeric bounds (a 400), so the
+  bound is in the description and checked in code.
 - **The files**, in `--out`: `calls.jsonl` (a copy of the recorded run; a folder holding
   another run is refused), `answers.jsonl` (one `same_fact` line per request: `model`,
   `run_model`, `source_id`, `repeat`, `cut`, `batch` of `batches`, the `pairs` asked, each
@@ -590,33 +593,49 @@ calls it (`curator::eval::same_fact`).
   similarity, then `parsed.answers` or `error`, tokens, cost and time) and `folds.jsonl`
   (one `same_fact_fold` line per source and repeat whose requests were all answered).
 - **The fold.** The "yes" pairs of a source and repeat are joined into groups (a "yes" on
-  `a`–`b` and on `b`–`c` makes one group, with the lowest confidence of its answers), and
-  the groups go through `copies::replay` as if the copies step had proposed them, with
-  the recorded run's model and its threshold: the fold line has the groups, `applied` and
-  `refused` (with the `guard`) as the copies line writes them, and the counts. The fold
+  `a`–`b` and on `b`–`c` makes one group, with the lowest confidence of its answers). A
+  group with two items answered "no" (`a`–`c` no) is not folded: each pair is judged alone,
+  so the answers do not say the group is one fact; the fold line lists it in `conflicting`,
+  with its "no" pairs. The other groups go through `copies::replay` as if the copies step
+  had proposed them, with the recorded run's model and its threshold: the fold line has the
+  groups, `applied` and `refused` (with the `guard`) as the copies line writes them, and
+  the counts. The fold
   can be made again from `answers.jsonl` with no call:
   `curator_refold --same-fact-fold --cases <cases.json> --out <same-fact dir>`.
 - **Resuming and budget.** Running again with the same `--out` asks only the requests
-  whose last line is not ok; a folder whose answers were made at another cut is refused.
-  `--max-cost-usd` stops the run before a request whose input, counted as 2 characters a
-  token (above what the provider counts), and full reply limit (4,096 tokens) could pass
-  it; the requests left are said, and a run with the same `--out` and a larger cap asks
-  them. A reply cut at its limit or asked again pays again, and is bounded only by the
-  client's guard (nothing is sent once the cap is spent).
+  whose last line is not ok. A folder is refused when its answers were made at another
+  cut, with another version of the prompt and schema (`version`), or with another split of
+  a source in batches (another `--context` or `--max-output`): use the same options or a
+  new folder. `--max-cost-usd` covers the folder, not one run: what its earlier requests
+  cost (the `cost_usd` of its lines) counts. The run stops before a request whose input,
+  counted as 2 characters a token (above what the provider counts), and full reply limit
+  (4,096 tokens) could pass it; the requests left are said, and a run with the same
+  `--out` and a larger cap asks them. A reply cut at its limit or asked again pays again,
+  and is bounded only by the client's guard (nothing is sent once the cap is spent).
 - **`--dry-run`** prints the requests (source, repeat, batch, pairs, estimated input,
   reply limit, estimated cost) and their totals, with no call, no key and no URL, and
   writes nothing.
 
 `evaluate.py same-fact` scores the folder, per model asked, source and repeat, and summed
 over the repeats and the sources. The truth of each pair is read as in `evaluate.py
-pairs`. Columns: the pairs asked and those left unanswered (in a request that failed);
-the "yes" answers where "yes" is right, out of those pairs, and the missed ones; the "yes"
-answers on two facts, and on the other pairs; then, after the checks, the copies folded
-(those never named by the copies step) out of all the folds, the two facts joined, the
-folds refused (those that would have joined two facts), the copies at or above the
-threshold before → after the folds, the truth items lost (matched by an item before the
-folds and by none after), and the calls (failed), tokens and cost of every request line
-(a request asked again pays again).
+pairs`, with one case apart: a copy whose text matches two truth items (it has a partner
+of each). "Yes" on it and each partner is right by that reading, yet the two answers put
+both partners, two facts, in one group: an artefact of the truth, not a model error, so
+its pairs, and the joins and refusals that come only from answers the truth backs, have
+their own columns. Columns: the pairs asked and those left unanswered (in a request that
+failed); the "yes" answers where "yes" is right, out of those pairs, and the missed ones;
+the "yes" answers on the pairs of a copy of two truth items, on two facts, and on the
+other pairs; then, after the checks, the copies folded (those never named by the copies
+step) out of all the folds; the two facts joined: sets of items folded together whose
+members state two or more truth items (every member counts, the item that stays too, and
+a copy states the truth item it says again), and in brackets those joined through a copy
+of two truth items only; the folds refused, with those that would have joined two truth
+items after a "yes" the truth does not back / through a copy of two truth items; the
+groups cut by a "no"; the copies at or above the threshold before → after the folds, the
+truth items lost (matched by an item before the folds and by none after), and the calls
+(failed), tokens and cost of every request line (a request asked again pays again). The
+scoring takes, per source and repeat, only the requests of the version and batching of
+its last line.
 
 The paid runs over the two runs of 6 December (`links-haiku`, `links-sonnet`: S21, S22,
 S23 and S25, Haiku 3 repeats, Sonnet 2) are made with the dry run first, then the run,
@@ -668,10 +687,13 @@ one batch (the largest, Sonnet on S25, has 43 pairs).
 
 What it cannot show: an answer on a pair the finder did not propose (a copy the finder
 misses is missed here too), and the checks are those of the copies step, tuned for its
-groups. Run offline with answers from the truth (every right "yes" and nothing else), the
-checks refuse most of them: on the Haiku run 95 of the 136 folds proposed, so the copies
-at or above the threshold go from 62 to 55, not lower; a model that says "yes" to every
-pair joins two facts 3 times and loses 2 truth items (S22). The measured numbers go in
+groups. Run offline on the runs of 6 December with answers from the truth (a "yes" on
+every pair the truth backs and nothing else), on the Haiku run 110 of the 145 "yes" are
+on pairs of a copy of two truth items, 3 groups are cut by a "no", and the checks refuse
+89 of the 130 folds proposed (12 of them would have joined two truth items through such a
+copy), so the copies at or above the threshold go from 62 to 55, not lower; on the Sonnet
+run from 92 to 81. A model that says "yes" to every pair joins two facts 4 times and
+loses 2 truth items on the Haiku run. The measured numbers go in
 the [calibration
 record](../adr/0009-curator-pipeline.md#candidate-pairs-found-by-code-6-december-2026-270)
 after the run.
