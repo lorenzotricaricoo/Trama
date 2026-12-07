@@ -369,7 +369,7 @@
 }
 
 .onb-menubar-menu li:first-child .kbd {
-  background: oklch(0.2 0.02 270 / 0.16);
+  background: var(--kbd-on-acc);
   color: inherit;
 }
 

@@ -79,10 +79,12 @@
 
 .chip-live {
   background: color-mix(in oklch, var(--danger) 18%, transparent);
-  color: var(--danger);
+  color: var(--danger-t);
 }
 
+/* A failure is emphasised without red, which belongs to recording (the same way as the
+   destructive buttons). */
 .chip-danger {
-  background: color-mix(in oklch, var(--danger) 14%, transparent);
-  color: var(--danger);
+  background: var(--ink);
+  color: var(--sheet);
 }

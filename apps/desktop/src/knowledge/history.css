@@ -33,7 +33,7 @@
 }
 
 .pj-check-box[data-focus-visible] .pj-check {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -44,10 +44,12 @@
   vertical-align: -2px;
 }
 
+/* Quiet until the row is under the pointer or the button has the focus, never hidden: it
+   is the only way to the actions of the row. */
 .icon-btn.pj-imore {
   width: 24px;
   height: 24px;
-  opacity: 0;
+  opacity: 0.55;
 }
 
 .pj-act:hover .pj-imore,

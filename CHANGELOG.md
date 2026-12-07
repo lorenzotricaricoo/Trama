@@ -49,6 +49,16 @@ release ([releasing](docs/development/releasing.md)).
   for good: on a drive without a Recycle Bin, or with a library too large for it, the
   library stays where it is and Trama says it could not be moved.
 
+- Text, the keyboard focus ring and notices are easier to see, and a few rough edges are
+  smoothed ([#354](https://github.com/lorenzotricaricoo/Trama/issues/354)). The faint
+  grey of dates and hints, the red of the recording controls and the focus ring now reach
+  the WCAG AA contrast in both themes, and a test keeps them there. A failure no longer
+  disappears by itself: an error notice stays until you close it (or press Escape), and
+  the one for a denied microphone has an *Open Settings* button. Other notices wait while
+  you point at them. The empty Home also offers *Record meeting*, *Failed* is no longer
+  drawn in the red kept for recording, the "…" button of an action is always visible, and
+  *Copy brief for Claude* is now *Copy brief*.
+
 - The library no longer looks empty when the curator is not sure of what it found
   ([#336](https://github.com/lorenzotricaricoo/Trama/issues/336)). Items below the
   curator's threshold were left out of every count, so Home, the Projects list and the

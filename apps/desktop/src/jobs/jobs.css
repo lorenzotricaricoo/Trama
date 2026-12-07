@@ -20,7 +20,7 @@
 }
 
 .job-act-error {
-  color: var(--danger);
+  color: var(--danger-t);
   font-size: 12.5px;
 }
 
@@ -66,7 +66,7 @@
 
 .act .mt-th:focus-visible {
   border-radius: 4px;
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 

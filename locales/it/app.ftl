@@ -68,6 +68,7 @@ record-error-microphone-denied = { -brand } non può usare il microfono: consent
 record-error-microphone-restricted = Il microfono è bloccato da un criterio di questo Mac.
 record-error-no-input-device = Nessun microfono collegato.
 record-error-device-open-failed = Non riesco ad aprire il dispositivo audio. Ricollegalo e riprova.
+record-error-open-settings = Apri Impostazioni
 record-error-system-audio-denied = { -brand } non può registrare l'audio degli altri: consenti «Registrazione audio di sistema» in Impostazioni di sistema → Privacy e sicurezza.
 record-error-system-audio-unavailable = Non riesco a registrare l'audio del Mac: nessuna uscita audio disponibile.
 record-error-write-failed = Non riesco a scrivere l'audio: il disco potrebbe essere pieno.

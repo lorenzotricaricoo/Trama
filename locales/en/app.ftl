@@ -68,6 +68,7 @@ record-error-microphone-denied = { -brand } cannot use the microphone: allow it 
 record-error-microphone-restricted = The microphone is blocked by a policy on this Mac.
 record-error-no-input-device = No microphone connected.
 record-error-device-open-failed = Cannot open the audio device. Reconnect it and try again.
+record-error-open-settings = Open Settings
 record-error-system-audio-denied = { -brand } cannot record the others' audio: allow System Audio Recording in System Settings → Privacy & Security.
 record-error-system-audio-unavailable = Cannot record the Mac's audio: no audio output available.
 record-error-write-failed = Cannot write the audio: the disk may be full.

@@ -1,3 +1,5 @@
+import type { PrivacyPane } from '../onboarding/api';
+
 /**
  * Message ids for the error codes of the recording (see `recording.rs` and the capture
  * codes in `trama_core::capture::error_code`). Codes without their own message get the
@@ -59,6 +61,16 @@ const FAILURES: Record<string, string> = {
 /** The message id for why the recording stopped by itself. */
 export function recordingFailureMessage(code: string): string {
   return FAILURES[code] ?? 'record-failed-generic';
+}
+
+/**
+ * The pane of the system's privacy settings that fixes an error of start, if there is
+ * one: the notice offers to open it.
+ */
+export function recordingErrorPane(code: string): PrivacyPane | undefined {
+  if (code === 'microphone_denied') return 'microphone';
+  if (code === 'system_audio_denied') return 'system_audio';
+  return undefined;
 }
 
 /** An error as a code: commands reject with a string, anything else is unexpected. */

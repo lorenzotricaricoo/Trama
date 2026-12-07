@@ -1,6 +1,7 @@
 import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from './i18n/I18nProvider';
+import { onboardingApi } from './onboarding/api';
 import { Onboarding } from './onboarding/Onboarding';
 import type { Step } from './onboarding/steps';
 import { CuratorWelcome } from './profile/CuratorWelcome';
@@ -25,7 +26,7 @@ import { DropOverlay } from './notes/DropOverlay';
 import { useFlushBeforeQuit } from './notes/flush';
 import { importMessage, useNoteImport } from './notes/importNotes';
 import { showRecordingPanel, startRecording, stopRecording } from './recording/api';
-import { errorCode, recordingErrorMessage } from './recording/errors';
+import { errorCode, recordingErrorMessage, recordingErrorPane } from './recording/errors';
 import { useElapsed, useRecordingState } from './recording/useRecordingState';
 import { Notice, useNotice } from './shell/Notice';
 import {
@@ -143,7 +144,17 @@ function Shell({
   const model = useModelStatus().status;
   const failed = (error: unknown) => {
     const code = errorCode(error);
-    notice.show(t(recordingErrorMessage(code), { code }));
+    // A failure stays until it is dismissed; a missing permission offers the way to grant it.
+    const pane = recordingErrorPane(code);
+    const action = pane && {
+      label: t('record-error-open-settings'),
+      run: () => {
+        onboardingApi.openPrivacySettings(pane).catch((error: unknown) => {
+          console.error('Cannot open the privacy settings', error);
+        });
+      },
+    };
+    notice.show(t(recordingErrorMessage(code), { code }), action, 'error');
   };
   const record = () => {
     if (busy) return;
@@ -406,6 +417,8 @@ function Shell({
                   nav={nav}
                   jobs={jobs}
                   onNotice={notice.show}
+                  onRecord={record}
+                  recording={recording.status !== null}
                   onSetup={onSetup}
                   projects={projects}
                   onTrash={moveToTrash}
@@ -414,7 +427,7 @@ function Shell({
             </AnimatePresence>
           </div>
           <DropOverlay visible={noteImport.dragging} />
-          <Notice notice={notice.notice} onDismiss={notice.dismiss} />
+          <Notice notice={notice.notice} onDismiss={notice.dismiss} onHold={notice.hold} />
         </main>
         <CommandBar
           bar={bar}

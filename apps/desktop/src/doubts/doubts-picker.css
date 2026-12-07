@@ -102,7 +102,7 @@
   align-items: center;
   gap: 6px;
   margin: 0;
-  color: var(--danger);
+  color: var(--danger-t);
   font-size: 12.5px;
 }
 
@@ -159,7 +159,7 @@
 }
 
 .ds-chip[data-focus-visible] {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -189,7 +189,7 @@
 }
 
 .ds-pick-item[data-focus-visible] {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -275,7 +275,7 @@
 }
 
 .kbd.ds-kbd-pri {
-  background: oklch(0.2 0.02 270 / 0.16);
+  background: var(--kbd-on-acc);
   color: inherit;
 }
 
