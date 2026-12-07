@@ -23,7 +23,16 @@ export function sourceRow(
 
 /** A row of the People list, of someone other than the user, with no actions or mentions. */
 export function personRow(id: string, name: string, role = '', aliases: string[] = []): PersonRow {
-  return { id, name, role, isMe: false, aliases, openActions: 0, mentions: 0 };
+  return {
+    id,
+    name,
+    role,
+    isMe: false,
+    aliases,
+    openActions: 0,
+    lessCertainOpenActions: 0,
+    mentions: 0,
+  };
 }
 
 /** A project created `at` and not edited since, with no description or aliases. */
@@ -46,5 +55,13 @@ export function projectRow(
   at: number,
   fields: Partial<ProjectRow> & Pick<ProjectRow, 'id' | 'name' | 'icon' | 'color'>,
 ): ProjectRow {
-  return { ...project(at, fields), decisions: 0, openActions: 0, sources: 0, ...fields };
+  return {
+    ...project(at, fields),
+    decisions: 0,
+    openActions: 0,
+    lessCertainDecisions: 0,
+    lessCertainOpenActions: 0,
+    sources: 0,
+    ...fields,
+  };
 }

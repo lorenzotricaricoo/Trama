@@ -106,7 +106,7 @@ describe('Less certain items (ADR 0010)', () => {
     expect(within(tile).queryByText('Maybe task 7')).not.toBeInTheDocument();
   });
 
-  it('shows only the folded row for a list with no confident item', async () => {
+  it('opens a list with no confident item, and the user can fold it (#336)', async () => {
     core.page = page({
       items: [
         item({ id: 'a1', kind: 'action', text: 'Send the test keys' }),
@@ -116,14 +116,50 @@ describe('Less certain items (ADR 0010)', () => {
         item({ id: 'q1', kind: 'openQuestion', text: 'Is it monthly?', confident: false }),
       ],
     });
-    renderProject();
+    const { user } = renderProject();
     const tile = (await screen.findByRole('heading', { name: /Requirements/ })).closest('section')!;
     expect(within(tile).getByText('0')).toBeInTheDocument();
-    expect(within(tile).getByRole('button', { name: '6 less certain' })).toBeInTheDocument();
+    // Nothing is confident: the less certain ones start open, in their quieter look.
+    const heading = within(tile).getByRole('button', { name: 'Less certain · 6' });
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    expect(within(tile).getAllByText(/^Maybe need/)).toHaveLength(6);
+    expect(within(tile).getByText('Maybe need 3').closest('li')).toHaveAttribute('data-unsure');
     expect(within(tile).queryByText('No requirements recorded.')).not.toBeInTheDocument();
-    // Open questions show their tile for the less certain ones too.
+    // Open questions show their tile for the less certain ones too, open as well.
     const questions = screen.getByRole('heading', { name: /Open questions/ }).closest('section')!;
-    expect(within(questions).getByRole('button', { name: '1 less certain' })).toBeInTheDocument();
+    expect(within(questions).getByText('Is it monthly?')).toBeInTheDocument();
+    // The actions have a confident one: their less certain items stay folded.
+    const actions = screen.getByRole('heading', { name: /Actions/ }).closest('section')!;
+    expect(within(actions).getByText('Send the test keys')).toBeInTheDocument();
+
+    await user.click(heading);
+    expect(within(tile).queryByText('Maybe need 3')).not.toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: '6 less certain' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  it('counts the less certain items beside each tile, none when there are none (#336)', async () => {
+    core.page = page({
+      items: [
+        item({ id: 'd1', kind: 'decision', text: 'OAuth for the SSO' }),
+        item({ id: 'd2', kind: 'decision', text: 'Maybe SAML', confident: false }),
+        item({ id: 'd3', kind: 'decision', text: 'Maybe SCIM', confident: false }),
+        item({ id: 'r1', kind: 'requirement', text: 'Maybe audit log', confident: false }),
+        item({ id: 'a1', kind: 'action', text: 'Maybe send the keys', confident: false }),
+        item({ id: 'q1', kind: 'openQuestion', text: 'Is it monthly?' }),
+      ],
+    });
+    renderProject();
+    const section = async (name: RegExp) =>
+      (await screen.findByRole('heading', { name })).closest('section')!;
+    const decisions = await section(/Decisions/);
+    expect(within(decisions).getByText('+2 less certain')).toBeInTheDocument();
+    expect(within(await section(/Requirements/)).getByText('+1 less certain')).toBeInTheDocument();
+    expect(within(await section(/Actions/)).getByText('+1 less certain')).toBeInTheDocument();
+    // The one list with no less certain item says nothing.
+    expect(within(await section(/Open questions/)).queryByText(/less certain/)).toBeNull();
   });
 
   it('keeps the less certain decisions out of the timeline', async () => {
@@ -137,6 +173,48 @@ describe('Less certain items (ADR 0010)', () => {
     const timeline = (await screen.findByRole('heading', { name: 'Timeline' })).closest('section')!;
     expect(within(timeline).getByText(/decided: OAuth for the SSO/)).toBeInTheDocument();
     expect(within(timeline).queryByText(/Maybe drop SAML/)).not.toBeInTheDocument();
+  });
+
+  it('keeps a list that started with no confident item open when one becomes confident (#336)', async () => {
+    core.page = page({ items: unsureActions(3) });
+    renderProject();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    expect(within(tile).getByText('Maybe task 3')).toBeInTheDocument();
+
+    // The user ticks one off: it is theirs now, so confident; the others stay shown.
+    core.page = page({
+      items: [
+        item({ id: 'u1', kind: 'action', text: 'Maybe task 1', state: 'done', confident: true }),
+        ...unsureActions(2, 2),
+      ],
+    });
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items'] } }));
+    expect(await within(tile).findByText('Maybe task 3')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: 'Less certain · 2' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('counts open and closed less certain actions in the tile, as its fold row does (#336)', async () => {
+    core.page = page({
+      items: [
+        item({ id: 'a1', kind: 'action', text: 'Send the keys' }),
+        item({ id: 'u1', kind: 'action', text: 'Maybe task 1', confident: false }),
+        item({ id: 'u2', kind: 'action', text: 'Maybe task 2', confident: false, state: 'done' }),
+        item({
+          id: 'u3',
+          kind: 'action',
+          text: 'Maybe task 3',
+          confident: false,
+          state: 'dropped',
+        }),
+      ],
+    });
+    renderProject();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    expect(within(tile).getByText('+3 less certain')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: '3 more, less certain' })).toBeInTheDocument();
   });
 
   it('keeps an open fold open, with its new count, when the page reads again', async () => {

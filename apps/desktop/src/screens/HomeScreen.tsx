@@ -295,7 +295,14 @@ export function HomeScreen({
               <dd className="home-sumn">{overview.meetingsThisWeek}</dd>
             </div>
             <div>
-              <dt>{t('home-sum-actions', { count: overview.openActions })}</dt>
+              <dt>
+                {t('home-sum-actions', { count: overview.openActions })}
+                {overview.lessCertainOpenActions > 0 && (
+                  <span className="home-sumless">
+                    {t('less-certain-count', { count: overview.lessCertainOpenActions })}
+                  </span>
+                )}
+              </dt>
               <dd className="home-sumn">{overview.openActions}</dd>
             </div>
             {doubts !== null && (
@@ -607,7 +614,15 @@ const ChangesTile = memo(function ChangesTile({
   const { t } = useI18n();
   const format = useSourceFormat();
   const { busy, run } = useBusyRows();
-  const [open, setOpen] = useState(false);
+  // Folded under the latest changes; open when there is nothing else to show (#336). That is
+  // decided once, when the row first has something: a confident change arriving later does
+  // not fold it under the reader. The user can fold it.
+  const [chosen, setChosen] = useState<boolean>();
+  const [startedAlone, setStartedAlone] = useState<boolean>();
+  if (startedAlone === undefined && changes !== null && changes.length + uncertainCount > 0) {
+    setStartedAlone(changes.length === 0);
+  }
+  const open = chosen ?? startedAlone === true;
   const row = (entry: HistoryEntry, unsure: boolean) => {
     const tag = historyTag(t, entry);
     const what = entry.subject ? `${tag} · ${entry.subject}` : tag;
@@ -654,7 +669,7 @@ const ChangesTile = memo(function ChangesTile({
               count={uncertainCount}
               alone={changes.length === 0}
               open={open}
-              onToggle={() => setOpen((value) => !value)}
+              onToggle={() => setChosen(!open)}
               of="changes"
             />
             {open && uncertain.map((entry) => row(entry, true))}

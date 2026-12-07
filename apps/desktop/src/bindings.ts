@@ -810,6 +810,11 @@ export type Home = {
 	meetingsThisWeek: number,
 	openActions: number,
 	/**
+	 *  Open actions that are not confident (#336), shown beside `open_actions` when
+	 *  above zero.
+	 */
+	lessCertainOpenActions: number,
+	/**
 	 *  The curator's latest changes in place, newest first, but those about an item that
 	 *  is not confident.
 	 */
@@ -1246,6 +1251,16 @@ export type PersonPage = {
 	projects: ProjectView[],
 	/**  The actions they own, open and closed, oldest first. */
 	actions: ItemView[],
+	/**
+	 *  How many of `actions` are open and less certain (#336): the header shows it beside
+	 *  the open actions it counts, when above zero.
+	 */
+	lessCertainOpenActions: number,
+	/**
+	 *  How many of `actions` are less certain and closed (done or dropped): the tile of
+	 *  their actions counts these and the open ones, as its fold row does.
+	 */
+	lessCertainClosedActions: number,
 	/**  Quotes that mention them, the most recent source first. */
 	mentions: CitationView[],
 	/**  The sources of the mentions and of the actions' citations, oldest first. */
@@ -1267,6 +1282,11 @@ export type PersonPage = {
 export type PersonRow = {
 	/**  Their confident open actions. */
 	openActions: number,
+	/**
+	 *  Their open actions that are less certain (#336). As `open_actions`, no screen
+	 *  reads it (the People list shows no counts); the read-only API returns it.
+	 */
+	lessCertainOpenActions: number,
 	/**  Quotes that mention them, in sources not in the trash. */
 	mentions: number,
 } & PersonView;
@@ -1284,7 +1304,10 @@ export type PersonView = {
 /**  One of the six project colours (`docs/design/tokens.css`). */
 export type ProjectColor = "pc1" | "pc2" | "pc3" | "pc4" | "pc5" | "pc6";
 
-/**  The counts of a project page's tiles: confident items in force. */
+/**
+ *  The counts of a project page's tiles: confident items in force, and beside them the
+ *  less certain ones.
+ */
 export type ProjectCounts = {
 	decisions: number,
 	requirements: number,
@@ -1292,6 +1315,19 @@ export type ProjectCounts = {
 	openActions: number,
 	closedActions: number,
 	questions: number,
+	/**
+	 *  The less certain items in force of each list (#336), counted with the same rules:
+	 *  the tiles show them beside the others when they are above zero.
+	 */
+	lessCertainDecisions: number,
+	lessCertainRequirements: number,
+	/**
+	 *  Open ones, as `open_actions`, and done or dropped ones, as `closed_actions`: the
+	 *  tile of the actions counts both, as its fold row does.
+	 */
+	lessCertainOpenActions: number,
+	lessCertainClosedActions: number,
+	lessCertainQuestions: number,
 };
 
 /**  A project found by its name or another name. */
@@ -1351,11 +1387,20 @@ export type ProjectPage = {
 	counts: ProjectCounts,
 };
 
-/**  A card of the Projects list: the project with its counts, of confident items only. */
+/**
+ *  A card of the Projects list: the project with its counts of confident items, and
+ *  those of the less certain ones.
+ */
 export type ProjectRow = {
 	/**  Decisions in force. */
 	decisions: number,
 	openActions: number,
+	/**
+	 *  Less certain decisions in force and open actions (#336): shown, quieter, beside
+	 *  the counts above when they are above zero.
+	 */
+	lessCertainDecisions: number,
+	lessCertainOpenActions: number,
 	sources: number,
 } & ProjectView;
 

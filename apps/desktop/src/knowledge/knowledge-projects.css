@@ -162,6 +162,25 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The less certain items beside a count (#336): quieter than the number and its label,
+   and absent when there are none. Under the label of the person's header... */
+.pj-stat-less {
+  color: var(--faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ...and right after the number on a project card, so the block keeps its height. */
+.pj-stat-plus {
+  margin-left: 4px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- Project page */
 
 .pj-top {

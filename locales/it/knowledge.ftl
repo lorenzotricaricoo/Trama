@@ -125,6 +125,18 @@ less-certain-open = { $count ->
 }
 # Accanto a un risultato della ricerca meno certo.
 less-certain-hint = meno certo
+# Accanto al conteggio degli elementi certi (una scheda, un riquadro, l'intestazione
+# della Home), quando la lista ne ha anche di meno certi (#336). Mai mostrato per zero.
+# Femminile: decisioni, azioni, domande.
+less-certain-count = { $count ->
+    [one] +1 meno certa
+   *[other] +{ $count } meno certe
+}
+# Lo stesso per il conteggio dei requisiti (maschile).
+less-certain-count-requirements = { $count ->
+    [one] +1 meno certo
+   *[other] +{ $count } meno certi
+}
 
 ## Modificare un progetto
 

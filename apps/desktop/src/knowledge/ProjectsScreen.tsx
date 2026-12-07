@@ -27,6 +27,21 @@ const rise: Variants = {
   show: { opacity: 1, y: 0, transition: { duration: duration.d4, ease: ease.out } },
 };
 
+/**
+ * The less certain items of a count, as a quiet "+41" right after the number (#336); the
+ * full words are its name and its tooltip. Nothing for zero.
+ */
+function LessCertainBeside({ count }: { count: number }) {
+  const { t } = useI18n();
+  if (count === 0) return null;
+  const words = t('less-certain-count', { count });
+  return (
+    <span className="pj-stat-plus" role="img" aria-label={words} title={words}>
+      +{count}
+    </span>
+  );
+}
+
 /** Projects (flow F6): a card for each confirmed project, with its counts. */
 export function ProjectsScreen({
   projects,
@@ -83,11 +98,17 @@ export function ProjectsScreen({
                     <span className="pj-card-goal">{project.description}</span>
                     <span className="pj-stats">
                       <span>
-                        <b className="pj-stat-n">{project.decisions}</b>
+                        <b className="pj-stat-n">
+                          {project.decisions}
+                          <LessCertainBeside count={project.lessCertainDecisions} />
+                        </b>
                         {t('projects-stat-decisions', { count: project.decisions })}
                       </span>
                       <span>
-                        <b className="pj-stat-n">{project.openActions}</b>
+                        <b className="pj-stat-n">
+                          {project.openActions}
+                          <LessCertainBeside count={project.lessCertainOpenActions} />
+                        </b>
                         {t('projects-stat-open-actions', { count: project.openActions })}
                       </span>
                       <span>

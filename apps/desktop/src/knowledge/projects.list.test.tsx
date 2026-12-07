@@ -46,6 +46,60 @@ describe('Projects list', () => {
     expect(onOpenProject).toHaveBeenCalledWith('hosting');
   });
 
+  it('counts the less certain items beside a card count, only when there are some (#336)', () => {
+    render(
+      <I18nProvider locale="en">
+        <ProjectsScreen
+          projects={[
+            {
+              ...HOSTING,
+              decisions: 0,
+              openActions: 0,
+              lessCertainDecisions: 14,
+              lessCertainOpenActions: 1,
+            },
+            { ...HOSTING, id: 'quiet', name: 'Quiet one' },
+          ]}
+          onOpenProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    const card = screen.getByRole('row', { name: 'Hosting move' });
+    // Only the number shows, right after the count; the words are its name and tooltip.
+    const decisions = within(card).getByRole('img', { name: '+14 less certain' });
+    expect(decisions).toHaveTextContent('+14');
+    expect(decisions).toHaveAttribute('title', '+14 less certain');
+    expect(within(card).getByRole('img', { name: '+1 less certain' })).toHaveTextContent('+1');
+    expect(within(card).queryByText(/less certain/)).toBeNull();
+    expect(within(screen.getByRole('row', { name: 'Quiet one' })).queryByRole('img')).toBeNull();
+  });
+
+  it('counts the less certain items in Italian, feminine for decisions and actions (#336)', () => {
+    render(
+      <I18nProvider locale="it">
+        <ProjectsScreen
+          projects={[{ ...HOSTING, lessCertainDecisions: 3 }]}
+          onOpenProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('img', { name: '+3 meno certe' })).toHaveTextContent('+3');
+  });
+
+  it('agrees the singular on a card too: "+1 meno certa" (#336)', () => {
+    render(
+      <I18nProvider locale="it">
+        <ProjectsScreen
+          projects={[{ ...HOSTING, lessCertainDecisions: 1 }]}
+          onOpenProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    const mark = screen.getByRole('img', { name: '+1 meno certa' });
+    expect(mark).toHaveTextContent('+1');
+    expect(mark).toHaveAttribute('title', '+1 meno certa');
+  });
+
   it('explains where projects come from when there are none', () => {
     render(
       <I18nProvider locale="it">

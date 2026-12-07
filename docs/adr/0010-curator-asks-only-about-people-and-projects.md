@@ -69,8 +69,11 @@ and it is used when the knowledge is read:
   threshold, or from items the user wrote or edited. It may use the others only as
   something that was mentioned, said as such, with their citation.
 - **Lists** (a project's actions, decisions, requirements, open questions; Home) show
-  the confident items first and the others folded, counted, one click away. No list is
-  meant to be complete on screen: search finds everything.
+  the confident items first and the others folded, counted, one click away. A list with
+  no confident item shows its less certain ones open instead (the user can fold it), and
+  every count of confident items has the count of the less certain ones beside it, quieter
+  and absent when zero (7 December 2026, #336, below). No list is meant to be complete
+  on screen: search finds everything.
 - **Answers** (search today; the chat and the MCP server of phase 3) carry the
   confidence and the citation of what they use, so an agent or a reader can tell a
   recorded fact from a probable one.
@@ -140,6 +143,29 @@ instead, in the background, and gives each the project of the source it is about
   the failed job, with *Try again*, until it is retried, and retrying runs the read
   again. The sweep does not queue it again by itself.
 - Libraries already in that state are read by the same rule, without a migration.
+
+### Counting and showing the less certain items (7 December 2026, #336)
+
+The lists were meant to hold mostly confident items, with a few folded. Measured on
+7 December 2026 on two real meetings read again with `claude-haiku-5-5`, the mean
+confidence is 0.46 and 0.47 and 0 to 7 percent of the items reach 0.8: almost nothing
+is confident. The counts of Home, of the Projects list and of the tiles of a project
+page then read 0, and every list was a single folded row, so the library looked empty
+while it held hundreds of items. Two prompt variants did not move the confidence and
+cost precision on the evaluation set. The prompt and the threshold stay as they are;
+the side that shows the data changes:
+
+- **Counts say both numbers.** Wherever a count of confident items is shown (a project
+  card, the tiles of a project page, a person's open actions, Home, and the read-only
+  API and MCP text), the core also gives the count of the less certain items in force,
+  under the same rules, in new fields next to the old ones. The interface shows it
+  beside the main count, quieter, as "+14 less certain", and shows nothing for zero. The
+  confident counts keep their meaning.
+- **A list with no confident item starts open**, its items in their less certain look and
+  under the same "Less certain · 6" heading, which folds it. A list that has confident
+  items keeps the fold under them.
+
+Still no badge and no percentage: the confidence stays in the core.
 
 ## Consequences
 

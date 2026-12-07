@@ -117,6 +117,12 @@ pub struct PersonPage {
     pub projects: Vec<ProjectView>,
     /// The actions they own, open and closed, oldest first.
     pub actions: Vec<ItemView>,
+    /// How many of `actions` are open and less certain (#336): the header shows it beside
+    /// the open actions it counts, when above zero.
+    pub less_certain_open_actions: u32,
+    /// How many of `actions` are less certain and closed (done or dropped): the tile of
+    /// their actions counts these and the open ones, as its fold row does.
+    pub less_certain_closed_actions: u32,
     /// Quotes that mention them, the most recent source first.
     pub mentions: Vec<CitationView>,
     /// The sources of the mentions and of the actions' citations, oldest first.
@@ -186,7 +192,8 @@ pub struct ProjectLists {
     pub questions: ConfidenceSplit,
 }
 
-/// The counts of a project page's tiles: confident items in force.
+/// The counts of a project page's tiles: confident items in force, and beside them the
+/// less certain ones.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -197,6 +204,15 @@ pub struct ProjectCounts {
     pub open_actions: u32,
     pub closed_actions: u32,
     pub questions: u32,
+    /// The less certain items in force of each list (#336), counted with the same rules:
+    /// the tiles show them beside the others when they are above zero.
+    pub less_certain_decisions: u32,
+    pub less_certain_requirements: u32,
+    /// Open ones, as `open_actions`, and done or dropped ones, as `closed_actions`: the
+    /// tile of the actions counts both, as its fold row does.
+    pub less_certain_open_actions: u32,
+    pub less_certain_closed_actions: u32,
+    pub less_certain_questions: u32,
 }
 
 /// Whether an item is in force in its list: a decision not replaced, a requirement not
@@ -226,6 +242,14 @@ fn project_lists(items: &[(&Item, bool)]) -> (ProjectLists, ProjectCounts) {
         let id = item.id.to_string();
         if !confident {
             split.unsure.push(id);
+            let count = match (item.kind, item.state) {
+                (ItemKind::Decision, _) => &mut counts.less_certain_decisions,
+                (ItemKind::Requirement, _) => &mut counts.less_certain_requirements,
+                (ItemKind::Action, ItemState::Open) => &mut counts.less_certain_open_actions,
+                (ItemKind::Action, _) => &mut counts.less_certain_closed_actions,
+                (ItemKind::OpenQuestion, _) => &mut counts.less_certain_questions,
+            };
+            *count += 1;
             continue;
         }
         split.sure.push(id);
@@ -801,10 +825,20 @@ pub fn person_page(library: &Library, id: Id) -> ViewResult<PersonPage> {
     let history = library.person_history(person.id)?.len();
     let notes = page_notes(library, TargetKind::Person, person.id, &entries)?;
 
+    let less_certain_open_actions = actions
+        .iter()
+        .filter(|action| !action.confident && action.state == "open")
+        .count() as u32;
+    let less_certain_closed_actions = actions
+        .iter()
+        .filter(|action| !action.confident && action.state != "open")
+        .count() as u32;
     Ok(PersonPage {
         person: PersonView::from(&person),
         projects: projects.into_iter().map(ProjectView::from).collect(),
         actions,
+        less_certain_open_actions,
+        less_certain_closed_actions,
         mentions,
         sources,
         meetings,
