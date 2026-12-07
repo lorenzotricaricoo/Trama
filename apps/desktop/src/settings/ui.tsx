@@ -1,5 +1,5 @@
 import { useCallback, type ReactNode } from 'react';
-import { Label, Radio, RadioGroup, Switch } from 'react-aria-components';
+import { Input, Label, NumberField, Radio, RadioGroup, Switch, Text } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { WarningIcon } from '../ui/icons';
 import { errorCode, type StartupNotice } from './api';
@@ -137,5 +137,46 @@ export function Segmented<T extends string>({
         ))}
       </div>
     </RadioGroup>
+  );
+}
+
+/** A number field whose empty value means "not set". */
+export function OptionalNumber({
+  label,
+  labelHidden,
+  description,
+  value,
+  onChange,
+  formatOptions,
+  minValue = 0,
+  autoFocus,
+}: {
+  label: string;
+  labelHidden?: boolean;
+  description?: string;
+  value: number | null;
+  onChange: (value: number | null) => void;
+  formatOptions?: Intl.NumberFormatOptions;
+  minValue?: number;
+  autoFocus?: boolean;
+}) {
+  return (
+    <NumberField
+      className="set-field"
+      value={value ?? NaN}
+      onChange={(next) => onChange(Number.isNaN(next) ? null : next)}
+      minValue={minValue}
+      formatOptions={formatOptions}
+      autoFocus={autoFocus}
+      aria-label={labelHidden ? label : undefined}
+    >
+      {!labelHidden && <Label className="set-field-label">{label}</Label>}
+      <Input className="set-input" />
+      {description && (
+        <Text slot="description" className="set-field-desc">
+          {description}
+        </Text>
+      )}
+    </NumberField>
   );
 }

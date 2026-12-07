@@ -306,6 +306,27 @@ fn an_unlink_whose_second_change_fails_is_rolled_back() {
 }
 
 #[test]
+fn renaming_a_person_keeps_the_role_the_curator_wrote() {
+    let (_dir, mut library) = open();
+    let sara = create(
+        &mut library,
+        Actor::Curator,
+        TargetKind::Person,
+        json!({"name": "Sara", "role": "Acme"}),
+    );
+
+    // The interface renames with no role (`None`): that leaves the role as it is.
+    edits::update_person(&mut library, sara, Some("Sara Conti"), None)
+        .unwrap()
+        .expect("a change");
+    let person = library.person(sara).unwrap();
+    assert_eq!(
+        (person.name.as_str(), person.role.as_str()),
+        ("Sara Conti", "Acme")
+    );
+}
+
+#[test]
 fn renaming_a_person_and_adding_a_name_can_be_undone() {
     let (_dir, mut library) = open();
     let sara = create(
