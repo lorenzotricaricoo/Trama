@@ -127,11 +127,21 @@ pub mod config_notice {
     /// The configuration file couldn't be read nor set aside: the defaults are used and
     /// changes are not saved, so the file is not overwritten.
     pub const SETTINGS_UNREADABLE: &str = "settings_unreadable";
-    /// The chosen library couldn't be opened (a disconnected disk, no permission, a newer
-    /// version of Trama, another copy of Trama using it): the default library is open.
+    /// The chosen library's folder or disk is not there, or can't be read or written: the
+    /// default library is open instead, and the notice names both.
     pub const LIBRARY_UNAVAILABLE: &str = "library_unavailable";
-    /// No library could be opened.
+    /// No library could be opened, for a reason none of the codes below names.
     pub const LIBRARY_FAILED: &str = "library_failed";
+    /// The library was written by a newer Trama (with both schema versions): none is open.
+    pub const LIBRARY_NEWER: &str = "library_newer";
+    /// Another Trama has the library open: none is open here.
+    pub const LIBRARY_LOCKED: &str = "library_locked";
+    /// The library needed an upgrade and the backup before it couldn't be written, so it
+    /// was left as it was: none is open.
+    pub const LIBRARY_BACKUP_FAILED: &str = "library_backup_failed";
+    /// The library's database failed its check at open (with the newest backup, if any):
+    /// none is open.
+    pub const LIBRARY_DAMAGED: &str = "library_damaged";
 
     /// Every code, for the translation tests.
     pub const ALL: &[&str] = &[
@@ -139,6 +149,10 @@ pub mod config_notice {
         SETTINGS_UNREADABLE,
         LIBRARY_UNAVAILABLE,
         LIBRARY_FAILED,
+        LIBRARY_NEWER,
+        LIBRARY_LOCKED,
+        LIBRARY_BACKUP_FAILED,
+        LIBRARY_DAMAGED,
     ];
 }
 

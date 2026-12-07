@@ -66,6 +66,41 @@
   transform: scale(0.95);
 }
 
+/* ---------- Problems found at start: above the screens until closed */
+
+.startup-notices {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 16px 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 10px;
+  background: var(--acc-soft);
+  color: var(--ink);
+}
+
+.startup-notices-ic {
+  flex: none;
+  margin-top: 2px;
+  color: var(--acc-t);
+  font-size: 18px;
+}
+
+.startup-notices-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.startup-notices-list p {
+  margin: 0;
+  font-weight: 500;
+}
+
 /* ---------- Drop to import */
 
 .drop {

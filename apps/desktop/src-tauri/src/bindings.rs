@@ -63,6 +63,10 @@ pub(crate) mod unions {
             SettingsUnreadable = "settings_unreadable",
             LibraryUnavailable = "library_unavailable",
             LibraryFailed = "library_failed",
+            LibraryNewer = "library_newer",
+            LibraryLocked = "library_locked",
+            LibraryBackupFailed = "library_backup_failed",
+            LibraryDamaged = "library_damaged",
         }
     }
     ts_union! {
@@ -570,6 +574,15 @@ fn every_error_code_is_in_the_union() {
     assert!(
         missing.is_empty(),
         "codes missing from the union: {missing:?}"
+    );
+}
+
+/// Every problem found at start can reach the frontend, which has a message for each.
+#[test]
+fn every_startup_notice_is_in_the_union() {
+    assert_eq!(
+        unions::StartupNoticeCode::VALUES,
+        trama_core::config::config_notice::ALL
     );
 }
 

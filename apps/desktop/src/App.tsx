@@ -37,6 +37,7 @@ import { showRecordingPanel, startRecording, stopRecording } from './recording/a
 import { errorCode, recordingErrorMessage, recordingErrorPane } from './recording/errors';
 import { useElapsed, useRecordingState } from './recording/useRecordingState';
 import { Notice, useNotice } from './shell/Notice';
+import { StartupNotices } from './shell/StartupNotices';
 import {
   COMMAND_BAR_ACTIONS,
   enabledActions,
@@ -137,7 +138,7 @@ function Shell({
   const notice = useNotice();
   const projects = useProjects();
   const doubts = useDoubtCount();
-  useStartupNotices(notice.show);
+  const startupNotices = useStartupNotices();
   const said = useRef(false);
   useEffect(() => {
     if (startedOver === null || said.current) return;
@@ -425,6 +426,7 @@ function Shell({
             recordingClock={recording.status ? formatClock(elapsed) : undefined}
             onShowRecording={showPanel}
           />
+          <StartupNotices notices={startupNotices.notices} onDismiss={startupNotices.dismiss} />
           <div className="stage">
             <AnimatePresence mode="wait" initial={false} custom={nav.direction}>
               <motion.div

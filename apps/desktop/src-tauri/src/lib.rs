@@ -48,7 +48,7 @@ use trama_core::curator::{Curate, Maintain};
 use trama_core::i18n::{Catalog, Localizer, system_locales};
 use trama_core::jobs::{DeleteAudio, JobHandler, Runner, Transcribe};
 use trama_core::providers::{ClientConfig, Keychain};
-use trama_core::storage::{Library, OpenOptions};
+use trama_core::storage::{Library, OpenFailure, OpenOptions, StorageError};
 use trama_core::summary::Summarize;
 use trama_core::transcription::SherpaLoader;
 
@@ -174,50 +174,103 @@ struct LibraryOpening<T> {
     notice: Option<settings::StartupNotice>,
 }
 
-/// Opens the library in `wanted`. If it can't be opened (a disconnected disk, a folder
-/// without permission, a newer version of Trama, another copy holding it) the default
-/// library is opened instead when `may_fall_back`, and the user is told; the chosen
-/// location stays saved, so it is tried again at the next start. Never fails: without
-/// any library the app still starts and says so.
-fn open_with_fallback<T, E>(
+/// Opens the library in `wanted`. When its folder or disk is not there, or can't be read
+/// or written ([`OpenFailure::Unavailable`]), the default library is opened instead if
+/// `may_fall_back`, and the notice names both; the chosen location stays saved, so it is
+/// tried again at the next start.
+///
+/// For any other reason (another Trama holds it, a newer Trama wrote it, it is damaged,
+/// its backup before an upgrade failed) no other library is opened: the user has to act
+/// on that library, and new meetings recorded meanwhile in another one would be scattered
+/// across two libraries, and their daily backups would push the last good ones of the
+/// chosen library out of the shared backups folder. Without a library nothing records.
+///
+/// Never fails: without any library the app still starts, and the notice says why, with
+/// `backups` (the backups folder) where the reason needs it.
+fn open_with_fallback<T>(
     wanted: &Path,
     default: &Path,
     may_fall_back: bool,
-    mut open: impl FnMut(&Path) -> Result<T, E>,
+    backups: Option<&Path>,
+    mut open: impl FnMut(&Path) -> Result<T, OpenFailure>,
 ) -> LibraryOpening<T> {
-    if let Ok(core) = open(wanted) {
-        return LibraryOpening {
-            core: Some(core),
-            dir: wanted.to_path_buf(),
-            notice: None,
-        };
-    }
+    let failure = match open(wanted) {
+        Ok(core) => {
+            return LibraryOpening {
+                core: Some(core),
+                dir: wanted.to_path_buf(),
+                notice: None,
+            };
+        }
+        Err(failure) => failure,
+    };
     trama_core::diagnostic!("WARN", "cannot open the configured library");
-    let failed = |dir: &Path| LibraryOpening {
+    let failed = |dir: &Path, failure: &OpenFailure| LibraryOpening {
         core: None,
         dir: dir.to_path_buf(),
-        notice: Some(settings::StartupNotice::new(
-            config_notice::LIBRARY_FAILED,
-            Some(dir),
-        )),
+        notice: Some(not_opened_notice(failure, dir, backups)),
     };
-    if !may_fall_back || wanted == default {
-        return failed(wanted);
+    if failure != OpenFailure::Unavailable || !may_fall_back || wanted == default {
+        return failed(wanted, &failure);
     }
     match open(default) {
         Ok(core) => LibraryOpening {
             core: Some(core),
             dir: default.to_path_buf(),
-            notice: Some(settings::StartupNotice::new(
-                config_notice::LIBRARY_UNAVAILABLE,
-                Some(wanted),
-            )),
+            notice: Some(settings::StartupNotice {
+                open_library: Some(settings::path_text(default)),
+                ..settings::StartupNotice::new(config_notice::LIBRARY_UNAVAILABLE, Some(wanted))
+            }),
         },
-        Err(_) => {
+        Err(failure) => {
             trama_core::diagnostic!("WARN", "cannot open the default library");
-            failed(default)
+            failed(default, &failure)
         }
     }
+}
+
+/// The notice for the library in `dir`, not opened for `failure`, with no other library
+/// open in its place: what went wrong, and what the interface needs to say what to do.
+fn not_opened_notice(
+    failure: &OpenFailure,
+    dir: &Path,
+    backups: Option<&Path>,
+) -> settings::StartupNotice {
+    let notice = |code| settings::StartupNotice::new(code, Some(dir));
+    let backups_dir = backups.map(settings::path_text);
+    match failure {
+        OpenFailure::NewerSchema { found, supported } => settings::StartupNotice {
+            found: Some(*found),
+            supported: Some(*supported),
+            ..notice(config_notice::LIBRARY_NEWER)
+        },
+        OpenFailure::Locked => notice(config_notice::LIBRARY_LOCKED),
+        OpenFailure::MigrationBackupFailed => settings::StartupNotice {
+            backups_dir,
+            ..notice(config_notice::LIBRARY_BACKUP_FAILED)
+        },
+        OpenFailure::Damaged { newest_backup } => settings::StartupNotice {
+            backup: newest_backup
+                .as_deref()
+                .and_then(Path::file_name)
+                .map(|name| name.to_string_lossy().into_owned()),
+            // Where that backup is, which is the backups folder.
+            backups_dir: newest_backup
+                .as_deref()
+                .and_then(Path::parent)
+                .map(settings::path_text)
+                .or(backups_dir),
+            ..notice(config_notice::LIBRARY_DAMAGED)
+        },
+        OpenFailure::Unavailable | OpenFailure::Other => notice(config_notice::LIBRARY_FAILED),
+    }
+}
+
+/// Why [`start_core`] failed: the core's reason when opening the library failed, and
+/// [`OpenFailure::Other`] for anything the shell could not set up around it.
+fn open_failure(err: &(dyn std::error::Error + 'static)) -> OpenFailure {
+    err.downcast_ref::<StorageError>()
+        .map_or(OpenFailure::Other, StorageError::open_failure)
 }
 
 /// Negotiates the interface locale from the configuration and translates the native
@@ -534,11 +587,13 @@ pub fn run() {
             app.set_theme(theme);
             dock_icon::show(app.handle(), &settings.config().accent);
             // A library chosen with TRAMA_LIBRARY is never swapped for the real one.
+            let backups = backup::backups_dir(app.handle()).ok();
             let opening = open_with_fallback(
                 &settings.open_library,
                 &settings.default_library,
                 !settings.library_overridden,
-                |dir| start_core(app.handle(), dir),
+                backups.as_deref(),
+                |dir| start_core(app.handle(), dir).map_err(|err| open_failure(err.as_ref())),
             );
             settings.open_library = opening.dir;
             settings.notices.extend(opening.notice);
@@ -707,24 +762,31 @@ mod tests {
         );
     }
 
+    /// Opens a library as the app does, with its reason when it can't.
+    fn open(dir: &Path) -> Result<Library, OpenFailure> {
+        Library::open(dir).map_err(|err| err.open_failure())
+    }
+
     #[test]
-    fn a_library_that_cannot_be_opened_falls_back_to_the_default() {
+    fn a_library_that_is_not_there_falls_back_to_the_default_and_says_so() {
         let dir = tempfile::tempdir().unwrap();
         let default = dir.path().join("Library");
         // A file where the chosen library should be: like a disk that is gone.
         let broken = dir.path().join("Gone");
         std::fs::write(&broken, b"not a folder").unwrap();
 
-        let opening = open_with_fallback(&broken, &default, true, |d: &Path| Library::open(d));
+        let opening = open_with_fallback(&broken, &default, true, None, open);
         assert!(opening.core.is_some());
         assert_eq!(opening.dir, default);
         let notice = opening.notice.unwrap();
         assert_eq!(notice.code, config_notice::LIBRARY_UNAVAILABLE);
         assert_eq!(notice.path, Some(settings::path_text(&broken)));
+        // Which library new meetings go to now.
+        assert_eq!(notice.open_library, Some(settings::path_text(&default)));
 
         // A library that opens gives no notice.
         drop(opening.core);
-        let opening = open_with_fallback(&default, &default, true, |d: &Path| Library::open(d));
+        let opening = open_with_fallback(&default, &default, true, None, open);
         assert!(opening.core.is_some() && opening.notice.is_none());
     }
 
@@ -736,16 +798,126 @@ mod tests {
         let default = dir.path().join("AlsoGone");
         std::fs::write(&default, b"not a folder").unwrap();
 
-        let opening = open_with_fallback(&broken, &default, true, |d: &Path| Library::open(d));
+        let opening = open_with_fallback(&broken, &default, true, None, open);
         assert!(opening.core.is_none());
         assert_eq!(opening.notice.unwrap().code, config_notice::LIBRARY_FAILED);
 
         // TRAMA_LIBRARY in development: no silent switch to the real library.
         let ok_default = dir.path().join("Library");
-        let opening = open_with_fallback(&broken, &ok_default, false, |d: &Path| Library::open(d));
+        let opening = open_with_fallback(&broken, &ok_default, false, None, open);
         assert!(opening.core.is_none());
         assert_eq!(opening.dir, broken);
         assert!(!ok_default.exists());
+    }
+
+    /// Opening the chosen library fails for `failure`: no other library is opened, and the
+    /// notice is about the chosen one.
+    fn not_opened(failure: OpenFailure, backups: Option<&Path>) -> settings::StartupNotice {
+        let dir = tempfile::tempdir().unwrap();
+        let chosen = dir.path().join("Chosen");
+        let default = dir.path().join("Library");
+        let mut tried = Vec::new();
+        let opening = open_with_fallback(&chosen, &default, true, backups, |d: &Path| {
+            tried.push(d.to_path_buf());
+            Err::<(), _>(failure.clone())
+        });
+        assert!(opening.core.is_none());
+        assert_eq!(opening.dir, chosen);
+        assert_eq!(
+            tried,
+            std::slice::from_ref(&chosen),
+            "{failure:?}: another library was tried"
+        );
+        let notice = opening.notice.unwrap();
+        assert_eq!(notice.path, Some(settings::path_text(&chosen)));
+        assert_eq!(notice.open_library, None);
+        notice
+    }
+
+    #[test]
+    fn a_library_newer_locked_damaged_or_not_backed_up_is_never_swapped_for_another() {
+        let backups = Path::new("Backups");
+        let notice = not_opened(
+            OpenFailure::NewerSchema {
+                found: 20,
+                supported: 13,
+            },
+            None,
+        );
+        assert_eq!(notice.code, config_notice::LIBRARY_NEWER);
+        assert_eq!((notice.found, notice.supported), (Some(20), Some(13)));
+
+        let notice = not_opened(OpenFailure::Locked, None);
+        assert_eq!(notice.code, config_notice::LIBRARY_LOCKED);
+
+        let notice = not_opened(OpenFailure::MigrationBackupFailed, Some(backups));
+        assert_eq!(notice.code, config_notice::LIBRARY_BACKUP_FAILED);
+        assert_eq!(notice.backups_dir, Some(settings::path_text(backups)));
+
+        let newest = Path::new("Elsewhere").join("trama-backup-x.db");
+        let notice = not_opened(
+            OpenFailure::Damaged {
+                newest_backup: Some(newest.clone()),
+            },
+            Some(backups),
+        );
+        assert_eq!(notice.code, config_notice::LIBRARY_DAMAGED);
+        assert_eq!(notice.backup.as_deref(), Some("trama-backup-x.db"));
+        // The folder the backup is in.
+        assert_eq!(
+            notice.backups_dir,
+            Some(settings::path_text(newest.parent().unwrap()))
+        );
+        // No backup yet: the folder they would be in.
+        let notice = not_opened(
+            OpenFailure::Damaged {
+                newest_backup: None,
+            },
+            Some(backups),
+        );
+        assert_eq!(
+            (notice.backup, notice.backups_dir),
+            (None, Some(settings::path_text(backups)))
+        );
+
+        let notice = not_opened(OpenFailure::Other, None);
+        assert_eq!(notice.code, config_notice::LIBRARY_FAILED);
+    }
+
+    #[test]
+    fn a_default_library_that_cannot_open_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let default = dir.path().join("Library");
+        let held = Library::open(&default).unwrap();
+
+        // The default library is the one chosen, and another Trama holds it.
+        let opening = open_with_fallback(&default, &default, true, None, open);
+        assert!(opening.core.is_none());
+        let notice = opening.notice.unwrap();
+        assert_eq!(notice.code, config_notice::LIBRARY_LOCKED);
+        assert_eq!(notice.path, Some(settings::path_text(&default)));
+
+        // The chosen library is not there, and the default is held: the notice is about
+        // the default, which is the one that could have opened.
+        let gone = dir.path().join("Gone");
+        std::fs::write(&gone, b"not a folder").unwrap();
+        let opening = open_with_fallback(&gone, &default, true, None, open);
+        assert!(opening.core.is_none());
+        let notice = opening.notice.unwrap();
+        assert_eq!(notice.code, config_notice::LIBRARY_LOCKED);
+        assert_eq!(notice.path, Some(settings::path_text(&default)));
+        drop(held);
+    }
+
+    #[test]
+    fn the_reason_comes_through_the_shell_from_the_core() {
+        let dir = tempfile::tempdir().unwrap();
+        let held = Library::open(dir.path()).unwrap();
+        let err: Box<dyn std::error::Error> = Library::open(dir.path()).unwrap_err().into();
+        assert_eq!(open_failure(err.as_ref()), OpenFailure::Locked);
+        drop(held);
+        let err: Box<dyn std::error::Error> = "no app data folder".into();
+        assert_eq!(open_failure(err.as_ref()), OpenFailure::Other);
     }
 
     #[test]

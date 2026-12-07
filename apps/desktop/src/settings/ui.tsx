@@ -57,7 +57,15 @@ export function useNoticeText() {
   const { t } = useI18n();
   return useCallback(
     (notice: StartupNotice) =>
-      t(`settings-notice-${notice.code.replace(/_/g, '-')}`, { path: notice.path ?? '' }),
+      t(`settings-notice-${notice.code.replace(/_/g, '-')}`, {
+        path: notice.path ?? '',
+        openLibrary: notice.openLibrary ?? '',
+        found: notice.found ?? 0,
+        supported: notice.supported ?? 0,
+        // A backup's name never is `none`: the message selects on it.
+        backup: notice.backup ?? 'none',
+        backupsDir: notice.backupsDir ?? '',
+      }),
     [t],
   );
 }

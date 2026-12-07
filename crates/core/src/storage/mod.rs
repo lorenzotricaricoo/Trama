@@ -47,7 +47,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 pub use backlog::{BacklogPause, CuratorBacklog};
 pub use backup::{Backup, BackupReason, BackupSource};
 pub use changes::Fields;
-pub use error::{Result, SourceBusy, StorageError};
+pub use error::{OpenFailure, Result, SourceBusy, StorageError};
 pub use jobs::*;
 pub use knowledge::*;
 pub use knowledge_events::KnowledgeKind;
@@ -253,6 +253,10 @@ impl Opened {
             None => Self::lock(root)?,
         };
 
+        // Before anything writes to the database: a damaged one is left exactly as it
+        // was, for the user to restore a backup (or try a repair) on what is there.
+        check_database(&root.join(DATABASE_FILE), backups)?;
+
         let mut conn = Connection::open(root.join(DATABASE_FILE))?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
         names::register(&conn)?;
@@ -280,6 +284,71 @@ impl Opened {
             lock,
         })
     }
+}
+
+/// Runs SQLite's `quick_check` on the database at `path`, if there is one, through a
+/// read-only connection of its own: it can't write to the file, nor fold the write-ahead
+/// log into it when it closes, as the last read-write connection would. When the check
+/// finds a problem, [`StorageError::Damaged`], naming the newest backup in `backups`.
+///
+/// `quick_check` reads every page and checks each table and index on its own, but not
+/// that the indexes match their tables, which `integrity_check` also does at a cost that
+/// grows faster than the rows. It still finds the damage a disk or a sync tool leaves,
+/// pages that are not what they should be. On a library of 120 MB, mostly text and its
+/// search index, both took about half a second (`the_check_at_open_on_a_large_library`);
+/// a library of ordinary size, a few megabytes, is checked in milliseconds.
+fn check_database(path: &Path, backups: Option<&Path>) -> Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let problem = match quick_check(path) {
+        Ok(None) => return Ok(()),
+        Ok(Some(problem)) => problem,
+        Err(err) => match StorageError::from(err) {
+            // A file that is not a database at all, or whose first pages are unreadable.
+            err @ StorageError::Sqlite(_)
+                if matches!(err.open_failure(), OpenFailure::Damaged { .. }) =>
+            {
+                err.to_string()
+            }
+            // Anything else (a read-only connection refused): the read-write connection
+            // that follows meets the same problem, and reports it as it is.
+            err => {
+                crate::diagnostic!(
+                    "WARN",
+                    "cannot run the quick check of the library: {}",
+                    err.code()
+                );
+                return Ok(());
+            }
+        },
+    };
+    crate::diagnostic!("WARN", "the library's database failed its quick check");
+    let newest_backup = match backups.map(backup::list_backups) {
+        Some(Ok(list)) => list.into_iter().next().map(|backup| backup.path),
+        Some(Err(err)) => {
+            crate::diagnostic!("WARN", "cannot list the backups: {}", err.code());
+            None
+        }
+        None => None,
+    };
+    Err(StorageError::Damaged {
+        problem,
+        newest_backup,
+    })
+}
+
+/// The first problem `PRAGMA quick_check` finds in the database at `path`, or `None`.
+fn quick_check(path: &Path) -> rusqlite::Result<Option<String>> {
+    let conn = Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    // Its indexes sort names with Trama's collation: the check needs it to read them.
+    names::register(&conn)?;
+    let first: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+    Ok((first != "ok").then_some(first))
 }
 
 impl Library {
@@ -613,6 +682,69 @@ mod tests {
         assert_eq!(
             library.setting("test.after").unwrap().as_deref(),
             Some("yes")
+        );
+    }
+
+    /// What the check at open costs on a large library, against the full check: run with
+    /// `cargo test -p trama-core --release --lib -- --ignored check_at_open --nocapture`.
+    #[test]
+    #[ignore = "a measure, not a check: writes a library of about 120 MB"]
+    fn the_check_at_open_on_a_large_library() {
+        use std::time::Instant;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        // Notes of many different words, so the search index is as large as the text.
+        let mut n = 0_u64;
+        while std::fs::metadata(dir.path().join(DATABASE_FILE))
+            .map(|m| m.len())
+            .unwrap_or(0)
+            + std::fs::metadata(dir.path().join(format!("{DATABASE_FILE}-wal")))
+                .map(|m| m.len())
+                .unwrap_or(0)
+            < 130_000_000
+        {
+            library
+                .transaction(|library| {
+                    for _ in 0..500 {
+                        n += 1;
+                        let text: String = (0..400)
+                            .map(|w| format!("parola{} ", (n * 7919 + w * 104_729) % 50_000))
+                            .collect();
+                        library.create_note(&format!("Nota {n}"), &text)?;
+                    }
+                    Ok::<_, StorageError>(())
+                })
+                .unwrap();
+        }
+        drop(library);
+        let path = dir.path().join(DATABASE_FILE);
+        let size = std::fs::metadata(&path).unwrap().len();
+
+        // The first read pays for the disk; each check is timed after it, twice.
+        let full_check = || {
+            let conn =
+                Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .unwrap();
+            names::register(&conn).unwrap();
+            let started = Instant::now();
+            let found: String = conn
+                .query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(found, "ok");
+            started.elapsed()
+        };
+        let quick = || {
+            let started = Instant::now();
+            assert_eq!(quick_check(&path).unwrap(), None);
+            started.elapsed()
+        };
+        let first = quick();
+        let (quick_1, full_1, quick_2, full_2) = (quick(), full_check(), quick(), full_check());
+        println!(
+            "{} MB, {n} notes: first read {first:?}; quick_check {quick_1:?} / {quick_2:?}, \
+             integrity_check {full_1:?} / {full_2:?}",
+            size / 1_000_000
         );
     }
 
