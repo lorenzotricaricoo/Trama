@@ -1,4 +1,779 @@
 {
+  "actions:atlas:closed": {
+    "actions": [
+      {
+        "citations": [],
+        "closedBy": "user",
+        "confident": true,
+        "createdAt": 1800002580000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_room",
+        "kind": "action",
+        "ownerId": "me",
+        "projectId": "atlas",
+        "state": "done",
+        "text": "Book the room"
+      }
+    ],
+    "closed": 1,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [],
+    "people": [
+      {
+        "aliases": [],
+        "id": "me",
+        "isMe": true,
+        "name": "Sara Conti",
+        "role": ""
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": []
+  },
+  "actions:atlas:open": {
+    "actions": [
+      {
+        "citations": [
+          {
+            "atMs": 180000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Marco sends the keys",
+            "role": "opened",
+            "sourceId": "kickoff"
+          },
+          {
+            "atMs": 120000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "The keys are sent",
+            "role": "updated",
+            "sourceId": "review"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002100000,
+        "decidedOn": null,
+        "dueOn": "2027-02-01",
+        "id": "a_keys",
+        "kind": "action",
+        "ownerId": "marco",
+        "projectId": "atlas",
+        "state": "open",
+        "text": "Send the keys"
+      }
+    ],
+    "closed": 1,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [
+      "a_keys"
+    ],
+    "people": [
+      {
+        "aliases": [],
+        "id": "marco",
+        "isMe": false,
+        "name": "Marco Bassi",
+        "role": ""
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "trashBlocked": null,
+        "updatedAt": 1800000540000
+      },
+      {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "trashBlocked": null,
+        "updatedAt": 1800000720000
+      }
+    ]
+  },
+  "actions:everyone:closed": {
+    "actions": [
+      {
+        "citations": [],
+        "closedBy": "user",
+        "confident": true,
+        "createdAt": 1800002580000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_room",
+        "kind": "action",
+        "ownerId": "me",
+        "projectId": "atlas",
+        "state": "done",
+        "text": "Book the room"
+      }
+    ],
+    "closed": 1,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [],
+    "people": [
+      {
+        "aliases": [],
+        "id": "me",
+        "isMe": true,
+        "name": "Sara Conti",
+        "role": ""
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": []
+  },
+  "actions:everyone:open": {
+    "actions": [
+      {
+        "citations": [
+          {
+            "atMs": 180000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Marco sends the keys",
+            "role": "opened",
+            "sourceId": "kickoff"
+          },
+          {
+            "atMs": 120000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "The keys are sent",
+            "role": "updated",
+            "sourceId": "review"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002100000,
+        "decidedOn": null,
+        "dueOn": "2027-02-01",
+        "id": "a_keys",
+        "kind": "action",
+        "ownerId": "marco",
+        "projectId": "atlas",
+        "state": "open",
+        "text": "Send the keys"
+      },
+      {
+        "citations": [],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002700000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_contract",
+        "kind": "action",
+        "ownerId": "giulia",
+        "projectId": null,
+        "state": "open",
+        "text": "Send the contract"
+      }
+    ],
+    "closed": 1,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [
+      "a_keys"
+    ],
+    "people": [
+      {
+        "aliases": [
+          "G. Rossi"
+        ],
+        "id": "giulia",
+        "isMe": false,
+        "name": "Giulia Rossi",
+        "role": "Acme legal"
+      },
+      {
+        "aliases": [],
+        "id": "marco",
+        "isMe": false,
+        "name": "Marco Bassi",
+        "role": ""
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "trashBlocked": null,
+        "updatedAt": 1800000540000
+      },
+      {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "trashBlocked": null,
+        "updatedAt": 1800000720000
+      }
+    ]
+  },
+  "actions:g_rossi:closed": {
+    "actions": [],
+    "closed": 0,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [],
+    "people": [],
+    "projects": [],
+    "sources": []
+  },
+  "actions:g_rossi:open": {
+    "actions": [
+      {
+        "citations": [],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002700000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_contract",
+        "kind": "action",
+        "ownerId": "giulia",
+        "projectId": null,
+        "state": "open",
+        "text": "Send the contract"
+      }
+    ],
+    "closed": 0,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [],
+    "people": [
+      {
+        "aliases": [
+          "G. Rossi"
+        ],
+        "id": "giulia",
+        "isMe": false,
+        "name": "Giulia Rossi",
+        "role": "Acme legal"
+      }
+    ],
+    "projects": [],
+    "sources": []
+  },
+  "actions:giulia:closed": {
+    "actions": [],
+    "closed": 0,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [],
+    "people": [],
+    "projects": [],
+    "sources": []
+  },
+  "actions:giulia:open": {
+    "actions": [
+      {
+        "citations": [],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002700000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_contract",
+        "kind": "action",
+        "ownerId": "giulia",
+        "projectId": null,
+        "state": "open",
+        "text": "Send the contract"
+      }
+    ],
+    "closed": 0,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [],
+    "people": [
+      {
+        "aliases": [
+          "G. Rossi"
+        ],
+        "id": "giulia",
+        "isMe": false,
+        "name": "Giulia Rossi",
+        "role": "Acme legal"
+      }
+    ],
+    "projects": [],
+    "sources": []
+  },
+  "actions:gone:closed": {
+    "error": "project_not_found"
+  },
+  "actions:gone:open": {
+    "error": "project_not_found"
+  },
+  "actions:marco:closed": {
+    "actions": [],
+    "closed": 0,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [],
+    "people": [],
+    "projects": [],
+    "sources": []
+  },
+  "actions:marco:open": {
+    "actions": [
+      {
+        "citations": [
+          {
+            "atMs": 180000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Marco sends the keys",
+            "role": "opened",
+            "sourceId": "kickoff"
+          },
+          {
+            "atMs": 120000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "The keys are sent",
+            "role": "updated",
+            "sourceId": "review"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002100000,
+        "decidedOn": null,
+        "dueOn": "2027-02-01",
+        "id": "a_keys",
+        "kind": "action",
+        "ownerId": "marco",
+        "projectId": "atlas",
+        "state": "open",
+        "text": "Send the keys"
+      }
+    ],
+    "closed": 0,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [
+      "a_keys"
+    ],
+    "people": [
+      {
+        "aliases": [],
+        "id": "marco",
+        "isMe": false,
+        "name": "Marco Bassi",
+        "role": ""
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "trashBlocked": null,
+        "updatedAt": 1800000540000
+      },
+      {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "trashBlocked": null,
+        "updatedAt": 1800000720000
+      }
+    ]
+  },
+  "actions:mine:closed": {
+    "actions": [
+      {
+        "citations": [],
+        "closedBy": "user",
+        "confident": true,
+        "createdAt": 1800002580000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_room",
+        "kind": "action",
+        "ownerId": "me",
+        "projectId": "atlas",
+        "state": "done",
+        "text": "Book the room"
+      }
+    ],
+    "closed": 1,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [],
+    "people": [
+      {
+        "aliases": [],
+        "id": "me",
+        "isMe": true,
+        "name": "Sara Conti",
+        "role": ""
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": []
+  },
+  "actions:mine:open": {
+    "actions": [],
+    "closed": 1,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [],
+    "people": [],
+    "projects": [],
+    "sources": []
+  },
+  "actions:removed_person:closed": {
+    "error": "person_not_found"
+  },
+  "actions:removed_person:open": {
+    "error": "person_not_found"
+  },
+  "actions:sso:closed": {
+    "actions": [
+      {
+        "citations": [],
+        "closedBy": "user",
+        "confident": true,
+        "createdAt": 1800002580000,
+        "decidedOn": null,
+        "dueOn": null,
+        "id": "a_room",
+        "kind": "action",
+        "ownerId": "me",
+        "projectId": "atlas",
+        "state": "done",
+        "text": "Book the room"
+      }
+    ],
+    "closed": 1,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [],
+    "people": [
+      {
+        "aliases": [],
+        "id": "me",
+        "isMe": true,
+        "name": "Sara Conti",
+        "role": ""
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": []
+  },
+  "actions:sso:open": {
+    "actions": [
+      {
+        "citations": [
+          {
+            "atMs": 180000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "Marco sends the keys",
+            "role": "opened",
+            "sourceId": "kickoff"
+          },
+          {
+            "atMs": 120000,
+            "charEnd": null,
+            "charStart": null,
+            "quote": "The keys are sent",
+            "role": "updated",
+            "sourceId": "review"
+          }
+        ],
+        "closedBy": null,
+        "confident": true,
+        "createdAt": 1800002100000,
+        "decidedOn": null,
+        "dueOn": "2027-02-01",
+        "id": "a_keys",
+        "kind": "action",
+        "ownerId": "marco",
+        "projectId": "atlas",
+        "state": "open",
+        "text": "Send the keys"
+      }
+    ],
+    "closed": 1,
+    "me": {
+      "aliases": [],
+      "id": "me",
+      "isMe": true,
+      "name": "Sara Conti",
+      "role": ""
+    },
+    "noted": [
+      "a_keys"
+    ],
+    "people": [
+      {
+        "aliases": [],
+        "id": "marco",
+        "isMe": false,
+        "name": "Marco Bassi",
+        "role": ""
+      }
+    ],
+    "projects": [
+      {
+        "aliases": [
+          "Login",
+          "Portal",
+          "SSO login"
+        ],
+        "archived": false,
+        "color": "pc1",
+        "createdAt": 1800000120000,
+        "description": "",
+        "icon": "globe-hemisphere-west",
+        "id": "atlas",
+        "name": "Atlas",
+        "updatedAt": 1800003060000
+      }
+    ],
+    "sources": [
+      {
+        "durationMs": null,
+        "id": "kickoff",
+        "kind": "meeting",
+        "occurredAt": 1800003600000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "trashBlocked": null,
+        "updatedAt": 1800000540000
+      },
+      {
+        "durationMs": null,
+        "id": "review",
+        "kind": "meeting",
+        "occurredAt": 1800007200000,
+        "preview": null,
+        "status": "ready",
+        "title": "",
+        "trashBlocked": null,
+        "updatedAt": 1800000720000
+      }
+    ]
+  },
   "home": {
     "changes": [
       {

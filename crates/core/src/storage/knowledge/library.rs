@@ -119,36 +119,9 @@ impl Library {
 
     /// Items matching `filter` with their evidence, oldest first.
     pub fn items(&self, filter: &ItemFilter) -> Result<Vec<ItemWithEvidence>> {
-        let mut sql = format!(
-            "SELECT {ITEM_COLUMNS} FROM item
-             WHERE removed_at IS NULL AND merged_into_id IS NULL"
-        );
-        let mut args: Vec<String> = Vec::new();
-        let family = |table: &str, column: &str, id: Id, args: &mut Vec<String>| {
-            args.push(id.to_string());
-            let n = args.len();
-            format!(
-                " AND {column} IN (WITH RECURSIVE family (id) AS (
-                     SELECT ?{n}
-                     UNION SELECT t.id FROM {table} t JOIN family f ON t.merged_into_id = f.id
-                 ) SELECT id FROM family)"
-            )
-        };
-        if let Some(project) = filter.project_id {
-            sql += &family("project", "project_id", project, &mut args);
-        }
-        if let Some(owner) = filter.owner_id {
-            sql += &family("person", "owner_id", owner, &mut args);
-        }
-        if let Some(kind) = filter.kind {
-            args.push(kind.as_str().to_owned());
-            sql += &format!(" AND kind = ?{}", args.len());
-        }
-        if let Some(state) = filter.state {
-            args.push(state.as_str().to_owned());
-            sql += &format!(" AND state = ?{}", args.len());
-        }
-        sql += " ORDER BY created_at, id";
+        let (condition, args) = item_filter_sql(filter);
+        let sql =
+            format!("SELECT {ITEM_COLUMNS} FROM item WHERE {condition} ORDER BY created_at, id");
         let mut stmt = self.conn.prepare_cached(&sql)?;
         let items = stmt
             .query_map(rusqlite::params_from_iter(args), item_row)?
@@ -163,6 +136,15 @@ impl Library {
                 item,
             })
             .collect())
+    }
+
+    /// How many items [`Library::items`] returns for `filter`, without reading them: one
+    /// statement (the fold of the closed actions counts them before they are read, #377).
+    pub fn count_items(&self, filter: &ItemFilter) -> Result<u32> {
+        let (condition, args) = item_filter_sql(filter);
+        let sql = format!("SELECT COUNT(*) FROM item WHERE {condition}");
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        Ok(stmt.query_row(rusqlite::params_from_iter(args), |row| row.get(0))?)
     }
 
     /// An item by id, whatever its state, with its evidence.
@@ -732,4 +714,37 @@ impl Library {
         )?;
         load_doubt(&self.conn, id)
     }
+}
+
+/// The condition of [`Library::items`] and [`Library::count_items`] for `filter`, with its
+/// arguments: items neither removed nor merged, of a project or owner and those merged into
+/// them, of a kind, in a state.
+fn item_filter_sql(filter: &ItemFilter) -> (String, Vec<String>) {
+    let mut sql = String::from("removed_at IS NULL AND merged_into_id IS NULL");
+    let mut args: Vec<String> = Vec::new();
+    let family = |table: &str, column: &str, id: Id, args: &mut Vec<String>| {
+        args.push(id.to_string());
+        let n = args.len();
+        format!(
+            " AND {column} IN (WITH RECURSIVE family (id) AS (
+                 SELECT ?{n}
+                 UNION SELECT t.id FROM {table} t JOIN family f ON t.merged_into_id = f.id
+             ) SELECT id FROM family)"
+        )
+    };
+    if let Some(project) = filter.project_id {
+        sql += &family("project", "project_id", project, &mut args);
+    }
+    if let Some(owner) = filter.owner_id {
+        sql += &family("person", "owner_id", owner, &mut args);
+    }
+    if let Some(kind) = filter.kind {
+        args.push(kind.as_str().to_owned());
+        sql += &format!(" AND kind = ?{}", args.len());
+    }
+    if let Some(state) = filter.state {
+        args.push(state.as_str().to_owned());
+        sql += &format!(" AND state = ?{}", args.len());
+    }
+    (sql, args)
 }

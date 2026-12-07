@@ -445,6 +445,7 @@ macro_rules! commands {
             knowledge::merge_projects,
             knowledge::undo_change,
             knowledge::list_people,
+            knowledge::list_actions,
             knowledge::get_person_page,
             knowledge::update_person_details,
             knowledge::add_person_name,

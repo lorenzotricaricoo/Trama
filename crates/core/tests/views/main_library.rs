@@ -434,6 +434,34 @@ fn every_payload_the_knowledge_screens_show_is_pinned() {
             outcome(history::person_history(library, f.id(name))),
         );
     }
+    for (name, whose, project) in [
+        ("mine", Whose::Mine, None),
+        ("everyone", Whose::Everyone, None),
+        ("giulia", Whose::Person(f.id("giulia")), None),
+        ("g_rossi", Whose::Person(f.id("g_rossi")), None),
+        ("marco", Whose::Person(f.id("marco")), None),
+        (
+            "removed_person",
+            Whose::Person(f.id("removed_person")),
+            None,
+        ),
+        ("atlas", Whose::Everyone, Some(f.id("atlas"))),
+        ("sso", Whose::Everyone, Some(f.id("sso"))),
+        ("gone", Whose::Everyone, Some(f.id("gone"))),
+    ] {
+        for closed in [false, true] {
+            let filter = ActionsFilter {
+                whose,
+                closed,
+                project_id: project,
+            };
+            let state = if closed { "closed" } else { "open" };
+            put(
+                &format!("actions:{name}:{state}"),
+                outcome(actions::actions(library, &filter)),
+            );
+        }
+    }
     put("home", outcome(home::home(library, T0, f.now)));
     put(
         "home:next_week",

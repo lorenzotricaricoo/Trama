@@ -5,6 +5,7 @@
 //!
 //! - [`lists`]: the Projects list and the People list.
 //! - [`pages`]: the page of a project or a person, with its cited overview and versions.
+//! - [`actions`]: the Actions screen, the actions across projects.
 //! - [`history`]: the history drawer of a page.
 //! - [`home`]: the knowledge tiles of Home.
 //! - [`source`]: what the curator made of one source.
@@ -16,6 +17,7 @@
 //! `mentions`, …) and then builds the payload in memory with a [`Directory`] of every
 //! project and person and the [`Citations`] of the quotes it shows.
 
+pub mod actions;
 pub mod doubts;
 pub mod history;
 pub mod home;
