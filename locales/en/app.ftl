@@ -91,7 +91,14 @@ job-maintain = The curator is tidying up
 job-write_page = The curator is writing a page
 job-queued = Waiting
 # The curator's sources wait for its model (Settings › Providers and models).
-job-waiting-curator-model = Choose a model for the curator
+job-waiting-curator-model = Curator paused: no model chosen
+# The top bar's pill when nothing runs but something failed in this session; it opens the list.
+job-failed-count = { $count ->
+    [one] One task failed
+   *[other] { $count } tasks failed
+}
+# The list the pill opens: what runs, waits and failed in the background.
+job-pop-title = Background work
 # The curator reads the sources recorded before it, oldest first (read or given up on, of all).
 job-backlog = Reading earlier sources: { $done } of { $total }
 # The progress of the earlier sources could not be read; a button reads it again.
@@ -111,6 +118,12 @@ job-retry-label = Try again
 job-cancel-failed = Couldn’t cancel.
 # Shown beside Try again when the job could not be queued again.
 job-retry-failed = Couldn’t start it again.
+# Buttons beside a failure that open the section of Settings that fixes it (#353).
+failure-fix-providers = Open Providers and models
+failure-fix-transcription-model = Download the model
+failure-fix-budget = Raise the budget
+# The technical code of a failure, quietly under its message.
+failure-code = Code: { $code }
 # A meeting page, once its transcription was cancelled.
 job-cancelled-transcribe = Transcription cancelled
 # A meeting page, once its summary was cancelled.
@@ -132,6 +145,11 @@ activity-task-transcribe = Transcribing
 activity-task-summarize = Summarizing
 activity-task-curate = Curator reading
 activity-task-write_page = Writing page
+activity-task-delete_audio = Deleting audio
+activity-task-maintain = Curator tidying up
+# The jobs that failed in this session, in the list the top bar's pill opens; each has Try again.
+activity-failed-title = Failed
+activity-failed = Failed
 
 ## Command bar
 
@@ -385,6 +403,10 @@ meeting-retry-failed = Cannot try again right now.
 meeting-summary = Summary
 meeting-summary-none = No summary.
 meeting-summary-failed = The summary failed: the transcript is ready anyway.
+# Why the summary failed or waits, beside the button that fixes it (#353).
+failure-summary-no-model = No model is chosen for summaries: choose one in Providers and models.
+failure-summary-provider = The provider refused the summary. Check its key and model in Providers and models, then try again.
+failure-summary-budget = This month’s budget is used up, so the summary waits. Raise the budget to write it now.
 meeting-summary-generate = Generate summary
 meeting-transcript = Transcript
 meeting-transcript-pending = The transcript shows here once it is ready.
@@ -423,4 +445,4 @@ meeting-error-recording-interrupted = The app closed while recording: the audio 
 meeting-error-write-failed = The recording was not saved in full: the disk may be full.
 meeting-error-storage-failed = The recording could not be saved in the library. Its audio is kept: try again.
 meeting-error-storage-failed-no-audio = The recording could not be saved in the library.
-meeting-error-generic = The transcription failed ({ $code }).
+meeting-error-generic = The transcription failed.

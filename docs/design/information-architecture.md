@@ -158,6 +158,33 @@ curator reading a source, and a page being written.
 - The list emptied by the user hides again once another job came and went, or the
   focus left it.
 
+### A failure and its next action
+
+Every failure the core names says what happened and offers what to do next (#353), from
+one mapping of the error code (`jobs/failures.ts`), on the summary tile, the meeting's
+status and the curator's tile of a source:
+
+- **Try again** for any failure, and for a code the interface does not know, with a
+  generic message.
+- **Open Providers and models** when no model is chosen for the task, or the provider
+  refused the key, the address, the model or its price.
+- **Raise the budget** when the monthly budget stopped it (Providers and models, where
+  the budget is).
+- **Download the model** when the transcription model is missing or damaged
+  (Transcription).
+
+Each button opens Settings on its section, as a step of the history: Back returns to the
+source. The technical code is a quiet line under the message, never in the sentence. A
+summary or a curator reading that waits for a model or the budget says so with the same
+button, beside *Cancel*.
+
+The pill in the top bar is the one place for background work: a button that opens what
+runs and waits (the activity list) and what failed in this session, each row opening its
+meeting, note or page, each failed one with *Try again*. It stays, with a warning mark,
+while something failed in this session; while the curator waits for a model ("Curator
+paused: no model chosen") or the budget, it opens Providers and models instead. Its text
+is a live region.
+
 ## Main flows
 
 | # | Flow | Phase | Steps |

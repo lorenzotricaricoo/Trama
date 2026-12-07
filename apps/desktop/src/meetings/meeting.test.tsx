@@ -2,7 +2,8 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
-import type { Job } from '../jobs/useJobs';
+import { JobsContext, type Job } from '../jobs/useJobs';
+import { OpenSettingsContext } from '../shell/navigation';
 import type { Project, SourceKnowledge } from '../knowledge/api';
 import type { RecordingNote } from '../recording/api';
 import type { KeyPoint, Meeting, Summary } from './api';
@@ -782,6 +783,122 @@ describe('Meeting page: cancelling a job (#200)', () => {
     });
     await waitFor(() => expect(again).toHaveFocus());
     await user.click(again);
+    expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'job-4' } }]);
+  });
+});
+
+describe('Meeting page: a failure offers what to do next (#353)', () => {
+  function failedJob(overrides: Partial<Job>): Job {
+    return {
+      id: 'job-1',
+      kind: 'summarize',
+      targetId: MEETING_ID,
+      state: 'failed',
+      attempts: 1,
+      maxAttempts: 3,
+      errorCode: null,
+      progress: null,
+      ...overrides,
+    };
+  }
+
+  /** The page in the shell, which opens Settings and keeps the jobs of this session. */
+  function showInShell(jobs: Job[]) {
+    const user = userEvent.setup();
+    const openSettings = vi.fn();
+    render(
+      <I18nProvider locale="en">
+        <JobsContext.Provider value={jobs}>
+          <OpenSettingsContext.Provider value={openSettings}>
+            <MeetingScreen
+              meetingId={MEETING_ID}
+              jobs={jobs}
+              onNotice={vi.fn()}
+              onTrash={vi.fn()}
+            />
+          </OpenSettingsContext.Provider>
+        </JobsContext.Provider>
+      </I18nProvider>,
+    );
+    return { user, openSettings };
+  }
+
+  it('says the budget stopped the summary, and opens where it is raised', async () => {
+    core.summary = null;
+    const { user, openSettings } = showInShell([failedJob({ errorCode: 'budget_exceeded' })]);
+    const summary = await screen.findByRole('region', { name: 'Summary' });
+    expect(within(summary).getByText(/budget is used up/)).toBeInTheDocument();
+    // The code is a quiet line of its own, not part of the sentence.
+    expect(within(summary).getByText('Code: budget_exceeded')).toBeInTheDocument();
+    await user.click(within(summary).getByRole('button', { name: 'Raise the budget' }));
+    expect(openSettings).toHaveBeenCalledWith('providers');
+    await user.click(within(summary).getByRole('button', { name: 'Try again' }));
+    expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'job-1' } }]);
+  });
+
+  it('keeps the generic message and Try again for a code it does not know', async () => {
+    core.summary = null;
+    showInShell([failedJob({ errorCode: 'something_new' })]);
+    const summary = await screen.findByRole('region', { name: 'Summary' });
+    expect(within(summary).getByText(/The summary failed/)).toBeInTheDocument();
+    expect(within(summary).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(within(summary).queryByRole('button', { name: /Open|Raise|Download/ })).toBeNull();
+  });
+
+  it('offers to choose a model while the summary waits for one', async () => {
+    core.summary = null;
+    const { user, openSettings } = showInShell([
+      failedJob({ state: 'queued', errorCode: 'no_model_for_task' }),
+    ]);
+    const summary = await screen.findByRole('region', { name: 'Summary' });
+    expect(within(summary).getByText(/No model is chosen for summaries/)).toBeInTheDocument();
+    await user.click(within(summary).getByRole('button', { name: 'Open Providers and models' }));
+    expect(openSettings).toHaveBeenCalledWith('providers');
+  });
+
+  it('offers to download the transcription model, and Try again', async () => {
+    core.summary = null;
+    core.meeting = meeting({ status: 'failed', errorCode: 'model_missing', segments: [] });
+    const { user, openSettings } = showInShell([
+      failedJob({ kind: 'transcribe', errorCode: 'model_missing' }),
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Download the model' }));
+    expect(openSettings).toHaveBeenCalledWith('transcription');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByText('Code: model_missing')).toBeInTheDocument();
+  });
+
+  it("tries the curator's failed reading again, and names why it failed", async () => {
+    core.knowledge = knowledge({
+      curator: 'failed',
+      curatorJobId: 'job-4',
+      items: [],
+      projects: [],
+      people: [],
+    });
+    const { user, openSettings } = showInShell([
+      failedJob({ id: 'job-4', kind: 'curate', errorCode: 'auth_failed' }),
+    ]);
+    const aside = await screen.findByRole('complementary', { name: /curator.s work/ });
+    expect(await within(aside).findByText(/refused the curator/)).toBeInTheDocument();
+    await user.click(within(aside).getByRole('button', { name: 'Open Providers and models' }));
+    expect(openSettings).toHaveBeenCalledWith('providers');
+    await user.click(within(aside).getByRole('button', { name: /^Try again/ }));
+    expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'job-4' } }]);
+  });
+
+  it("tries the curator's failed reading again after a restart, with the generic message", async () => {
+    core.knowledge = knowledge({
+      curator: 'failed',
+      curatorJobId: 'job-4',
+      items: [],
+      projects: [],
+      people: [],
+    });
+    const { user } = showInShell([]);
+    const aside = await screen.findByRole('complementary', { name: /curator.s work/ });
+    expect(await within(aside).findByText(/couldn't read this source/)).toBeInTheDocument();
+    await user.click(within(aside).getByRole('button', { name: /^Try again/ }));
     expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'job-4' } }]);
   });
 });

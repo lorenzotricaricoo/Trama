@@ -1,10 +1,46 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
+import type { JobTarget } from '../jobs/api';
 import type { CuratorBacklog } from '../jobs/useCuratorBacklog';
 import type { Job } from '../jobs/useJobs';
+import { commands, fakeCore, unexpected, type Call } from '../test/core';
+import { sourceRow } from '../test/fixtures';
 import { JobIndicator } from './JobIndicator';
+import { OpenSettingsContext, type SettingsSection } from './navigation';
+
+vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
+
+const TARGETS: JobTarget[] = [
+  {
+    id: 'meeting-1',
+    source: sourceRow(0, { id: 'meeting-1', kind: 'meeting', title: 'Design review' }),
+    page: null,
+  },
+  {
+    id: 'note-1',
+    source: sourceRow(0, { id: 'note-1', kind: 'note', preview: 'Sprint planning' }),
+    page: null,
+  },
+];
+
+const core = fakeCore({ calls: [] as Call[] }, (cmd, args) => {
+  switch (cmd) {
+    case 'job_targets':
+      return Promise.resolve(
+        TARGETS.filter((target) => (args.ids as string[]).includes(target.id)),
+      );
+    case 'retry_job':
+      return Promise.resolve({ id: args.id, state: 'queued' });
+    default:
+      return unexpected(cmd);
+  }
+});
+
+beforeEach(() => {
+  core.calls.length = 0;
+});
 
 function job(id: string, change: Partial<Job>): Job {
   return {
@@ -47,8 +83,8 @@ function renderWith(
 }
 
 describe('JobIndicator', () => {
-  it('is hidden without active jobs', () => {
-    renderWith([job('a', { state: 'failed' })]);
+  it('is hidden while nothing runs, waits or failed', () => {
+    renderWith([job('a', { state: 'cancelled' })]);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
@@ -76,7 +112,7 @@ describe('JobIndicator', () => {
 
   it('says when the curator waits for a model to be chosen', () => {
     renderWith([job('a', { state: 'queued', kind: 'curate', errorCode: 'no_model_for_task' })]);
-    expect(screen.getByRole('status')).toHaveTextContent('Choose a model for the curator');
+    expect(screen.getByRole('status')).toHaveTextContent('Curator paused: no model chosen');
   });
 
   describe('with the backlog of earlier sources', () => {
@@ -120,7 +156,7 @@ describe('JobIndicator', () => {
         [job('backlog-job', { kind: 'curate', state: 'queued', errorCode: 'no_model_for_task' })],
         backlog({ paused: 'model' }),
       );
-      expect(screen.getByRole('status')).toHaveTextContent('Choose a model for the curator');
+      expect(screen.getByRole('status')).toHaveTextContent('Curator paused: no model chosen');
     });
 
     it('is hidden before the welcome is answered and once it is over', () => {
@@ -150,6 +186,90 @@ describe('JobIndicator', () => {
       expect(alert).toHaveTextContent('Couldn’t read the curator’s progress');
       await user.click(within(alert).getByRole('button', { name: 'Try again' }));
       expect(onRetryBacklog).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('as the one place for background work (#353)', () => {
+    function renderPill(
+      jobs: Job[],
+      openSettings: ((section: SettingsSection) => void) | null = null,
+    ) {
+      const onOpenTarget = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <I18nProvider locale="en">
+          <OpenSettingsContext.Provider value={openSettings}>
+            <JobIndicator jobs={jobs} onOpenTarget={onOpenTarget} />
+          </OpenSettingsContext.Provider>
+        </I18nProvider>,
+      );
+      return { user, onOpenTarget };
+    }
+
+    const pill = () => within(screen.getByRole('status')).getByRole('button');
+
+    it('stays, with a warning, while something failed in this session', () => {
+      renderPill([job('a', { state: 'failed', errorCode: 'auth_failed' })]);
+      expect(pill()).toHaveTextContent('One task failed');
+      expect(pill()).toHaveAttribute('data-failed');
+    });
+
+    it('says that something failed beside the work still running', () => {
+      renderPill([job('a', { progress: 0.5 }), job('b', { state: 'failed', kind: 'summarize' })]);
+      expect(pill()).toHaveTextContent('Transcribing');
+      expect(pill()).toHaveTextContent('One task failed');
+    });
+
+    it('lists what runs and what failed: a row opens its source, a failed one is tried again', async () => {
+      const { user, onOpenTarget } = renderPill([
+        job('a', { targetId: 'meeting-1', progress: 0.4 }),
+        job('b', { state: 'failed', kind: 'summarize', targetId: 'note-1' }),
+      ]);
+      await user.click(pill());
+      const dialog = await screen.findByRole('dialog', { name: 'Background work' });
+      const running = within(dialog).getByRole('region', { name: 'Activity' });
+      const failed = within(dialog).getByRole('region', { name: 'Failed' });
+      expect(
+        await within(running).findByRole('button', { name: 'Transcribing · Design review' }),
+      ).toBeInTheDocument();
+
+      await user.click(
+        await within(failed).findByRole('button', {
+          name: 'Try again, Summarizing · Sprint planning',
+        }),
+      );
+      expect(commands('retry_job')).toEqual([{ cmd: 'retry_job', args: { id: 'b' } }]);
+
+      await user.click(
+        within(failed).getByRole('button', { name: 'Summarizing · Sprint planning' }),
+      );
+      expect(onOpenTarget).toHaveBeenCalledWith(TARGETS[1]);
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('opens from the keyboard, closes with Escape and gives the focus back', async () => {
+      const { user } = renderPill([job('a', { progress: 0.4 })]);
+      await user.tab();
+      expect(pill()).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(await screen.findByRole('dialog', { name: 'Background work' })).toBeInTheDocument();
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      // The focus comes back a moment after the dialog is gone.
+      await waitFor(() => expect(pill()).toHaveFocus());
+      await user.keyboard(' ');
+      expect(await screen.findByRole('dialog', { name: 'Background work' })).toBeInTheDocument();
+    });
+
+    it('opens Providers and models while the curator waits for a model', async () => {
+      const openSettings = vi.fn();
+      const { user } = renderPill(
+        [job('a', { state: 'queued', kind: 'curate', errorCode: 'no_model_for_task' })],
+        openSettings,
+      );
+      await user.click(pill());
+      expect(openSettings).toHaveBeenCalledWith('providers');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
   });
 });

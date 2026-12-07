@@ -1,5 +1,6 @@
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import type { JobTarget } from '../jobs/api';
 import type { CuratorBacklog } from '../jobs/useCuratorBacklog';
 import type { Job } from '../jobs/useJobs';
 import { Hint } from '../ui/Hint';
@@ -18,6 +19,8 @@ interface TopBarProps {
   /** The backlog could not be read: the indicator says so. */
   backlogFailed?: boolean;
   onRetryBacklog?: () => void;
+  /** Opens what a background job works on, from the indicator's list. */
+  onOpenJobTarget?: (target: JobTarget) => void;
   /** The time recorded, while recording: a pill that shows the recording panel. */
   recordingClock?: string;
   onShowRecording: () => void;
@@ -32,6 +35,7 @@ export function TopBar({
   backlog = null,
   backlogFailed = false,
   onRetryBacklog,
+  onOpenJobTarget,
   recordingClock,
   onShowRecording,
 }: TopBarProps) {
@@ -59,6 +63,7 @@ export function TopBar({
           backlog={backlog}
           backlogFailed={backlogFailed}
           onRetryBacklog={onRetryBacklog}
+          onOpenTarget={onOpenJobTarget}
         />
         {recordingClock !== undefined && (
           <Hint label={t('record-show-panel')} placement="bottom">

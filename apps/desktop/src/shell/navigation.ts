@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { createContext, useCallback, useContext, useState } from 'react';
 import {
   FoldersIcon,
   GearIcon,
@@ -43,8 +43,36 @@ interface ItemFocus {
   itemId: string;
 }
 
-/** Where a screen opens: a meeting's moment, a note's passage, a page's item. */
-type Place = number | NotePassage | ItemFocus;
+/** The sections of Settings, in display order (see `SettingsScreen`). */
+export type SettingsSection =
+  | 'profile'
+  | 'providers'
+  | 'transcription'
+  | 'recording'
+  | 'data'
+  | 'appearance'
+  | 'claude'
+  | 'general';
+
+/**
+ * Opens Settings at a section, from wherever a failure says how to fix it (#353). Given by
+ * the shell; outside it (a screen tested on its own) there is none, and the buttons that
+ * would open Settings are not shown.
+ */
+export const OpenSettingsContext = createContext<((section: SettingsSection) => void) | null>(null);
+
+/** The way to open Settings at a section, if the shell gives one. */
+export function useOpenSettings() {
+  return useContext(OpenSettingsContext);
+}
+
+/** A section of Settings to open at: where a failure is fixed, a model downloaded. */
+interface SettingsPlace {
+  section: SettingsSection;
+}
+
+/** Where a screen opens: a meeting's moment, a note's passage, a page's item, a section of Settings. */
+type Place = number | NotePassage | ItemFocus | SettingsPlace;
 
 export interface NavItem {
   id: Exclude<ScreenId, 'note' | 'meeting' | 'project'>;
@@ -98,6 +126,8 @@ export interface Navigation {
   personId: string | undefined;
   /** The item the project or person page shows highlighted, from the command bar. */
   focusItemId: string | undefined;
+  /** The section Settings shows; undefined for the first one. */
+  settingsSection: SettingsSection | undefined;
   /** Changes at every navigation, even between two notes: a key for the screen transition. */
   entry: number;
   direction: Direction;
@@ -106,7 +136,7 @@ export interface Navigation {
    * Goes to a screen; for the note screen, to a note or (without an id) to a new one,
    * optionally at a passage; for the meeting screen, to a meeting, optionally at a moment
    * (`at`, in milliseconds); for the project screen, to a project; for People, to a
-   * person; for these two, optionally at an item.
+   * person; for these two, optionally at an item; for Settings, optionally at a section.
    */
   navigate: (screen: ScreenId, id?: string, at?: Place) => void;
   /**
@@ -115,6 +145,11 @@ export interface Navigation {
    */
   mergeTo: (screen: 'project' | 'people', removedId: string, targetId: string) => void;
   back: () => void;
+  /**
+   * Records the section of Settings the user picked, in the entry on screen, without a
+   * transition or a new step: Back from a page opened from there comes back to it.
+   */
+  setSettingsSection: (section: SettingsSection) => void;
   /**
    * Records the id of a new note once it is saved, in the navigation entry that created it
    * (on screen or in the history), without a transition.
@@ -163,6 +198,8 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     setState((current) => {
       // The same source again only moves to a new moment.
       if (current.screen === screen && current.id === id && at === undefined) return current;
+      // Settings already at that section stays as it is: no second step for Back.
+      if (screen === 'settings' && samePlace(current, { screen, id, at, entry: 0 })) return current;
       const route: Route = {
         screen: current.screen,
         id: current.id,
@@ -233,6 +270,12 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     [],
   );
 
+  const setSettingsSection = useCallback((section: SettingsSection) => {
+    setState((current) =>
+      current.screen === 'settings' ? { ...current, at: { section } } : current,
+    );
+  }, []);
+
   const setNoteId = useCallback((entry: number, noteId: string) => {
     const update = <T extends Route>(route: T): T =>
       route.entry === entry && route.screen === 'note' ? { ...route, id: noteId } : route;
@@ -256,12 +299,17 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
       'itemId' in state.at
         ? state.at.itemId
         : undefined,
+    settingsSection:
+      state.screen === 'settings' && typeof state.at === 'object' && 'section' in state.at
+        ? state.at.section
+        : undefined,
     entry: state.entry,
     direction: state.direction,
     canGoBack: state.history.length > 0,
     navigate,
     mergeTo,
     back,
+    setSettingsSection,
     setNoteId,
   };
 }

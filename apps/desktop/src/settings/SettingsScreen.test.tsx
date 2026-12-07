@@ -15,6 +15,7 @@ import type {
   StartedOver,
   StartOverState,
 } from './api';
+import { useNavigation } from '../shell/navigation';
 import { formatShortcut, shortcutFromEvent } from '../shell/shortcuts';
 import { SettingsScreen } from './SettingsScreen';
 import { StartedOverContext } from './useStartedOver';
@@ -1016,5 +1017,64 @@ describe('error messages', () => {
     for (const code of WARNINGS) {
       expect(bundle.hasMessage(`settings-warning-${code.replace(/_/g, '-')}`), code).toBe(true);
     }
+  });
+});
+
+describe('Settings opened at a section (#353)', () => {
+  /** Settings in the navigation of the shell, opened from a failure, with Back. */
+  function Shell() {
+    const nav = useNavigation();
+    return (
+      <>
+        <button onClick={() => nav.navigate('settings', undefined, { section: 'transcription' })}>
+          Fix it
+        </button>
+        <button onClick={() => nav.navigate('sources')}>Sources</button>
+        <button onClick={nav.back}>Back</button>
+        <output aria-label="Screen">{nav.screen}</output>
+        {nav.screen === 'settings' && (
+          <SettingsScreen section={nav.settingsSection} onSection={nav.setSettingsSection} />
+        )}
+      </>
+    );
+  }
+
+  const selected = async () =>
+    within(await sections())
+      .getAllByRole('tab')
+      .find((tab) => tab.getAttribute('aria-selected') === 'true')?.textContent;
+
+  it('opens on the section asked, and Back returns to the section the user was on', async () => {
+    mockShell();
+    const user = userEvent.setup();
+    render(
+      <I18nProvider locale="en">
+        <Shell />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Fix it' }));
+    await waitFor(async () => expect(await selected()).toBe('Transcription'));
+    expect(await screen.findByText('Not downloaded')).toBeInTheDocument();
+
+    // The user moves on to another section, then leaves Settings: Back returns there.
+    await user.click(screen.getByRole('tab', { name: 'Appearance' }));
+    await user.click(screen.getByRole('button', { name: 'Sources' }));
+    expect(screen.getByRole('status', { name: 'Screen' })).toHaveTextContent('sources');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(async () => expect(await selected()).toBe('Appearance'));
+
+    // Back again leaves Settings for where the failure was.
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('status', { name: 'Screen' })).toHaveTextContent('home');
+  });
+
+  it('opens on the first section when none is asked', async () => {
+    mockShell();
+    render(
+      <I18nProvider locale="en">
+        <SettingsScreen />
+      </I18nProvider>,
+    );
+    await waitFor(async () => expect(await selected()).toBe('Profile'));
   });
 });

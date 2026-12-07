@@ -1,12 +1,13 @@
 import { isTauri } from '@tauri-apps/api/core';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Button } from 'react-aria-components';
 import { formatPercent } from '../i18n/dates';
 import { useI18n } from '../i18n/I18nProvider';
 import { useSourceFormat } from '../screens/sources';
 import { ReadFailed } from '../ui/ReadFailed';
 import { jobTargets, type JobTarget } from './api';
 import { JobAction } from './JobAction';
-import { canCancel, type CancellableKind, type Job } from './useJobs';
+import { canCancel, type Job, type JobKind } from './useJobs';
 import './jobs.css';
 
 /**
@@ -39,6 +40,40 @@ function useJobTargets(ids: readonly string[]) {
   return { targets, failed, retry: () => setAttempt((n) => n + 1) };
 }
 
+/**
+ * How a row names its job: the task and what it works on ("Transcribing · Design review"),
+ * and, given `onOpen`, a button that opens it.
+ */
+function useJobNames(jobs: readonly Job[], onOpen?: (target: JobTarget) => void) {
+  const { t } = useI18n();
+  const format = useSourceFormat();
+  const { targets, failed, retry } = useJobTargets(
+    jobs.flatMap((job) => (job.targetId === null ? [] : [job.targetId])),
+  );
+  const task = (kind: JobKind) => t(`activity-task-${kind}`);
+  const nameOf = (target: JobTarget | undefined) => {
+    if (target?.source) return format.name(target.source);
+    if (target?.page) return target.page.name || t('activity-page-untitled');
+    return null;
+  };
+  const labelOf = (job: Job) => {
+    const what = nameOf(job.targetId === null ? undefined : targets.get(job.targetId));
+    return what === null ? task(job.kind) : `${task(job.kind)} · ${what}`;
+  };
+  const labelCell = (job: Job, label: string): ReactNode => {
+    const target = job.targetId === null ? undefined : targets.get(job.targetId);
+    if (!onOpen || !target || (!target.source && !target.page)) {
+      return <span className="act-label">{label}</span>;
+    }
+    return (
+      <Button className="act-label act-open" onPress={() => onOpen(target)}>
+        {label}
+      </Button>
+    );
+  };
+  return { labelOf, labelCell, failed, retry };
+}
+
 /** Running first, then in the order they were queued. */
 function rowsOf(jobs: readonly Job[]) {
   const active = jobs.filter(canCancel);
@@ -64,15 +99,17 @@ function rowsOf(jobs: readonly Job[]) {
 export function ActivityList({
   jobs,
   hideWhenEmpty = false,
+  onOpen,
 }: {
   jobs: readonly Job[];
   hideWhenEmpty?: boolean;
+  /** Opens what a row works on, when it is a source or a page (the top bar's pill, #353). */
+  onOpen?: (target: JobTarget) => void;
 }) {
   const { t, locale } = useI18n();
-  const format = useSourceFormat();
   const headingId = useId();
   const rows = rowsOf(jobs);
-  const { targets, failed, retry } = useJobTargets(rows.map((job) => job.targetId));
+  const { labelOf, labelCell, failed, retry } = useJobNames(rows, onOpen);
   const heading = useRef<HTMLHeadingElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   // The row whose *Cancel* had the focus, and the rows there were then, until it goes.
@@ -108,14 +145,6 @@ export function ActivityList({
 
   if (hideWhenEmpty && rows.length === 0 && emptiedBy === null) return null;
 
-  const task = (kind: CancellableKind) => t(`activity-task-${kind}`);
-  const name = (job: Job & { targetId: string }) => {
-    const target = targets.get(job.targetId);
-    if (target?.source) return format.name(target.source);
-    if (target?.page) return target.page.name || t('activity-page-untitled');
-    return null;
-  };
-
   return (
     <section
       className="mt-tile act"
@@ -141,12 +170,11 @@ export function ActivityList({
       ) : (
         <ul className="act-list">
           {rows.map((job) => {
-            const what = name(job);
-            const label = what === null ? task(job.kind) : `${task(job.kind)} · ${what}`;
+            const label = labelOf(job);
             const progress = job.state === 'running' && job.progress !== null ? job.progress : null;
             return (
               <li key={job.id} className="act-row" data-state={job.state}>
-                <span className="act-label">{label}</span>
+                {labelCell(job, label)}
                 <span className="act-meta">
                   {job.state === 'queued'
                     ? t('activity-queued')
@@ -174,6 +202,72 @@ export function ActivityList({
           })}
         </ul>
       )}
+    </section>
+  );
+}
+
+/**
+ * What failed in the background in this session (#353), under the activity list of the
+ * top bar's pill: the task and what it works on, which opens it, and *Try again*. A row
+ * tried again leaves the list once its job is queued; the focus goes to the row that takes
+ * its place, else the one above, else the list's heading.
+ */
+export function FailedList({
+  jobs,
+  onOpen,
+}: {
+  jobs: readonly Job[];
+  onOpen?: (target: JobTarget) => void;
+}) {
+  const { t } = useI18n();
+  const headingId = useId();
+  const { labelOf, labelCell, failed, retry } = useJobNames(jobs, onOpen);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  // The row whose *Try again* was pressed, and where it was, until it goes.
+  const leaving = useRef<{ id: string; at: number } | null>(null);
+
+  const rowIds = jobs.map((job) => job.id).join(',');
+  useEffect(() => {
+    const left = leaving.current;
+    const ids = rowIds === '' ? [] : rowIds.split(',');
+    if (!left || ids.includes(left.id)) return;
+    leaving.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const next = ids[Math.min(left.at, ids.length - 1)];
+    (next === undefined ? heading.current : buttons.current.get(next))?.focus();
+  }, [rowIds]);
+
+  if (jobs.length === 0) return null;
+  return (
+    <section className="mt-tile act act-failed" aria-labelledby={headingId}>
+      <h2 className="mt-th" id={headingId} ref={heading} tabIndex={-1}>
+        <span>{t('activity-failed-title')}</span>
+      </h2>
+      {failed && <ReadFailed variant="line" title={t('activity-load-failed')} onRetry={retry} />}
+      <ul className="act-list">
+        {jobs.map((job, index) => {
+          const label = labelOf(job);
+          return (
+            <li key={job.id} className="act-row" data-state={job.state}>
+              {labelCell(job, label)}
+              <span className="act-meta">{t('activity-failed')}</span>
+              <JobAction
+                jobId={job.id}
+                action="retry"
+                description={label}
+                buttonRef={(element) => {
+                  if (element) buttons.current.set(job.id, element);
+                  else buttons.current.delete(job.id);
+                }}
+                onPress={() => {
+                  leaving.current = { id: job.id, at: index };
+                }}
+              />
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

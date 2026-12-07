@@ -184,7 +184,13 @@ export function Screen({
         </Suspense>
       );
     case 'settings':
-      return <SettingsScreen jobs={jobs} />;
+      return (
+        <SettingsScreen
+          jobs={jobs}
+          section={nav.settingsSection}
+          onSection={nav.setSettingsSection}
+        />
+      );
     case 'note':
       return (
         <Suspense fallback={null}>

@@ -41,6 +41,20 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Changed
 
+- When something fails, Trama now says why and offers the next step
+  ([#353](https://github.com/lorenzotricaricoo/Trama/issues/353)). A summary or a curator
+  reading stopped by a missing model, a refused key or the monthly budget says so, with
+  *Open Providers and models* or *Raise the budget*; a meeting whose transcription model
+  is missing offers *Download the model*; each opens Settings on the right section, and
+  *Try again* sits beside it. A source the curator could not read can now be tried again.
+  The technical code moves to a quiet line under the message.
+- The background work pill in the top bar is now a button
+  ([#353](https://github.com/lorenzotricaricoo/Trama/issues/353)). It opens what is
+  running, waiting and failed in this session; each row opens its meeting, note or page,
+  and a failed one has *Try again*. The pill shows a warning mark once something failed,
+  and while the curator waits for a model ("Curator paused: no model chosen") it opens
+  Providers and models.
+
 - Shortcuts and the window frame now fit the system
   ([#355](https://github.com/lorenzotricaricoo/Trama/issues/355)). On Windows, hints name
   the keys as Windows does ("Ctrl+K", "Ctrl+Alt+R", "Win") instead of the Mac symbols; the

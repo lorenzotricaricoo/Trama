@@ -2,7 +2,10 @@ import { motion } from 'motion/react';
 import { Button, MenuItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Translate } from '../i18n/catalogs';
+import { FailureCode, FailureFixButton } from '../jobs/Failure';
+import { describeFailure, type FailureFix } from '../jobs/failures';
 import { JobAction, useFocusHandoff } from '../jobs/JobAction';
+import { useFailedJobCode } from '../jobs/useJobs';
 import type { ShowNotice } from '../shell/Notice';
 import { Hint } from '../ui/Hint';
 import { MenuButton } from '../ui/MenuButton';
@@ -72,8 +75,11 @@ function curatorNote(
   state: CuratorState,
   empty: boolean,
   kind: SourceKind,
+  failedCode: string | null,
 ): string | null {
   switch (state) {
+    case 'failed':
+      return t(describeFailure('curator', failedCode).message);
     case 'done':
       return empty ? t('source-curator-empty') : null;
     case 'none':
@@ -121,9 +127,20 @@ export function ExtractedTile({
   const { t } = useI18n();
   // *Cancel* hands the focus to the *Try again* that takes its place (#200).
   const handoff = useFocusHandoff();
+  // Why the curator's last reading failed, while its job is in this session's list (#353).
+  const failedCode = useFailedJobCode(knowledge?.curatorJobId);
   if (!knowledge) return null;
   const { items, people, curator, curatorJobId } = knowledge;
-  const note = curatorNote(t, curator, items.length === 0, kind);
+  const note = curatorNote(t, curator, items.length === 0, kind, failedCode);
+  // What fixes a reading that waits or failed, in Settings.
+  const fix: FailureFix | null =
+    curator === 'waitingModel'
+      ? 'providers'
+      : curator === 'paused'
+        ? 'budget'
+        : curator === 'failed'
+          ? describeFailure('curator', failedCode).fix
+          : null;
   const action =
     curatorJobId === null ? null : curator === 'running' || curator === 'queued' ? (
       <JobAction
@@ -133,11 +150,12 @@ export function ExtractedTile({
         onPress={handoff.arm}
         onFailed={handoff.disarm}
       />
-    ) : curator === 'cancelled' ? (
+    ) : curator === 'cancelled' || curator === 'failed' ? (
       <JobAction
         jobId={curatorJobId}
         action="retry"
-        description={note ?? undefined}
+        // A failure's message is long: the task names what is tried again.
+        description={curator === 'failed' ? t('activity-task-curate') : (note ?? undefined)}
         autoFocus={handoff.armed}
         onFocused={handoff.disarm}
       />
@@ -155,7 +173,9 @@ export function ExtractedTile({
             )}
             {note}
           </p>
+          {fix !== null && <FailureFixButton fix={fix} />}
           {action}
+          {curator === 'failed' && <FailureCode code={failedCode} />}
         </div>
       )}
       {items.length > 0 && (

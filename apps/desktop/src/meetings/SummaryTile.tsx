@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { FailureCode, FailureFixButton } from '../jobs/Failure';
+import { describeFailure } from '../jobs/failures';
 import { JobAction } from '../jobs/JobAction';
 import { IconButton } from '../ui/IconButton';
 import { PlusIcon, XIcon } from '../ui/icons';
@@ -11,6 +13,13 @@ interface SummaryTileProps {
   summary: Summary | null;
   /** The summary job failed: retry it instead of generating one. */
   failed: boolean;
+  /** The code the summary job failed with, which says why and what fixes it (#353). */
+  failedCode?: string | null;
+  /**
+   * The code of the summary job waiting in the queue for something the user does: a model
+   * to be chosen, the budget raised (#353).
+   */
+  waitingCode?: string | null;
   /** A summary job is queued or running. */
   busy: boolean;
   /** The summary job queued or running, which *Cancel* stops (#200). */
@@ -51,6 +60,8 @@ export function Timestamp({ ms, onJump }: { ms: number; onJump: (ms: number) => 
 export function SummaryTile({
   summary,
   failed,
+  failedCode = null,
+  waitingCode = null,
   busy,
   activeJobId,
   cancelledJobId,
@@ -126,18 +137,41 @@ export function SummaryTile({
     </h2>
   );
 
+  // Why the summary failed, or waits, and the button that fixes it (#353).
+  const failure = failed ? describeFailure('summary', failedCode) : null;
+  const waiting = waitingCode === null ? null : describeFailure('summary', waitingCode);
+  const waitingFix = waiting !== null && waiting.fix !== 'retry' ? waiting : null;
+  const failureRow = failure && (
+    <div className="mt-empty-row">
+      <span className="fail-text">
+        <span>{t(failure.message)}</span>
+        <FailureCode code={failedCode} />
+      </span>
+      <span className="fail-acts">
+        <FailureFixButton fix={failure.fix} />
+        <Button className="btn" isDisabled={busy} onPress={onGenerate}>
+          {t('meeting-retry')}
+        </Button>
+      </span>
+    </div>
+  );
+
   // A summary being written, or written again over the one shown (#200).
+  const writing = waitingFix ? t(waitingFix.message) : t('meeting-summarizing');
   const jobRow =
     activeJobId !== undefined ? (
       <div className="mt-empty-row">
-        <span>{t('meeting-summarizing')}</span>
-        <JobAction
-          jobId={activeJobId}
-          action="cancel"
-          description={t('meeting-summarizing')}
-          onPress={handoff?.arm}
-          onFailed={handoff?.disarm}
-        />
+        <span>{writing}</span>
+        <span className="fail-acts">
+          {waitingFix && <FailureFixButton fix={waitingFix.fix} />}
+          <JobAction
+            jobId={activeJobId}
+            action="cancel"
+            description={t('meeting-summarizing')}
+            onPress={handoff?.arm}
+            onFailed={handoff?.disarm}
+          />
+        </span>
       </div>
     ) : cancelledJobId !== undefined && !failed ? (
       <div className="mt-empty-row">
@@ -150,7 +184,9 @@ export function SummaryTile({
           onFocused={handoff?.disarm}
         />
       </div>
-    ) : null;
+    ) : (
+      failureRow
+    );
 
   if (!summary && jobRow) {
     return (
@@ -166,9 +202,9 @@ export function SummaryTile({
       <>
         {header}
         <div className="mt-empty-row">
-          <span>{failed ? t('meeting-summary-failed') : t('meeting-summary-none')}</span>
+          <span>{t('meeting-summary-none')}</span>
           <Button className="btn" isDisabled={busy} onPress={onGenerate}>
-            {failed ? t('meeting-retry') : t('meeting-summary-generate')}
+            {t('meeting-summary-generate')}
           </Button>
         </div>
       </>
