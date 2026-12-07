@@ -255,7 +255,8 @@ describe('JobIndicator', () => {
       expect(await screen.findByRole('dialog', { name: 'Background work' })).toBeInTheDocument();
       await user.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-      expect(pill()).toHaveFocus();
+      // The focus comes back a moment after the dialog is gone.
+      await waitFor(() => expect(pill()).toHaveFocus());
       await user.keyboard(' ');
       expect(await screen.findByRole('dialog', { name: 'Background work' })).toBeInTheDocument();
     });
