@@ -4,7 +4,7 @@ This file is the plan. Milestones and issues follow it; when they disagree, this
 right and they are fixed. It says what Trama must do next for the person who uses it,
 in what order, and how we know a step is done.
 
-Last reviewed: 7 December 2026, at 0.2.7.
+Last reviewed: 8 December 2026, at 0.2.7 with the changes not yet released.
 
 ## Where Trama is
 
@@ -13,7 +13,8 @@ for projects and people. Phases 1 and 2 of the [vision](docs/vision.md) are rele
 phase 3 has its first piece (Claude reads the library through MCP).
 
 An audit of the code, the data, the curator, the interface and the last 119 pull
-requests found this:
+requests (7 December 2026) found this. The tables below say what has been done about it
+since:
 
 - **The knowledge goes in but does not come out well.** Search needs every word to
   match, so a question finds nothing. There is no list of my open actions, no chat, no
@@ -22,10 +23,10 @@ requests found this:
   decision needs a confidence real meetings almost never reach, so each meeting adds
   items next to the old ones. A name the transcription spells differently becomes a
   second person.
-- **The data has no safety net.** No backup; the transcript is the only copy of a
-  meeting. A library that does not open is replaced by the default one without a clear
+- **The data had no safety net.** No backup, while the transcript is the only copy of a
+  meeting; a library that does not open was replaced by the default one without a clear
   notice.
-- **Windows does not work.** The tests do not compile there. The app cannot record,
+- **Windows did not work.** The tests did not compile there. The app could not record,
   save a provider key, run the local API or be installed.
 - **The work turned inward.** Since 0.2.0, 9% of the pull requests added something the
   user can do and 68% were internal (refactors, file splits, tests, documents, CI).
@@ -53,42 +54,46 @@ Three tracks run side by side. Each has one thing in progress.
 *Useful when: a broken disk, a failed upgrade or a damaged database loses nothing, and
 no failure passes in silence.*
 
-| Step | Issue |
-|------|-------|
-| A verified backup on demand, every day and before each migration | #345 |
-| A long meeting no longer fails for good on one malformed reply; *Try again* does not pay twice | #342 |
-| A library that does not open says why, and Trama never opens another one in silence | to open |
-| What stopped half way is picked up: an interrupted recording is transcribed, a failed page is written again, a stale page says so in the brief | to open |
-| Paths are stored with `/`, and a library knows which computer wrote it last | to open |
+| Step | Issue | State |
+|------|-------|-------|
+| A verified backup on demand, every day and before each migration; the copies are listed in Settings | #345 | done |
+| A long meeting no longer fails for good on one malformed reply; *Try again* does not pay twice | #342 | in `main`; a paid run on the long test sources closes it |
+| A library that does not open says why, and Trama never opens another one in silence | #368 | in review |
+| What stopped half way is picked up: an interrupted recording is transcribed, a failed page is written again, a stale page says so in the brief | to open |  |
+| Paths are stored with `/`, and a library knows which computer wrote it last | to open |  |
+| Restore a backup from the interface | to open |  |
 
 ### Trama on Windows
 
 *Useful when: on a Windows PC I install Trama, record a meeting, get the transcript,
 the summary and the curation, and Claude reads the library.*
 
-| Step | Issue |
-|------|-------|
-| The tests compile and pass, a development build opens | #344 |
-| A Windows job in CI | after #344 |
-| Provider keys in the Credential Manager | #346 |
-| Recording on two tracks (WASAPI) and the computer kept awake | #347 |
-| "Start over" and the Recycle Bin | to open |
-| The local API and `trama-mcp` | to open |
-| The window, the shortcut labels and the wording that names the Mac | to open |
-| An installer | to open |
+| Step | Issue | State |
+|------|-------|-------|
+| The tests compile and pass, a development build opens | #344 | done |
+| A Windows job in CI | #359 | done |
+| Provider keys in the Credential Manager | #346 | done |
+| Recording on two tracks (WASAPI) | #347 | done |
+| "Start over" and the Recycle Bin | #352 | done |
+| Shortcut labels and window chrome that fit the platform | #355 | done |
+| An installer, and build commands that run without bash | #367 | in review |
+| The computer kept awake while recording | to open |  |
+| The local API and `trama-mcp` | to open |  |
+| The wording that names the Mac (Keychain, System Settings, Finder), and the native menu | to open |  |
 
 ### Useful every day
 
 *Useful when: in the morning Home says what needs me, a question gets an answer with
 its sources, and what the curator got wrong is fixed in two clicks.*
 
-| Step | Issue |
-|------|-------|
-| A failure always offers the next action (try again, choose a model, raise the budget) | to open |
-| Contrast, focus ring, error notices that stay, shortcut labels | to open |
-| What the curator took from this meeting can be opened, closed and corrected from the meeting | to open |
-| My open actions across projects, by due date | needs a decision |
-| Search answers a question: any word when all words find nothing; summaries indexed | to open |
+| Step | Issue | State |
+|------|-------|-------|
+| Contrast, focus ring, error notices that stay | #354 | done |
+| A project page that says first what is open, who owes it and what is late | #356 | in review |
+| A failure always offers the next action, and the pill is the place for background work | #353 | in review |
+| Search answers a question: any word when all words find nothing; summaries searched | #369 | in progress |
+| What the curator took from this meeting can be opened, closed and corrected from the meeting | to open |  |
+| My open actions across projects, by due date | needs a decision |  |
 
 ## Next
 
