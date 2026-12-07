@@ -404,6 +404,17 @@ fn search_finds_sources_and_knowledge_but_nothing_in_the_trash_or_removed() {
             .text
             .contains("- Decision: OAuth for the **portal** login")
     );
+    // An item's project with its name, as the text gives it.
+    let decision = answer.data["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|hit| hit["item"]["text"] == "OAuth for the portal login")
+        .unwrap();
+    assert_eq!(
+        decision["project"],
+        json!({"id": f.project.to_string(), "name": "Atlas"})
+    );
     assert!(!data.contains(&f.trashed.to_string()));
     for gone in ["Zebra", "Kangaroo"] {
         assert!(!data.contains(gone), "{gone}");
@@ -521,7 +532,15 @@ fn person_gives_the_role_projects_and_open_actions() {
             .contains(&format!("- Atlas (id `{}`)", f.project))
     );
     assert!(answer.text.contains("- [ ] Send the test keys [1 · 00:02]"));
-    assert_eq!(answer.data["openActions"][0]["text"], "Send the test keys");
+    let action = &answer.data["openActions"][0];
+    assert_eq!(action["text"], "Send the test keys");
+    // The data stands alone: who owns it and in which project, with names.
+    assert_eq!(action["owner"]["id"], f.person.to_string());
+    assert_eq!(action["owner"]["name"], "Giulia Rossi");
+    assert_eq!(
+        action["project"],
+        json!({"id": f.project.to_string(), "name": "Atlas"})
+    );
     assert_noted(&answer);
     assert_eq!(
         error(
