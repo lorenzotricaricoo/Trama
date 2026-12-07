@@ -226,7 +226,7 @@ jobs:
 
       - name: Compare the mock run with the committed baseline
         run: |
-          python3 -I evaluate.py compare results/mock.json "$RUNNER_TEMP/curator-mock/results.json"             | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I evaluate.py compare results/mock.json "$RUNNER_TEMP/curator-mock/results.json" \n            | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
 
       - name: Mock page-writing run
@@ -237,5 +237,5 @@ jobs:
 
       - name: Compare the mock page-writing run with the committed baseline
         run: |
-          python3 -I evaluate.py compare results/mock-pages.json "$RUNNER_TEMP/pages-mock/results.json"             | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I evaluate.py compare results/mock-pages.json "$RUNNER_TEMP/pages-mock/results.json" \n            | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
