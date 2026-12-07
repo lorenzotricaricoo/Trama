@@ -197,6 +197,7 @@ From the repository root:
 | `cargo test --workspace` | Rust tests, including the check that every language has the same messages |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Rust lints |
 | `cargo fmt --all` | Rust formatting |
+| `cargo machete` | Dependencies that no code uses; install it once with `cargo install cargo-machete --version 0.9.2 --locked`. A false positive goes in `[package.metadata.cargo-machete]` of its `Cargo.toml`, with the reason |
 | `TRAMA_WRITE_BINDINGS=1 cargo test -p trama-desktop --lib bindings` | Writes the TypeScript types of the commands again, after a change to one ([bindings](docs/development/bindings.md)) |
 
 The interface follows the system language (Italian or English, otherwise English). To
