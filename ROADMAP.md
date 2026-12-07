@@ -91,9 +91,9 @@ its sources, and what the curator got wrong is fixed in two clicks.*
 | Contrast, focus ring, error notices that stay | #354 | done |
 | A project page that says first what is open, who owes it and what is late | #356 | done |
 | A failure always offers the next action, and the pill is the place for background work | #353 | done |
-| Search answers a question: any word when all words find nothing; summaries searched | #369 | in review |
+| Search answers a question: any word when all words find nothing; summaries searched | #369 | done |
 | What the curator took from this meeting can be opened, closed and corrected from the meeting | to open |  |
-| My open actions across projects, by due date | needs a decision |  |
+| My open actions across projects, by due date | #377 | in progress |
 
 ## Next
 
@@ -102,13 +102,18 @@ its sources, and what the curator got wrong is fixed in two clicks.*
 *Useful when: after ten meetings a project page has one item per fact: actions done are
 closed, replaced decisions say so, a person has one page.*
 
-- Links decide on the link's confidence, with a floor on the item's (#273, reworking
-  the draft #298).
-- The extraction knows the people already known; a name spelled alike raises a doubt.
+In progress since 8 December 2026:
+
+- Links decide on the link's confidence, with a floor on the item's (#373, with #273).
+- A name the transcription spells differently raises a doubt, not a second person
+  (#374). Giving the extraction the people already known comes after, with a paid run.
 - "Check this model" in Settings: a few bundled sources through the real steps, with
-  the result said in plain words.
-- Results of real runs kept as files a command compares, and the thresholds measured
-  again with the prompt and the settings the app uses.
+  the result said in plain words (#375).
+- Results of runs kept as files a command compares, and a runner that asks as the app
+  does (#376). The thresholds are measured again with them.
+
+Then:
+
 - Read every source again after a prompt or a model changes, keeping what the user
   changed.
 
@@ -148,9 +153,9 @@ ADR.
 
 | Decision | Proposal |
 |----------|----------|
-| How two computers share a library | Hand-over by snapshot first; synchronization later |
-| A view of my actions (the vision leaves a to-do view out of the MVP) | Yes: first the user's own page sorted by due date, then an Actions screen |
-| What a link's confidence is | The link's own, with a floor on the item's |
+| How two computers share a library | Hand-over by snapshot first; synchronization later. Not started: the curator comes first |
+| A view of my actions (the vision leaves a to-do view out of the MVP) | **Decided, 8 December 2026:** yes, an Actions screen (#377) |
+| What a link's confidence is | **Decided, 8 December 2026:** the link's own, with a floor on the item's (#373) |
 | The default global shortcut on Windows | `Ctrl+Alt+R` (the Xbox Game Bar holds `Win+Alt+R`) |
 | The title bar on Windows | The native one first |
 | "Doubts" in English | "Questions"; Italian stays "Dubbi" |
