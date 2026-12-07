@@ -171,10 +171,17 @@ their tests on one Mac; the app was not run.
   whatever holds the library and adds about a millisecond. **Not checked:** how long the
   transcription and the curator hold the library in the running app, which is what
   decides whether the API needs its own read connection.
-- **A real MCP client.** **Not checked.** An end-to-end test starts the built `trama-mcp`
-  and speaks both generations of the protocol to it over stdio, against a listener that
-  answers from a temporary library. No client (Claude Code, Claude Desktop) was connected,
-  because that needs the app running with the setting on.
+- **A real MCP client.** Checked once without the app, on 7 December. An example in #305
+  fills a library with invented data and serves the local API on it with the core's own
+  code. Claude Code 2.1.337 (`claude -p`, model Claude Haiku 5.5, session-based protocol)
+  started `trama-mcp`, listed the six tools and called `list_projects`, `project_brief`,
+  `search`, `read_source` and `person`; its answer matched the data. Two things came out
+  of it. This client gives the model the structured answer, not the Markdown, so the
+  structured answer has to stand on its own. And in `person` the open actions had no
+  owner and no project in the structured answer, which the model read as a doubt: fixed
+  in #305. An end-to-end test also speaks both generations of the protocol to the built
+  binary. **Not checked:** the app's own listener with the setting on, Claude Desktop,
+  and a client of the stateless generation.
 - **Is full-text search enough for `task_brief`?** Measured on 39 questions over the 26
   synthetic sources ([#300](https://github.com/lorenzotricaricoo/Trama/pull/300)). Of the
   33 that have an answer, the search finds what the answer needs in its first 10 results
