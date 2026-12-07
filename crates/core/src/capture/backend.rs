@@ -15,13 +15,13 @@ const SAMPLE_CAPACITY: usize = 1 << 21;
 /// Callbacks a ring buffer holds; at 10 ms per callback, almost three minutes.
 const META_CAPACITY: usize = 1 << 14;
 
-/// A platform's audio devices. Implemented for macOS by [`super::macos::MacBackend`]
-/// and by fakes in tests.
+/// A platform's audio devices. Implemented for macOS by `macos::MacBackend`, for Windows
+/// by `windows::WindowsBackend`, and by fakes in tests.
 ///
 /// Streams are opened, used and dropped on the same thread, so they need not be `Send`.
 pub trait CaptureBackend: Send + Sync {
     /// Current host time in nanoseconds, on the clock of the buffers' timestamps
-    /// (`mach_absolute_time` on macOS). Monotonic.
+    /// (`mach_absolute_time` on macOS, `QueryPerformanceCounter` on Windows). Monotonic.
     fn now_ns(&self) -> u64;
 
     /// Microphone permission, without asking.

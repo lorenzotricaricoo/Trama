@@ -60,6 +60,9 @@ keyring = { version = "3.6", default-features = false, features = ["windows-nati
 # The Recycle Bin, where *Delete the library* moves the library on Windows (#352), through
 # the shell's own operation; its `windows` crate is already in the tree through Tauri's.
 trash = { version = "5.4", default-features = false, features = ["coinit_apartmentthreaded"] }
+# The capture backend (`capture::windows`): the microphone and the loopback of the default
+# output device through WASAPI.
+cpal = "0.18"
 
 [features]
 # ScreenCaptureKit fallback for system audio, used only when the Core Audio process tap

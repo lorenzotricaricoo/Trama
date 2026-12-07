@@ -9,6 +9,14 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Added
 
+- Trama records meetings on Windows
+  ([#347](https://github.com/lorenzotricaricoo/Trama/issues/347)): your microphone and
+  what the computer plays (the other participants) on two tracks, as on the Mac. Settings
+  lists your microphones, and the onboarding checks the microphone: if Windows blocks it
+  for desktop apps, Trama says so and opens the page of Settings where you allow it.
+  System audio needs no permission on Windows; the whole output device is recorded, and
+  the computer is not yet kept awake during a recording.
+
 - On Windows, your AI provider keys are now kept in the Credential Manager
   ([#346](https://github.com/lorenzotricaricoo/Trama/issues/346)). Until now a key could
   not be saved off macOS, so summaries and the curator could not run. A key is saved,

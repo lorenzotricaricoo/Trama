@@ -547,9 +547,11 @@ fn every_error_code_is_in_the_union() {
     .collect();
     codes.extend(core_error_codes());
     // Only where recording is not available; the union has it everywhere.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     codes.push(recording::error_code::UNSUPPORTED.to_owned());
     #[cfg(target_os = "macos")]
+    codes.push("recording_unsupported".to_owned());
+    #[cfg(windows)]
     codes.push("recording_unsupported".to_owned());
     let missing: Vec<&String> = codes
         .iter()

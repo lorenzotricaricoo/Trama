@@ -211,7 +211,12 @@ fn real_backend() -> Option<Arc<dyn CaptureBackend>> {
     Some(Arc::new(trama_core::capture::macos::MacBackend::new()))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn real_backend() -> Option<Arc<dyn CaptureBackend>> {
+    Some(Arc::new(trama_core::capture::windows::WindowsBackend::new()))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn real_backend() -> Option<Arc<dyn CaptureBackend>> {
     None
 }
@@ -282,10 +287,37 @@ pub fn open_privacy_settings(pane: String) -> CommandResult<()> {
                 CommandError::new(INTERNAL)
             })
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let _ = url;
+        let Some(page) = windows_settings_page(&pane) else {
+            return Err(CommandError::new(INTERNAL));
+        };
+        std::process::Command::new("explorer.exe")
+            .arg(page)
+            .spawn()
+            .map(drop)
+            .map_err(|_| {
+                trama_core::diagnostic!("WARN", "cannot open the Settings app");
+                CommandError::new(INTERNAL)
+            })
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = url;
         Err(CommandError::new(INTERNAL))
+    }
+}
+
+/// Pages of the Windows Settings app for the same panes: the microphone privacy page,
+/// where "Let desktop apps access your microphone" is, and the sound page (Windows has no
+/// permission for system audio).
+#[cfg(any(windows, test))]
+fn windows_settings_page(pane: &str) -> Option<&'static str> {
+    match pane {
+        "microphone" => Some("ms-settings:privacy-microphone"),
+        "system_audio" => Some("ms-settings:sound"),
+        _ => None,
     }
 }
 
@@ -367,5 +399,9 @@ mod tests {
         );
         assert!(privacy_pane("system_audio").is_some());
         assert_eq!(privacy_pane("camera"), None);
+        for pane in ["microphone", "system_audio"] {
+            assert!(windows_settings_page(pane).is_some_and(|p| p.starts_with("ms-settings:")));
+        }
+        assert_eq!(windows_settings_page("camera"), None);
     }
 }

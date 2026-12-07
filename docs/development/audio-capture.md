@@ -3,7 +3,8 @@
 The capture core ([design](../architecture/audio-capture.md)) is covered by headless tests
 with fake devices on a simulated clock (`cargo test -p trama-core --test capture`). What needs real devices,
 real permissions and a real call is checked by hand with the `capture` example, before a
-release and after changes to `crates/core/src/capture/macos/`.
+release and after changes to `crates/core/src/capture/macos/` or
+`crates/core/src/capture/windows/` ([on Windows](#on-windows)).
 
 ## The `capture` example
 
@@ -86,3 +87,40 @@ Write down the macOS version, the Mac and the devices used.
       clap with speakers on, or someone's voice leaking into the microphone) is at the same
       recording time in both, at the start and at the end. `analyze --clicks` does it for
       clicks played at the start and at the end.
+
+## On Windows
+
+The same `capture` example runs on Windows (from PowerShell or Git Bash). Keep the
+library in a temporary folder outside the repository and delete it afterwards. The
+ignored tests record a few seconds from the real devices into a temporary folder, check
+only numbers and delete it:
+
+```sh
+cargo test -p trama-core --test capture_windows -- --ignored --test-threads 1
+```
+
+Write down the Windows version and the devices used (their kind, not their names, if the
+notes go into an issue).
+
+- [ ] `devices` lists the default input and output and the microphones, each id starting
+      with `wasapi:`.
+- [ ] `permissions` reports the microphone as `Granted` and system audio as `Granted`.
+- [ ] With "Let desktop apps access your microphone" turned off (Settings › Privacy &
+      security › Microphone), `permissions` reports `Denied` and `record` fails at once
+      with `microphone_denied`, leaving no files. Turn it back on afterwards.
+- [ ] `record --seconds 30` with **nothing playing**: both tracks start within about
+      0.2 s, one stream each, no `stream_stalled`, `others` digital silence (the silent
+      stream keeps the loopback going).
+- [ ] `record --seconds 30` while speaking and playing a video: your voice only in
+      `me.wav`, the video only in `others.wav`, at the same level as in the player (listen
+      to both).
+- [ ] On an output device with more than two channels (5.1, 7.1 or virtual surround), the
+      `others` track is stereo and a stereo source keeps its level.
+- [ ] Change the default output device during a recording (Settings › System › Sound, or
+      the volume flyout): `DeviceChanged` for `system`, the recording goes on, and
+      `analyze` shows a second stream with a short `silence (gap)`. The same for the default
+      input when no microphone is chosen.
+- [ ] Unplug a USB or Bluetooth headset during a recording: the stream is reopened on the
+      next default device.
+- [ ] **app**: the onboarding's permission step shows both permissions granted; with the
+      microphone setting off, "Open Settings" opens the microphone privacy page.

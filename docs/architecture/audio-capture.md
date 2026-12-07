@@ -64,6 +64,92 @@ there, not run.
 
 Both tracks are timestamped on the same clock, `mach_absolute_time` in nanoseconds.
 
+## Windows backend
+
+`capture::windows::WindowsBackend`, through `cpal`'s WASAPI host, in shared mode. It has
+no `unsafe` code of its own.
+
+| Track | Method | Permission |
+|-------|--------|------------|
+| `me` | `cpal` input stream on the default input endpoint (or a chosen one), `f32` at the device's mix format | "Let desktop apps access your microphone" (Settings › Privacy & security › Microphone) |
+| `others` | WASAPI **loopback** of the default output endpoint (`cpal` opens one when an input stream is built on an output device), at the device's mix format, folded to stereo when the device has more channels, plus a **stream of silence** played on the same device | None: Windows has no permission for loopback |
+
+- **Clock.** WASAPI stamps the first frame of each buffer with `QueryPerformanceCounter`
+  (100 ns units). `host_time_ns` (`now_ns`) is `std::time::Instant`, which reads the same
+  counter, from an origin set when the backend is created. The offset between the two is
+  measured once, side by side through `cpal`'s `Stream::now`, and every buffer is mapped
+  with it: both tracks use one offset, so their alignment is exact up to the offset's
+  error (about a microsecond).
+- **Silence.** WASAPI delivers no loopback packets while nothing plays on the device: the
+  stream would look stalled after 3 s of a quiet call and be reopened in a loop. The silent
+  render stream keeps the device's audio engine running, so the loopback delivers 10 ms
+  buffers of zeros: the `others` track starts at once (about 0.1 s after the microphone)
+  and has no gaps, as on macOS after the first sound. It plays exact zeros, so it is not
+  heard and adds nothing to the capture.
+- **Channels.** The mix format of an output device can have 6 or 8 channels (a 7.1 or
+  virtual surround device). The two front channels are kept as left and right, and every
+  other channel but the LFE is added to both at −3 dB, so the usual stereo of a call keeps
+  its level when the writer mixes the track to mono.
+- **Buffer.** Capture streams ask WASAPI for a 200 ms buffer. Callbacks still come every
+  10 ms; with `cpal`'s default (about one period) a busy computer that read late lost a
+  10–20 ms packet now and then, which the writer leaves alone as jitter.
+- **Device changes.** Streams are opened on a specific endpoint, not on `cpal`'s
+  default-device handle (which follows the default by itself and reports it as a stream
+  error): the supervisor polls the default device every 500 ms and reopens the stream on
+  the new one (`DeviceChanged`), the silent stream with it. An endpoint that disappears
+  ends its stream with `device_unavailable`, and the supervisor reopens it on the next
+  default. The overrun that WASAPI flags on the first packet of nearly every stream is
+  ignored; real gaps are padded from the time stamps.
+- **Device ids** are `cpal`'s `wasapi:` followed by the endpoint id, which stays the same
+  while the device is installed: what Settings stores for a chosen microphone.
+- **Microphone permission.** A desktop app is never asked: the privacy setting is on or
+  off, and when off WASAPI refuses to initialize a capture stream with `E_ACCESSDENIED`.
+  `microphone_permission` (and `request_microphone_permission`, the same check) builds a
+  stream on the default input and drops it unstarted: `Granted`, `Denied` on
+  `E_ACCESSDENIED`, `Unknown` without an input device. A stream refused the same way
+  while recording fails with `microphone_denied`. If the microphone is muted instead,
+  `microphone_silent` still warns after 10 s. `probe_system_audio_permission` is always
+  `Granted`.
+
+The spike of [#347](https://github.com/lorenzotricaricoo/Trama/issues/347) (principle P3)
+measured this on a Windows 11 computer with one microphone and two output devices:
+
+- The default input delivered `f32`, 48 kHz, mono; the loopback of the default output
+  `f32`, 48 kHz, 8 channels, with the audio on the front pair only; another output device
+  `f32`, 48 kHz, stereo. WASAPI's shared mode always gave `f32`: no conversion was needed.
+- In 5 s: 502 microphone buffers (5.02 s of audio) and 500 loopback buffers (5.00 s), 10 ms
+  each. Capture time stamps were monotonic, and each buffer started within 0.03 ms
+  (microphone) and 0.11 ms (loopback) of where the previous one ended. `Instant` and
+  `cpal`'s `Stream::now` advanced by the same 1 s within 0.8 µs.
+- The loopback of an output device with nothing playing delivered **no buffer in 5 s**;
+  with a stream of silence playing on it, 500 buffers of zeros; after the silence
+  stopped, none again.
+- Mapping the time stamps through the age of each buffer (callback time minus capture
+  time) instead of one offset moved the one-second anchors by up to 3 ms (about 2000 ppm of
+  apparent drift over 4 s); with one offset the anchors are 1000.00 ± 0.02 ms apart and
+  both tracks measure about −10 ppm, which is how the decision below was reached.
+- With `cpal`'s default buffer, two of four 4 s recordings made while the computer was
+  compiling lost about 20 ms of loopback in one piece (an apparent drift of 1700–4700
+  ppm); with a 200 ms buffer, five of five had none (both tracks −4 to −11 ppm). The
+  `others` track then started 0.1–0.4 s after the start, the microphone within 0.15 s.
+- A 3 s recording of both tracks through the backend: one stream per track, no
+  interruption, `me` from 27 ms, `others` from 121 ms, relative drift 4 ppm.
+- Not provoked (it would change the computer's settings): a change of the default device,
+  unplugging a device, and the microphone privacy setting turned off. Their handling
+  comes from `cpal`'s source: a specific endpoint that disappears fails with
+  `AUDCLNT_E_DEVICE_INVALIDATED`, which `cpal` reports as `DeviceNotAvailable`; a refused
+  stream fails with `E_ACCESSDENIED`, which `cpal` prints as `(os error -2147024891)`
+  whatever the language of Windows.
+
+Decision: `cpal` is enough for both tracks, with the silent render stream, one clock
+offset and the fold to stereo; no direct WASAPI code.
+
+Known limits on Windows: the whole output device is recorded, Trama's own sounds included
+(per-application loopback is not used); streams are always asked for `f32`, so a device whose
+mix format is not `f32` may fail to open with `device_open_failed` (none seen); the order of a surround device's channels is
+assumed to be the standard one (`cpal` does not expose the channel mask); the computer is
+not kept awake while recording.
+
 ## Files
 
 For each track, under `audio/<meeting id>/` in the library:
@@ -147,6 +233,8 @@ with a 4 s offset: realigned within 0.1 ms over an hour, against 252 ms played n
 - Permissions belong to the signed app, which keeps them across builds
   ([macOS signing](../development/macos-signing.md)). A binary started from a terminal
   inherits the terminal's permissions.
+- **On Windows** the microphone is a privacy setting, checked by initializing a stream, and
+  system audio needs no permission ([Windows backend](#windows-backend)).
 
 ## Errors and events
 

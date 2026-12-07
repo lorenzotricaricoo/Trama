@@ -73,7 +73,7 @@ pub mod error_code {
     /// The library could not be read or written.
     pub const STORAGE_FAILED: &str = "storage_failed";
     /// Recording is not available on this system.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     pub const UNSUPPORTED: &str = "recording_unsupported";
     /// A note without text.
     pub const EMPTY_NOTE: &str = "empty_note";
@@ -368,7 +368,12 @@ fn backend() -> CommandResult<Arc<dyn CaptureBackend>> {
     Ok(Arc::new(trama_core::capture::macos::MacBackend::new()))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn backend() -> CommandResult<Arc<dyn CaptureBackend>> {
+    Ok(Arc::new(trama_core::capture::windows::WindowsBackend::new()))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn backend() -> CommandResult<Arc<dyn CaptureBackend>> {
     Err(CommandError::new(error_code::UNSUPPORTED))
 }
