@@ -622,20 +622,22 @@ The tests are in `evals/curator/tests/test_agent.py` and run with the others
 One run of each, on 7 December 2026, with the `claude` CLI 2.1.337 and its own login:
 Haiku 5.5 on both forms of `search`, then Sonnet 5.5 on every word, the form that did
 better for Haiku. The judge was Sonnet 5.5. The files of the runs are not in the repository
-(`out/` is ignored).
+(`out/` is ignored). Q26 was corrected after the runs (it expected `S15-a1`, an action that
+`S21-a5` closes, and now expects `S21-a7`, the one still open): its three answers were
+judged again and the records read were counted again, with no new run of the agent.
 
 | measure | Haiku, every word | Haiku, any word | Sonnet, every word |
 |---|---|---|---|
 | questions recorded / failed | 39 / 0 | 39 / 0 | 39 / 1 (Q16, timed out twice) |
-| answers right (both kinds of verdict) | 37 of 39 | 34 of 39 | 35 of 38 |
+| answers right (both kinds of verdict) | 38 of 39 | 35 of 39 | 36 of 38 |
 | ... without a model: right / partly / wrong | 11 / 0 / 0 | 10 / 0 / 1 | 11 / 0 / 0 |
-| ... by the judge: right / partly / wrong | 26 / 2 / 0 | 24 / 3 / 1 | 24 / 3 / 0 |
+| ... by the judge: right / partly / wrong | 27 / 1 / 0 | 25 / 2 / 1 | 25 / 2 / 0 |
 | unanswerable: says it does not know | 6 of 6 | 6 of 6 | 6 of 6 |
-| expected records in what the agent read | 91 of 96 (95%) | 88 of 96 (92%) | 89 of 94 (95%) |
-| ... items | 40 of 43 | 37 of 43 | 38 of 42 |
+| expected records in what the agent read | 91 of 95 (96%) | 88 of 95 (93%) | 89 of 93 (96%) |
+| ... items | 41 of 43 | 38 of 43 | 39 of 42 |
 | ... people | 6 of 8 | 6 of 8 | 7 of 8 |
-| ... sources | 45 of 45 | 45 of 45 | 44 of 44 |
-| answerable questions fully covered | 28 of 33 | 26 of 33 | 27 of 32 |
+| ... sources | 44 of 44 | 44 of 44 | 43 of 43 |
+| answerable questions fully covered | 29 of 33 | 27 of 33 | 28 of 32 |
 | tool calls per question, median / max | 3 / 9 | 2 / 6 | 4 / 12 |
 | `search` / `read_source` / `project_brief` calls | 83 / 12 / 18 | 60 / 10 / 7 | 52 / 60 / 22 |
 | `list_projects` / `person` calls | 28 / 5 | 26 / 4 | 21 / 5 |
@@ -644,29 +646,31 @@ better for Haiku. The judge was Sonnet 5.5. The files of the runs are not in the
 | seconds per question, median / max | 5.5 / 10.2 | 5.2 / 12.0 | 64.7 / 156.0 |
 
 No run called a tool outside `trama-mcp`. The calls made: 120 agent runs (117 and 3 second
-tries, all of Sonnet) and 83 judge calls.
+tries, all of Sonnet) and 86 judge calls (83, and 3 for Q26 again).
 
 - **The agent answers with the search of today.** Asked as typed, the search box finds 5%
   of what the questions expect ([Question as typed](#question-as-typed)); an agent
   does not type the question. Haiku searched 83 times for 39 questions, with its own words
-  and more than once, and read 95% of the expected records.
+  and more than once, and read 96% of the expected records.
 - **Any word gives no advantage that one run can show.** It saves about one call per
   question and reads more text (12890 characters at the median against 9181), and the
-  answers are not better: 34 right against 37. With one run of each, 34 against 37 is
+  answers are not better: 35 right against 38. With one run of each, 35 against 38 is
   within what a second run could reverse. Nothing here asks to change `methods::search`.
 - **No answer was made up.** On the 6 questions the library cannot answer, every run says
   it does not know. An agent also says it does not know on some answerable questions (8, 7
   and 10 of them): most are questions the library records as still open (Q22, Q24, Q25),
   where that is the right answer, and the judge counts them right.
 - **Sonnet reads more and does not answer better here.** It called `read_source` 60 times
-  against 12 and read about three times the text; 35 right of 38. Its seconds do not
+  against 12 and read about three times the text; 36 right of 38. Its seconds do not
   measure the model: the API answered "overloaded" 157 times during the run (36 of its 42
   streams hold at least one retry, none of Haiku's do), and Q16 timed out at 180 seconds on
   both tries while retrying.
-- **Q26 is a defect of the set, not of the agent.** "Chi è Kevin Walsh?" expects the action
-  `S15-a1` (the sandbox credentials), which `S21-a5` closes. All three runs report the
-  action that is open, `S21-a7`, and the judge, given `S15-a1` as open, says `partly`. With
-  Q26 counted right, Haiku on every word has 38 of 39.
+- **Q26 was a defect of the set, not of the agent.** "Chi è Kevin Walsh?" expected the
+  action `S15-a1` (the sandbox credentials), which `S21-a5` closes. All three runs reported
+  the action that is open, `S21-a7`, and the judge, given `S15-a1` as open, said `partly`.
+  With the question corrected, the judge says `right` for all three. The text given to
+  the judge still calls an action open when a later source closes it; the two questions
+  that expect such an action today (Q17, Q19) are decided by the name, without a model.
 - **The name check is strict.** Q17 in the any-word run answers "Tommaso", the right
   person, and is counted wrong because the full name is not there.
 - **Owner and role outside the index do not show here.** People are the records least read
