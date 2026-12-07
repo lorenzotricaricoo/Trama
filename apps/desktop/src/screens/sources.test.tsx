@@ -521,22 +521,25 @@ describe('Home', () => {
     const user = userEvent.setup();
     const onOpenMeeting = vi.fn();
     const onSources = vi.fn();
+    const onNewNote = vi.fn();
+    const onRecord = vi.fn();
     render(
       <I18nProvider locale="en">
         <HomeScreen
           onOpenMeeting={onOpenMeeting}
           onOpenNote={vi.fn()}
           onSources={onSources}
-          onNewNote={vi.fn()}
+          onNewNote={onNewNote}
+          onRecord={onRecord}
         />
       </I18nProvider>,
     );
-    return { user, onOpenMeeting, onSources };
+    return { user, onOpenMeeting, onSources, onNewNote, onRecord };
   }
 
   it('shows the latest meetings and the recent notes', async () => {
     const { user, onOpenMeeting, onSources } = showHome();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
     const meetings = await screen.findByRole('grid', { name: /Latest meetings/ });
     expect(within(meetings).getAllByRole('row')).toHaveLength(2);
     expect(within(meetings).getByRole('row', { name: 'Roadmap sync' })).toHaveTextContent('48 min');
@@ -552,12 +555,16 @@ describe('Home', () => {
     expect(onSources).toHaveBeenCalled();
   });
 
-  it('invites to start when there is nothing yet', async () => {
+  it('invites to start when there is nothing yet, by recording or by writing', async () => {
     core.rows = [];
-    showHome();
+    const { user, onNewNote, onRecord } = showHome();
     expect(
       await screen.findByRole('heading', { name: 'Your overview starts here' }),
     ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Record meeting/ }));
+    expect(onRecord).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: /New note/ }));
+    expect(onNewNote).toHaveBeenCalledTimes(1);
   });
 });
 

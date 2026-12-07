@@ -32,6 +32,15 @@
   font-size: 18px;
 }
 
+/* An error is emphasised without red, which belongs to recording. */
+.notice[data-tone='error'] {
+  border-color: var(--mute);
+}
+
+.notice[data-tone='error'] .notice-ic {
+  color: var(--ink);
+}
+
 .notice-text {
   font-weight: 500;
 }

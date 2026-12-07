@@ -73,6 +73,8 @@ roles; the values are in [`tokens.css`](tokens.css).
 | `panel`, `panel-2`, `edge`, `line` | Tiles, controls, borders, separators |
 | `ink`, `mute`, `faint` | Text: primary, secondary, tertiary |
 | `acc`, `acc-ink`, `acc-t`, `acc-soft` | Accent fill, text on accent, accent text, accent tint |
+| `danger`, `danger-ink`, `danger-t` | The recording red; text on the solid red; red as text (recording only) |
+| `focus-ring`, `kbd-on-acc` | The keyboard focus ring (the accent text colour); the key hint on an accent fill |
 | `kbg`, `kink` | Keyboard hint chips |
 | `danger` | Recording only |
 

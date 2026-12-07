@@ -9,6 +9,11 @@ vi.mock('@tauri-apps/api/event', () => import('../test/core').then((m) => m.even
 
 beforeEach(resetCore);
 
+/** The error notice, if there is one (the curator's progress has an alert of its own). */
+function errorNotice(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('.notices [role="alert"]');
+}
+
 describe('Recording (flow F2)', () => {
   it('records from the sidebar, stops, and opens the meeting as it gets transcribed', async () => {
     const user = renderWith(<App />);
@@ -65,20 +70,22 @@ describe('Recording (flow F2)', () => {
     core.startError = 'microphone_denied';
     const user = renderWith(<App />);
     await user.keyboard('{Meta>}{Alt>}r{/Alt}{/Meta}');
-    expect(await screen.findByRole('status')).toHaveTextContent('Trama cannot use the microphone');
+    await waitFor(() => expect(errorNotice()).toHaveTextContent('Trama cannot use the microphone'));
     expect(screen.getByRole('button', { name: 'Record meeting' })).toBeInTheDocument();
+    // The permission is granted where the system keeps it: the notice opens that pane.
+    await user.click(screen.getByRole('button', { name: 'Open Settings' }));
+    expect(commands('open_privacy_settings').at(-1)?.args).toEqual({ pane: 'microphone' });
+    await waitFor(() => expect(errorNotice()).toBeNull());
 
     // A capture thread failed inside the start: nothing was kept, no panel opened.
     core.startError = 'capture_failed';
     await user.click(screen.getByRole('button', { name: 'Record meeting' }));
-    await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('The recording could not start.'),
-    );
+    await waitFor(() => expect(errorNotice()).toHaveTextContent('The recording could not start.'));
     // It failed once started, before the windows were told: the panel says what was saved.
     core.startError = 'stopped_at_start';
     await user.click(screen.getByRole('button', { name: 'Record meeting' }));
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent(
+      expect(errorNotice()).toHaveTextContent(
         'The recording stopped as soon as it started: the recording window says what was saved.',
       ),
     );
@@ -86,7 +93,10 @@ describe('Recording (flow F2)', () => {
     core.startError = 'something_new';
     await user.click(screen.getByRole('button', { name: 'Record meeting' }));
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('The recording failed (something_new).'),
+      expect(errorNotice()).toHaveTextContent('The recording failed (something_new).'),
     );
+    // A failure stays until it is dismissed, and Escape dismisses it.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(errorNotice()).toBeNull());
   });
 });

@@ -30,7 +30,7 @@ import type { Step } from '../onboarding/steps';
 import { minutes } from '../recording/format';
 import type { ShowNotice } from '../shell/Notice';
 import { SHORTCUTS } from '../shell/shortcuts';
-import { CheckIcon, HouseIcon, NotePencilIcon } from '../ui/icons';
+import { CheckIcon, HouseIcon, NotePencilIcon, RecordIcon } from '../ui/icons';
 import { EmptyState } from '../ui/EmptyState';
 import { ProjectChips } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
@@ -45,6 +45,9 @@ interface HomeScreenProps {
   onOpenMeeting: (meetingId: string) => void;
   onSources: () => void;
   onNewNote: () => void;
+  /** Starts the recording, or stops it when one is running (as the sidebar button). */
+  onRecord?: () => void;
+  recording?: boolean;
   /** Opens the onboarding at a step it left for later. */
   onSetup?: (step: Step) => void;
   /** The projects, shared with the sidebar: the chips of the meetings. */
@@ -111,6 +114,8 @@ export function HomeScreen({
   onOpenMeeting,
   onSources,
   onNewNote,
+  onRecord = noop,
+  recording = false,
   onSetup,
   projects = [],
   onNotice = noop,
@@ -336,6 +341,13 @@ export function HomeScreen({
           body={t('home-empty-body')}
         >
           <div className="home-empty-acts">
+            <Button className="btn" onPress={onRecord}>
+              <RecordIcon aria-hidden />
+              {recording ? t('record-stop-meeting') : t('record-meeting')}
+              <kbd className="kbd" aria-hidden>
+                {SHORTCUTS.record.label}
+              </kbd>
+            </Button>
             <Button className="btn" onPress={onNewNote}>
               <NotePencilIcon aria-hidden />
               {t('note-new')}

@@ -240,7 +240,7 @@
 
 .mt-player-error {
   flex-basis: 100%;
-  color: var(--danger);
+  color: var(--danger-t);
   font-size: 12.5px;
 }
 

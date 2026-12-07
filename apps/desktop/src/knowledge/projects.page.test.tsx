@@ -275,7 +275,7 @@ describe('Project page', () => {
     // After userEvent.setup(), which installs a clipboard of its own.
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    await user.click(await screen.findByRole('button', { name: 'Copy brief for Claude' }));
+    await user.click(await screen.findByRole('button', { name: 'Copy brief' }));
     await waitFor(() => expect(onNotice).toHaveBeenCalled());
     const text = (writeText.mock.calls[0] as unknown as [string])[0];
     expect(text).toContain('# Atlas');

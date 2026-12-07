@@ -51,6 +51,8 @@ function show(id: 'project' | 'people', navigation: Navigation) {
       nav={navigation}
       jobs={[]}
       onNotice={vi.fn()}
+      onRecord={vi.fn()}
+      recording={false}
       projects={{ list: [], failed: false, retry: vi.fn() }}
       onTrash={vi.fn()}
     />,
@@ -68,6 +70,8 @@ function App() {
         nav={navigation}
         jobs={[]}
         onNotice={vi.fn()}
+        onRecord={vi.fn()}
+        recording={false}
         projects={{ list: [], failed: false, retry: vi.fn() }}
         onTrash={vi.fn()}
       />

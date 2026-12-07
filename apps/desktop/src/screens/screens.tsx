@@ -73,6 +73,8 @@ export function Screen({
   nav,
   jobs,
   onNotice,
+  onRecord,
+  recording,
   onSetup,
   projects,
   onTrash,
@@ -81,6 +83,9 @@ export function Screen({
   nav: Navigation;
   jobs: readonly Job[];
   onNotice: ShowNotice;
+  /** Starts the recording, or stops it when one is running (as the sidebar button). */
+  onRecord: () => void;
+  recording: boolean;
   /** The projects, shared with the sidebar. Each screen reads what it shows again on the
    * `knowledge` event (`useCoreQuery`): nothing here reloads it. */
   projects: Projects;
@@ -98,6 +103,8 @@ export function Screen({
           onOpenMeeting={(meetingId) => nav.navigate('meeting', meetingId)}
           onSources={() => nav.navigate('sources')}
           onNewNote={() => nav.navigate('note')}
+          onRecord={onRecord}
+          recording={recording}
           onSetup={onSetup}
           projects={projects.list}
           onNotice={onNotice}

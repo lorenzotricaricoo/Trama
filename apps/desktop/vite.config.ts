@@ -23,5 +23,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'eslint/**/*.test.js'],
+    // Vitest skips style sheets; the contrast test reads two of them as text (`?raw`).
+    css: { include: [/\.css\?raw$/] },
   },
 });
