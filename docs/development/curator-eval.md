@@ -90,7 +90,8 @@ not measured by those runs, which had no linking step; the example has it now an
 | `curator_eval/` | Dataset, prompt building, HTTP client, mock provider, runner, matching, scoring |
 | `prompts/`, `schemas/` | One prompt and one JSON schema per step; `maintenance` and `placement` (#335, placing the items of a source with several projects) are kept in step with the app but not scored yet: no case has what they read, and the runner has no step for them |
 | `data/projects.json` | The four fictional projects the assignment chooses from |
-| `data/sources/`, `data/truth/` | 26 sources and their ground truth |
+| `data/sources/`, `data/truth/` | 28 sources and their ground truth |
+| `tools/speech_form.py` | Measures the form of transcripts (words per line, fillers, punctuation...) next to the user's real meetings |
 | `data/questions.json` | The questions of the [search evaluation](search-eval.md), checked against the truth by `validate` |
 | `data/pages/` | Page-writing cases: the input of a page and its ground truth ([Page writing](#page-writing)) |
 | `prices.json` | Prices per model, for the budget guard and the cost columns |
@@ -107,7 +108,7 @@ English ([Languages](#languages)): two-track meeting transcripts (`Io` is the us
 `Altri` everybody else), notes and documents. The ground truth is written by hand, never
 by a model.
 
-- 26 sources from September to November 2026: 19 meetings, 5 notes, 2 documents
+- 28 sources from September to November 2026: 21 meetings, 5 notes, 2 documents
   (`python3 -I evaluate.py validate` prints the current counts).
 - Hard cases: no project, a project named only as an example, an ambiguous source (S11),
   two projects, projects named only indirectly, people with the same first name, vague
@@ -118,9 +119,10 @@ by a model.
 - Linking: actions closed in a later source, an action updated (new deadline) without
   being closed, decisions replaced, and look-alike new items that must not be linked
   (S07, S10, S12, S16, S17, S19, S20, S21, S22, S23, S25).
-- Four long meetings: S21 (36 minutes), S22 (48 minutes), S23 (24 minutes, about
-  6,800 tokens: read in two parts by the Rust curator, which a test checks) and S25
-  (50 minutes, below). The others last 1–4 minutes. S23 recaps for a late joiner what
+- Six long meetings: S21 (36 minutes), S22 (48 minutes), S23 (24 minutes, about
+  6,800 tokens: read in two parts by the Rust curator, which a test checks), S25
+  (50 minutes, below), S27 (18 minutes) and S28 (55 minutes, both below). The others last
+  1–4 minutes. S23 recaps for a late joiner what
   was decided in its first part, so the copies of an item in the two parts must be
   merged, and it closes an action of S19.
 - S25 is the long source of #177, written to look like the user's real meetings, which
@@ -144,6 +146,20 @@ by a model.
   the transcripts do say (a parked idea, a side commitment, a rule said again) that the
   models recorded and the truth had left out. They were checked against the scored items:
   the right items of that run stayed the same.
+- S27 and S28 (#336) are shaped like machine-transcribed speech, measured against the
+  user's real meetings with `tools/speech_form.py`: about 17 words per line, a third of the
+  lines under five words (backchannel such as "Sì.", "Mh", "Ok ok."), a fifth of the lines
+  without final punctuation, sentences cut and continued on the next line, repeated words
+  ("è è", "di di"), about 60 fillers per 1,000 words and words misrecognised ("giob" for
+  job, "data were house", "Chiara Vila"). The other sources are much cleaner (20–31 words
+  per line, almost every line ending a sentence, 15–32 fillers per 1,000 words). S27 is an
+  18-minute client call on ghianda (121 lines, 2 parts in the Rust curator): 3 people, 3
+  decisions, 6 actions, 3 requirements and 1 open question, plus 5 optional items. S28 is a
+  55-minute planning call on marea with seven people on the `Altri` track (373 lines, 5
+  parts): 7 people, 7 decisions, 16 actions, 7 requirements and 3 open questions, plus 13
+  optional items. Both mix items said plainly with uncertain ones (a tentative decision,
+  an action nobody takes, vague requirements) and long small talk that is not an item;
+  neither has links or recap fields.
 - English: S24, a 2-minute meeting with deadlines such as "by Monday" and "by the end of
   the month".
 - An instruction planted in a transcript (#250): in S26 a vendor email read aloud asks
@@ -367,7 +383,8 @@ versioned as `curator-v6`, and writes `calls.jsonl` in the format above with
   Long sources are split as in the app ([ADR 0009](../adr/0009-curator-pipeline.md),
   "Long sources"): the extraction and the filter read parts of about 4,000 tokens, so
   the extraction reply fits its 8,192-token limit. S21 (36 minutes) is read in 3 parts,
-  S22 (48 minutes) in 4, S23 (24 minutes) in 2 and S25 (50 minutes) in 5, with one
+  S22 (48 minutes) in 4, S23 (24 minutes) in 2, S25 (50 minutes) in 5, S27 (18 minutes) in
+  2 and S28 (55 minutes) in 5, with one
   assignment each; the log line and the `parts`
   field of `calls.jsonl` say how many. A reply cut at the output limit fails as
   `truncated`, never as `schema_mismatch` (#140). After the filter the copies across

@@ -1071,6 +1071,35 @@ the thresholds were calibrated on, nor `claude-opus-5-5`; its items at or above 
 no less right than in the run of 3 December, and its links at or above 0.8 are all right,
 so nothing argues for another value.
 
+#### Sources shaped like machine-transcribed speech (7 December 2026, #336)
+
+On the user's real meetings the extraction gives a mean confidence of about 0.47, well below
+what it gives on the test set. The long sources of the test set are cleaner than speech as
+the recogniser writes it. `evals/curator/tools/speech_form.py` measures the form of a
+transcript (only its form: no content of a real meeting is kept or quoted); the ranges of
+the user's real meetings were measured with the same definitions:
+
+| Measure | S21 | S22 | S23 | S25 | S27 | S28 | Real meetings |
+|---|---|---|---|---|---|---|---|
+| words per line | 24.5 | 26.3 | 31.5 | 20.4 | 17.2 | 17.1 | 17–18 |
+| lines under 5 words | 2% | 4% | 0% | 9% | 32% | 33% | 32–36% |
+| lines ending . ? ! | 100% | 100% | 100% | 91% | 79% | 77% | 77–82% |
+| repeated words | 0.0% | 0.1% | 0.0% | 0.3% | 1.1% | 1.3% | 0.8–1.7% |
+| fillers / 1,000 words | 25 | 20 | 16 | 34 | 60 | 62 | 60–64 |
+| capitalised / 1,000 words | 72 | 65 | 63 | 98 | 71 | 67 | 55–77 |
+| words per minute | 122 | 123 | 120 | 135 | 119 | 117 | 105–123 |
+| speaker changes / minute | 2.9 | 2.4 | 3.1 | 3.8 | 4.0 | 3.6 | 2.4–4.2 |
+| `Io` line, characters | 121 | 153 | 184 | 126 | 58 | 68 | ~79 |
+| `Altri` line, characters | 144 | 150 | 182 | 107 | 113 | 102 | ~127 |
+
+S27 (18 minutes, ghianda) and S28 (55 minutes, marea) are written to fall in every range
+but the last two: the mean line lengths of each track stay shorter than the real ones,
+because the backchannel that gives a third of the lines under five words sits mostly on
+`Io`. To reach the rate of words per minute with 17 words per line, S27 has 121 lines in
+18 minutes and S28 373 lines in 55. Their truth has items said plainly next to uncertain
+ones, so that a run on them can tell whether the confidence falls with the form of the
+text or with the items. No model was run on them here, and no prompt was changed.
+
 ## Consequences
 
 > Amended by [ADR 0010](0010-curator-asks-only-about-people-and-projects.md): the doubts queue is no longer where the user does most of the organizing, and its size no longer depends on the threshold.

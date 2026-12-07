@@ -842,7 +842,7 @@ fn the_library_holds_what_the_questions_expect() {
     for question in &questions() {
         expected(&world, question);
     }
-    assert_eq!(world.sources, 26);
+    assert_eq!(world.sources, 28);
     assert_eq!(world.projects, 4);
     // The first names alone (Marco, Giulia) are not people; the single names said in
     // full nowhere (Federico, Nadia) are.

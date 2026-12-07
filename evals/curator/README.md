@@ -35,10 +35,17 @@ S21, S22, S23 and S25 are long meetings, which the app's curator reads in parts.
 `Altri` track with several remote speakers, digressions, a decision revised later in
 the meeting, and a recap whose copies its truth marks (`recap`).
 
+S27 (18 minutes) and S28 (55 minutes) are long meetings too, shaped like machine-transcribed
+speech (#336): short lines and backchannel, lines without final punctuation, sentences cut
+across lines, repeated words, fillers. Their form was matched to the user's real meetings
+with `tools/speech_form.py`, which prints the measures of the transcripts it is given next
+to the ranges measured on real meetings:
+
 ```sh
 python3 -I evaluate.py validate
 python3 -I -m unittest discover -s tests -v
 python3 -I evaluate.py run --mock --models mock-good,mock-noisy,mock-bad --repeats 2 --out out/mock
+python3 -I tools/speech_form.py data/sources/S27.md data/sources/S28.md
 ```
 
 How it works, how to add a case and how to make a real run with a budget:

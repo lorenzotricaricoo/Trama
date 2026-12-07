@@ -548,6 +548,8 @@ fn the_evaluation_set_runs_through_the_rust_pipeline() {
             "S23" => 2,
             "S22" => 4,
             "S25" => 5,
+            "S27" => 2,
+            "S28" => 5,
             _ => 1,
         };
         assert_eq!(line("extraction")["parts"], parts, "{id}");

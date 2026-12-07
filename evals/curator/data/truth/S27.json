@@ -1,0 +1,238 @@
+{
+  "id": "S27",
+  "type": "meeting",
+  "date": "2026-11-25",
+  "file": "sources/S27.md",
+  "projects": [
+    "ghianda"
+  ],
+  "hard_cases": [
+    "shaped like machine-transcribed speech (#336): about 17 words per line, a third of the lines under five words (backchannel such as 'Sì.', 'Mh', 'Ok ok.'), a fifth of the lines without final punctuation, sentences cut and continued on the next line, repeated words, fillers, words misrecognised ('Chiara Vila', 'River Mill', 'test flight' and 'Test Flight' for TestFlight)",
+    "one 'Altri' track with three people (Giulia Conti of the client, Giulia Ferri and Chiara of Studio Corvino), never named when they speak; two people called Giulia, and the recap says only 'Giulia'",
+    "a decision spread over several short lines and confirmed with a bare 'Sì va bene' (the beta extended to two more shops from Monday 30 November)",
+    "items said clearly despite the speech (the points balance by Friday, the store texts by next week, the link today, the weekly call) next to uncertain ones: an action nobody takes (the privacy notice to the lawyer, owner null), a tentative decision ('Direi il tu... al limite poi lo sento col direttore'), a vague requirement (the app must stay light)",
+    "a 'maybe' whose speaker cannot be told on the mixed track (a short guide for the shops, optional), a hinted question deferred ('quello più avanti', optional), something already done (the build on TestFlight, optional)",
+    "an idea dropped (an Advent calendar in the app) and small talk (traffic, colds, panettoni) that are not items"
+  ],
+  "entities": {
+    "people": [
+      {
+        "name": "Chiara Villa",
+        "aliases": [
+          "Chiara",
+          "Chiara Vila"
+        ],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Vedo che c'è Chiara Vila"
+      },
+      {
+        "name": "Giulia Ferri",
+        "aliases": [],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "c'è Giulia Ferri, manca solo Giulia Conti"
+      },
+      {
+        "name": "Giulia Conti",
+        "aliases": [],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Allora aspettiamo Giulia Conti o partiamo?"
+      },
+      {
+        "name": "Ilaria",
+        "aliases": [],
+        "role": null,
+        "role_keywords": [],
+        "optional": true,
+        "evidence": "Me l'ha fatto notare Ilaria."
+      }
+    ],
+    "decisions": [
+      {
+        "id": "S27-d1",
+        "text": "La beta interna si allarga ai negozi di corso Cavour e viale Monza da lunedì 30 novembre",
+        "keywords": [
+          "beta",
+          "Cavour"
+        ],
+        "date": "2026-11-25",
+        "reason": "il bug dei punti è l'unico serio e la correzione esce venerdì",
+        "supersedes": null,
+        "evidence": "Ok quindi da lunedì trenta allarghiamo la beta a corso Cavour e viale Monza."
+      },
+      {
+        "id": "S27-d2",
+        "text": "Nei testi dell'app e dello store si dà del tu al cliente",
+        "keywords": [
+          "tu"
+        ],
+        "date": "2026-11-25",
+        "reason": "sui social e nei volantini il marchio usa già il tu",
+        "supersedes": null,
+        "evidence": "Ok allora il tu dappertutto, app e store, così almeno è coerente da tutte le parti."
+      },
+      {
+        "id": "S27-d3",
+        "text": "La call di avanzamento si fa ogni settimana fino al lancio, il mercoledì alle undici",
+        "keywords": [
+          "settimane",
+          "mercoledì"
+        ],
+        "date": "2026-11-25",
+        "reason": "da qui al lancio le cose si accavallano",
+        "supersedes": null,
+        "evidence": "Io proporrei di fare questa call tutte le settimane fino al lancio, il mercoledì alle undici."
+      }
+    ],
+    "actions": [
+      {
+        "id": "S27-a1",
+        "text": "Correggere il saldo punti che non si aggiorna dopo l'acquisto",
+        "keywords": [
+          "saldo"
+        ],
+        "owner": "Chiara Villa",
+        "status": "open",
+        "due_on": "2026-11-27",
+        "evidence": "Sì, entro venerdì ce la faccio, è una modifica piccola, il saldo lo sistemo io."
+      },
+      {
+        "id": "S27-a2",
+        "text": "Scrivere e mandare i testi dello store (descrizione, frasi sotto gli screenshot)",
+        "keywords": [
+          "testi",
+          "store"
+        ],
+        "owner": "Giulia Conti",
+        "status": "open",
+        "due_on": "2026-12-04",
+        "evidence": "Sì sì, li facciamo noi i testi dello store, entro la settimana prossima ve li mando."
+      },
+      {
+        "id": "S27-a3",
+        "text": "Mandare a Giulia Conti il link per iscrivere i tester dei due negozi nuovi",
+        "keywords": [
+          "link",
+          "tester"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "due_on": "2026-11-25",
+        "evidence": "Io allora ti mando oggi il link per iscrivere i tester dei due negozi nuovi, così"
+      },
+      {
+        "id": "S27-a4",
+        "text": "Mandare al legale l'informativa privacy aggiornata con la posizione, con le modifiche segnate, prima della pubblicazione",
+        "keywords": [
+          "informativa",
+          "legale"
+        ],
+        "owner": null,
+        "status": "open",
+        "evidence": "L'informativa privacy va fatta rivedere al legale prima della pubblicazione, questo è sicuro."
+      },
+      {
+        "id": "S27-a5",
+        "text": "Mandare l'invito ricorrente per la call del mercoledì",
+        "keywords": [
+          "invito"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "evidence": "allora mando l'invito ricorrente, così ce l'avete tutti in calendario"
+      },
+      {
+        "id": "S27-a6",
+        "text": "Cambiare il regolamento nell'app dando del tu",
+        "keywords": [
+          "regolamento"
+        ],
+        "owner": "Chiara Villa",
+        "status": "open",
+        "evidence": "Eh lo cambio io, sono due schermate."
+      },
+      {
+        "id": "S27-a7",
+        "text": "Preparare per i negozi una mini guida su come segnalare i problemi",
+        "keywords": [
+          "guida"
+        ],
+        "owner": null,
+        "status": "open",
+        "optional": true,
+        "evidence": "Magari preparo io due righe per i negozi, tipo una mini guida su come segnalare i problemi, vediamo se ci riesco questa settimana."
+      },
+      {
+        "id": "S27-a8",
+        "text": "Girare alle responsabili dei negozi il link per i tester",
+        "keywords": [
+          "responsabili"
+        ],
+        "owner": "Giulia Conti",
+        "status": "open",
+        "optional": true,
+        "evidence": "Perfetto, e io lo giro alle responsabili, che poi lo passano alle ragazze"
+      },
+      {
+        "id": "S27-a9",
+        "text": "Caricare su TestFlight la build con le icone nuove",
+        "keywords": [
+          "build",
+          "icone"
+        ],
+        "owner": null,
+        "status": "closed",
+        "optional": true,
+        "evidence": "la build nuova con le icone nuove è già su Test Flight da lunedì"
+      }
+    ],
+    "requirements": [
+      {
+        "text": "Il saldo punti deve aggiornarsi subito dopo l'acquisto, senza riaprire l'app, perché il cliente veda i punti prima di uscire dal negozio",
+        "keywords": [
+          "saldo",
+          "subito"
+        ],
+        "vague": false,
+        "evidence": "Per noi è importante che il cliente veda i punti prima di uscire dal negozio, cioè il saldo deve aggiornarsi subito dopo l'acquisto senza dover riaprire l'app."
+      },
+      {
+        "text": "Il permesso di posizione si chiede solo quando il cliente apre la mappa dei negozi, non all'avvio",
+        "keywords": [
+          "posizione",
+          "mappa"
+        ],
+        "vague": false,
+        "evidence": "Il permesso di posizione si chiede solo quando il cliente apre la mappa dei negozi, non all'avvio dell'app."
+      },
+      {
+        "text": "L'app deve restare leggera da scaricare",
+        "keywords": [
+          "leggera"
+        ],
+        "vague": true,
+        "evidence": "E in generale l'app deve restare leggera, non so come dire, non troppo pesante da scaricare."
+      }
+    ],
+    "open_questions": [
+      {
+        "text": "I punti accumulati dai dipendenti durante la beta restano dopo il lancio o si azzerano?",
+        "keywords": [
+          "beta",
+          "azzerano"
+        ],
+        "evidence": "I punti che accumulano adesso in beta, dopo il lancio restano o si azzerano?"
+      },
+      {
+        "text": "Chi guarda e risponde alle recensioni sullo store dopo il lancio?",
+        "keywords": [
+          "recensioni"
+        ],
+        "optional": true,
+        "evidence": "Poi ci sarà anche il tema delle recensioni sullo store, chi le guarda, chi risponde, però"
+      }
+    ]
+  }
+}
