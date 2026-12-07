@@ -13,28 +13,31 @@
 //! Permissions belong to the process that runs this: from a terminal, the terminal's.
 //! Recordings stay where you put them; never in the repository.
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn main() {
-    eprintln!("the capture example needs macOS");
+    eprintln!("the capture example needs macOS or Windows");
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn main() {
-    if let Err(err) = mac::run() {
+    if let Err(err) = real::run() {
         eprintln!("error: {err}");
         std::process::exit(1);
     }
 }
 
-#[cfg(target_os = "macos")]
-mod mac {
+#[cfg(any(target_os = "macos", windows))]
+mod real {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
-    use trama_core::capture::macos::MacBackend;
+    #[cfg(target_os = "macos")]
+    use trama_core::capture::macos::MacBackend as Backend;
     use trama_core::capture::wav::{self, WavWriter};
+    #[cfg(windows)]
+    use trama_core::capture::windows::WindowsBackend as Backend;
     use trama_core::capture::*;
     use trama_core::storage::Library;
 
@@ -90,7 +93,7 @@ mod mac {
     }
 
     fn devices() -> Result<(), Error> {
-        let backend = MacBackend::new();
+        let backend = Backend::new();
         for source in Source::ALL {
             println!(
                 "default {:?}: {:?}",
@@ -105,7 +108,7 @@ mod mac {
     }
 
     fn permissions() -> Result<(), Error> {
-        let backend = MacBackend::new();
+        let backend = Backend::new();
         println!("microphone: {:?}", backend.microphone_permission());
         println!(
             "system audio (probe): {:?}",
@@ -145,7 +148,7 @@ mod mac {
             start: Instant::now(),
             levels: Mutex::new([(-120.0, -120.0); 2]),
         });
-        let recording = Recording::start(Arc::new(MacBackend::new()), options, printer.clone())?;
+        let recording = Recording::start(Arc::new(Backend::new()), options, printer.clone())?;
         recording.register_tracks(&mut library)?;
         let dir = library_root.join(Library::meeting_audio_dir(meeting));
         eprintln!(
