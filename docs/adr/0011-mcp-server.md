@@ -1,6 +1,6 @@
 # 0011. A read-only MCP server next to the running app
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-06
 
 ## Context
