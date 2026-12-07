@@ -2,6 +2,7 @@
 //!
 //! ```sh
 //! cargo run -p trama-mcp --example demo_library -- /tmp/trama-demo
+//! cargo run -p trama-mcp --example demo_library -- --eval --search any /tmp/trama-eval
 //! ```
 //!
 //! It creates a library in the folder given (a new or empty folder: it refuses one that
@@ -11,11 +12,24 @@
 //! the socket (`0600`), and `api.json` in the library folder. Then it waits: Enter or
 //! Ctrl-D stops it and removes the socket, its folder and `api.json`.
 //!
-//! The listener here is a minimal one built on the core's `serve_connection`: the real
-//! one is the app's, `apps/desktop/src-tauri/src/local_api.rs`, which this crate cannot
-//! use (it would depend on the shell). Without a signal-handling crate (none is a
+//! With `--eval` it fills the library instead with the question set of the search
+//! evaluation (#287, #324): the 26 synthetic sources of `evals/curator/data` and the
+//! knowledge of their truth, built by the same code as `crates/core/tests/search_eval.rs`
+//! (`crates/core/tests/eval_library`). It also writes `eval-keys.json` in the folder: the
+//! ids of the library by the keys the questions use (`S19-d2`, names, `S07`), and the form
+//! of `search`. `--search every` (the default, what the app serves) or `--search any`
+//! picks how the API's `search` reads a query: every word, or any word ranked
+//! (`trama_core::api::SearchForm`). The tool's schema is the same either way.
+//!
+//! The listener here is a minimal one built on the core's `serve_connection_with`: the
+//! real one is the app's, `apps/desktop/src-tauri/src/local_api.rs`, which this crate
+//! cannot use (it would depend on the shell). Without a signal-handling crate (none is a
 //! dependency here), Ctrl-C kills the process without cleaning up: the next run removes
 //! the socket folders of demos nobody listens on, and the library folder is thrown away.
+
+#[cfg(unix)]
+#[path = "../../core/tests/eval_library/mod.rs"]
+mod eval_library;
 
 #[cfg(unix)]
 fn main() {
@@ -41,7 +55,7 @@ mod demo {
     use std::sync::{Arc, Mutex};
 
     use serde_json::{Value, json};
-    use trama_core::api::{API_FILE, VERSION};
+    use trama_core::api::{API_FILE, Options, SearchForm, VERSION};
     use trama_core::jobs::SharedLibrary;
     use trama_core::storage::{
         Actor, EvidenceRole, Id, Library, NewChange, NewEvidence, NewSegment, Role, TargetKind,
@@ -55,21 +69,65 @@ mod demo {
     const MAX_SOCKET_PATH: usize = 103;
     /// When the meeting took place: 25 November 2026, 09:30 UTC.
     const MEETING_AT: i64 = 1_795_599_000_000;
+    /// When the first meeting of the question set took place, as in the test: 15 January
+    /// 2027; the others follow a day apart.
+    const EVAL_START: i64 = 1_800_000_000_000;
+    /// The map from the keys of the question set to the ids of the library.
+    const EVAL_KEYS: &str = "eval-keys.json";
+    const USAGE: &str = "give the folder of the new library, after the options: \
+        cargo run -p trama-mcp --example demo_library -- [--eval] [--search every|any] <folder>";
+
+    /// What the command line asks for.
+    struct Args {
+        folder: PathBuf,
+        eval: bool,
+        search: SearchForm,
+    }
+
+    fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String> {
+        let mut eval = false;
+        let mut search = SearchForm::EveryWord;
+        let mut args = args.peekable();
+        while let Some(arg) = args.next() {
+            match arg.to_str() {
+                Some("--eval") => eval = true,
+                Some("--search") => {
+                    search = match args.next().as_ref().and_then(|value| value.to_str()) {
+                        Some("every") => SearchForm::EveryWord,
+                        Some("any") => SearchForm::AnyWordRanked,
+                        _ => return Err("--search is `every` or `any`".into()),
+                    };
+                }
+                Some(flag) if flag.starts_with("--") => {
+                    return Err(format!("unknown option {flag}: {USAGE}"));
+                }
+                _ if args.peek().is_none() => {
+                    return Ok(Args {
+                        folder: PathBuf::from(arg),
+                        eval,
+                        search,
+                    });
+                }
+                _ => return Err(USAGE.into()),
+            }
+        }
+        Err(USAGE.into())
+    }
 
     pub fn run() -> Result<(), String> {
-        let mut args = std::env::args_os().skip(1);
-        let (Some(folder), None) = (args.next(), args.next()) else {
-            return Err(
-                "give the folder of the new demo library, and nothing else: \
-                 cargo run -p trama-mcp --example demo_library -- <folder>"
-                    .into(),
-            );
-        };
-        let folder = new_library_folder(Path::new(&folder))?;
+        let args = parse(std::env::args_os().skip(1))?;
+        let folder = new_library_folder(&args.folder)?;
         let mut library =
             Library::open(&folder).map_err(|err| format!("cannot create the library: {err}"))?;
-        fill(&mut library).map_err(|err| format!("cannot fill the library: {err}"))?;
+        if args.eval {
+            fill_eval(&mut library, &folder, args.search)?;
+        } else {
+            fill(&mut library).map_err(|err| format!("cannot fill the library: {err}"))?;
+        }
         let library: SharedLibrary = Arc::new(Mutex::new(library));
+        let options = Options {
+            search: args.search,
+        };
 
         remove_stale_sockets();
         let (socket_dir, listener) =
@@ -84,9 +142,15 @@ mod demo {
             cleanup();
             return Err(format!("cannot write {API_FILE}: {err}"));
         }
-        std::thread::spawn(move || accept(&listener, &library));
+        std::thread::spawn(move || accept(&listener, &library, options));
 
-        println!("Demo library: {}", folder.display());
+        if args.eval {
+            println!("Question set library: {}", folder.display());
+            println!("Keys: {}", folder.join(EVAL_KEYS).display());
+        } else {
+            println!("Demo library: {}", folder.display());
+        }
+        println!("Search: {}", search_name(args.search));
         println!("Give trama-mcp: TRAMA_LIBRARY={}", folder.display());
         eprintln!("Serving the local API. Press Enter or Ctrl-D to stop.");
         let mut line = String::new();
@@ -183,7 +247,7 @@ mod demo {
     }
 
     /// One thread per connection, each served by the core until the client closes.
-    fn accept(listener: &UnixListener, library: &SharedLibrary) {
+    fn accept(listener: &UnixListener, library: &SharedLibrary, options: Options) {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { return };
             let library = Arc::clone(library);
@@ -191,9 +255,43 @@ mod demo {
                 let Ok(reader) = stream.try_clone() else {
                     return;
                 };
-                let _ = trama_core::api::serve_connection(BufReader::new(reader), stream, &library);
+                let _ = trama_core::api::serve_connection_with(
+                    BufReader::new(reader),
+                    stream,
+                    &library,
+                    options,
+                );
             });
         }
+    }
+
+    /// How `search` reads a query: the word `eval-keys.json` records, and what is printed.
+    const fn search_name(search: SearchForm) -> &'static str {
+        match search {
+            SearchForm::EveryWord => "every",
+            SearchForm::AnyWordRanked => "any",
+        }
+    }
+
+    /// The question set of the search evaluation, and `eval-keys.json` (`0600`): the ids
+    /// by the keys of the truth, the form of `search`, and the set it comes from. The test
+    /// set is checked by the tests, so a broken one panics here.
+    fn fill_eval(library: &mut Library, folder: &Path, search: SearchForm) -> Result<(), String> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let built =
+            crate::eval_library::build(library, &crate::eval_library::data_root(), EVAL_START);
+        let mut keys = built.keys();
+        keys["set"] = json!("evals/curator/data");
+        keys["search"] = json!(search_name(search));
+        let text = serde_json::to_string_pretty(&keys).map_err(|err| err.to_string())?;
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(folder.join(EVAL_KEYS))
+            .and_then(|mut file| file.write_all(text.as_bytes()))
+            .map_err(|err| format!("cannot write {EVAL_KEYS}: {err}"))
     }
 
     fn create(
