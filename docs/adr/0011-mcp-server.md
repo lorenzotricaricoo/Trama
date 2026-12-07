@@ -185,18 +185,18 @@ their tests on one Mac; the app was not run.
 - **Is full-text search enough for `task_brief`?** Measured on 39 questions over the 26
   synthetic sources ([#300](https://github.com/lorenzotricaricoo/Trama/pull/300)). Of the
   33 that have an answer, the search finds what the answer needs in its first 10 results
-  for 5% when the question is typed as it is, 19% with all its content words, 80% with any
-  of them (87% following the links the data already has), and then 82% of what comes back
+  for 5% when the question is typed as it is, 19% with all its content words, 79% with any
+  of them (87% following the links the data already has), and then 83% of what comes back
   is noise. Word forms ("punti", "punto"), paraphrases and a question in another language
   are what it misses. The core's search had no "any word" mode: a draft adds one
   ([#314](https://github.com/lorenzotricaricoo/Trama/pull/314)), ranked by FTS5 `bm25`
   with stop words left out. On the same questions it finds 82% in the first 10 results
-  and 70% in the first 5, and 82% of what comes back is still noise: one query instead of
+  and 70% in the first 5, and 83% of what comes back is still noise: one query instead of
   one per word, not more found. The set is synthetic and the stop words were chosen after
   reading it. An MCP client writes its own key words, so two models (Claude Haiku 5.5
   and Claude Sonnet 5.5, one run each) wrote up to three queries per question without
   seeing the sources: the first query finds 85% and 84% in the first 10 results, all
-  the queries together 87% and 92%, at about 22 results to read per question, more
+  the queries together 86% and 92%, at about 22 results to read per question, more
   than 80% of them noise. What no form finds is mostly who owns an action and what
   role a person has: neither is in what the index holds, and they are questions for
   `person` and `project_brief`, not for `search`. A second round, in which the agent
@@ -205,12 +205,12 @@ their tests on one Mac; the app was not run.
   ([#326](https://github.com/lorenzotricaricoo/Trama/pull/326)), one run each on
   7 December 2026, the answers judged by Claude Sonnet 5.5 where a check without a model
   could not decide. With the `search` of the prototype, which asks for every word of the
-  query, Haiku answers 37 of the 39 questions right and Sonnet 35 of 38 (one timed
-  out); with any word Haiku answers 34. The agent searches more than once with its own
-  words (83 searches for 39 questions) and reads 95% of what the answers need; on the 6
+  query, Haiku answers 38 of the 39 questions right and Sonnet 36 of 38 (one timed
+  out); with any word Haiku answers 35. The agent searches more than once with its own
+  words (83 searches for 39 questions) and reads 96% of what the answers need; on the 6
   questions with no answer every run says it does not know. The questions about who
   owns an action are answered right, through the action or through `person`. With one
-  run each, 37 against 34 is within what a second run could reverse: the numbers give
+  run each, 38 against 35 is within what a second run could reverse: the numbers give
   no reason to change the form of `search`, or to put owner and role in the index, now.
   The library is synthetic and holds the knowledge as the truth words it, not as the
   curator would: the numbers do not decide whether `task_brief` needs vectors on a real
