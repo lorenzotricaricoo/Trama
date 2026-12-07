@@ -1172,7 +1172,13 @@ source and a `reason`, so the history says which source caused it, and can be un
     threshold, or accepted by the user, so they read as confident.
   The item read models carry the rule as a boolean (`confident`). The counts (open
   actions, decisions, the timeline, Home) read only confident items; the others stay in
-  the lists, folded under the confident ones.
+  the lists, folded under the confident ones, or open when the list has no confident
+  item. Beside each count the read models give the less certain items in force, under the
+  same rules, in separate fields (#336): `lessCertainDecisions` and `lessCertainOpenActions`
+  on a project row, `lessCertainOpenActions` on a person row, a person page and Home, and
+  `lessCertainDecisions`, `lessCertainRequirements`, `lessCertainOpenActions` and
+  `lessCertainQuestions` in the counts of a project page. The read-only API and MCP list
+  them as "(+N less certain)" in the `list_projects` text, only when above zero.
 - **Phase 1 sources** are queued for curation, oldest first (`occurred_at`), once
   `curator.backlog_ready` is set: a library upgraded from 0.1.0 (sources, no name for the
   user, no `extraction` model) shows a "What's new" sheet once, which asks for the name

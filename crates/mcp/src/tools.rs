@@ -59,7 +59,8 @@ const TOOLS: [Tool; 6] = [
         name: "list_projects",
         title: "List projects",
         description: "The user's projects in Trama, with their state, a one-line \
-            description and counts of decisions, open actions and sources. Start here to \
+            description and counts of decisions, open actions and sources, with the less \
+            certain ones counted apart when there are any. Start here to \
             pick the project a question or a task is about.",
         params: &[],
     },

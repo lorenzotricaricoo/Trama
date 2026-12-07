@@ -217,6 +217,7 @@
         "targetKind": "person"
       }
     ],
+    "lessCertainOpenActions": 0,
     "meetingsThisWeek": 7,
     "openActions": 2,
     "people": [
@@ -3381,6 +3382,7 @@
       ],
       "id": "pc",
       "isMe": false,
+      "lessCertainOpenActions": 0,
       "mentions": 0,
       "name": "pc",
       "openActions": 1,
@@ -3390,6 +3392,7 @@
       "aliases": [],
       "id": "asa",
       "isMe": false,
+      "lessCertainOpenActions": 0,
       "mentions": 1,
       "name": "Åsa",
       "openActions": 0,
@@ -3399,6 +3402,7 @@
       "aliases": [],
       "id": "oberg",
       "isMe": false,
+      "lessCertainOpenActions": 0,
       "mentions": 1,
       "name": "öberg",
       "openActions": 0,
@@ -3408,6 +3412,7 @@
       "aliases": [],
       "id": "orn",
       "isMe": false,
+      "lessCertainOpenActions": 0,
       "mentions": 1,
       "name": "Örn",
       "openActions": 1,
@@ -4188,6 +4193,7 @@
   "person_page:asa": {
     "actions": [],
     "history": 1,
+    "lessCertainOpenActions": 0,
     "meetings": 1,
     "mentions": [
       {
@@ -4262,6 +4268,7 @@
   "person_page:me": {
     "actions": [],
     "history": 0,
+    "lessCertainOpenActions": 0,
     "meetings": 0,
     "mentions": [],
     "notes": [],
@@ -4281,6 +4288,7 @@
   "person_page:oberg": {
     "actions": [],
     "history": 1,
+    "lessCertainOpenActions": 0,
     "meetings": 1,
     "mentions": [
       {
@@ -4379,6 +4387,7 @@
       }
     ],
     "history": 3,
+    "lessCertainOpenActions": 0,
     "meetings": 1,
     "mentions": [
       {
@@ -4468,6 +4477,7 @@
       }
     ],
     "history": 8,
+    "lessCertainOpenActions": 0,
     "meetings": 0,
     "mentions": [],
     "notes": [],
@@ -4505,6 +4515,7 @@
       }
     ],
     "history": 8,
+    "lessCertainOpenActions": 0,
     "meetings": 0,
     "mentions": [],
     "notes": [],
@@ -4542,6 +4553,7 @@
       }
     ],
     "history": 8,
+    "lessCertainOpenActions": 0,
     "meetings": 0,
     "mentions": [],
     "notes": [],
@@ -8858,6 +8870,10 @@
     "counts": {
       "closedActions": 0,
       "decisions": 0,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 0,
       "openActions": 0,
       "questions": 0,
       "requirements": 1
@@ -8924,6 +8940,10 @@
     "counts": {
       "closedActions": 0,
       "decisions": 0,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 0,
       "openActions": 0,
       "questions": 0,
       "requirements": 1
@@ -8990,6 +9010,10 @@
     "counts": {
       "closedActions": 0,
       "decisions": 0,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 0,
       "openActions": 0,
       "questions": 0,
       "requirements": 1
@@ -9056,6 +9080,10 @@
     "counts": {
       "closedActions": 0,
       "decisions": 0,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 0,
       "openActions": 0,
       "questions": 0,
       "requirements": 0
@@ -9136,6 +9164,10 @@
     "counts": {
       "closedActions": 0,
       "decisions": 1,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 0,
       "openActions": 1,
       "questions": 0,
       "requirements": 0
@@ -9264,6 +9296,10 @@
     "counts": {
       "closedActions": 0,
       "decisions": 0,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 0,
       "openActions": 0,
       "questions": 0,
       "requirements": 0
@@ -9310,6 +9346,10 @@
     "counts": {
       "closedActions": 0,
       "decisions": 0,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 0,
       "openActions": 0,
       "questions": 0,
       "requirements": 0
@@ -9356,6 +9396,10 @@
     "counts": {
       "closedActions": 0,
       "decisions": 1,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 0,
       "openActions": 0,
       "questions": 0,
       "requirements": 0
@@ -9462,6 +9506,10 @@
     "counts": {
       "closedActions": 0,
       "decisions": 0,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 105,
+      "lessCertainRequirements": 0,
       "openActions": 0,
       "questions": 0,
       "requirements": 0
@@ -11128,6 +11176,8 @@
       "description": "",
       "icon": null,
       "id": "chain_c",
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
       "name": "chain_c",
       "openActions": 0,
       "sources": 0,
@@ -11142,6 +11192,8 @@
       "description": "",
       "icon": null,
       "id": "m_from",
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
       "name": "m_from",
       "openActions": 0,
       "sources": 0,
@@ -11156,6 +11208,8 @@
       "description": "",
       "icon": null,
       "id": "m_into",
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
       "name": "m_into",
       "openActions": 0,
       "sources": 0,
@@ -11170,6 +11224,8 @@
       "description": "",
       "icon": null,
       "id": "zeta",
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
       "name": "Zeta",
       "openActions": 0,
       "sources": 1,
@@ -11184,6 +11240,8 @@
       "description": "",
       "icon": null,
       "id": "elodie",
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
       "name": "élodie",
       "openActions": 0,
       "sources": 1,
@@ -11198,6 +11256,8 @@
       "description": "",
       "icon": null,
       "id": "emile",
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
       "name": "Émile",
       "openActions": 1,
       "sources": 1,
@@ -11212,6 +11272,8 @@
       "description": "",
       "icon": null,
       "id": "offnung",
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
       "name": "Öffnung",
       "openActions": 0,
       "sources": 0,

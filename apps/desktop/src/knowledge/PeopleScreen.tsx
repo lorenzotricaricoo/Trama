@@ -203,7 +203,7 @@ function PersonDetail({
   });
   // Their confident actions, and the less certain ones folded under them (ADR 0010).
   const actions = splitByConfidence(page?.actions ?? []);
-  const folds = useFolds(focusItemId, { actions: actions.unsure });
+  const folds = useFolds(focusItemId, { actions });
 
   if (query.status === 'failed') {
     return (
@@ -313,6 +313,11 @@ function PersonDetail({
           <span>
             <b className="pj-stat-n">{open}</b>
             {t('person-stat-open-actions', { count: open })}
+            {page.lessCertainOpenActions > 0 && (
+              <span className="pj-stat-less">
+                {t('less-certain-count', { count: page.lessCertainOpenActions })}
+              </span>
+            )}
           </span>
         </div>
       </motion.header>

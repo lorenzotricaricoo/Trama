@@ -13,11 +13,14 @@ export const rise: Variants = {
 export function Tile({
   title,
   count,
+  lessCertain,
   action,
   children,
 }: {
   title: ReactNode;
   count?: string;
+  /** The count of the less certain items, quieter, beside `count`; absent when empty. */
+  lessCertain?: string;
   /** A link in the title row, such as *Write* on the notes. */
   action?: ReactNode;
   children: ReactNode;
@@ -26,9 +29,10 @@ export function Tile({
     <motion.section className="mt-tile" variants={rise}>
       <h2 className="mt-th">
         <span>{title}</span>
-        {(count !== undefined || action) && (
+        {(count !== undefined || lessCertain || action) && (
           <span className="mt-th-end">
             {count !== undefined && <span className="pj-meta">{count}</span>}
+            {lessCertain && <span className="pj-meta pj-meta-less">{lessCertain}</span>}
             {action}
           </span>
         )}

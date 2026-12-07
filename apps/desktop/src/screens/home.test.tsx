@@ -87,6 +87,7 @@ function overview(overrides: Partial<HomeOverview> = {}): HomeOverview {
   return {
     meetingsThisWeek: 4,
     openActions: 7,
+    lessCertainOpenActions: 0,
     changes: [
       {
         id: 'c1',
@@ -339,6 +340,41 @@ describe('Home (phase 2)', () => {
     expect(
       within(row).getByRole('button', { name: /Undo: New action · Maybe call the vendor/ }),
     ).toBeInTheDocument();
+  });
+
+  it('opens the less certain changes when there is no other change to show (#336)', async () => {
+    const [decision] = overview().changes;
+    core.overview = overview({
+      changes: [],
+      uncertainChanges: [
+        { ...decision!, id: 'c2', subject: 'Maybe call the vendor', itemKind: 'action' },
+      ],
+      uncertainCount: 1,
+    });
+    const { user } = showHome();
+    const changes = await screen.findByRole('region', { name: /Curator.s changes/ });
+    expect(within(changes).getByText('Maybe call the vendor')).toBeInTheDocument();
+    const heading = within(changes).getByRole('button', { name: 'Less certain · 1' });
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    await user.click(heading);
+    expect(within(changes).queryByText('Maybe call the vendor')).not.toBeInTheDocument();
+    expect(within(changes).getByRole('button', { name: '1 less certain' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  it('counts the less certain open actions beside the others, only when there are some (#336)', async () => {
+    core.overview = overview({ openActions: 0, lessCertainOpenActions: 21 });
+    showHome();
+    expect(await screen.findByText('+21 less certain')).toBeInTheDocument();
+    expect(screen.getByText('open actions')).toBeInTheDocument();
+  });
+
+  it('shows no less certain count when there is none (#336)', async () => {
+    showHome();
+    expect(await screen.findByText('meetings this week')).toBeInTheDocument();
+    expect(screen.queryByText(/less certain/)).not.toBeInTheDocument();
   });
 
   it('counts every less certain change and says when only the latest are listed', async () => {

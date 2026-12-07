@@ -283,13 +283,18 @@ others are **less certain** (#213).
   others: "12 more, less certain" (it: "Altri 12, meno certi"), with a chevron, in the
   secondary colour, with no badge and no percentage. Open, it reads "Less certain · 12"
   and the items are ordinary rows with the same controls, their text in the secondary
-  colour and their state chip muted. A list with only less certain items shows just "6
-  less certain", and no "nothing here" message.
-- **Folded by default**, each list on its own; the choice is not kept. Opening an item from
-  search or a link opens the fold that holds it.
-- **Counts** read only confident items: the header of a project's and a person's list,
-  the project and person rows, the timeline, and on Home the open actions and a project's
-  news.
+  colour and their state chip muted. A list with only less certain items starts open
+  under "Less certain · 6" (the same heading folds it), and shows no "nothing here"
+  message (#336).
+- **Folded by default**, each list on its own, except a list with no confident item,
+  which starts open; the choice is not kept. Opening an item from search or a link opens
+  the fold that holds it.
+- **Counts** of the headline numbers read only confident items: the header of a project's
+  and a person's list, the project and person rows, the timeline, and on Home the open
+  actions and a project's news. Beside each of those counts, a quieter "+14 less certain"
+  (it: "+14 meno certe"; "meno certi" for requirements) counts the less certain items in
+  force of the same list, and is absent when there are none (#336).
+  Home's changes row follows the same rule as a list: with no confident change it starts open.
 - **Home**: the curator's changes about less certain items fold under the confident ones
   in the same way, each with *Undo* (in Italian the row agrees with "modifiche": "Altre
   12, meno certe"). Home reads back until it has its six confident changes, however many

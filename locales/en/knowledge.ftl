@@ -110,6 +110,11 @@ less-certain-only = { $count } less certain
 less-certain-open = Less certain · { $count }
 # Next to a search result that is less certain.
 less-certain-hint = less certain
+# Beside a count of confident items (a card, a tile, the header of Home), when the
+# list also holds some that are less certain (#336). Never shown for none.
+less-certain-count = +{ $count } less certain
+# The same for a count of requirements (masculine in Italian).
+less-certain-count-requirements = +{ $count } less certain
 
 ## Editing a project
 

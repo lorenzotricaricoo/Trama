@@ -96,12 +96,7 @@ export default function ProjectScreen({
   const lists = page
     ? projectLists(page)
     : { decisions: noItems, requirements: noItems, actions: noItems, questions: noItems };
-  const folds = useFolds(focusItemId, {
-    decisions: lists.decisions.unsure,
-    requirements: lists.requirements.unsure,
-    actions: lists.actions.unsure,
-    questions: lists.questions.unsure,
-  });
+  const folds = useFolds(focusItemId, lists);
 
   if (query.status === 'failed') {
     return (
@@ -183,6 +178,9 @@ export default function ProjectScreen({
   const actions = lists.actions.sure;
   const questions = lists.questions.sure;
   const { counts } = page;
+  /** The quiet count of the less certain items beside a tile's, none when there are none. */
+  const lessCertain = (count: number, id = 'less-certain-count') =>
+    count > 0 ? t(id, { count }) : undefined;
   type ListKey = keyof typeof lists;
   /** The folded row of a list, and its less certain items once open. */
   const folded = (key: ListKey, row: (item: Item) => ReactNode, check = false) => {
@@ -329,7 +327,11 @@ export default function ProjectScreen({
 
         <div className="pj-grid">
           <div className="pj-col">
-            <Tile title={t('project-decisions')} count={String(counts.decisions)}>
+            <Tile
+              title={t('project-decisions')}
+              count={String(counts.decisions)}
+              lessCertain={lessCertain(counts.lessCertainDecisions)}
+            >
               {none('decisions') ? (
                 <p className="pj-none">{t('project-no-decisions')}</p>
               ) : (
@@ -339,7 +341,14 @@ export default function ProjectScreen({
                 </ul>
               )}
             </Tile>
-            <Tile title={t('project-requirements')} count={String(counts.requirements)}>
+            <Tile
+              title={t('project-requirements')}
+              count={String(counts.requirements)}
+              lessCertain={lessCertain(
+                counts.lessCertainRequirements,
+                'less-certain-count-requirements',
+              )}
+            >
               {none('requirements') ? (
                 <p className="pj-none">{t('project-no-requirements')}</p>
               ) : (
@@ -355,6 +364,7 @@ export default function ProjectScreen({
                 open: counts.openActions,
                 closed: counts.closedActions,
               })}
+              lessCertain={lessCertain(counts.lessCertainOpenActions)}
             >
               {none('actions') ? (
                 <p className="pj-none">{t('project-no-actions')}</p>
@@ -366,7 +376,11 @@ export default function ProjectScreen({
               )}
             </Tile>
             {!none('questions') && (
-              <Tile title={t('project-questions')} count={String(counts.questions)}>
+              <Tile
+                title={t('project-questions')}
+                count={String(counts.questions)}
+                lessCertain={lessCertain(counts.lessCertainQuestions)}
+              >
                 <ul className="pj-rows">
                   {questions.map(questionRow)}
                   {folded('questions', questionRow)}

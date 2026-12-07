@@ -137,6 +137,14 @@
   line-height: 1.2;
 }
 
+/* The open actions that are less certain, under the label of the count (#336). */
+.home-sumless {
+  display: block;
+  color: var(--faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
 .home-stack {
   display: flex;
   flex-direction: column;

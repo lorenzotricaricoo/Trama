@@ -61,6 +61,15 @@ fn entry_with_confidence(entry: &BriefEntry) -> String {
     }
 }
 
+/// " (+N less certain)" beside a count, nothing when there are none (#336).
+fn less_certain(count: u32) -> String {
+    if count == 0 {
+        String::new()
+    } else {
+        format!(" (+{count} less certain)")
+    }
+}
+
 /// The projects, archived ones included, by name, with their counts.
 pub fn list_projects(library: &Library) -> Result<Answer, ApiError> {
     let rows = project_rows(library)?;
@@ -78,8 +87,12 @@ pub fn list_projects(library: &Library) -> Result<Answer, ApiError> {
             line.push_str(&format!(" — {}", plain_markdown(&project.description)));
         }
         line.push_str(&format!(
-            " · {} decisions, {} open actions, {} sources",
-            row.decisions, row.open_actions, row.sources
+            " · {} decisions{}, {} open actions{}, {} sources",
+            row.decisions,
+            less_certain(row.less_certain_decisions),
+            row.open_actions,
+            less_certain(row.less_certain_open_actions),
+            row.sources
         ));
         lines.push(line);
     }

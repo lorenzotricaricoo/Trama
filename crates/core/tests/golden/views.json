@@ -187,6 +187,7 @@
         "targetKind": "item"
       }
     ],
+    "lessCertainOpenActions": 0,
     "meetingsThisWeek": 2,
     "openActions": 2,
     "people": [
@@ -546,6 +547,7 @@
         "targetKind": "item"
       }
     ],
+    "lessCertainOpenActions": 0,
     "meetingsThisWeek": 2,
     "openActions": 2,
     "people": [
@@ -891,6 +893,7 @@
       "aliases": [],
       "id": "me",
       "isMe": true,
+      "lessCertainOpenActions": 0,
       "mentions": 0,
       "name": "Sara Conti",
       "openActions": 0,
@@ -902,6 +905,7 @@
       ],
       "id": "giulia",
       "isMe": false,
+      "lessCertainOpenActions": 0,
       "mentions": 2,
       "name": "Giulia Rossi",
       "openActions": 1,
@@ -911,6 +915,7 @@
       "aliases": [],
       "id": "marco",
       "isMe": false,
+      "lessCertainOpenActions": 0,
       "mentions": 1,
       "name": "Marco Bassi",
       "openActions": 1,
@@ -920,6 +925,7 @@
       "aliases": [],
       "id": "unrelated",
       "isMe": false,
+      "lessCertainOpenActions": 0,
       "mentions": 0,
       "name": "Unrelated",
       "openActions": 0,
@@ -1626,6 +1632,7 @@
       }
     ],
     "history": 9,
+    "lessCertainOpenActions": 0,
     "meetings": 2,
     "mentions": [
       {
@@ -1727,6 +1734,7 @@
       }
     ],
     "history": 9,
+    "lessCertainOpenActions": 0,
     "meetings": 2,
     "mentions": [
       {
@@ -1845,6 +1853,7 @@
       }
     ],
     "history": 3,
+    "lessCertainOpenActions": 0,
     "meetings": 2,
     "mentions": [
       {
@@ -1936,6 +1945,7 @@
       }
     ],
     "history": 3,
+    "lessCertainOpenActions": 0,
     "meetings": 0,
     "mentions": [],
     "notes": [],
@@ -1974,6 +1984,7 @@
   "person_page:unrelated": {
     "actions": [],
     "history": 1,
+    "lessCertainOpenActions": 0,
     "meetings": 0,
     "mentions": [],
     "notes": [],
@@ -3307,6 +3318,10 @@
     "counts": {
       "closedActions": 1,
       "decisions": 1,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 1,
       "openActions": 1,
       "questions": 1,
       "requirements": 1
@@ -3635,6 +3650,10 @@
     "counts": {
       "closedActions": 0,
       "decisions": 0,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 0,
       "openActions": 0,
       "questions": 0,
       "requirements": 0
@@ -3693,6 +3712,10 @@
     "counts": {
       "closedActions": 0,
       "decisions": 0,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 0,
       "openActions": 0,
       "questions": 0,
       "requirements": 0
@@ -3739,6 +3762,10 @@
     "counts": {
       "closedActions": 1,
       "decisions": 1,
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
+      "lessCertainQuestions": 0,
+      "lessCertainRequirements": 1,
       "openActions": 1,
       "questions": 1,
       "requirements": 1
@@ -4074,6 +4101,8 @@
       "description": "",
       "icon": "globe-hemisphere-west",
       "id": "atlas",
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
       "name": "Atlas",
       "openActions": 1,
       "sources": 2,
@@ -4088,6 +4117,8 @@
       "description": "",
       "icon": null,
       "id": "old",
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
       "name": "Old archive",
       "openActions": 0,
       "sources": 1,
@@ -4102,6 +4133,8 @@
       "description": "",
       "icon": null,
       "id": "quiet",
+      "lessCertainDecisions": 0,
+      "lessCertainOpenActions": 0,
       "name": "Quiet",
       "openActions": 0,
       "sources": 0,

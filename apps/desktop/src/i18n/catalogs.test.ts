@@ -32,6 +32,15 @@ describe('createTranslate', () => {
     expect(t('home-less-certain-listed', { count: 100 })).toBe('Mostrate le 100 più recenti');
   });
 
+  it('counts the less certain items beside a count: feminine, masculine for requirements', () => {
+    // #336
+    const t = createTranslate(createBundle('it'));
+    expect(t('less-certain-count', { count: 14 })).toBe('+14 meno certe');
+    expect(t('less-certain-count-requirements', { count: 14 })).toBe('+14 meno certi');
+    const en = createTranslate(createBundle('en'));
+    expect(en('less-certain-count', { count: 14 })).toBe('+14 less certain');
+  });
+
   it('makes the failures of the trash agree with a meeting or a note in Italian', () => {
     const t = createTranslate(createBundle('it'));
     expect(t('trash-failed', { kind: 'meeting', code: 'io' })).toBe(

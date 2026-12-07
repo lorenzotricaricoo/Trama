@@ -156,6 +156,12 @@
   white-space: nowrap;
 }
 
+/* The count of the less certain items beside the one of a tile (#336). */
+.pj-meta.pj-meta-less {
+  color: var(--faint);
+  font-size: 10.5px;
+}
+
 .pj-none {
   margin: 2px 0 4px;
   color: var(--mute);

@@ -85,10 +85,20 @@ export function ProjectsScreen({
                       <span>
                         <b className="pj-stat-n">{project.decisions}</b>
                         {t('projects-stat-decisions', { count: project.decisions })}
+                        {project.lessCertainDecisions > 0 && (
+                          <span className="pj-stat-less">
+                            {t('less-certain-count', { count: project.lessCertainDecisions })}
+                          </span>
+                        )}
                       </span>
                       <span>
                         <b className="pj-stat-n">{project.openActions}</b>
                         {t('projects-stat-open-actions', { count: project.openActions })}
+                        {project.lessCertainOpenActions > 0 && (
+                          <span className="pj-stat-less">
+                            {t('less-certain-count', { count: project.lessCertainOpenActions })}
+                          </span>
+                        )}
                       </span>
                       <span>
                         <b className="pj-stat-n">{project.sources}</b>

@@ -22,19 +22,20 @@ export function splitByConfidence<T extends Pick<Item, 'confident'>>(
 }
 
 /**
- * Which lists of a page show their less certain items: folded by default, for this visit
- * only. The list holding a less certain item the command bar found is open, so the item
- * can be shown, until the user folds it again.
+ * Which lists of a page show their less certain items, for this visit only. They are
+ * folded under the confident ones, except in a list with no confident item (#336): it
+ * starts open, or the page would read as empty. The list holding a less certain item the
+ * command bar found is open too, so the item can be shown. The user can fold any of them.
  */
 export function useFolds<K extends string>(
   focusItemId: string | undefined,
-  unsure: Partial<Record<K, readonly Pick<Item, 'id'>[]>>,
+  lists: Partial<Record<K, { sure: readonly unknown[]; unsure: readonly Pick<Item, 'id'>[] }>>,
 ) {
   // What the user chose for each list; a list they did not touch follows the search.
   const [chosen, setChosen] = useState<Partial<Record<K, boolean>>>({});
   const found = focusItemId
-    ? (Object.keys(unsure) as K[]).find((key) =>
-        unsure[key]?.some((item) => item.id === focusItemId),
+    ? (Object.keys(lists) as K[]).find((key) =>
+        lists[key]?.unsure.some((item) => item.id === focusItemId),
       )
     : undefined;
   // Another item found opens its list again, whatever was chosen before.
@@ -43,7 +44,11 @@ export function useFolds<K extends string>(
     setSeen(focusItemId);
     setChosen({});
   }
-  const isOpen = (key: K) => chosen[key] ?? key === found;
+  const alone = (key: K) => {
+    const list = lists[key];
+    return list !== undefined && list.sure.length === 0 && list.unsure.length > 0;
+  };
+  const isOpen = (key: K) => chosen[key] ?? (key === found || alone(key));
   return {
     isOpen,
     toggle: (key: K) => setChosen((current) => ({ ...current, [key]: !isOpen(key) })),

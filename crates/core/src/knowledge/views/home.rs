@@ -67,6 +67,9 @@ pub struct Home {
     /// Meetings that took place since the start of the week (local, sent by the window).
     pub meetings_this_week: u32,
     pub open_actions: u32,
+    /// Open actions that are not confident (#336), shown beside `open_actions` when
+    /// above zero.
+    pub less_certain_open_actions: u32,
     /// The curator's latest changes in place, newest first, but those about an item that
     /// is not confident.
     pub changes: Vec<HistoryEntry>,
@@ -225,6 +228,7 @@ pub fn home(library: &Library, week_start: Timestamp, now: Timestamp) -> Result<
         ..ItemFilter::default()
     })?;
     let open_actions = confident_items(library, open.iter().map(|entry| &entry.item))?.len() as u32;
+    let less_certain_open_actions = open.len() as u32 - open_actions;
 
     // Newest first: the confident changes up to the tile's length, read page after page
     // until there are enough or the history ends, and the changes about less certain
@@ -258,6 +262,7 @@ pub fn home(library: &Library, week_start: Timestamp, now: Timestamp) -> Result<
     Ok(Home {
         meetings_this_week,
         open_actions,
+        less_certain_open_actions,
         changes: entries(library, &sure)?,
         uncertain_changes: entries(library, &unsure)?,
         uncertain_count: unsure_count,

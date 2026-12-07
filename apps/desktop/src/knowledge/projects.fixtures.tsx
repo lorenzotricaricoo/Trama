@@ -101,6 +101,8 @@ function listed(items: readonly Item[]): Pick<ProjectPage, 'lists' | 'counts'> {
   const sure = items.filter((i) => i.confident);
   const count = (kind: Item['kind']) => sure.filter((i) => i.kind === kind).length;
   const open = sure.filter((i) => i.kind === 'action' && i.state === 'open').length;
+  const unsure = items.filter((i) => !i.confident);
+  const lessCertain = (kind: Item['kind']) => unsure.filter((i) => i.kind === kind).length;
   return {
     lists: {
       decisions: of('decision'),
@@ -114,6 +116,11 @@ function listed(items: readonly Item[]): Pick<ProjectPage, 'lists' | 'counts'> {
       openActions: open,
       closedActions: count('action') - open,
       questions: count('openQuestion'),
+      lessCertainDecisions: lessCertain('decision'),
+      lessCertainRequirements: lessCertain('requirement'),
+      lessCertainOpenActions: unsure.filter((i) => i.kind === 'action' && i.state === 'open')
+        .length,
+      lessCertainQuestions: lessCertain('openQuestion'),
     },
   };
 }
@@ -190,6 +197,8 @@ export const HOSTING: ProjectRow = {
   aliases: [],
   decisions: 1,
   openActions: 0,
+  lessCertainDecisions: 0,
+  lessCertainOpenActions: 0,
   sources: 2,
 };
 
@@ -246,7 +255,17 @@ export function renderProject(props: Partial<Parameters<typeof ProjectScreen>[0]
     <I18nProvider locale="en">
       <ProjectScreen
         projectId="atlas"
-        projects={[{ ...ATLAS, decisions: 1, openActions: 1, sources: 2 }, HOSTING]}
+        projects={[
+          {
+            ...ATLAS,
+            decisions: 1,
+            openActions: 1,
+            lessCertainDecisions: 0,
+            lessCertainOpenActions: 0,
+            sources: 2,
+          },
+          HOSTING,
+        ]}
         {...handlers}
         {...props}
       />

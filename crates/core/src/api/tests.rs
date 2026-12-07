@@ -299,6 +299,55 @@ fn list_projects_gives_each_project_with_its_id_and_counts() {
     assert_noted(&answer);
 }
 
+/// #336: the less certain items are counted beside the others, only when there are some.
+#[test]
+fn list_projects_counts_the_less_certain_items_apart_when_there_are_some() {
+    let f = fixture();
+    let line = |library: &Library| {
+        let answer = ok(library, "list_projects", Value::Null);
+        answer
+            .text
+            .lines()
+            .find(|line| line.starts_with("- Atlas"))
+            .unwrap()
+            .to_string()
+    };
+    let before = line(&f.library);
+    assert!(before.contains("1 decisions, "), "{before}");
+    assert!(!before.contains("less certain"), "{before}");
+
+    let mut library = f.library;
+    let (meeting, quotes) = add_meeting(&mut library, f.project, 3_000_000, &["Maybe SMS"]);
+    let version = library.current_version(meeting).unwrap().unwrap();
+    let run = library
+        .start_curation(version.id, None, "claude-haiku-5-5", "test")
+        .unwrap()
+        .id;
+    for kind in ["decision", "action", "action"] {
+        library
+            .apply_change(
+                NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Item,
+                    fields(json!({"kind": kind, "text": format!("Maybe {kind}"),
+                                  "project_id": f.project.to_string()})),
+                )
+                .with_evidence(quotes.clone())
+                .from_curation(run, 0.4),
+            )
+            .unwrap();
+    }
+    let after = line(&library);
+    assert!(after.contains("1 decisions (+1 less certain), "), "{after}");
+    assert!(
+        after.contains("open actions (+2 less certain), "),
+        "{after}"
+    );
+    let answer = ok(&library, "list_projects", Value::Null);
+    assert_eq!(answer.data["projects"][0]["lessCertainDecisions"], 1);
+    assert_eq!(answer.data["projects"][0]["lessCertainOpenActions"], 2);
+}
+
 #[test]
 fn project_brief_is_the_core_brief() {
     let f = fixture();

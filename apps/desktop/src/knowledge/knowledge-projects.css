@@ -140,7 +140,8 @@
 
 .pj-stats {
   display: flex;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 8px 20px;
   margin-top: auto;
   padding-top: 10px;
   border-top: 1px solid var(--line);
@@ -160,6 +161,15 @@
   letter-spacing: -0.01em;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
+}
+
+/* The less certain items beside a count (#336): quieter than the number and its label,
+   and absent when there are none. */
+.pj-stat-less {
+  color: var(--faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* ---------- Project page */

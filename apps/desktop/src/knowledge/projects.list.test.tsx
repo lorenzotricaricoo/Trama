@@ -46,6 +46,47 @@ describe('Projects list', () => {
     expect(onOpenProject).toHaveBeenCalledWith('hosting');
   });
 
+  it('counts the less certain items beside a card count, only when there are some (#336)', () => {
+    render(
+      <I18nProvider locale="en">
+        <ProjectsScreen
+          projects={[
+            {
+              ...HOSTING,
+              decisions: 0,
+              openActions: 0,
+              lessCertainDecisions: 14,
+              lessCertainOpenActions: 1,
+            },
+            { ...HOSTING, id: 'quiet', name: 'Quiet one' },
+          ]}
+          onOpenProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    const card = screen.getByRole('row', { name: 'Hosting move' });
+    expect(
+      within(card)
+        .getAllByText(/less certain/)
+        .map((n) => n.textContent),
+    ).toEqual(['+14 less certain', '+1 less certain']);
+    expect(
+      within(screen.getByRole('row', { name: 'Quiet one' })).queryByText(/less certain/),
+    ).toBeNull();
+  });
+
+  it('counts the less certain items in Italian, feminine for decisions and actions (#336)', () => {
+    render(
+      <I18nProvider locale="it">
+        <ProjectsScreen
+          projects={[{ ...HOSTING, lessCertainDecisions: 3 }]}
+          onOpenProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByText('+3 meno certe')).toBeInTheDocument();
+  });
+
   it('explains where projects come from when there are none', () => {
     render(
       <I18nProvider locale="it">

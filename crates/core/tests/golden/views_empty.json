@@ -1,6 +1,7 @@
 {
   "home": {
     "changes": [],
+    "lessCertainOpenActions": 0,
     "meetingsThisWeek": 0,
     "openActions": 0,
     "people": [],
@@ -13,6 +14,7 @@
   "person_page:me": {
     "actions": [],
     "history": 0,
+    "lessCertainOpenActions": 0,
     "meetings": 0,
     "mentions": [],
     "notes": [],

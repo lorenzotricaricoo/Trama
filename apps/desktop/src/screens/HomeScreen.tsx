@@ -295,7 +295,14 @@ export function HomeScreen({
               <dd className="home-sumn">{overview.meetingsThisWeek}</dd>
             </div>
             <div>
-              <dt>{t('home-sum-actions', { count: overview.openActions })}</dt>
+              <dt>
+                {t('home-sum-actions', { count: overview.openActions })}
+                {overview.lessCertainOpenActions > 0 && (
+                  <span className="home-sumless">
+                    {t('less-certain-count', { count: overview.lessCertainOpenActions })}
+                  </span>
+                )}
+              </dt>
               <dd className="home-sumn">{overview.openActions}</dd>
             </div>
             {doubts !== null && (
@@ -607,7 +614,10 @@ const ChangesTile = memo(function ChangesTile({
   const { t } = useI18n();
   const format = useSourceFormat();
   const { busy, run } = useBusyRows();
-  const [open, setOpen] = useState(false);
+  // Folded under the latest changes; open when there is nothing else to show (#336), until
+  // the user folds it.
+  const [chosen, setChosen] = useState<boolean>();
+  const open = chosen ?? (changes !== null && changes.length === 0 && uncertainCount > 0);
   const row = (entry: HistoryEntry, unsure: boolean) => {
     const tag = historyTag(t, entry);
     const what = entry.subject ? `${tag} · ${entry.subject}` : tag;
@@ -654,7 +664,7 @@ const ChangesTile = memo(function ChangesTile({
               count={uncertainCount}
               alone={changes.length === 0}
               open={open}
-              onToggle={() => setOpen((value) => !value)}
+              onToggle={() => setChosen(!open)}
               of="changes"
             />
             {open && uncertain.map((entry) => row(entry, true))}

@@ -108,6 +108,7 @@ const GIULIA_PAGE: PersonPage = {
       confident: true,
     },
   ],
+  lessCertainOpenActions: 0,
   mentions: [
     {
       sourceId: 'review',
@@ -351,6 +352,37 @@ describe('People', () => {
       'aria-expanded',
       'true',
     );
+  });
+
+  it('opens their actions when none is confident, and counts them beside the header (#336)', async () => {
+    const unsure = (id: string, text: string) => ({
+      ...GIULIA_PAGE.actions[0]!,
+      id,
+      text,
+      confident: false,
+    });
+    core.pages = {
+      ...core.pages,
+      giulia: {
+        ...GIULIA_PAGE,
+        actions: [unsure('u1', 'Maybe call Paolo'), unsure('u2', 'Maybe book')],
+        lessCertainOpenActions: 2,
+      },
+    };
+    const { user } = renderPeople();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    expect(within(tile).getByText('Maybe call Paolo').closest('li')).toHaveAttribute('data-unsure');
+    const heading = within(tile).getByRole('button', { name: 'Less certain · 2' });
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('+2 less certain')).toBeInTheDocument();
+    await user.click(heading);
+    expect(within(tile).queryByText('Maybe call Paolo')).not.toBeInTheDocument();
+  });
+
+  it('says nothing of less certain actions when she has none (#336)', async () => {
+    renderPeople();
+    await screen.findByRole('heading', { name: /Actions/ });
+    expect(screen.queryByText(/less certain/)).not.toBeInTheDocument();
   });
 
   it('opens the fold of a less certain action the search found (ADR 0010)', async () => {

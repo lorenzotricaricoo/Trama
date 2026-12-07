@@ -9,6 +9,14 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Fixed
 
+- The library no longer looks empty when the curator is not sure of what it found
+  ([#336](https://github.com/lorenzotricaricoo/Trama/issues/336)). Items below the
+  curator's threshold were left out of every count, so Home, the Projects list and the
+  tiles of a project page could read 0 decisions and 0 open actions over hundreds of
+  items. Each count now has the count of the less certain items beside it, quieter
+  ("+14 less certain"), and a list with no confident item shows its less certain items
+  open instead of one folded row. The curator and its threshold are unchanged.
+
 - A meeting or note that belongs to several projects no longer leaves its decisions,
   actions, requirements and open questions on no project
   ([#335](https://github.com/lorenzotricaricoo/Trama/issues/335)). This happened when you
