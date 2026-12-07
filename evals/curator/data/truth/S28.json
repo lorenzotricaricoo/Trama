@@ -1,0 +1,554 @@
+{
+  "id": "S28",
+  "type": "meeting",
+  "date": "2026-11-27",
+  "file": "sources/S28.md",
+  "projects": [
+    "marea"
+  ],
+  "hard_cases": [
+    "shaped like machine-transcribed speech (#336), 55 minutes: about 17 words per line, a third of the lines under five words, a fifth without final punctuation, sentences cut across lines, repeated words ('è è', 'di di'), fillers, words misrecognised ('giob' for job, 'data were house', 'go life', 'ma rea', 'dash board', 'back up', 'Luca Gallo', 'Valentina Rita')",
+    "one 'Altri' track with seven people (Paolo, Marco, Tommaso, Silvia, Luca, Valentina and Nicola of Data Piana); owners are often told only by who was asked ('Tommaso la categoria nei ticket chi la crea?' then 'La creo io') or by the final recap",
+    "clear items said plainly despite the speech (the shutdown on 29 January, the service desk as first level, the monthly reconciliation, the 45 licences, training in person) next to uncertain ones: a tentative decision ('Mah, ok, proviamo'), a decision with a doubt left ('Mah, va bene, vediamo'), an action nobody takes ('Poi vediamo chi'), vague requirements (faster on the phone, short training)",
+    "a recap at the end that repeats most actions in fewer words: the same items, not new ones (no recap fields: the recap lines differ in wording from the items)",
+    "long small talk (the coffee machine, snow, the train strike, the Black Friday numbers, Lanzarote, the project dinner), an idea dropped (a chat over the dashboard) and a budget question pushed to the committee, none of them items"
+  ],
+  "entities": {
+    "people": [
+      {
+        "name": "Paolo Greco",
+        "aliases": [
+          "Paolo"
+        ],
+        "role": "Direttore finanziario e sponsor del progetto",
+        "role_keywords": [
+          "finanziario"
+        ],
+        "evidence": "ci sono Paolo Greco che è il direttore finanziario"
+      },
+      {
+        "name": "Marco Ricci",
+        "aliases": [
+          "Marco"
+        ],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Ciao, Marco qui."
+      },
+      {
+        "name": "Tommaso Rinaldi",
+        "aliases": [
+          "Tommaso"
+        ],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Tommaso Rinaldi dell'IT"
+      },
+      {
+        "name": "Silvia Testa",
+        "aliases": [
+          "Silvia"
+        ],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Silvia Testa del controllo di gestione"
+      },
+      {
+        "name": "Luca Galli",
+        "aliases": [
+          "Luca",
+          "Luca Gallo"
+        ],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Galli. Luca Galli."
+      },
+      {
+        "name": "Valentina Riva",
+        "aliases": [
+          "Valentina",
+          "Valentina Rita"
+        ],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "Ciao Valentina Rita, tranquilla."
+      },
+      {
+        "name": "Nicola",
+        "aliases": [],
+        "role": null,
+        "role_keywords": [],
+        "evidence": "sono Nicola di di Data Piana"
+      },
+      {
+        "name": "Davide",
+        "aliases": [],
+        "role": null,
+        "role_keywords": [],
+        "optional": true,
+        "evidence": "Quello dove ci siamo io, Marco e Davide"
+      },
+      {
+        "name": "Fabrizio",
+        "aliases": [],
+        "role": null,
+        "role_keywords": [],
+        "optional": true,
+        "evidence": "uno dei miei, Fabrizio"
+      }
+    ],
+    "decisions": [
+      {
+        "id": "S28-d1",
+        "text": "Il vecchio data warehouse si spegne venerdì 29 gennaio 2027",
+        "keywords": [
+          "vecchio",
+          "gennaio"
+        ],
+        "date": "2026-11-27",
+        "reason": "il contratto del server scade il 31 gennaio e il rinnovo è annuale",
+        "supersedes": null,
+        "evidence": "Allora il ventinove gennaio si spegne, il data were house vecchio, e non se ne parla più."
+      },
+      {
+        "id": "S28-d2",
+        "text": "Il primo livello di supporto su Marea è il service desk dell'IT, con una categoria Marea nei ticket; il secondo livello è Marco",
+        "keywords": [
+          "service desk"
+        ],
+        "date": "2026-11-27",
+        "reason": "le domande arrivano a tutti per canali diversi e così non regge",
+        "supersedes": null,
+        "evidence": "Quindi il primo livello di supporto su Marea è è il service desk dell'IT"
+      },
+      {
+        "id": "S28-d3",
+        "text": "La quadratura mensile tra contabilità e piattaforma si fa il terzo giorno lavorativo del mese",
+        "keywords": [
+          "quadratura"
+        ],
+        "date": "2026-11-27",
+        "reason": "adesso i numeri si controllano solo quando qualcuno si lamenta",
+        "supersedes": null,
+        "evidence": "Quindi la quadratura mensile tra contabilità e piattaforma si fa il terzo giorno lavorativo del mese."
+      },
+      {
+        "id": "S28-d4",
+        "text": "Le licenze passano da 30 a 45 dal primo gennaio",
+        "keywords": [
+          "licenze"
+        ],
+        "date": "2026-11-27",
+        "reason": "il magazzino da lunedì e i commerciali spagnoli a gennaio",
+        "supersedes": null,
+        "evidence": "Ok le quarantacinque licenze le approvo, dal primo gennaio"
+      },
+      {
+        "id": "S28-d5",
+        "text": "La formazione del personale di magazzino si fa in presenza a gennaio, nella sala riunioni del deposito, a gruppi di sei o sette",
+        "keywords": [
+          "formazione",
+          "presenza"
+        ],
+        "date": "2026-11-27",
+        "reason": "le sessioni online con il magazzino non funzionano",
+        "supersedes": null,
+        "evidence": "Quindi la formazione per il personale di magazzino si fa in presenza a gennaio"
+      },
+      {
+        "id": "S28-d6",
+        "text": "Le dashboard per la consociata spagnola restano in italiano almeno fino a marzo",
+        "keywords": [
+          "italiano"
+        ],
+        "date": "2026-11-27",
+        "reason": "sono tre persone e l'italiano lo leggono",
+        "supersedes": null,
+        "evidence": "Io direi che le dashboard per la consociata spagnola restano in italiano almeno fino a marzo, poi vediamo."
+      },
+      {
+        "id": "S28-d7",
+        "text": "Fino a fine gennaio niente richieste di dashboard nuove, solo i bug; le urgenze le porta Paolo",
+        "keywords": [
+          "bug"
+        ],
+        "date": "2026-11-27",
+        "reason": "se no il vecchio non si spegne mai",
+        "supersedes": null,
+        "evidence": "Fino a fine gennaio niente dashboard nuove, solo i bug"
+      }
+    ],
+    "actions": [
+      {
+        "id": "S28-a1",
+        "text": "Creare la categoria Marea nei ticket del service desk",
+        "keywords": [
+          "categoria"
+        ],
+        "owner": "Tommaso Rinaldi",
+        "status": "open",
+        "due_on": "2026-11-30",
+        "evidence": "Entro lunedì la categoria Marea c'è"
+      },
+      {
+        "id": "S28-a2",
+        "text": "Mandare agli utenti la mail con le istruzioni per aprire i ticket e il link al modulo",
+        "keywords": [
+          "mail",
+          "utenti"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "due_on": "2026-11-30",
+        "evidence": "la mando lunedì mattina prima delle nove"
+      },
+      {
+        "id": "S28-a3",
+        "text": "Configurare la mail di alert se il job notturno fallisce",
+        "keywords": [
+          "alert"
+        ],
+        "owner": "Tommaso Rinaldi",
+        "status": "open",
+        "due_on": "2026-12-02",
+        "evidence": "La mail di alert la configuro io entro mercoledì"
+      },
+      {
+        "id": "S28-a4",
+        "text": "Scrivere il runbook del job notturno (cosa fare se fallisce, come si rilancia, dove sono i log)",
+        "keywords": [
+          "runbook"
+        ],
+        "owner": "Marco Ricci",
+        "status": "open",
+        "due_on": "2026-12-18",
+        "evidence": "scrivo il runbook del giob notturno"
+      },
+      {
+        "id": "S28-a5",
+        "text": "Mandare il preventivo per le quindici licenze in più",
+        "keywords": [
+          "preventivo"
+        ],
+        "owner": "Nicola",
+        "status": "open",
+        "due_on": "2026-12-02",
+        "evidence": "Il preventivo per le quindici licenze in più ve lo mando entro mercoledì"
+      },
+      {
+        "id": "S28-a6",
+        "text": "Verificare se il backup giornaliero include i log di accesso degli utenti",
+        "keywords": [
+          "log di accesso",
+          "backup"
+        ],
+        "owner": "Nicola",
+        "status": "open",
+        "evidence": "Credo solo i dati, ma verifico e vi faccio sapere."
+      },
+      {
+        "id": "S28-a7",
+        "text": "Preparare l'archivio del vecchio data warehouse",
+        "keywords": [
+          "archivio"
+        ],
+        "owner": "Tommaso Rinaldi",
+        "status": "open",
+        "due_on": [
+          "2027-01-22",
+          null
+        ],
+        "evidence": "l'archivio del vecchio lo preparo la settimana prima dello spegnimento"
+      },
+      {
+        "id": "S28-a8",
+        "text": "Avvisare la consociata spagnola che il vecchio si spegne il 29 gennaio",
+        "keywords": [
+          "spagnola"
+        ],
+        "owner": null,
+        "status": "open",
+        "evidence": "Sì bisogna avvisare la consociata spagnola"
+      },
+      {
+        "id": "S28-a9",
+        "text": "Chiedere al direttore di Madrid se servono le dashboard in spagnolo",
+        "keywords": [
+          "Madrid"
+        ],
+        "owner": "Paolo Greco",
+        "status": "open",
+        "evidence": "Lo chiedo io al direttore di Madrid se servono le dashboard in spagnolo"
+      },
+      {
+        "id": "S28-a10",
+        "text": "Proporre due date per la formazione del magazzino",
+        "keywords": [
+          "date"
+        ],
+        "owner": "Luca Galli",
+        "status": "open",
+        "due_on": "2026-12-04",
+        "evidence": "Vi propongo due date entro venerdì prossimo"
+      },
+      {
+        "id": "S28-a11",
+        "text": "Prenotare la sala del deposito per la formazione",
+        "keywords": [
+          "sala"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "evidence": "E io allora prenoto la sala del deposito appena Luca mi manda le date"
+      },
+      {
+        "id": "S28-a12",
+        "text": "Mandare l'elenco dei commerciali che non hanno fatto la formazione",
+        "keywords": [
+          "elenco",
+          "commerciali"
+        ],
+        "owner": "Valentina Riva",
+        "status": "open",
+        "due_on": "2026-11-30",
+        "evidence": "l'elenco dei commerciali che non hanno fatto la formazione te lo mando lunedì"
+      },
+      {
+        "id": "S28-a13",
+        "text": "Fare la prima quadratura sui numeri di dicembre",
+        "keywords": [
+          "quadratura"
+        ],
+        "owner": "Silvia Testa",
+        "status": "open",
+        "due_on": "2027-01-08",
+        "evidence": "E la prima la faccio io sui numeri di dicembre"
+      },
+      {
+        "id": "S28-a14",
+        "text": "Guardare la differenza delle provvigioni tra il vecchio e il nuovo",
+        "keywords": [
+          "provvigioni"
+        ],
+        "owner": "Marco Ricci",
+        "status": "open",
+        "due_on": [
+          "2026-12-04",
+          null
+        ],
+        "evidence": "La differenza delle provvigioni la guardo io la settimana prossima"
+      },
+      {
+        "id": "S28-a15",
+        "text": "Verificare con i capi deposito chi deve accedere alle dashboard di magazzino e mandare la lista a Tommaso",
+        "keywords": [
+          "capi deposito"
+        ],
+        "owner": "Luca Galli",
+        "status": "open",
+        "due_on": "2026-12-02",
+        "evidence": "lo verifico con i capi deposito entro mercoledì e mando la lista a Tommaso"
+      },
+      {
+        "id": "S28-a16",
+        "text": "Aggiornare il piano del progetto con le date di gennaio e mandarlo a Paolo",
+        "keywords": [
+          "piano"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "due_on": "2026-12-02",
+        "evidence": "E io aggiorno il piano del progetto con le date di gennaio e lo mando a Paolo entro mercoledì"
+      },
+      {
+        "id": "S28-a17",
+        "text": "Fare un'ora di formazione sulla piattaforma ai ragazzi del service desk",
+        "keywords": [
+          "service desk"
+        ],
+        "owner": null,
+        "status": "open",
+        "optional": true,
+        "evidence": "Sì, un'ora gliela faccio io, non è un problema, anche martedì."
+      },
+      {
+        "id": "S28-a18",
+        "text": "Preparare i numeri del costo di quest'anno per il comitato",
+        "keywords": [
+          "costo"
+        ],
+        "owner": "Io",
+        "status": "open",
+        "optional": true,
+        "evidence": "Comunque ti preparo i numeri del costo di di quest'anno"
+      },
+      {
+        "id": "S28-a19",
+        "text": "Creare i gruppi di accesso per i depositi",
+        "keywords": [
+          "gruppi"
+        ],
+        "owner": "Tommaso Rinaldi",
+        "status": "open",
+        "optional": true,
+        "evidence": "Ok, poi io faccio i gruppi."
+      },
+      {
+        "id": "S28-a20",
+        "text": "Mandare l'indirizzo del gruppo dati per l'alert",
+        "keywords": [
+          "indirizzo"
+        ],
+        "owner": null,
+        "status": "open",
+        "optional": true,
+        "evidence": "Te lo mando io l'indirizzo, è il gruppo dati."
+      },
+      {
+        "id": "S28-a21",
+        "text": "Mandare i numeri del supporto premium insieme al preventivo",
+        "keywords": [
+          "premium"
+        ],
+        "owner": "Nicola",
+        "status": "open",
+        "optional": true,
+        "evidence": "Ok, ve li mando insieme al preventivo."
+      },
+      {
+        "id": "S28-a22",
+        "text": "Chiudere i codici doppi rimasti sui ricambi",
+        "keywords": [
+          "codici"
+        ],
+        "owner": "Luca Galli",
+        "status": "open",
+        "optional": true,
+        "evidence": "Li chiudo la settimana prossima con calma"
+      }
+    ],
+    "requirements": [
+      {
+        "text": "I ticket di Marea vanno presi in carico entro un giorno lavorativo, come gli altri",
+        "keywords": [
+          "giorno lavorativo"
+        ],
+        "vague": false,
+        "evidence": "i ticket vanno presi in carico entro un giorno lavorativo"
+      },
+      {
+        "text": "Se il job notturno fallisce deve partire una mail di alert a Marco e Tommaso entro le sei del mattino",
+        "keywords": [
+          "sei"
+        ],
+        "vague": false,
+        "evidence": "deve partire una mail di alert a me e a Tommaso entro le sei del mattino"
+      },
+      {
+        "text": "I dati del vecchio data warehouse vanno conservati per dieci anni anche dopo lo spegnimento",
+        "keywords": [
+          "dieci anni"
+        ],
+        "vague": false,
+        "evidence": "vanno conservati per dieci anni anche dopo lo spegnimento"
+      },
+      {
+        "text": "L'archivio deve restare consultabile in sola lettura dal controllo di gestione",
+        "keywords": [
+          "sola lettura"
+        ],
+        "vague": false,
+        "evidence": "L'archivio deve restare consultabile in sola lettura dal controllo di di gestione"
+      },
+      {
+        "text": "Ogni dashboard deve indicare in pagina l'owner del dato, nome e reparto",
+        "keywords": [
+          "owner"
+        ],
+        "vague": false,
+        "evidence": "Ogni dashboard deve indicare in pagina chi è è l'owner del dato"
+      },
+      {
+        "text": "Le dashboard devono essere più veloci da telefono",
+        "keywords": [
+          "telefono"
+        ],
+        "vague": true,
+        "evidence": "Devono essere più veloci da telefono"
+      },
+      {
+        "text": "La formazione per il magazzino deve essere breve e pratica",
+        "keywords": [
+          "breve"
+        ],
+        "vague": true,
+        "evidence": "Deve essere breve, la formazione."
+      },
+      {
+        "text": "Prima del 29 gennaio deve essere tutto migrato, anche i report di Silvia",
+        "keywords": [
+          "migrato"
+        ],
+        "vague": false,
+        "optional": true,
+        "evidence": "Però prima del ventinove deve essere tutto migrato"
+      },
+      {
+        "text": "Un capo deposito non deve vedere i dati degli altri depositi",
+        "keywords": [
+          "depositi"
+        ],
+        "vague": false,
+        "optional": true,
+        "evidence": "Bergamo non deve vedere Verona e viceversa"
+      }
+    ],
+    "open_questions": [
+      {
+        "text": "Chi copre la reperibilità sul job notturno tra il 24 dicembre e il 6 gennaio?",
+        "keywords": [
+          "reperibilità"
+        ],
+        "evidence": "E quindi chi copre la reperibilità sul giob notturno tra il ventiquattro dicembre e il sei gennaio?"
+      },
+      {
+        "text": "Conviene comprare il supporto premium di Data Piana?",
+        "keywords": [
+          "premium"
+        ],
+        "evidence": "Conviene comprare il supporto premium o no, adesso non lo so"
+      },
+      {
+        "text": "Le provvigioni nella nuova piattaforma si calcolano sul fatturato o sull'incassato?",
+        "keywords": [
+          "incassato"
+        ],
+        "evidence": "le calcoliamo sul fatturato o sull'incassato?"
+      },
+      {
+        "text": "Chi è la persona di riferimento del commerciale che mette in fila le richieste?",
+        "keywords": [
+          "riferimento"
+        ],
+        "optional": true,
+        "evidence": "dal commerciale ci vorrebbe una persona di riferimento che le mette in fila"
+      },
+      {
+        "text": "L'alert va mandato anche via SMS?",
+        "keywords": [
+          "SMS"
+        ],
+        "optional": true,
+        "evidence": "Ma una mail o anche un SMS?"
+      },
+      {
+        "text": "A fine gennaio si fa una retrospettiva del progetto?",
+        "keywords": [
+          "retrospettiva"
+        ],
+        "optional": true,
+        "evidence": "E poi a fine gennaio una retrospettiva del progetto la facciamo?"
+      }
+    ]
+  }
+}

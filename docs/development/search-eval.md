@@ -84,7 +84,9 @@ unanswerable ones bring back. It takes a few seconds.
 ## Numbers
 
 39 questions on 26 sources, 216 items, 29 people and 4 projects. The last four columns are
-the baseline with the links.
+the baseline with the links. These were measured before S27 and S28 were added
+([#336](https://github.com/lorenzotricaricoo/Trama/issues/336)); with them the library holds
+28 sources, 262 items and 31 people, and the `report` test prints the new numbers.
 
 ### Question as typed
 
