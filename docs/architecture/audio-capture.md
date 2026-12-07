@@ -90,6 +90,9 @@ no `unsafe` code of its own.
   virtual surround device). The two front channels are kept as left and right, and every
   other channel but the LFE is added to both at −3 dB, so the usual stereo of a call keeps
   its level when the writer mixes the track to mono.
+- **Buffer.** Capture streams ask WASAPI for a 200 ms buffer. Callbacks still come every
+  10 ms; with `cpal`'s default (about one period) a busy computer that read late lost a
+  10–20 ms packet now and then, which the writer leaves alone as jitter.
 - **Device changes.** Streams are opened on a specific endpoint, not on `cpal`'s
   default-device handle (which follows the default by itself and reports it as a stream
   error): the supervisor polls the default device every 500 ms and reopens the stream on
@@ -125,6 +128,10 @@ measured this on a Windows 11 computer with one microphone and two output device
   time) instead of one offset moved the one-second anchors by up to 3 ms (about 2000 ppm of
   apparent drift over 4 s); with one offset the anchors are 1000.00 ± 0.02 ms apart and
   both tracks measure about −10 ppm, which is how the decision below was reached.
+- With `cpal`'s default buffer, two of four 4 s recordings made while the computer was
+  compiling lost about 20 ms of loopback in one piece (an apparent drift of 1700–4700
+  ppm); with a 200 ms buffer, five of five had none (both tracks −4 to −11 ppm). The
+  `others` track then started 0.1–0.4 s after the start, the microphone within 0.15 s.
 - A 3 s recording of both tracks through the backend: one stream per track, no
   interruption, `me` from 27 ms, `others` from 121 ms, relative drift 4 ppm.
 - Not provoked (it would change the computer's settings): a change of the default device,

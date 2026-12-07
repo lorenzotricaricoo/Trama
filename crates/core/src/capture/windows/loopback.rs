@@ -10,7 +10,9 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use super::super::{
     ActiveStream, CaptureError, FaultReporter, FrameSink, Result, StreamFormat, error_code,
 };
-use super::{CpalStream, calibrate, capture_host_ns, info, open_error, report, specific};
+use super::{
+    CpalStream, calibrate, capture_config, capture_host_ns, info, open_error, report, specific,
+};
 
 /// Frames folded to stereo at a time; WASAPI hands over 10 ms (480 frames at 48 kHz).
 const SCRATCH_FRAMES: usize = 4_096;
@@ -106,7 +108,7 @@ pub(super) fn open(sink: FrameSink, faults: FaultReporter) -> Result<Box<dyn Act
     };
     let stream = device
         .build_input_stream::<f32, _, _>(
-            config.config(),
+            capture_config(&config),
             move |data: &[f32], info: &cpal::InputCallbackInfo| {
                 let host_ns = capture_host_ns(info.timestamp().capture);
                 delivery.push(data, host_ns);

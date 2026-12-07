@@ -87,6 +87,24 @@ fn to_host_ns(qpc_ns: u64, offset: u64) -> u64 {
     qpc_ns.saturating_sub(offset)
 }
 
+/// How much audio WASAPI holds for a capture stream until it is read. Callbacks still come
+/// every device period (10 ms); with `cpal`'s default (the minimum, about one period) a
+/// busy computer that reads late loses a packet now and then, as 20 ms holes in the
+/// loopback showed under load.
+const CAPTURE_BUFFER_MS: u32 = 200;
+
+/// The stream configuration of a capture stream: the device's format, with a buffer of
+/// [`CAPTURE_BUFFER_MS`].
+fn capture_config(config: &cpal::SupportedStreamConfig) -> cpal::StreamConfig {
+    let mut stream = config.config();
+    stream.buffer_size = cpal::BufferSize::Fixed(capture_buffer_frames(stream.sample_rate));
+    stream
+}
+
+fn capture_buffer_frames(sample_rate: u32) -> u32 {
+    (sample_rate / 1000).max(1) * CAPTURE_BUFFER_MS
+}
+
 /// The Windows capture backend.
 #[derive(Debug)]
 pub struct WindowsBackend {
@@ -289,6 +307,13 @@ mod tests {
             mapped <= ours && ours - mapped < 1_000_000,
             "{mapped} {ours}"
         );
+    }
+
+    #[test]
+    fn a_capture_buffer_holds_200_ms() {
+        assert_eq!(capture_buffer_frames(48_000), 9_600);
+        assert_eq!(capture_buffer_frames(44_100), 8_800);
+        assert_eq!(capture_buffer_frames(16_000), 3_200);
     }
 
     #[test]

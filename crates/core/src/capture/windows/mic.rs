@@ -7,7 +7,8 @@ use super::super::{
     error_code,
 };
 use super::{
-    CpalStream, calibrate, capture_host_ns, device_by_id, info, open_error, report, specific,
+    CpalStream, calibrate, capture_config, capture_host_ns, device_by_id, info, open_error, report,
+    specific,
 };
 
 pub(super) fn input_devices() -> Result<Vec<DeviceInfo>> {
@@ -46,7 +47,7 @@ pub(super) fn open(
     let channels = usize::from(format.channels);
     let stream = device
         .build_input_stream::<f32, _, _>(
-            config.config(),
+            capture_config(&config),
             move |data: &[f32], info: &cpal::InputCallbackInfo| {
                 let host_ns = capture_host_ns(info.timestamp().capture);
                 sink.push(data, channels, host_ns);
