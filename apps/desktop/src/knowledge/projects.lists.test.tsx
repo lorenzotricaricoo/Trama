@@ -175,6 +175,48 @@ describe('Less certain items (ADR 0010)', () => {
     expect(within(timeline).queryByText(/Maybe drop SAML/)).not.toBeInTheDocument();
   });
 
+  it('keeps a list that started with no confident item open when one becomes confident (#336)', async () => {
+    core.page = page({ items: unsureActions(3) });
+    renderProject();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    expect(within(tile).getByText('Maybe task 3')).toBeInTheDocument();
+
+    // The user ticks one off: it is theirs now, so confident; the others stay shown.
+    core.page = page({
+      items: [
+        item({ id: 'u1', kind: 'action', text: 'Maybe task 1', state: 'done', confident: true }),
+        ...unsureActions(2, 2),
+      ],
+    });
+    act(() => core.knowledge?.({ payload: { revision: 1, kinds: ['items'] } }));
+    expect(await within(tile).findByText('Maybe task 3')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: 'Less certain · 2' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('counts open and closed less certain actions in the tile, as its fold row does (#336)', async () => {
+    core.page = page({
+      items: [
+        item({ id: 'a1', kind: 'action', text: 'Send the keys' }),
+        item({ id: 'u1', kind: 'action', text: 'Maybe task 1', confident: false }),
+        item({ id: 'u2', kind: 'action', text: 'Maybe task 2', confident: false, state: 'done' }),
+        item({
+          id: 'u3',
+          kind: 'action',
+          text: 'Maybe task 3',
+          confident: false,
+          state: 'dropped',
+        }),
+      ],
+    });
+    renderProject();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    expect(within(tile).getByText('+3 less certain')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: '3 more, less certain' })).toBeInTheDocument();
+  });
+
   it('keeps an open fold open, with its new count, when the page reads again', async () => {
     core.page = page({
       items: [item({ id: 'a1', kind: 'action', text: 'Send the keys' }), ...unsureActions(3)],

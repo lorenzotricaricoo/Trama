@@ -120,6 +120,8 @@ function listed(items: readonly Item[]): Pick<ProjectPage, 'lists' | 'counts'> {
       lessCertainRequirements: lessCertain('requirement'),
       lessCertainOpenActions: unsure.filter((i) => i.kind === 'action' && i.state === 'open')
         .length,
+      lessCertainClosedActions: unsure.filter((i) => i.kind === 'action' && i.state !== 'open')
+        .length,
       lessCertainQuestions: lessCertain('openQuestion'),
     },
   };

@@ -37,6 +37,9 @@ describe('createTranslate', () => {
     const t = createTranslate(createBundle('it'));
     expect(t('less-certain-count', { count: 14 })).toBe('+14 meno certe');
     expect(t('less-certain-count-requirements', { count: 14 })).toBe('+14 meno certi');
+    // One: "meno certa" (decisione, azione, domanda), "meno certo" (requisito).
+    expect(t('less-certain-count', { count: 1 })).toBe('+1 meno certa');
+    expect(t('less-certain-count-requirements', { count: 1 })).toBe('+1 meno certo');
     const en = createTranslate(createBundle('en'));
     expect(en('less-certain-count', { count: 14 })).toBe('+14 less certain');
   });

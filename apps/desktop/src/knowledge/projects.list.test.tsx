@@ -86,6 +86,20 @@ describe('Projects list', () => {
     expect(screen.getByRole('img', { name: '+3 meno certe' })).toHaveTextContent('+3');
   });
 
+  it('agrees the singular on a card too: "+1 meno certa" (#336)', () => {
+    render(
+      <I18nProvider locale="it">
+        <ProjectsScreen
+          projects={[{ ...HOSTING, lessCertainDecisions: 1 }]}
+          onOpenProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    const mark = screen.getByRole('img', { name: '+1 meno certa' });
+    expect(mark).toHaveTextContent('+1');
+    expect(mark).toHaveAttribute('title', '+1 meno certa');
+  });
+
   it('explains where projects come from when there are none', () => {
     render(
       <I18nProvider locale="it">

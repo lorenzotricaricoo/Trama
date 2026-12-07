@@ -614,10 +614,15 @@ const ChangesTile = memo(function ChangesTile({
   const { t } = useI18n();
   const format = useSourceFormat();
   const { busy, run } = useBusyRows();
-  // Folded under the latest changes; open when there is nothing else to show (#336), until
-  // the user folds it.
+  // Folded under the latest changes; open when there is nothing else to show (#336). That is
+  // decided once, when the row first has something: a confident change arriving later does
+  // not fold it under the reader. The user can fold it.
   const [chosen, setChosen] = useState<boolean>();
-  const open = chosen ?? (changes !== null && changes.length === 0 && uncertainCount > 0);
+  const [startedAlone, setStartedAlone] = useState<boolean>();
+  if (startedAlone === undefined && changes !== null && changes.length + uncertainCount > 0) {
+    setStartedAlone(changes.length === 0);
+  }
+  const open = chosen ?? startedAlone === true;
   const row = (entry: HistoryEntry, unsure: boolean) => {
     const tag = historyTag(t, entry);
     const what = entry.subject ? `${tag} · ${entry.subject}` : tag;

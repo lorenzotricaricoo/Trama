@@ -4,13 +4,16 @@
 
 mod common;
 
-use common::knowledge::{fields, user_creates};
+use common::knowledge::{fields, meeting, user_creates};
 use serde_json::json;
 
+use trama_core::knowledge::edits;
 use trama_core::knowledge::views::home::home;
 use trama_core::knowledge::views::lists::{person_rows, project_rows};
 use trama_core::knowledge::views::pages::{person_page, project_page};
-use trama_core::storage::{Actor, Id, Library, NewChange, NewSegment, Role, TargetKind};
+use trama_core::storage::{
+    Actor, EvidenceRole, Id, Library, NewChange, NewEvidence, NewSegment, Role, TargetKind,
+};
 
 /// A curation run of `claude-haiku-5-5` (threshold 0.8).
 fn run(library: &mut Library) -> Id {
@@ -205,4 +208,145 @@ fn a_person_counts_their_less_certain_open_actions_apart() {
     assert_eq!((row.open_actions, row.less_certain_open_actions), (1, 2));
     let page = person_page(&library, marco).unwrap();
     assert_eq!(page.less_certain_open_actions, 2);
+}
+
+/// The state a less certain item is moved to, by the curator.
+fn set_state(library: &mut Library, item: Id, state: &str) {
+    library
+        .apply_change(NewChange::update(
+            Actor::Curator,
+            TargetKind::Item,
+            item,
+            fields(json!({ "state": state })),
+        ))
+        .unwrap();
+}
+
+#[test]
+fn a_less_certain_closed_action_counts_in_the_closed_count_not_the_open_one() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+    let run = run(&mut library);
+    let atlas = atlas(&mut library);
+    record(&mut library, run, "action", atlas, None, 0.5);
+    let done = record(&mut library, run, "action", atlas, None, 0.5);
+    let dropped = record(&mut library, run, "action", atlas, None, 0.5);
+    set_state(&mut library, done, "done");
+    set_state(&mut library, dropped, "dropped");
+
+    let counts = project_page(&library, atlas).unwrap().counts;
+    assert_eq!(counts.less_certain_open_actions, 1);
+    assert_eq!(counts.less_certain_closed_actions, 2);
+    assert_eq!((counts.open_actions, counts.closed_actions), (0, 0));
+    let row = &project_rows(&library).unwrap()[0];
+    assert_eq!(row.less_certain_open_actions, 1);
+}
+
+#[test]
+fn a_person_page_counts_their_less_certain_closed_actions_apart() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+    let run = run(&mut library);
+    let atlas = atlas(&mut library);
+    let marco = user_creates(&mut library, TargetKind::Person, json!({"name": "Marco"}));
+    record(&mut library, run, "action", atlas, Some(marco), 0.4);
+    let done = record(&mut library, run, "action", atlas, Some(marco), 0.4);
+    set_state(&mut library, done, "done");
+
+    let page = person_page(&library, marco).unwrap();
+    assert_eq!(page.less_certain_open_actions, 1);
+    assert_eq!(page.less_certain_closed_actions, 1);
+}
+
+#[test]
+fn items_no_longer_in_force_are_in_neither_count() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+    let run = run(&mut library);
+    let atlas = atlas(&mut library);
+    let replaced = record(&mut library, run, "decision", atlas, None, 0.4);
+    let dropped = record(&mut library, run, "requirement", atlas, None, 0.4);
+    let answered = record(&mut library, run, "open_question", atlas, None, 0.4);
+    let sure = record(&mut library, run, "decision", atlas, None, 0.95);
+    set_state(&mut library, replaced, "replaced");
+    set_state(&mut library, dropped, "dropped");
+    set_state(&mut library, answered, "answered");
+    set_state(&mut library, sure, "replaced");
+
+    let counts = project_page(&library, atlas).unwrap().counts;
+    assert_eq!((counts.decisions, counts.less_certain_decisions), (0, 0));
+    assert_eq!(
+        (counts.requirements, counts.less_certain_requirements),
+        (0, 0)
+    );
+    assert_eq!((counts.questions, counts.less_certain_questions), (0, 0));
+    let row = &project_rows(&library).unwrap()[0];
+    assert_eq!((row.decisions, row.less_certain_decisions), (0, 0));
+}
+
+#[test]
+fn a_merged_project_counts_on_the_one_it_went_into() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+    let run = run(&mut library);
+    let atlas = atlas(&mut library);
+    let sso = user_creates(
+        &mut library,
+        TargetKind::Project,
+        json!({"name": "SSO login"}),
+    );
+    record(&mut library, run, "decision", atlas, None, 0.4);
+    record(&mut library, run, "decision", sso, None, 0.4);
+    record(&mut library, run, "decision", sso, None, 0.95);
+    edits::merge_project(&mut library, sso, atlas).unwrap();
+
+    let rows = project_rows(&library).unwrap();
+    assert_eq!(rows.len(), 1, "the merged project has no row of its own");
+    assert_eq!((rows[0].decisions, rows[0].less_certain_decisions), (1, 2));
+    let counts = project_page(&library, sso).unwrap().counts;
+    assert_eq!((counts.decisions, counts.less_certain_decisions), (1, 2));
+}
+
+#[test]
+fn an_item_whose_only_source_is_in_the_trash_is_in_neither_count() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+    let atlas = atlas(&mut library);
+    let (meeting, version) = meeting(&mut library, &["Maybe SMS"]);
+    let curation = library
+        .start_curation(version.id, None, "claude-haiku-5-5", "test")
+        .unwrap()
+        .id;
+    let segment = library.segments(version.id).unwrap()[0].id;
+    for confidence in [0.4, 0.95] {
+        library
+            .apply_change(
+                NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Item,
+                    fields(json!({"kind": "decision",
+                                  "text": format!("From the trashed one {confidence}"),
+                                  "project_id": atlas.to_string()})),
+                )
+                .with_evidence(vec![NewEvidence {
+                    role: EvidenceRole::Opened,
+                    version_id: version.id,
+                    segment_id: Some(segment),
+                    recording_note_id: None,
+                    char_start: None,
+                    char_end: None,
+                    quote: "Maybe SMS".into(),
+                }])
+                .from_curation(curation, confidence),
+            )
+            .unwrap();
+    }
+    let row = &project_rows(&library).unwrap()[0];
+    assert_eq!((row.decisions, row.less_certain_decisions), (1, 1));
+
+    library.trash(meeting).unwrap();
+    let row = &project_rows(&library).unwrap()[0];
+    assert_eq!((row.decisions, row.less_certain_decisions), (0, 0));
+    let counts = project_page(&library, atlas).unwrap().counts;
+    assert_eq!((counts.decisions, counts.less_certain_decisions), (0, 0));
 }

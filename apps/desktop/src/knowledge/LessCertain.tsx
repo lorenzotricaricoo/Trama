@@ -24,15 +24,37 @@ export function splitByConfidence<T extends Pick<Item, 'confident'>>(
 /**
  * Which lists of a page show their less certain items, for this visit only. They are
  * folded under the confident ones, except in a list with no confident item (#336): it
- * starts open, or the page would read as empty. The list holding a less certain item the
+ * starts open, or the page would read as empty. Whether a list started that way is decided
+ * once, the first time it is seen with items: working through it (an edit makes an item
+ * confident) does not fold it under the user. The list holding a less certain item the
  * command bar found is open too, so the item can be shown. The user can fold any of them.
+ * `scope` says which page the lists are of: another page starts again.
  */
 export function useFolds<K extends string>(
   focusItemId: string | undefined,
   lists: Partial<Record<K, { sure: readonly unknown[]; unsure: readonly Pick<Item, 'id'>[] }>>,
+  scope?: string,
 ) {
   // What the user chose for each list; a list they did not touch follows the search.
   const [chosen, setChosen] = useState<Partial<Record<K, boolean>>>({});
+  // Which lists started with no confident item, decided when each first has items.
+  const [started, setStarted] = useState<{ scope?: string; alone: Partial<Record<K, boolean>> }>({
+    scope,
+    alone: {},
+  });
+  let alone: Partial<Record<K, boolean>> = started.scope === scope ? started.alone : {};
+  const decided: Partial<Record<K, boolean>> = {};
+  for (const key of Object.keys(lists) as K[]) {
+    const list = lists[key];
+    if (alone[key] === undefined && list && list.sure.length + list.unsure.length > 0) {
+      decided[key] = list.sure.length === 0;
+    }
+  }
+  if (started.scope !== scope || Object.keys(decided).length > 0) {
+    alone = { ...alone, ...decided };
+    setStarted({ scope, alone });
+    if (started.scope !== scope) setChosen({});
+  }
   const found = focusItemId
     ? (Object.keys(lists) as K[]).find((key) =>
         lists[key]?.unsure.some((item) => item.id === focusItemId),
@@ -44,11 +66,7 @@ export function useFolds<K extends string>(
     setSeen(focusItemId);
     setChosen({});
   }
-  const alone = (key: K) => {
-    const list = lists[key];
-    return list !== undefined && list.sure.length === 0 && list.unsure.length > 0;
-  };
-  const isOpen = (key: K) => chosen[key] ?? (key === found || alone(key));
+  const isOpen = (key: K) => chosen[key] ?? (key === found || alone[key] === true);
   return {
     isOpen,
     toggle: (key: K) => setChosen((current) => ({ ...current, [key]: !isOpen(key) })),

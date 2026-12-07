@@ -35,7 +35,8 @@ pub struct PersonRow {
     pub person: PersonView,
     /// Their confident open actions.
     pub open_actions: u32,
-    /// Their open actions that are less certain (#336).
+    /// Their open actions that are less certain (#336). As `open_actions`, no screen
+    /// reads it (the People list shows no counts); the read-only API returns it.
     pub less_certain_open_actions: u32,
     /// Quotes that mention them, in sources not in the trash.
     pub mentions: u32,

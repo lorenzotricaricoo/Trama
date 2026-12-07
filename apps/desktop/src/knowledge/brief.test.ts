@@ -78,6 +78,7 @@ function brief(page: Partial<ProjectPage>): string {
         lessCertainDecisions: 0,
         lessCertainRequirements: 0,
         lessCertainOpenActions: 0,
+        lessCertainClosedActions: 0,
         lessCertainQuestions: 0,
       },
       ...page,

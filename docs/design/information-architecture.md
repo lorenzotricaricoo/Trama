@@ -287,13 +287,24 @@ others are **less certain** (#213).
   under "Less certain · 6" (the same heading folds it), and shows no "nothing here"
   message (#336).
 - **Folded by default**, each list on its own, except a list with no confident item,
-  which starts open; the choice is not kept. Opening an item from search or a link opens
+  which starts open; it then stays open while the user works through it, even when an
+  edit makes one of its items confident, until they fold it. The choice is not kept. Opening an item from search or a link opens
   the fold that holds it.
-- **Counts** of the headline numbers read only confident items: the header of a project's
-  and a person's list, the project and person rows, the timeline, and on Home the open
-  actions and a project's news. Beside each of those counts, a quieter "+14 less certain"
-  (it: "+14 meno certe"; "meno certi" for requirements) counts the less certain items in
-  force of the same list, and is absent when there are none (#336).
+- **Counts** read only confident items: the header of a project's and a person's list,
+  the timeline, and on Home the open actions and a project's news. The less certain items
+  in force are counted beside the confident count in these places, and only there (#336),
+  quieter than it and absent when there are none:
+  - a project card: "+41" right after the number of decisions and of open actions, with
+    the full words ("+41 less certain") as its name and tooltip;
+  - the tiles of a project page (decisions, requirements, open questions, and actions:
+    open and closed together, as the fold row of the list counts them), "+4 less certain"
+    beside the tile's count;
+  - the header of a person (open actions only) and the tile of their actions (open and
+    closed together), and Home's header (open actions).
+  In Italian it agrees with the noun: "+14 meno certe" (decisioni, azioni, domande), "+1
+  meno certa", "+14 meno certi" (requisiti), "+1 meno certo". The timeline, a project's
+  news on Home and the rows of the People list show no such count (the list shows no
+  counts at all).
   Home's changes row follows the same rule as a list: with no confident change it starts open.
 - **Home**: the curator's changes about less certain items fold under the confident ones
   in the same way, each with *Undo* (in Italian the row agrees with "modifiche": "Altre

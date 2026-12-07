@@ -203,7 +203,7 @@ function PersonDetail({
   });
   // Their confident actions, and the less certain ones folded under them (ADR 0010).
   const actions = splitByConfidence(page?.actions ?? []);
-  const folds = useFolds(focusItemId, { actions });
+  const folds = useFolds(focusItemId, { actions }, page?.person.id);
 
   if (query.status === 'failed') {
     return (
@@ -366,8 +366,10 @@ function PersonDetail({
         title={t('person-actions')}
         count={page.actions.length > 0 ? t('person-actions-count', { open }) : undefined}
         lessCertain={
-          page.lessCertainOpenActions > 0
-            ? t('less-certain-count', { count: page.lessCertainOpenActions })
+          page.lessCertainOpenActions + page.lessCertainClosedActions > 0
+            ? t('less-certain-count', {
+                count: page.lessCertainOpenActions + page.lessCertainClosedActions,
+              })
             : undefined
         }
       >

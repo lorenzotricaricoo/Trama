@@ -96,7 +96,7 @@ export default function ProjectScreen({
   const lists = page
     ? projectLists(page)
     : { decisions: noItems, requirements: noItems, actions: noItems, questions: noItems };
-  const folds = useFolds(focusItemId, lists);
+  const folds = useFolds(focusItemId, lists, page?.project.id);
 
   if (query.status === 'failed') {
     return (
@@ -364,7 +364,9 @@ export default function ProjectScreen({
                 open: counts.openActions,
                 closed: counts.closedActions,
               })}
-              lessCertain={lessCertain(counts.lessCertainOpenActions)}
+              lessCertain={lessCertain(
+                counts.lessCertainOpenActions + counts.lessCertainClosedActions,
+              )}
             >
               {none('actions') ? (
                 <p className="pj-none">{t('project-no-actions')}</p>

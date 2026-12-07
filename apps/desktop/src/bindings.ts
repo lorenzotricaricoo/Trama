@@ -1256,6 +1256,11 @@ export type PersonPage = {
 	 *  the open actions it counts, when above zero.
 	 */
 	lessCertainOpenActions: number,
+	/**
+	 *  How many of `actions` are less certain and closed (done or dropped): the tile of
+	 *  their actions counts these and the open ones, as its fold row does.
+	 */
+	lessCertainClosedActions: number,
 	/**  Quotes that mention them, the most recent source first. */
 	mentions: CitationView[],
 	/**  The sources of the mentions and of the actions' citations, oldest first. */
@@ -1277,7 +1282,10 @@ export type PersonPage = {
 export type PersonRow = {
 	/**  Their confident open actions. */
 	openActions: number,
-	/**  Their open actions that are less certain (#336). */
+	/**
+	 *  Their open actions that are less certain (#336). As `open_actions`, no screen
+	 *  reads it (the People list shows no counts); the read-only API returns it.
+	 */
 	lessCertainOpenActions: number,
 	/**  Quotes that mention them, in sources not in the trash. */
 	mentions: number,
@@ -1313,8 +1321,12 @@ export type ProjectCounts = {
 	 */
 	lessCertainDecisions: number,
 	lessCertainRequirements: number,
-	/**  Only the open ones, as `open_actions`. */
+	/**
+	 *  Open ones, as `open_actions`, and done or dropped ones, as `closed_actions`: the
+	 *  tile of the actions counts both, as its fold row does.
+	 */
 	lessCertainOpenActions: number,
+	lessCertainClosedActions: number,
 	lessCertainQuestions: number,
 };
 

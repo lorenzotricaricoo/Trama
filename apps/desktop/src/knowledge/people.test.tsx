@@ -109,6 +109,7 @@ const GIULIA_PAGE: PersonPage = {
     },
   ],
   lessCertainOpenActions: 0,
+  lessCertainClosedActions: 0,
   mentions: [
     {
       sourceId: 'review',
@@ -379,6 +380,31 @@ describe('People', () => {
     expect(within(tile).getByText('+2 less certain')).toBeInTheDocument();
     await user.click(heading);
     expect(within(tile).queryByText('Maybe call Paolo')).not.toBeInTheDocument();
+  });
+
+  it('counts her open and closed less certain actions in the tile, as its fold row does (#336)', async () => {
+    const unsure = (id: string, state: 'open' | 'done') => ({
+      ...GIULIA_PAGE.actions[0]!,
+      id,
+      text: `Maybe ${id}`,
+      state,
+      confident: false,
+    });
+    core.pages = {
+      ...core.pages,
+      giulia: {
+        ...GIULIA_PAGE,
+        actions: [...GIULIA_PAGE.actions, unsure('u1', 'open'), unsure('u2', 'done')],
+        lessCertainOpenActions: 1,
+        lessCertainClosedActions: 1,
+      },
+    };
+    renderPeople();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    expect(within(tile).getByText('+2 less certain')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: '2 more, less certain' })).toBeInTheDocument();
+    // The header counts open actions only.
+    expect(screen.getByText('+1 less certain')).toBeInTheDocument();
   });
 
   it('says nothing of less certain actions when she has none (#336)', async () => {

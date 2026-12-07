@@ -14,6 +14,7 @@
   "person_page:me": {
     "actions": [],
     "history": 0,
+    "lessCertainClosedActions": 0,
     "lessCertainOpenActions": 0,
     "meetings": 0,
     "mentions": [],

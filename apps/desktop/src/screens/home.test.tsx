@@ -364,6 +364,31 @@ describe('Home (phase 2)', () => {
     );
   });
 
+  it('keeps the less certain changes open when a confident one arrives later (#336)', async () => {
+    const [decision] = overview().changes;
+    const unsure = (id: string, subject: string) => ({
+      ...decision!,
+      id,
+      subject,
+      itemKind: 'action' as const,
+    });
+    const uncertainChanges = [unsure('c2', 'Maybe call the vendor'), unsure('c3', 'Maybe book')];
+    core.overview = overview({ changes: [], uncertainChanges, uncertainCount: 2 });
+    showHome();
+    const changes = await screen.findByRole('region', { name: /Curator.s changes/ });
+    expect(await within(changes).findByText('Maybe call the vendor')).toBeInTheDocument();
+
+    // The curator makes a confident change while the less certain ones are being read.
+    core.overview = overview({ uncertainChanges, uncertainCount: 2 });
+    changed(['items']);
+    expect(await within(changes).findByText('OAuth for the SSO')).toBeInTheDocument();
+    expect(within(changes).getByText('Maybe call the vendor')).toBeInTheDocument();
+    expect(within(changes).getByRole('button', { name: 'Less certain · 2' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
   it('counts the less certain open actions beside the others, only when there are some (#336)', async () => {
     core.overview = overview({ openActions: 0, lessCertainOpenActions: 21 });
     showHome();

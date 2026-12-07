@@ -1176,8 +1176,10 @@ source and a `reason`, so the history says which source caused it, and can be un
   item. Beside each count the read models give the less certain items in force, under the
   same rules, in separate fields (#336): `lessCertainDecisions` and `lessCertainOpenActions`
   on a project row, `lessCertainOpenActions` on a person row, a person page and Home, and
-  `lessCertainDecisions`, `lessCertainRequirements`, `lessCertainOpenActions` and
-  `lessCertainQuestions` in the counts of a project page. The read-only API and MCP list
+  `lessCertainDecisions`, `lessCertainRequirements`, `lessCertainOpenActions`,
+  `lessCertainClosedActions` and `lessCertainQuestions` in the counts of a project page
+  (a person page has `lessCertainClosedActions` too: the tile of the actions counts open
+  and closed together, as its fold row does). The read-only API and MCP list
   them as "(+N less certain)" in the `list_projects` text, only when above zero.
 - **Phase 1 sources** are queued for curation, oldest first (`occurred_at`), once
   `curator.backlog_ready` is set: a library upgraded from 0.1.0 (sources, no name for the
