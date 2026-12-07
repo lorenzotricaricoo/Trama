@@ -55,6 +55,12 @@ The version is written in three places, and `npm run bundle` stops if they diffe
    The script prints the version, the signing certificate, the designated requirement
    and the SHA-256 of the `.dmg`. The designated requirement must be the same as the
    previous release's, or macOS will ask for the audio permissions again.
+
+   A release links only the pinned sherpa-onnx libraries, whose checksums
+   `crates/core/build.rs` verifies. `SHERPA_ONNX_LIB_DIR` skips that check: `build.rs`
+   refuses it only when `CI` is set, so the script stops if it is set in your shell.
+   Unset it before building; it is for development builds only (`npm run bundle --
+   --debug` still accepts it).
 6. Run the [manual checks](#manual-checks) on the built app.
 7. Tag and publish, attaching the `.dmg`:
 
@@ -90,9 +96,9 @@ What each job of [ci.yml](../../.github/workflows/ci.yml) covers:
 
 | Job | Runs on | Required | Covers |
 |-----|---------|----------|--------|
-| `Frontend` | Linux | yes | format, lint, typecheck, tests and build of the web app |
+| `Frontend` | Linux | yes | format, lint, typecheck, tests and build of the web app, and a warning (never a failure) listing the source files over 800 lines ([`scripts/long-files.py`](../../scripts/long-files.py)) |
 | `Rust` | Linux | yes | `cargo fmt`, `clippy` and `test` on the workspace, without the macOS-only code: the audio capture, the Keychain, the system Trash and the ScreenCaptureKit fallback are not built |
-| `Rust (macOS)` | macOS (Apple Silicon) | no | the same, on the target platform, plus `clippy` with the ScreenCaptureKit fallback |
+| `Rust (macOS)` | macOS (Apple Silicon) | no | the same, on the target platform, plus `clippy` and the core's tests with the ScreenCaptureKit fallback |
 | `Curator eval` | Linux | no | the curator's test set, unit tests and a run against the mock provider |
 
 `Rust` runs on Linux because GitHub does not always assign a macOS runner, and a required
@@ -100,9 +106,9 @@ check that waits for one blocks every merge. For the same reason `Rust (macOS)` 
 cancelled without a runner: it is not required, so a merge does not wait for it, and
 that makes it easy to forget. **Before tagging a release it must be green on `main`**, or
 else `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo clippy -p
-trama-core --all-targets --locked --features screencapturekit -- -D warnings` and `cargo
-test --workspace --locked` must pass on a Mac: the Linux job cannot catch a break in the
-macOS code.
+trama-core --all-targets --locked --features screencapturekit -- -D warnings`, `cargo
+test -p trama-core --locked --features screencapturekit` and `cargo test --workspace
+--locked` must pass on a Mac: the Linux job cannot catch a break in the macOS code.
 
 ## Manual checks
 
