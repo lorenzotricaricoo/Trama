@@ -202,7 +202,10 @@ their tests on one Mac; the app was not run.
   `person` and `project_brief`, not for `search`. **Not checked:** a second round, in
   which the agent reads the results and searches again, and whether a model answers
   right from what it reads. The numbers do not decide whether `task_brief` needs
-  vectors.
+  vectors. The `search` tool of the prototype still asks for every word of the query,
+  the form that finds least. A harness to measure both things, with an agent in front
+  of the tools and both forms of `search`, is in a draft
+  ([#326](https://github.com/lorenzotricaricoo/Trama/pull/326)); no run was made.
 
 A security review of the prototype (in #304) found two things to fix before the setting
 is turned on, both fixed there: `api.json` in the library folder made "Delete the library"
