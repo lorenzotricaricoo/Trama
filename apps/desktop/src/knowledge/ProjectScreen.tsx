@@ -4,6 +4,7 @@ import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import { MeetingTitle, type EditableTitleHandle } from '../meetings/MeetingTitle';
 import type { SourceRow } from '../notes/api';
+import { profileApi } from '../profile/api';
 import { errorCode } from '../recording/errors';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
@@ -14,27 +15,33 @@ import {
   mergeProjects,
   updateProject,
   type Item,
+  type Person,
   type Project,
   type ProjectColor,
 } from './api';
+import { ActionFilters, ALL_ACTIONS, keepActions, type ActionFilter } from './ActionFilters';
+import { ActionList, useActionFolds } from './ActionList';
 import { ActionRow, useActionHandlers } from './ActionRow';
 import { projectBrief } from './brief';
 import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes } from './CuratorNotes';
-import { projectLists } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
 import { LessCertainRow, useFolds } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
 import { Overview } from './Overview';
 import { PageActions } from './PageActions';
+import { personName, projectLists } from './format';
 import { PersonLine } from './PersonLine';
 import { ProjectStylePicker } from './ProjectStylePicker';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise, Tile } from './Tile';
+import { useCoreQuery } from './useCoreQuery';
 import { useItemFocus } from './useItemFocus';
 import { useKnowledgePage } from './useKnowledgePage';
+import type { KnowledgeKind } from './useKnowledgeRevision';
+import { useRemembered } from './useRemembered';
 import './knowledge.css';
-import { useDay } from '../i18n/dates';
+import { useDay, useLocalDay } from '../i18n/dates';
 
 interface ProjectScreenProps {
   projectId: string;
@@ -51,6 +58,18 @@ interface ProjectScreenProps {
 }
 
 const list: Variants = { show: { transition: { staggerChildren: 0.05, delayChildren: 0.03 } } };
+
+/** The lists of a project page. */
+type ListKey = 'actions' | 'decisions' | 'requirements' | 'questions';
+
+/**
+ * The tiles of the lists, in the order the page shows them (#356): what is open and who
+ * owes it first. Changing what the page puts first is changing this list.
+ */
+const TILE_ORDER: readonly ListKey[] = ['actions', 'decisions', 'requirements', 'questions'];
+
+/** The user is a person: *Mine* follows a rename or a merge on the People page. */
+const PROFILE: readonly KnowledgeKind[] = ['people'];
 
 /**
  * The page of a project (flow F6): the overview, its decisions, requirements, actions and
@@ -96,7 +115,41 @@ export default function ProjectScreen({
   const lists = page
     ? projectLists(page)
     : { decisions: noItems, requirements: noItems, actions: noItems, questions: noItems };
-  const folds = useFolds(focusItemId, lists, page?.project.id);
+  const { actions: actionLists, ...otherLists } = lists;
+  const folds = useFolds(focusItemId, otherLists, page?.project.id);
+  const actionFolds = useActionFolds(
+    focusItemId,
+    actionLists.sure,
+    actionLists.unsure,
+    page?.project.id,
+  );
+  const today = useLocalDay();
+  // Who the user is, for *Mine* and their name on their actions: the project's people
+  // leave them out. Unknown outside the app and while it is read.
+  const me =
+    useCoreQuery<Person | null>(() => profileApi.get(), [], { kinds: PROFILE, fallback: null })
+      .data ?? null;
+  // Which tiles are folded and which actions show, kept for each project while the app runs.
+  const [foldedTiles, setFoldedTiles] = useRemembered<readonly ListKey[]>(
+    `project:${projectId}:folded`,
+    [],
+  );
+  const [filter, setFilter] = useRemembered<ActionFilter>(
+    `project:${projectId}:actions`,
+    ALL_ACTIONS,
+  );
+  // An item found by the command bar is shown: its tile opens, the filter lets it through.
+  const [shownFocus, setShownFocus] = useState<string | undefined>(undefined);
+  if (page && focusItemId !== shownFocus) {
+    setShownFocus(focusItemId);
+    const holds = TILE_ORDER.find((key) =>
+      [...lists[key].sure, ...lists[key].unsure].some((item) => item.id === focusItemId),
+    );
+    if (holds && foldedTiles.includes(holds)) {
+      setFoldedTiles(foldedTiles.filter((key) => key !== holds));
+    }
+    if (holds === 'actions' && filter.kind !== 'all') setFilter(ALL_ACTIONS);
+  }
 
   if (query.status === 'failed') {
     return (
@@ -121,6 +174,8 @@ export default function ProjectScreen({
   const { project, sources } = page;
   const color = projectColorClass(project.color);
   const people = new Map(page.people.map((person) => [person.id, person]));
+  // The user owns actions too, though the project's people leave them out.
+  if (me && !people.has(me.id)) people.set(me.id, me);
   const others = projects.filter((other) => other.id !== project.id && !other.archived);
 
   const rename = async (name: string) => {
@@ -175,15 +230,14 @@ export default function ProjectScreen({
 
   const decisions = lists.decisions.sure;
   const requirements = lists.requirements.sure;
-  const actions = lists.actions.sure;
   const questions = lists.questions.sure;
   const { counts } = page;
   /** The quiet count of the less certain items beside a tile's, none when there are none. */
   const lessCertain = (count: number, id = 'less-certain-count') =>
     count > 0 ? t(id, { count }) : undefined;
-  type ListKey = keyof typeof lists;
+  type OtherKey = keyof typeof otherLists;
   /** The folded row of a list, and its less certain items once open. */
-  const folded = (key: ListKey, row: (item: Item) => ReactNode, check = false) => {
+  const folded = (key: OtherKey, row: (item: Item) => ReactNode) => {
     const { sure, unsure } = lists[key];
     return (
       <>
@@ -192,7 +246,6 @@ export default function ProjectScreen({
           alone={sure.length === 0}
           open={folds.isOpen(key)}
           onToggle={() => folds.toggle(key)}
-          check={check}
         />
         {folds.isOpen(key) && unsure.map(row)}
       </>
@@ -254,6 +307,126 @@ export default function ProjectScreen({
       <span className="pj-meta">{t('project-question-since', { date: day(item.createdAt) })}</span>
     </li>
   );
+  // The actions shown (#356): those the filter keeps, the less certain and closed ones
+  // folded. A filter that no longer applies (the owner merged away, the user unknown)
+  // shows them all.
+  const allActions = [...lists.actions.sure, ...lists.actions.unsure];
+  const meId = me?.id ?? null;
+  const owning = new Set(allActions.map((item) => item.ownerId));
+  const owners = [
+    ...(me && owning.has(me.id) ? [me] : []),
+    ...page.people.filter((person) => owning.has(person.id) && person.id !== meId),
+  ];
+  const owner = filter.kind === 'owner' ? owners.find((o) => o.id === filter.ownerId) : undefined;
+  const active: ActionFilter =
+    (filter.kind === 'mine' && meId === null) || (filter.kind === 'owner' && !owner)
+      ? ALL_ACTIONS
+      : filter;
+  const keep = keepActions(active, meId, today);
+  const filteredEmpty = (
+    <p className="pj-none">
+      {active.kind === 'mine'
+        ? t('project-actions-none-mine')
+        : active.kind === 'overdue'
+          ? t('project-actions-none-overdue')
+          : t('project-actions-none-owner', { name: owner ? personName(t, owner) : '' })}
+    </p>
+  );
+  /** A tile folds from its header; which are folded is kept for the project. */
+  const foldTile = (key: ListKey) => ({
+    folded: foldedTiles.includes(key),
+    onToggle: () =>
+      setFoldedTiles(
+        foldedTiles.includes(key)
+          ? foldedTiles.filter((other) => other !== key)
+          : [...foldedTiles, key],
+      ),
+  });
+  const tiles: Record<ListKey, ReactNode> = {
+    actions: (
+      <Tile
+        key="actions"
+        title={t('project-actions')}
+        count={t('project-actions-count', {
+          open: counts.openActions,
+          closed: counts.closedActions,
+        })}
+        lessCertain={lessCertain(counts.lessCertainOpenActions + counts.lessCertainClosedActions)}
+        {...foldTile('actions')}
+      >
+        {allActions.length > 0 && (
+          <ActionFilters
+            filter={active}
+            onChange={setFilter}
+            owners={owners}
+            canMine={meId !== null}
+            shown={keep ? allActions.filter(keep).length : allActions.length}
+            total={allActions.length}
+          />
+        )}
+        <ActionList
+          sure={lists.actions.sure}
+          unsure={lists.actions.unsure}
+          keep={keep}
+          folds={actionFolds}
+          row={actionRow}
+          empty={<p className="pj-none">{t('project-no-actions')}</p>}
+          filtered={filteredEmpty}
+        />
+      </Tile>
+    ),
+    decisions: (
+      <Tile
+        key="decisions"
+        title={t('project-decisions')}
+        count={String(counts.decisions)}
+        lessCertain={lessCertain(counts.lessCertainDecisions)}
+        {...foldTile('decisions')}
+      >
+        {none('decisions') ? (
+          <p className="pj-none">{t('project-no-decisions')}</p>
+        ) : (
+          <ul className="pj-rows">
+            {decisions.map(decisionRow)}
+            {folded('decisions', decisionRow)}
+          </ul>
+        )}
+      </Tile>
+    ),
+    requirements: (
+      <Tile
+        key="requirements"
+        title={t('project-requirements')}
+        count={String(counts.requirements)}
+        lessCertain={lessCertain(counts.lessCertainRequirements, 'less-certain-count-requirements')}
+        {...foldTile('requirements')}
+      >
+        {none('requirements') ? (
+          <p className="pj-none">{t('project-no-requirements')}</p>
+        ) : (
+          <ul className="pj-rows">
+            {requirements.map(requirementRow)}
+            {folded('requirements', requirementRow)}
+          </ul>
+        )}
+      </Tile>
+    ),
+    questions: none('questions') ? null : (
+      <Tile
+        key="questions"
+        title={t('project-questions')}
+        count={String(counts.questions)}
+        lessCertain={lessCertain(counts.lessCertainQuestions)}
+        {...foldTile('questions')}
+      >
+        <ul className="pj-rows">
+          {questions.map(questionRow)}
+          {folded('questions', questionRow)}
+        </ul>
+      </Tile>
+    ),
+  };
+
   // The timeline: decisions as they were taken, and the project's creation.
   const timeline = [
     ...decisions.map((item) => ({
@@ -326,70 +499,7 @@ export default function ProjectScreen({
         />
 
         <div className="pj-grid">
-          <div className="pj-col">
-            <Tile
-              title={t('project-decisions')}
-              count={String(counts.decisions)}
-              lessCertain={lessCertain(counts.lessCertainDecisions)}
-            >
-              {none('decisions') ? (
-                <p className="pj-none">{t('project-no-decisions')}</p>
-              ) : (
-                <ul className="pj-rows">
-                  {decisions.map(decisionRow)}
-                  {folded('decisions', decisionRow)}
-                </ul>
-              )}
-            </Tile>
-            <Tile
-              title={t('project-requirements')}
-              count={String(counts.requirements)}
-              lessCertain={lessCertain(
-                counts.lessCertainRequirements,
-                'less-certain-count-requirements',
-              )}
-            >
-              {none('requirements') ? (
-                <p className="pj-none">{t('project-no-requirements')}</p>
-              ) : (
-                <ul className="pj-rows">
-                  {requirements.map(requirementRow)}
-                  {folded('requirements', requirementRow)}
-                </ul>
-              )}
-            </Tile>
-            <Tile
-              title={t('project-actions')}
-              count={t('project-actions-count', {
-                open: counts.openActions,
-                closed: counts.closedActions,
-              })}
-              lessCertain={lessCertain(
-                counts.lessCertainOpenActions + counts.lessCertainClosedActions,
-              )}
-            >
-              {none('actions') ? (
-                <p className="pj-none">{t('project-no-actions')}</p>
-              ) : (
-                <ul className="pj-rows">
-                  {actions.map(actionRow)}
-                  {folded('actions', actionRow, true)}
-                </ul>
-              )}
-            </Tile>
-            {!none('questions') && (
-              <Tile
-                title={t('project-questions')}
-                count={String(counts.questions)}
-                lessCertain={lessCertain(counts.lessCertainQuestions)}
-              >
-                <ul className="pj-rows">
-                  {questions.map(questionRow)}
-                  {folded('questions', questionRow)}
-                </ul>
-              </Tile>
-            )}
-          </div>
+          <div className="pj-col">{TILE_ORDER.map((key) => tiles[key])}</div>
 
           <aside className="pj-col" aria-label={t('project-aside')}>
             <CuratorNotes

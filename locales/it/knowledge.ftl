@@ -87,6 +87,22 @@ project-actions-count = { $open ->
    *[other] { $closed } chiuse
 }
 project-no-actions = Nessuna azione per ora.
+# I filtri delle azioni di un progetto (#356).
+project-actions-filter = Mostra azioni
+project-actions-filter-all = Tutte
+project-actions-filter-mine = Mie
+project-actions-filter-overdue = In ritardo
+project-actions-owner = Responsabile
+project-actions-owner-any = Tutti i responsabili
+# Accanto ai filtri quando uno restringe la lista: quante azioni mostra, su tutte.
+project-actions-shown = { $shown ->
+    [one] 1 azione
+   *[other] { $shown } azioni
+} su { $total }
+# Un filtro che non tiene nessuna azione.
+project-actions-none-mine = Qui non c'è niente a tuo nome.
+project-actions-none-overdue = Niente in ritardo.
+project-actions-none-owner = Qui non c'è niente a nome di { $name }.
 project-questions = Domande aperte
 project-question-since = dal { $date }
 project-aside = Persone, fonti e timeline
@@ -234,6 +250,18 @@ action-dropped = abbandonata
 action-closed-by-you = chiusa da te
 action-closed-by-curator = chiusa dal curatore
 action-due = entro il { $date }
+# Un'azione aperta oltre la scadenza, e una che scade oggi (#356).
+action-overdue = In ritardo · { $date }
+action-due-today = Scade oggi
+# La riga che piega le azioni chiuse di una lista (#356), e la stessa riga aperta.
+actions-closed = { $count ->
+    [one] 1 chiusa
+   *[other] { $count } chiuse
+}
+actions-closed-open = { $count ->
+    [one] Chiusa · 1
+   *[other] Chiuse · { $count }
+}
 
 ## Citazioni
 

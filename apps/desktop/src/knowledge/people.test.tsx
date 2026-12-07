@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
-import type { PersonPage } from './api';
+import type { Item, PersonPage } from './api';
+import { localMidnight } from '../i18n/dates';
 import PeopleScreen from './PeopleScreen';
 import { changed, commands, fakeCore, unexpected } from '../test/core';
 import { personRow, project, sourceRow } from '../test/fixtures';
@@ -428,6 +429,59 @@ describe('People', () => {
     const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
     expect(await within(tile).findByText('Maybe call Paolo')).toBeInTheDocument();
     expect(within(tile).getByRole('button', { name: 'Less certain · 1' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('orders her open actions by due date, says which are late, and folds the closed (#356)', async () => {
+    const day = (days: number) => {
+      const date = new Date(localMidnight(Date.now(), days));
+      const two = (n: number) => String(n).padStart(2, '0');
+      return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+    };
+    const action = (id: string, text: string, more: Partial<Item>): Item => ({
+      ...GIULIA_PAGE.actions[0]!,
+      id,
+      text,
+      ...more,
+    });
+    core.pages = {
+      ...core.pages,
+      giulia: {
+        ...GIULIA_PAGE,
+        actions: [
+          action('n1', 'Write the minutes', { dueOn: null }),
+          action('l1', 'Book the venue', { dueOn: day(4), projectId: 'hosting' }),
+          action('c1', 'Send the agenda', { state: 'done', closedBy: 'curator' }),
+          action('o1', 'Pay the invoice', { dueOn: day(-2) }),
+          action('t1', 'Call the supplier', { dueOn: day(0), projectId: 'hosting' }),
+        ],
+      },
+    };
+    const { user } = renderPeople();
+    const tile = (await screen.findByRole('heading', { name: /Actions/ })).closest('section')!;
+    const texts = () => [...tile.querySelectorAll('.pj-act-text')].map((node) => node.textContent);
+    expect(texts()).toEqual([
+      'Pay the invoice',
+      'Call the supplier',
+      'Book the venue',
+      'Write the minutes',
+    ]);
+    const row = (text: string) => within(tile).getByText(text).closest('li')!;
+    expect(within(row('Pay the invoice')).getByText(/^Overdue · /)).toBeInTheDocument();
+    expect(within(row('Call the supplier')).getByText('Due today')).toBeInTheDocument();
+    // Each still says its project.
+    expect(
+      within(row('Call the supplier')).getByRole('button', { name: /Hosting move/ }),
+    ).toBeInTheDocument();
+
+    const fold = within(tile).getByRole('button', { name: '1 closed' });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    expect(within(tile).queryByText('Send the agenda')).not.toBeInTheDocument();
+    await user.click(fold);
+    expect(within(tile).getByText('Send the agenda')).toBeInTheDocument();
+    expect(within(tile).getByRole('button', { name: 'Closed · 1' })).toHaveAttribute(
       'aria-expanded',
       'true',
     );

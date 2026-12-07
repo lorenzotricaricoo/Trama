@@ -43,6 +43,8 @@ fakeCore(core, (cmd) => {
       return Promise.resolve();
     case 'redo_change':
       return Promise.resolve();
+    case 'get_profile':
+      return Promise.resolve({ id: 'me', name: '', role: '', isMe: true, aliases: [] });
     default:
       return unexpected(cmd);
   }
@@ -297,6 +299,8 @@ describe('Actions', () => {
     const { user, onNotice } = renderProject();
     const check = await screen.findByRole('checkbox', { name: 'Closed: Send the test keys' });
     expect(check).not.toBeChecked();
+    // The closed actions are folded under their row (#356).
+    await user.click(screen.getByRole('button', { name: '1 closed' }));
     expect(screen.getByRole('checkbox', { name: 'Closed: Share the spec' })).toBeChecked();
     await user.click(check);
     await waitFor(() =>
@@ -309,7 +313,8 @@ describe('Actions', () => {
 
   it('reopens a closed action from its menu', async () => {
     const { user, onNotice } = renderProject();
-    const row = (await screen.findByText('Share the spec')).closest('li')!;
+    await user.click(await screen.findByRole('button', { name: '1 closed' }));
+    const row = screen.getByText('Share the spec').closest('li')!;
     await user.click(within(row).getByRole('button', { name: 'More on “Share the spec”' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Reopen the action' }));
     await waitFor(() =>

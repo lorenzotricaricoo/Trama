@@ -164,12 +164,14 @@ describe('Project page', () => {
   });
 
   it('shows the items in force with their citations', async () => {
-    renderProject();
+    const { user } = renderProject();
     expect(await screen.findByRole('heading', { level: 1, name: /Atlas/ })).toBeInTheDocument();
     expect(screen.getByText('Customer portal with company SSO.')).toBeInTheDocument();
     expect(screen.getByText('OAuth for the SSO')).toBeInTheDocument();
     expect(screen.getByText('Which roles do we need?')).toBeInTheDocument();
     expect(screen.getByText('1 open · 1 closed')).toBeInTheDocument();
+    // The closed action is folded under its row (#356).
+    await user.click(screen.getByRole('button', { name: '1 closed' }));
     expect(screen.getByText('closed by the curator')).toBeInTheDocument();
     // The sources, numbered as the citations show them.
     expect(screen.getByText('Atlas kickoff', { selector: '.pj-src-name' })).toBeInTheDocument();

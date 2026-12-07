@@ -19,13 +19,14 @@ import {
   type PersonRow,
   type Project,
 } from './api';
+import { ActionList, useActionFolds } from './ActionList';
 import { ActionRow, useActionHandlers } from './ActionRow';
 import { AliasDialog } from './AliasDialog';
 import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes } from './CuratorNotes';
 import { initials, personName, quoteText } from './format';
 import { HistoryDrawer } from './HistoryDrawer';
-import { LessCertainRow, splitByConfidence, useFolds } from './LessCertain';
+import { splitByConfidence } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
 import { Overview } from './Overview';
 import { PageActions } from './PageActions';
@@ -201,9 +202,10 @@ function PersonDetail({
     sources: page?.sources ?? [],
     onOpenCitation,
   });
-  // Their confident actions, and the less certain ones folded under them (ADR 0010).
+  // Their confident actions, open by due date, the less certain (ADR 0010) and the closed
+  // ones (#356) folded under them.
   const actions = splitByConfidence(page?.actions ?? []);
-  const folds = useFolds(focusItemId, { actions }, page?.person.id);
+  const folds = useActionFolds(focusItemId, actions.sure, actions.unsure, page?.person.id);
 
   if (query.status === 'failed') {
     return (
@@ -373,21 +375,13 @@ function PersonDetail({
             : undefined
         }
       >
-        {page.actions.length === 0 ? (
-          <p className="pj-none">{t('person-no-actions')}</p>
-        ) : (
-          <ul className="pj-rows">
-            {actions.sure.map(actionRow)}
-            <LessCertainRow
-              count={actions.unsure.length}
-              alone={actions.sure.length === 0}
-              open={folds.isOpen('actions')}
-              onToggle={() => folds.toggle('actions')}
-              check
-            />
-            {folds.isOpen('actions') && actions.unsure.map(actionRow)}
-          </ul>
-        )}
+        <ActionList
+          sure={actions.sure}
+          unsure={actions.unsure}
+          folds={folds}
+          row={actionRow}
+          empty={<p className="pj-none">{t('person-no-actions')}</p>}
+        />
       </Tile>
 
       <Tile title={t('person-mentions')}>

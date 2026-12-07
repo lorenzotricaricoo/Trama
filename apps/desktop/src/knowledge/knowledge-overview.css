@@ -208,6 +208,84 @@
   white-space: nowrap;
 }
 
+/* An open action past its due date, or due today (#356). The words say it ("Overdue · 3
+   Dec", "Due today"); the weight and, when late, a tinted pill make it stand out. Amber,
+   never red: red is for recording. The colour is defined here until it joins the tokens. */
+.t-app.t-dark {
+  --late: oklch(0.84 0.12 75);
+  --late-soft: oklch(0.8 0.13 75 / 0.16);
+}
+
+.t-app.t-light {
+  --late: oklch(0.5 0.12 65);
+  --late-soft: oklch(0.8 0.13 75 / 0.24);
+}
+
+.pj-due[data-due] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pj-due[data-due='overdue'] {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--late-soft);
+  color: var(--late);
+}
+
+[data-unsure] .pj-due[data-due] {
+  font-weight: 500;
+}
+
+/* A list tile folds from its header (#356): the title is the button, with a chevron. */
+.pj-tile-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 0 -2px;
+  padding: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pj-tile-toggle .pj-fold-ic {
+  color: var(--mute);
+  transition:
+    transform var(--d2) var(--e-out),
+    color var(--d2);
+}
+
+.pj-tile-toggle[data-hovered] .pj-fold-ic {
+  color: var(--ink);
+}
+
+.pj-tile-toggle[data-focus-visible] {
+  box-shadow: 0 0 0 2px var(--acc);
+}
+
+.mt-tile[data-folded] .mt-th {
+  margin-bottom: 0;
+}
+
+/* The filters of a project's actions: All · Mine · Overdue, the owner, what they show. */
+.pj-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 8px;
+  font-size: 12.5px;
+}
+
+.pj-filters-meta {
+  margin-left: auto;
+}
+
 .chip.pj-status {
   color: var(--mute);
 }
