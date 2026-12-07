@@ -166,6 +166,8 @@ command-empty-title = No results
 command-empty-body = Try the name of a project, a person or a meeting.
 command-search-failed-all = Couldn’t search.
 command-search-failed = Couldn’t search everything: some results may be missing.
+# Above the results when nothing had every word typed and the search took any of them.
+command-some-words = Results for some of your words.
 # Next to a project found by the search.
 command-hint-project = Project
 # Under a project or a person found by another of their names.
@@ -287,6 +289,10 @@ sources-no-results-body = Try another word, or clear the filters.
 sources-reset = Clear filters
 # A timestamp button next to a passage found in a meeting.
 sources-open-at = Open at { $time }: { $text }
+# Before a passage found in the summary of a meeting or a note.
+sources-hit-summary = In the summary
+# Above the results when no source had every word typed and the search took any of them.
+sources-some-words = No source has every word: these have some of them.
 sources-more = Show more
 # Length of a meeting in lists.
 source-duration = { $minutes } min

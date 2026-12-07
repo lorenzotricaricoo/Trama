@@ -11,7 +11,7 @@ use super::{
     confident_items, item_view,
 };
 use crate::storage::{
-    Id, Item, ItemKind, ItemState, KnowledgeResults, Library, MatchedField, Result,
+    Id, Item, ItemKind, ItemState, KnowledgeResults, Library, Matched, MatchedField, Result,
 };
 
 /// A project found by its name or another name.
@@ -78,6 +78,18 @@ pub struct KnowledgeHits {
     pub projects: Vec<ProjectHit>,
     pub people: Vec<PersonHit>,
     pub items: Vec<ItemHit>,
+    /// `all` when they have every word typed; `some` when every word found nothing and
+    /// they have only some of the words (the interface says so).
+    #[cfg_attr(feature = "specta", specta(type = super::unions::SearchMatched))]
+    pub matched: &'static str,
+}
+
+/// How a search's `matched` is sent: `all` or `some`.
+pub const fn matched_str(matched: Matched) -> &'static str {
+    match matched {
+        Matched::AllWords => "all",
+        Matched::SomeWords => "some",
+    }
 }
 
 const fn field_str(field: MatchedField) -> &'static str {
@@ -178,5 +190,6 @@ pub fn knowledge_hits(library: &Library, results: &KnowledgeResults) -> Result<K
             })
             .collect(),
         items,
+        matched: matched_str(results.matched),
     })
 }

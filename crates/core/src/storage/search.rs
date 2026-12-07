@@ -1,13 +1,21 @@
-//! Full-text search over transcripts, notes, notes typed while recording and titles, and
-//! over the knowledge: project and person names (and their other names) and item text.
+//! Full-text search over transcripts, notes, notes typed while recording, summaries and
+//! titles, and over the knowledge: project and person names (and their other names) and
+//! item text.
+//!
+//! Each search comes in two forms. The `search_*` functions need every word typed, as the
+//! start of a word, so results show up while typing. The `find_*` functions, which the
+//! command bar, the Sources screen and the local API call, run that search first and,
+//! when it finds nothing and more than one word was typed, search again with any of the
+//! words: a question typed in plain words has words no record has ("quante", "what"), and
+//! needing all of them finds almost nothing (`docs/development/search-eval.md`).
 
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::params;
 
 use super::{
-    HIGHLIGHT_END, HIGHLIGHT_START, HitTarget, Id, Item, Library, MAX_MERGE_DEPTH, Person, Project,
-    Result, SearchHit, SourceKind, SourceResult, StorageError, parse_id,
+    HIGHLIGHT_END, HIGHLIGHT_START, HitTarget, Id, Item, Library, MAX_MERGE_DEPTH, Matched, Person,
+    Project, Result, SearchHit, SourceKind, SourceResult, SourceResults, StorageError, parse_id,
 };
 
 /// Words of context around a match in an excerpt.
@@ -19,8 +27,18 @@ pub const HITS_PER_SOURCE: usize = 3;
 /// Hits read before grouping them by source in [`Library::search_sources`].
 const GROUPED_HITS: u32 = 400;
 
+/// Hits read by the any-word search before grouping them by source: more than
+/// [`GROUPED_HITS`], since any of several words matches much more than all of them.
+const ANY_WORD_HITS: u32 = 1000;
+
 /// Index entries read by [`Library::search_knowledge`] before grouping them by record.
 const KNOWLEDGE_HITS: u32 = 400;
+
+/// Shortest word the any-word search looks for, in characters. Shorter words are mostly
+/// articles, prepositions and what is left of an elision ("il", "of", the "l" of
+/// "l'app"), which match nearly everything; a list of stop words would be one per
+/// language. The same cut as the local API's `task_brief`.
+pub const MIN_ANY_WORD_CHARS: usize = 3;
 
 /// Which text of a record matched a search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,12 +63,22 @@ pub struct KnowledgeMatch<T> {
     pub excerpt: String,
 }
 
-/// What [`Library::search_knowledge`] found, best first in each kind.
+/// What [`Library::search_knowledge`] or [`Library::find_knowledge`] found, best first in
+/// each kind.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct KnowledgeResults {
     pub projects: Vec<KnowledgeMatch<Project>>,
     pub people: Vec<KnowledgeMatch<Person>>,
     pub items: Vec<KnowledgeMatch<Item>>,
+    /// Whether they have every word typed, or some of them.
+    pub matched: Matched,
+}
+
+impl KnowledgeResults {
+    /// Nothing of any kind.
+    pub fn is_empty(&self) -> bool {
+        self.projects.is_empty() && self.people.is_empty() && self.items.is_empty()
+    }
 }
 
 /// One entry of the knowledge index that matched.
@@ -59,6 +87,12 @@ struct KnowledgeEntry {
     reference: String,
     field: MatchedField,
     excerpt: String,
+}
+
+/// A hit of the text index, with the whole text it was found in.
+struct TextHit {
+    hit: SearchHit,
+    text: String,
 }
 
 /// The words of a search, as [`fts_query`] reads them.
@@ -191,19 +225,98 @@ pub(super) fn fts_query(input: &str) -> Option<String> {
     (!terms.is_empty()).then(|| terms.join(" "))
 }
 
+/// The words of `input` the any-word search looks for, or `None` when it does not run:
+/// a single word typed (a name, a prefix) is searched as typed and nothing else, and so
+/// is input with no word of [`MIN_ANY_WORD_CHARS`] characters or more. Split at anything
+/// that is not a letter or a digit, as the index splits text, so "dell'app" gives "dell"
+/// and "app"; lower case, each once (accents aside).
+pub(super) fn any_words(input: &str) -> Option<Vec<String>> {
+    if terms(input).len() < 2 {
+        return None;
+    }
+    let mut words: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for word in input.split(|c: char| !c.is_alphanumeric()) {
+        let word = word.to_lowercase();
+        let key: String = word.chars().map(fold).collect();
+        if word.chars().count() >= MIN_ANY_WORD_CHARS && !seen.contains(&key) {
+            seen.push(key);
+            words.push(word);
+        }
+    }
+    (!words.is_empty()).then_some(words)
+}
+
+/// The FTS5 query for any of `words` (from [`any_words`]), each as the start of a word.
+/// The words hold only letters and digits, so nothing in them is query syntax.
+pub(super) fn any_query(words: &[String]) -> String {
+    words
+        .iter()
+        .map(|word| format!("\"{word}\"*"))
+        .collect::<Vec<_>>()
+        .join(" OR ")
+}
+
+/// `words` lower case without accents, as [`words_in`] compares them.
+fn folded(words: &[String]) -> Vec<Vec<char>> {
+    words
+        .iter()
+        .map(|w| w.chars().map(fold).collect())
+        .collect()
+}
+
+/// How many of `words` (from [`folded`]) start some word of `text`, ignoring case and
+/// accents as the index does. At least 1: the index found the text by one of them, even
+/// where [`fold`] reads a character differently from the tokenizer.
+fn words_in(text: &str, words: &[Vec<char>]) -> usize {
+    let tokens: Vec<Vec<char>> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .map(|token| token.chars().map(fold).collect())
+        .collect();
+    words
+        .iter()
+        .filter(|word| tokens.iter().any(|token| token.starts_with(word)))
+        .count()
+        .max(1)
+}
+
+/// `title` with those of `words` that start one of its words marked, and how many they
+/// are; `None` when none does.
+fn title_with_some(title: &str, words: &[String]) -> Option<(String, usize)> {
+    let matched: Vec<String> = words
+        .iter()
+        .filter(|word| title_excerpt(title, std::slice::from_ref(word)).is_some())
+        .cloned()
+        .collect();
+    let excerpt = title_excerpt(title, &matched)?;
+    Some((excerpt, matched.len()))
+}
+
 impl Library {
-    /// Searches the current version of every source not in the trash. Case and accents
-    /// are ignored. Results are ordered by relevance.
+    /// Searches the current version of every source not in the trash, and its current
+    /// summary, for every word of `input`. Case and accents are ignored. Results are
+    /// ordered by relevance.
     pub fn search(&self, input: &str, limit: u32) -> Result<Vec<SearchHit>> {
         let Some(query) = fts_query(input) else {
             return Ok(Vec::new());
         };
+        Ok(self
+            .text_hits(&query, limit)?
+            .into_iter()
+            .map(|found| found.hit)
+            .collect())
+    }
+
+    /// The hits of an FTS5 query over transcripts, notes, recording notes and summaries,
+    /// best first (FTS5 `bm25`), with the whole text of each.
+    fn text_hits(&self, query: &str, limit: u32) -> Result<Vec<TextHit>> {
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT source_id, kind, ref, version_id, excerpt, rank, at_ms FROM (
+            "SELECT source_id, kind, ref, version_id, excerpt, rank, at_ms, text FROM (
                  SELECT v.source_id AS source_id, 'segment' AS kind, CAST(seg.id AS TEXT) AS ref,
                         seg.version_id AS version_id,
                         snippet(segment_search, 0, char(2), char(3), '…', {EXCERPT_TOKENS}) AS excerpt,
-                        bm25(segment_search) AS rank, seg.start_ms AS at_ms
+                        bm25(segment_search) AS rank, seg.start_ms AS at_ms, seg.text AS text
                  FROM segment_search
                  JOIN transcript_segment seg ON seg.id = segment_search.rowid
                  JOIN source_version v ON v.id = seg.version_id
@@ -217,7 +330,8 @@ impl Library {
                         snippet(text_search, 0, char(2), char(3), '…', {EXCERPT_TOKENS}),
                         bm25(text_search),
                         CASE text_search.kind WHEN 'recording_note'
-                            THEN (SELECT at_ms FROM recording_note WHERE id = text_search.ref) END
+                            THEN (SELECT at_ms FROM recording_note WHERE id = text_search.ref) END,
+                        text_search.text
                  FROM text_search
                  JOIN source s ON s.id = text_search.source_id
                  WHERE text_search MATCH ?1
@@ -226,6 +340,26 @@ impl Library {
                         OR text_search.ref = (SELECT id FROM source_version
                                               WHERE source_id = text_search.source_id
                                               ORDER BY number DESC LIMIT 1))
+                 UNION ALL
+                 -- The newest summary of the current version, as `latest_summary` reads
+                 -- it. Its title is left out while it is the source's title, which the
+                 -- title search already reads.
+                 SELECT summary_search.source_id, 'summary', summary_search.summary_id, NULL,
+                        snippet(summary_search, 0, char(2), char(3), '…', {EXCERPT_TOKENS}),
+                        bm25(summary_search),
+                        summary_search.at_ms,
+                        summary_search.text
+                 FROM summary_search
+                 JOIN source s ON s.id = summary_search.source_id
+                 WHERE summary_search MATCH ?1
+                   AND s.deleted_at IS NULL
+                   AND summary_search.summary_id = (
+                       SELECT sm.id FROM summary sm
+                       WHERE sm.version_id = (SELECT id FROM source_version
+                                              WHERE source_id = summary_search.source_id
+                                              ORDER BY number DESC LIMIT 1)
+                       ORDER BY sm.created_at DESC, sm.id DESC LIMIT 1)
+                   AND NOT (summary_search.part = 'title' AND summary_search.text = s.title)
              )
              ORDER BY rank, source_id, ref
              LIMIT ?2"
@@ -239,11 +373,12 @@ impl Library {
                 row.get::<_, String>(4)?,
                 row.get::<_, f64>(5)?,
                 row.get::<_, Option<i64>>(6)?,
+                row.get::<_, String>(7)?,
             ))
         })?;
         let mut hits = Vec::new();
         for row in rows {
-            let (source_id, kind, reference, version_id, excerpt, rank, at_ms) = row?;
+            let (source_id, kind, reference, version_id, excerpt, rank, at_ms, text) = row?;
             let version_id = version_id.as_deref().map(parse_id).transpose()?;
             let target = match (kind.as_str(), version_id) {
                 ("segment", Some(version_id)) => HitTarget::Segment {
@@ -256,27 +391,33 @@ impl Library {
                 ("recording_note", None) => HitTarget::RecordingNote {
                     note_id: parse_id(&reference)?,
                 },
+                ("summary", None) => HitTarget::Summary {
+                    summary_id: parse_id(&reference)?,
+                },
                 _ => {
                     return Err(StorageError::Corrupt(format!(
                         "invalid search entry {kind:?}"
                     )));
                 }
             };
-            hits.push(SearchHit {
-                source_id: parse_id(&source_id)?,
-                target,
-                excerpt,
-                at_ms,
-                rank,
+            hits.push(TextHit {
+                hit: SearchHit {
+                    source_id: parse_id(&source_id)?,
+                    target,
+                    excerpt,
+                    at_ms,
+                    rank,
+                },
+                text,
             });
         }
         Ok(hits)
     }
 
-    /// Sources whose title, text, transcript or recording notes contain every word typed,
-    /// best first, at most `limit`, optionally of one `kind`. A source whose title matches
-    /// comes before the others; each keeps its [`HITS_PER_SOURCE`] best hits, plus a
-    /// [`HitTarget::Title`] hit when the title matches.
+    /// Sources whose title, text, transcript, recording notes or summary contain every
+    /// word typed, best first, at most `limit`, optionally of one `kind`. A source whose
+    /// title matches comes before the others; each keeps its [`HITS_PER_SOURCE`] best
+    /// hits, plus a [`HitTarget::Title`] hit when the title matches.
     pub fn search_sources(
         &self,
         input: &str,
@@ -287,16 +428,82 @@ impl Library {
         if terms.is_empty() {
             return Ok(Vec::new());
         }
-        let mut order: Vec<Id> = Vec::new();
-        let mut hits: HashMap<Id, Vec<SearchHit>> = HashMap::new();
+        let mut hits: Vec<SearchHit> = self
+            .titles(&terms, kind, false)?
+            .into_iter()
+            .filter_map(|(id, title)| {
+                let excerpt = title_excerpt(&title, &terms)?;
+                Some(title_hit(id, excerpt))
+            })
+            .collect();
+        hits.extend(self.search(input, GROUPED_HITS)?);
+        self.group_sources(hits, kind, limit)
+    }
 
-        // Push the title match down to the database: only the sources whose title could
-        // match are read, instead of loading and examining every title on each search.
-        // The FTS5 table indexes transcript and note text, not titles, so title matching
-        // stays a `LIKE` over the folded terms, loose enough for case and accents
-        // (`title_pattern`); `title_excerpt` still runs on the few remaining candidates
-        // to keep the exact word-prefix match and the excerpt.
-        let folded_words: Vec<Vec<char>> = terms
+    /// What the search box finds: the sources that have every word typed
+    /// ([`search_sources`](Self::search_sources)), or, when there are none and more than
+    /// one word was typed, those that have any of its words of [`MIN_ANY_WORD_CHARS`]
+    /// characters or more ([`Matched::SomeWords`]). Those come with the most words first,
+    /// then the rarer words (FTS5 `bm25`), counting the words in one place of a source (a
+    /// title, a line of a transcript, a note, a part of the summary), not over all of it.
+    pub fn find_sources(
+        &self,
+        input: &str,
+        kind: Option<SourceKind>,
+        limit: u32,
+    ) -> Result<SourceResults> {
+        let results = self.search_sources(input, kind, limit)?;
+        let words = match any_words(input) {
+            Some(words) if results.is_empty() => words,
+            _ => {
+                return Ok(SourceResults {
+                    results,
+                    matched: Matched::AllWords,
+                });
+            }
+        };
+        let folded = folded(&words);
+        let mut found: Vec<(usize, SearchHit)> = self
+            .titles(&words, kind, true)?
+            .into_iter()
+            .filter_map(|(id, title)| {
+                let (excerpt, count) = title_with_some(&title, &words)?;
+                Some((count, title_hit(id, excerpt)))
+            })
+            .collect();
+        found.extend(
+            self.text_hits(&any_query(&words), ANY_WORD_HITS)?
+                .into_iter()
+                .map(|found| (words_in(&found.text, &folded), found.hit)),
+        );
+        // Most words first; then titles, then by rank. The sort is stable, so titles
+        // keep their order (newest first) and hits theirs.
+        found.sort_by(|(a, x), (b, y)| b.cmp(a).then(x.rank.total_cmp(&y.rank)));
+        Ok(SourceResults {
+            results: self.group_sources(
+                found.into_iter().map(|(_, hit)| hit).collect(),
+                kind,
+                limit,
+            )?,
+            matched: Matched::SomeWords,
+        })
+    }
+
+    /// The sources not in the trash, optionally of one `kind`, whose title could have
+    /// every one of `words` (or any, with `any`), newest first, with their title.
+    ///
+    /// The match is pushed down to the database: only the sources whose title could
+    /// match are read, instead of loading and examining every title on each search. The
+    /// FTS5 tables index text, not titles, so it stays a `LIKE` over the folded words,
+    /// loose enough for case and accents (`title_pattern`); the caller decides with
+    /// `title_excerpt` on the few that remain, which keeps the exact word-prefix match.
+    fn titles(
+        &self,
+        words: &[String],
+        kind: Option<SourceKind>,
+        any: bool,
+    ) -> Result<Vec<(Id, String)>> {
+        let folded_words: Vec<Vec<char>> = words
             .iter()
             .map(|term| {
                 term.chars()
@@ -305,9 +512,14 @@ impl Library {
                     .collect()
             })
             .collect();
-        let filter: String = (0..folded_words.len())
-            .map(|i| format!(" AND title LIKE ?{}", 2 + i))
+        let likes: Vec<String> = (0..folded_words.len())
+            .map(|i| format!("title LIKE ?{}", 2 + i))
             .collect();
+        let filter = if any {
+            format!(" AND ({})", likes.join(" OR "))
+        } else {
+            likes.iter().map(|like| format!(" AND {like}")).collect()
+        };
         let sql = format!(
             "SELECT id, title FROM source
              WHERE deleted_at IS NULL AND title != '' AND (?1 IS NULL OR kind = ?1){filter}
@@ -324,28 +536,36 @@ impl Library {
                 .map(|word| rusqlite::types::Value::Text(title_pattern(word))),
         );
         let mut stmt = self.conn.prepare_cached(&sql)?;
-        let titles = stmt.query_map(rusqlite::params_from_iter(args), |row| {
+        let rows = stmt.query_map(rusqlite::params_from_iter(args), |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
-        for row in titles {
+        let mut titles = Vec::new();
+        for row in rows {
             let (id, title) = row?;
-            if let Some(excerpt) = title_excerpt(&title, &terms) {
-                let id = parse_id(&id)?;
-                order.push(id);
-                hits.entry(id).or_default().push(SearchHit {
-                    source_id: id,
-                    target: HitTarget::Title,
-                    excerpt,
-                    at_ms: None,
-                    rank: f64::NEG_INFINITY,
-                });
-            }
+            titles.push((parse_id(&id)?, title));
         }
+        Ok(titles)
+    }
 
-        for hit in self.search(input, GROUPED_HITS)? {
-            let kept = hits.entry(hit.source_id).or_default();
+    /// The sources of `hits`, best first, in the order of their first hit, each with its
+    /// title hit (first) and its [`HITS_PER_SOURCE`] best other hits, at most `limit`,
+    /// optionally of one `kind`.
+    fn group_sources(
+        &self,
+        hits: Vec<SearchHit>,
+        kind: Option<SourceKind>,
+        limit: u32,
+    ) -> Result<Vec<SourceResult>> {
+        let mut order: Vec<Id> = Vec::new();
+        let mut kept_hits: HashMap<Id, Vec<SearchHit>> = HashMap::new();
+        for hit in hits {
+            let kept = kept_hits.entry(hit.source_id).or_default();
             if kept.is_empty() {
                 order.push(hit.source_id);
+            }
+            if hit.target == HitTarget::Title {
+                kept.insert(0, hit);
+                continue;
             }
             let text_hits = kept.iter().filter(|h| h.target != HitTarget::Title).count();
             if text_hits < HITS_PER_SOURCE {
@@ -360,7 +580,7 @@ impl Library {
                 if kind.is_some_and(|kind| item.source.kind != kind) {
                     continue;
                 }
-                let hits = hits.remove(&item.source.id).unwrap_or_default();
+                let hits = kept_hits.remove(&item.source.id).unwrap_or_default();
                 results.push(SourceResult { item, hits });
                 if results.len() >= limit as usize {
                     return Ok(results);
@@ -376,10 +596,46 @@ impl Library {
     /// they were merged into. A project or a person found by its name shows the name,
     /// otherwise the other name that matched.
     pub fn search_knowledge(&self, input: &str, limit: u32) -> Result<KnowledgeResults> {
-        let mut results = KnowledgeResults::default();
         let Some(query) = fts_query(input) else {
-            return Ok(results);
+            return Ok(KnowledgeResults::default());
         };
+        let typed = terms(input);
+        self.knowledge(&query, None, |name| title_excerpt(name, &typed), limit)
+    }
+
+    /// What the command bar finds in the knowledge: the records that have every word typed
+    /// ([`search_knowledge`](Self::search_knowledge)), or, when there are none and more
+    /// than one word was typed, those that have any of its words of [`MIN_ANY_WORD_CHARS`]
+    /// characters or more ([`Matched::SomeWords`]), with the most words first, then the
+    /// rarer words (FTS5 `bm25`).
+    pub fn find_knowledge(&self, input: &str, limit: u32) -> Result<KnowledgeResults> {
+        let results = self.search_knowledge(input, limit)?;
+        let words = match any_words(input) {
+            Some(words) if results.is_empty() => words,
+            _ => return Ok(results),
+        };
+        let mut results = self.knowledge(
+            &any_query(&words),
+            Some(&words),
+            |name| title_with_some(name, &words).map(|(excerpt, _)| excerpt),
+            limit,
+        )?;
+        results.matched = Matched::SomeWords;
+        Ok(results)
+    }
+
+    /// The records of the knowledge an FTS5 query finds, best first, at most `limit` of
+    /// each kind. With `any` (the words of an any-word query) the entries that have more
+    /// of the words come first. `mark` marks the words that matched in a name, or gives
+    /// `None` to keep the marks of the index.
+    fn knowledge(
+        &self,
+        query: &str,
+        any: Option<&[String]>,
+        mark: impl Fn(&str) -> Option<String>,
+        limit: u32,
+    ) -> Result<KnowledgeResults> {
+        let mut results = KnowledgeResults::default();
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT kind, ref, field,
                     CASE field
@@ -401,14 +657,14 @@ impl Library {
                 row.get::<_, String>(4)?,
             ))
         })?;
-        let typed = terms(input);
-        let mut entries = Vec::new();
+        let words = any.map(folded);
+        let mut entries: Vec<(usize, KnowledgeEntry)> = Vec::new();
         for row in rows {
             let (kind, reference, field, highlighted, text) = row?;
             // A name is marked like a title: only the start of each word typed.
             let excerpt = match field.as_str() {
                 "text" => highlighted,
-                _ => title_excerpt(&text, &typed).unwrap_or(highlighted),
+                _ => mark(&text).unwrap_or(highlighted),
             };
             let field = match field.as_str() {
                 "name" => MatchedField::Name,
@@ -420,13 +676,20 @@ impl Library {
                     )));
                 }
             };
-            entries.push(KnowledgeEntry {
-                kind,
-                reference,
-                field,
-                excerpt,
-            });
+            let count = words.as_ref().map_or(0, |words| words_in(&text, words));
+            entries.push((
+                count,
+                KnowledgeEntry {
+                    kind,
+                    reference,
+                    field,
+                    excerpt,
+                },
+            ));
         }
+        // Most words first, then in the order of the index (stable).
+        entries.sort_by(|(a, _), (b, _)| b.cmp(a));
+        let entries: Vec<KnowledgeEntry> = entries.into_iter().map(|(_, entry)| entry).collect();
 
         // The records actually referenced by the matches, read in bulk (#230): only the
         // projects, people and items the FTS query found, plus (for projects and people)
@@ -534,6 +797,17 @@ impl Library {
     }
 }
 
+/// The hit of a title that matched, before every other hit of the search.
+fn title_hit(source_id: Id, excerpt: String) -> SearchHit {
+    SearchHit {
+        source_id,
+        target: HitTarget::Title,
+        excerpt,
+        at_ms: None,
+        rank: f64::NEG_INFINITY,
+    }
+}
+
 /// The record `id` now is, following merges, or `None` if it was removed (or is
 /// missing). `state` gives whether a record is removed, and what it was merged into.
 fn live<T>(
@@ -587,7 +861,10 @@ fn keep<T>(
 
 #[cfg(test)]
 mod tests {
-    use super::{fold, fts_query, title_excerpt, title_pattern};
+    use super::{
+        any_query, any_words, fold, folded, fts_query, title_excerpt, title_pattern,
+        title_with_some, words_in,
+    };
 
     fn marked(title: &str, input: &str) -> Option<String> {
         let terms: Vec<String> = input.split_whitespace().map(str::to_owned).collect();
@@ -656,5 +933,99 @@ mod tests {
         );
         assert_eq!(fts_query("\" - *"), None);
         assert_eq!(fts_query(""), None);
+    }
+
+    fn any(input: &str) -> Option<String> {
+        any_words(input).map(|words| any_query(&words))
+    }
+
+    #[test]
+    fn any_word_queries_join_the_longer_words_with_or() {
+        assert_eq!(
+            any("Dopo quante ore scade il magic link?").as_deref(),
+            Some("\"dopo\"* OR \"quante\"* OR \"ore\"* OR \"scade\"* OR \"magic\"* OR \"link\"*")
+        );
+        // Split as the index splits text, at an apostrophe too; each word once, whatever
+        // its case and accents.
+        assert_eq!(
+            any_words("L'APP dell'app, Città citta perché").unwrap(),
+            ["app", "dell", "città", "perché"]
+        );
+        // Words of one and two characters are left out; nothing left, no search.
+        assert_eq!(any("di il a"), None);
+        assert_eq!(any("  ?! ;"), None);
+    }
+
+    /// A single word, a name or a prefix is searched as typed: there is no other word to
+    /// fall back on.
+    #[test]
+    fn one_word_typed_has_no_any_word_search() {
+        assert_eq!(any_words("budget"), None);
+        assert_eq!(any_words("  Ricci  "), None);
+        assert_eq!(any_words("bud"), None);
+        // One word with punctuation inside is still one word typed.
+        assert_eq!(any_words("dell'app"), None);
+        assert_eq!(any_words(""), None);
+    }
+
+    /// Nothing typed reaches FTS5 as syntax: operators, quotes, parentheses, `*`, `^`, `:`
+    /// and `-` are split away, and the operators typed are plain words in quotes.
+    #[test]
+    fn any_word_queries_neutralize_fts_syntax() {
+        assert_eq!(
+            any("a\" OR b NEAR(c, 2) AND -dd NOT eee* ^fff col:ggg \"hhh iii\"").as_deref(),
+            Some(
+                "\"near\"* OR \"and\"* OR \"not\"* OR \"eee\"* OR \"fff\"* OR \"col\"* \
+                 OR \"ggg\"* OR \"hhh\"* OR \"iii\"*"
+            )
+        );
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE t USING fts5 (text, tokenize = 'unicode61 remove_diacritics 2');
+             INSERT INTO t VALUES ('and near not'), ('città');",
+        )
+        .unwrap();
+        for (input, rows) in [
+            ("x AND", 1),
+            ("NOT yyy", 1),
+            ("NEAR( zzz", 1),
+            ("\"near zzz", 1),
+            ("col:zzz -www", 0),
+            ("^vvv uuu*", 0),
+            ("CITTA perché", 1),
+        ] {
+            let query = any(input).unwrap();
+            let found: std::result::Result<i64, _> =
+                conn.query_row("SELECT count(*) FROM t WHERE t MATCH ?1", [&query], |row| {
+                    row.get(0)
+                });
+            assert_eq!(found.ok(), Some(rows), "{input:?} gave {query:?}");
+        }
+    }
+
+    #[test]
+    fn counts_the_words_a_text_has_as_word_starts() {
+        let words = folded(&["notifiche".into(), "push".into(), "ghianda".into()]);
+        assert_eq!(
+            words_in("Le NOTIFICHE push si inviano con consenso", &words),
+            2
+        );
+        assert_eq!(words_in("Push-notifiche dell'app Ghiandaia", &words), 3);
+        // Only word starts count; a text the index found has at least one.
+        assert_eq!(words_in("spushed", &words), 1);
+        let accents = folded(&["città".into(), "perche".into()]);
+        assert_eq!(words_in("La citta, perché", &accents), 2);
+    }
+
+    #[test]
+    fn a_title_with_some_of_the_words_marks_those() {
+        let words: Vec<String> = vec!["piano".into(), "budget".into(), "marea".into()];
+        let (excerpt, count) = title_with_some("Budget di Marea", &words).unwrap();
+        assert_eq!(
+            excerpt.replace('\u{2}', "[").replace('\u{3}', "]"),
+            "[Budget] di [Marea]"
+        );
+        assert_eq!(count, 2);
+        assert_eq!(title_with_some("Riunione", &words), None);
     }
 }

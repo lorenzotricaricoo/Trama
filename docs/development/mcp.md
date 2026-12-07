@@ -60,7 +60,7 @@ this library" in Settings, then try again.* Listing the tools works without the 
 | `list_projects` | — | The projects, with state, description and counts |
 | `project_brief` | `project` | The brief: goal, requirements, decisions, open actions, open questions, people, with numbered citations |
 | `task_brief` | `project`, `task` | Only the brief's items and the sources' passages that share words with the task (full-text matching) |
-| `search` | `query`, `limit` (1–50, default 10) | Sources with excerpts, and matching projects, people and items |
+| `search` | `query`, `limit` (1–50, default 10) | Sources with excerpts (text, transcript, recording notes, summary), and matching projects, people and items. Every word of the query first; when nothing has them all, any word of three letters or more, most words first, and `matched` says which, for the sources and for the knowledge (`all` or `some`) ([search evaluation](search-eval.md)) |
 | `read_source` | `source`, `page` (default 1) | A meeting, note or document: summary and transcript or text, in pages |
 | `person` | `person` | Role, other names, projects, open actions, sources |
 

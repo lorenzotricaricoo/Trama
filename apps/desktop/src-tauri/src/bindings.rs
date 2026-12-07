@@ -112,7 +112,7 @@ pub(crate) mod unions {
     }
     ts_union! {
         /// Where a search found the words in a source.
-        pub SearchHitKind { Title = "title", Transcript = "transcript", Note = "note", RecordingNote = "recordingNote" }
+        pub SearchHitKind { Title = "title", Transcript = "transcript", Note = "note", RecordingNote = "recordingNote", Summary = "summary" }
     }
     ts_union! {
         /// Which side of the meeting a track records (`trama_core::capture::Source`).

@@ -1,0 +1,72 @@
+{
+  "_comment": "Summaries of five synthetic meetings, written by hand as the summary task would (#369), and questions whose words are those of a summary rather than of the transcript. Invented, like the sources. Read by crates/core/tests/search_eval.rs: the summaries go into the library of the evaluation, which gives the meetings their title, and the questions are measured with those of questions.json, as their own kind 'summary'. 'at_ms' is the start of the line of the transcript where the point is said.",
+  "summaries": {
+    "S03": {
+      "title": "Marea: piano di migrazione dei report",
+      "body": "La migrazione dei report procede in due fasi: prima le vendite, poi il magazzino, che ha la qualità dei dati più scarsa e molte anagrafiche duplicate. I report legacy restano in sola lettura dal primo novembre, per non fare doppia manutenzione. Il direttore finanziario chiede che i report vendite siano aggiornati entro le sette del mattino.",
+      "key_points": [
+        {"text": "Requisito: report vendite aggiornati entro le sette", "at_ms": 10000},
+        {"text": "Migrazione a fasi: prima le vendite, poi il magazzino", "at_ms": 54000},
+        {"text": "Freeze dei report legacy dal primo novembre", "at_ms": 65000}
+      ]
+    },
+    "S07": {
+      "title": "Pilota del portale: accesso senza SSO",
+      "body": "Il team identità del cliente non riesce a esporre l'SSO prima di dicembre. Per non far slittare il pilota si accetta un compromesso: accesso con email e magic link, con l'SSO rimandato alla fase due. La stima del pilota è di circa otto settimane, staging incluso, con ventidue clienti.",
+      "key_points": [
+        {"text": "Compromesso sull'accesso: magic link al posto dell'SSO per il pilota", "at_ms": 62000},
+        {"text": "Durata del magic link da concordare con la sicurezza", "at_ms": 79000}
+      ]
+    },
+    "S12": {
+      "title": "Ghianda: sprint review dell'app",
+      "body": "Il piano di release è approvato dal cliente: beta interna a febbraio, store a metà marzo. Le notifiche push di marketing richiedono il consenso esplicito e non sono mai attive di default. La tessera fedeltà deve funzionare anche senza connessione, perché in alcuni forni il telefono non prende.",
+      "key_points": [
+        {"text": "Notifiche push solo con consenso esplicito (opt-in)", "at_ms": 47000},
+        {"text": "Tessera nell'app disponibile anche offline", "at_ms": 57000}
+      ]
+    },
+    "S18": {
+      "title": "Portale: lingue del pilota e prestazioni",
+      "body": "Il tedesco slitta alla fase due perché le traduzioni del catalogo non sono pronte: il pilota sarà in italiano e in inglese. Come criterio di prestazione, la pagina ordini deve caricarsi in meno di due secondi anche con cinque anni di storico. Resta da capire chi traccia le spedizioni estere.",
+      "key_points": [
+        {"text": "Tedesco rimandato alla fase due", "at_ms": 27000},
+        {"text": "Pagina ordini in meno di due secondi", "at_ms": 41000}
+      ]
+    },
+    "S24": {
+      "title": "Ghianda app: new push provider before the store submission",
+      "body": "The previous push provider doubled its cost, so push notifications move to a cheaper provider from the next release, which needs a new Apple push certificate. QA found a double-scan bug on the points screen. The app has to keep working offline at the till. Whether Android needs changes for the new provider is still open.",
+      "key_points": [
+        {"text": "The cost of the old push provider doubled", "at_ms": 46000},
+        {"text": "Double-scan bug of coupons to fix by Monday", "at_ms": 28000}
+      ]
+    }
+  },
+  "questions": [
+    {
+      "id": "QS1",
+      "question": "Quale compromesso abbiamo accettato per non far slittare il pilota?",
+      "kind": "summary",
+      "expect": {"sources": ["S07"]}
+    },
+    {
+      "id": "QS2",
+      "question": "Which meeting was about the cost of the push provider?",
+      "kind": "summary",
+      "expect": {"sources": ["S24"]}
+    },
+    {
+      "id": "QS3",
+      "question": "In quale riunione si è parlato della scarsa qualità dei dati di magazzino?",
+      "kind": "summary",
+      "expect": {"sources": ["S03"]}
+    },
+    {
+      "id": "QS4",
+      "question": "Quando abbiamo fissato il criterio di prestazione della pagina ordini?",
+      "kind": "summary",
+      "expect": {"sources": ["S18"]}
+    }
+  ]
+}

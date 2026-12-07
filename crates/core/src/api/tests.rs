@@ -487,6 +487,45 @@ fn search_finds_sources_and_knowledge_but_nothing_in_the_trash_or_removed() {
     );
 }
 
+/// #369: the summary is searched, and a question whose words are not all anywhere gets
+/// the results with some of them, said in the text and in `matched`.
+#[test]
+fn search_reads_summaries_and_falls_back_to_some_of_the_words() {
+    let f = fixture();
+    let answer = ok(&f.library, "search", json!({"query": "chosen"}));
+    assert_eq!(
+        answer.data["matched"],
+        json!({"sources": "all", "knowledge": "all"})
+    );
+    let hits = &answer.data["sources"][0]["hits"];
+    assert_eq!(hits[0]["in"], "summary");
+    assert_eq!(hits[0]["excerpt"], "OAuth chosen.\n```\nfenced\n```");
+    assert!(!answer.text.contains("some of its words"));
+
+    let answer = ok(
+        &f.library,
+        "search",
+        json!({"query": "why was OAuth chosen for the portal?"}),
+    );
+    assert_eq!(
+        answer.data["matched"],
+        json!({"sources": "some", "knowledge": "some"})
+    );
+    assert!(answer.data.to_string().contains(&f.meeting.to_string()));
+    assert_eq!(
+        answer
+            .text
+            .matches("these results have some of its words")
+            .count(),
+        2
+    );
+    // The item with three of the words ("OAuth", "the", "portal") comes first.
+    assert_eq!(
+        answer.data["items"][0]["item"]["text"],
+        "OAuth for the portal login"
+    );
+}
+
 #[test]
 fn read_source_gives_the_summary_and_the_transcript_fenced() {
     let f = fixture();

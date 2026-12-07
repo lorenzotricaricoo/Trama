@@ -186,6 +186,11 @@ pub mod unions {
         /// What matched in a search hit of a project or a person.
         pub HitField { Name = "name", Alias = "alias" }
     }
+    crate::ts_union! {
+        /// Whether the results of a search have every word typed, or only some of them
+        /// because every word found nothing.
+        pub SearchMatched { All = "all", Some = "some" }
+    }
 }
 
 /// Why a view can't be read. The text of each variant is the code the interface

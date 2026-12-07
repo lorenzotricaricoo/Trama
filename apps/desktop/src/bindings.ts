@@ -226,11 +226,12 @@ export const commands = {
 	 */
 	listSources: (kind: string | null, before: CursorPayload | null, limit: number | null, project: string | null, withoutProject: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<SourcePagePayload>("list_sources", { kind, before, limit, project, withoutProject }, options),
 	/**
-	 *  Sources containing every word of `query` (in the title, the text, the transcript or the
-	 *  notes typed while recording), best first, optionally of one `kind`, at most `limit`.
-	 *  Used by Sources and the command bar.
+	 *  Sources containing every word of `query` (in the title, the text, the transcript, the
+	 *  notes typed while recording or the summary), best first, optionally of one `kind`, at
+	 *  most `limit`; when there are none, those with some of its words, and `matched` says so
+	 *  (`Library::find_sources`). Used by Sources and the command bar.
 	 */
-	searchSources: (query: string, kind: string | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SearchResultPayload[]>("search_sources", { query, kind, limit }, options),
+	searchSources: (query: string, kind: string | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<SourceSearchPayload>("search_sources", { query, kind, limit }, options),
 	/**
 	 *  How many meetings and notes are not in the trash (of one `project`, when given), how
 	 *  many sources belong to no project, and how many are in the trash.
@@ -238,8 +239,9 @@ export const commands = {
 	sourceCounts: (project: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SourceCounts>("source_counts", { project }, options),
 	/**
 	 *  Projects, people and items whose name, other name or text contains every word of
-	 *  `query` (ignoring case and accents), best first, at most `limit` of each kind. Used by
-	 *  the command bar.
+	 *  `query` (ignoring case and accents), best first, at most `limit` of each kind; when
+	 *  there are none, those with some of its words, and `matched` says so
+	 *  (`Library::find_knowledge`). Used by the command bar.
 	 */
 	searchKnowledge: (query: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<KnowledgeHits>("search_knowledge", { query, limit }, options),
 	/**
@@ -825,11 +827,17 @@ export type HitField = "name" | "alias";
 
 /**  One place a search found, in a source. */
 export type HitPayload = {
-	/**  `title`, `transcript`, `note` (the text of a note) or `recordingNote`. */
+	/**
+	 *  `title`, `transcript`, `note` (the text of a note), `recordingNote` or `summary`
+	 *  (the title, text or a key point of the source's summary).
+	 */
 	kind: SearchHitKind,
 	/**  The text around the match; each match is between U+0002 and U+0003. */
 	excerpt: string,
-	/**  Where it is in a meeting, from its start. */
+	/**
+	 *  Where it is in a meeting, from its start (for a key point of the summary, its
+	 *  time when it has one).
+	 */
 	atMs: number | null,
 };
 
@@ -1016,6 +1024,11 @@ export type KnowledgeHits = {
 	projects: ProjectHit[],
 	people: PersonHit[],
 	items: ItemHit[],
+	/**
+	 *  `all` when they have every word typed; `some` when every word found nothing and
+	 *  they have only some of the words (the interface says so).
+	 */
+	matched: SearchMatched,
 };
 
 /**
@@ -1557,7 +1570,13 @@ export type SavedPayload = {
 };
 
 /**  Where a search found the words in a source. */
-export type SearchHitKind = "title" | "transcript" | "note" | "recordingNote";
+export type SearchHitKind = "title" | "transcript" | "note" | "recordingNote" | "summary";
+
+/**
+ *  Whether the results of a search have every word typed, or only some of them
+ *  because every word found nothing.
+ */
+export type SearchMatched = "all" | "some";
 
 /**  A source found by a search, with its best hits. */
 export type SearchResultPayload = {
@@ -1654,6 +1673,16 @@ export type SourceRow = {
 	projectIds?: string[],
 	/**  Why it can't go to the trash now: see [`trash_blocked`]. */
 	trashBlocked: TrashBlock | null,
+};
+
+/**  What a search of the sources found. */
+export type SourceSearchPayload = {
+	results: SearchResultPayload[],
+	/**
+	 *  `all` when they have every word typed; `some` when every word found nothing and
+	 *  they have only some of the words (the interface says so).
+	 */
+	matched: SearchMatched,
 };
 
 /**  Why the library can't start over now (`start_over`). */

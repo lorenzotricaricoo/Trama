@@ -14,9 +14,11 @@ use crate::knowledge::brief::{
 };
 use crate::knowledge::views::lists::project_rows;
 use crate::knowledge::views::pages::person_page;
-use crate::knowledge::views::search::knowledge_hits;
+use crate::knowledge::views::search::{knowledge_hits, matched_str};
 use crate::knowledge::views::{ItemView, PersonView, ProjectView, SourceRow};
-use crate::storage::{HitTarget, Id, Library, SourceKind, StorageError, Timestamp, date_of};
+use crate::storage::{
+    HitTarget, Id, Library, Matched, SourceKind, StorageError, Timestamp, date_of,
+};
 
 /// The most results of each kind [`search`] gives.
 pub const MAX_SEARCH_LIMIT: u32 = 50;
@@ -142,8 +144,8 @@ struct Passage {
 /// What it does, exactly: the task is cut into words ([`task_words`]). Each word is
 /// searched alone with the full-text search of the knowledge
 /// ([`Library::search_knowledge`]: item text, as a word prefix, ignoring case and accents)
-/// and of the sources ([`Library::search_sources`]: titles, transcripts, notes and notes
-/// typed while recording). Kept are the entries of the project's brief whose item any
+/// and of the sources ([`Library::search_sources`]: titles, transcripts, notes, notes
+/// typed while recording and summaries). Kept are the entries of the project's brief whose item any
 /// word found, most words first, then in the brief's order; and the passages of the
 /// brief's sources any word found (titles left out), most words first, then by the
 /// search's rank, at most [`MAX_TASK_PASSAGES`]. Nothing else ranks them: no synonyms, no
@@ -180,6 +182,10 @@ pub fn task_brief(library: &Library, project: Id, task: &str) -> Result<Answer, 
                     HitTarget::RecordingNote { note_id } => format!("note {note_id}"),
                     // A note's hits are all in its text: each excerpt is a passage.
                     HitTarget::Note { .. } => format!("text {}", excerpt_plain(&hit.excerpt)),
+                    // So is a summary's: one per part (its text, each key point).
+                    HitTarget::Summary { .. } => {
+                        format!("summary {}", excerpt_plain(&hit.excerpt))
+                    }
                 };
                 let passage = passages
                     .entry((source_id.clone(), place))
@@ -278,20 +284,30 @@ const fn hit_place(target: &HitTarget) -> &'static str {
         HitTarget::Note { .. } => "text",
         HitTarget::RecordingNote { .. } => "recordingNote",
         HitTarget::Title => "title",
+        HitTarget::Summary { .. } => "summary",
     }
 }
 
-/// Full-text search on the sources (titles, transcripts, notes) and on the knowledge
-/// (projects, people, items), at most `limit` of each, best first.
+/// What the Markdown says above results that have only some of the words.
+const SOME_WORDS: &str = "Nothing has every word of the query: these results have some \
+    of its words, those with more words first.";
+
+/// Full-text search on the sources (titles, transcripts, notes, summaries) and on the
+/// knowledge (projects, people, items), at most `limit` of each, best first: the search
+/// of the app ([`Library::find_sources`], [`Library::find_knowledge`]), which needs every
+/// word and, when that finds nothing, takes any of the words. `matched` says which.
 pub fn search(library: &Library, query: &str, limit: u32) -> Result<Answer, ApiError> {
-    let sources = library.search_sources(query, None, limit)?;
-    let knowledge = knowledge_hits(library, &library.search_knowledge(query, limit)?)?;
+    let found = library.find_sources(query, None, limit)?;
+    let sources = found.results;
+    let knowledge = knowledge_hits(library, &library.find_knowledge(query, limit)?)?;
 
     let mut lines = vec!["# Search".to_string(), String::new()];
     let mut source_data = Vec::new();
     lines.extend(["## Sources".to_string(), String::new()]);
     if sources.is_empty() {
         lines.push("No source matches.".into());
+    } else if found.matched == Matched::SomeWords {
+        lines.extend([SOME_WORDS.to_string(), String::new()]);
     }
     for result in &sources {
         let row = SourceRow::from(&result.item);
@@ -321,6 +337,8 @@ pub fn search(library: &Library, query: &str, limit: u32) -> Result<Answer, ApiE
     lines.extend([String::new(), "## Knowledge".to_string(), String::new()]);
     if knowledge.projects.is_empty() && knowledge.people.is_empty() && knowledge.items.is_empty() {
         lines.push("No project, person or item matches.".into());
+    } else if knowledge.matched == matched_str(Matched::SomeWords) {
+        lines.extend([SOME_WORDS.to_string(), String::new()]);
     }
     for hit in &knowledge.projects {
         lines.push(format!(
@@ -374,6 +392,12 @@ pub fn search(library: &Library, query: &str, limit: u32) -> Result<Answer, ApiE
         })
         .collect::<Result<_, ApiError>>()?;
     let data = json!({
+        // `all`: every word of the query; `some`: every word found nothing, and these
+        // have some of the words.
+        "matched": {
+            "sources": matched_str(found.matched),
+            "knowledge": knowledge.matched,
+        },
         "sources": source_data,
         "projects": knowledge.projects.iter().map(|hit| json!({
             "id": hit.project.id, "name": hit.project.name, "excerpt": excerpt_plain(&hit.excerpt),

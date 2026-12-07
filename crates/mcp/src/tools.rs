@@ -84,9 +84,11 @@ const TOOLS: [Tool; 6] = [
     Tool {
         name: "search",
         title: "Search",
-        description: "Full-text search on the user's meetings, notes and documents and on \
-            the knowledge built from them (projects, people, items), with excerpts and \
-            where they come from.",
+        description: "Full-text search on the user's meetings, notes and documents (their \
+            text, transcripts and summaries) and on the knowledge built from them \
+            (projects, people, items), with excerpts and where they come from. Results \
+            have every word of the query; when nothing does, they have some of its words, \
+            most words first, and `matched` says so (`all` or `some`).",
         params: &[("query", query, true), ("limit", limit, false)],
     },
     Tool {

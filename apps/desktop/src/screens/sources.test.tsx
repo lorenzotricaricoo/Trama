@@ -16,6 +16,8 @@ const core = {
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
   rows: [] as SourceRow[],
   results: [] as SearchResult[],
+  /** Whether the results have every word searched, or some of them. */
+  matched: 'all' as 'all' | 'some',
   /** The reads that fail. */
   fails: new Set<string>(),
   /** The rows of a page of `list_sources`, when set (else the limit asked). */
@@ -67,11 +69,12 @@ fakeCore(
         });
       }
       case 'search_sources':
-        return (core.hold ?? Promise.resolve()).then(() =>
-          core.results.slice(0, Number(args.limit ?? 100)),
-        );
+        return (core.hold ?? Promise.resolve()).then(() => ({
+          results: core.results.slice(0, Number(args.limit ?? 100)),
+          matched: core.matched,
+        }));
       case 'search_knowledge':
-        return Promise.resolve({ projects: [], people: [], items: [] });
+        return Promise.resolve({ projects: [], people: [], items: [], matched: 'all' });
       case 'get_home':
         return Promise.resolve({
           meetingsThisWeek: 0,
@@ -113,6 +116,7 @@ beforeEach(() => {
   core.calls.length = 0;
   core.rows = [SYNC, BUSY, NOTE];
   core.results = [];
+  core.matched = 'all';
   core.fails.clear();
   core.pageSize = 0;
   core.hold = null;
@@ -210,6 +214,50 @@ describe('Sources', () => {
     expect(within(notes).getAllByRole('row')).toHaveLength(1);
     await user.dblClick(within(notes).getByRole('row'));
     expect(onOpenNote).toHaveBeenCalledWith('n1');
+  });
+
+  it('says when the results have only some of the words, and marks a summary hit', async () => {
+    core.matched = 'some';
+    core.results = [
+      {
+        source: SYNC,
+        hits: [
+          {
+            kind: 'summary',
+            excerpt: 'The \u0002launch\u0003 moves to January',
+            atMs: 42_000,
+          },
+        ],
+      },
+    ];
+    const { user, onOpenMeeting } = showSources();
+    await screen.findByRole('grid', { name: 'Sources' });
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search sources' }),
+      'when is the launch',
+    );
+    const results = await screen.findByRole('grid', { name: 'Search results' });
+    expect(
+      screen.getByText('No source has every word: these have some of them.'),
+    ).toBeInTheDocument();
+    const row = within(results).getByRole('row', { name: 'Roadmap sync' });
+    expect(within(row).getByText('In the summary')).toBeInTheDocument();
+    expect(within(row).getByText('launch').tagName).toBe('MARK');
+    // A key point with a time opens the meeting there.
+    await user.click(within(row).getByRole('button', { name: /^Open at 00:42/ }));
+    expect(onOpenMeeting).toHaveBeenLastCalledWith('m1', 42_000);
+
+    // Every word found: no line.
+    core.matched = 'all';
+    await user.type(screen.getByRole('searchbox', { name: 'Search sources' }), '!');
+    await waitFor(() =>
+      expect(commands('search_sources').at(-1)?.args.query).toBe('when is the launch!'),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText('No source has every word: these have some of them.'),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it('says when nothing is found, and clears the search', async () => {

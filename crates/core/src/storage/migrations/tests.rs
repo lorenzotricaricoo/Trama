@@ -60,6 +60,7 @@ fn fresh_database_gets_every_migration() {
         "knowledge_search",
         "curation_reply",
         "maintenance_check",
+        "summary_search",
     ] {
         assert!(tables.iter().any(|t| t == table), "missing table {table}");
     }

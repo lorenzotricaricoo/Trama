@@ -68,6 +68,13 @@
   color: var(--faint);
 }
 
+/* Results that have only some of the words typed (#369): one quiet line above them. */
+.cmd-some {
+  margin: 8px 16px 0;
+  color: var(--mute);
+  font-size: 12px;
+}
+
 .cmd-list {
   max-height: 336px;
   padding: 6px;

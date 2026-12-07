@@ -27,8 +27,9 @@ pub fn results_payload(
 }
 
 /// Projects, people and items whose name, other name or text contains every word of
-/// `query` (ignoring case and accents), best first, at most `limit` of each kind. Used by
-/// the command bar.
+/// `query` (ignoring case and accents), best first, at most `limit` of each kind; when
+/// there are none, those with some of its words, and `matched` says so
+/// (`Library::find_knowledge`). Used by the command bar.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn search_knowledge(
@@ -39,7 +40,7 @@ pub async fn search_knowledge(
     let query: String = query.chars().take(MAX_QUERY_CHARS).collect();
     let limit = limit.unwrap_or(DEFAULT_RESULTS).clamp(1, MAX_RESULTS);
     with_library(app, move |library| {
-        let results = library.search_knowledge(&query, limit)?;
+        let results = library.find_knowledge(&query, limit)?;
         results_payload(library, &results)
     })
     .await

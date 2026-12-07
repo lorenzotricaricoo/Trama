@@ -283,6 +283,22 @@
   font-weight: 600;
 }
 
+/* Where a passage was found, when it is not the transcript or the text: "In the summary". */
+.hit-in {
+  margin-right: 6px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Results that have only some of the words searched (#369): one quiet line above them. */
+.src-some {
+  margin: 0;
+  padding: 8px 14px;
+  color: var(--mute);
+  font-size: 12px;
+}
+
 .src-date,
 .src-len {
   color: var(--mute);

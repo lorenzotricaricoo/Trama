@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { Item, Person, Project } from '../knowledge/api';
 import { ITEM_FOCUS_MS, useItemFocus } from '../knowledge/useItemFocus';
-import type { SourceRow } from '../notes/api';
+import type { SourceRow, SourceSearch } from '../notes/api';
 import { itemOpener } from '../screens/screens';
 import { CommandBar, type CommandBarState } from '../shell/CommandBar';
 import { useNavigation, type Navigation } from '../shell/navigation';
@@ -14,7 +14,8 @@ import { commands, fakeCore, unexpected } from '../test/core';
 /** A core in memory, behind the same commands as `search.rs` and `notes.rs`. */
 const core = {
   calls: [] as { cmd: string; args: Record<string, unknown> }[],
-  knowledge: { projects: [], people: [], items: [] } as KnowledgeResults,
+  knowledge: { projects: [], people: [], items: [], matched: 'all' } as KnowledgeResults,
+  sources: { results: [], matched: 'all' } as SourceSearch,
 };
 
 vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreModule));
@@ -22,7 +23,7 @@ vi.mock('@tauri-apps/api/core', () => import('../test/core').then((m) => m.coreM
 fakeCore(core, (cmd) => {
   switch (cmd) {
     case 'search_sources':
-      return Promise.resolve([]);
+      return Promise.resolve(core.sources);
     case 'search_knowledge':
       return Promise.resolve(core.knowledge);
     default:
@@ -91,7 +92,9 @@ beforeEach(() => {
     projects: [{ project: ATLAS, field: 'alias', excerpt: '\u0002ATL\u0003' }],
     people: [{ person: GIULIA, field: 'name', excerpt: '\u0002Giul\u0003ia Ricci' }],
     items: [DECISION],
+    matched: 'all',
   };
+  core.sources = { results: [], matched: 'all' };
 });
 
 function showBar(locale: 'en' | 'it' = 'en') {
@@ -149,6 +152,7 @@ describe('Command bar: projects, people and items', () => {
     core.knowledge = {
       projects: [],
       people: [],
+      matched: 'all',
       items: [
         DECISION,
         {
@@ -183,6 +187,74 @@ describe('Command bar: projects, people and items', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Ricavato dal curatore' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /^Decisione:/ })).toBeInTheDocument();
+  });
+});
+
+describe('Command bar: results for some of the words', () => {
+  const MEETING: SourceRow = {
+    id: 'm1',
+    kind: 'meeting',
+    title: 'Roadmap sync',
+    occurredAt: NOW,
+    updatedAt: NOW,
+    preview: null,
+    status: 'ready',
+    durationMs: 60_000,
+    trashBlocked: null,
+  };
+
+  it('says so in one quiet line, and marks a hit in the summary', async () => {
+    core.knowledge = { projects: [], people: [], items: [DECISION], matched: 'some' };
+    core.sources = {
+      matched: 'some',
+      results: [
+        {
+          source: MEETING,
+          hits: [{ kind: 'summary', excerpt: 'The \u0002launch\u0003 plan', atMs: 30_000 }],
+        },
+      ],
+    };
+    const { user, onOpenSource } = showBar();
+    await user.type(
+      screen.getByRole('textbox', { name: 'Search or type a command' }),
+      'who signs the launch',
+    );
+    const meeting = await screen.findByRole('menuitem', { name: /Roadmap sync/ });
+    expect(screen.getByRole('status')).toHaveTextContent('Results for some of your words.');
+    expect(within(meeting).getByText('In the summary')).toBeInTheDocument();
+    expect(meeting).toHaveTextContent('00:30');
+    await user.click(meeting);
+    expect(onOpenSource).toHaveBeenCalledWith(MEETING, 30_000);
+  });
+
+  it('says nothing when every word was found', async () => {
+    const { user } = showBar('it');
+    await user.type(screen.getByRole('textbox', { name: 'Cerca o scrivi un comando' }), 'atl');
+    await screen.findByRole('menuitem', { name: /Atlas, detto anche ATL/ });
+    expect(screen.queryByText('Risultati per alcune delle parole cercate.')).toBeNull();
+  });
+
+  it('speaks Italian', async () => {
+    core.knowledge = { projects: [], people: [], items: [DECISION], matched: 'some' };
+    core.sources = {
+      matched: 'all',
+      results: [
+        {
+          source: MEETING,
+          hits: [{ kind: 'summary', excerpt: 'Il \u0002lancio\u0003', atMs: null }],
+        },
+      ],
+    };
+    const { user } = showBar('it');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Cerca o scrivi un comando' }),
+      'chi firma il lancio',
+    );
+    const meeting = await screen.findByRole('menuitem', { name: /Roadmap sync/ });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Risultati per alcune delle parole cercate.',
+    );
+    expect(within(meeting).getByText('Nel riassunto')).toBeInTheDocument();
   });
 });
 

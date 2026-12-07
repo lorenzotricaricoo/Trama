@@ -275,6 +275,20 @@ pub enum HitTarget {
     RecordingNote { note_id: Id },
     /// The source's title.
     Title,
+    /// The current summary of the source: its title, its text or one of its key points
+    /// (a key point with a time gives the hit its `at_ms`).
+    Summary { summary_id: Id },
+}
+
+/// Which of the words typed the results of a search contain.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Matched {
+    /// Every word, as the start of a word: the search as typed.
+    #[default]
+    AllWords,
+    /// Some of them: every word found nothing, so the search was made again with any
+    /// word, most words first (see [`crate::storage::Library::find_sources`]).
+    SomeWords,
 }
 
 /// Position in the list of sources, newest first: the last source of a page. The next
@@ -343,6 +357,13 @@ pub struct SourceResult {
     pub hits: Vec<SearchHit>,
 }
 
+/// What [`crate::storage::Library::find_sources`] found, and with which words.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SourceResults {
+    pub results: Vec<SourceResult>,
+    pub matched: Matched,
+}
+
 /// One search result.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchHit {
@@ -351,7 +372,8 @@ pub struct SearchHit {
     /// Excerpt with matches between [`HIGHLIGHT_START`] and [`HIGHLIGHT_END`].
     pub excerpt: String,
     /// Where the hit is in a meeting, in milliseconds from its start: the start of a
-    /// segment or the moment of a recording note. `None` for notes and titles.
+    /// segment, the moment of a recording note or the time of a key point of the summary.
+    /// `None` for notes, titles and the rest of a summary.
     pub at_ms: Option<i64>,
     /// Lower is better.
     pub rank: f64,
