@@ -1096,20 +1096,31 @@ fn when_the_new_library_cannot_be_written_the_old_one_is_whole_in_the_trash() {
     let filled = fill(&mut setup.library, &setup.clock);
     let app_data = setup.root().parent().unwrap().to_path_buf();
     let into = setup.trash_dir().join("Library");
+    let unplugged = setup.temp.path().join("Unplugged");
     // The folder that holds the library can't be written once it moved: neither a new
     // library nor putting the old one back is possible.
     let trash = |path: &Path| {
         std::fs::rename(path, &into)?;
-        let mut readonly = std::fs::metadata(&app_data)?.permissions();
-        readonly.set_readonly(true);
-        std::fs::set_permissions(&app_data, readonly)?;
+        if cfg!(windows) {
+            // Windows ignores a folder's read-only attribute: the folder goes instead, as
+            // with a disk unplugged, which neither allows either.
+            std::fs::rename(&app_data, &unplugged)?;
+        } else {
+            let mut readonly = std::fs::metadata(&app_data)?.permissions();
+            readonly.set_readonly(true);
+            std::fs::set_permissions(&app_data, readonly)?;
+        }
         Ok(Some(into.clone()))
     };
     let err = setup.library.delete_library(&trash);
-    let mut writable = std::fs::metadata(&app_data).unwrap().permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
-    writable.set_readonly(false);
-    std::fs::set_permissions(&app_data, writable).unwrap();
+    if cfg!(windows) {
+        std::fs::rename(&unplugged, &app_data).unwrap();
+    } else {
+        let mut writable = std::fs::metadata(&app_data).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        writable.set_readonly(false);
+        std::fs::set_permissions(&app_data, writable).unwrap();
+    }
 
     assert!(
         matches!(&err, Err(StorageError::NotRecreated { trashed, .. }) if trashed.as_deref() == Some(into.as_path())),
@@ -1170,6 +1181,10 @@ fn when_the_new_library_cannot_be_written_the_old_one_is_put_back() {
 
 /// No other Trama can open the library while it moves: the lock is held through the
 /// move, and only the new library's lock replaces it.
+///
+/// Windows can't move a folder that holds an open file, the lock's included: there the
+/// lock goes right before the move, and what keeps another Trama out is that the move
+/// can't happen while it has the library open.
 #[test]
 fn the_library_stays_locked_while_it_moves() {
     let mut setup = Setup::new();
@@ -1178,16 +1193,107 @@ fn the_library_stays_locked_while_it_moves() {
     let opened_meanwhile = std::cell::Cell::new(None);
     let trash = setup.trash();
     let trash = |path: &Path| {
-        opened_meanwhile.set(Some(matches!(
-            Library::open(path),
-            Err(StorageError::Locked(_))
-        )));
+        if cfg!(windows) {
+            // Windows: the library can be opened right before the move, and then it can't
+            // move (`a_trama_that_opens_the_library_before_it_moves_keeps_it`).
+            let other = Library::open(path).map_err(std::io::Error::other)?;
+            let moved = std::fs::rename(path, path.with_file_name("Elsewhere"));
+            opened_meanwhile.set(Some(moved.is_err()));
+            drop(other);
+        } else {
+            opened_meanwhile.set(Some(matches!(
+                Library::open(path),
+                Err(StorageError::Locked(_))
+            )));
+        }
         trash(path)
     };
     setup.library.delete_library(&trash).unwrap();
-    assert_eq!(opened_meanwhile.get(), Some(true), "it could be opened");
+    assert_eq!(
+        opened_meanwhile.get(),
+        Some(true),
+        "it could be opened (moved, on Windows) by another Trama"
+    );
     // The new library is this process's too.
     assert!(matches!(Library::open(&root), Err(StorageError::Locked(_))));
+}
+
+/// Windows: the lock goes right before the move, so another Trama can open the library
+/// in that moment. It then keeps it, whole and where it was: the move fails while it has
+/// the library open, and this library is closed rather than open twice. (On macOS and
+/// Linux the lock is held through the move, so this can't happen:
+/// `the_library_stays_locked_while_it_moves`.)
+#[cfg(windows)]
+#[test]
+fn a_trama_that_opens_the_library_before_it_moves_keeps_it() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let other = std::cell::RefCell::new(None);
+    let trash = setup.trash();
+    let trash = |path: &Path| {
+        *other.borrow_mut() = Some(Library::open(path).map_err(std::io::Error::other)?);
+        trash(path)
+    };
+
+    let err = setup.library.delete_library(&trash).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            StorageError::TrashFailed {
+                reopened: false,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    // Nothing moved, and the other Trama has the whole library.
+    assert_eq!(std::fs::read_dir(setup.trash_dir()).unwrap().count(), 0);
+    assert!(root.join(&filled.audio).is_file());
+    let mut other = other.into_inner().expect("the other Trama opened it");
+    assert!(other.source(filled.meeting.id).is_ok());
+    assert_eq!(other.projects().unwrap().len(), 1);
+    other
+        .create_note("Theirs", "Written by the other Trama")
+        .unwrap();
+    // This one is closed: it writes nowhere.
+    assert!(setup.library.create_note("Lost", "Nowhere").is_err());
+    drop(other);
+    drop(setup.library);
+    let reopened = Library::open(&root).unwrap();
+    assert_eq!(reopened.library_contents().unwrap().sources, 3);
+}
+
+/// The Trash refuses, as the Recycle Bin does on a drive without one or for a folder too
+/// large for it: the library is open as it was, and this process's alone again, also on
+/// Windows, where its lock went for the move and is taken back.
+#[test]
+fn when_the_trash_refuses_the_library_is_locked_again() {
+    let mut setup = Setup::new();
+    let filled = fill(&mut setup.library, &setup.clock);
+    let root = setup.root();
+    let locked_meanwhile = std::cell::Cell::new(None);
+    let refuse = |path: &Path| -> std::io::Result<Option<PathBuf>> {
+        locked_meanwhile.set(Some(matches!(
+            Library::open(path),
+            Err(StorageError::Locked(_))
+        )));
+        Err(std::io::Error::other(
+            "the Recycle Bin is not available on this drive",
+        ))
+    };
+
+    assert!(matches!(
+        setup.library.delete_library(&refuse),
+        Err(StorageError::TrashFailed { reopened: true, .. })
+    ));
+    // Where the lock goes for the move (Windows), a Trama could open the library then; it
+    // closed it again here, so the lock is free to take back.
+    assert_eq!(locked_meanwhile.get(), Some(!cfg!(windows)));
+    assert!(matches!(Library::open(&root), Err(StorageError::Locked(_))));
+    assert!(setup.library.source(filled.meeting.id).is_ok());
+    setup.library.create_note("After", "Still here").unwrap();
+    assert!(root.join(&filled.audio).is_file());
 }
 
 #[cfg(unix)]

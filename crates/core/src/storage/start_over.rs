@@ -10,8 +10,9 @@
 //!   again once it is over (#117): a source recorded after the clear is read by its own
 //!   job only, so every source is read, and paid for, once. One transaction: it is all
 //!   done or not at all.
-//! - [`Library::delete_library`] moves the library folder to the Trash, where it can
-//!   still be recovered from the Finder, and creates a new empty library in its place.
+//! - [`Library::delete_library`] moves the library folder to the Trash (the Recycle Bin
+//!   on Windows), where it can still be recovered from the Finder (or the Explorer), and
+//!   creates a new empty library in its place.
 //!   The library settings, the providers and their models, the models chosen for each
 //!   task, the record of what models cost (so the month's spend, and the budget, stay
 //!   right) and the user's profile go to the new library. What lives outside the folder
@@ -117,14 +118,44 @@ pub fn move_to_system_trash(path: &Path) -> std::io::Result<Option<PathBuf>> {
         .filter(|path| !path.as_os_str().is_empty()))
 }
 
-/// The Trash is a macOS feature; elsewhere the library is never deleted.
-#[cfg(not(target_os = "macos"))]
+/// Moves `path` to the Windows Recycle Bin with the shell's own operation, so it can be
+/// restored from there. The shell does not say where the item went: always `None`.
+///
+/// Never deleted for good: the `trash` crate asks the shell to warn before it destroys
+/// an item instead of recycling it, with no interface to show the warning, so an item
+/// the Recycle Bin can't take (a drive without one, a folder too large for it) is
+/// skipped and reported, and stays where it is. A folder that is still there afterwards
+/// is a failure too.
+#[cfg(windows)]
+pub fn move_to_system_trash(path: &Path) -> std::io::Result<Option<PathBuf>> {
+    // On a thread of its own: the shell's operation sets COM up for its thread, and
+    // fails (the crate panics) on a thread a pool set up otherwise before.
+    let item = path.to_path_buf();
+    std::thread::spawn(move || trash::delete(&item))
+        .join()
+        .map_err(|_| std::io::Error::other("the Recycle Bin operation stopped"))?
+        .map_err(|err| std::io::Error::other(err.to_string()))?;
+    if path.symlink_metadata().is_ok() {
+        return Err(std::io::Error::other(
+            "the folder is still there after the Recycle Bin operation",
+        ));
+    }
+    Ok(None)
+}
+
+/// The Trash is a macOS and Windows feature; elsewhere the library is never deleted.
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn move_to_system_trash(_path: &Path) -> std::io::Result<Option<PathBuf>> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
-        "moving to the Trash is only available on macOS",
+        "moving to the Trash is only available on macOS and Windows",
     ))
 }
+
+/// Whether the library's lock stays held while its folder moves to the Trash. Windows
+/// refuses to move a folder that holds an open file, and the lock is one: there it is
+/// released right before the move (see [`Library::delete_library`]).
+const LOCK_HELD_THROUGH_MOVE: bool = !cfg!(windows);
 
 /// The rows of one of [`CARRIED_TABLES`], with its column names.
 struct CarriedTable {
@@ -423,8 +454,15 @@ impl Library {
     /// [`StorageError::LibraryIsLink`] for a library path that is a link, or
     /// [`StorageError::OtherFiles`] for a folder that holds more than a library. When the
     /// move fails, [`StorageError::TrashFailed`]: nothing was deleted, and the library is
-    /// open again unless that failed too. The lock is held from start to end, so no other
-    /// Trama opens the library meanwhile.
+    /// open again unless that failed too.
+    ///
+    /// No other Trama opens the library while it moves. On macOS and Linux the lock is
+    /// held from start to end. Windows can't move a folder that holds an open file, the
+    /// lock's included, so there the lock is released right before the move, with the
+    /// database already closed: the move is then all or nothing, and Windows refuses it
+    /// while another Trama has the library open (that Trama keeps it, whole, and this
+    /// library is [`StorageError::TrashFailed`] and closed). One that comes after the
+    /// move finds no library there, as on macOS.
     ///
     /// If the new library can't be created after the move, what this call made in its
     /// place (only Trama's own files) is removed and the old library is put back and
@@ -449,7 +487,8 @@ impl Library {
         // The database is closed before the folder moves. SQLite deletes the write-ahead
         // log by its path when the last connection closes: closed after the move, it
         // would delete the log of the new library created at the same path. The lock
-        // stays held through the move, so no other Trama opens the library meanwhile.
+        // stays held through the move, so no other Trama opens the library meanwhile;
+        // on Windows it goes right before the move (see `replace_closed`).
         self.close_database()?;
         let replaced = self.replace_closed(&root, &carried, trash);
         // Whatever came of it, the screens now read another database, the same one
@@ -466,6 +505,12 @@ impl Library {
         carried: &Carried,
         trash: MoveToTrash<'_>,
     ) -> Result<Option<PathBuf>> {
+        if !LOCK_HELD_THROUGH_MOVE {
+            // Closed, not only unlocked: Windows refuses to move a folder holding an open
+            // file. From here a Trama that opens the library first keeps it: the move
+            // fails while it has it open, and taking the lock again fails too.
+            self.lock = None;
+        }
         let trashed = match trash(root) {
             Ok(path) => path,
             Err(err) => {
@@ -524,8 +569,8 @@ impl Library {
                 err.kind()
             );
             // Closed for good: its lock goes too, so it can be opened from wherever the
-            // user puts it back.
-            if let Err(err) = self.lock.unlock() {
+            // user puts it back (on Windows it went before the move).
+            if let Some(Err(err)) = self.lock.as_ref().map(std::fs::File::unlock) {
                 crate::diagnostic!(
                     "WARN",
                     "cannot release the library lock: io:{:?}",
@@ -548,7 +593,8 @@ impl Library {
     }
 
     /// Closes the database, leaving an empty in-memory one in its place until
-    /// [`Library::reopen`] or [`Library::create_in_place`]. The lock stays held.
+    /// [`Library::reopen`] or [`Library::create_in_place`]. The lock stays held (but see
+    /// [`LOCK_HELD_THROUGH_MOVE`]).
     fn close_database(&mut self) -> Result<()> {
         let conn = std::mem::replace(&mut self.conn, Connection::open_in_memory()?);
         if let Err((conn, err)) = conn.close() {
@@ -560,11 +606,16 @@ impl Library {
 
     /// Opens the library in its folder again after [`Library::close_database`], under
     /// the lock still held and without the repairs of a start: jobs may be running.
+    /// When the lock went before the move (Windows), it is taken again first: if another
+    /// Trama took it meanwhile, the library is its own, and this one stays closed.
     fn reopen(&mut self) -> Result<()> {
-        let held = self.lock.try_clone()?;
+        let held = match &self.lock {
+            Some(lock) => lock.try_clone()?,
+            None => Opened::lock(&self.root)?,
+        };
         let opened = Opened::open(&self.root, self.now(), false, Some(held))?;
         self.conn = opened.conn;
-        self.lock = opened.lock;
+        self.lock = Some(opened.lock);
         self.observe_new_connection();
         Ok(())
     }
@@ -628,7 +679,7 @@ impl Library {
         match made {
             Ok(opened) => {
                 self.conn = opened.conn;
-                self.lock = opened.lock;
+                self.lock = Some(opened.lock);
                 self.recovery = opened.recovery;
                 self.observe_new_connection();
                 Ok(())
@@ -640,5 +691,52 @@ impl Library {
                 lock: Some(kept),
             }),
         }
+    }
+}
+
+/// The Recycle Bin itself (Windows). These tests never pass a library: only folders they
+/// make in a temporary folder of their own.
+#[cfg(all(test, windows))]
+mod recycle_bin_tests {
+    use super::move_to_system_trash;
+
+    /// A folder that is not there is an error, and nothing reaches the Recycle Bin.
+    #[test]
+    fn a_folder_that_is_not_there_is_an_error() {
+        let temp = tempfile::tempdir().unwrap();
+        assert!(move_to_system_trash(&temp.path().join("Missing")).is_err());
+    }
+
+    /// Really recycles a folder of the test's own: refused while a file in it is open, as
+    /// the lock would be (the move is all or nothing), then recycled once it is closed,
+    /// without saying where. Afterwards it empties that one item from the Recycle Bin;
+    /// should that fail, a small folder named `trama-recycle-test-…` stays there.
+    /// Ignored: it touches the real Recycle Bin of the machine.
+    #[test]
+    #[ignore = "uses the real Recycle Bin"]
+    fn a_folder_goes_to_the_recycle_bin_only_once_nothing_in_it_is_open() {
+        let temp = tempfile::tempdir().unwrap();
+        let name = format!("trama-recycle-test-{}", uuid::Uuid::now_v7());
+        let folder = temp.path().join(&name);
+        std::fs::create_dir_all(folder.join("audio")).unwrap();
+        std::fs::write(folder.join("trama.db"), b"test").unwrap();
+
+        let open = std::fs::File::open(folder.join("trama.db")).unwrap();
+        assert!(move_to_system_trash(&folder).is_err());
+        assert!(
+            folder.join("trama.db").is_file(),
+            "something went while open"
+        );
+        drop(open);
+
+        assert_eq!(move_to_system_trash(&folder).unwrap(), None);
+        assert!(!folder.exists());
+        let ours: Vec<_> = trash::os_limited::list()
+            .unwrap()
+            .into_iter()
+            .filter(|item| item.name.to_string_lossy() == name)
+            .collect();
+        assert_eq!(ours.len(), 1, "not in the Recycle Bin");
+        trash::os_limited::purge_all(ours).unwrap();
     }
 }

@@ -5052,6 +5052,7 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror 2.0.21",
+ "trash",
  "unic-langid",
  "unicode-normalization",
  "ureq 3.5.2",
@@ -5091,6 +5092,22 @@ dependencies = [
  "serde_json",
  "tempfile",
  "trama-core",
+]
+
+[[package]]
+name = "trash"
+version = "5.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7363f9516b65bd2e855f4e6c3338b1a98efc2773c25349c958908897e1170ded"
+dependencies = [
+ "log",
+ "objc2",
+ "objc2-foundation",
+ "once_cell",
+ "percent-encoding",
+ "scopeguard",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

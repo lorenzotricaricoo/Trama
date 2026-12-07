@@ -133,7 +133,9 @@ pub struct Library {
     recovery: Recovery,
     knowledge_tracking: Option<knowledge_events::KnowledgeTracking>,
     // Held for the lifetime of the library; the OS releases it when the file is closed.
-    lock: File,
+    // `None` only while *Delete the library* moves the folder on Windows, and once it
+    // failed and closed the library (see `start_over`).
+    lock: Option<File>,
 }
 
 impl std::fmt::Debug for Library {
@@ -160,7 +162,7 @@ impl Library {
             clock,
             recovery: opened.recovery,
             knowledge_tracking: None,
-            lock: opened.lock,
+            lock: Some(opened.lock),
         })
     }
 }
