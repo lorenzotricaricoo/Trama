@@ -58,7 +58,7 @@ no failure passes in silence.*
 |------|-------|-------|
 | A verified backup on demand, every day and before each migration; the copies are listed in Settings | #345 | done |
 | A long meeting no longer fails for good on one malformed reply; *Try again* does not pay twice | #342 | in `main`; a paid run on the long test sources closes it |
-| A library that does not open says why, and Trama never opens another one in silence | #368 | in review |
+| A library that does not open says why, and Trama never opens another one in silence; the database is checked when it opens | #368 | done |
 | What stopped half way is picked up: an interrupted recording is transcribed, a failed page is written again, a stale page says so in the brief | to open |  |
 | Paths are stored with `/`, and a library knows which computer wrote it last | to open |  |
 | Restore a backup from the interface | to open |  |
@@ -76,7 +76,7 @@ the summary and the curation, and Claude reads the library.*
 | Recording on two tracks (WASAPI) | #347 | done |
 | "Start over" and the Recycle Bin | #352 | done |
 | Shortcut labels and window chrome that fit the platform | #355 | done |
-| An installer, and build commands that run without bash | #367 | in review |
+| An installer you build yourself (not signed), and build commands that run without bash | #367 | done |
 | The computer kept awake while recording | to open |  |
 | The local API and `trama-mcp` | to open |  |
 | The wording that names the Mac (Keychain, System Settings, Finder), and the native menu | to open |  |
@@ -89,9 +89,9 @@ its sources, and what the curator got wrong is fixed in two clicks.*
 | Step | Issue | State |
 |------|-------|-------|
 | Contrast, focus ring, error notices that stay | #354 | done |
-| A project page that says first what is open, who owes it and what is late | #356 | in review |
-| A failure always offers the next action, and the pill is the place for background work | #353 | in review |
-| Search answers a question: any word when all words find nothing; summaries searched | #369 | in progress |
+| A project page that says first what is open, who owes it and what is late | #356 | done |
+| A failure always offers the next action, and the pill is the place for background work | #353 | done |
+| Search answers a question: any word when all words find nothing; summaries searched | #369 | in review |
 | What the curator took from this meeting can be opened, closed and corrected from the meeting | to open |  |
 | My open actions across projects, by due date | needs a decision |  |
 
