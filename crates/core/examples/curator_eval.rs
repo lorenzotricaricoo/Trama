@@ -17,11 +17,29 @@
 //!
 //! The key is read from the Keychain and only sent to the provider; the URL is never
 //! written to the output.
+//!
+//! With `--same-fact --calls <run>/calls.jsonl` it asks instead, for every source and
+//! repeat of that recorded run the copies step called on, whether each candidate pair at
+//! `--cut` (0.4 by default) states the same fact (#270, evaluation only), writes
+//! `answers.jsonl` and `folds.jsonl` to `--out` for `evaluate.py same-fact`, and with
+//! `--dry-run` only prints the requests it would make and their estimated cost, with no
+//! call and no key. See `docs/development/curator-eval.md`, "Asking a model about the
+//! pairs".
+//!
+//! ```sh
+//! cargo run -p trama-core --example curator_eval -- --same-fact \
+//!   --cases evals/curator/out/cases.json --calls evals/curator/out/links-haiku/calls.jsonl \
+//!   --out evals/curator/out/same-fact-haiku --model 'claude-haiku-5-5*' \
+//!   --label claude-haiku-5-5 --context 200000 \
+//!   --price-in 0.11 --price-out 0.55 --max-cost-usd 0.10
+//! python3 -I evals/curator/evaluate.py same-fact evals/curator/out/same-fact-haiku
+//! ```
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use trama_core::curator::eval::same_fact::{self, AskOptions, Budget};
 use trama_core::curator::eval::{self, Cases, Meter};
 use trama_core::providers::{
     Client, ClientConfig, ErrorKind, Keychain, ProviderError, RequestGuard, SecretStore,
@@ -33,10 +51,16 @@ const USAGE: &str = "usage: curator_eval --cases <cases.json> --out <dir> --mode
 --context <tokens> [--max-output <tokens>] [--repeats <n>] [--sources S01,S07] \
 [--label <name>] [--no-auth] [--no-linking] --price-in <USD per 1M> --price-out <USD per 1M> \
 --max-cost-usd <USD>
+       curator_eval --same-fact --calls <run>/calls.jsonl [--cut <similarity>] [--dry-run] \
+[the same options; --repeats and --no-linking do not apply]
 
 Linking runs by default, after the copies step, over the items the curator recorded and \
 the known items of the case; --no-linking leaves it out (a run comparable with the \
 earlier ones, which had none).
+
+--same-fact asks whether each candidate pair of the recorded run states the same fact \
+(#270, evaluation only); --dry-run prints its requests and their estimated cost, with no \
+call, no key and no URL.
 
 Environment: CURATOR_BASE_URL (the provider), CURATOR_KEYCHAIN_SERVICE (the Keychain item \
 with its API key, unless --no-auth).";
@@ -55,6 +79,14 @@ struct Args {
     price_in: f64,
     price_out: f64,
     max_cost: f64,
+    /// `--same-fact`: the recorded run to ask about, the cut, and whether only to plan.
+    same_fact: Option<SameFact>,
+}
+
+struct SameFact {
+    calls: PathBuf,
+    cut: f64,
+    dry_run: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -62,7 +94,16 @@ fn parse_args() -> Result<Args, String> {
     let mut map = std::collections::HashMap::new();
     let mut no_auth = false;
     let mut linking = true;
+    let (mut same_fact, mut dry_run) = (false, false);
     while let Some(flag) = args.next() {
+        if flag == "--same-fact" {
+            same_fact = true;
+            continue;
+        }
+        if flag == "--dry-run" {
+            dry_run = true;
+            continue;
+        }
         if flag == "--no-auth" {
             no_auth = true;
             continue;
@@ -114,6 +155,21 @@ fn parse_args() -> Result<Args, String> {
         price_in: number("--price-in", required("--price-in")?)?,
         price_out: number("--price-out", required("--price-out")?)?,
         max_cost: number("--max-cost-usd", required("--max-cost-usd")?)?,
+        same_fact: if same_fact {
+            Some(SameFact {
+                calls: required("--calls")?.into(),
+                cut: map
+                    .get("--cut")
+                    .map_or(Ok(same_fact::DEFAULT_CUT), |v| number("--cut", v.clone()))?,
+                dry_run,
+            })
+        } else if dry_run || map.contains_key("--calls") || map.contains_key("--cut") {
+            return Err(format!(
+                "--calls, --cut and --dry-run go with --same-fact\n\n{USAGE}"
+            ));
+        } else {
+            None
+        },
     })
 }
 
@@ -166,6 +222,19 @@ fn main() {
 }
 
 fn run(args: Args) -> Result<(), String> {
+    let cases: Cases = serde_json::from_str(
+        &std::fs::read_to_string(&args.cases)
+            .map_err(|err| format!("{}: {err}", args.cases.display()))?,
+    )
+    .map_err(|err| format!("{}: {err}", args.cases.display()))?;
+    if let Some(SameFact {
+        calls,
+        cut,
+        dry_run: true,
+    }) = &args.same_fact
+    {
+        return plan_same_fact(&args, &cases, calls, *cut);
+    }
     let base_url = std::env::var("CURATOR_BASE_URL").map_err(|_| "set CURATOR_BASE_URL")?;
     let key = if args.no_auth {
         None
@@ -179,11 +248,6 @@ fn run(args: Args) -> Result<(), String> {
                 .ok_or("no key in that Keychain item")?,
         )
     };
-    let cases: Cases = serde_json::from_str(
-        &std::fs::read_to_string(&args.cases)
-            .map_err(|err| format!("{}: {err}", args.cases.display()))?,
-    )
-    .map_err(|err| format!("{}: {err}", args.cases.display()))?;
 
     let usage = Arc::new(Usage {
         price_in: args.price_in,
@@ -219,10 +283,7 @@ fn run(args: Args) -> Result<(), String> {
     let client = Client::new(&base_url, key, ClientConfig::default())
         .with_usage_hook(hook)
         .with_request_guard(guard);
-    let limits = ModelLimits {
-        context_tokens: Some(args.context),
-        max_output_tokens: args.max_output,
-    };
+    let limits = limits(&args);
     let model = TaskModelClient {
         task: ModelTask::Extraction,
         provider: Provider {
@@ -245,6 +306,9 @@ fn run(args: Args) -> Result<(), String> {
         },
         client,
     };
+    if let Some(same) = &args.same_fact {
+        return ask_same_fact(&args, &cases, same, &model, &usage);
+    }
     let options = eval::Options {
         label: args.label.unwrap_or_else(|| format!("rust-{}", args.model)),
         repeats: args.repeats,
@@ -276,6 +340,140 @@ fn run(args: Args) -> Result<(), String> {
     }
     println!(
         "score: python3 -I evals/curator/evaluate.py score {}",
+        args.out.display()
+    );
+    Ok(())
+}
+
+fn limits(args: &Args) -> ModelLimits {
+    ModelLimits {
+        context_tokens: Some(args.context),
+        max_output_tokens: args.max_output,
+    }
+}
+
+fn read_calls(calls: &std::path::Path) -> Result<Vec<serde_json::Value>, String> {
+    std::fs::read_to_string(calls)
+        .map_err(|err| format!("{}: {err}", calls.display()))?
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).map_err(|err| format!("{}: {err}", calls.display())))
+        .collect()
+}
+
+/// `--same-fact --dry-run`: the requests and their estimated cost, with no call.
+fn plan_same_fact(
+    args: &Args,
+    cases: &Cases,
+    calls: &std::path::Path,
+    cut: f64,
+) -> Result<(), String> {
+    let recorded = read_calls(calls)?;
+    let plan = same_fact::plan(
+        cases,
+        &recorded,
+        cut,
+        &args.sources,
+        same_fact::MAX_PAIRS,
+        limits(args),
+    )
+    .map_err(|err| err.to_string())?;
+    let budget = Budget {
+        price_in: args.price_in,
+        price_out: args.price_out,
+        max_cost: args.max_cost,
+    };
+    let (mut pairs, mut tokens_in, mut could_cost) = (0, 0u64, 0.0);
+    println!(
+        "| Run model | Source | Repeat | Batch | Pairs | Input tokens (at most) | Reply limit | Could cost USD |"
+    );
+    println!("|---|---|---|---|---|---|---|---|");
+    for b in &plan.batches {
+        let cost = budget.cost(b.tokens_in, b.output);
+        println!(
+            "| {} | {} | {} | {} of {} | {} | {} | {} | {cost:.4} |",
+            b.run_model.as_str().unwrap_or_default(),
+            b.source_id.as_str().unwrap_or_default(),
+            b.repeat,
+            b.batch + 1,
+            b.batches,
+            b.questions.len(),
+            b.tokens_in,
+            b.output
+        );
+        pairs += b.questions.len();
+        tokens_in += u64::from(b.tokens_in);
+        could_cost += cost;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let input_cost = tokens_in as f64 * args.price_in / 1e6;
+    println!(
+        "{} requests, {pairs} pairs at {cut}; {} sources and repeats with no pair, {} left out. \
+         Input {tokens_in} tokens (counted as 2 characters a token, above what the provider counts): {input_cost:.4} USD; \
+         with every reply at its limit {could_cost:.4} USD, the most a run of them can spend \
+         unless a reply is cut or asked again.",
+        plan.batches.len(),
+        plan.without_pairs,
+        plan.left_out
+    );
+    Ok(())
+}
+
+/// `--same-fact`: asks the model and folds the answers.
+fn ask_same_fact(
+    args: &Args,
+    cases: &Cases,
+    same: &SameFact,
+    model: &TaskModelClient,
+    usage: &Usage,
+) -> Result<(), String> {
+    let options = AskOptions {
+        label: args.label.clone().unwrap_or_else(|| args.model.clone()),
+        cut: same.cut,
+        only: args.sources.clone(),
+        max_pairs: same_fact::MAX_PAIRS,
+        budget: Some(Budget {
+            price_in: args.price_in,
+            price_out: args.price_out,
+            max_cost: args.max_cost,
+        }),
+    };
+    let done = same_fact::ask(
+        cases,
+        &same.calls,
+        &args.out,
+        model,
+        &options,
+        Some(usage),
+        &|line| println!("{line}"),
+    )
+    .map_err(|err| format!("{}: {err}", args.out.display()))?;
+    println!(
+        "{} requests asked ({} pairs), {} failed, {} answered before, {} left for the budget; \
+         spent {:.4} USD",
+        done.asked,
+        done.pairs,
+        done.failed,
+        done.done_before,
+        done.left_for_budget,
+        *usage.total_cost.lock().unwrap()
+    );
+    let folds = &done.folds;
+    println!(
+        "folded {} sources and repeats ({} with a request not answered): {} yes, {} copies \
+         proposed, {} folded, {} refused by a check",
+        folds.folded_sources,
+        folds.incomplete,
+        folds.yes,
+        folds.proposed,
+        folds.folded,
+        folds.refused
+    );
+    if done.failed > 0 || done.left_for_budget > 0 {
+        println!("run again with the same --out to ask the requests failed or left");
+    }
+    println!(
+        "score: python3 -I evals/curator/evaluate.py same-fact {}",
         args.out.display()
     );
     Ok(())

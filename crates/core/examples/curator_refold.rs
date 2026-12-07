@@ -2,8 +2,11 @@
 //! of the copies, or, with `--copies`, the copies step's recorded replies through its
 //! checks as they are now; or, with `--pairs`, runs the code's pair finder of #270 over the
 //! items each source has left after the copies step (`--min`, the lowest similarity
-//! written, 0.2 by default). See `docs/development/curator-eval.md`, "Replaying a run
-//! through the fold", "Replaying the copies step" and "Candidate pairs found by code".
+//! written, 0.2 by default); or, with `--same-fact-fold`, folds again the answers a run of
+//! `curator_eval --same-fact` wrote to `--out` through the copies step's checks as they are
+//! now (no `--calls`: the folder holds its run). See `docs/development/curator-eval.md`,
+//! "Replaying a run through the fold", "Replaying the copies step", "Candidate pairs found
+//! by code" and "Asking a model about the pairs".
 //!
 //! ```sh
 //! python3 -I evals/curator/evaluate.py cases --out evals/curator/out/cases.json
@@ -28,7 +31,8 @@ use std::path::PathBuf;
 use trama_core::curator::eval::{self, Cases};
 
 const USAGE: &str = "usage: curator_refold [--copies | --pairs [--min <similarity>]] \
-     --cases <cases.json> --calls <calls.jsonl> --out <dir>";
+     --cases <cases.json> --calls <calls.jsonl> --out <dir>
+       curator_refold --same-fact-fold --cases <cases.json> --out <dir>";
 
 /// The lowest similarity `--pairs` writes when `--min` is not given: below the cuts the
 /// scoring reads.
@@ -44,11 +48,13 @@ fn main() {
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (mut cases, mut calls, mut out, mut copies, mut pairs) = (None, None, None, false, false);
+    let mut same_fact_fold = false;
     let mut min = MIN_SIMILARITY;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--copies" => copies = true,
             "--pairs" => pairs = true,
+            "--same-fact-fold" => same_fact_fold = true,
             "--min" => {
                 min = args
                     .next()
@@ -62,8 +68,30 @@ fn run() -> Result<(), String> {
             _ => return Err(USAGE.to_owned()),
         }
     }
-    if copies && pairs {
+    if usize::from(copies) + usize::from(pairs) + usize::from(same_fact_fold) > 1 {
         return Err(USAGE.to_owned());
+    }
+    if same_fact_fold {
+        let (Some(cases), None, Some(out)) = (cases, &calls, out) else {
+            return Err(USAGE.to_owned());
+        };
+        let cases: Cases = serde_json::from_str(
+            &std::fs::read_to_string(&cases)
+                .map_err(|err| format!("{}: {err}", cases.display()))?,
+        )
+        .map_err(|err| format!("{}: {err}", cases.display()))?;
+        let done = eval::same_fact::fold_answers(&cases, &out)
+            .map_err(|err| format!("{}: {err}", out.display()))?;
+        eprintln!(
+            "folded {} sources and repeats ({} with a request not answered): {} yes, {} copies proposed, {} folded, {} refused by a check",
+            done.folded_sources,
+            done.incomplete,
+            done.yes,
+            done.proposed,
+            done.folded,
+            done.refused
+        );
+        return Ok(());
     }
     let (Some(cases), Some(calls), Some(out)) = (cases, calls, out) else {
         return Err(USAGE.to_owned());

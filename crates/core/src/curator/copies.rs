@@ -383,7 +383,7 @@ pub(crate) fn replay(
 
 /// The candidates the step lists, by label: those the filter kept, in the order the
 /// source says them.
-fn labelled(candidates: &[ProposedItem]) -> Vec<usize> {
+pub(crate) fn labelled(candidates: &[ProposedItem]) -> Vec<usize> {
     let mut labels: Vec<usize> = (0..candidates.len())
         .filter(|&i| candidates[i].kept())
         .collect();
@@ -420,7 +420,7 @@ fn kind_name(kind: ItemKind) -> &'static str {
     }
 }
 
-fn views<'a>(candidates: &'a [ProposedItem], labels: &[usize]) -> Vec<CopyView<'a>> {
+pub(crate) fn views<'a>(candidates: &'a [ProposedItem], labels: &[usize]) -> Vec<CopyView<'a>> {
     labels
         .iter()
         .enumerate()
