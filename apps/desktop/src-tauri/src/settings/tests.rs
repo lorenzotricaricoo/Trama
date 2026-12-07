@@ -100,6 +100,7 @@ fn payloads_use_the_frontend_names() {
     assert_eq!(json["theme"], "system");
     assert_eq!(json["globalShortcut"], "Alt+Super+KeyR");
     assert_eq!(json["globalShortcutError"], "shortcut_taken");
+    assert_eq!(json["agentsReadLibrary"], false);
     assert_eq!(json["library"]["restartRequired"], false);
 
     let library: LibrarySettingsPayload = LibrarySettings::default().into();

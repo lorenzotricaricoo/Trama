@@ -4,7 +4,7 @@
 
 use super::{BriefCitation, BriefEntry, ProjectBrief, not_recorded};
 use crate::curator::job::local_utc_offset_minutes;
-use crate::knowledge::views::PersonView;
+use crate::knowledge::views::{PersonView, SourceRow};
 use crate::storage::{Timestamp, date_of};
 
 /// Whitespace as JavaScript's `\s` has it, so the text is put on one line as the app does.
@@ -67,7 +67,7 @@ pub fn plain_markdown(text: &str) -> String {
 }
 
 /// `12:44`, or `1:02:03` past an hour, as the app writes the minute of a meeting.
-fn clock(ms: i64) -> String {
+pub(crate) fn clock(ms: i64) -> String {
     let total = ms.max(0) / 1000;
     let (hours, minutes, seconds) = (total / 3600, total % 3600 / 60, total % 60);
     if hours > 0 {
@@ -78,7 +78,7 @@ fn clock(ms: i64) -> String {
 }
 
 /// ` [1] [2 · 12:44]`: the marks of `citations`, after a space; nothing without one.
-fn cites(citations: &[BriefCitation]) -> String {
+pub(crate) fn cites(citations: &[BriefCitation]) -> String {
     citations
         .iter()
         .map(|citation| match citation.at_ms {
@@ -88,7 +88,7 @@ fn cites(citations: &[BriefCitation]) -> String {
         .collect()
 }
 
-fn person_name(person: &PersonView) -> &str {
+pub(crate) fn person_name(person: &PersonView) -> &str {
     if person.name.is_empty() && person.is_me {
         "You"
     } else {
@@ -96,7 +96,7 @@ fn person_name(person: &PersonView) -> &str {
     }
 }
 
-fn kind_name(kind: &str) -> &'static str {
+pub(crate) fn kind_name(kind: &str) -> &'static str {
     match kind {
         "decision" => "Decision",
         "action" => "Action",
@@ -112,6 +112,91 @@ fn section_title(kind: &str) -> &'static str {
         "requirement" => "Requirements",
         _ => "Open questions",
     }
+}
+
+/// One line of the brief for `entry`: a list item with its date, owner, due day and
+/// citations; `said_apart` names its kind, for the less certain items. `day` writes a
+/// time as a date.
+pub(crate) fn entry_line(
+    entry: &BriefEntry,
+    said_apart: bool,
+    day: &dyn Fn(Timestamp) -> String,
+) -> String {
+    let label = if said_apart {
+        format!("{}: ", kind_name(entry.kind))
+    } else {
+        String::new()
+    };
+    let text = label + &plain_markdown(&entry.text);
+    let line = match entry.kind {
+        "decision" => {
+            let date = entry
+                .decided_on
+                .clone()
+                .unwrap_or_else(|| day(entry.created_at));
+            format!("- {text} ({date})")
+        }
+        "action" => {
+            let details: Vec<String> = [
+                entry
+                    .owner
+                    .as_ref()
+                    .map(|owner| plain_markdown(person_name(owner)))
+                    .unwrap_or_default(),
+                entry
+                    .due_on
+                    .as_ref()
+                    .map(|due| format!("due {due}"))
+                    .unwrap_or_default(),
+                if entry.state == "dropped" {
+                    "dropped".into()
+                } else {
+                    String::new()
+                },
+            ]
+            .into_iter()
+            .filter(|detail| !detail.is_empty())
+            .collect();
+            let mark = if entry.state == "open" { "[ ]" } else { "[x]" };
+            if details.is_empty() {
+                format!("- {mark} {text}")
+            } else {
+                format!("- {mark} {text} — {}", details.join(" · "))
+            }
+        }
+        _ => format!("- {text}"),
+    };
+    line + &cites(&entry.citations)
+}
+
+/// The name of a source as the app's lists give it, in English.
+pub(crate) fn source_name(source: &SourceRow, day: &dyn Fn(Timestamp) -> String) -> String {
+    match (source.title.as_str(), source.preview.as_deref()) {
+        ("", Some(preview)) if !preview.is_empty() => preview.to_string(),
+        ("", _) if source.kind == "meeting" => format!("Meeting of {}", day(source.occurred_at)),
+        ("", _) => "Untitled note".to_string(),
+        (title, _) => title.to_string(),
+    }
+}
+
+/// `1. Atlas kickoff — meeting, 2026-11-12`: the numbered list citations point to.
+pub(crate) fn source_lines(
+    sources: &[SourceRow],
+    day: &dyn Fn(Timestamp) -> String,
+) -> Vec<String> {
+    sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| {
+            format!(
+                "{}. {} — {}, {}",
+                index + 1,
+                plain_markdown(&source_name(source, day)),
+                source.kind,
+                day(source.occurred_at),
+            )
+        })
+        .collect()
 }
 
 /// The brief as Markdown, its dates in this computer's time zone.
@@ -144,54 +229,7 @@ pub fn render_markdown_with_offset(
         ]);
     }
 
-    // One line per item; `said_apart` names its kind, for the less certain items.
-    let line = |entry: &BriefEntry, said_apart: bool| -> String {
-        let label = if said_apart {
-            format!("{}: ", kind_name(entry.kind))
-        } else {
-            String::new()
-        };
-        let text = label + &plain_markdown(&entry.text);
-        let line = match entry.kind {
-            "decision" => {
-                let date = entry
-                    .decided_on
-                    .clone()
-                    .unwrap_or_else(|| day(entry.created_at));
-                format!("- {text} ({date})")
-            }
-            "action" => {
-                let details: Vec<String> = [
-                    entry
-                        .owner
-                        .as_ref()
-                        .map(|owner| plain_markdown(person_name(owner)))
-                        .unwrap_or_default(),
-                    entry
-                        .due_on
-                        .as_ref()
-                        .map(|due| format!("due {due}"))
-                        .unwrap_or_default(),
-                    if entry.state == "dropped" {
-                        "dropped".into()
-                    } else {
-                        String::new()
-                    },
-                ]
-                .into_iter()
-                .filter(|detail| !detail.is_empty())
-                .collect();
-                let mark = if entry.state == "open" { "[ ]" } else { "[x]" };
-                if details.is_empty() {
-                    format!("- {mark} {text}")
-                } else {
-                    format!("- {mark} {text} — {}", details.join(" · "))
-                }
-            }
-            _ => format!("- {text}"),
-        };
-        line + &cites(&entry.citations)
-    };
+    let line = |entry: &BriefEntry, said_apart: bool| entry_line(entry, said_apart, &day);
     let mut section = |title: &str, entries: &[BriefEntry], said_apart: bool| {
         if entries.is_empty() {
             return;
@@ -224,21 +262,7 @@ pub fn render_markdown_with_offset(
 
     if !brief.sources.is_empty() {
         lines.extend(["## Sources".to_string(), String::new()]);
-        for (index, source) in brief.sources.iter().enumerate() {
-            let date = day(source.occurred_at);
-            let name = match (source.title.as_str(), source.preview.as_deref()) {
-                ("", Some(preview)) if !preview.is_empty() => preview.to_string(),
-                ("", _) if source.kind == "meeting" => format!("Meeting of {date}"),
-                ("", _) => "Untitled note".to_string(),
-                (title, _) => title.to_string(),
-            };
-            lines.push(format!(
-                "{}. {} — {}, {date}",
-                index + 1,
-                plain_markdown(&name),
-                source.kind,
-            ));
-        }
+        lines.extend(source_lines(&brief.sources, &day));
         lines.push(String::new());
     }
 
