@@ -7,6 +7,17 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
+### Fixed
+
+- A meeting or note that belongs to several projects no longer leaves its decisions,
+  actions, requirements and open questions on no project
+  ([#335](https://github.com/lorenzotricaricoo/Trama/issues/335)). This happened when you
+  answered "Another project…" keeping the proposed project and adding one, said yes to a
+  second project, or added one from the meeting's page. The curator now reads those items
+  again in the background and moves each to the project it is about, when it is sure
+  enough; it asks you nothing, and every move can be undone from the item's history.
+  Libraries already in that state are fixed the same way, without an upgrade.
+
 ## [0.2.7] - 2026-12-07
 
 A patch release that lets Claude read your library: a first version of the connection

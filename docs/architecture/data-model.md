@@ -1271,6 +1271,18 @@ never changes anything on its own: everything it finds becomes a doubt with an e
 model saw), `model`, `confidence`, `checked_at`. One row per pair the model found
 different, so it is not sent again while nothing changed.
 
+The same table remembers the read that places the items of a source with several
+projects (#335, `crate::curator::placement`): subject `place_items <source id>`, basis the
+source's projects (merges followed, sorted, space-separated), the model, no confidence.
+It is written whatever the read placed, and by a run of the curator that leaves the
+source with several projects; the source is read again only once its projects differ
+from the basis. A source is due when it is not in the trash, has two or more projects,
+its current version was read (a curation `done`), it has items first said in it without
+a project that the user did not set or take away, and its last `curate` job is not
+queued, running, failed or cancelled. The read runs in that `curate` job; each item it
+places is an `update` by the curator with `model` and `confidence`, the source as
+`source_id`, and the assignment of the project as `depends_on_id`.
+
 Because derived data points to versions, the curator can process a phase 1 source
 again (after a new transcription, or with a better model) and compare its results with
 the previous ones.

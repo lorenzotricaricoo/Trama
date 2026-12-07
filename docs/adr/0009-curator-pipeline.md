@@ -464,6 +464,10 @@ change is shown in the page's history, by the curator with its source or "by you
   project (the new project was still a doubt) moves there once the source has exactly
   one, with a change that depends on the assignment, whoever made it and in whatever
   order the doubts were answered.
+- *7 December 2026, #335:* a source with several projects gives its items without a
+  project to the one each is about, by a read of the curator in the background, at or
+  above the threshold, with a change that depends on the assignment
+  ([ADR 0010](0010-curator-asks-only-about-people-and-projects.md#items-of-a-source-with-several-projects-7-december-2026-335)).
 - Changes are kept forever. They are small, and they are the history of every page.
 
 ### Pages
