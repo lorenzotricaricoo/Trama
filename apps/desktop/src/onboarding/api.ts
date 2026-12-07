@@ -7,7 +7,7 @@ import { commands } from '../bindings';
  */
 
 /** A permission as macOS reports it; `unknown` when it can't be read (system audio). */
-export type { OnboardingState, Permission } from '../bindings';
+export type { Permission } from '../bindings';
 
 /** Panes of System Settings › Privacy & Security. */
 export type PrivacyPane = 'microphone' | 'system_audio';

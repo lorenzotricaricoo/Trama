@@ -37,7 +37,7 @@ export const STEP_ICONS: Record<Step, Icon> = {
   ready: CheckCircleIcon,
 };
 
-export function isStep(value: string | null | undefined): value is Step {
+function isStep(value: string | null | undefined): value is Step {
   return (STEPS as readonly (string | null | undefined)[]).includes(value);
 }
 

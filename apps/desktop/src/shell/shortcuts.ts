@@ -12,7 +12,7 @@ interface Shortcut {
 }
 
 /** Whether the app runs on macOS, where the shortcuts use ⌘. */
-export function onMac(): boolean {
+function onMac(): boolean {
   return /Mac/.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent);
 }
 
@@ -23,7 +23,7 @@ export const KEY_SYMBOLS = { return: '↵', backspace: '⌫' } as const;
  * Whether the app's modifier is held: ⌘ on macOS, Ctrl elsewhere. On macOS Ctrl is left
  * alone: Ctrl+K, Ctrl+[ and the like are standard text-editing keys there.
  */
-export function modPressed(event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): boolean {
+function modPressed(event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): boolean {
   return onMac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 

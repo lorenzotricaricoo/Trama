@@ -29,7 +29,6 @@ import { allValues } from '../lib/values';
 export type {
   ChosenFolder,
   InputDevices,
-  LibraryLocation,
   ModelState,
   ModelStatus,
   ProviderInput,

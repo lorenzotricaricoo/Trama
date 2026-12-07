@@ -38,7 +38,7 @@ import './settings.css';
 import '../ui/controls.css';
 
 /** Currencies offered for prices and the budget; amounts are never converted. */
-export const CURRENCIES = ['USD', 'EUR', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD'] as const;
+const CURRENCIES = ['USD', 'EUR', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD'] as const;
 
 /** Separates provider and model in the key of a task's model choice. */
 const KEY_SEPARATOR = '\n';

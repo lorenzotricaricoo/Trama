@@ -9,8 +9,8 @@ import { allValues } from '../lib/values';
  * Largest file imported, in megabytes, and most files at once: the same limits as
  * `crates/core/src/import.rs` (a test in `src-tauri/src/notes.rs` checks they match).
  */
-export const MAX_FILE_MB = 2;
-export const MAX_FILES = 1000;
+const MAX_FILE_MB = 2;
+const MAX_FILES = 1000;
 
 /** Why a file was not imported (see `SkipReason` in the core). */
 export type { SkipReason } from '../bindings';
@@ -19,10 +19,10 @@ export type { SkipReason } from '../bindings';
 export type ImportResult = ImportPayload;
 
 /** Imports Markdown files, and the Markdown files inside folders, as notes. */
-export const importNotes = (paths: string[]) => commands.importNotes(paths);
+const importNotes = (paths: string[]) => commands.importNotes(paths);
 
 /** Asks for Markdown files in the system's open panel; empty when cancelled. */
-export const chooseNotesToImport = (title: string, filter: string) =>
+const chooseNotesToImport = (title: string, filter: string) =>
   commands.chooseNotesToImport(title, filter);
 
 /** Reasons in the order the message lists them: what the user can act on first. */

@@ -1,12 +1,9 @@
 import {
   commands,
   type CursorPayload,
-  type HitPayload,
   type NotePayload,
-  type SavedPayload,
   type SearchResultPayload,
   type SourceKind,
-  type SourcePagePayload,
 } from '../bindings';
 
 /**
@@ -18,16 +15,10 @@ export type { SourceCounts, SourceRow, TrashBlock } from '../bindings';
 
 /** A note with the text of its current version. */
 export type Note = NotePayload;
-/** What a save stored. */
-export type Saved = SavedPayload;
-/** Where a search found the words, in a source. */
-export type SearchHit = HitPayload;
 /** A source found by a search, with its best hits. */
 export type SearchResult = SearchResultPayload;
 /** Where a page of sources ends: pass it as `before` to get the next page. */
 export type SourceCursor = CursorPayload;
-/** A page of the Sources list. */
-export type SourcePage = SourcePagePayload;
 
 /** Which sources a list keeps by project: those of one project, or those of none. */
 export type ProjectFilter = { project: string } | 'without';

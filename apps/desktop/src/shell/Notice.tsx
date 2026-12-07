@@ -7,7 +7,7 @@ import { IconButton } from '../ui/IconButton';
 import { InfoIcon, XIcon } from '../ui/icons';
 
 /** A button in a notice, for example *Undo* after a change. */
-export interface NoticeAction {
+interface NoticeAction {
   label: string;
   run: () => void;
 }
@@ -27,7 +27,7 @@ const MAX_VISIBLE_MS = 12_000;
 const MS_PER_CHAR = 45;
 
 /** How long a message stays on screen. */
-export function visibleMs(text: string, withAction = false): number {
+function visibleMs(text: string, withAction = false): number {
   const base = withAction ? ACTION_VISIBLE_MS : VISIBLE_MS;
   return Math.min(MAX_VISIBLE_MS, base + Math.max(0, text.length - 80) * MS_PER_CHAR);
 }
