@@ -1,4 +1,5 @@
-//! API keys, kept in the macOS Keychain and never in the database or in logs.
+//! API keys, kept in the macOS Keychain or the Windows Credential Manager and never in the
+//! database or in logs.
 //!
 //! Each provider that needs a key has one generic password item: service
 //! `trama-provider-<provider id>` ([`crate::storage::PROVIDER_KEY_SERVICE_PREFIX`]),
@@ -44,7 +45,8 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, service: &str) -> Result<(), ProviderError>;
 }
 
-/// The macOS Keychain (login keychain of the current user).
+/// The operating system's credential store: the login keychain of the current user on macOS,
+/// the Credential Manager on Windows.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Keychain;
 
@@ -93,7 +95,67 @@ mod keychain {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+/// The Windows Credential Manager, through the `keyring` crate (a safe wrapper of
+/// `CredReadW`, `CredWriteW` and `CredDeleteW`).
+///
+/// One generic credential per provider. `keyring` names it `<account>.<service>`, so the
+/// entry listed under Windows Credentials > Generic is `api-key.trama-provider-<provider id>`,
+/// with the user name `api-key`. The key is stored as UTF-16, the way Windows tools write
+/// text (so the Credential Manager can show it), and Windows limits a credential to 2560
+/// bytes: 1280 characters, far above any API key.
+#[cfg(windows)]
+mod credential_manager {
+    use keyring::Entry;
+
+    use super::*;
+
+    fn entry(service: &str) -> Result<Entry, ProviderError> {
+        Entry::new(service, KEY_ACCOUNT).map_err(|err| credential_error("opening the entry", &err))
+    }
+
+    /// An error of the store, described without the secret. `keyring::Error::BadEncoding`
+    /// carries the stored bytes, so no variant is printed as it is.
+    pub(super) fn credential_error(action: &str, err: &keyring::Error) -> ProviderError {
+        use keyring::Error;
+        let reason = match err {
+            Error::BadEncoding(_) => "the stored key is not valid text".to_owned(),
+            Error::TooLong(attribute, limit) => {
+                format!("{attribute} is longer than the {limit} Windows allows")
+            }
+            Error::Invalid(attribute, reason) => format!("{attribute} is invalid: {reason}"),
+            Error::Ambiguous(_) => "several credentials match".to_owned(),
+            Error::NoEntry => "there is no such credential".to_owned(),
+            Error::PlatformFailure(source) | Error::NoStorageAccess(source) => source.to_string(),
+            _ => "unknown error".to_owned(),
+        };
+        ProviderError::new(ErrorKind::Keychain, format!("{action} failed: {reason}"))
+    }
+
+    impl SecretStore for Keychain {
+        fn get(&self, service: &str) -> Result<Option<Secret>, ProviderError> {
+            match entry(service)?.get_password() {
+                Ok(value) => Ok(Some(Secret(value))),
+                Err(keyring::Error::NoEntry) => Ok(None),
+                Err(err) => Err(credential_error("reading the key", &err)),
+            }
+        }
+
+        fn set(&self, service: &str, secret: &Secret) -> Result<(), ProviderError> {
+            entry(service)?
+                .set_password(secret.expose())
+                .map_err(|err| credential_error("storing the key", &err))
+        }
+
+        fn delete(&self, service: &str) -> Result<(), ProviderError> {
+            match entry(service)?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                Err(err) => Err(credential_error("removing the key", &err)),
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 impl SecretStore for Keychain {
     fn get(&self, _service: &str) -> Result<Option<Secret>, ProviderError> {
         Err(unsupported())
@@ -108,7 +170,7 @@ impl SecretStore for Keychain {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn unsupported() -> ProviderError {
     ProviderError::new(
         ErrorKind::Keychain,
@@ -192,5 +254,52 @@ mod tests {
         keychain.delete(&service).unwrap();
         assert_eq!(keychain.get(&service).unwrap(), None);
         keychain.delete(&service).unwrap();
+    }
+
+    /// Writes, reads and removes a throwaway credential in the real Credential Manager.
+    /// Ignored by default. Run with
+    /// `cargo test -p trama-core credential_manager_round_trip -- --ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "touches the real Credential Manager"]
+    fn credential_manager_round_trip() {
+        /// Removes the credential even when an assertion fails.
+        struct Cleanup<'a>(&'a str);
+        impl Drop for Cleanup<'_> {
+            fn drop(&mut self) {
+                let _ = Keychain.delete(self.0);
+            }
+        }
+
+        let service = format!("trama-provider-test-{}", uuid::Uuid::now_v7());
+        let _cleanup = Cleanup(&service);
+        let keychain = Keychain;
+        assert_eq!(keychain.get(&service).unwrap(), None);
+        keychain.set(&service, &Secret::new("first")).unwrap();
+        keychain.set(&service, &Secret::new("second")).unwrap();
+        assert_eq!(keychain.get(&service).unwrap(), Some(Secret::new("second")));
+        // A long key with characters outside ASCII survives the round trip.
+        let long = format!("sk-test-{}-\u{e8}\u{1f511}", "x".repeat(300));
+        keychain.set(&service, &Secret::new(long.clone())).unwrap();
+        assert_eq!(keychain.get(&service).unwrap(), Some(Secret::new(long)));
+        keychain.delete(&service).unwrap();
+        assert_eq!(keychain.get(&service).unwrap(), None);
+        keychain.delete(&service).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn credential_errors_never_carry_the_stored_bytes() {
+        use super::credential_manager::credential_error;
+        let err = keyring::Error::BadEncoding(b"sk-test-secret".to_vec());
+        let shown = credential_error("reading the key", &err).to_string();
+        assert!(shown.contains("reading the key failed"));
+        assert!(!shown.contains("sk-test-secret"));
+        let err = keyring::Error::TooLong("password".into(), 2560);
+        assert!(
+            credential_error("storing the key", &err)
+                .to_string()
+                .contains("2560")
+        );
     }
 }

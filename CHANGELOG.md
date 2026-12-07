@@ -7,6 +7,14 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
+### Added
+
+- On Windows, your AI provider keys are now kept in the Credential Manager
+  ([#346](https://github.com/lorenzotricaricoo/Trama/issues/346)). Until now a key could
+  not be saved off macOS, so summaries and the curator could not run. A key is saved,
+  replaced and removed with the provider, as on a Mac, and appears under *Credential
+  Manager › Windows Credentials › Generic* as `api-key.trama-provider-<provider id>`.
+
 ### Fixed
 
 - The library no longer looks empty when the curator is not sure of what it found

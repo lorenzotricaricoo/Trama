@@ -102,7 +102,7 @@ release 0.2.6 and which are still planned; it is not a new decision.
 | **Transcription** | `sherpa-onnx` with the Parakeet Ultra fp32 export and Silero VAD, on the CPU, with the model downloaded on explicit user action and checked by checksum | |
 | **UI** | Tauri 2, React and TypeScript, React Aria Components and Motion; on macOS the window uses Liquid Glass with a sidebar effect | Mica on Windows |
 | **Storage** | SQLite (`rusqlite`, bundled) with FTS5 search and versioned migrations | Vectors with `sqlite-vec`, the embedding model recorded on each vector: no `sqlite-vec` dependency and no vector table exist, and search is full-text only |
-| **LLM and embedding providers** | OpenAI-compatible chat clients in the core, with the keys in the macOS Keychain | Embedding calls; the Credential Manager on Windows (outside macOS the key store answers "no credential store on this platform yet") |
+| **LLM and embedding providers** | OpenAI-compatible chat clients in the core, with the keys in the macOS Keychain or the Windows Credential Manager (`keyring`, Windows native store) | Embedding calls (outside macOS and Windows the key store answers "no credential store on this platform yet") |
 | **MCP server and CLI** | | Both: there is no binary, no local API (Unix socket or named pipe) and no Cargo target for them. The Settings section "Claude (MCP)" is listed but arrives with phase 3 |
 | **Packaging** | `.app` and `.dmg` signed with a stable identity, as replaced by [ADR 0008](0008-distribution-without-notarization.md) | Windows installers |
 
