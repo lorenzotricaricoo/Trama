@@ -38,6 +38,7 @@ from .text import approx_tokens
 TASK = "page_writing"
 PROMPT_VERSION = "pages-v4"
 FORMAT_HINT = "\nRespond with the JSON object only."
+# The app's PAGE_OUTPUT_TOKENS (crates/core/src/curator/pages/mod.rs). No temperature, as the app.
 DEFAULT_MAX_TOKENS = 4096
 SECTIONS = {"project": ["goal", "state"], "person": ["role", "work", "actions"]}
 
@@ -221,7 +222,7 @@ def run_mock(cases: list[dict], models: list[str], repeats: int, out_dir: Path) 
 
 def run_real(client, cases: list[dict], root: Path, pricing, models: list[str], repeats: int,
              out_dir: Path, max_cost_usd: float, max_tokens: int = DEFAULT_MAX_TOKENS,
-             log=print) -> dict:
+             temperature: float | None = None, log=print) -> dict:
     """Asks each model for each page, sequentially, within the budget. The raw reply is
     scored, before the app's validation drops anything: it measures the prompt and the
     model, not the app's safety net."""
@@ -229,7 +230,7 @@ def run_real(client, cases: list[dict], root: Path, pricing, models: list[str], 
     budget = Budget(max_cost_usd)
     ok = errors = 0
     for model in models:
-        state = ModelState("json_schema", "max_tokens", 0, None)
+        state = ModelState("json_schema", "max_tokens", temperature, None)
         for rep in range(repeats):
             for case in cases:
                 msgs, schema, back = messages(root, case)

@@ -11,6 +11,10 @@
     python3 -I evaluate.py pages --models m1 --max-cost-usd 1
     python3 -I evaluate.py pages-score out/<pages-run-dir>
     python3 -I evaluate.py copies-cost out/<run-dir>
+    python3 -I evaluate.py compare results/mock.json out/<run-dir>/results.json [--tolerance 0.03]
+
+A run, a pages run and a scoring write `results.json` beside their other outputs; `compare`
+puts two of them side by side and exits 1 when a score gets worse (README.md).
 
 Provider settings come from flags or environment variables, so no endpoint needs to be
 written in a committed file: CURATOR_BASE_URL, CURATOR_KEYCHAIN_SERVICE, CURATOR_MODELS.
@@ -29,7 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))  # `python3 -I` does not add the script directory
 
-from curator_eval import dataset, estimate, pages, questions, runner, scoring  # noqa: E402
+from curator_eval import dataset, estimate, pages, questions, results, runner, scoring  # noqa: E402
 from curator_eval.mock import MockClient  # noqa: E402
 from curator_eval.prompts import TASKS, PromptKit  # noqa: E402
 from curator_eval.provider import ChatClient, Pricing, read_keychain_secret  # noqa: E402
@@ -106,8 +110,24 @@ def load_thresholds():
         return json.load(f)
 
 
-def write_summary(out_dir, calls, sources, note=""):
-    scores = scoring.score_run(calls, sources, linking_cases(sources), load_thresholds())
+def parse_temperature(value):
+    """None (or 'none') asks without a temperature, as the app does: the provider's own
+    default applies."""
+    return None if value in (None, "none") else float(value)
+
+
+def read_meta(out_dir):
+    """The last line of run.json (a resumed run appends one), or None."""
+    path = Path(out_dir) / "run.json"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    return json.loads(lines[-1]) if lines and lines[-1].strip() else None
+
+
+def write_summary(out_dir, calls, sources, note="", meta=None):
+    thresholds = load_thresholds()
+    scores = scoring.score_run(calls, sources, linking_cases(sources), thresholds)
+    doc = results.run_results(scores, calls, thresholds["prompt"], results.settings_of(meta))
+    results.write(out_dir / "results.json", doc)
     md = scoring.markdown_summary(scores, note=note)
     (out_dir / "summary.md").write_text(md, encoding="utf-8")
     with open(out_dir / "scores.json", "w", encoding="utf-8") as f:
@@ -140,13 +160,13 @@ def cmd_run(args):
     meta = {"started": time.strftime("%Y-%m-%dT%H:%M:%S"), "models": models, "repeats": args.repeats,
             "sources": [s["id"] for s in sources], "mock": args.mock,
             "provider": "mock" if args.mock else "openai-compatible (endpoint not recorded)",
-            "tasks": tasks, "format": args.format, "temperature": args.temperature,
+            "tasks": tasks, "format": args.format, "temperature": parse_temperature(args.temperature),
             "reasoning_effort": args.reasoning_effort, "max_tokens": max_tokens(args),
             "max_cost_usd": args.max_cost_usd}
     with open(out_dir / "run.json", "a", encoding="utf-8") as f:
         f.write(json.dumps(meta) + "\n")
     print(f"output: {out_dir}")
-    temp = None if args.temperature in (None, "none") else float(args.temperature)
+    temp = meta["temperature"]
     res = runner.run(client, sources, projects, kit, pricing, models, args.repeats, out_dir,
                      tasks=tasks, linking_cases=linking_cases(sources),
                      max_cost_usd=args.max_cost_usd, fmt=args.format, max_tokens=max_tokens(args),
@@ -156,7 +176,7 @@ def cmd_run(args):
     calls = runner.load_calls(out_dir)
     note = ("**MOCK RUN** — answers generated from the ground truth with controlled noise; "
             "these numbers test the pipeline, they say nothing about real models.") if args.mock else ""
-    print(write_summary(out_dir, calls, sources, note))
+    print(write_summary(out_dir, calls, sources, note, meta))
 
 
 def max_tokens(args):
@@ -176,7 +196,7 @@ def cmd_score(args):
         raise SystemExit(f"{len(problems)} problem(s) in {out_dir / 'calls.jsonl'}")
     mock = any(c.get("mock") for c in calls)
     note = "**MOCK RUN** — pipeline test only." if mock else ""
-    print(write_summary(out_dir, calls, sources, note))
+    print(write_summary(out_dir, calls, sources, note, read_meta(out_dir)))
 
 
 def cmd_cases(args):
@@ -287,8 +307,10 @@ def cmd_estimate(args):
         print(f"  TOTAL ${total:.3f} (reasoning ×3: ${total3:.3f}) of a {args.budget} USD budget")
 
 
-def write_pages_summary(out_dir, calls, cases, note="", min_cited=None):
+def write_pages_summary(out_dir, calls, cases, note="", min_cited=None, meta=None):
     scores = pages.score_run(calls, cases)
+    doc = results.pages_results(scores, calls, pages.PROMPT_VERSION, results.pages_settings_of(meta))
+    results.write(out_dir / "results.json", doc)
     md = pages.markdown_summary(scores, note=note)
     (out_dir / "summary.md").write_text(md, encoding="utf-8")
     with open(out_dir / "scores.json", "w", encoding="utf-8") as f:
@@ -308,6 +330,12 @@ def cmd_pages(args):
         raise SystemExit("--models is required")
     out_dir = Path(args.out) if args.out else ROOT / "out" / time.strftime("pages-%Y%m%d-%H%M%S")
     print(f"output: {out_dir}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    meta = {"models": models, "repeats": args.repeats, "sources": [c["id"] for c in cases],
+            "mock": args.mock, "temperature": parse_temperature(args.temperature),
+            "max_tokens": args.max_tokens}
+    with open(out_dir / "run.json", "a", encoding="utf-8") as f:
+        f.write(json.dumps(meta) + "\n")
     if args.mock:
         n = pages.run_mock(cases, models, args.repeats, out_dir)
         print(f"{n} pages written by the mock")
@@ -318,10 +346,11 @@ def cmd_pages(args):
             raise SystemExit("--max-cost-usd is required for real runs")
         client = make_client(args, [], [])
         res = pages.run_real(client, cases, ROOT, Pricing(Path(args.prices)), models, args.repeats,
-                             out_dir, args.max_cost_usd, args.max_tokens)
+                             out_dir, args.max_cost_usd, args.max_tokens,
+                             parse_temperature(args.temperature))
         print(json.dumps(res, indent=1))
         note = ""
-    write_pages_summary(out_dir, pages.load_calls(out_dir), cases, note, args.min_cited_rate)
+    write_pages_summary(out_dir, pages.load_calls(out_dir), cases, note, args.min_cited_rate, meta)
 
 
 def cmd_pages_score(args):
@@ -334,7 +363,14 @@ def cmd_pages_score(args):
     if unknown:
         raise SystemExit(f"unknown page cases in {out_dir}: {unknown}")
     note = "**MOCK RUN** — pipeline test only." if any(c.get("mock") for c in calls) else ""
-    write_pages_summary(out_dir, calls, cases, note, args.min_cited_rate)
+    write_pages_summary(out_dir, calls, cases, note, args.min_cited_rate, read_meta(out_dir))
+
+
+def cmd_compare(args):
+    result = results.compare(results.load(args.baseline), results.load(args.candidate), args.tolerance)
+    print(results.render(result, args.tolerance, args.all))
+    if result["worse"]:
+        raise SystemExit(1)
 
 
 def main(argv=None):
@@ -357,7 +393,8 @@ def main(argv=None):
     p.add_argument("--out", help="output dir (default out/run-<timestamp>, gitignored); reuse to resume")
     p.add_argument("--format", choices=["json_schema", "json_object", "none"], default="json_schema",
                    help="starting response_format; falls back automatically on HTTP 400")
-    p.add_argument("--temperature", default="0", help="number, or 'none' to omit")
+    p.add_argument("--temperature", default=None,
+                   help="a number; by default none is sent, as the app does (the provider's default applies)")
     p.add_argument("--reasoning-effort", default=None, help="passed through if set (e.g. low)")
     p.add_argument("--tasks", help=f"comma-separated subset of {','.join(TASKS)} (default: all)")
     for t in TASKS:
@@ -376,6 +413,8 @@ def main(argv=None):
     p.add_argument("--cases", help="subset of page case ids, e.g. P01,P05")
     p.add_argument("--max-cost-usd", type=float, default=None, help="hard stop on the running cost estimate")
     p.add_argument("--max-tokens", type=int, default=pages.DEFAULT_MAX_TOKENS)
+    p.add_argument("--temperature", default=None,
+                   help="a number; by default none is sent, as the app does")
     p.add_argument("--prices", default=str(ROOT / "prices.json"))
     p.add_argument("--out", help="output dir (default out/pages-<timestamp>, gitignored)")
     p.add_argument("--min-cited-rate", type=float, default=None,
@@ -386,6 +425,14 @@ def main(argv=None):
     p.add_argument("run_dir")
     p.add_argument("--min-cited-rate", type=float, default=None)
     p.set_defaults(fn=cmd_pages_score)
+
+    p = sub.add_parser("compare", help="two results.json side by side; exit 1 when a score gets worse")
+    p.add_argument("baseline")
+    p.add_argument("candidate")
+    p.add_argument("--tolerance", type=float, default=results.DEFAULT_TOLERANCE,
+                   help="how far a rate may fall, as a share (default %(default)s = 3 points)")
+    p.add_argument("--all", action="store_true", help="show the scores that did not change too")
+    p.set_defaults(fn=cmd_compare)
 
     p = sub.add_parser("cases", help="dump the inputs of every step as JSON, for another implementation")
     p.add_argument("--out", help="output file (default: stdout)")

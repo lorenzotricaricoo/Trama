@@ -1,0 +1,79 @@
+{
+ "format": 1,
+ "kind": "pages",
+ "models": {
+  "mock-bad": {
+   "page_writing": {
+    "calls": 14,
+    "checked": 29,
+    "cited": 29,
+    "cited_rate": 0.617,
+    "coverage": 0.526,
+    "covered": 20,
+    "dropped": 0,
+    "failed": 0,
+    "forbidden": 11,
+    "invalid": 5,
+    "missing_sections": 1,
+    "must_cite": 38,
+    "sentences": 47,
+    "supported": 10,
+    "supported_rate": 0.345
+   }
+  },
+  "mock-good": {
+   "page_writing": {
+    "calls": 14,
+    "checked": 64,
+    "cited": 64,
+    "cited_rate": 1.0,
+    "coverage": 1.0,
+    "covered": 38,
+    "dropped": 0,
+    "failed": 0,
+    "forbidden": 0,
+    "invalid": 0,
+    "missing_sections": 0,
+    "must_cite": 38,
+    "sentences": 64,
+    "supported": 64,
+    "supported_rate": 1.0
+   }
+  },
+  "mock-noisy": {
+   "page_writing": {
+    "calls": 14,
+    "checked": 44,
+    "cited": 44,
+    "cited_rate": 0.759,
+    "coverage": 0.711,
+    "covered": 27,
+    "dropped": 0,
+    "failed": 0,
+    "forbidden": 3,
+    "invalid": 6,
+    "missing_sections": 2,
+    "must_cite": 38,
+    "sentences": 58,
+    "supported": 34,
+    "supported_rate": 0.773
+   }
+  }
+ },
+ "prompt_version": "pages-v4",
+ "settings": {
+  "cases": [
+   "P01",
+   "P02",
+   "P03",
+   "P04",
+   "P05",
+   "P06",
+   "P07"
+  ],
+  "max_output_tokens": 4096,
+  "mock": true,
+  "repeats": 2,
+  "temperature": "provider default"
+ }
+}
