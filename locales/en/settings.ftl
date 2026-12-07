@@ -287,6 +287,26 @@ settings-library-confirm = Use this folder
 settings-warning-library-maybe-synced = This folder may be synced by iCloud Drive, which can damage an open library. A folder outside Documents and Desktop is safer.
 settings-warning-library-exists = This folder already holds a Trama library: it will be opened as it is.
 
+## Backups (Settings › Data and privacy)
+
+settings-group-backups = Backups
+settings-backups-desc = Copies of the library, kept in a Backups folder in Trama's own folder on this computer, apart from the library. A copy holds your meetings, notes, transcripts, summaries and what the curator knows. It doesn't hold the audio, the provider keys or the settings.
+settings-backups-last = Last copy { $date }
+settings-backups-count = { $count ->
+    [one] 1 copy kept
+   *[other] { $count } copies kept
+}
+settings-backups-none = No copy yet
+settings-backups-empty = Trama makes the first one a few minutes after it opens, unless a meeting is being recorded. You can also make one now.
+settings-backups-now = Back up now
+settings-backups-list = Copies of the library
+settings-backups-item = { $reason } · { $size }
+settings-backups-reason-daily = Daily
+settings-backups-reason-before-migration = Before an update
+settings-backups-reason-manual = Made by you
+settings-backups-rule = Trama makes a copy every day while it's open, never during a recording, and one before an update changes the library. It keeps the last 7 daily copies and the last 3 made before an update.
+settings-backups-failed = Couldn’t read the backups.
+
 ## Starting over (Settings › Data and privacy › Library)
 
 settings-start-over-reread = Read everything again

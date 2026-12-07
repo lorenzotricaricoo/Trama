@@ -35,8 +35,9 @@ release ([releasing](docs/development/releasing.md)).
   library. Trama keeps the last 7 daily copies and the last 3 taken before an update. The
   copies hold the library itself: meetings, notes, transcripts, summaries and what the
   curator knows. They don't hold the audio, the provider keys (in the system's credential
-  store) nor the app's settings. Restoring a copy, and seeing them in Settings, come in a
-  later version.
+  store) nor the app's settings. The copies are listed in **Settings › Data and privacy ›
+  Backups**, with when each was made and why, and *Back up now* makes one at once.
+  Restoring a copy comes in a later version.
 
 ### Fixed
 

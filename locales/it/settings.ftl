@@ -287,6 +287,26 @@ settings-library-confirm = Usa questa cartella
 settings-warning-library-maybe-synced = Questa cartella potrebbe essere sincronizzata da iCloud Drive, che può danneggiare una libreria aperta. Una cartella fuori da Documenti e Scrivania è più sicura.
 settings-warning-library-exists = Questa cartella contiene già una libreria di Trama: verrà aperta così com'è.
 
+## Copie di sicurezza (Impostazioni › Dati e privacy)
+
+settings-group-backups = Copie di sicurezza
+settings-backups-desc = Copie della libreria, tenute in una cartella Backups nella cartella di Trama su questo computer, separata dalla libreria. Una copia contiene riunioni, note, trascrizioni, riassunti e quello che sa il curatore. Non contiene l'audio, le chiavi dei provider né le impostazioni.
+settings-backups-last = Ultima copia { $date }
+settings-backups-count = { $count ->
+    [one] 1 copia conservata
+   *[other] { $count } copie conservate
+}
+settings-backups-none = Ancora nessuna copia
+settings-backups-empty = Trama fa la prima qualche minuto dopo l'apertura, se non si sta registrando una riunione. Puoi anche farne una adesso.
+settings-backups-now = Fai una copia ora
+settings-backups-list = Copie della libreria
+settings-backups-item = { $reason } · { $size }
+settings-backups-reason-daily = Giornaliera
+settings-backups-reason-before-migration = Prima di un aggiornamento
+settings-backups-reason-manual = Fatta da te
+settings-backups-rule = Trama fa una copia ogni giorno mentre è aperta, mai durante una registrazione, e una prima che un aggiornamento cambi la libreria. Tiene le ultime 7 copie giornaliere e le ultime 3 fatte prima di un aggiornamento.
+settings-backups-failed = Non riesco a leggere le copie di sicurezza.
+
 ## Ricominciare (Impostazioni › Dati e privacy › Libreria)
 
 settings-start-over-reread = Rileggere tutto

@@ -996,6 +996,9 @@ const SETTINGS_CODES = [
   'trash_failed_closed',
   'library_put_back',
   'library_put_back_closed',
+  'backup_running',
+  'backup_damaged',
+  'backup_failed',
 ];
 const WARNINGS = ['library_maybe_synced', 'library_exists'];
 const NOTICES = ['settings_reset', 'settings_unreadable', 'library_unavailable', 'library_failed'];

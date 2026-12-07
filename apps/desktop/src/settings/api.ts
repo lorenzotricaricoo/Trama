@@ -2,6 +2,8 @@ import {
   commands,
   type AgentServerPayload,
   type AppSettingsPayload,
+  type BackupPayload,
+  type BackupReason,
   type BudgetPayload,
   type HeldAudioPayload,
   type LibrarySettingsPayload,
@@ -48,6 +50,8 @@ export type RetentionImpact = RetentionImpactPayload;
 /** Audio recorded before audio retention existed, kept until the user confirms. */
 export type HeldAudio = HeldAudioPayload;
 export type Budget = BudgetPayload;
+/** A copy of the library in the backups folder, newest first in a list. */
+export type Backup = BackupPayload;
 export type Provider = ProviderPayload;
 export type ModelSettings = ModelSettingsInput;
 /**
@@ -71,6 +75,9 @@ export const START_OVER_BUSY = allValues<StartOverBusy>()([
   'library_recording',
   'library_transcribing',
 ]);
+
+/** Why a copy of the library was taken (`settings-backups-reason-<reason>`). */
+export const BACKUP_REASONS = allValues<BackupReason>()(['daily', 'before_migration', 'manual']);
 
 /** What starting over did, for the shell to say once it is back. */
 export type StartedOver = { kind: 'cleared'; sources: number } | { kind: 'deleted' };
@@ -120,6 +127,13 @@ export const api = {
   clearCuratorKnowledge: () => commands.clearCuratorKnowledge(),
   /** Resolves to where the old library went in the Trash; `null` when the Trash did not say. */
   deleteLibrary: () => commands.deleteLibrary(),
+  /** The copies of the library, newest first. */
+  listBackups: () => commands.listBackups(),
+  /**
+   * Takes a copy of the library now. Rejects with `library_recording`, `backup_running`,
+   * `backup_damaged` (the copy failed its check and was deleted) or `backup_failed`.
+   */
+  backupNow: () => commands.backupNow(),
   startupNotices: () => commands.startupNotices(),
   librarySettings: () => commands.librarySettings(),
   /** `confirmAudioDeletion`: the user confirmed that existing audio may be deleted. */
