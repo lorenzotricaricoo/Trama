@@ -175,7 +175,10 @@ impl Timeline {
         (self.host_ns(frame) - self.recording_start_ns as f64) / 1e6
     }
 
-    /// The frame captured at a recording time, the inverse of [`recording_ms`](Self::recording_ms).
+    /// Test support, not used by the app: the frame captured at a recording time, the
+    /// inverse of [`recording_ms`](Self::recording_ms), so the tests can cut a track at a
+    /// time.
+    #[doc(hidden)]
     pub fn frame_at(&self, recording_ms: f64) -> f64 {
         let target = self.recording_start_ns as f64 + recording_ms * 1e6;
         let ns_per_frame = 1e9 / f64::from(self.sample_rate);
@@ -200,9 +203,11 @@ impl Timeline {
         a.0 as f64 + t * (b.0 - a.0) as f64
     }
 
-    /// Clock drift of the device against the host clock, in parts per million, from a
-    /// least-squares fit of the anchors. Positive: the device runs fast. `None` with
-    /// fewer than three anchors.
+    /// Test support, not used by the app: clock drift of the device against the host
+    /// clock, in parts per million, from a least-squares fit of the anchors. Positive:
+    /// the device runs fast. `None` with fewer than three anchors. The tests and the
+    /// capture example use it to check that the anchors follow the drift.
+    #[doc(hidden)]
     pub fn drift_ppm(&self) -> Option<f64> {
         if self.points.len() < 3 {
             return None;

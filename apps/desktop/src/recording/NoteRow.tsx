@@ -8,7 +8,7 @@ import type { RecordingNote } from './api';
 import { editFieldId, type NoteChange } from './useRecordingNotes';
 import { formatClock } from '../i18n/dates';
 
-/** Longest note the core keeps (`MAX_NOTE_CHARS` in `recording.rs`). */
+/** Longest note the core keeps (`MAX_NOTE_CHARS` in `recording/notes.rs`). */
 const MAX_NOTE_CHARS = 2000;
 
 const FAILED: Partial<Record<NoteChange['kind'], string>> = {

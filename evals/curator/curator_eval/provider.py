@@ -13,6 +13,7 @@ import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -26,6 +27,19 @@ class ProviderError(Exception):
 
 class BudgetExceeded(Exception):
     pass
+
+
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Stops at any redirect: urllib would send the Authorization header again to the
+    host it points to. The provider's base URL must be the final one."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        host = urllib.parse.urlsplit(newurl).hostname or "?"
+        raise ProviderError(f"refused a redirect (HTTP {code}) to host {host}", status=code)
+
+
+# Replaces the default redirect handler; every request of the client goes through it.
+_OPENER = urllib.request.build_opener(_RefuseRedirects)
 
 
 def read_keychain_secret(service: str) -> str:
@@ -68,7 +82,7 @@ class ChatClient:
             attempt += 1
             req = urllib.request.Request(self.base_url + path, data=data, method=method, headers=headers)
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                with _OPENER.open(req, timeout=self.timeout) as resp:
                     return json.loads(resp.read().decode("utf-8"))
             except urllib.error.HTTPError as e:
                 body = ""

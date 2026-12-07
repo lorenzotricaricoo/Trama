@@ -1,0 +1,225 @@
+/* ---------- Command bar */
+
+.cmd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+}
+
+.cmd-scrim {
+  position: absolute;
+  inset: 0;
+  background: oklch(0 0 0 / 0.3);
+  backdrop-filter: blur(5px);
+}
+
+.cmd-modal {
+  position: absolute;
+  top: 104px;
+  left: 50%;
+  width: min(560px, calc(100vw - 32px));
+  translate: -50% 0;
+  outline: none;
+}
+
+.cmd {
+  box-sizing: border-box;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--pop);
+  box-shadow: 0 30px 90px oklch(0 0 0 / 0.5);
+  backdrop-filter: blur(40px) saturate(1.5);
+  color: var(--ink);
+  overflow: hidden;
+  transform-origin: 50% 0;
+}
+
+.cmd-dialog {
+  outline: none;
+}
+
+.cmd-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 50px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--mute);
+  font-size: 15px;
+}
+
+.cmd-field-ic {
+  flex: none;
+}
+
+.cmd-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+
+.cmd-input::placeholder {
+  color: var(--faint);
+}
+
+.cmd-list {
+  max-height: 336px;
+  padding: 6px;
+  overflow-y: auto;
+  outline: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+
+.cmd-group-title {
+  padding: 8px 10px 4px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.cmd-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  outline: none;
+}
+
+.cmd-item[data-focused] {
+  background: var(--panel-2);
+}
+
+.cmd-item-ic {
+  flex: none;
+  width: 18px;
+  color: var(--mute);
+  font-size: 16px;
+}
+
+.cmd-item[data-focused] .cmd-item-ic {
+  color: var(--acc-t);
+}
+
+.cmd-hit {
+  height: auto;
+  min-height: 34px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.cmd-hit-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cmd-hit-excerpt {
+  overflow: hidden;
+  color: var(--mute);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmd-hit-at {
+  flex: none;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.cmd-pic,
+.cmd-item[data-focused] .cmd-pic {
+  display: inline-grid;
+  place-items: center;
+  color: var(--pc);
+}
+
+.cmd-hit-meta {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A less certain item (ADR 0010): its text in the secondary colour until it is focused. */
+.cmd-hit[data-unsure]:not([data-focused]) .cmd-item-text {
+  color: var(--mute);
+}
+
+/* An item found by the command bar, highlighted on its page for a moment. */
+[data-item] {
+  transition:
+    background-color var(--d4) var(--e-soft),
+    box-shadow var(--d4) var(--e-soft);
+}
+
+[data-item][data-found] {
+  border-radius: 6px;
+  background: var(--acc-soft);
+  box-shadow: 0 0 0 6px var(--acc-soft);
+}
+
+[data-item]:focus {
+  outline: none;
+}
+
+.cmd-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.cmd-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px;
+  color: var(--mute);
+  text-align: center;
+}
+
+.cmd-empty p {
+  margin: 0;
+}
+
+.cmd-empty-title {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cmd-foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--mute);
+  font-size: 11.5px;
+}
+
+.cmd-foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}

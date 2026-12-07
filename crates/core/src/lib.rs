@@ -52,6 +52,3 @@ pub mod storage;
 pub mod summary;
 pub mod transcription;
 pub mod util;
-
-/// Version of the core library.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");

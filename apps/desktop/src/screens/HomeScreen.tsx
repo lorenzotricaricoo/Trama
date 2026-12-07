@@ -81,13 +81,18 @@ const rise: Variants = {
 const noop = () => undefined;
 const NO_JOBS: readonly Job[] = [];
 
+/** The week data of a locale: engines have the `getWeekInfo()` method or the older `weekInfo` property. */
+type WeekLocale = Intl.Locale & {
+  getWeekInfo?: () => { firstDay: number };
+  weekInfo?: { firstDay: number };
+};
+
 /** Midnight of the first day of this week in the user's locale (Monday where unknown). */
 export function weekStart(locale: string, now = new Date()): number {
   let first = 1;
   try {
-    const info = (
-      new Intl.Locale(locale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number } }
-    ).getWeekInfo?.();
+    const parsed = new Intl.Locale(locale) as WeekLocale;
+    const info = parsed.getWeekInfo?.() ?? parsed.weekInfo;
     if (info) first = info.firstDay % 7;
   } catch {
     // An unknown locale keeps Monday.
