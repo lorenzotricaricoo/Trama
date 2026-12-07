@@ -365,6 +365,11 @@ function PersonDetail({
       <Tile
         title={t('person-actions')}
         count={page.actions.length > 0 ? t('person-actions-count', { open }) : undefined}
+        lessCertain={
+          page.lessCertainOpenActions > 0
+            ? t('less-certain-count', { count: page.lessCertainOpenActions })
+            : undefined
+        }
       >
         {page.actions.length === 0 ? (
           <p className="pj-none">{t('person-no-actions')}</p>

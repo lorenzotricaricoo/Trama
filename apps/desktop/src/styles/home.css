@@ -122,6 +122,8 @@
 .home-sum > div {
   display: flex;
   flex-direction: column-reverse;
+  /* The numbers on one line, the labels on the next, whatever hangs below (#336). */
+  justify-content: flex-end;
 }
 
 .home-sum dd {

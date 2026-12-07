@@ -374,7 +374,9 @@ describe('People', () => {
     expect(within(tile).getByText('Maybe call Paolo').closest('li')).toHaveAttribute('data-unsure');
     const heading = within(tile).getByRole('button', { name: 'Less certain · 2' });
     expect(heading).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('+2 less certain')).toBeInTheDocument();
+    // Under the header's count and beside the tile's.
+    expect(screen.getAllByText('+2 less certain')).toHaveLength(2);
+    expect(within(tile).getByText('+2 less certain')).toBeInTheDocument();
     await user.click(heading);
     expect(within(tile).queryByText('Maybe call Paolo')).not.toBeInTheDocument();
   });
