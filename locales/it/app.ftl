@@ -91,7 +91,14 @@ job-maintain = Il curatore sta riordinando
 job-write_page = Il curatore sta scrivendo una pagina
 job-queued = In attesa
 # Le fonti del curatore aspettano il suo modello (Impostazioni › Provider e modelli).
-job-waiting-curator-model = Scegli un modello per il curatore
+job-waiting-curator-model = Curatore in pausa: nessun modello scelto
+# Il pulsante della barra in alto quando non c'è niente in corso ma qualcosa non è riuscito in questa sessione; apre l'elenco.
+job-failed-count = { $count ->
+    [one] Un'elaborazione non è riuscita
+   *[other] { $count } elaborazioni non sono riuscite
+}
+# L'elenco che apre il pulsante: ciò che è in corso, in coda e non riuscito.
+job-pop-title = Elaborazioni in background
 # Il curatore legge le fonti registrate prima di lui, dalla più vecchia (lette o abbandonate, sul totale).
 job-backlog = Lettura delle fonti precedenti: { $done } di { $total }
 # Non è stato possibile leggere i progressi sulle fonti precedenti; un pulsante li rilegge.
@@ -111,6 +118,12 @@ job-retry-label = Riprova
 job-cancel-failed = Annullamento non riuscito.
 # Accanto a Riprova quando l'elaborazione non si è potuta rimettere in coda.
 job-retry-failed = Nuovo tentativo non riuscito.
+# Pulsanti accanto a un errore che aprono la sezione delle Impostazioni dove si risolve (#353).
+failure-fix-providers = Apri Provider e modelli
+failure-fix-transcription-model = Scarica il modello
+failure-fix-budget = Alza il budget
+# Il codice tecnico di un errore, discreto sotto il messaggio.
+failure-code = Codice: { $code }
 # La pagina di un meeting, dopo che la trascrizione è stata annullata.
 job-cancelled-transcribe = Trascrizione annullata
 # La pagina di un meeting, dopo che il riassunto è stato annullato.
@@ -132,6 +145,11 @@ activity-task-transcribe = Trascrizione
 activity-task-summarize = Riassunto
 activity-task-curate = Lettura del curatore
 activity-task-write_page = Scrittura della pagina
+activity-task-delete_audio = Eliminazione dell'audio
+activity-task-maintain = Riordino del curatore
+# Le elaborazioni non riuscite in questa sessione, nell'elenco del pulsante in alto; ognuna con Riprova.
+activity-failed-title = Non riuscite
+activity-failed = Non riuscita
 
 ## Barra dei comandi
 
@@ -397,6 +415,10 @@ meeting-retry-failed = Non riesco a riprovare adesso.
 meeting-summary = Riassunto
 meeting-summary-none = Nessun riassunto.
 meeting-summary-failed = Il riassunto non è riuscito: la trascrizione è comunque pronta.
+# Perché il riassunto non è riuscito o è in attesa, accanto al pulsante che lo risolve (#353).
+failure-summary-no-model = Non hai scelto un modello per i riassunti: sceglilo in Provider e modelli.
+failure-summary-provider = Il provider ha rifiutato il riassunto. Controlla la chiave e il modello in Provider e modelli, poi riprova.
+failure-summary-budget = Il budget di questo mese è esaurito, quindi il riassunto è in attesa. Alza il budget per scriverlo subito.
 meeting-summary-generate = Genera riassunto
 meeting-transcript = Trascrizione
 meeting-transcript-pending = La trascrizione compare qui quando è pronta.
@@ -435,4 +457,4 @@ meeting-error-recording-interrupted = L'app si è chiusa durante la registrazion
 meeting-error-write-failed = La registrazione non è stata salvata per intero: il disco potrebbe essere pieno.
 meeting-error-storage-failed = Non è stato possibile salvare la registrazione nella libreria. Il suo audio è conservato: riprova.
 meeting-error-storage-failed-no-audio = Non è stato possibile salvare la registrazione nella libreria.
-meeting-error-generic = La trascrizione non è riuscita ({ $code }).
+meeting-error-generic = La trascrizione non è riuscita.

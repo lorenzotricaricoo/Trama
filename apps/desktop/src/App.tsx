@@ -7,7 +7,8 @@ import type { Step } from './onboarding/steps';
 import { CuratorWelcome } from './profile/CuratorWelcome';
 import { useModelStatus } from './settings/TranscriptionSection';
 import { useCuratorBacklog } from './jobs/useCuratorBacklog';
-import { useJobs } from './jobs/useJobs';
+import type { JobTarget } from './jobs/api';
+import { JobsContext, useJobs } from './jobs/useJobs';
 import { updateProject } from './knowledge/api';
 import { useChangeNotice } from './knowledge/useChangeNotice';
 import { useProjects } from './knowledge/useProjects';
@@ -21,7 +22,14 @@ import { useStartupNotices } from './settings/useStartupNotices';
 import type { StartedOver } from './settings/api';
 import { StartedOverContext } from './settings/useStartedOver';
 import { CommandBar, useCommandBar, type Command } from './shell/CommandBar';
-import { NAV_ITEMS, navItemOf, useNavigation, type Direction } from './shell/navigation';
+import {
+  NAV_ITEMS,
+  navItemOf,
+  OpenSettingsContext,
+  useNavigation,
+  type Direction,
+  type SettingsSection,
+} from './shell/navigation';
 import { DropOverlay } from './notes/DropOverlay';
 import { useFlushBeforeQuit } from './notes/flush';
 import { importMessage, useNoteImport } from './notes/importNotes';
@@ -236,6 +244,22 @@ function Shell({
     });
   };
 
+  // Where a failure is fixed (#353), and what a background job works on, from the pill.
+  const { close: closeBar } = bar;
+  const { navigate } = nav;
+  const openSettings = useCallback(
+    (section: SettingsSection) => {
+      closeBar();
+      navigate('settings', undefined, { section });
+    },
+    [closeBar, navigate],
+  );
+  const openJobTarget = (target: JobTarget) => {
+    if (target.source) nav.navigate(target.source.kind, target.source.id);
+    else if (target.page?.subject === 'project') nav.navigate('project', target.page.subjectId);
+    else if (target.page) nav.navigate('people', target.page.subjectId);
+  };
+
   // Shortcuts and the native menu run the same actions, once.
   const goTo = (screen: 'home' | 'sources' | 'settings') => () => {
     bar.close();
@@ -354,7 +378,7 @@ function Shell({
   // The sidebar lists the confirmed projects that are not archived.
   const pinned = (projects.list ?? []).filter((project) => !project.archived);
 
-  return (
+  const view = (
     <MotionConfig reducedMotion={reduceMotion ? 'always' : 'user'}>
       <div className="app" data-collapsed={collapsed || undefined}>
         {/* On macOS the content extends under the transparent title bar; this strip moves the
@@ -397,6 +421,7 @@ function Shell({
             backlog={backlog.backlog}
             backlogFailed={backlog.failed}
             onRetryBacklog={backlog.retry}
+            onOpenJobTarget={openJobTarget}
             recordingClock={recording.status ? formatClock(elapsed) : undefined}
             onShowRecording={showPanel}
           />
@@ -447,5 +472,11 @@ function Shell({
         />
       </div>
     </MotionConfig>
+  );
+  // A tile names why its job failed, and opens Settings where that is fixed (#353).
+  return (
+    <JobsContext.Provider value={jobs}>
+      <OpenSettingsContext.Provider value={openSettings}>{view}</OpenSettingsContext.Provider>
+    </JobsContext.Provider>
   );
 }

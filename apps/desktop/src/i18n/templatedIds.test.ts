@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ACCENTS, THEMES } from '../appearance';
-import { CANCELLABLE_KINDS, JOB_KINDS } from '../jobs/useJobs';
+import { JOB_KINDS } from '../jobs/useJobs';
 import {
   CURATOR_STATES,
   HISTORY_FIELD_KEYS,
@@ -58,7 +58,7 @@ const TEMPLATES: {
   { id: (value) => `curator-welcome-task-${value}`, values: CURATOR_TASKS },
   { id: (value) => `job-${value}`, values: JOB_KINDS },
   { id: (value) => `job-${value}-label`, values: ['cancel', 'retry'] },
-  { id: (value) => `activity-task-${value}`, values: CANCELLABLE_KINDS },
+  { id: (value) => `activity-task-${value}`, values: JOB_KINDS },
   {
     id: (value) => `source-curator-${value}`,
     // `curatorNote` names the other states one by one.

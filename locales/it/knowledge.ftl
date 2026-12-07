@@ -590,7 +590,11 @@ source-curator-running = Il curatore lo sta leggendo…
 source-curator-waiting-model = In attesa di un modello: scegli quello del curatore in Impostazioni › Provider e modelli.
 source-curator-paused = In pausa finché il budget mensile non lo consente.
 source-curator-stale = Il curatore ha letto una versione precedente: legge questa quando le modifiche si fermano.
-source-curator-failed = Il curatore non è riuscito a leggerlo.
+source-curator-failed = Il curatore non è riuscito a leggere questa fonte. Riprova; se il problema si ripete, controlla il suo modello in Impostazioni › Provider e modelli.
+# Perché la lettura del curatore non è riuscita, accanto al pulsante che lo risolve (#353).
+failure-curator-no-model = Non hai scelto un modello per il curatore: sceglilo in Provider e modelli.
+failure-curator-provider = Il provider ha rifiutato la richiesta del curatore. Controlla la chiave e il modello in Provider e modelli, poi riprova.
+failure-curator-budget = Il budget di questo mese è esaurito, quindi il curatore si è fermato qui. Alza il budget per farglielo leggere subito.
 # L'utente ha annullato la lettura del curatore di questa fonte; accanto c'è Riprova.
 source-curator-cancelled = Lettura del curatore annullata.
 source-curator-empty = Niente da ricavare qui.

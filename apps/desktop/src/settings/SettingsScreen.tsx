@@ -6,6 +6,7 @@ import { ActivityList } from '../jobs/ActivityList';
 import type { Job } from '../jobs/useJobs';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { duration, ease } from '../motion';
+import type { SettingsSection } from '../shell/navigation';
 import { ReadFailed } from '../ui/ReadFailed';
 import {
   MicrophoneIcon,
@@ -32,15 +33,7 @@ import { ErrorText, useNoticeText } from './ui';
 import '../jobs/jobs.css';
 import '../ui/controls.css';
 
-type SectionId =
-  | 'profile'
-  | 'providers'
-  | 'transcription'
-  | 'recording'
-  | 'data'
-  | 'appearance'
-  | 'claude'
-  | 'general';
+type SectionId = SettingsSection;
 
 interface SectionDef {
   id: SectionId;
@@ -87,9 +80,27 @@ const NO_JOBS: readonly Job[] = [];
  * Settings: profile, providers and models, transcription, recording, data and privacy,
  * appearance, Claude (MCP) where agents can read the library, general. Above the sections, while the core works in the background, the
  * jobs the user can stop, with *Cancel* (#200).
+ *
+ * It opens on `section` when given (a failure that is fixed there, #353), else on the
+ * first; the section the user picks goes to `onSection`, so Back returns to it.
  */
-export function SettingsScreen({ jobs = NO_JOBS }: { jobs?: readonly Job[] } = {}) {
+export function SettingsScreen({
+  jobs = NO_JOBS,
+  section,
+  onSection,
+}: {
+  jobs?: readonly Job[];
+  section?: SettingsSection;
+  onSection?: (section: SettingsSection) => void;
+} = {}) {
   const { t } = useI18n();
+  // The section shown follows `section` each time it changes, and the user's picks between.
+  const [picked, setPicked] = useState(section);
+  const [asked, setAsked] = useState(section);
+  if (section !== asked) {
+    setAsked(section);
+    setPicked(section);
+  }
   const noticeText = useNoticeText();
   const [app, setApp] = useState<AppSettings | null>(null);
   const [library, setLibrary] = useState<LibrarySettings | null>(null);
@@ -112,7 +123,8 @@ export function SettingsScreen({ jobs = NO_JOBS }: { jobs?: readonly Job[] } = {
   // Where agents can read the library (not on Windows yet): the Claude section shows then.
   const agentServer = useCoreQuery(() => api.agentServer(), [], { kinds: READ_ONCE });
   const server = agentServer.data ?? null;
-  const sections = VISIBLE_SECTIONS.filter((section) => section.id !== 'claude' || server !== null);
+  const sections = VISIBLE_SECTIONS.filter((item) => item.id !== 'claude' || server !== null);
+  const selected = sections.find((item) => item.id === picked)?.id ?? sections[0]?.id;
   const loadError =
     settings.status === 'failed' && (app === null || library === null)
       ? errorCode(settings.error)
@@ -173,7 +185,17 @@ export function SettingsScreen({ jobs = NO_JOBS }: { jobs?: readonly Job[] } = {
         </p>
       ) : (
         <motion.div variants={rise} className="set-body">
-          <Tabs orientation="vertical" className="set-tabs">
+          <Tabs
+            orientation="vertical"
+            className="set-tabs"
+            selectedKey={selected}
+            onSelectionChange={(key) => {
+              const id = VISIBLE_SECTIONS.find((item) => item.id === key)?.id;
+              if (id === undefined) return;
+              setPicked(id);
+              onSection?.(id);
+            }}
+          >
             <TabList aria-label={t('settings-sections')} className="set-tablist">
               {sections.map(({ id, label, icon: SectionIcon }) => (
                 <Tab key={id} id={id} className="set-tab">

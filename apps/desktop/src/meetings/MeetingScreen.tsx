@@ -4,6 +4,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useAppearance } from '../appearance';
 import { useI18n } from '../i18n/I18nProvider';
+import { FailureCode, FailureFixButton } from '../jobs/Failure';
+import { describeFailure } from '../jobs/failures';
 import { JobAction, useFocusHandoff } from '../jobs/JobAction';
 import { canCancel, isActive, type Job } from '../jobs/useJobs';
 import type { Citation, Project } from '../knowledge/api';
@@ -35,7 +37,7 @@ import {
   type Meeting,
   type Summary,
 } from './api';
-import { isMissingError, meetingErrorMessage } from './errors';
+import { isMissingError } from './errors';
 import { MeetingTitle } from './MeetingTitle';
 import { SummaryTile, Timestamp } from './SummaryTile';
 import { SourceMenu } from '../trash/SourceMenu';
@@ -429,6 +431,14 @@ export default function MeetingScreen({
   const shownStatus =
     meeting.status === 'failed' && activeTranscription ? 'processing' : meeting.status;
 
+  // Why the transcription failed, and what fixes it: the model to download, or *Try
+  // again* (#353).
+  const failure = describeFailure(
+    'transcription',
+    meeting.errorCode,
+    failedTranscription !== undefined || canTranscribeAgain,
+  );
+
   const status = (() => {
     switch (shownStatus) {
       case 'recording':
@@ -513,15 +523,11 @@ export default function MeetingScreen({
         }
         return (
           <div className="mt-status" data-failed>
-            <span className="mt-status-text" role="alert">
-              {t(
-                meetingErrorMessage(
-                  meeting.errorCode,
-                  failedTranscription !== undefined || canTranscribeAgain,
-                ),
-                { code: meeting.errorCode ?? '' },
-              )}
+            <span className="mt-status-text fail-text">
+              <span role="alert">{t(failure.message)}</span>
+              <FailureCode code={meeting.errorCode} />
             </span>
+            <FailureFixButton fix={failure.fix} />
             {failedTranscription && (
               <Button className="btn" onPress={() => retry(failedTranscription)}>
                 {t('meeting-retry')}
@@ -614,6 +620,8 @@ export default function MeetingScreen({
               <SummaryTile
                 summary={summary}
                 failed={!!failedSummary}
+                failedCode={failedSummary?.errorCode ?? null}
+                waitingCode={activeSummary?.state === 'queued' ? activeSummary.errorCode : null}
                 busy={summarizing}
                 activeJobId={
                   activeSummary && canCancel(activeSummary) ? activeSummary.id : undefined

@@ -1,6 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { commands, type JobKind, type JobPayload } from '../bindings';
 import { allValues } from '../lib/values';
 
@@ -31,13 +31,26 @@ export const JOBS_CHANGED_EVENT = 'jobs-changed';
 export const SOURCE_IN_TRASH = 'source_in_trash';
 
 /** The kinds of job the user can cancel from the interface (#200); the others are short or run on their own. */
-export const CANCELLABLE_KINDS = [
+const CANCELLABLE_KINDS = [
   'transcribe',
   'summarize',
   'curate',
   'write_page',
 ] as const satisfies readonly JobKind[];
 export type CancellableKind = (typeof CANCELLABLE_KINDS)[number];
+
+/**
+ * The jobs of the shell (`useJobs`), for a tile that names why its job failed without the
+ * list passed down to it (#353). Empty outside the shell.
+ */
+export const JobsContext = createContext<readonly Job[]>([]);
+
+/** The code a job failed with, while it is in the list of the shell as failed. */
+export function useFailedJobCode(jobId: string | null | undefined): string | null {
+  const jobs = useContext(JobsContext);
+  const job = jobs.find((each) => each.id === jobId);
+  return job?.state === 'failed' ? job.errorCode : null;
+}
 
 /** A queued or running job. */
 export function isActive(job: Job): boolean {
