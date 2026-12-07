@@ -39,7 +39,8 @@ and, as a mean per repeat (the questions one source would ask):
   other's (a wrong item, or a copy of another truth item), where the truth cannot say.
 
 What it cannot show: what a model would answer, and whether folding on a "yes" (through
-the checks of the copies step) would join two facts.
+the checks of the copies step) would join two facts; ``same_fact.py`` scores that, from
+the answers of ``curator_eval --same-fact``.
 """
 
 from __future__ import annotations
@@ -112,6 +113,21 @@ def model_named(copies_line: dict) -> set:
     return {_ref(labels[label]) for g in groups for label in g.get("labels") or [] if label in labels}
 
 
+def truth_sets(copies: list, matched: dict) -> tuple[set, object]:
+    """What the truth says of a pair of one source and repeat (``source_copies``): the set
+    of pairs where "yes" is right (a copy and a partner, two copies of the same truth item),
+    and a function that tells whether a pair is of two different truth items."""
+    partners_of = {c: partners for c, partners, _ in copies}
+    right = ({_pair(c, p) for c, partners in partners_of.items() for p in partners}
+             | {_pair(a, b) for a in partners_of for b in partners_of if a != b and partners_of[a] & partners_of[b]})
+
+    def two_facts(pair: tuple) -> bool:
+        a, b = pair
+        return pair not in right and a in matched and b in matched and matched[a] != matched[b]
+
+    return right, two_facts
+
+
 def score_pairs(calls: list[dict], pair_lines: list[dict], sources: list[dict], cuts: list[float],
                 thresholds: dict | None = None) -> dict:
     """Per model, cut and source: the counts of the module docstring. ``calls`` are the
@@ -131,6 +147,7 @@ def score_pairs(calls: list[dict], pair_lines: list[dict], sources: list[dict], 
             continue
         copies, matched = found
         named = model_named(latest.get((model, sid, rep), {}).get("copies") or {})
+        _, two_facts_of = truth_sets(copies, matched)
         partners_of = {c: partners for c, partners, _ in copies}
         partner_pairs = {_pair(c, p) for c, partners in partners_of.items() for p in partners}
         copy_copy = {_pair(a, b) for a in partners_of for b in partners_of
@@ -159,7 +176,7 @@ def score_pairs(calls: list[dict], pair_lines: list[dict], sources: list[dict], 
             row["partner_pairs"] += len(proposed & partner_pairs)
             row["copy_copy"] += len(proposed & copy_copy)
             no = proposed - partner_pairs - copy_copy
-            two = {(a, b) for a, b in no if a in matched and b in matched and matched[a] != matched[b]}
+            two = {k for k in no if two_facts_of(k)}
             row["two_facts"] += len(two)
             row["other"] += len(no - two)
     for per_cut in out.values():

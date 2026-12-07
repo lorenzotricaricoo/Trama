@@ -12,6 +12,7 @@
     python3 -I evaluate.py pages-score out/<pages-run-dir>
     python3 -I evaluate.py copies-cost out/<run-dir>
     python3 -I evaluate.py pairs out/<pairs-dir> --cuts 0.3,0.4,0.5
+    python3 -I evaluate.py same-fact out/<same-fact-dir>
 
 Provider settings come from flags or environment variables, so no endpoint needs to be
 written in a committed file: CURATOR_BASE_URL, CURATOR_KEYCHAIN_SERVICE, CURATOR_MODELS.
@@ -32,6 +33,7 @@ sys.path.insert(0, str(ROOT))  # `python3 -I` does not add the script directory
 
 from curator_eval import dataset, estimate, pages, questions, runner, scoring  # noqa: E402
 from curator_eval import pairs as pair_scoring  # noqa: E402
+from curator_eval import same_fact as same_fact_scoring  # noqa: E402
 from curator_eval.mock import MockClient  # noqa: E402
 from curator_eval.prompts import TASKS, PromptKit  # noqa: E402
 from curator_eval.provider import ChatClient, Pricing, read_keychain_secret  # noqa: E402
@@ -270,6 +272,31 @@ def cmd_pairs(args):
     print(pair_scoring.markdown(pair_scoring.score_pairs(calls, lines, sources, cuts, load_thresholds())))
 
 
+def _jsonl(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def cmd_same_fact(args):
+    """Scores the answers `curator_eval --same-fact` wrote (#270): see curator_eval/same_fact.py."""
+    out_dir = Path(args.run_dir)
+    sources = dataset.load_sources(DATA)
+    projects = dataset.load_projects(DATA)
+    calls = runner.load_calls(out_dir)
+    answers = _jsonl(out_dir / "answers.jsonl")
+    if not calls or not answers:
+        raise SystemExit(f"no calls.jsonl or answers.jsonl in {out_dir}")
+    calls, problems = runner.check_calls(calls, {s["id"] for s in sources}, {p["id"] for p in projects})
+    if problems:
+        print("\n".join(problems[:50]))
+        raise SystemExit(f"{len(problems)} problem(s) in {out_dir / 'calls.jsonl'}")
+    folds = _jsonl(out_dir / "folds.jsonl")
+    print(same_fact_scoring.markdown(same_fact_scoring.score_same_fact(calls, answers, folds, sources,
+                                                                      load_thresholds())))
+
+
 def cmd_estimate(args):
     projects = dataset.load_projects(DATA)
     sources = dataset.load_sources(DATA)
@@ -423,6 +450,10 @@ def main(argv=None):
     p.add_argument("run_dir")
     p.add_argument("--cuts", default="0.3,0.4,0.5", help="similarity cuts, comma-separated")
     p.set_defaults(fn=cmd_pairs)
+
+    p = sub.add_parser("same-fact", help="score the answers curator_eval --same-fact wrote (#270)")
+    p.add_argument("run_dir")
+    p.set_defaults(fn=cmd_same_fact)
 
     p = sub.add_parser("estimate", help="token and cost estimate, no calls")
     p.add_argument("--prices", default=str(ROOT / "prices.json"))
