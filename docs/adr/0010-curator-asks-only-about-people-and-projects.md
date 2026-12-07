@@ -127,7 +127,18 @@ instead, in the background, and gives each the project of the source it is about
 - An item the user gave no project, or took out of one, is never read. A source is read
   once for a set of projects, whatever was placed, and again only when its projects
   change. A run of the curator that leaves a source with several projects counts as a
-  read: its extraction already said the project of each item.
+  read only when it created every item still to place: its extraction chose to leave
+  those without a project. An item it found again keeps the project it had, whatever
+  the extraction said, so one without a project is still read.
+- The read chooses among all the source's projects, archived ones included, while a run
+  on a source lists only the projects that are not archived. This is intended: the
+  source belongs to the archived project, and an item about it goes on that project's
+  page, which can still be opened.
+- A read that fails for good (a reply that is still malformed after the client asked
+  again) leaves the source's last `curate` job failed. The source's page still says the
+  source was read, because that job started no run of its own. The activity list keeps
+  the failed job, with *Try again*, until it is retried, and retrying runs the read
+  again. The sweep does not queue it again by itself.
 - Libraries already in that state are read by the same rule, without a migration.
 
 ## Consequences

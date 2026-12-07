@@ -6,6 +6,7 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod full_run;
 mod reads;
 mod triggers;
 

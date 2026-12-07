@@ -8,9 +8,11 @@
 //! read for these projects already. What was read is remembered in the table of the
 //! checks the curator remembers (`maintenance_check`, no new table): the subject
 //! `place_items <source id>`, and as basis the source's projects, sorted. A read records
-//! it whatever it placed, and so does a run of the curator on the source that leaves it
-//! with several projects (its extraction already said the project of each item): the
-//! source is read again only once its projects change.
+//! it whatever it placed: the source is read again only once its projects change. A run
+//! of the curator on the source that leaves it with several projects records it too, but
+//! only when every item still to place was created by that run (its extraction chose to
+//! leave it without a project): an item found again keeps the project it had, whatever
+//! the extraction said, so one without a project is still read.
 
 use rusqlite::{OptionalExtension, params};
 
@@ -154,12 +156,32 @@ impl Library {
         Ok(())
     }
 
-    /// After a run of the curator on a source (its extraction said the project of each
-    /// item): when the source has several projects, records them as read, so that the
-    /// items it left without a project are not read again for the same projects.
-    pub fn record_placement_after_curation(&mut self, source_id: Id, model: &str) -> Result<()> {
+    /// After the run `curation_id` of the curator on a source that leaves it with several
+    /// projects: records them as read when every item still to place was created by that
+    /// run, whose extraction chose to leave it without a project. An item found again
+    /// keeps the project it had (none), whatever the extraction said: when one of them is
+    /// still to place, nothing is recorded, and the sweep reads the source.
+    pub fn record_placement_after_curation(
+        &mut self,
+        source_id: Id,
+        curation_id: Id,
+        model: &str,
+    ) -> Result<()> {
         if self.source_project_ids(source_id)?.len() < 2 {
             return Ok(());
+        }
+        for item in changes::items_to_place(&self.conn, source_id)? {
+            let created_by_this_run: bool = self.conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM change
+                                WHERE target_kind = 'item' AND target_id = ?1
+                                  AND operation = 'create' AND undoes_id IS NULL
+                                  AND curation_id = ?2)",
+                params![item.to_string(), curation_id.to_string()],
+                |row| row.get(0),
+            )?;
+            if !created_by_this_run {
+                return Ok(());
+            }
         }
         let basis = self.placement_basis(source_id)?;
         self.record_placement_read(source_id, &basis, model)

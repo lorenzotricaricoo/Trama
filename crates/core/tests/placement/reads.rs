@@ -138,6 +138,11 @@ fn a_malformed_reply_places_nothing_and_is_not_asked_again() {
         assert!(library.sources_to_place().unwrap().is_empty());
         // Still to place: the user's retry reads it.
         assert!(library.items_to_place(two.source).unwrap().is_some());
+        // The source itself was read: its page does not say its reading failed.
+        let view =
+            trama_core::knowledge::views::source::source_knowledge(&library, two.source).unwrap();
+        assert_eq!(view.curator, "done");
+        assert_eq!(view.curator_job_id, Some(job.id.to_string()));
     }
     setup.settle();
     assert_eq!(setup.requests().len(), asked);
@@ -161,15 +166,54 @@ fn without_a_model_the_read_waits() {
     }
 }
 
-/// A run of the curator on the source that leaves it with several projects records
-/// them: its extraction said the project of each item already.
+/// A run of the curator that leaves the source with several projects records them as
+/// read only when it created every item still to place (its extraction chose no project
+/// for them); an item found earlier is still read.
 #[test]
-fn a_run_that_leaves_several_projects_records_them_as_read() {
+fn a_run_records_the_read_only_for_the_items_it_created() {
     let (_dir, _clock, mut library) = library();
-    let two = two_projects(&mut library, &[SLIDES]);
-    assert!(library.items_to_place(two.source).unwrap().is_some());
+    let two = two_projects(&mut library, &[SLIDES, LOGO]);
+    let version = library.current_version(two.source).unwrap().unwrap();
+    let run = library
+        .start_curation(version.id, None, MODEL, "curator-v6")
+        .unwrap();
+    // The items were found before this run: not recorded.
     library
-        .record_placement_after_curation(two.source, MODEL)
+        .record_placement_after_curation(two.source, run.id, MODEL)
+        .unwrap();
+    assert!(library.items_to_place(two.source).unwrap().is_some());
+    assert_eq!(library.sources_to_place().unwrap(), [two.source]);
+
+    // The user places the old items; the run created another one without a project.
+    for &item in &two.items {
+        library
+            .apply_change(NewChange::update(
+                Actor::User,
+                TargetKind::Item,
+                item,
+                fields(json!({"project_id": two.orion.to_string()})),
+            ))
+            .unwrap();
+    }
+    let mut created = NewChange::create(
+        Actor::Curator,
+        TargetKind::Item,
+        fields(json!({"kind": "decision", "text": LOGO})),
+    )
+    .with_evidence(vec![quote_as(&version, EvidenceRole::Opened, LOGO)]);
+    created.curation_id = Some(run.id);
+    let logo = library
+        .apply_change(created)
+        .unwrap()
+        .applied()
+        .unwrap()
+        .target_id;
+    assert_eq!(project_of(&library, logo), None);
+    let to_place = library.items_to_place(two.source).unwrap().unwrap();
+    assert_eq!(to_place.items.len(), 1);
+    assert_eq!(to_place.items[0].item.id, logo);
+    library
+        .record_placement_after_curation(two.source, run.id, MODEL)
         .unwrap();
     assert!(library.items_to_place(two.source).unwrap().is_none());
     assert!(library.sources_to_place().unwrap().is_empty());

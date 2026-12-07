@@ -421,10 +421,15 @@ impl Curate {
             library
                 .finish_curation(prepared.curation_id, CurationState::Done)
                 .map_err(apply_error)?;
-            // Its extraction said the project of each item: a source it leaves with
-            // several projects is not read again to place them until those change (#335).
+            // A source it leaves with several projects, whose items to place it all
+            // created (its extraction chose no project for them), is not read again to
+            // place them until those change; items found again are read (#335).
             library
-                .record_placement_after_curation(source_id, &prepared.model.model.model_id)
+                .record_placement_after_curation(
+                    source_id,
+                    prepared.curation_id,
+                    &prepared.model.model.model_id,
+                )
                 .map_err(apply_error)?;
             Ok(report)
         })?;

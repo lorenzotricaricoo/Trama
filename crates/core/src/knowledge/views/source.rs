@@ -58,6 +58,20 @@ fn latest_curate_job(library: &Library, source_id: Id) -> Result<Option<Job>> {
         .max_by_key(|job| job.created_at))
 }
 
+/// Whether a failed `curate` job was the read that places the items of a source with
+/// several projects (#335): it started no run of its own, and the last run on the
+/// current version was done.
+fn failed_placing_items(library: &Library, source_id: Id, job: &Job) -> Result<bool> {
+    let Some(current) = library.current_version(source_id)? else {
+        return Ok(false);
+    };
+    let runs = library.curations(current.id)?;
+    Ok(runs
+        .last()
+        .is_some_and(|run| run.state == CurationState::Done)
+        && !runs.iter().any(|run| run.job_id == Some(job.id)))
+}
+
 /// Where the curator stands on a source, given its latest job.
 pub fn curator_state(
     library: &Library,
@@ -74,8 +88,12 @@ pub fn curator_state(
                     _ => "queued",
                 });
             }
-            JobState::Failed => return Ok("failed"),
-            JobState::Cancelled | JobState::Done => {}
+            // Unless the job failed placing the items of a source read already (#335):
+            // the source was read, and says so below.
+            JobState::Failed if !failed_placing_items(library, source_id, job)? => {
+                return Ok("failed");
+            }
+            JobState::Failed | JobState::Cancelled | JobState::Done => {}
         }
     }
     let cancelled = latest.is_some_and(|job| job.state == JobState::Cancelled);
