@@ -5,7 +5,7 @@ use std::io::{self, BufRead, Write};
 
 use serde_json::Value;
 
-use super::{ApiError, ErrorCode, Request, Response, handle, logged_ids, method};
+use super::{ApiError, ErrorCode, Options, Request, Response, handle_with, logged_ids, method};
 use crate::jobs::{SharedLibrary, lock};
 
 /// The longest request line read, newline excluded: requests are a method and a few ids.
@@ -61,7 +61,11 @@ fn read_line(reader: &mut impl BufRead) -> io::Result<Line> {
 
 /// The answer to one line, and what the log says of it: the method (only a known one) and
 /// the ids it names.
-fn answer_line(line: &[u8], library: &SharedLibrary) -> (Response, &'static str, Vec<String>) {
+fn answer_line(
+    line: &[u8],
+    library: &SharedLibrary,
+    options: Options,
+) -> (Response, &'static str, Vec<String>) {
     let invalid =
         |id, message: &str| Response::error(id, ApiError::new(ErrorCode::InvalidRequest, message));
     let value: Value = match serde_json::from_slice(line) {
@@ -86,7 +90,7 @@ fn answer_line(line: &[u8], library: &SharedLibrary) -> (Response, &'static str,
     // the answer written.
     let response = {
         let library = lock(library);
-        handle(&library, request)
+        handle_with(&library, request, options)
     };
     (response, logged, ids)
 }
@@ -96,9 +100,19 @@ fn answer_line(line: &[u8], library: &SharedLibrary) -> (Response, &'static str,
 /// error of the stream ends it early. Each call is logged with its method, the ids it
 /// names, the code of its answer and the answer's size, never its text.
 pub fn serve_connection(
+    reader: impl BufRead,
+    writer: impl Write,
+    library: &SharedLibrary,
+) -> io::Result<()> {
+    serve_connection_with(reader, writer, library, Options::default())
+}
+
+/// [`serve_connection`], answering as `options` say (an evaluation, not the app).
+pub fn serve_connection_with(
     mut reader: impl BufRead,
     mut writer: impl Write,
     library: &SharedLibrary,
+    options: Options,
 ) -> io::Result<()> {
     loop {
         let (response, method, ids) = match read_line(&mut reader)? {
@@ -115,7 +129,7 @@ pub fn serve_connection(
                 Vec::new(),
             ),
             Line::Text(line) if line.iter().all(u8::is_ascii_whitespace) => continue,
-            Line::Text(line) => answer_line(&line, library),
+            Line::Text(line) => answer_line(&line, library, options),
         };
         let mut text = serde_json::to_string(&response).unwrap_or_else(|_| {
             r#"{"v":1,"error":{"code":"internal","message":"The answer could not be written."}}"#

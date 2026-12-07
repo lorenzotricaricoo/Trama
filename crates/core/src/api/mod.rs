@@ -20,7 +20,7 @@ mod serve;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub use serve::{MAX_LINE_BYTES, serve_connection};
+pub use serve::{MAX_LINE_BYTES, serve_connection, serve_connection_with};
 
 use crate::knowledge::brief::plain_markdown;
 use crate::knowledge::views::ViewError;
@@ -242,10 +242,35 @@ pub fn logged_ids(request: &Request) -> Vec<String> {
         .collect()
 }
 
+/// How the `search` method reads its query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchForm {
+    /// Every word must match, as in the search box ([`Library::search_sources`],
+    /// [`Library::search_knowledge`]). What the app answers.
+    #[default]
+    EveryWord,
+    /// Any word may match, ranked by relevance, with the default
+    /// [`AnyWord`](crate::storage::AnyWord) ([`Library::search_sources_any`],
+    /// [`Library::search_knowledge_any`]). Measured against the other form by the agent
+    /// evaluation of #324 (`docs/development/search-eval.md`); the app does not use it.
+    AnyWordRanked,
+}
+
+/// How [`handle_with`] answers. The default is what the app serves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Options {
+    pub search: SearchForm,
+}
+
 /// Answers one request from `library`.
 pub fn handle(library: &Library, request: Request) -> Response {
+    handle_with(library, request, Options::default())
+}
+
+/// Answers one request from `library`, as `options` say.
+pub fn handle_with(library: &Library, request: Request, options: Options) -> Response {
     let id = request.id.clone();
-    match answer(library, &request) {
+    match answer(library, &request, options) {
         Ok(answer) => Response::ok(id, noted(answer)),
         Err(error) => Response::error(id, error),
     }
@@ -265,7 +290,7 @@ fn noted(answer: Answer) -> Answer {
     }
 }
 
-fn answer(library: &Library, request: &Request) -> Result<Answer, ApiError> {
+fn answer(library: &Library, request: &Request, options: Options) -> Result<Answer, ApiError> {
     if request.v != VERSION {
         return Err(ApiError::new(
             ErrorCode::UnsupportedVersion,
@@ -290,6 +315,7 @@ fn answer(library: &Library, request: &Request) -> Result<Answer, ApiError> {
             library,
             params.required_text("query")?,
             params.number("limit", 1, methods::MAX_SEARCH_LIMIT, 10)?,
+            options.search,
         ),
         method::READ_SOURCE => methods::read_source(
             library,

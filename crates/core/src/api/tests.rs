@@ -436,6 +436,42 @@ fn search_finds_sources_and_knowledge_but_nothing_in_the_trash_or_removed() {
 }
 
 #[test]
+fn search_reads_every_word_by_default_and_any_word_when_asked() {
+    let f = fixture();
+    // "giraffe" is in no source and no item: every word must match, so nothing does.
+    let params = json!({"query": "how is the portal login giraffe"});
+    let every = ok(&f.library, "search", params.clone());
+    assert_eq!(every.data["items"], json!([]));
+    assert_eq!(every.data["sources"], json!([]));
+    let default = handle_with(
+        &f.library,
+        request("search", params.clone()),
+        Options::default(),
+    );
+    assert_eq!(default.result, Some(every));
+
+    let any = Options {
+        search: SearchForm::AnyWordRanked,
+    };
+    let answer = handle_with(&f.library, request("search", params.clone()), any)
+        .result
+        .unwrap();
+    assert_noted(&answer);
+    let data = answer.data.to_string();
+    assert!(data.contains("OAuth for the portal login"), "{data}");
+    assert!(data.contains(&f.meeting.to_string()), "{data}");
+    assert!(!data.contains(&f.trashed.to_string()));
+
+    // The same over the wire.
+    let library: SharedLibrary = Arc::new(Mutex::new(f.library));
+    let line = serde_json::to_string(&request("search", params)).unwrap() + "\n";
+    let mut output = Vec::new();
+    serve_connection_with(Cursor::new(line.into_bytes()), &mut output, &library, any).unwrap();
+    let served: Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(served["result"]["data"], answer.data);
+}
+
+#[test]
 fn read_source_gives_the_summary_and_the_transcript_fenced() {
     let f = fixture();
     let answer = ok(

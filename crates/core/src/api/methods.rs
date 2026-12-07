@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::{Answer, ApiError, ErrorCode, excerpt_markdown, excerpt_plain};
+use super::{Answer, ApiError, ErrorCode, SearchForm, excerpt_markdown, excerpt_plain};
 use crate::curator::job::local_utc_offset_minutes;
 use crate::knowledge::brief::markdown::{
     clock, entry_line, person_name, source_lines, source_name,
@@ -16,7 +16,9 @@ use crate::knowledge::views::lists::project_rows;
 use crate::knowledge::views::pages::person_page;
 use crate::knowledge::views::search::knowledge_hits;
 use crate::knowledge::views::{ItemView, PersonView, ProjectView, SourceRow};
-use crate::storage::{HitTarget, Id, Library, SourceKind, StorageError, Timestamp, date_of};
+use crate::storage::{
+    AnyWord, HitTarget, Id, Library, SourceKind, StorageError, Timestamp, date_of,
+};
 
 /// The most results of each kind [`search`] gives.
 pub const MAX_SEARCH_LIMIT: u32 = 50;
@@ -269,10 +271,24 @@ const fn hit_place(target: &HitTarget) -> &'static str {
 }
 
 /// Full-text search on the sources (titles, transcripts, notes) and on the knowledge
-/// (projects, people, items), at most `limit` of each, best first.
-pub fn search(library: &Library, query: &str, limit: u32) -> Result<Answer, ApiError> {
-    let sources = library.search_sources(query, None, limit)?;
-    let knowledge = knowledge_hits(library, &library.search_knowledge(query, limit)?)?;
+/// (projects, people, items), at most `limit` of each, best first, in the given `form`.
+pub fn search(
+    library: &Library,
+    query: &str,
+    limit: u32,
+    form: SearchForm,
+) -> Result<Answer, ApiError> {
+    let (sources, knowledge) = match form {
+        SearchForm::EveryWord => (
+            library.search_sources(query, None, limit)?,
+            library.search_knowledge(query, limit)?,
+        ),
+        SearchForm::AnyWordRanked => (
+            library.search_sources_any(query, AnyWord::default(), None, limit)?,
+            library.search_knowledge_any(query, AnyWord::default(), limit)?,
+        ),
+    };
+    let knowledge = knowledge_hits(library, &knowledge)?;
 
     let mut lines = vec!["# Search".to_string(), String::new()];
     let mut source_data = Vec::new();
