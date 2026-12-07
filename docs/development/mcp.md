@@ -148,9 +148,15 @@ leaves them; the next run removes the demo's socket folders nobody listens on. T
 }
 ```
 
-For Claude Code:
+For Claude Code (the `--` ends the `-e` values; it adds to the local scope by default):
 `claude mcp add trama-demo -e TRAMA_LIBRARY=/tmp/trama-demo -- /path/to/Trama/target/debug/trama-mcp`.
 Use a new folder for each run.
+
+It was tried with Claude Code 2.1.337 without changing its configuration:
+`claude -p "…" --mcp-config <file> --strict-mcp-config --allowedTools "mcp__trama__…"`, with
+the JSON above in `<file>` (the server named `trama` there). Every tool answered. This client gives the model the
+structured answer (`structuredContent`), not the Markdown text, so the data must say
+everything the text says: names next to ids, the owner and project of each action.
 
 ## Tests
 
