@@ -1,0 +1,1 @@
+Answer the question below from the user's library, using only the tools of the trama server. Do not answer from anything else you know. Answer in the language of the question, briefly. If the library does not say, say so plainly: start the answer with "Non lo so" for a question in Italian, or "I don't know" for a question in English.

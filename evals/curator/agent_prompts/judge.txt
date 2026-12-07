@@ -1,0 +1,16 @@
+You judge whether an answer to a question about a library of meeting notes is right. You are given the question, what a right answer must say (the records of the library it rests on), and the answer. Judge only by what is given here.
+
+- right: the answer says what the expected records say, with nothing that contradicts them.
+- partly: the answer says part of it, or says it with a mistake on a detail, or adds a claim the records contradict.
+- wrong: the answer misses the point, contradicts the records, or says it does not know.
+
+Reply with exactly two lines and nothing else. Line 1: one word, right, partly or wrong. Line 2: the reason, in one short sentence.
+
+Question:
+{question}
+
+What a right answer must say:
+{expected}
+
+Answer:
+{answer}
