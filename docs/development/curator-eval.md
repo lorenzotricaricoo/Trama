@@ -640,7 +640,9 @@ its last line.
 The paid runs over the two runs of 6 December (`links-haiku`, `links-sonnet`: S21, S22,
 S23 and S25, Haiku 3 repeats, Sonnet 2) are made with the dry run first, then the run,
 then the score. The rules of [a real run](#a-real-run) apply: the key in the Keychain,
-the URL only in the shell, `out/` kept local.
+the URL only in the shell, `out/` kept local. The commands use `--context 128000`, as the
+run of 7 December did (and the recorded runs they ask about); `--context` sets how a
+request is split, so a folder resumed with another value is refused.
 
 ```sh
 python3 -I evals/curator/evaluate.py cases --out evals/curator/out/cases.json
@@ -650,24 +652,24 @@ export CURATOR_KEYCHAIN_SERVICE='<keychain-service>'
 cargo run -p trama-core --example curator_eval -- --same-fact --dry-run \
   --cases evals/curator/out/cases.json --calls evals/curator/out/links-haiku/calls.jsonl \
   --out evals/curator/out/same-fact-haiku --model 'claude-haiku-5-5*' \
-  --label claude-haiku-5-5 --context 200000 --cut 0.4 --sources S21,S22,S23,S25 \
+  --label claude-haiku-5-5 --context 128000 --cut 0.4 --sources S21,S22,S23,S25 \
   --price-in 0.11 --price-out 0.55 --max-cost-usd 0.10
 cargo run -p trama-core --example curator_eval -- --same-fact \
   --cases evals/curator/out/cases.json --calls evals/curator/out/links-haiku/calls.jsonl \
   --out evals/curator/out/same-fact-haiku --model 'claude-haiku-5-5*' \
-  --label claude-haiku-5-5 --context 200000 --cut 0.4 --sources S21,S22,S23,S25 \
+  --label claude-haiku-5-5 --context 128000 --cut 0.4 --sources S21,S22,S23,S25 \
   --price-in 0.11 --price-out 0.55 --max-cost-usd 0.10
 python3 -I evals/curator/evaluate.py same-fact evals/curator/out/same-fact-haiku
 
 cargo run -p trama-core --example curator_eval -- --same-fact --dry-run \
   --cases evals/curator/out/cases.json --calls evals/curator/out/links-sonnet/calls.jsonl \
   --out evals/curator/out/same-fact-sonnet --model 'claude-sonnet-5-5*' \
-  --label claude-sonnet-5-5 --context 200000 --cut 0.4 --sources S21,S22,S23,S25 \
+  --label claude-sonnet-5-5 --context 128000 --cut 0.4 --sources S21,S22,S23,S25 \
   --price-in 2.20 --price-out 11.00 --max-cost-usd 1
 cargo run -p trama-core --example curator_eval -- --same-fact \
   --cases evals/curator/out/cases.json --calls evals/curator/out/links-sonnet/calls.jsonl \
   --out evals/curator/out/same-fact-sonnet --model 'claude-sonnet-5-5*' \
-  --label claude-sonnet-5-5 --context 200000 --cut 0.4 --sources S21,S22,S23,S25 \
+  --label claude-sonnet-5-5 --context 128000 --cut 0.4 --sources S21,S22,S23,S25 \
   --price-in 2.20 --price-out 11.00 --max-cost-usd 1
 python3 -I evals/curator/evaluate.py same-fact evals/curator/out/same-fact-sonnet
 ```
@@ -680,10 +682,12 @@ the dry run (7 December 2026, the prices above):
 | Haiku | 12 | 203 | 64,765 tokens | 0.007 USD | 0.034 USD |
 | Sonnet | 8 | 132 | 43,933 tokens | 0.097 USD | 0.457 USD |
 
-An answer takes some 20 tokens, so the replies are a few thousand tokens in all, and the
-expected cost is about 0.01–0.02 USD for Haiku and 0.12–0.15 USD for Sonnet; the caps
+The estimate took an answer for some 20 tokens, so the replies a few thousand tokens in
+all, and the expected cost 0.01–0.02 USD for Haiku and 0.12–0.15 USD for Sonnet; the caps
 above are some three times the worst case without a reply asked again. Each request is
-one batch (the largest, Sonnet on S25, has 43 pairs).
+one batch (the largest, Sonnet on S25, has 43 pairs). The run had the same 12 and 8
+requests, one batch each; the replies were longer than the estimate (see
+[Measured](#measured)), the cost within it.
 
 What it cannot show: an answer on a pair the finder did not propose (a copy the finder
 misses is missed here too), and the checks are those of the copies step, tuned for its
@@ -693,10 +697,20 @@ on pairs of a copy of two truth items, 3 groups are cut by a "no", and the check
 89 of the 130 folds proposed (12 of them would have joined two truth items through such a
 copy), so the copies at or above the threshold go from 62 to 55, not lower; on the Sonnet
 run from 92 to 81. A model that says "yes" to every pair joins two facts 4 times and
-loses 2 truth items on the Haiku run. The measured numbers go in
-the [calibration
-record](../adr/0009-curator-pipeline.md#candidate-pairs-found-by-code-6-december-2026-270)
-after the run.
+loses 2 truth items on the Haiku run.
+
+#### Measured
+
+The run of 7 December 2026 (both models, `--cut 0.4`, `--context 128000`, prompt
+`same-fact-v1`: 203 and 132 pairs, 12 and 8 requests, none failed, 0.0163 and 0.1325 USD)
+is in the [calibration
+record](../adr/0009-curator-pipeline.md#asking-a-model-about-the-pairs-7-december-2026-270),
+with its tables, the refusals by check and what it leaves open. In short: the copies at or
+above the threshold went from 62 to 61 (Haiku) and from 92 to 84 (Sonnet), against 55 and
+81 with answers from the truth; no two facts were joined and no truth item lost; the 3
+"yes" answers on two facts (2 Haiku, 1 Sonnet) were all refused by a check; the checks
+refused 53 of Haiku's 55 folds proposed and 24 of Sonnet's 34 (the `confidence` check 28
+of Haiku's, 1 of Sonnet's).
 
 ## Languages
 

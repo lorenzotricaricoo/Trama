@@ -1153,6 +1153,152 @@ and **whether folding on a "yes"**, through the checks of the copies step, **joi
 facts**. Both need the paid run of #270. Nothing in the pipeline, the prompts, the
 thresholds, the copies step or the fold changed.
 
+The paid run was made the next day: [the entry
+below](#asking-a-model-about-the-pairs-7-december-2026-270).
+
+#### Asking a model about the pairs (7 December 2026, #270)
+
+Measured, nothing decided. The two questions the entry above left open (what a model
+answers to each pair; whether folding on a "yes", through the checks of the copies step,
+joins two facts) asked with a paid run of `curator_eval --same-fact` (built at `69bc107`,
+[the guide](../development/curator-eval.md#asking-a-model-about-the-pairs-270)): the runs
+of the [record above](#links-and-the-tuned-copies-step-6-december-2026-177-235-250)
+(`links-haiku`, 3 repeats; `links-sonnet`, 2 repeats; S21, S22, S23, S25), each asked its
+own model (`claude-haiku-5-5`, `claude-sonnet-5-5`), the pairs of the finder at the cut 0.4,
+prompt `same-fact-v1`, `--context 128000`, caps 0.10 and 1 USD, scored with
+`evaluate.py same-fact`. One request per source and repeat, each one batch: 12 and 8
+requests, 203 and 132 pairs, none failed or asked again. Every count below is summed over
+the repeats, as the copies of the entry above are (a pair asked in three repeats counts
+three times).
+
+| Model | Source | Pairs | Yes where right / pairs where right | Yes on a copy of two truth items / such pairs | Yes on two facts / two facts | Yes on other / other | Folds proposed: folded (never named) / refused | Copies at or above, before → after | Cost USD |
+|---|---|---|---|---|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | S21 | 45 | 4 / 9 | 13 / 27 | 0 / 5 | 0 / 4 | 2 (0) / 15 | 22 → 21 | 0.0043 |
+| `claude-haiku-5-5` ×3 | S22 | 37 | 8 / 14 | 4 / 17 | 0 / 4 | 0 / 2 | 0 (0) / 12 | 18 → 18 | 0.0039 |
+| `claude-haiku-5-5` ×3 | S23 | 8 | 0 / 0 | 0 / 4 | 0 / 4 | 0 / 0 | 0 (0) / 0 | 4 → 4 | 0.0010 |
+| `claude-haiku-5-5` ×3 | S25 | 113 | 4 / 12 | 24 / 62 | 2 / 20 | 0 / 19 | 0 (0) / 26 | 18 → 18 | 0.0072 |
+| `claude-haiku-5-5` ×3 | all | 203 | 16 / 35 | 41 / 110 | 2 / 33 | 0 / 25 | 2 (0) / 53 | 62 → 61 | 0.0163 |
+| `claude-sonnet-5-5` ×2 | S21 | 27 | 0 / 4 | 5 / 13 | 0 / 8 | 0 / 2 | 1 (0) / 4 | 21 → 20 | 0.0314 |
+| `claude-sonnet-5-5` ×2 | S22 | 15 | 6 / 7 | 6 / 6 | 0 / 1 | 0 / 1 | 7 (7) / 4 | 14 → 9 | 0.0195 |
+| `claude-sonnet-5-5` ×2 | S23 | 10 | 1 / 1 | 0 / 3 | 0 / 6 | 0 / 0 | 0 (0) / 1 | 10 → 10 | 0.0156 |
+| `claude-sonnet-5-5` ×2 | S25 | 80 | 10 / 14 | 7 / 38 | 1 / 14 | 0 / 14 | 2 (0) / 15 | 47 → 45 | 0.0661 |
+| `claude-sonnet-5-5` ×2 | all | 132 | 17 / 26 | 18 / 60 | 1 / 29 | 0 / 17 | 10 (7) / 24 | 92 → 84 | 0.1325 |
+
+Besides these columns, for both models: no group of "yes" answers was cut by a "no"; no two
+facts were joined, either through a copy of two truth items or otherwise; no truth item was
+lost. Tokens: 60,761 in and 17,493 out (Haiku), 41,013 in and 3,846 out (Sonnet); the
+requests took 73 and 23 seconds in all. The two runs cost 0.1488 USD, under every cap.
+
+**What a model answers.**
+
+- Haiku says "yes" to 59 of 203 pairs (29%), Sonnet to 36 of 132 (27%). On the pairs where
+  "yes" is right Haiku says it 16 times of 35 (46%, 19 missed), Sonnet 17 of 26 (65%, 9
+  missed). On the pairs of a copy of two truth items, where the truth cannot say which
+  answer is right, Haiku says "yes" 41 times of 110 (37%), Sonnet 18 of 60 (30%).
+- On the pairs that join two facts, the "no" side, "yes" is rare: 2 of 33 (Haiku, 6%) and 1
+  of 29 (Sonnet, 3%). On the other pairs, those with an item that matches no truth item,
+  neither says "yes" once (0 of 25, 0 of 17).
+- The confidence of a "yes" differs. Haiku's 59 "yes" answers have confidence from 0.45 to
+  0.9: 27 are under 0.8 (15 at 0.6), and 22 of the 48 groups the "yes" answers make have a
+  confidence under 0.8, the threshold of the copies step. Sonnet's 36 are from 0.75 to
+  0.95: 1 is under 0.8, and 1 of its 31 groups.
+- The replies are longer than the dry run assumed (some 20 tokens an answer): 86 tokens
+  a pair for Haiku and 29 for Sonnet. The cost stayed in the estimate (0.01–0.02 and
+  0.12–0.15 USD).
+
+**Whether a fold on a "yes" joins two facts.** Not in this run: 0 joins for Haiku and 0
+for Sonnet, with 3 "yes" answers on two facts (2 Haiku, 1 Sonnet), and every one of them
+met a check:
+
+- Haiku, S25 repeat 0 (decisions 0 and 20) and repeat 2 (decisions 0 and 16): the group
+  each made had a confidence of 0.55 and 0.6, the lowest of its answers, and the check
+  `confidence` refused its two folds (4 refusals in all).
+- Sonnet, S25 repeat 0 (actions 13 and 24): a group of confidence 0.92, refused by `time`.
+
+Three cases are a small base for the claim; the `confidence` check, which stopped the two
+of Haiku, also refuses 24 other folds of Haiku in groups made only of answers the truth
+backs.
+
+**The folds, and the checks that refused them.** The "yes" answers make 55 folds proposed
+(Haiku) and 34 (Sonnet), which go through the checks of the copies step with the recorded
+run's model and threshold (0.8). Applied: 2 and 10. Refused, by check:
+
+| Check | Haiku | Sonnet |
+|---|---|---|
+| `confidence` | 28 | 1 |
+| `conflict` | 7 | 7 |
+| `numbers` | 6 | 5 |
+| `scope` | 5 | 4 |
+| `names` | 4 | 3 |
+| `time` | 2 | 2 |
+| `says_more` | 0 | 2 |
+| `change_words` | 1 | 0 |
+| All | 53 | 24 |
+
+Per group the refused fold comes from (the pair classes of the scorer, not a column of
+`evaluate.py`): answers the truth backs as right only, 14 (Haiku: `confidence` 10,
+`conflict` 2, `numbers` 2) and 12 (Sonnet: `numbers` 5, `conflict` 4, `says_more` 1,
+`names` 1, `confidence` 1); only pairs of a copy of two truth items, 35 and 11; a group
+with a "yes" on two facts, 4 and 1 (the three cases above). The 10 folds Sonnet applied
+include 7 of copies the copies step never named, all in S22 repeat 0 (14 → 9 copies in
+that source over the two repeats, 10 → 5 in that repeat); the 2 of Haiku are copies named
+by the copies step. The checks refused these folds as they refuse the groups of the copies
+step; whether each refusal of a "yes" the truth backs is right was not read by hand.
+
+**Against the offline reference** (the guide's run on the 6 December runs, with answers
+from the truth: a "yes" on every pair the truth backs and nothing else, 62 → 55 copies
+for Haiku and 92 → 81 for Sonnet):
+
+| Model | Copies at or above 0.8, before | After, offline reference | After, this run | Removed, reference | Removed, this run |
+|---|---|---|---|---|---|
+| `claude-haiku-5-5` ×3 | 62 | 55 | 61 | 7 (11%) | 1 (2%) |
+| `claude-sonnet-5-5` ×2 | 92 | 81 | 84 | 11 (12%) | 8 (9%) |
+
+Of the copies never named by the copies step, which are the realistic gain of the [entry
+above](#candidate-pairs-found-by-code-6-december-2026-270) (15 of Haiku's 33 and 26 of
+Sonnet's 54 found by a pair at 0.4), the run folded 0 and 7.
+
+**What the numbers support about this first way.**
+
+- It removes few copies, and does it with many questions: Haiku asked 203 questions
+  (0.0163 USD) and removed 1 of 62 copies; Sonnet asked 132 (0.1325 USD) and removed 8 of
+  92, 5 of them in one source and repeat (S22 repeat 0). The "yes" answers make few
+  folds and the checks refuse most of them: 53 of 55 folds proposed (Haiku), 24 of 34
+  (Sonnet).
+- It is safe in this run: no two facts joined, no truth item lost, and the 3 wrong "yes"
+  answers were stopped by a check. That is 3 cases.
+- The loss has two places, and the two models differ. The checks set the reach with
+  perfect answers: 7 and 11 copies, 11% and 12%, because they refuse folds the truth
+  backs (14 and 12 refusals in groups of right answers only, 35 and 11 in groups with a
+  copy of two truth items). Sonnet reaches 8 of those 11: it answers "yes" on 17 of the 26
+  right pairs and its confidence is almost always at or above 0.8 (1 refusal by
+  `confidence`). Haiku reaches 1 of the 7: it misses 19 of the 35 right "yes", and its
+  confidence on a "yes" is under 0.8 in 27 of 59 answers, so the `confidence` check
+  refuses 28 of its 53 folds.
+- The checks were tuned for the groups the copies step proposes, on the replay of the
+  [tuning record](#tuning-the-copies-step-on-the-replay-6-december-2026-235), and not for
+  a fold on the answer to one pair.
+
+Left open by the numbers, not decided here:
+
+- Whether the checks, or some of them, should judge a fold made from a pair answer
+  differently, given that 14 (Haiku) and 12 (Sonnet) refusals are in groups of right
+  answers only: that needs those refusals read by hand, for the truth is the scoring's
+  and about a third of its copies are matcher errors or relations the step should not
+  fold ([above](#the-copies-step-6-december-2026-235)).
+- Whether Haiku's low confidence on a "yes" can be changed (the prompt, the scale), or the
+  confidence check should read a pair answer by another threshold, or Sonnet should be
+  asked instead: 0.1325 USD for 132 questions against 0.0163 USD for 203.
+- Another cut: 0.3 found 18 and 33 of the copies never named (against 15 and 26 at 0.4) for
+  about twice the questions and two to three times the two facts asked; 0.5 the other way.
+  Not asked here; every question at another cut is a new paid run.
+- The copies this way cannot reach: a sixth are of another kind, and the copies of one kind
+  that share few words fall below every cut.
+- The result rests on 4 sources, 3 and 2 repeats, one run each; Sonnet's is mostly one
+  source and repeat, and `claude-opus-5-5` was not asked.
+
+Nothing in the pipeline, the prompts, the thresholds, the copies step or the fold changed.
+
 ## Consequences
 
 > Amended by [ADR 0010](0010-curator-asks-only-about-people-and-projects.md): the doubts queue is no longer where the user does most of the organizing, and its size no longer depends on the threshold.
