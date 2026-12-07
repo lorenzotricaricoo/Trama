@@ -10,7 +10,7 @@ import {
 import { errorCode } from './errors';
 
 /** A note being edited, with the text as typed so far. */
-export interface NoteEdit {
+interface NoteEdit {
   id: string;
   text: string;
 }

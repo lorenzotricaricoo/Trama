@@ -463,7 +463,10 @@ fn name_taken(conn: &Connection, kind: TargetKind, name: &str) -> Result<bool> {
 ///   names, so that later sources saying them find it ([`alias_change`]).
 /// - `assignment`, `new_project`: the source is assigned to each chosen project (a new
 ///   one created first). A source left with a single project gives it its items without
-///   a project, as any assignment does; with several, they stay without one.
+///   a project, as any assignment does. With several, they stay without one here, and
+///   the curator reads them again in the background to give each the project of the
+///   source it is about, in silence (#335, `crate::curator::placement`): the source is
+///   then due ([`Library::sources_to_place`]).
 ///
 /// The project a `new_project` doubt proposes is not created, and the doubts of other
 /// sources about it stay open: the answer is about this source only.

@@ -62,6 +62,12 @@ sha2 = "0.11"
 [lints]
 workspace = true
 
+# cargo-machete (the `Rust` job of CI) looks for each dependency's name in the code.
+[package.metadata.cargo-machete]
+# Declared only so that `build.rs` runs after the build script of `sherpa-onnx-sys` (see its
+# entry above), so nothing names it in the code.
+ignored = ["sherpa-onnx-sys"]
+
 [dev-dependencies]
 flate2 = "1"
 fluent-syntax = "0.12"

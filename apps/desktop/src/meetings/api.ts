@@ -3,7 +3,6 @@ import {
   type AudioTrackPayload,
   type KeyPointPayload,
   type MeetingPayload,
-  type SegmentPayload,
   type SummaryPayload,
 } from '../bindings';
 
@@ -13,8 +12,6 @@ import {
  * screens use.
  */
 
-/** A stretch of the transcript. */
-export type Segment = SegmentPayload;
 /** A meeting with its current transcript. */
 export type Meeting = MeetingPayload;
 /** An audio track of a meeting: an absolute path, played through the asset protocol. */

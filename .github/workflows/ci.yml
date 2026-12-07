@@ -41,6 +41,8 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      # Unused files, exports, types and dependencies (config: apps/desktop/knip.jsonc).
+      - run: npm run knip
       - run: npm test
       - run: npm run build
 
@@ -91,6 +93,22 @@ jobs:
         run: mkdir -p apps/desktop/dist && echo '<!doctype html>' > apps/desktop/dist/index.html
 
       - run: cargo fmt --all --check
+
+      # A dependency that no code names (#278). Built from source and cached by version: the
+      # newer 0.10.1 does not compile with the pinned toolchain (it needs an unstable
+      # `Path` method). A false positive goes in `[package.metadata.cargo-machete]`.
+      - name: Cache cargo-machete
+        id: machete
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-machete
+          key: cargo-machete-0.9.2-${{ runner.os }}-${{ runner.arch }}
+      - name: Install cargo-machete
+        if: steps.machete.outputs.cache-hit != 'true'
+        run: cargo install cargo-machete --version 0.9.2 --locked
+      - name: Unused dependencies
+        run: cargo machete
+
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # The app as it ships: no tests, so the core's `specta` feature stays off.
       - name: Check the shipped build

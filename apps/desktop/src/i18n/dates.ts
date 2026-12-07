@@ -88,7 +88,7 @@ export function formatClock(ms: number): string {
 }
 
 /** A calendar date (`YYYY-MM-DD`) as a local timestamp, so it is not shifted by the zone. */
-export function calendarDate(date: string): number {
+function calendarDate(date: string): number {
   const [year = 1970, month = 1, day = 1] = date.split('-').map(Number);
   return new Date(year, month - 1, day).getTime();
 }

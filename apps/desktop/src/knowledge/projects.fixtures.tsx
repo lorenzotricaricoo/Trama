@@ -93,7 +93,7 @@ export const ATLAS = {
  * The lists and counts the core gives with `items`, as a fixture: every item listed by its
  * kind and confidence (the core decides what is in force: `knowledge/views/pages.rs`).
  */
-export function listed(items: readonly Item[]): Pick<ProjectPage, 'lists' | 'counts'> {
+function listed(items: readonly Item[]): Pick<ProjectPage, 'lists' | 'counts'> {
   const of = (kind: Item['kind']) => ({
     sure: items.filter((i) => i.kind === kind && i.confident).map((i) => i.id),
     unsure: items.filter((i) => i.kind === kind && !i.confident).map((i) => i.id),
@@ -123,7 +123,7 @@ export function page(overrides: Partial<ProjectPage> = {}): ProjectPage {
   return { ...listed(base.items), ...base };
 }
 
-export function basePage(
+function basePage(
   overrides: Partial<ProjectPage>,
 ): Omit<ProjectPage, 'lists' | 'counts'> & Partial<Pick<ProjectPage, 'lists' | 'counts'>> {
   return {
@@ -201,7 +201,7 @@ export const AT_KICKOFF: Citation = {
   charStart: null,
   charEnd: null,
 };
-export const IN_ROLES: Citation = {
+const IN_ROLES: Citation = {
   sourceId: 'roles',
   role: 'opened',
   atMs: null,

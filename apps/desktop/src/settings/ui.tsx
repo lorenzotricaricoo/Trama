@@ -38,7 +38,7 @@ export async function saveOrRollback<T>({
 }
 
 /** Translates an error code: a settings message, a provider message, or a generic one. */
-export function useErrorText() {
+function useErrorText() {
   const { t, has } = useI18n();
   return useCallback(
     (code: string) => {

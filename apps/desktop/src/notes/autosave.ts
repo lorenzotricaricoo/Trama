@@ -14,7 +14,7 @@ export interface AutosaveTiming {
  * Short enough that a forced quit loses at most a fraction of a second of typing; each
  * save is one small SQLite transaction.
  */
-export const AUTOSAVE_TIMING: AutosaveTiming = { delay: 300, maxWait: 1500, retry: 3000 };
+const AUTOSAVE_TIMING: AutosaveTiming = { delay: 300, maxWait: 1500, retry: 3000 };
 
 /**
  * Saves a text some time after it changes: after a pause in the typing, at least every

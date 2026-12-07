@@ -10,13 +10,7 @@ import type { KnowledgeKind } from './useKnowledgeRevision';
  * What a project or person page shows (FE-06): its subject, items, people, sources and
  * overview. It reads again when one of them changes.
  */
-export const PAGE_KINDS: readonly KnowledgeKind[] = [
-  'projects',
-  'items',
-  'people',
-  'sources',
-  'pages',
-];
+const PAGE_KINDS: readonly KnowledgeKind[] = ['projects', 'items', 'people', 'sources', 'pages'];
 
 /**
  * What the project and person pages share (FE-06): the page read through `useCoreQuery`

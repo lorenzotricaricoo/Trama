@@ -16,7 +16,7 @@ import itTrash from '../../../../locales/it/trash.ftl?raw';
 
 export const SUPPORTED_LOCALES = ['en', 'it'] as const;
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
-export const DEFAULT_LOCALE: Locale = 'en';
+const DEFAULT_LOCALE: Locale = 'en';
 
 /** The catalogs of each locale; the provider error codes are shared with the core. */
 const SOURCES: Record<Locale, readonly string[]> = {
@@ -24,7 +24,7 @@ const SOURCES: Record<Locale, readonly string[]> = {
   it: [itApp, itSettings, itProviders, itOnboarding, itKnowledge, itTrash],
 };
 
-export type MessageArgs = Record<string, FluentVariable>;
+type MessageArgs = Record<string, FluentVariable>;
 export type Translate = (id: string, args?: MessageArgs) => string;
 
 function isLocale(tag: string): tag is Locale {

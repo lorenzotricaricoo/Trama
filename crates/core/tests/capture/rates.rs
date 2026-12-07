@@ -379,17 +379,26 @@ fn makes_up_for_a_second_slow_down_soon_after_the_rate_was_found() {
     let recording = s.start().unwrap();
     s.run_for(1_500);
     rate.store(24_000, Ordering::Release);
-    // Until the watch finds 24 kHz, and no further.
-    let deadline = Instant::now() + PATIENCE;
-    while !s
-        .observer
-        .problems(Source::System)
-        .contains(&error_code::STREAM_RATE_MISMATCH)
-    {
-        assert!(Instant::now() < deadline, "the rate was never found");
-        s.run_for(20);
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    // The watch finds 24 kHz on the buffer that ends its second window at 24 kHz, 1.5 s
+    // of simulated time after the change, and writes the pad (#332). Pass that time
+    // plus a margin in one go, then wait for the writer thread to report it, without
+    // moving the clock. Stepping the clock until the report shows up would let the next
+    // slow-down land a different time after the first one on each run, depending on how
+    // fast the writer thread is: when a window closes within the 300 ms after the
+    // slow-down, that window still measures 24 kHz (the slow buffers count as dropouts
+    // and are left out) and its end becomes the point the file is known to be right
+    // from, so most of the time lost since is not made up for.
+    s.run_for(1_550);
+    s.observer.wait_for("rate found", |e| {
+        matches!(
+            e,
+            CaptureEvent::TrackProblem {
+                source: Source::System,
+                code: error_code::STREAM_RATE_MISMATCH,
+                ..
+            }
+        )
+    });
     // At once down again, to 12 kHz, seen by the format check 300 ms later.
     s.set_system(|d| d.format.sample_rate = 12_000);
     rate.store(12_000, Ordering::Release);
