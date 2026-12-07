@@ -118,6 +118,40 @@ A request without the version in `_meta` is read as session-based. Unknown metho
    to `"command"`), for example
    `~/Library/Application Support/io.github.lorenzotricaricoo.trama.dev/Library`.
 
+## Try it without the app
+
+The example `demo_library` creates an invented library (in Italian: two projects, two
+people, a meeting and a note) in a new or empty folder and serves the local API on it the
+way the app does (a `0700` folder with a `0600` socket, `api.json` in the library). It
+refuses a folder that holds anything and has no default folder, so it never touches a
+real library. Its listener is a minimal one on the core's `serve_connection`; the real one
+is the app's.
+
+```sh
+cargo build -p trama-mcp
+cargo run -p trama-mcp --example demo_library -- /tmp/trama-demo
+```
+
+It prints the library folder and the `TRAMA_LIBRARY=…` line to give `trama-mcp`, then
+serves until Enter or Ctrl-D, which removes the socket, its folder and `api.json`. Ctrl-C
+leaves them; the next run removes the demo's socket folders nobody listens on. Then add
+`trama-mcp` to the client with that folder:
+
+```json
+{
+  "mcpServers": {
+    "trama-demo": {
+      "command": "/path/to/Trama/target/debug/trama-mcp",
+      "env": { "TRAMA_LIBRARY": "/tmp/trama-demo" }
+    }
+  }
+}
+```
+
+For Claude Code:
+`claude mcp add trama-demo -e TRAMA_LIBRARY=/tmp/trama-demo -- /path/to/Trama/target/debug/trama-mcp`.
+Use a new folder for each run.
+
 ## Tests
 
 - `cargo test -p trama-core --lib api`: every method and error of the local API on a
