@@ -94,6 +94,81 @@ alone:
    > so far, not on a paid run: S25 with `claude-haiku-5-5` and `claude-sonnet-5-5`,
    > linking included, has to show its three closings at or above the threshold and no
    > new open action with no owner.
+   >
+   > **7 December 2026 (#273), measured in part on a paid run.** S25 only, linking
+   > included, with the binary built from `6c35785` of this branch and the cases of
+   > `cases-273.json` generated from it; prompts unchanged (`curator-v6`), threshold 0.8
+   > for both models. The run is partial:
+   >
+   > - `claude-haiku-5-5`, 3 repeats asked: r0 failed at the extraction with
+   >   `schema_mismatch` (`people`, `decisions`, `requirements` and `open_questions`
+   >   missing) and has no linking; r1 and r2 are complete. 0.2117 USD spent of a 0.30
+   >   cap (0.0768 for r1, 0.0885 for r2; the rest is the failed r0, whose calls are not
+   >   in the file).
+   > - `claude-sonnet-5-5`, 2 repeats asked: r0 is complete, linking included (0.6938
+   >   USD); r1 was curated (0.6134 USD) but its linking was stopped by the budget
+   >   (`budget_exceeded: spent 1.3073 of 1.3 USD`), so it is not measured. 1.3073 USD
+   >   spent.
+   >
+   > The links Haiku made to the three actions of S20 that the closings are meant to
+   > close (S20-a2, the two buddies; S20-a3, the kits; S20-a4, the calendar). A closing's
+   > confidence is the lower of the item's and the link's, as the code does it
+   > (`apply.rs`, `close`):
+   >
+   > | Repeat | Link | New item | Item's confidence | Link's | Closing | At or above 0.8 |
+   > |---|---|---|---|---|---|---|
+   > | r1 | `closes` S20-a2 | `actions:8`, "the buddy for Elisa and Gabriele was accepted by both": closed, no owner, dropped by the filter, so a closing-only item (what this change gives to the linking step) | 0.5 | 0.7 | 0.5 | no |
+   > | r2 | `closes` S20-a3 | `actions:44`, "the November kits were delivered": closed, no owner, dropped by the filter, a closing-only item | 0.6 | 0.7 | 0.6 | no |
+   > | r2 | `closes` S20-a4 | `actions:7`, "send everyone the calendar of the November first week": closed, owner `Io`, kept by the filter, so recorded anyway and not given to the step by this change | 0.6 | 0.72 | 0.6 | no |
+   > | r1 | `updates` S20-a4 | `actions:18`, the January calendar: open, owner `Io`, kept; not a closing | 0.7 | 0.5 | 0.5 | no |
+   >
+   > Against the run of 6 December on the same source (3 repeats of Haiku, none of its
+   > links a closing): the same extraction produced closed actions with no owner that the
+   > filter dropped and the step never saw (the buddies in all 3 repeats, the kits in 2:
+   > its `new` count of 59, 59 and 62 is the kept decisions and actions alone, where
+   > r1 and r2 of this run, 69 and 69, include one closing-only item each); its only
+   > links on S20-a4 were `updates` at 0.4, 0.5 and 0.6. Scored over S25 alone, linking
+   > went from F1 0.00 (recall of `closes` 0 in every repeat, no link at or above 0.8) to
+   > F1 0.60 (0.40–0.80): recall of `closes` 0, 1 of 3 and 2 of 3 per repeat (r0 counts
+   > as 0), 3 of 4 links right in the strict count (the `updates` link is the fourth), and
+   > still no link at or above 0.8: the highest link confidence is 0.72.
+   >
+   > Sonnet r0 made no link (`links: []`). It extracted none of the three closings as a
+   > closed action: its only closed action is the change of the VPN token procedure, kept,
+   > with an owner. The calendar sentence was extracted as a decision ("the calendar of
+   > the first week used in November is kept as the model", 0.8) and went to the step with
+   > the 65 new items (39 kept actions, 26 decisions, no closing-only item), which
+   > answered with no link. Neither the accepted buddies nor the delivered kits appear as
+   > an action. Its r1 extracted none either (the same one closed action, no closing-only item), and
+   > its linking was not run. The run of 6 December had no closing-only item for Sonnet
+   > either, and no link: for Sonnet this change changed nothing here.
+   >
+   > The two conditions of the pull request:
+   >
+   > - **S20-a2, S20-a3 and S20-a4 closed by `closes` links at or above 0.8: not met.**
+   >   Three `closes` links to them were made, in two repeats of Haiku (S20-a2 in r1,
+   >   S20-a3 and S20-a4 in r2; no repeat reached all three), and each ends at 0.5 or
+   >   0.6, below 0.8: none of the three closings is made on its own, and a closing-only
+   >   item below the threshold is dropped. The risk the change named happened: the items
+   >   had 0.5 and 0.6. The links' confidence alone would not have been enough either: it
+   >   is 0.7, 0.7 and 0.72.
+   > - **No open action with no owner that the filter dropped before is recorded (S25-a16
+   >   stays out): met in the four repeats curated.** The filter dropped 7, 7 (Haiku) and
+   >   4, 5 (Sonnet) open actions with no owner, the intranet page among them every time
+   >   (twice per repeat); none was kept, none was given to the linking step (its `new`
+   >   count is the kept decisions and actions plus the closing-only items, exactly), and
+   >   no link names one.
+   >
+   > What is not measured: Haiku's r0 (a failed extraction, which says nothing about the
+   > change), Sonnet's r1 linking (to redo it the whole source runs again, since a source
+   > whose linking failed is not done, `done_sources`: about the 0.6938 USD of r0), the
+   > other sources, and `claude-opus-5-5`. The evaluation scores the lines, not the app:
+   > that a closing below 0.8 is not made follows from the rule above and is tested by
+   > the job's test at 0.6.
+   >
+   > The decision is open and is not taken here: a prompt change on the extraction
+   > confidence, or the link's confidence alone for a closing-only item. With these
+   > replies, the second alone would still leave all three below 0.8.
 4. **Linking.** The items are compared with the open items of the same projects and with
    the known people:
    - a person matches someone already known, or is new;

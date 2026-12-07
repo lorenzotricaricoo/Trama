@@ -69,6 +69,37 @@ only close a known action, and a link on it counts as the truth item it matched 
 filter; it is never a recorded item. Matching extracted items to known ones by name, alias and
 full-text search, before the call, is the app's job and is not measured here.
 
+**Measured (#273, 7 December 2026), in part.** One paid run on S25 alone, linking
+included, from the binary built at `6c35785` and the cases of `cases-273.json`, prompts
+unchanged (`curator-v6`), threshold 0.8. It is partial: Haiku has 2 of its 3 repeats (r0
+failed at the extraction with `schema_mismatch`; 0.2117 USD of a 0.30 cap), and Sonnet
+has 1 of its 2 linkings (r1 was curated and its linking was stopped by the budget,
+`budget_exceeded: spent 1.3073 of 1.3 USD`; 1.3073 USD in all). Run again with the same
+`--out`, a source whose linking failed is redone whole (`done_sources`), the curation
+included: about the 0.6938 USD of Sonnet's r0.
+
+- **S20-a2, S20-a3 and S20-a4 closed at or above 0.8: not met.** Haiku made three
+  `closes` links to them, none in the same repeat (S20-a2 in r1, S20-a3 and S20-a4 in
+  r2), at 0.7, 0.7 and 0.72, on items of confidence 0.5, 0.6 and 0.6. A closing takes the
+  lower of the two, so they end at 0.5, 0.6 and 0.6: none is made. Two of the three items
+  are closed actions with no owner that the filter dropped (the buddies in r1, the kits in
+  r2), which this change gives to the step; the third (the calendar, r2) is a closed
+  action with owner `Io` that the filter kept. Sonnet r0 made no link: it did not extract
+  the buddies or the kits as actions, and its calendar sentence is a decision.
+- **No open action with no owner that the filter dropped before is recorded: met** in the
+  four repeats curated (the intranet page, S25-a16, dropped every time and never given
+  to the step).
+- Scored over S25 alone, Haiku's linking goes from F1 0.00 on 6 December (3 repeats,
+  recall of `closes` 0, no link at or above 0.8) to F1 0.60 (0.40–0.80; recall of
+  `closes` 0, 1 of 3 and 2 of 3 per repeat, r0 counted as 0), still with no link at or
+  above 0.8. Sonnet's recall of `closes` is 0 in both runs, as before this change (r1
+  counts as 0 because its linking did not run).
+
+The read of each link, the table and the open decision (a prompt change on the
+extraction confidence, or the link's confidence alone for a closing-only item; the
+links' own confidence, 0.7, 0.7 and 0.72, is below 0.8 too) are in the
+entry of 7 December 2026 under step 3 of [ADR 0009](../adr/0009-curator-pipeline.md).
+
 Not measured yet: matching people to known people, and the evidence check (quotes are
 compared with the source by the matcher, not mapped to segments). Splitting is measured
 only by the Rust curator, on S21, S22, S23 and S25 (see [below](#running-the-rust-curator)): the
