@@ -32,6 +32,22 @@ Library/
   an exclusive lock on `trama.lock`. A second process (a second copy of the app, a
   CLI opening the file directly) is refused; the MCP server and the CLI go through the
   owner's API.
+- **The lock while the library moves** (*Delete the library*, see
+  [`storage::start_over`](../../crates/core/src/storage/start_over.rs)): the database is
+  closed first, then the folder moves to the system trash in one step, and a new library
+  is made in its place. On macOS (the Trash) the lock is held through the move, so no
+  other process can open the library at any point; elsewhere off Windows there is no
+  system trash, and the library is never deleted. Windows refuses to move a
+  folder that holds an open file, and `trama.lock` is one: there the lock is released
+  right before the move to the Recycle Bin. The move is all or nothing and Windows
+  refuses it while another process has a file of the library open, so another Trama
+  that opens the library in that moment keeps it, whole and in place, and the move
+  fails (the library that asked is closed, and says to restart); one that comes after
+  the move finds no library and makes its own, which *Delete the library* then leaves
+  alone, as on macOS. A crash at any point leaves the old library either in its folder
+  or whole in the trash, never half moved; the next start opens what is in the folder,
+  or makes a new library. The Recycle Bin never deletes for good: a drive without one,
+  or a folder too large for it, is a refused move, and the library stays where it was.
 - **Backup**: the core can write a consistent copy of the database while the app runs
   (`VACUUM INTO`). Copying the folder by hand is safe with the app closed.
 - **Paths** to audio files are stored relative to the library, so the folder can be

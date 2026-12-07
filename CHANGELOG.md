@@ -17,6 +17,14 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Fixed
 
+- On Windows, *Settings › Data and privacy › Library › Delete the library…* now works
+  ([#352](https://github.com/lorenzotricaricoo/Trama/issues/352)). It failed with an
+  "access denied" error and left the library as it was. The library folder now goes to
+  the Recycle Bin, where you can restore it from the Explorer, and an empty library takes
+  its place with your profile, settings and providers, as on a Mac. Nothing is deleted
+  for good: on a drive without a Recycle Bin, or with a library too large for it, the
+  library stays where it is and Trama says it could not be moved.
+
 - The library no longer looks empty when the curator is not sure of what it found
   ([#336](https://github.com/lorenzotricaricoo/Trama/issues/336)). Items below the
   curator's threshold were left out of every count, so Home, the Projects list and the

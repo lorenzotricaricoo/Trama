@@ -53,10 +53,13 @@ security-framework = "3.7"
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 
+[target.'cfg(windows)'.dependencies]
 # The Windows Credential Manager, for the provider keys (see `providers::secrets`). Only its
 # native Windows store, which wraps `CredReadW`, `CredWriteW` and `CredDeleteW`.
-[target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+# The Recycle Bin, where *Delete the library* moves the library on Windows (#352), through
+# the shell's own operation; its `windows` crate is already in the tree through Tauri's.
+trash = { version = "5.4", default-features = false, features = ["coinit_apartmentthreaded"] }
 
 [features]
 # ScreenCaptureKit fallback for system audio, used only when the Core Audio process tap

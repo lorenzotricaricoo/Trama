@@ -257,7 +257,10 @@ reinstalling. They are not offered from ⌘K.
   backlog, no pass reads sources again once it is over (#117), so every source is read,
   and paid for, once.
 - **The Trash.** *Delete* moves the folder to the macOS Trash, where it can be put back
-  from the Finder until the Trash is emptied. The library stays locked through the move.
+  from the Finder until the Trash is emptied (on Windows, to the Recycle Bin, where it
+  can be restored from the Explorer; a drive without one refuses the move, and nothing
+  is deleted). The library stays locked through the move (on Windows, until right
+  before it: see the [data model](../architecture/data-model.md#the-library)).
   It is not moved when the folder holds other files (the user is asked to move them out
   first; what the Finder adds and the `._` files macOS writes on exFAT or FAT disks don't
   count), or when the library path is a link (only the link would go). If the move fails
