@@ -1,0 +1,162 @@
+{
+ "_comment": "Key-word queries written by Claude Sonnet 5.5 on 7 December 2026 for the 39 questions of ../questions.json (#312), one run, best first. The model saw the questions and nothing else: no sources, no truth, no expected answers, no tools (0 tool calls). It was told the library is mostly in Italian and given this description of the search tool: \"Full-text search over the user's meetings, notes and the knowledge built from them (projects, people, decisions, actions). Matches any word of the query, each as the start of a word; results are ranked by relevance. No synonyms, no stemming, no translation.\" It wrote 1 to 3 queries per question. The rest of the prompt is not recorded here. Read by crates/core/tests/search_eval.rs.",
+ "model": "Claude Sonnet 5.5",
+ "queries": {
+  "Q01": [
+   "magic link scadenza ore",
+   "magic link scade"
+  ],
+  "Q02": [
+   "kit benvenuto budget neoassunto",
+   "kit benvenuto"
+  ],
+  "Q03": [
+   "Marco Bellini pilota portale stima",
+   "Bellini pilota settimane"
+  ],
+  "Q04": [
+   "report vendite aggiornati entro ora",
+   "report vendite aggiornamento"
+  ],
+  "Q05": [
+   "notifiche push nuovo provider motivo",
+   "push provider cambio"
+  ],
+  "Q06": [
+   "notifiche push Ghianda decisione",
+   "push Ghianda"
+  ],
+  "Q07": [
+   "casse negozi Ghianda batch API",
+   "integrazione casse file batch"
+  ],
+  "Q08": [
+   "permessi piattaforma dati Marea",
+   "accessi ruoli piattaforma dati"
+  ],
+  "Q09": [
+   "rilascio generale portale clienti",
+   "rilascio generale data"
+  ],
+  "Q10": [
+   "freeze report legacy Marea",
+   "freeze report legacy"
+  ],
+  "Q11": [
+   "login portale Faro decisione",
+   "login Faro password SSO"
+  ],
+  "Q12": [
+   "pilota portale Faro clienti",
+   "pilota clienti numero"
+  ],
+  "Q13": [
+   "buddy neoassunto settimane",
+   "buddy affiancamento"
+  ],
+  "Q14": [
+   "portale pilota lingue",
+   "lingue italiano inglese portale"
+  ],
+  "Q15": [
+   "raccolta punti app forni",
+   "punti fedeltà app forni"
+  ],
+  "Q16": [
+   "ingressi gennaio primo giorno",
+   "neoassunti gennaio ingresso"
+  ],
+  "Q17": [
+   "service account piattaforma dati",
+   "service account creare"
+  ],
+  "Q18": [
+   "SSO Approdo documentazione tecnica",
+   "Approdo SSO documentazione"
+  ],
+  "Q19": [
+   "laptop neoassunti preparare",
+   "laptop IT neoassunti"
+  ],
+  "Q20": [
+   "Marco Ricci dicembre",
+   "Marco Ricci entro metà dicembre"
+  ],
+  "Q21": [
+   "invito portale clienti rilascio generale",
+   "invito portale clienti"
+  ],
+  "Q22": [
+   "rate limit API casse",
+   "limiti richieste API casse"
+  ],
+  "Q23": [
+   "owner dati magazzino",
+   "responsabile dati magazzino"
+  ],
+  "Q24": [
+   "viaggio albergo prima settimana sede remoto",
+   "trasferta prima settimana sede spese"
+  ],
+  "Q25": [
+   "app Android push provider",
+   "Android modifiche notifiche push"
+  ],
+  "Q26": [
+   "Kevin Walsh",
+   "Walsh"
+  ],
+  "Q27": [
+   "Luca Galli",
+   "Galli"
+  ],
+  "Q28": [
+   "IT Valmora",
+   "Valmora responsabile IT"
+  ],
+  "Q29": [
+   "remoto ufficio primo giorno neoassunti",
+   "lavoro da remoto presenza sede inizio"
+  ],
+  "Q30": [
+   "offline negozio segnale app",
+   "app senza connessione negozio"
+  ],
+  "Q31": [
+   "dati dipendenti Europa fornitore",
+   "dati personali UE fornitore GDPR"
+  ],
+  "Q32": [
+   "clienti estero accesso portale",
+   "clienti esteri rilascio"
+  ],
+  "Q33": [
+   "saldo fedeltà cassa aggiornamento",
+   "punti cassa pagamento ritardo"
+  ],
+  "Q34": [
+   "cloud piattaforma dati Marea fornitore",
+   "piattaforma dati Marea cloud"
+  ],
+  "Q35": [
+   "Davide Longo stipendio",
+   "Davide Longo"
+  ],
+  "Q36": [
+   "CEO Valmora",
+   "amministratore delegato Tessiture Valmora"
+  ],
+  "Q37": [
+   "prezzo provider push",
+   "costo provider notifiche push"
+  ],
+  "Q38": [
+   "licenza Approdo utente costo",
+   "Approdo licenza prezzo"
+  ],
+  "Q39": [
+   "corriere estero",
+   "corriere spedizioni estero"
+  ]
+ }
+}

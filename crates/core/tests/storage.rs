@@ -935,6 +935,92 @@ fn search_sources_groups_hits_with_their_moment() {
     assert!(library.search_sources("2027", None, 10).unwrap().is_empty());
 }
 
+#[test]
+fn search_sources_any_matches_any_word_and_ranks_rare_words_first() {
+    let (_dir, clock, mut library) = library();
+    let (meeting, _) = recorded_meeting(
+        &mut library,
+        &[
+            segment(Role::Me, 0, "Il budget del marketing"),
+            segment(Role::Others, 5_000, "Parliamo dello zafferano"),
+        ],
+    );
+    clock.advance(MINUTE);
+    let common: Vec<Id> = (0..3)
+        .map(|n| {
+            library
+                .create_note("", &format!("Il budget numero {n}"))
+                .unwrap()
+                .id
+        })
+        .collect();
+    let both = library
+        .create_note("", "Lo zafferano costa, serve budget")
+        .unwrap();
+    let titled = library
+        .create_note("Zafferano", "nessuna parola utile")
+        .unwrap();
+    let question = "Qual è il budget dello zafferano?";
+
+    // The search box needs every word: only the note with both.
+    let typed = library
+        .search_sources("budget zafferano", None, 10)
+        .unwrap();
+    assert_eq!(typed.len(), 1);
+    assert_eq!(typed[0].item.source.id, both.id);
+
+    // Any word finds the others, with the rare word first: the sources with
+    // "zafferano" come before those with "budget" only.
+    let found = library
+        .search_sources_any(question, AnyWord::default(), None, 10)
+        .unwrap();
+    let ids: Vec<Id> = found.iter().map(|r| r.item.source.id).collect();
+    assert_eq!(ids.len(), 5, "{ids:?}");
+    assert!(ids[..2].contains(&both.id) && ids[..2].contains(&meeting.id));
+    assert!(ids[2..].iter().all(|id| common.contains(id)));
+    // The meeting has both words, in two lines: each line is a hit.
+    let meeting_hits = &found
+        .iter()
+        .find(|r| r.item.source.id == meeting.id)
+        .unwrap()
+        .hits;
+    assert_eq!(meeting_hits.len(), 2);
+    // Titles are not read.
+    assert!(!ids.contains(&titled.id));
+
+    let notes = library
+        .search_sources_any(question, AnyWord::default(), Some(SourceKind::Note), 10)
+        .unwrap();
+    assert_eq!(notes.len(), 4);
+    assert_eq!(
+        library
+            .search_sources_any(question, AnyWord::default(), None, 2)
+            .unwrap()
+            .len(),
+        2
+    );
+    // Stop words alone, or query syntax alone, search for nothing.
+    for nothing in ["Qual è il?", "\" ( ) * : ^ -"] {
+        assert!(
+            library
+                .search_sources_any(nothing, AnyWord::default(), None, 10)
+                .unwrap()
+                .is_empty()
+        );
+    }
+    // Query syntax typed in a question is read as words.
+    let found = library
+        .search_sources_any("zafferano\" OR NEAR(", AnyWord::default(), None, 10)
+        .unwrap();
+    assert_eq!(found.len(), 2);
+
+    library.trash(both.id).unwrap();
+    let found = library
+        .search_sources_any(question, AnyWord::default(), None, 10)
+        .unwrap();
+    assert!(found.iter().all(|r| r.item.source.id != both.id));
+}
+
 /// The sources whose title `search_sources` matched, by title.
 fn title_hits(library: &Library, input: &str) -> Vec<String> {
     let mut titles: Vec<String> = library

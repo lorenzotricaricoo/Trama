@@ -1,0 +1,201 @@
+{
+ "_comment": "Key-word queries written by Claude Haiku 5.5 on 7 December 2026 for the 39 questions of ../questions.json (#312), one run, best first. The model saw the questions and nothing else: no sources, no truth, no expected answers, no tools (0 tool calls). It was told the library is mostly in Italian and given this description of the search tool: \"Full-text search over the user's meetings, notes and the knowledge built from them (projects, people, decisions, actions). Matches any word of the query, each as the start of a word; results are ranked by relevance. No synonyms, no stemming, no translation.\" It wrote 1 to 3 queries per question. The rest of the prompt is not recorded here. Read by crates/core/tests/search_eval.rs.",
+ "model": "Claude Haiku 5.5",
+ "queries": {
+  "Q01": [
+   "magic link scadenza ore",
+   "magic link ore",
+   "link di accesso scade"
+  ],
+  "Q02": [
+   "kit di benvenuto budget",
+   "kit benvenuto neoassunto",
+   "budget kit"
+  ],
+  "Q03": [
+   "Marco Bellini pilota stima",
+   "Bellini pilota portale",
+   "Bellini stima giorni"
+  ],
+  "Q04": [
+   "report vendite aggiornati entro",
+   "report vendite ora",
+   "aggiornamento report vendite"
+  ],
+  "Q05": [
+   "push notifications provider cambio",
+   "notifiche push nuovo provider",
+   "provider push motivo"
+  ],
+  "Q06": [
+   "notifiche push Ghianda decisione",
+   "Ghianda push",
+   "Ghianda notifiche"
+  ],
+  "Q07": [
+   "casse Ghianda file batch API",
+   "integrazione casse Ghianda",
+   "casse negozi batch"
+  ],
+  "Q08": [
+   "permessi piattaforma dati Marea",
+   "Marea permessi ruoli",
+   "Marea piattaforma dati accessi"
+  ],
+  "Q09": [
+   "rilascio generale portale clienti",
+   "portale rilascio clienti data",
+   "rilascio generale portale"
+  ],
+  "Q10": [
+   "freeze report legacy Marea",
+   "Marea freeze legacy",
+   "report legacy freeze"
+  ],
+  "Q11": [
+   "login portale Faro decisione",
+   "Faro login",
+   "Faro autenticazione cambiata"
+  ],
+  "Q12": [
+   "pilota portale Faro clienti",
+   "Faro pilota clienti",
+   "Faro clienti coinvolti"
+  ],
+  "Q13": [
+   "buddy neoassunto settimane",
+   "buddy onboarding durata",
+   "buddy neoassunto"
+  ],
+  "Q14": [
+   "portale pilota lingue",
+   "portale lingue disponibili pilota",
+   "lingue portale"
+  ],
+  "Q15": [
+   "punti fedeltà forni app",
+   "raccolta punti forni",
+   "app forni punti"
+  ],
+  "Q16": [
+   "ingressi gennaio primo giorno",
+   "primo giorno ingressi gennaio",
+   "ingressi gennaio"
+  ],
+  "Q17": [
+   "service account piattaforma dati",
+   "service account Marea",
+   "creare service account"
+  ],
+  "Q18": [
+   "SSO Approdo documentazione tecnica",
+   "Approdo SSO documentazione",
+   "Approdo SSO"
+  ],
+  "Q19": [
+   "laptop neoassunti preparare",
+   "laptop neoassunti",
+   "preparazione laptop"
+  ],
+  "Q20": [
+   "Marco Ricci metà dicembre",
+   "Marco Ricci entro dicembre",
+   "Ricci dicembre"
+  ],
+  "Q21": [
+   "invito portale clienti rilascio generale",
+   "invito portale clienti",
+   "invio invito clienti portale"
+  ],
+  "Q22": [
+   "rate limit API casse",
+   "casse API limiti",
+   "rate limit casse"
+  ],
+  "Q23": [
+   "owner dati magazzino",
+   "magazzino owner dati",
+   "owner magazzino"
+  ],
+  "Q24": [
+   "remoto prima settimana viaggio albergo",
+   "trasferta sede remoto rimborso",
+   "viaggio albergo prima settimana"
+  ],
+  "Q25": [
+   "Android app push provider",
+   "app Android push nuovo provider",
+   "Android push"
+  ],
+  "Q26": [
+   "Kevin Walsh",
+   "Walsh Kevin",
+   "Kevin Walsh ruolo"
+  ],
+  "Q27": [
+   "Luca Galli",
+   "Galli Luca",
+   "Luca Galli ruolo"
+  ],
+  "Q28": [
+   "Valmora IT",
+   "Valmora responsabile IT",
+   "IT Valmora"
+  ],
+  "Q29": [
+   "lavoro da casa presentarsi ufficio inizio",
+   "remoto ufficio primo giorno",
+   "da casa ufficio inizio"
+  ],
+  "Q30": [
+   "app negozio segnale offline",
+   "offline negozio connessione",
+   "segnale assente negozio"
+  ],
+  "Q31": [
+   "fornitore dati dipendenti fuori Europa",
+   "trasferimento dati extra UE fornitore",
+   "dati dipendenti Europa"
+  ],
+  "Q32": [
+   "clienti esteri accesso prodotto",
+   "estero accesso rilascio",
+   "clienti abroad accesso"
+  ],
+  "Q33": [
+   "pagamento cassa saldo fedeltà tempo",
+   "saldo fedeltà aggiornamento ritardo",
+   "cassa saldo fedeltà"
+  ],
+  "Q34": [
+   "Marea cloud provider piattaforma dati",
+   "Marea cloud fornitore",
+   "piattaforma dati Marea hosting"
+  ],
+  "Q35": [
+   "Davide Longo stipendio",
+   "Longo Davide",
+   "stipendio Davide"
+  ],
+  "Q36": [
+   "Tessiture Valmora CEO",
+   "Valmora amministratore delegato",
+   "Valmora CEO"
+  ],
+  "Q37": [
+   "prezzo push provider",
+   "nuovo provider push costo",
+   "push provider prezzo"
+  ],
+  "Q38": [
+   "Approdo licenza costo utente",
+   "Approdo prezzo licenza",
+   "Approdo licenza utente"
+  ],
+  "Q39": [
+   "corriere estero nome",
+   "corriere estero",
+   "spedizioni estero corriere"
+  ]
+ }
+}

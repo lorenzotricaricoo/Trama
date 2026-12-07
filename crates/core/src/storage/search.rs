@@ -191,13 +191,126 @@ pub(super) fn fts_query(input: &str) -> Option<String> {
     (!terms.is_empty()).then(|| terms.join(" "))
 }
 
+/// Words that say nothing about what a question is about, in Italian and English, folded
+/// (lower case, no accents): articles, prepositions, pronouns, question words and the
+/// commonest forms of the auxiliary verbs.
+const STOP_WORDS: &[&str] = &[
+    // Italian.
+    "a", "ad", "agli", "ai", "al", "alla", "alle", "allo", "anche", "che", "chi", "ci", "coi",
+    "col", "come", "con", "cosa", "cui", "da", "dagli", "dai", "dal", "dalla", "dalle", "dallo",
+    "degli", "dei", "del", "dell", "della", "delle", "dello", "di", "dove", "e", "ed", "era",
+    "erano", "essere", "fa", "fra", "gli", "ha", "hanno", "ho", "i", "il", "in", "io", "la", "le",
+    "lei", "li", "lo", "loro", "lui", "ma", "mi", "ne", "negli", "nei", "nel", "nell", "nella",
+    "nelle", "nello", "noi", "non", "o", "per", "perche", "piu", "puo", "qual", "quale", "quali",
+    "quando", "quanta", "quante", "quanti", "quanto", "quel", "quella", "quelle", "quelli",
+    "quello", "questa", "queste", "questi", "questo", "sara", "se", "si", "sia", "siamo", "sono",
+    "stata", "state", "stati", "stato", "su", "sua", "sue", "sugli", "sui", "sul", "sull", "sulla",
+    "sulle", "suo", "suoi", "tra", "tu", "un", "una", "uno", "vi", "voi", // English.
+    "about", "an", "and", "are", "as", "at", "be", "been", "by", "can", "did", "do", "does", "for",
+    "from", "had", "has", "have", "how", "if", "is", "it", "its", "of", "on", "or", "our", "that",
+    "the", "their", "there", "they", "this", "to", "was", "we", "were", "what", "when", "where",
+    "which", "who", "whom", "why", "will", "with", "would", "you",
+];
+
+/// How [`Library::search_knowledge_any`] and [`Library::search_sources_any`] read a
+/// question in plain words. The default is the one measured best on the question set of
+/// `docs/development/search-eval.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnyWord {
+    /// Leave out the words of one character and the words that say nothing about the
+    /// subject (articles, prepositions, question words, auxiliary verbs; Italian and
+    /// English).
+    pub skip_stop_words: bool,
+    /// Match other forms of a word: a word of 4 characters or more loses its final vowel
+    /// (`punti` → `punt`), then is cut to at most this many characters (`stimava` →
+    /// `stima` with 5). `None` keeps each word whole, as the search box does. Either way
+    /// a word matches as the start of a word.
+    pub word_forms: Option<usize>,
+}
+
+impl Default for AnyWord {
+    /// Stop words left out, whole words: word forms are off, as their gain on the
+    /// question set is in the first 5 results only and their cut is tuned on it.
+    fn default() -> Self {
+        Self {
+            skip_stop_words: true,
+            word_forms: None,
+        }
+    }
+}
+
+impl AnyWord {
+    /// The words searched for `question`, lower case, once each: split at anything that
+    /// is not a letter or a digit, as the index splits text. A word typed in capitals,
+    /// with two letters or more, is never left out as a stop word.
+    pub fn words(&self, question: &str) -> Vec<String> {
+        let mut words: Vec<String> = Vec::new();
+        for word in question
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+        {
+            let lower = word.to_lowercase();
+            let folded: String = lower.chars().map(fold).collect();
+            // A word typed in capitals is a name ("IT", "HR", "SSO"), never a stop word.
+            let capitals = word.chars().filter(|c| c.is_alphabetic()).count() >= 2
+                && !word.chars().any(char::is_lowercase);
+            if self.skip_stop_words
+                && !capitals
+                && (folded.chars().count() < 2 || STOP_WORDS.contains(&folded.as_str()))
+            {
+                continue;
+            }
+            let word = match self.word_forms {
+                Some(cut) => word_stem(&lower, cut),
+                None => lower,
+            };
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        words
+    }
+
+    /// The FTS5 query for `question`: any of its [`words`](Self::words), each as the
+    /// start of a word. Every word is quoted, so nothing typed is read as query syntax.
+    /// `None` when there is nothing to search for.
+    fn query(&self, question: &str) -> Option<String> {
+        let terms: Vec<String> = self
+            .words(question)
+            .iter()
+            .map(|word| format!("\"{}\"*", word.replace('"', "")))
+            .collect();
+        (!terms.is_empty()).then(|| terms.join(" OR "))
+    }
+}
+
+/// `word` (lower case) without its final vowel when it has 4 characters or more, then cut
+/// to at most `cut` characters (never fewer than 3).
+fn word_stem(word: &str, cut: usize) -> String {
+    let mut chars: Vec<char> = word.chars().collect();
+    if chars.len() >= 4
+        && chars
+            .last()
+            .is_some_and(|c| matches!(fold(*c), 'a' | 'e' | 'i' | 'o' | 'u'))
+    {
+        chars.pop();
+    }
+    chars.truncate(cut.max(3));
+    chars.into_iter().collect()
+}
+
 impl Library {
     /// Searches the current version of every source not in the trash. Case and accents
     /// are ignored. Results are ordered by relevance.
     pub fn search(&self, input: &str, limit: u32) -> Result<Vec<SearchHit>> {
-        let Some(query) = fts_query(input) else {
-            return Ok(Vec::new());
-        };
+        match fts_query(input) {
+            Some(query) => self.hits(&query, limit),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// The hits of an FTS5 query over transcripts, notes and recording notes, best first.
+    fn hits(&self, query: &str, limit: u32) -> Result<Vec<SearchHit>> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT source_id, kind, ref, version_id, excerpt, rank, at_ms FROM (
                  SELECT v.source_id AS source_id, 'segment' AS kind, CAST(seg.id AS TEXT) AS ref,
@@ -342,7 +455,43 @@ impl Library {
             }
         }
 
-        for hit in self.search(input, GROUPED_HITS)? {
+        let text_hits = self.search(input, GROUPED_HITS)?;
+        self.group_sources(order, hits, text_hits, kind, limit)
+    }
+
+    /// Sources that contain any word of `question` (see [`AnyWord`]) in their text,
+    /// transcript or recording notes, best first by relevance (FTS5 `bm25`: the rarer
+    /// words a hit has, the better), at most `limit`, optionally of one `kind`. Each keeps
+    /// its [`HITS_PER_SOURCE`] best hits. Titles are not read: a title that is not also in
+    /// the text is found only by [`search_sources`](Self::search_sources). Meant for a
+    /// question in plain words; the search box keeps
+    /// [`search_sources`](Self::search_sources).
+    pub fn search_sources_any(
+        &self,
+        question: &str,
+        options: AnyWord,
+        kind: Option<SourceKind>,
+        limit: u32,
+    ) -> Result<Vec<SourceResult>> {
+        let Some(query) = options.query(question) else {
+            return Ok(Vec::new());
+        };
+        let text_hits = self.hits(&query, GROUPED_HITS)?;
+        self.group_sources(Vec::new(), HashMap::new(), text_hits, kind, limit)
+    }
+
+    /// The sources of `order` (those whose title matched, with their title hit in `hits`)
+    /// then those of `text_hits` in their order, each with its [`HITS_PER_SOURCE`] best
+    /// text hits, at most `limit`, optionally of one `kind`.
+    fn group_sources(
+        &self,
+        mut order: Vec<Id>,
+        mut hits: HashMap<Id, Vec<SearchHit>>,
+        text_hits: Vec<SearchHit>,
+        kind: Option<SourceKind>,
+        limit: u32,
+    ) -> Result<Vec<SourceResult>> {
+        for hit in text_hits {
             let kept = hits.entry(hit.source_id).or_default();
             if kept.is_empty() {
                 order.push(hit.source_id);
@@ -376,10 +525,49 @@ impl Library {
     /// they were merged into. A project or a person found by its name shows the name,
     /// otherwise the other name that matched.
     pub fn search_knowledge(&self, input: &str, limit: u32) -> Result<KnowledgeResults> {
-        let mut results = KnowledgeResults::default();
         let Some(query) = fts_query(input) else {
-            return Ok(results);
+            return Ok(KnowledgeResults::default());
         };
+        let typed = terms(input);
+        self.knowledge(&query, |name| title_excerpt(name, &typed), limit)
+    }
+
+    /// Projects, people and items whose name, other name or text contains any word of
+    /// `question` (see [`AnyWord`]), best first by relevance (FTS5 `bm25`: the rarer words
+    /// a record has, the better), at most `limit` of each kind, read as
+    /// [`search_knowledge`](Self::search_knowledge) reads them. Meant for a question in
+    /// plain words; the search box keeps [`search_knowledge`](Self::search_knowledge).
+    pub fn search_knowledge_any(
+        &self,
+        question: &str,
+        options: AnyWord,
+        limit: u32,
+    ) -> Result<KnowledgeResults> {
+        let Some(query) = options.query(question) else {
+            return Ok(KnowledgeResults::default());
+        };
+        let words = options.words(question);
+        let mark = |name: &str| {
+            let matched: Vec<String> = words
+                .iter()
+                .filter(|word| title_excerpt(name, std::slice::from_ref(word)).is_some())
+                .cloned()
+                .collect();
+            title_excerpt(name, &matched)
+        };
+        self.knowledge(&query, mark, limit)
+    }
+
+    /// The records of the knowledge an FTS5 query finds, best first, at most `limit` of
+    /// each kind. `mark` marks the words that matched in a name, or gives `None` to keep
+    /// the marks of the index.
+    fn knowledge(
+        &self,
+        query: &str,
+        mark: impl Fn(&str) -> Option<String>,
+        limit: u32,
+    ) -> Result<KnowledgeResults> {
+        let mut results = KnowledgeResults::default();
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT kind, ref, field,
                     CASE field
@@ -401,14 +589,13 @@ impl Library {
                 row.get::<_, String>(4)?,
             ))
         })?;
-        let typed = terms(input);
         let mut entries = Vec::new();
         for row in rows {
             let (kind, reference, field, highlighted, text) = row?;
             // A name is marked like a title: only the start of each word typed.
             let excerpt = match field.as_str() {
                 "text" => highlighted,
-                _ => title_excerpt(&text, &typed).unwrap_or(highlighted),
+                _ => mark(&text).unwrap_or(highlighted),
             };
             let field = match field.as_str() {
                 "name" => MatchedField::Name,
@@ -587,7 +774,7 @@ fn keep<T>(
 
 #[cfg(test)]
 mod tests {
-    use super::{fold, fts_query, title_excerpt, title_pattern};
+    use super::{AnyWord, fold, fts_query, title_excerpt, title_pattern, word_stem};
 
     fn marked(title: &str, input: &str) -> Option<String> {
         let terms: Vec<String> = input.split_whitespace().map(str::to_owned).collect();
@@ -656,5 +843,107 @@ mod tests {
         );
         assert_eq!(fts_query("\" - *"), None);
         assert_eq!(fts_query(""), None);
+    }
+
+    const ALL: AnyWord = AnyWord {
+        skip_stop_words: false,
+        word_forms: None,
+    };
+
+    #[test]
+    fn any_word_queries_join_the_words_with_or() {
+        assert_eq!(
+            ALL.query("Dopo quante ore?").as_deref(),
+            Some("\"dopo\"* OR \"quante\"* OR \"ore\"*")
+        );
+        // Split as the index splits text: at an apostrophe too; each word once.
+        assert_eq!(ALL.words("L'app, l'APP e l'app"), ["l", "app", "e"]);
+        assert_eq!(ALL.query("  ?! "), None);
+    }
+
+    /// Nothing typed reaches FTS5 as syntax: operators, quotes, parentheses, `*`, `^`, `:`
+    /// and `-` are either split away or end up inside a quoted string.
+    #[test]
+    fn any_word_queries_neutralize_fts_syntax() {
+        assert_eq!(
+            ALL.query("a\" OR b NEAR(c, 2) AND -d NOT e* ^f col:g \"h i\"")
+                .as_deref(),
+            Some(
+                "\"a\"* OR \"or\"* OR \"b\"* OR \"near\"* OR \"c\"* OR \"2\"* OR \"and\"* \
+                 OR \"d\"* OR \"not\"* OR \"e\"* OR \"f\"* OR \"col\"* OR \"g\"* OR \"h\"* \
+                 OR \"i\"*"
+            )
+        );
+        assert_eq!(ALL.query("\" - * ( ) : ^"), None);
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE t USING fts5 (text); INSERT INTO t VALUES ('or near');",
+        )
+        .unwrap();
+        for (input, rows) in [
+            ("OR", 1),
+            ("a OR", 1),
+            ("NEAR(", 1),
+            ("\"near", 1),
+            ("x AND", 0),
+            ("NOT y", 0),
+            ("col:z", 0),
+            ("-w", 0),
+            ("^v", 0),
+        ] {
+            let query = ALL.query(input).unwrap();
+            let found: std::result::Result<i64, _> =
+                conn.query_row("SELECT count(*) FROM t WHERE t MATCH ?1", [&query], |row| {
+                    row.get(0)
+                });
+            assert_eq!(found.ok(), Some(rows), "{input:?} gave {query:?}");
+        }
+    }
+
+    #[test]
+    fn any_word_leaves_out_stop_words_and_single_characters() {
+        let skip = AnyWord {
+            skip_stop_words: true,
+            ..ALL
+        };
+        assert_eq!(
+            skip.words("Perché l'app è ferma? Why is the app down?"),
+            ["app", "ferma", "down"]
+        );
+        assert_eq!(skip.query("Chi è il?"), None);
+        // The default leaves them out.
+        assert_eq!(
+            AnyWord::default().words("Chi manda l'invito?"),
+            ["manda", "invito"]
+        );
+    }
+
+    #[test]
+    fn a_word_in_capitals_is_never_a_stop_word() {
+        // "IT" the department, not "it" the pronoun; one capital letter is still a
+        // single character.
+        assert_eq!(
+            AnyWord::default().words("Is it in IT, HR or SSO? I ask: A, Ok, API."),
+            ["it", "hr", "sso", "ask", "ok", "api"]
+        );
+    }
+
+    #[test]
+    fn word_forms_drop_a_final_vowel_and_cut_the_word() {
+        let forms = |cut| AnyWord {
+            word_forms: Some(cut),
+            ..ALL
+        };
+        assert_eq!(
+            forms(usize::MAX).words("punti stimava città link ore"),
+            ["punt", "stimav", "citt", "link", "ore"]
+        );
+        assert_eq!(
+            forms(5).words("punti stimava notifiche portale"),
+            ["punt", "stima", "notif", "porta"]
+        );
+        // Never shorter than 3 characters.
+        assert_eq!(forms(1).words("budget"), ["bud"]);
+        assert_eq!(word_stem("Città", usize::MAX), "Citt");
     }
 }

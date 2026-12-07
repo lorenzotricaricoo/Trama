@@ -56,7 +56,7 @@ pub use providers::*;
 pub use reads::AssignedSource;
 pub use replies::KeptReply;
 pub use retention::*;
-pub use search::{HITS_PER_SOURCE, KnowledgeMatch, KnowledgeResults, MatchedField};
+pub use search::{AnyWord, HITS_PER_SOURCE, KnowledgeMatch, KnowledgeResults, MatchedField};
 pub use settings::*;
 pub use start_over::{LibraryContents, MoveToTrash, move_to_system_trash};
 pub use trash::*;
