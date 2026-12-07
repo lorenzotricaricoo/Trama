@@ -513,8 +513,9 @@ For the `task_brief` and `search` of the MCP server ([ADR 0011](https://github.c
 ## An agent in front of the tools
 
 [#324](https://github.com/lorenzotricaricoo/Trama/issues/324) puts an agent in front of
-`trama-mcp` and asks it the 39 questions. The harness is ready and tested with invented
-records. **No run was made yet**: there are no numbers here.
+`trama-mcp` and asks it the 39 questions. It was run once on 7 December 2026, with Haiku on
+both forms of `search` and Sonnet on one: the numbers are in
+[What the runs say](#what-the-runs-say).
 
 ### What it measures
 
@@ -614,19 +615,66 @@ python3 -I agent_answers.py report out/agent/*.jsonl
 The tests are in `evals/curator/tests/test_agent.py` and run with the others
 (`python3 -I -m unittest discover -s tests`).
 
-### Planned runs and their calls
+### What the runs say
 
-| run | agent runs | judge calls |
-|---|---|---|
-| Haiku, every word | 39 | 28 (11 decided without a model) |
-| Haiku, any word | 39 | 28 |
-| Sonnet, the better form for Haiku | 39 | 28 |
-| total | 117 | 84 |
+One run of each, on 7 December 2026, with the `claude` CLI 2.1.337 and its own login:
+Haiku 5.5 on both forms of `search`, then Sonnet 5.5 on every word, the form that did
+better for Haiku. The judge was Sonnet 5.5. The files of the runs are not in the repository
+(`out/` is ignored).
 
-At most 117 agent runs and at most 117 judge calls, plus one more try for each that fails.
-A pilot with `--limit 3` costs 3 runs.
+| measure | Haiku, every word | Haiku, any word | Sonnet, every word |
+|---|---|---|---|
+| questions recorded / failed | 39 / 0 | 39 / 0 | 39 / 1 (Q16, timed out twice) |
+| answers right (both kinds of verdict) | 37 of 39 | 34 of 39 | 35 of 38 |
+| ... without a model: right / partly / wrong | 11 / 0 / 0 | 10 / 0 / 1 | 11 / 0 / 0 |
+| ... by the judge: right / partly / wrong | 26 / 2 / 0 | 24 / 3 / 1 | 24 / 3 / 0 |
+| unanswerable: says it does not know | 6 of 6 | 6 of 6 | 6 of 6 |
+| expected records in what the agent read | 91 of 96 (95%) | 88 of 96 (92%) | 89 of 94 (95%) |
+| ... items | 40 of 43 | 37 of 43 | 38 of 42 |
+| ... people | 6 of 8 | 6 of 8 | 7 of 8 |
+| ... sources | 45 of 45 | 45 of 45 | 44 of 44 |
+| answerable questions fully covered | 28 of 33 | 26 of 33 | 27 of 32 |
+| tool calls per question, median / max | 3 / 9 | 2 / 6 | 4 / 12 |
+| `search` / `read_source` / `project_brief` calls | 83 / 12 / 18 | 60 / 10 / 7 | 52 / 60 / 22 |
+| `list_projects` / `person` calls | 28 / 5 | 26 / 4 | 21 / 5 |
+| tool calls that failed | 2 | 0 | 0 |
+| characters read per question, median / max | 9181 / 38234 | 12890 / 63110 | 26580 / 68443 |
+| seconds per question, median / max | 5.5 / 10.2 | 5.2 / 12.0 | 64.7 / 156.0 |
 
-### Limits to keep in mind when the numbers exist
+No run called a tool outside `trama-mcp`. The calls made: 120 agent runs (117 and 3 second
+tries, all of Sonnet) and 83 judge calls.
+
+- **The agent answers with the search of today.** Asked as typed, the search box finds 5%
+  of what the questions expect ([Question as typed](#question-as-typed)); an agent
+  does not type the question. Haiku searched 83 times for 39 questions, with its own words
+  and more than once, and read 95% of the expected records.
+- **Any word gives no advantage that one run can show.** It saves about one call per
+  question and reads more text (12890 characters at the median against 9181), and the
+  answers are not better: 34 right against 37. With one run of each, 34 against 37 is
+  within what a second run could reverse. Nothing here asks to change `methods::search`.
+- **No answer was made up.** On the 6 questions the library cannot answer, every run says
+  it does not know. An agent also says it does not know on some answerable questions (8, 7
+  and 10 of them): most are questions the library records as still open (Q22, Q24, Q25),
+  where that is the right answer, and the judge counts them right.
+- **Sonnet reads more and does not answer better here.** It called `read_source` 60 times
+  against 12 and read about three times the text; 35 right of 38. Its seconds do not
+  measure the model: the API answered "overloaded" 157 times during the run (36 of its 42
+  streams hold at least one retry, none of Haiku's do), and Q16 timed out at 180 seconds on
+  both tries while retrying.
+- **Q26 is a defect of the set, not of the agent.** "Chi è Kevin Walsh?" expects the action
+  `S15-a1` (the sandbox credentials), which `S21-a5` closes. All three runs report the
+  action that is open, `S21-a7`, and the judge, given `S15-a1` as open, says `partly`. With
+  Q26 counted right, Haiku on every word has 38 of 39.
+- **The name check is strict.** Q17 in the any-word run answers "Tommaso", the right
+  person, and is counted wrong because the full name is not there.
+- **Owner and role outside the index do not show here.** People are the records least read
+  (6 or 7 of 8), and the questions about who does what are still answered right: the agent
+  reaches the person through the action that names them, or through `person`.
+- **`person` and `project_brief` take an id.** The two failed calls are Haiku passing a
+  name ("Kevin Walsh", "Ghianda Loyalty"). For the person it called again with the id; for
+  the project it went back to `search`.
+
+### Limits
 
 - The set is synthetic: 26 sources and 39 questions written for these evaluations, and the
   stop words of the any-word search were chosen on them.
