@@ -8,10 +8,11 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use trama_core::import::{ImportReport, MARKDOWN_EXTENSIONS, import_files};
 use trama_core::knowledge::views::SourceRow;
+use trama_core::knowledge::views::search::matched_str;
 use trama_core::knowledge::views::trash::{self, SourceCounts};
 use trama_core::storage::{
     HitTarget, Id, Library, ProjectFilter, SearchHit, Source, SourceCursor, SourceKind,
-    SourceListItem, SourceResult, Timestamp, TitleOrigin, Version, title_line,
+    SourceListItem, SourceResult, SourceResults, Timestamp, TitleOrigin, Version, title_line,
 };
 
 use crate::command::{
@@ -80,12 +81,14 @@ pub type SourcePayload = SourceRow;
 #[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct HitPayload {
-    /// `title`, `transcript`, `note` (the text of a note) or `recordingNote`.
+    /// `title`, `transcript`, `note` (the text of a note), `recordingNote` or `summary`
+    /// (the title, text or a key point of the source's summary).
     #[cfg_attr(test, specta(type = crate::bindings::unions::SearchHitKind))]
     pub kind: &'static str,
     /// The text around the match; each match is between U+0002 and U+0003.
     pub excerpt: String,
-    /// Where it is in a meeting, from its start.
+    /// Where it is in a meeting, from its start (for a key point of the summary, its
+    /// time when it has one).
     pub at_ms: Option<i64>,
 }
 
@@ -96,6 +99,21 @@ pub struct HitPayload {
 pub struct SearchResultPayload {
     pub source: SourcePayload,
     pub hits: Vec<HitPayload>,
+}
+
+/// What a search of the sources found.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct SourceSearchPayload {
+    pub results: Vec<SearchResultPayload>,
+    /// `all` when they have every word typed; `some` when every word found nothing and
+    /// they have only some of the words (the interface says so).
+    #[cfg_attr(
+        test,
+        specta(type = trama_core::knowledge::views::unions::SearchMatched)
+    )]
+    pub matched: &'static str,
 }
 
 /// Where a page of sources ends; passed back as `before` to get the next page.
@@ -183,6 +201,7 @@ fn hit_payload(hit: &SearchHit) -> HitPayload {
             HitTarget::Segment { .. } => "transcript",
             HitTarget::Note { .. } => "note",
             HitTarget::RecordingNote { .. } => "recordingNote",
+            HitTarget::Summary { .. } => "summary",
         },
         excerpt: hit.excerpt.clone(),
         at_ms: hit.at_ms,
@@ -349,9 +368,20 @@ pub async fn list_sources(
     .await
 }
 
-/// Sources containing every word of `query` (in the title, the text, the transcript or the
-/// notes typed while recording), best first, optionally of one `kind`, at most `limit`.
-/// Used by Sources and the command bar.
+/// What a search of the sources found, with its projects.
+fn search_payload(library: &Library, found: &SourceResults) -> CommandResult<SourceSearchPayload> {
+    let mut results: Vec<SearchResultPayload> = found.results.iter().map(result_payload).collect();
+    with_projects(library, results.iter_mut().map(|result| &mut result.source))?;
+    Ok(SourceSearchPayload {
+        results,
+        matched: matched_str(found.matched),
+    })
+}
+
+/// Sources containing every word of `query` (in the title, the text, the transcript, the
+/// notes typed while recording or the summary), best first, optionally of one `kind`, at
+/// most `limit`; when there are none, those with some of its words, and `matched` says so
+/// (`Library::find_sources`). Used by Sources and the command bar.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn search_sources(
@@ -359,15 +389,13 @@ pub async fn search_sources(
     query: String,
     kind: Option<String>,
     limit: Option<u32>,
-) -> CommandResult<Vec<SearchResultPayload>> {
+) -> CommandResult<SourceSearchPayload> {
     let kind = source_kind(kind)?;
     let query: String = query.chars().take(MAX_QUERY_CHARS).collect();
     let limit = limit.unwrap_or(MAX_RESULTS).clamp(1, MAX_RESULTS);
     with_library(app, move |library| {
-        let results = library.search_sources(&query, kind, limit)?;
-        let mut results: Vec<SearchResultPayload> = results.iter().map(result_payload).collect();
-        with_projects(library, results.iter_mut().map(|result| &mut result.source))?;
-        Ok(results)
+        let found = library.find_sources(&query, kind, limit)?;
+        search_payload(library, &found)
     })
     .await
 }
@@ -523,6 +551,38 @@ mod tests {
         assert_eq!(results[1].source.status, Some("recording"));
         assert_eq!(results[1].hits[0].kind, "recordingNote");
         assert_eq!(results[1].hits[0].at_ms, Some(42_000));
+    }
+
+    #[test]
+    fn a_search_says_a_summary_hit_and_when_it_has_some_of_the_words() {
+        use trama_core::storage::{KeyPoint, NewSummary};
+
+        let (_dir, mut library) = test_library();
+        let note = library.create_note("Riunione", "").unwrap();
+        let version = library.current_version(note.id).unwrap().unwrap();
+        library
+            .add_summary(
+                version.id,
+                &NewSummary {
+                    title: "Riunione".into(),
+                    body: "Si rimanda il lancio.".into(),
+                    key_points: vec![KeyPoint::at("Il fornitore raddoppia", 7_000)],
+                    language: "it".into(),
+                    model: "m".into(),
+                    prompt_version: "1".into(),
+                },
+            )
+            .unwrap();
+
+        let all = library.find_sources("fornitore", None, 10).unwrap();
+        let payload = search_payload(&library, &all).unwrap();
+        assert_eq!(payload.matched, "all");
+        assert_eq!(payload.results[0].hits[0].kind, "summary");
+        assert_eq!(payload.results[0].hits[0].at_ms, Some(7_000));
+        assert_eq!(payload.results[0].source.project_ids, Some(vec![]));
+
+        let some = library.find_sources("quando il lancio?", None, 10).unwrap();
+        assert_eq!(search_payload(&library, &some).unwrap().matched, "some");
     }
 
     #[test]

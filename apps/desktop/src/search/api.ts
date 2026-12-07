@@ -12,7 +12,8 @@ export type KnowledgeResults = KnowledgeHits;
 
 /**
  * Projects, people and items whose name, other name or text contains every word typed,
- * ignoring case and accents, best first, at most `limit` of each kind.
+ * ignoring case and accents, best first, at most `limit` of each kind; when there are
+ * none, those with some of the words, with `matched: 'some'`.
  */
 export const searchKnowledge = (query: string, options: { limit?: number } = {}) =>
   commands.searchKnowledge(query, options.limit ?? null);

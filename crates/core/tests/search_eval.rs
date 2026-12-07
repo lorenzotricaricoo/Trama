@@ -17,7 +17,7 @@
 
 mod common;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use common::knowledge::{fields, user_creates};
@@ -79,11 +79,16 @@ fn strings(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The questions of `questions.json`, then those about summaries (`summaries.json`, of
+/// the kind `summary`, #369).
 fn questions() -> Vec<Question> {
-    read(&data_root().join("questions.json"))["questions"]
+    let asked = read(&data_root().join("questions.json"));
+    let about_summaries = read(&data_root().join("summaries.json"));
+    asked["questions"]
         .as_array()
         .unwrap()
         .iter()
+        .chain(about_summaries["questions"].as_array().unwrap())
         .map(|q| {
             let expect = &q["expect"];
             let items = strings(&expect["items"]);
@@ -128,6 +133,8 @@ struct World {
     people: usize,
     projects: usize,
     sources: usize,
+    /// Whether the meetings of `summaries.json` have their summary.
+    summarized: bool,
 }
 
 /// The title the app would give a source: the heading of a note, the quoted name of a
@@ -234,10 +241,12 @@ const KINDS: [(&str, &str, &str); 4] = [
 /// The library a perfect curator would have written from the sources: the items the
 /// truth keeps (the optional ones are left out), an action closed or updated in a later
 /// source changed where it was first said, a decision replaced marked so and pointing at
-/// its replacement.
-fn build() -> World {
+/// its replacement. With `summarized`, the meetings of `summaries.json` have their
+/// summary, which gives them their title as in the app.
+fn build(summarized: bool) -> World {
     let (dir, _clock, mut library) = library();
     let truths = truths();
+    let summaries = read(&data_root().join("summaries.json"));
     let mut world_names: HashMap<Id, String> = HashMap::new();
 
     let mut project_ids = HashMap::new();
@@ -320,6 +329,32 @@ fn build() -> World {
                 .map(|s| s.text)
                 .collect()
         };
+        let mut lines = lines;
+        if let Some(summary) = summaries["summaries"].get(&sid).filter(|_| summarized) {
+            let key_points: Vec<KeyPoint> = summary["key_points"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|point| {
+                    KeyPoint::at(
+                        point["text"].as_str().unwrap(),
+                        point["at_ms"].as_i64().unwrap(),
+                    )
+                })
+                .collect();
+            let summary = NewSummary {
+                title: summary["title"].as_str().unwrap().into(),
+                body: summary["body"].as_str().unwrap().into(),
+                key_points,
+                language: truth["language"].as_str().unwrap_or("it").into(),
+                model: "hand-written".into(),
+                prompt_version: "eval".into(),
+            };
+            library.add_summary(version.id, &summary).unwrap();
+            // What one search matches of a summary: its title, its text, a key point.
+            lines.extend([summary.title.clone(), summary.body.clone()]);
+            lines.extend(summary.key_points.iter().map(|point| point.text.clone()));
+        }
         units.insert(source.id, lines.iter().map(|l| words_of(l)).collect());
         world_names.insert(source.id, sid.clone());
         source_ids.insert(sid.clone(), source.id);
@@ -457,6 +492,7 @@ fn build() -> World {
         names: world_names,
         version_sources,
         units,
+        summarized,
         library,
     }
 }
@@ -509,18 +545,10 @@ enum Form {
     /// Its content words, any of them, best first. Not a function of the core: one search
     /// per word, merged here (see [`any_word`]).
     AnyWord,
-}
-
-const FORMS: [Form; 3] = [Form::Verbatim, Form::Keywords, Form::AnyWord];
-
-impl Form {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Verbatim => "question as typed (every word)",
-            Self::Keywords => "content words, all of them",
-            Self::AnyWord => "content words, any of them",
-        }
-    }
+    /// The question as typed, to the search of the app since #369 (`find_knowledge`,
+    /// `find_sources`): every word, and any word of three letters or more when every word
+    /// finds nothing, most words first.
+    App,
 }
 
 /// Words that say nothing about the subject of a question, in Italian and English.
@@ -563,6 +591,8 @@ struct Found {
     /// How many of the words searched each result has (`Form::AnyWord`).
     matched: HashMap<Id, usize>,
     words: usize,
+    /// The search fell back on any word (`Form::App`).
+    some_words: bool,
 }
 
 const LIMIT: u32 = 10;
@@ -579,6 +609,7 @@ fn typed(library: &Library, input: &str, words: usize) -> Found {
         sources: sources.iter().map(|s| s.item.source.id).collect(),
         matched: HashMap::new(),
         words,
+        some_words: false,
     };
     // Every result of an AND search has every word.
     let all: Vec<Id> = [&found.items, &found.people, &found.projects, &found.sources]
@@ -661,6 +692,58 @@ fn any_word(world: &World, words: &[String]) -> Found {
     found
 }
 
+/// The words of three letters or more of `question`, once each, as the any-word search of
+/// the core takes them (folded here, as [`words_of`] folds the text they are counted in).
+fn long_words(question: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for word in words_of(question) {
+        if word.chars().count() >= 3 && !words.contains(&word) {
+            words.push(word);
+        }
+    }
+    words
+}
+
+/// The search of the app since #369, as the command bar calls it.
+fn app(world: &World, question: &str) -> Found {
+    let knowledge = world.library.find_knowledge(question, LIMIT).unwrap();
+    let sources = world.library.find_sources(question, None, LIMIT).unwrap();
+    if knowledge.matched == Matched::AllWords && sources.matched == Matched::AllWords {
+        return typed(
+            &world.library,
+            question,
+            question.split_whitespace().count(),
+        );
+    }
+    let words = long_words(question);
+    let mut found = Found {
+        items: knowledge.items.iter().map(|m| m.record.id).collect(),
+        people: knowledge.people.iter().map(|m| m.record.id).collect(),
+        projects: knowledge.projects.iter().map(|m| m.record.id).collect(),
+        sources: sources.results.iter().map(|s| s.item.source.id).collect(),
+        matched: HashMap::new(),
+        words: words.len(),
+        some_words: true,
+    };
+    // How many of the words each result has in one place: an item's text, a line of a
+    // transcript, a note, a part of a summary. A name has one of them at least.
+    for m in &knowledge.items {
+        let text = words_of(&m.record.text);
+        found
+            .matched
+            .insert(m.record.id, coverage(std::slice::from_ref(&text), &words));
+    }
+    for id in found.people.iter().chain(&found.projects) {
+        found.matched.insert(*id, 1);
+    }
+    for id in &found.sources {
+        found
+            .matched
+            .insert(*id, coverage(&world.units[id], &words));
+    }
+    found
+}
+
 fn ask(world: &World, form: Form, question: &str) -> Found {
     let words = content_words(question);
     match form {
@@ -671,6 +754,7 @@ fn ask(world: &World, form: Form, question: &str) -> Found {
         ),
         Form::Keywords => typed(&world.library, &words.join(" "), words.len()),
         Form::AnyWord => any_word(world, &words),
+        Form::App => app(world, question),
     }
 }
 
@@ -739,6 +823,7 @@ fn with_links(world: &World, found: &Found) -> Found {
         sources: merge(&found.sources, &linked.sources),
         matched: found.matched.clone(),
         words: found.words,
+        some_words: found.some_words,
     }
 }
 
@@ -776,11 +861,14 @@ fn channels(found: &Found) -> [&Vec<Id>; 4] {
 /// What one search of one question amounts to.
 #[derive(Debug, Clone, PartialEq)]
 struct Outcome {
-    /// Of what the question expects, the share in the first 5 and 10 results of its kind.
+    /// Of what the question expects, the share in the first 3, 5 and 10 results of its
+    /// kind.
+    recall_3: f64,
     recall_5: f64,
     recall_10: f64,
-    /// Of the first 5 and 10 results of the kinds the question expects, the share not
+    /// Of the first 3, 5 and 10 results of the kinds the question expects, the share not
     /// expected; `None` when there are none.
+    noise_3: Option<f64>,
     noise_5: Option<f64>,
     noise: Option<f64>,
     /// Anything came back, of any kind.
@@ -792,11 +880,15 @@ struct Outcome {
 fn judge(expected: &Expected, found: &Found) -> Outcome {
     let (mut wanted, mut in_5, mut in_10, mut returned, mut unexpected) = (0, 0, 0, 0, 0);
     let (mut returned_5, mut unexpected_5) = (0, 0);
+    let (mut in_3, mut returned_3, mut unexpected_3) = (0, 0, 0);
     for (want, got) in expected.channels.iter().zip(channels(found)) {
         if want.is_empty() {
             continue;
         }
         wanted += want.len();
+        in_3 += got.iter().take(3).filter(|id| want.contains(id)).count();
+        returned_3 += got.iter().take(3).count();
+        unexpected_3 += got.iter().take(3).filter(|id| !want.contains(id)).count();
         in_5 += got.iter().take(5).filter(|id| want.contains(id)).count();
         in_10 += got.iter().take(10).filter(|id| want.contains(id)).count();
         returned_5 += got.iter().take(5).count();
@@ -813,8 +905,10 @@ fn judge(expected: &Expected, found: &Found) -> Outcome {
     };
     let need = found.words.div_ceil(2).max(1);
     Outcome {
+        recall_3: share(in_3),
         recall_5: share(in_5),
         recall_10: share(in_10),
+        noise_3: (returned_3 > 0).then(|| unexpected_3 as f64 / returned_3 as f64),
         noise_5: (returned_5 > 0).then(|| unexpected_5 as f64 / returned_5 as f64),
         noise: (returned > 0).then(|| unexpected as f64 / returned as f64),
         returned: channels(found).iter().any(|list| !list.is_empty()),
@@ -838,7 +932,7 @@ fn percent(value: Option<f64>) -> String {
 
 #[test]
 fn the_library_holds_what_the_questions_expect() {
-    let world = build();
+    let world = build(false);
     for question in &questions() {
         expected(&world, question);
     }
@@ -894,7 +988,7 @@ fn content_words_leave_out_the_words_of_a_question() {
 
 #[test]
 fn the_forms_ask_the_search_of_the_core() {
-    let world = build();
+    let world = build(false);
     let magic = world.item_ids["S19-d2"];
     // The question as typed has a word no item has; its content words find the item.
     let verbatim = ask(
@@ -918,11 +1012,42 @@ fn the_forms_ask_the_search_of_the_core() {
     assert!(keywords.items.iter().all(|id| any.items.contains(id)));
     assert!(keywords.sources.iter().all(|id| any.sources.contains(id)));
     assert_eq!(any.items.first(), Some(&magic));
+    // The app's search falls back on any word, and puts the item with most words first.
+    let app = ask(&world, Form::App, "Dopo quante ore scade il magic link?");
+    assert!(app.some_words);
+    assert_eq!(app.items.first(), Some(&magic));
+    // A question whose words are all in one item is searched as typed.
+    let typed = ask(&world, Form::App, "magic link");
+    assert!(!typed.some_words);
+    assert_eq!(typed.items, ask(&world, Form::Verbatim, "magic link").items);
+}
+
+/// The summaries of `summaries.json` (#369) go into the library: they title their
+/// meetings, and a question in their words finds the meeting.
+#[test]
+fn the_summaries_are_searched() {
+    let world = build(true);
+    let s07 = world.source_ids["S07"];
+    assert_eq!(
+        world.library.source(s07).unwrap().title,
+        "Pilota del portale: accesso senza SSO"
+    );
+    let found = ask(
+        &world,
+        Form::App,
+        "Quale compromesso abbiamo accettato per non far slittare il pilota?",
+    );
+    assert!(found.some_words);
+    assert_eq!(found.sources.first(), Some(&s07));
+    // A word only the summary has finds the meeting as typed.
+    let typed = ask(&world, Form::Verbatim, "compromesso pilota");
+    assert_eq!(typed.sources, [s07]);
+    assert!(world.summarized);
 }
 
 #[test]
 fn the_links_add_what_an_item_is_tied_to() {
-    let world = build();
+    let world = build(false);
     let new = world.item_ids["S07-d1"];
     let old = world.item_ids["S01-d1"];
     let direct = Found {
@@ -1004,6 +1129,15 @@ fn the_measure_counts_what_is_found_and_what_is_not_expected() {
     assert!(!judge(&expected, &weak).above_cut);
 }
 
+/// One way of asking, on one library: what the report measures.
+struct Run<'w> {
+    name: &'static str,
+    /// Its column in the table by question.
+    short: &'static str,
+    world: &'w World,
+    form: Form,
+}
+
 /// One question's outcome for a form and a baseline.
 struct Row<'q> {
     question: &'q Question,
@@ -1038,7 +1172,8 @@ fn found_of(
 #[test]
 #[ignore = "prints the numbers of docs/development/search-eval.md: run it with --nocapture"]
 fn report() {
-    let world = build();
+    let plain = build(false);
+    let summarized = build(true);
     let questions = questions();
     let kinds = [
         "fact",
@@ -1049,41 +1184,97 @@ fn report() {
         "person",
         "paraphrase",
         "unanswerable",
+        "summary",
+    ];
+    // The questions measured since #287: the summary questions are new (#369) and are
+    // counted apart, so the rows stay comparable with the numbers before them.
+    let original = |q: &Question| q.kind != "unanswerable" && q.kind != "summary";
+    let runs = [
+        Run {
+            name: "question as typed (every word), no summaries: the search before #369",
+            short: "as typed",
+            world: &plain,
+            form: Form::Verbatim,
+        },
+        Run {
+            name: "content words, all of them",
+            short: "all words",
+            world: &plain,
+            form: Form::Keywords,
+        },
+        Run {
+            name: "content words, any of them",
+            short: "any word",
+            world: &plain,
+            form: Form::AnyWord,
+        },
+        Run {
+            name: "question as typed, any word when every word finds nothing, no summaries",
+            short: "fallback",
+            world: &plain,
+            form: Form::App,
+        },
+        Run {
+            name: "question as typed (every word), summaries searched",
+            short: "as typed + summaries",
+            world: &summarized,
+            form: Form::Verbatim,
+        },
+        Run {
+            name: "question as typed, any word when every word finds nothing, summaries searched: the search since #369",
+            short: "now",
+            world: &summarized,
+            form: Form::App,
+        },
     ];
 
     println!(
-        "{} questions on {} sources, {} items, {} people, {} projects\n",
+        "{} questions ({} about summaries) on {} sources ({} with a summary in the runs that search them), {} items, {} people, {} projects\n",
         questions.len(),
-        world.sources,
-        world.items.len(),
-        world.people,
-        world.projects
+        questions.iter().filter(|q| q.kind == "summary").count(),
+        plain.sources,
+        read(&data_root().join("summaries.json"))["summaries"]
+            .as_object()
+            .unwrap()
+            .len(),
+        plain.items.len(),
+        plain.people,
+        plain.projects
     );
 
-    for form in FORMS {
-        let mut plain: Vec<Row> = Vec::new();
+    let mut by_run: Vec<Vec<(Outcome, Outcome)>> = Vec::new();
+    for run in &runs {
+        let world = run.world;
+        let mut plain_rows: Vec<Row> = Vec::new();
         let mut linked: Vec<Row> = Vec::new();
         let mut found_for: HashMap<String, Found> = HashMap::new();
         for question in &questions {
-            let found = ask(&world, form, &question.text);
-            let expected = expected(&world, question);
-            plain.push(Row {
+            let found = ask(world, run.form, &question.text);
+            let expected = expected(world, question);
+            plain_rows.push(Row {
                 question,
                 outcome: judge(&expected, &found),
             });
             linked.push(Row {
                 question,
-                outcome: judge(&expected, &with_links(&world, &found)),
+                outcome: judge(&expected, &with_links(world, &found)),
             });
             found_for.insert(question.id.clone(), found);
         }
+        by_run.push(
+            plain_rows
+                .iter()
+                .zip(&linked)
+                .map(|(a, b)| (a.outcome.clone(), b.outcome.clone()))
+                .collect(),
+        );
 
-        println!("## {}\n", form.name());
+        println!("## {}\n", run.name);
         println!(
             "| kind | questions | recall@5 | recall@10 | noise@5 | noise@10 | nothing back | links: recall@5 | links: recall@10 | links: noise@10 |"
         );
         println!("|---|---|---|---|---|---|---|---|---|---|");
-        // A kind of question, or all those with an answer.
+        // A kind of question, or all those with an answer measured before #369.
         let groups = kinds
             .iter()
             .map(|kind| (*kind, Some(*kind)))
@@ -1093,12 +1284,12 @@ fn report() {
                 rows.iter()
                     .filter(|r| match only {
                         Some(kind) => r.question.kind == kind,
-                        None => r.question.kind != "unanswerable",
+                        None => original(r.question),
                     })
                     .map(|r| r.outcome.clone())
                     .collect()
             };
-            let (a, b) = (pick(&plain), pick(&linked));
+            let (a, b) = (pick(&plain_rows), pick(&linked));
             let nothing = a.iter().filter(|o| !o.returned).count();
             // An unanswerable question expects nothing: there is nothing to find.
             let answerable = name != "unanswerable";
@@ -1135,11 +1326,11 @@ fn report() {
             .collect();
         let under_cut = unanswerable
             .iter()
-            .filter(|q| !judge(&expected(&world, q), &found_for[&q.id]).above_cut)
+            .filter(|q| !judge(&expected(world, q), &found_for[&q.id]).above_cut)
             .count();
         println!(
             "\nUnanswerable: nothing comes back for {} of {}; nothing with at least half of the words in one place for {under_cut} of {}.\n",
-            plain
+            plain_rows
                 .iter()
                 .filter(|r| r.question.kind == "unanswerable" && !r.outcome.returned)
                 .count(),
@@ -1147,22 +1338,63 @@ fn report() {
             unanswerable.len(),
         );
 
+        if run.form == Form::App {
+            // What the ranking puts first: the first 3, 5 and 10 of the kinds expected.
+            let fell_back = |kind: Option<&str>| {
+                questions
+                    .iter()
+                    .filter(|q| match kind {
+                        Some(kind) => q.kind == kind,
+                        None => original(q),
+                    })
+                    .filter(|q| found_for[&q.id].some_words)
+                    .count()
+            };
+            println!(
+                "Any word was searched for {} of the 33, {} of the summary questions and {} of the unanswerable ones.\n",
+                fell_back(None),
+                fell_back(Some("summary")),
+                fell_back(Some("unanswerable")),
+            );
+            println!(
+                "| questions | recall@3 | noise@3 | recall@5 | noise@5 | recall@10 | noise@10 |"
+            );
+            println!("|---|---|---|---|---|---|---|");
+            for (name, only) in [("all with an answer", None), ("summary", Some("summary"))] {
+                let a: Vec<Outcome> = plain_rows
+                    .iter()
+                    .filter(|r| match only {
+                        Some(kind) => r.question.kind == kind,
+                        None => original(r.question),
+                    })
+                    .map(|r| r.outcome.clone())
+                    .collect();
+                println!(
+                    "| {name} | {} | {} | {} | {} | {} | {} |",
+                    percent(mean(a.iter().map(|o| o.recall_3))),
+                    percent(mean(a.iter().filter_map(|o| o.noise_3))),
+                    percent(mean(a.iter().map(|o| o.recall_5))),
+                    percent(mean(a.iter().filter_map(|o| o.noise_5))),
+                    percent(mean(a.iter().map(|o| o.recall_10))),
+                    percent(mean(a.iter().filter_map(|o| o.noise))),
+                );
+            }
+            println!();
+        }
+
         println!(
             "| of what the questions expect | expected | in the first 5 | in the first 10 | links: first 10 |"
         );
         println!("|---|---|---|---|---|");
-        let answerable: Vec<&Question> = questions
-            .iter()
-            .filter(|q| q.kind != "unanswerable")
-            .collect();
+        let answerable: Vec<&Question> = questions.iter().filter(|q| original(q)).collect();
         for (name, channel) in [("items", 0), ("people", 1), ("sources", 3)] {
-            let [wanted, in_5, in_10] = found_of(&world, &answerable, form, channel, false);
-            let [_, _, linked_10] = found_of(&world, &answerable, form, channel, true);
+            let [wanted, in_5, in_10] = found_of(world, &answerable, run.form, channel, false);
+            let [_, _, linked_10] = found_of(world, &answerable, run.form, channel, true);
             println!("| {name} | {wanted} | {in_5} | {in_10} | {linked_10} |");
         }
 
         println!("\nQuestions with less than all they expect in the first 10:\n");
-        for row in &plain {
+        for row in &plain_rows {
             if row.question.kind == "unanswerable" || row.outcome.recall_10 >= 1.0 {
                 continue;
             }
@@ -1195,6 +1427,13 @@ fn report() {
                         .position(|id| *id == world.item_ids[key])?;
                     Some(format!("{key}@{}", at + 1))
                 })
+                .chain(row.question.sources.iter().filter_map(|key| {
+                    let at = found
+                        .sources
+                        .iter()
+                        .position(|id| *id == world.source_ids[key])?;
+                    Some(format!("{key}@{}", at + 1))
+                }))
                 .collect();
             let first: Vec<String> = found
                 .items
@@ -1207,7 +1446,7 @@ fn report() {
                 })
                 .collect();
             println!(
-                "- {} ({}, recall@10 {}): {} - missing {}; expected items found at {}; first items: {}",
+                "- {} ({}, recall@10 {}): {} - missing {}; expected found at {}; first items: {}",
                 row.question.id,
                 row.question.kind,
                 percent(Some(row.outcome.recall_10)),
@@ -1242,46 +1481,31 @@ fn report() {
         println!();
     }
 
-    // The detail of each answerable question, by form, to see where the forms differ.
+    // The detail of each answerable question, by run, to see where they differ.
     println!("## By question (recall@10, then with the links)\n");
-    println!("| question | kind | as typed | all words | any word |");
-    println!("|---|---|---|---|---|");
-    let by_form: BTreeMap<Form, Vec<(Outcome, Outcome)>> = FORMS
-        .iter()
-        .map(|form| {
-            let outcomes = questions
-                .iter()
-                .map(|q| {
-                    let found = ask(&world, *form, &q.text);
-                    let expected = expected(&world, q);
-                    (
-                        judge(&expected, &found),
-                        judge(&expected, &with_links(&world, &found)),
-                    )
-                })
-                .collect();
-            (*form, outcomes)
-        })
-        .collect();
+    let header: Vec<&str> = runs.iter().map(|run| run.short).collect();
+    println!("| question | kind | {} |", header.join(" | "));
+    println!("|---|---|{}", "---|".repeat(runs.len()));
     for (at, question) in questions.iter().enumerate() {
         if question.kind == "unanswerable" {
             continue;
         }
-        let cell = |form: Form| {
-            let (plain, linked) = &by_form[&form][at];
-            format!(
-                "{} -> {}",
-                percent(Some(plain.recall_10)),
-                percent(Some(linked.recall_10))
-            )
-        };
+        let cells: Vec<String> = by_run
+            .iter()
+            .map(|outcomes| {
+                let (plain, linked) = &outcomes[at];
+                format!(
+                    "{} -> {}",
+                    percent(Some(plain.recall_10)),
+                    percent(Some(linked.recall_10))
+                )
+            })
+            .collect();
         println!(
-            "| {} | {} | {} | {} | {} |",
+            "| {} | {} | {} |",
             question.id,
             question.kind,
-            cell(Form::Verbatim),
-            cell(Form::Keywords),
-            cell(Form::AnyWord)
+            cells.join(" | ")
         );
     }
 }

@@ -595,6 +595,31 @@ forget to update it.
 - Each result points to the source and to the exact segment, note or recording note,
   with a highlighted excerpt.
 
+Summaries have their own index (`summary_search`, migration `0014`, #369): the title, the
+text and each key point of the **newest summary of each version**, one row per part, a
+key point with its time. A summary generated again or edited replaces the one indexed for
+its version (an insert trigger), and its rows go with it when the source is removed for
+good (a delete trigger); the migration indexes the summaries a library already holds. The
+search reads the summary of the current version only, leaves out a source in the trash,
+and skips the summary's title while it is the source's title (the title search already
+finds it). A hit in a summary is a hit of its source (`summary`), and a key point with a
+time opens the meeting there.
+
+| Table | Rows | Kept by |
+|-------|------|---------|
+| `segment_search` | transcript segments (external content) | triggers on `transcript_segment` |
+| `text_search` | note bodies, recording notes | triggers on `source_version`, `recording_note` |
+| `summary_search` (0014) | title, text and key points of the newest summary of each version | triggers on `summary`; backfilled by the migration |
+| `knowledge_search` (0007) | project and person names and aliases, item text | triggers on the knowledge tables |
+
+The search box (the command bar and Sources) and the local API's `search` first need
+every word typed. When that finds nothing and more than one word was typed, they search
+again with any of the words of three letters or more, and rank the results by how many of
+the words one place has (a title, a line, a note, a part of a summary, an item), then by
+relevance (`bm25`, rarer words first); the answer says it (`matched: some`) and the
+interface shows one line about it. A single word, a name or a prefix is searched as typed.
+No stop words, no stemming: see the [search evaluation](../development/search-eval.md).
+
 From phase 2 a second index (`knowledge_search`, migration `0007`) covers the
 [knowledge](#phase-2-knowledge): project and person names, their other names (aliases)
 and the text of items. It works the same way (triggers, case and accents ignored, word

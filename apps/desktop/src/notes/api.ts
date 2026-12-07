@@ -4,6 +4,7 @@ import {
   type NotePayload,
   type SearchResultPayload,
   type SourceKind,
+  type SourceSearchPayload,
 } from '../bindings';
 
 /**
@@ -17,6 +18,8 @@ export type { SourceCounts, SourceRow, TrashBlock } from '../bindings';
 export type Note = NotePayload;
 /** A source found by a search, with its best hits. */
 export type SearchResult = SearchResultPayload;
+/** What a search of the sources found, and whether it has every word or some of them. */
+export type SourceSearch = SourceSearchPayload;
 /** Where a page of sources ends: pass it as `before` to get the next page. */
 export type SourceCursor = CursorPayload;
 
@@ -58,7 +61,11 @@ export const listSources = (
     options.project === 'without',
   );
 
-/** Sources containing every word typed, best first, optionally of one kind. */
+/**
+ * Sources containing every word typed (in the title, the text, the transcript, the notes
+ * typed while recording or the summary), best first, optionally of one kind; when there
+ * are none, those with some of the words, with `matched: 'some'`.
+ */
 export const searchSources = (query: string, options: { kind?: SourceKind; limit?: number } = {}) =>
   commands.searchSources(query, options.kind ?? null, options.limit ?? null);
 

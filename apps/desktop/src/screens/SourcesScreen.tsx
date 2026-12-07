@@ -208,7 +208,7 @@ export function SourcesScreen({
   });
   // The search reads every kind: the filter and its counts work on the results.
   const searchQuery = useCoreQuery(
-    async () => (term ? { words: term, results: await searchSources(term) } : null),
+    async () => (term ? { words: term, ...(await searchSources(term)) } : null),
     [term],
     { kinds: LISTED, fallback: null },
   );
@@ -265,6 +265,9 @@ export function SourcesScreen({
       }),
     [results, kind, without, inProject],
   );
+  // No source had every word, so the core searched again with any of them (#369): the
+  // results shown have only some of the words, and the screen says so.
+  const someWords = searching && !searchFailed && found?.matched === 'some' && shown.length > 0;
 
   const tally = useMemo<
     (Omit<SourceCounts, 'trash' | 'trashRetentionDays'> & { trash?: number }) | null
@@ -516,84 +519,95 @@ export function SourcesScreen({
                   onRetry={searchQuery.retry}
                 />
               ) : results ? (
-                <GridList
-                  className="src-list"
-                  aria-label={t('sources-results-label')}
-                  items={shown.map((result) => ({ ...result, id: result.source.id }))}
-                  dependencies={[format.when]}
-                  onAction={(key) => {
-                    const result = shown.find((candidate) => candidate.source.id === key);
-                    if (!result) return;
-                    const moment = result.hits.find((hit) => hit.atMs !== null)?.atMs ?? undefined;
-                    open(result.source, moment);
-                  }}
-                  renderEmptyState={() => (
-                    <EmptyState
-                      variant="block"
-                      icon={<MagnifyingGlassIcon />}
-                      title={t('sources-no-results', { query: found?.words ?? words })}
-                      body={t('sources-no-results-body')}
-                    >
-                      <Button className="btn" onPress={reset}>
-                        {t('sources-reset')}
-                      </Button>
-                    </EmptyState>
+                <>
+                  {someWords && (
+                    <p className="src-some" role="status">
+                      {t('sources-some-words')}
+                    </p>
                   )}
-                >
-                  {(result) => {
-                    const row = result.source;
-                    const meeting = row.kind === 'meeting';
-                    const Icon = meeting ? WaveformIcon : NoteIcon;
-                    const title = result.hits.find((hit) => hit.kind === 'title');
-                    const passages = result.hits.filter((hit) => hit.kind !== 'title');
-                    const name = format.name(row);
-                    return (
-                      <GridListItem
-                        id={row.id}
-                        className="src-row src-hit"
-                        textValue={name}
-                        data-source-id={row.id}
+                  <GridList
+                    className="src-list"
+                    aria-label={t('sources-results-label')}
+                    items={shown.map((result) => ({ ...result, id: result.source.id }))}
+                    dependencies={[format.when]}
+                    onAction={(key) => {
+                      const result = shown.find((candidate) => candidate.source.id === key);
+                      if (!result) return;
+                      const moment =
+                        result.hits.find((hit) => hit.atMs !== null)?.atMs ?? undefined;
+                      open(result.source, moment);
+                    }}
+                    renderEmptyState={() => (
+                      <EmptyState
+                        variant="block"
+                        icon={<MagnifyingGlassIcon />}
+                        title={t('sources-no-results', { query: found?.words ?? words })}
+                        body={t('sources-no-results-body')}
                       >
-                        <Icon className="src-ic" aria-hidden />
-                        <span className="src-main">
-                          <span className="src-name">
-                            <span className="src-title">
-                              {title ? <Highlighted text={title.excerpt} /> : name}
-                            </span>
-                            <StatusChip row={row} />
-                          </span>
-                          {passages.map((hit, index) => (
-                            <span className="src-passage" key={index}>
-                              {hit.atMs !== null && meeting ? (
-                                <Button
-                                  className="src-at"
-                                  aria-label={t('sources-open-at', {
-                                    time: formatClock(hit.atMs),
-                                    text: plainExcerpt(hit.excerpt),
-                                  })}
-                                  onPress={() => open(row, hit.atMs ?? undefined)}
-                                >
-                                  {formatClock(hit.atMs)}
-                                </Button>
-                              ) : null}
-                              <span className="src-excerpt">
-                                <Highlighted text={hit.excerpt} />
-                              </span>
-                            </span>
-                          ))}
-                        </span>
-                        <ProjectChips ids={row.projectIds} projects={projectMap} />
-                        <time
-                          className="src-date"
-                          dateTime={new Date(row.occurredAt).toISOString()}
+                        <Button className="btn" onPress={reset}>
+                          {t('sources-reset')}
+                        </Button>
+                      </EmptyState>
+                    )}
+                  >
+                    {(result) => {
+                      const row = result.source;
+                      const meeting = row.kind === 'meeting';
+                      const Icon = meeting ? WaveformIcon : NoteIcon;
+                      const title = result.hits.find((hit) => hit.kind === 'title');
+                      const passages = result.hits.filter((hit) => hit.kind !== 'title');
+                      const name = format.name(row);
+                      return (
+                        <GridListItem
+                          id={row.id}
+                          className="src-row src-hit"
+                          textValue={name}
+                          data-source-id={row.id}
                         >
-                          {format.when(row.occurredAt)}
-                        </time>
-                        <span className="src-len">{format.length(row)}</span>
-                      </GridListItem>
-                    );
-                  }}
-                </GridList>
+                          <Icon className="src-ic" aria-hidden />
+                          <span className="src-main">
+                            <span className="src-name">
+                              <span className="src-title">
+                                {title ? <Highlighted text={title.excerpt} /> : name}
+                              </span>
+                              <StatusChip row={row} />
+                            </span>
+                            {passages.map((hit, index) => (
+                              <span className="src-passage" key={index}>
+                                {hit.atMs !== null && meeting ? (
+                                  <Button
+                                    className="src-at"
+                                    aria-label={t('sources-open-at', {
+                                      time: formatClock(hit.atMs),
+                                      text: plainExcerpt(hit.excerpt),
+                                    })}
+                                    onPress={() => open(row, hit.atMs ?? undefined)}
+                                  >
+                                    {formatClock(hit.atMs)}
+                                  </Button>
+                                ) : null}
+                                <span className="src-excerpt">
+                                  {hit.kind === 'summary' && (
+                                    <span className="hit-in">{t('sources-hit-summary')}</span>
+                                  )}
+                                  <Highlighted text={hit.excerpt} />
+                                </span>
+                              </span>
+                            ))}
+                          </span>
+                          <ProjectChips ids={row.projectIds} projects={projectMap} />
+                          <time
+                            className="src-date"
+                            dateTime={new Date(row.occurredAt).toISOString()}
+                          >
+                            {format.when(row.occurredAt)}
+                          </time>
+                          <span className="src-len">{format.length(row)}</span>
+                        </GridListItem>
+                      );
+                    }}
+                  </GridList>
+                </>
               ) : listFailed ? (
                 <ReadFailed
                   icon={<StackIcon />}

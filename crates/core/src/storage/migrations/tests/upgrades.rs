@@ -723,3 +723,78 @@ fn changes_keep_the_model_of_their_run() {
         vec![(None, Some("claude-haiku-5-5".to_owned())), (None, None)]
     );
 }
+
+/// Rows of the summary index, as `part:at_ms:text`, in order.
+fn summary_entries(conn: &Connection) -> Vec<String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT part || ':' || COALESCE(at_ms, '-') || ':' || text FROM summary_search
+             ORDER BY summary_id, part, text",
+        )
+        .unwrap();
+    stmt.query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// #369: the summaries a library already holds are indexed by the upgrade, the newest of
+/// each version only, with key points in both stored shapes.
+#[test]
+fn a_library_at_schema_13_gets_its_summaries_indexed() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut conn =
+            Connection::open(dir.path().join(super::super::super::DATABASE_FILE)).unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&mut conn, &MIGRATIONS[..13]).unwrap();
+        conn.execute_batch(PHASE_1_DATA).unwrap();
+        // A newer summary of the meeting's version, with a key point of the first shape
+        // (plain text) and one without text; and a summary of the note's open version.
+        conn.execute_batch(
+            "INSERT INTO summary (id, version_id, title, body, key_points, language, model, prompt_version, created_at)
+             VALUES ('01900000-0000-7000-8000-0000000000a1', '01900000-0000-7000-8000-000000000006',
+                     'Kickoff', 'Budget approvato con riserva',
+                     '[\"Riserva sul fornitore\", {\"text\": \"Data di lancio\", \"at_ms\": 1500}, {\"text\": \"\"}]',
+                     'it', 'model', 'summary-v1', 14),
+                    ('01900000-0000-7000-8000-0000000000a2', '01900000-0000-7000-8000-000000000008',
+                     'Idee', 'Una nota sulle idee', '[]', 'it', 'model', 'summary-v1', 43);",
+        )
+        .unwrap();
+    }
+
+    let library = super::super::super::Library::open(dir.path()).unwrap();
+    assert_eq!(library.schema_version().unwrap(), SCHEMA_VERSION);
+    let integrity: String = library
+        .conn
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(integrity, "ok");
+    // The older summary of the meeting ("Si approva il budget") is not indexed.
+    assert_eq!(
+        summary_entries(&library.conn),
+        [
+            "body:-:Budget approvato con riserva",
+            "key_point:1500:Data di lancio",
+            "key_point:-:Riserva sul fornitore",
+            "title:-:Kickoff",
+            "body:-:Una nota sulle idee",
+            "title:-:Idee",
+        ]
+    );
+    // The search reads them: the meeting by its key point, at its time.
+    let found = library.search("lancio", 10).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].at_ms, Some(1500));
+    // The note is titled "Ideas", not as its summary: the summary's title finds it.
+    assert_eq!(library.search_sources("idee", None, 10).unwrap().len(), 1);
+}
+
+#[test]
+fn an_empty_library_at_schema_13_upgrades_with_an_empty_summary_index() {
+    let mut conn = memory();
+    migrate(&mut conn, &MIGRATIONS[..13]).unwrap();
+    migrate(&mut conn, MIGRATIONS).unwrap();
+    assert_eq!(schema_version(&conn).unwrap(), SCHEMA_VERSION);
+    assert!(summary_entries(&conn).is_empty());
+}

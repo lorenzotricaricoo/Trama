@@ -114,13 +114,23 @@ interface Found {
    * (it found nothing because it could not search), or nothing.
    */
   failed: 'some' | 'all' | null;
+  /**
+   * No result had every word typed, so the core searched again with any of them (#369):
+   * what is shown has only some of the words, and the bar says so.
+   */
+  someWords: boolean;
 }
 
 const NOTHING: Found = {
   sources: [],
-  knowledge: { projects: [], people: [], items: [] },
+  knowledge: { projects: [], people: [], items: [], matched: 'all' },
   failed: null,
+  someWords: false,
 };
+
+/** Whether the knowledge search found anything. */
+const hasKnowledge = (knowledge: KnowledgeResults) =>
+  knowledge.projects.length + knowledge.people.length + knowledge.items.length > 0;
 
 /** What the search finds: sources, projects, people (by any of their names) and items. */
 const SEARCHED: readonly KnowledgeKind[] = ['sources', 'projects', 'people', 'items'];
@@ -155,8 +165,15 @@ function useSearch(input: string): { found: Found; retry: () => void } {
         console.error('Cannot search the projects and people', knowledge.reason);
       }
       return {
-        sources: sources.status === 'fulfilled' ? sources.value : [],
+        sources: sources.status === 'fulfilled' ? sources.value.results : [],
         knowledge: knowledge.status === 'fulfilled' ? knowledge.value : NOTHING.knowledge,
+        someWords:
+          (sources.status === 'fulfilled' &&
+            sources.value.matched === 'some' &&
+            sources.value.results.length > 0) ||
+          (knowledge.status === 'fulfilled' &&
+            knowledge.value.matched === 'some' &&
+            hasKnowledge(knowledge.value)),
         failed:
           sources.status === 'rejected' && knowledge.status === 'rejected'
             ? 'all'
@@ -208,7 +225,7 @@ export function CommandBar({
   const format = useSourceFormat();
   const [input, setInput] = useState('');
   const {
-    found: { sources: results, knowledge, failed: searchFailed },
+    found: { sources: results, knowledge, failed: searchFailed, someWords },
     retry: retrySearch,
   } = useSearch(input);
 
@@ -308,6 +325,11 @@ export function CommandBar({
             onRetry={retrySearch}
           />
         )}
+        {someWords && !searchFailed && (
+          <p className="cmd-some" role="status">
+            {t('command-some-words')}
+          </p>
+        )}
         <Menu
           className="cmd-list"
           aria-label={t('command-bar-label')}
@@ -385,6 +407,9 @@ export function CommandBar({
                       </span>
                       {passage && (
                         <span className="cmd-hit-excerpt">
+                          {passage.kind === 'summary' && (
+                            <span className="hit-in">{t('sources-hit-summary')}</span>
+                          )}
                           <Highlighted text={passage.excerpt} />
                         </span>
                       )}

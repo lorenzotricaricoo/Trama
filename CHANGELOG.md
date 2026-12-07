@@ -18,6 +18,18 @@ release ([releasing](docs/development/releasing.md)).
   need bash, and the development build ("Trama Dev") keeps its log in
   `%LOCALAPPDATA%\Trama Dev\logs`.
 
+- Search answers a question typed in plain words
+  ([#369](https://github.com/lorenzotricaricoo/Trama/issues/369)). The command bar and the
+  Sources search still look for every word you type; when nothing has them all, they now
+  show what has some of them, those with more of your words first, and say so in one line
+  ("Results for some of your words"). Until now a question such as "when does the pilot
+  start?" found nothing, because no meeting holds "when". A single word, a name or the
+  start of a word is searched as before. Meeting and note summaries are searched too: a
+  passage found there reads "In the summary", and a key point opens the meeting at its
+  moment. Claude, through the local connection, gets the same search. **This version
+  upgrades the library**, to index the summaries it already holds: an older Trama cannot
+  open it afterwards.
+
 - Trama records meetings on Windows
   ([#347](https://github.com/lorenzotricaricoo/Trama/issues/347)): your microphone and
   what the computer plays (the other participants) on two tracks, as on the Mac. Settings
