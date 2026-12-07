@@ -41,6 +41,8 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      # Unused files, exports, types and dependencies (config: apps/desktop/knip.jsonc).
+      - run: npm run knip
       - run: npm test
       - run: npm run build
 

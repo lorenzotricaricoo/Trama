@@ -67,7 +67,7 @@ const SECTIONS: readonly SectionDef[] = [
   { id: 'general', label: 'settings-section-general', icon: SlidersHorizontalIcon, phase: 1 },
 ];
 
-export const VISIBLE_SECTIONS = SECTIONS.filter((section) => section.phase <= CURRENT_PHASE);
+const VISIBLE_SECTIONS = SECTIONS.filter((section) => section.phase <= CURRENT_PHASE);
 
 const rise: Variants = {
   hide: { opacity: 0, y: 10 },

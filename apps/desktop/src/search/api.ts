@@ -5,7 +5,7 @@ import { commands, type KnowledgeHits } from '../bindings';
  * (`src/bindings.ts`); the names below are the ones the screens use.
  */
 
-export type { ItemHit, ItemPlace, PersonHit, ProjectHit } from '../bindings';
+export type { ItemHit, PersonHit, ProjectHit } from '../bindings';
 
 /** What the command bar finds in the knowledge. */
 export type KnowledgeResults = KnowledgeHits;

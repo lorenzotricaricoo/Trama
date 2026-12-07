@@ -1,12 +1,9 @@
 import {
   commands,
   type DoubtCardView,
-  type DoubtOptionView,
-  type DoubtSubjectView,
   type OtherAnswerInput,
   type ProjectOverridesInput,
   type ProjectSideView,
-  type ProposedProjectView,
 } from '../bindings';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
 
@@ -15,16 +12,8 @@ import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
  * (`src/bindings.ts`); the names below are the ones the screens use.
  */
 
-export type { DoubtKind } from '../bindings';
-
-/** A project as a doubt proposes it. */
-export type ProposedProject = ProposedProjectView;
 /** One of two projects that may be the same, with the quotes from its own sources. */
 export type ProjectSide = ProjectSideView;
-/** What a doubt is about (see `crates/core/src/knowledge/views/doubts.rs`). */
-export type DoubtSubject = DoubtSubjectView;
-/** An answer a card offers. */
-export type DoubtOption = DoubtOptionView;
 /** A card of the Doubts screen. */
 export type DoubtCard = DoubtCardView;
 

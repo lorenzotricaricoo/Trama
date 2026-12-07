@@ -10,7 +10,6 @@ import {
   type ItemView,
   type NoteTarget,
   type OverviewSectionView,
-  type OverviewSentenceView,
   type OverviewVersionsView,
   type OverviewView,
   type PageVersionView,
@@ -27,21 +26,18 @@ import { allValues } from '../lib/values';
  */
 
 export type {
-  ConfidenceSplit,
   HistoryEntry,
   HistoryReason,
   HomePerson,
   HomeProject,
   ItemKind,
   ItemState,
-  LinkedProject,
   NoteTarget,
   OverviewStatus,
   PageVersionRow,
   PersonPage,
   PersonRow,
   ProjectColor,
-  ProjectCounts,
   ProjectLists,
   ProjectPage,
   ProjectRow,
@@ -59,8 +55,6 @@ export type Citation = CitationView;
 export type Item = ItemView;
 /** A note the user wrote to the curator. */
 export type CuratorNote = CuratorNoteView;
-/** A sentence of a written overview, with what backs it. */
-export type OverviewSentence = OverviewSentenceView;
 /** A part of an overview: a project's goal and state; a person's role, work and actions. */
 export type OverviewSection = OverviewSectionView;
 /** A version of the overview the page writer keeps for a project or a person (#86). */

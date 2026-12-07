@@ -34,7 +34,7 @@ export const PROJECT_ICONS: readonly { name: string; label: string; icon: Icon }
 ];
 
 /** The icon of a project: its own, or a folder when it has none (or one not offered here). */
-export function projectIcon(name: string | null): Icon {
+function projectIcon(name: string | null): Icon {
   return PROJECT_ICONS.find((entry) => entry.name === name)?.icon ?? FolderSimpleIcon;
 }
 

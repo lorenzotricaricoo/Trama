@@ -183,7 +183,7 @@ const VERSIONS: readonly KnowledgeKind[] = ['pages'];
  * the one picked as it was written, its statements with their citations numbered over the
  * sources that version cites.
  */
-export function PageVersionsDialog({
+function PageVersionsDialog({
   pageId,
   currentId,
   name,

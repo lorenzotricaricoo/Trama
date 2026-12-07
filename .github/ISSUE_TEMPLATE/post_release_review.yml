@@ -104,7 +104,7 @@ body:
         - Behaviour must not change. Something that is actually a bug goes in its own list.
         - Run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
           `cargo test --workspace` and, in `apps/desktop`, `npm run lint`,
-          `npm run typecheck` and `npm test`; report anything that already fails.
+          `npm run typecheck`, `npm run knip` and `npm test`; report anything that already fails.
 
         ### Output: one comment on this issue
 
