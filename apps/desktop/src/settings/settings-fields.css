@@ -50,7 +50,7 @@
 }
 
 .set-input[data-focused] {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 0;
 }
 
@@ -87,7 +87,7 @@
 }
 
 .set-check[data-focus-visible] .set-check-box {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -128,7 +128,7 @@
 }
 
 .set-toggle[data-focus-visible] .set-switch-track {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 

@@ -32,8 +32,8 @@ release ([releasing](docs/development/releasing.md)).
   disappears by itself: an error notice stays until you close it (or press Escape), and
   the one for a denied microphone has an *Open Settings* button. Other notices wait while
   you point at them. The empty Home also offers *Record meeting*, *Failed* is no longer
-  drawn in the red kept for recording, the Home page is titled *Home* like the sidebar,
-  and *Copy brief for Claude* is now *Copy brief*.
+  drawn in the red kept for recording, the "…" button of an action is always visible, and
+  *Copy brief for Claude* is now *Copy brief*.
 
 - The library no longer looks empty when the curator is not sure of what it found
   ([#336](https://github.com/lorenzotricaricoo/Trama/issues/336)). Items below the

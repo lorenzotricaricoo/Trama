@@ -539,7 +539,7 @@ describe('Home', () => {
 
   it('shows the latest meetings and the recent notes', async () => {
     const { user, onOpenMeeting, onSources } = showHome();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
     const meetings = await screen.findByRole('grid', { name: /Latest meetings/ });
     expect(within(meetings).getAllByRole('row')).toHaveLength(2);
     expect(within(meetings).getByRole('row', { name: 'Roadmap sync' })).toHaveTextContent('48 min');

@@ -126,7 +126,7 @@
 }
 
 .seg-item[data-focus-visible] {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -392,7 +392,7 @@
 }
 
 .src-proj-btn[data-focus-visible] {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 

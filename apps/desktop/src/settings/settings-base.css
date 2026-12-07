@@ -58,7 +58,7 @@
 }
 
 .set-tab[data-focus-visible] {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -160,7 +160,7 @@
 }
 
 .set-segment[data-focus-visible] {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -389,7 +389,7 @@
 }
 
 .set-device[data-focus-visible] {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -466,7 +466,7 @@
 }
 
 .set-keycap[data-focus-visible] {
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -492,7 +492,7 @@
 
 .set-link[data-focus-visible] {
   border-radius: 4px;
-  outline: 2px solid var(--acc);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
