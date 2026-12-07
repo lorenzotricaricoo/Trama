@@ -187,6 +187,7 @@ From `apps/desktop`, after `npm ci`:
 | `npm test` | Frontend tests (Vitest) |
 | `npm run lint` | ESLint, including the check for text not taken from `locales/` |
 | `npm run typecheck` | TypeScript |
+| `npm run knip` | [Knip](https://knip.dev): unused files, exports, types and dependencies (config in `apps/desktop/knip.jsonc`) |
 | `npm run format` | Prettier |
 
 From the repository root:
