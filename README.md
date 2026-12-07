@@ -118,10 +118,8 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 | macOS    | **0.2.7** — macOS 14.2 or later, Apple silicon |
 | Windows  | An installer you build yourself ([Windows](#windows)), no published release yet. Recording and provider keys work; Claude cannot read the library there yet |
 
-Phase 3 has started: since 0.2.7 Claude can read the library through MCP. Next: a chat
-over everything Trama knows, with citations, and importing documents. Dictation (speak and
-get text wherever you are writing) and turning audio files into searchable text come
-later.
+Phase 3 has started: since 0.2.7 Claude can read the library through MCP. What is in
+progress, what comes next and in what order is in the [roadmap](ROADMAP.md).
 
 ## Install
 
@@ -272,6 +270,7 @@ Tests that need the transcription model are ignored by default; see
 ## Documentation
 
 - [Vision](docs/vision.md) — what Trama is, how it works, and the MVP scope
+- [Roadmap](ROADMAP.md) — what is in progress, what comes next, and the decisions that wait
 - [Information architecture](docs/design/information-architecture.md) — objects, screens, navigation and flows of the MVP
 - [Visual direction](docs/design/visual-direction.md) — look, colours, type, motion and design tokens
 - [Data model](docs/architecture/data-model.md) — how sources, meetings and notes are stored, versioned and searched
