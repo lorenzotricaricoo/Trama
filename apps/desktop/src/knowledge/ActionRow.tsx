@@ -16,7 +16,8 @@ import type { OpenCitation } from './Citations';
 import { initials, personName } from './format';
 import { useChangeNotice } from './useChangeNotice';
 import './history.css';
-import { formatClock, useDay } from '../i18n/dates';
+import { formatClock, useDay, useLocalDay } from '../i18n/dates';
+import { dueState } from './due';
 import './knowledge.css';
 import '../ui/controls.css';
 
@@ -91,7 +92,10 @@ export function ActionRow({
 }) {
   const { t } = useI18n();
   const day = useDay();
+  const today = useLocalDay();
   const closed = item.state !== 'open';
+  // An open action past its date, or due today, says so (#356); a closed one keeps its date.
+  const due = item.dueOn && !closed ? dueState(item.dueOn, today) : 'later';
   const status =
     item.state === 'open'
       ? t('action-open')
@@ -131,7 +135,15 @@ export function ActionRow({
           <ChatTeardropTextIcon className="pj-nind" role="img" aria-label={t('action-has-note')} />
         )}
         {cites}
-        {item.dueOn && <span className="pj-due">{t('action-due', { date: day(item.dueOn) })}</span>}
+        {item.dueOn && (
+          <span className="pj-due" data-due={due === 'later' ? undefined : due}>
+            {due === 'overdue'
+              ? t('action-overdue', { date: day(item.dueOn) })
+              : due === 'today'
+                ? t('action-due-today')
+                : t('action-due', { date: day(item.dueOn) })}
+          </span>
+        )}
       </span>
       {extra}
       {owner &&

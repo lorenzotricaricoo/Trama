@@ -2,10 +2,13 @@ import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider';
-import type { Citation, Item, Overview, ProjectPage, ProjectRow } from './api';
+import type { Citation, Item, Overview, Person, ProjectPage, ProjectRow } from './api';
 import ProjectScreen from './ProjectScreen';
 import { fakeCore, unexpected } from '../test/core';
 import { sourceRow } from '../test/fixtures';
+
+/** The user: the project's people leave them out, *Mine* and their actions' owner name them. */
+export const ME: Person = { id: 'me', name: 'Marta Neri', role: '', isMe: true, aliases: [] };
 
 /** A core in memory, behind the same commands as `knowledge.rs`. */
 export const core = {
@@ -21,6 +24,8 @@ export const core = {
   version: {} as Record<string, unknown>,
   /** What list_projects answers, or rejects while null. */
   projects: [] as unknown[] | null,
+  /** The user's person (get_profile), or rejects while null. */
+  me: ME as Person | null,
 };
 
 fakeCore(core, (cmd, args) => {
@@ -35,6 +40,8 @@ fakeCore(core, (cmd, args) => {
       return Promise.resolve(core.version[args.versionId as string]);
     case 'update_project_details':
       return Promise.resolve('change-1');
+    case 'get_profile':
+      return core.me ? Promise.resolve(core.me) : Promise.reject('storage');
     case 'list_projects':
       return core.projects ? Promise.resolve(core.projects) : Promise.reject('storage');
     case 'merge_projects':

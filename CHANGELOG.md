@@ -48,6 +48,15 @@ release ([releasing](docs/development/releasing.md)).
   than always the default one; and the window no longer keeps room and a drag strip for the
   Mac's traffic lights, with an opaque background. On a Mac nothing changes.
 
+- A project page now answers first what is open, who owes it and what is late
+  ([#356](https://github.com/lorenzotricaricoo/Trama/issues/356)). Its actions come
+  first, the open ones by due date, then those with no date; one past its date reads
+  "Overdue · 3 Dec" and stands out, one due today reads "Due today". The closed actions
+  fold under one row ("12 closed") that opens in place. *All · Mine · Overdue* and a list
+  of the owners filter the actions, and say how many they show. Each list folds from its
+  title, and the page remembers which ones while Trama runs. A person's page orders,
+  marks and folds their actions the same way.
+
 ### Fixed
 
 - On Windows, *Settings › Data and privacy › Library › Delete the library…* now works

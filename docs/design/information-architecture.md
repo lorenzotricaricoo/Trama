@@ -78,8 +78,8 @@ Always available:
 | **Menu bar** | See *Navigation* | 1 |
 | **First launch** | Meeting language, microphone and system audio permissions, provider, transcription model download, menu bar and shortcut. See *First launch* below | 1 |
 | **Settings** | Providers and models, transcription, recording, data and privacy, Claude (MCP), general | 1 |
-| **Project page** | Overview with citations; decisions, actions, requirements and open questions, each with citations; people, sources, timeline; notes to the curator; history; "copy brief" | 2 |
-| **Person page** | Overview with citations, role, projects, actions, where the person is mentioned; notes to the curator; history | 2 |
+| **Project page** | Overview with citations; actions, decisions, requirements and open questions, each with citations; people, sources, timeline; notes to the curator; history; "copy brief". The actions come first (#356): the open ones by due date, then those with no date, an overdue one ("Overdue · 3 Dec") and one due today ("Due today") marked; the closed ones folded under "12 closed", as the less certain ones are; filters *All · Mine · Overdue* and by owner. Each list folds from its title; which ones, and the filter, are kept per project while the app runs | 2 |
+| **Person page** | Overview with citations, role, projects, actions, where the person is mentioned; notes to the curator; history. Their actions are ordered, marked and folded as a project's | 2 |
 | **Doubts** | One question at a time: the source, the evidence quoted with timestamps, the options with the curator's proposal, "skip for now". A new project can be accepted with another name, icon or colour. "It's someone else…" and "Another project…" open a searchable list inside the card (↑↓, ↵, Esc back to the card) to answer with a person or project the curator did not propose, or a new one; projects can be several, and for an assignment the proposed one starts ticked. A doubt that changed meanwhile is read again rather than tried again. Home leaves these two out: they are answered here | 2 |
 | **Chat** | Conversation list, answers with numbered citations and their sources, scope of the question | 3 |
 

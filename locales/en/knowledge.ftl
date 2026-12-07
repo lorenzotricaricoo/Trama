@@ -81,6 +81,22 @@ project-no-requirements = No requirements yet.
 project-actions = Actions
 project-actions-count = { $open } open · { $closed } closed
 project-no-actions = No actions for now.
+# The filters of a project's actions (#356).
+project-actions-filter = Show actions
+project-actions-filter-all = All
+project-actions-filter-mine = Mine
+project-actions-filter-overdue = Overdue
+project-actions-owner = Owner
+project-actions-owner-any = Any owner
+# Beside the filters when one narrows the list: how many actions it shows, of all of them.
+project-actions-shown = { $total ->
+    [one] { $shown } of 1 action
+   *[other] { $shown } of { $total } actions
+}
+# A filter that keeps no action.
+project-actions-none-mine = Nothing here is in your name.
+project-actions-none-overdue = Nothing is overdue.
+project-actions-none-owner = Nothing here is in the name of { $name }.
 project-questions = Open questions
 project-question-since = since { $date }
 project-aside = People, sources and timeline
@@ -209,6 +225,12 @@ action-dropped = dropped
 action-closed-by-you = closed by you
 action-closed-by-curator = closed by the curator
 action-due = due { $date }
+# An open action past its due date, and one due today (#356).
+action-overdue = Overdue · { $date }
+action-due-today = Due today
+# The row that folds the closed actions of a list (#356), and the same row once open.
+actions-closed = { $count } closed
+actions-closed-open = Closed · { $count }
 
 ## Citations
 

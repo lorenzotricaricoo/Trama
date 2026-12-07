@@ -28,12 +28,14 @@ export function splitByConfidence<T extends Pick<Item, 'confident'>>(
  * once, the first time it is seen with items: working through it (an edit makes an item
  * confident) does not fold it under the user. The list holding a less certain item the
  * command bar found is open too, so the item can be shown. The user can fold any of them.
- * `scope` says which page the lists are of: another page starts again.
+ * `scope` says which page the lists are of: another page starts again. With `openAlone`
+ * false, a list with nothing above its fold starts folded too (the closed actions, #356).
  */
 export function useFolds<K extends string>(
   focusItemId: string | undefined,
   lists: Partial<Record<K, { sure: readonly unknown[]; unsure: readonly Pick<Item, 'id'>[] }>>,
   scope?: string,
+  { openAlone = true }: { openAlone?: boolean } = {},
 ) {
   // What the user chose for each list; a list they did not touch follows the search.
   const [chosen, setChosen] = useState<Partial<Record<K, boolean>>>({});
@@ -47,7 +49,7 @@ export function useFolds<K extends string>(
   for (const key of Object.keys(lists) as K[]) {
     const list = lists[key];
     if (alone[key] === undefined && list && list.sure.length + list.unsure.length > 0) {
-      decided[key] = list.sure.length === 0;
+      decided[key] = openAlone && list.sure.length === 0;
     }
   }
   if (started.scope !== scope || Object.keys(decided).length > 0) {
@@ -75,7 +77,8 @@ export function useFolds<K extends string>(
 
 /**
  * The words of the row, by what it folds: items (masculine in Italian, "Altri 12, meno
- * certi") or the curator's changes on Home (feminine, "Altre 12, meno certe").
+ * certi"), the curator's changes on Home (feminine, "Altre 12, meno certe"), or the closed
+ * actions of a list ("12 closed", #356), which read the same with or without open ones.
  */
 const WORDS = {
   items: {
@@ -88,12 +91,18 @@ const WORDS = {
     only: 'home-less-certain-only',
     more: 'home-less-certain-more',
   },
+  closed: {
+    open: 'actions-closed-open',
+    only: 'actions-closed',
+    more: 'actions-closed',
+  },
 } as const;
 
 /**
  * The quiet row under the confident items of a list that folds the less certain ones:
  * "12 more, less certain", or "6 less certain" when the list has nothing else. Open, it
- * heads them. No badge, no percentage: the curator's numbers stay in the core.
+ * heads them. No badge, no percentage: the curator's numbers stay in the core. The closed
+ * actions of a list fold under the same row, in their own words (`of="closed"`).
  */
 export function LessCertainRow({
   count,
