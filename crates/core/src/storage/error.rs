@@ -69,6 +69,21 @@ pub enum StorageError {
         reason: String,
     },
 
+    /// Another backup of the library is being written ([`crate::storage::backup`]).
+    #[error("another backup of the library is being written")]
+    BackupRunning,
+
+    /// The copy of the database failed the check that makes it a backup, and was deleted.
+    #[error("the backup copy did not pass its check: {0}")]
+    BackupDamaged(String),
+
+    /// No backup could be written before a migration, so the library was not upgraded
+    /// and is not open.
+    #[error(
+        "no backup could be written before upgrading the library, which was left as it was: {0}"
+    )]
+    MigrationBackupFailed(#[source] Box<StorageError>),
+
     /// A stored value does not match the schema (a bug or a damaged database).
     #[error("corrupt value in the library: {0}")]
     Corrupt(String),
@@ -110,6 +125,9 @@ impl StorageError {
             Self::TrashFailed { .. } => "trash_failed".into(),
             Self::PutBack { .. } => "put_back".into(),
             Self::NotRecreated { .. } => "not_recreated".into(),
+            Self::BackupRunning => "backup_running".into(),
+            Self::BackupDamaged(_) => "backup_damaged".into(),
+            Self::MigrationBackupFailed(err) => format!("migration_backup_failed:{}", err.code()),
             Self::Corrupt(_) => "corrupt".into(),
             Self::Sqlite(rusqlite::Error::QueryReturnedNoRows) => "sqlite:no_rows".into(),
             Self::Sqlite(err) => err

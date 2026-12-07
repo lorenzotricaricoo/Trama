@@ -128,6 +128,10 @@ impl<R: Runtime> trama_core::jobs::EventSink for DesktopEvents<R> {
     fn idle_day(&self, library: &SharedLibrary) -> bool {
         crate::trash::run_purge(&self.0, library)
     }
+
+    fn idle_sweep(&self, library: &SharedLibrary) {
+        crate::backup::run_daily(&self.0, library);
+    }
 }
 
 /// Forwards job events to every window.

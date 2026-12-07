@@ -147,6 +147,13 @@ pub trait EventSink: Send + Sync {
     fn idle_day(&self, _library: &SharedLibrary) -> bool {
         true
     }
+
+    /// Work that falls due with time and decides for itself whether it is due, like the
+    /// daily backup (whose files say when the last one was taken), when no job is due.
+    /// Called as [`EventSink::idle_day`] is, at first idle and then at most once every
+    /// [`SWEEP_INTERVAL_MS`] of library time (at once if the clock was set back by more
+    /// than that), so that it is late by no more than that.
+    fn idle_sweep(&self, _library: &SharedLibrary) {}
 }
 
 impl<F: Fn(JobEvent) + Send + Sync> EventSink for F {
@@ -497,6 +504,7 @@ fn work(shared: &Shared) {
     // The first sweep happens right away.
     let mut next_sweep: Option<Timestamp> = None;
     let mut next_idle: Option<Timestamp> = None;
+    let mut next_idle_sweep: Option<Timestamp> = None;
     let mut idle_failures: u32 = 0;
     while !shared.stop.load(Ordering::SeqCst) {
         // Read before anything else: a pass that finds nothing due answers the requests
@@ -536,6 +544,12 @@ fn work(shared: &Shared) {
                     } else {
                         idle_failures.saturating_add(1)
                     };
+                }
+                if next_idle_sweep
+                    .is_none_or(|at| now >= at || at.saturating_sub(now) > SWEEP_INTERVAL_MS)
+                {
+                    shared.events.idle_sweep(&shared.library);
+                    next_idle_sweep = Some(now.saturating_add(SWEEP_INTERVAL_MS));
                 }
                 if fill_idle_queue(shared) {
                     continue;

@@ -23,6 +23,21 @@ release ([releasing](docs/development/releasing.md)).
   replaced and removed with the provider, as on a Mac, and appears under *Credential
   Manager › Windows Credentials › Generic* as `api-key.trama-provider-<provider id>`.
 
+- Trama now backs up your library
+  ([#345](https://github.com/lorenzotricaricoo/Trama/issues/345)). Since the audio of a
+  meeting is deleted once it is transcribed, the library is often the only copy of what
+  was said, so Trama keeps copies of it in a **Backups** folder next to the library (in
+  Trama's own folder, not inside the library, so deleting the library leaves them). A copy
+  is taken once a day while Trama is open, never while a meeting is being recorded, and
+  before an update changes how the library is stored: if that copy can't be written, the
+  library is left as it was and not upgraded. Each copy is checked before it counts, and
+  one that fails the check is deleted, so a backup in the folder is always a complete
+  library. Trama keeps the last 7 daily copies and the last 3 taken before an update. The
+  copies hold the library itself: meetings, notes, transcripts, summaries and what the
+  curator knows. They don't hold the audio, the provider keys (in the system's credential
+  store) nor the app's settings. Restoring a copy, and seeing them in Settings, come in a
+  later version.
+
 ### Fixed
 
 - On Windows, *Settings › Data and privacy › Library › Delete the library…* now works

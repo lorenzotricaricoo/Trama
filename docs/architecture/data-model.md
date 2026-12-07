@@ -48,8 +48,39 @@ Library/
   or whole in the trash, never half moved; the next start opens what is in the folder,
   or makes a new library. The Recycle Bin never deletes for good: a drive without one,
   or a folder too large for it, is a refused move, and the library stays where it was.
-- **Backup**: the core can write a consistent copy of the database while the app runs
-  (`VACUUM INTO`). Copying the folder by hand is safe with the app closed.
+- **Backups** ([#345](https://github.com/lorenzotricaricoo/Trama/issues/345),
+  `crates/core/src/storage/backup.rs`): verified copies of the database in `Backups`, in
+  the app data folder next to `Library`, `Models` and `settings.json`, never inside the
+  library folder (deleting the library moves that folder to the Trash). A copy is taken:
+  - before a migration, when a library at an older schema is opened: if it can't be
+    written, no migration runs and opening fails (`MigrationBackupFailed`), so the
+    database stays at its old version. A new library, or one already up to date, takes
+    none;
+  - at most once a day while the app runs, decided from the newest daily copy's name, so
+    it holds across restarts: the job runner checks when it is idle, at most every 15
+    minutes. Never while a meeting records;
+  - when asked for (the `backup_now` command; Settings shows them in a follow-up).
+
+  Each copy is written with `VACUUM INTO` to a temporary name, opened again read-only and
+  checked (`integrity_check`, the foreign keys, the schema version), then synced and
+  renamed to its final name; a copy that fails the check is deleted. A crash leaves at
+  most a temporary file, which the next backup removes. The daily and asked-for copies
+  read the database through a read-only connection of their own: in WAL mode it sees one
+  snapshot, the committed transactions still in the log included, and the app goes on
+  writing meanwhile (the library is locked only to prepare the copy). The copy is one file
+  in rollback-journal mode: it opens without a `-wal`.
+
+  The name sorts by time and carries the schema version and the reason:
+  `trama-backup-20261207T153012.345Z-schema13-daily.db` (UTC; `daily`,
+  `before_migration` or `manual`). After each copy, the old ones are pruned: the newest 7
+  daily or asked-for copies and the newest 3 taken before a migration are kept, the copy
+  just written always, and files in the folder that are not Trama backups are never
+  touched.
+
+  A backup holds the database only: **not** the audio files, the provider keys (in the
+  system's credential store) nor the app configuration (`settings.json`). Restoring one
+  is a follow-up; by hand, a copy renamed `trama.db` in an empty folder opens as a
+  library. Copying the library folder by hand is safe with the app closed.
 - **Paths** to audio files are stored relative to the library, so the folder can be
   moved or restored elsewhere.
 

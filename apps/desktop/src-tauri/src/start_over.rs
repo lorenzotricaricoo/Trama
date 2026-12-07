@@ -162,7 +162,9 @@ fn start_over<T>(
     Ok(value)
 }
 
-fn is_recording<R: Runtime>(app: &AppHandle<R>) -> bool {
+/// Whether the app is starting, running or stopping a recording: the meeting's row may not
+/// say so yet, or any more.
+pub(crate) fn is_recording<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.try_state::<Recorder>()
         .is_some_and(|recorder| !recorder.is_idle())
 }

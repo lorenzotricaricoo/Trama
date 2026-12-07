@@ -596,6 +596,11 @@ impl Library {
     /// [`Library::reopen`] or [`Library::create_in_place`]. The lock stays held (but see
     /// [`LOCK_HELD_THROUGH_MOVE`]).
     fn close_database(&mut self) -> Result<()> {
+        // A backup may be reading the database through a connection of its own. Closed
+        // after the folder moved, that connection would delete the write-ahead log of the
+        // new library at the same path; so it is waited for. None starts meanwhile: it
+        // needs the library, which the caller holds.
+        self.backup_gate.wait_idle();
         let conn = std::mem::replace(&mut self.conn, Connection::open_in_memory()?);
         if let Err((conn, err)) = conn.close() {
             self.conn = conn;
@@ -613,7 +618,7 @@ impl Library {
             Some(lock) => lock.try_clone()?,
             None => Opened::lock(&self.root)?,
         };
-        let opened = Opened::open(&self.root, self.now(), false, Some(held))?;
+        let opened = Opened::open(&self.root, self.now(), false, Some(held), None)?;
         self.conn = opened.conn;
         self.lock = Some(opened.lock);
         self.observe_new_connection();
@@ -670,7 +675,7 @@ impl Library {
         };
         let now = self.now();
         let made = (|| -> Result<Opened> {
-            let mut opened = Opened::open(&self.root, now, true, Some(lock))?;
+            let mut opened = Opened::open(&self.root, now, true, Some(lock), None)?;
             let transaction = opened.conn.transaction()?;
             carried.write(&transaction)?;
             transaction.commit()?;
