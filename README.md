@@ -65,6 +65,10 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
   searches too.
 - **Notes in Markdown**, saved as you type; import existing `.md` files by dropping them
   on the window.
+- **Claude can read it** (since 0.2.7, a first version): with a switch in Settings, Claude
+  Code, Claude Desktop or another MCP client reads a project's brief, searches your
+  sources and reads a meeting or a person's page while Trama is open. It only reads, on
+  your Mac, never over the network ([MCP server](docs/development/mcp.md)).
 - **Always at hand**: a menu bar item, a global shortcut (⌥⌘R) to start and stop a
   recording from any app, and recording that goes on with the window closed.
 - **Yours to keep**: audio retention you choose, data in a folder on your Mac, an
@@ -111,12 +115,13 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 
 | Platform | Status |
 |----------|--------|
-| macOS    | **0.2.6** — macOS 14.2 or later, Apple silicon |
+| macOS    | **0.2.7** — macOS 14.2 or later, Apple silicon |
 | Windows  | Planned |
 
-Next, in phase 3: a chat over everything Trama knows, with citations; a connection to
-Claude through MCP; and importing documents. Dictation (speak and get text wherever you
-are writing) and turning audio files into searchable text come later.
+Phase 3 has started: since 0.2.7 Claude can read the library through MCP. Next: a chat
+over everything Trama knows, with citations, and importing documents. Dictation (speak and
+get text wherever you are writing) and turning audio files into searchable text come
+later.
 
 ## Install
 

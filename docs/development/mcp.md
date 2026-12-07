@@ -7,7 +7,7 @@ MCP server next to the running app*); the work is tracked in
 [#285](https://github.com/lorenzotricaricoo/Trama/issues/285) (the local API) and
 [#286](https://github.com/lorenzotricaricoo/Trama/issues/286) (this binary).
 
-This is a prototype: the app ships it and Settings turns it on, but it is not released yet
+This is a first version, released in 0.2.7: the app ships it and Settings turns it on
 (see [Not done yet](#not-done-yet)).
 
 ## How it is wired
@@ -213,7 +213,6 @@ everything the text says: names next to ids, the owner and project of each actio
 
 ## Not done yet
 
-- A release with `trama-mcp` inside: only a local debug bundle was built and checked.
 - Lines for other clients (Claude Desktop's JSON): the section shows the Claude Code line
   only, and Trama never writes a client's configuration.
 - Windows: the local API there will be a named pipe; on Windows `trama-mcp` always says
