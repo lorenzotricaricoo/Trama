@@ -545,8 +545,12 @@ impl Library {
                      updated_at = ?4, finished_at = ?4 WHERE id = ?1",
                 params![id.to_string(), error_code, error_detail, now],
             )?;
-            // Failed for good: the replies kept for a retry of its source go (#174).
-            super::replies::forget_for_job(&tx, id)?;
+            // Failed for good: the replies kept for a retry of its source go (#174), unless
+            // it failed on a bad reply of the model, which a retry by the user asks again
+            // without paying for the others (#342).
+            if !super::replies::kept_after(error_code) {
+                super::replies::forget_for_job(&tx, id)?;
+            }
             tx.commit()?;
         }
         load_job(&self.conn, id)

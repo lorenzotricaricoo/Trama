@@ -36,8 +36,8 @@ use crate::storage::{CatalogEntry, ModelLimits};
 
 use reply::{parse_chat_reply, parse_usage, retry_after};
 pub use types::{
-    ChatReply, ChatRequest, ClientConfig, JsonSchema, Message, MessageRole, RequestGuard,
-    RetryPolicy, StructuredReply, TokenUsage, UsageHook,
+    BadReply, BadReplyHook, ChatReply, ChatRequest, ClientConfig, JsonSchema, Message, MessageRole,
+    RequestGuard, RetryPolicy, StructuredReply, TokenUsage, UsageHook,
 };
 
 /// Largest reply body read, to protect memory from a misbehaving endpoint.
@@ -173,6 +173,35 @@ enum Format {
     Prompted,
 }
 
+impl Format {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::JsonSchema => "json_schema",
+            Self::JsonObject => "json_object",
+            Self::Prompted => "prompted",
+        }
+    }
+
+    /// The next format down, after the provider refused this one.
+    fn step_down(self) -> Self {
+        match self {
+            Self::JsonSchema => Self::JsonObject,
+            _ => Self::Prompted,
+        }
+    }
+
+    /// The format to ask again with after a reply off the schema: one that also puts the
+    /// schema in the prompt, since some providers take a JSON schema request without
+    /// holding the model to it (#342).
+    fn with_schema_in_prompt(self) -> Self {
+        match self {
+            Self::JsonSchema => Self::JsonObject,
+            other => other,
+        }
+    }
+}
+
 /// Pauses between retries; replaced in tests.
 type Sleeper = Arc<dyn Fn(Duration) + Send + Sync>;
 
@@ -186,6 +215,7 @@ pub struct Client {
     sleep: Sleeper,
     usage_hook: Option<UsageHook>,
     request_guard: Option<RequestGuard>,
+    bad_reply_hook: Option<BadReplyHook>,
     structured_format: Arc<Mutex<Format>>,
     /// Truncated replies asked again with a larger limit, by this client and its clones.
     raises: Arc<AtomicU32>,
@@ -228,6 +258,7 @@ impl Client {
             sleep: Arc::new(std::thread::sleep),
             usage_hook: None,
             request_guard: None,
+            bad_reply_hook: None,
             structured_format: Arc::new(Mutex::new(Format::JsonSchema)),
             raises: Arc::new(AtomicU32::new(0)),
         }
@@ -255,6 +286,14 @@ impl Client {
     /// not sent and fails with the guard's error.
     pub fn with_request_guard(mut self, guard: RequestGuard) -> Self {
         self.request_guard = Some(guard);
+        self
+    }
+
+    /// Hands every structured reply that fails its checks to `hook`, with what the model
+    /// wrote. For the developer evaluation, which runs on invented sources: the app never
+    /// sets it.
+    pub fn with_bad_reply_hook(mut self, hook: BadReplyHook) -> Self {
+        self.bad_reply_hook = Some(hook);
         self
     }
 
@@ -313,6 +352,17 @@ impl Client {
         self.structured_call(Call::within(request, output), schema, limits, check)
     }
 
+    /// The attempts of a structured call. The attempts after a reply off the schema ask in
+    /// the format that also puts the schema in the prompt
+    /// ([`Format::with_schema_in_prompt`]), for this call only: the format the client
+    /// keeps for its later calls is the one the provider accepted, stepped down only when
+    /// it refused one. The reply key of the curator is made before this, from the
+    /// messages and the schema, so it does not change with the format (#342).
+    ///
+    /// A call that ends on a bad reply says what each attempt got, in its detail: the
+    /// format, the finish reason, the tokens and the check that failed (the paths missing
+    /// or of the wrong type); the reply's text, which comes from the user's sources, is not
+    /// added to it.
     fn structured_call(
         &self,
         mut call: Call,
@@ -321,31 +371,73 @@ impl Client {
         check: &dyn Fn(&Value) -> Result<(), ProviderError>,
     ) -> Result<StructuredReply, ProviderError> {
         let mut format = *self.structured_format.lock().unwrap();
-        self.with_content_retries(|| {
+        let mut off_schema = false;
+        let mut attempts: Vec<String> = Vec::new();
+        let result = self.with_content_retries(|| {
+            let mut asked = if off_schema {
+                format.with_schema_in_prompt()
+            } else {
+                format
+            };
             loop {
-                match self.complete_raising(&mut call, limits, format, Some(schema)) {
-                    Err(err) if err.kind == ErrorKind::BadRequest && format != Format::Prompted => {
+                match self.complete_raising(&mut call, limits, asked, Some(schema)) {
+                    Err(err) if err.kind == ErrorKind::BadRequest && asked != Format::Prompted => {
                         // The provider may not support this response format: step down.
-                        format = match format {
-                            Format::JsonSchema => Format::JsonObject,
-                            _ => Format::Prompted,
-                        };
+                        asked = asked.step_down();
+                        if !off_schema {
+                            format = asked;
+                        }
                     }
-                    Err(err) => return Err(err),
+                    Err(err) => {
+                        if err.is_bad_content() {
+                            let attempt = attempts.len() + 1;
+                            attempts.push(format!("attempt {attempt} ({}): {err}", asked.as_str()));
+                        }
+                        return Err(err);
+                    }
                     Ok(reply) => {
-                        let content = if format == Format::Prompted {
+                        let content = if asked == Format::Prompted {
                             super::structured::prompted_object(&reply.content)
                         } else {
                             &reply.content
                         };
-                        let value = parse_structured(content, &schema.schema)
-                            .map_err(|err| self.scrub(err))?;
-                        check(&value).map_err(|err| self.scrub(err))?;
-                        *self.structured_format.lock().unwrap() = format;
-                        return Ok(StructuredReply { value, reply });
+                        let checked = parse_structured(content, &schema.schema)
+                            .and_then(|value| check(&value).map(|()| value))
+                            .map_err(|err| self.scrub(err));
+                        let err = match checked {
+                            Ok(value) => {
+                                if !off_schema {
+                                    *self.structured_format.lock().unwrap() = asked;
+                                }
+                                return Ok(StructuredReply { value, reply });
+                            }
+                            Err(err) => err,
+                        };
+                        if err.is_bad_content() {
+                            let attempt = attempts.len() + 1;
+                            attempts.push(describe_attempt(attempt, asked, &reply, &err));
+                            if let Some(hook) = &self.bad_reply_hook {
+                                hook(&BadReply {
+                                    schema: &schema.name,
+                                    attempt: u32::try_from(attempt).unwrap_or(u32::MAX),
+                                    format: asked.as_str(),
+                                    error: &err,
+                                    reply: &reply,
+                                    request: &call.request,
+                                });
+                            }
+                        }
+                        off_schema |= err.kind == ErrorKind::SchemaMismatch;
+                        return Err(err);
                     }
                 }
             }
+        });
+        result.map_err(|mut err| {
+            if err.is_bad_content() && !attempts.is_empty() {
+                err.detail = attempts.join(" | ");
+            }
+            err
         })
     }
 
@@ -473,7 +565,11 @@ impl Client {
             Err(err) if spent && err.kind == ErrorKind::EmptyReply => {
                 format!("{} after spending all {limit} of output", err.detail)
             }
-            result => return result.map_err(|err| self.scrub(err)),
+            result => {
+                return result
+                    .map(|reply| ChatReply { usage, ..reply })
+                    .map_err(|err| self.scrub(err));
+            }
         };
         Err(ProviderError::new(ErrorKind::Truncated, truncated).cut_at(max_tokens))
     }
@@ -630,6 +726,26 @@ impl Client {
             _ => text.to_owned(),
         }
     }
+}
+
+/// One attempt of a structured call whose reply failed its checks, for the detail of the
+/// call's error: how it was asked, how the reply ended and what failed (for a schema
+/// check, the paths missing or of the wrong type). The reply's text is not added.
+fn describe_attempt(
+    attempt: usize,
+    format: Format,
+    reply: &ChatReply,
+    err: &ProviderError,
+) -> String {
+    let finish = reply.finish_reason.as_deref().unwrap_or("none");
+    let usage = reply.usage.map_or_else(
+        || "no usage".to_owned(),
+        |u| format!("{} tokens in, {} out", u.input_tokens, u.output_tokens),
+    );
+    format!(
+        "attempt {attempt} ({}, finish_reason {finish}, {usage}): {err}",
+        format.as_str()
+    )
 }
 
 /// The messages sent for `request`: a JSON object or plain request carries the schema

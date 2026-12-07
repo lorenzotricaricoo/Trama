@@ -25,7 +25,9 @@
 //!   their id in the truth. Without `--no-linking`; no line when the case has no known
 //!   item.
 //!
-//! A source that fails records `ok: false` for its steps. The example
+//! A source that fails records `ok: false` for its steps. A structured reply that failed
+//! its checks, on any attempt, is written to `bad_replies.jsonl` with the start of what
+//! the model wrote ([`BadReplies`], #342). The example
 //! `curator_eval` runs this against a real provider; the tests run it against a fake one.
 //!
 //! [`refold`] replays recorded lines through the fold of the copies (#235) without calling
@@ -37,6 +39,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use serde::Deserialize;
@@ -49,7 +52,7 @@ use super::{
     SourceText, SourceType, Verdict, curate, evidence, fold, is_date,
 };
 use crate::jobs::JobError;
-use crate::providers::TaskModelClient;
+use crate::providers::{BadReply, BadReplyHook, MessageRole, TaskModelClient};
 use crate::storage::{Id, ItemKind, ItemState};
 
 /// The file `evaluate.py cases` writes.
@@ -126,6 +129,9 @@ pub struct Options {
     /// Runs the linking step after the copies step. `false` leaves the run as the runs
     /// of 3 and 6 December 2026 were, which had none.
     pub linking: bool,
+    /// Where the model's client hands its bad replies ([`BadReplies::hook`]): each source's
+    /// go to `bad_replies.jsonl`. `None` records none.
+    pub bad_replies: Option<BadReplies>,
 }
 
 impl Default for Options {
@@ -135,7 +141,64 @@ impl Default for Options {
             repeats: 1,
             only: Vec::new(),
             linking: true,
+            bad_replies: None,
         }
+    }
+}
+
+/// Characters of a bad reply kept in `bad_replies.jsonl`.
+pub const BAD_REPLY_CHARS: usize = 400;
+
+/// The structured replies that failed their checks during a source (#342): what the
+/// model wrote is the one thing that tells why, and the evaluation runs on invented
+/// sources, so it may keep the start of it. The app never does.
+///
+/// Give [`Self::hook`] to the model's client ([`crate::providers::Client::with_bad_reply_hook`])
+/// and the same value to [`Options::bad_replies`]: [`run`] writes one line per bad reply
+/// to `<out>/bad_replies.jsonl`, with the source, the repeat, the step, the part (the
+/// first line of the request), the attempt, the format, the error, the finish reason,
+/// the tokens and the first [`BAD_REPLY_CHARS`] characters of the reply.
+#[derive(Debug, Clone, Default)]
+pub struct BadReplies {
+    lines: Arc<Mutex<Vec<Value>>>,
+}
+
+impl BadReplies {
+    /// The hook for the client.
+    pub fn hook(&self) -> BadReplyHook {
+        let lines = Arc::clone(&self.lines);
+        Arc::new(move |bad: &BadReply<'_>| {
+            let user = bad
+                .request
+                .messages
+                .iter()
+                .rfind(|m| m.role == MessageRole::User)
+                .map_or("", |m| m.content.as_str());
+            let line = json!({
+                "task": bad.schema.trim_start_matches("curator_"),
+                "part": user.lines().next().unwrap_or_default(),
+                "request_chars": user.chars().count(),
+                "attempt": bad.attempt,
+                "format": bad.format,
+                "error": bad.error.to_string(),
+                "finish_reason": bad.reply.finish_reason,
+                "tokens_in": bad.reply.usage.map(|u| u.input_tokens),
+                "tokens_out": bad.reply.usage.map(|u| u.output_tokens),
+                "reply_chars": bad.reply.content.chars().count(),
+                "reply_start": bad.reply.content.chars().take(BAD_REPLY_CHARS).collect::<String>(),
+            });
+            if let Ok(mut lines) = lines.lock() {
+                lines.push(line);
+            }
+        })
+    }
+
+    /// The lines recorded since the last call.
+    fn take(&self) -> Vec<Value> {
+        self.lines
+            .lock()
+            .map(|mut lines| std::mem::take(&mut *lines))
+            .unwrap_or_default()
     }
 }
 
@@ -333,6 +396,27 @@ pub fn run(
                 writeln!(file, "{line}")?;
             }
             file.flush()?;
+            // The replies that failed their checks while reading this source, whether the
+            // source then failed or not (#342).
+            let bad = options
+                .bad_replies
+                .as_ref()
+                .map(BadReplies::take)
+                .unwrap_or_default();
+            if !bad.is_empty() {
+                let mut bad_file = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(out.join("bad_replies.jsonl"))?;
+                for line in bad {
+                    let mut full = base.clone();
+                    if let (Some(full), Value::Object(line)) = (full.as_object_mut(), line) {
+                        full.extend(line);
+                    }
+                    writeln!(bad_file, "{full}")?;
+                }
+                bad_file.flush()?;
+            }
         }
     }
     Ok(summary)

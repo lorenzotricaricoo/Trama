@@ -38,7 +38,11 @@
 //!   extraction reply to fit its output limit ([`PART_TEXT_PERCENT`]), since the reply
 //!   quotes every item and grows with the source (#140). A reply cut at the output limit
 //!   is asked again with a larger limit by the client, when the model allows it; an
-//!   extraction still cut is split in two again.
+//!   extraction still cut is split in two again;
+//! - **replies off the schema** (not JSON, or JSON missing a list) that the client asked
+//!   again for without success are read again in halves, as a cut reply is, for the
+//!   extraction and the filter (#342). A list written as a JSON string is decoded by the
+//!   client's check; a missing list is never taken as empty.
 //!
 //! Prompts and schemas are versioned as [`PROMPT_VERSION`] and measured by the
 //! evaluation in `evals/curator/` ([`eval`]).
@@ -122,8 +126,40 @@ pub(crate) fn input_room(context: u32, overhead: u32, output: u32) -> u32 {
 pub const PART_TEXT_PERCENT: u32 = 50;
 
 /// How many times a part, a list of filter candidates, of new items to link or of
-/// maintenance candidates is halved after a reply cut at the output limit.
+/// maintenance candidates is halved after a reply cut at the output limit (and, for the
+/// extraction and the filter, after a reply that is not the JSON asked for).
 pub(crate) const MAX_HALVINGS: u32 = 3;
+
+/// Whether the extraction or the filter reads a request again in halves after `err`: a
+/// reply still cut at the output limit, or one that is still not JSON or not of the
+/// schema after the client's attempts. A cheaper model answers a long part off the
+/// schema now and then, and a smaller request often gets a proper reply (#342). A
+/// missing list is never taken as empty: that would drop people and decisions without a
+/// trace.
+fn read_in_halves(err: &ProviderError) -> bool {
+    matches!(
+        err.kind,
+        ErrorKind::Truncated | ErrorKind::SchemaMismatch | ErrorKind::InvalidJson
+    )
+}
+
+/// A reply that is still not the JSON asked for after `halvings` halvings, with a
+/// detail that names the step; a reply still cut, as [`still_cut`]. Other errors are
+/// left as they are.
+fn still_bad(step: &str, halvings: u32, err: ProviderError) -> ProviderError {
+    if !matches!(err.kind, ErrorKind::SchemaMismatch | ErrorKind::InvalidJson) {
+        return still_cut(step, err);
+    }
+    let detail = if halvings == 0 {
+        format!("the {step} reply is not the JSON asked for: {}", err.detail)
+    } else {
+        format!(
+            "the {step} reply is still not the JSON asked for after halving the request {halvings} times: {}",
+            err.detail
+        )
+    };
+    ProviderError { detail, ..err }
+}
 
 /// A reply still cut at the output limit after the client's raises, and after any
 /// halving, with a detail that names the step: the job fails for good with `truncated`
@@ -137,6 +173,20 @@ pub(crate) fn still_cut(step: &str, err: ProviderError) -> ProviderError {
         err.detail
     );
     ProviderError { detail, ..err }
+}
+
+/// Logs that a request whose reply was not the JSON asked for is read again in halves.
+/// Only the step and the code: the detail of a check that reads the reply as a type may
+/// quote it, and the reply comes from the user's source.
+fn bad_reply_halved(step: &str, depth: u32, err: &ProviderError) {
+    if matches!(err.kind, ErrorKind::SchemaMismatch | ErrorKind::InvalidJson) {
+        crate::diagnostic!(
+            "INFO",
+            "the {step} reply was {} after the client's attempts; reading the request in halves (halving {})",
+            err.code(),
+            depth + 1
+        );
+    }
 }
 
 /// A project the source can be assigned to.
@@ -162,7 +212,8 @@ pub struct Curation {
     /// one request).
     pub parts: usize,
     /// Requests split in two because their reply was still cut at the output limit
-    /// after the client's raises: extraction parts and lists of filter candidates. After
+    /// after the client's raises, or still not the JSON asked for after its attempts:
+    /// extraction parts and lists of filter candidates. After
     /// a refusal as too long, those of the run cut short are counted too.
     pub halvings: u32,
     pub assignment: AssignmentProposal,
@@ -566,7 +617,8 @@ impl Run<'_> {
         Ok((reply, lines.to_vec()))
     }
 
-    /// The extraction of a part; halves of it if the reply is cut at the output limit.
+    /// The extraction of a part; halves of it if the reply is cut at the output limit, or
+    /// is still not the JSON asked for after the client's attempts ([`read_in_halves`]).
     fn extract(
         &self,
         header: &str,
@@ -576,19 +628,21 @@ impl Run<'_> {
     ) -> Result<Vec<(ExtractionReply, Vec<Line>)>, JobError> {
         self.stop()?;
         let user = prompt::source_user(header, &source::join(lines));
+        let step = Step::Extraction.as_str();
         match self.ask::<ExtractionReply>(Step::Extraction, user, output, &prompt::check_extraction)
         {
             Ok(reply) => Ok(vec![(reply, lines.to_vec())]),
-            Err(err) if err.kind == ErrorKind::Truncated && depth < MAX_HALVINGS => {
+            Err(err) if read_in_halves(&err) && depth < MAX_HALVINGS => {
                 let Some((first, second)) = split::halves(lines) else {
-                    return Err(still_cut(Step::Extraction.as_str(), err).into());
+                    return Err(still_bad(step, depth, err).into());
                 };
+                bad_reply_halved(step, depth, &err);
                 let output = self.halving(output, &err);
                 let mut replies = self.extract(header, &first, output, depth + 1)?;
                 replies.extend(self.extract(header, &second, output, depth + 1)?);
                 Ok(replies)
             }
-            Err(err) => Err(still_cut(Step::Extraction.as_str(), err).into()),
+            Err(err) => Err(still_bad(step, depth, err).into()),
         }
     }
 
@@ -624,7 +678,8 @@ impl Run<'_> {
     }
 
     /// The filter's verdicts on `checked` (indexes into `candidates`), in order; on
-    /// halves of the list if the reply is cut at the output limit.
+    /// halves of the list if the reply is cut at the output limit, or is still not the
+    /// JSON asked for after the client's attempts ([`read_in_halves`]).
     fn judge(
         &self,
         header: &str,
@@ -704,12 +759,9 @@ impl Run<'_> {
                     })
                     .collect())
             }
-            Err(err)
-                if err.kind == ErrorKind::Truncated
-                    && depth < MAX_HALVINGS
-                    && checked.len() > 1 =>
-            {
+            Err(err) if read_in_halves(&err) && depth < MAX_HALVINGS && checked.len() > 1 => {
                 let (first, second) = checked.split_at(checked.len() / 2);
+                bad_reply_halved(Step::Filter.as_str(), depth, &err);
                 let output = self.halving(output, &err);
                 let mut verdicts =
                     self.judge(header, lines, candidates, first, output, depth + 1)?;
@@ -723,7 +775,7 @@ impl Run<'_> {
                 )?);
                 Ok(verdicts)
             }
-            Err(err) => Err(still_cut(Step::Filter.as_str(), err).into()),
+            Err(err) => Err(still_bad(Step::Filter.as_str(), depth, err).into()),
         }
     }
 

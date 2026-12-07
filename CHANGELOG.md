@@ -34,6 +34,16 @@ release ([releasing](docs/development/releasing.md)).
   enough; it asks you nothing, and every move can be undone from the item's history.
   Libraries already in that state are fixed the same way, without an upgrade.
 
+- The reading of a long meeting no longer fails when a cheaper model answers one part of
+  it in the wrong shape ([#342](https://github.com/lorenzotricaricoo/Trama/issues/342)).
+  In the evaluation with Claude Haiku, about one reading of a long meeting in four failed
+  this way. The curator now
+  reads that part again in two halves, as it already did for a reply cut short, and asks
+  again with the expected shape spelled out in the request; a list the model wrote as
+  text is read as the list. Nothing missing is taken as "nothing found". If a part still
+  fails, *Try again* pays only for that part and those not read yet, not for the whole
+  meeting again.
+
 ## [0.2.7] - 2026-12-07
 
 A patch release that lets Claude read your library: a first version of the connection

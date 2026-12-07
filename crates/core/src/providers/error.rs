@@ -87,8 +87,9 @@ pub mod error_code {
 
     /// The codes of a bad reply to a structured call: empty, not JSON, off the schema, or
     /// degenerate (matched the schema but was empty or placeholder text). The source of
-    /// truth for "bad content" used by [`super::ProviderError::is_bad_content`] and
-    /// [`super::bad_content_is_final`]: adding a kind here covers both.
+    /// truth for "bad content" used by [`super::ProviderError::is_bad_content`],
+    /// [`super::bad_content_is_final`] and the curator's kept replies, which a job failed
+    /// on one of these keeps for a retry (#342): adding a kind here covers all three.
     pub const BAD_CONTENT: &[&str] = &[
         EMPTY_REPLY,
         INVALID_JSON,

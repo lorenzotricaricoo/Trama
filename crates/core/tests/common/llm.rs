@@ -101,12 +101,49 @@ pub fn chat(content: &Value) -> Reply {
     chat_reply("m", &content.to_string(), "stop", 400, 80)
 }
 
-/// The schema a request asks for, without the `curator_` prefix.
+/// The schema a request asks for, without the `curator_` prefix. A request that carries
+/// the schema in its prompt instead (a JSON object or plain request: after a refusal, or
+/// after a reply off the schema, #342) is named by the curator schema it carries; empty
+/// for another.
 pub fn step(request: &Recorded) -> String {
-    request.json()["response_format"]["json_schema"]["name"]
+    let body = request.json();
+    if let Some(name) = body["response_format"]["json_schema"]["name"].as_str() {
+        return name.trim_start_matches("curator_").to_owned();
+    }
+    let Some(schema) = body["messages"]
+        .as_array()
+        .and_then(|messages| messages.last())
+        .and_then(|last| last["content"].as_str())
+        .and_then(|content| content.split_once("following this JSON schema:\n"))
+        .and_then(|(_, schema)| serde_json::from_str::<Value>(schema).ok())
+    else {
+        return String::new();
+    };
+    let has = |key: &str| schema["properties"].get(key).is_some();
+    let name = if has("open_questions") {
+        "extraction"
+    } else if has("assignments") {
+        "assignment"
+    } else if has("actions") && has("requirements") {
+        "filter"
+    } else if has("links") {
+        "linking"
+    } else if has("groups") {
+        "copies"
+    } else if has("verdicts") {
+        "maintenance"
+    } else {
+        ""
+    };
+    name.to_owned()
+}
+
+/// The response format a request asks for: `json_schema`, `json_object`, or empty for a
+/// plain request.
+pub fn format(request: &Recorded) -> String {
+    request.json()["response_format"]["type"]
         .as_str()
         .unwrap_or_default()
-        .trim_start_matches("curator_")
         .to_owned()
 }
 

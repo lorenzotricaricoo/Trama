@@ -107,12 +107,17 @@ impl Asker<'_> {
 
     /// The output limit for the halves of a request whose reply `err` was still cut, and
     /// one more halving counted, unless the cut was kept by an earlier run, which paid
-    /// for it and counted it.
+    /// for it and counted it. The halves of a request whose reply was not the JSON asked
+    /// for (#342) keep its output limit and raises: they need less room, not more.
     pub(crate) fn halving(&self, output: OutputLimit, err: &ProviderError) -> OutputLimit {
         if !err.detail.starts_with(CUT_IN_AN_EARLIER_RUN) {
             self.halvings.set(self.halvings.get() + 1);
         }
-        output.for_halves(err)
+        if err.kind == ErrorKind::Truncated {
+            output.for_halves(err)
+        } else {
+            output
+        }
     }
 }
 
