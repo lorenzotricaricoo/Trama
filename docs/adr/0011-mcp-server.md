@@ -199,13 +199,22 @@ their tests on one Mac; the app was not run.
   the queries together 87% and 92%, at about 22 results to read per question, more
   than 80% of them noise. What no form finds is mostly who owns an action and what
   role a person has: neither is in what the index holds, and they are questions for
-  `person` and `project_brief`, not for `search`. **Not checked:** a second round, in
-  which the agent reads the results and searches again, and whether a model answers
-  right from what it reads. The numbers do not decide whether `task_brief` needs
-  vectors. The `search` tool of the prototype still asks for every word of the query,
-  the form that finds least. A harness to measure both things, with an agent in front
-  of the tools and both forms of `search`, is in a draft
-  ([#326](https://github.com/lorenzotricaricoo/Trama/pull/326)); no run was made.
+  `person` and `project_brief`, not for `search`. A second round, in which the agent
+  reads the results and searches again, and whether a model answers right from what it
+  reads, were then measured with an agent in front of the tools
+  ([#326](https://github.com/lorenzotricaricoo/Trama/pull/326)), one run each on
+  7 December 2026, the answers judged by Claude Sonnet 5.5 where a check without a model
+  could not decide. With the `search` of the prototype, which asks for every word of the
+  query, Haiku answers 37 of the 39 questions right and Sonnet 35 of 38 (one timed
+  out); with any word Haiku answers 34. The agent searches more than once with its own
+  words (83 searches for 39 questions) and reads 95% of what the answers need; on the 6
+  questions with no answer every run says it does not know. The questions about who
+  owns an action are answered right, through the action or through `person`. With one
+  run each, 37 against 34 is within what a second run could reverse: the numbers give
+  no reason to change the form of `search`, or to put owner and role in the index, now.
+  The library is synthetic and holds the knowledge as the truth words it, not as the
+  curator would: the numbers do not decide whether `task_brief` needs vectors on a real
+  library.
 
 A security review of the prototype (in #304) found two things to fix before the setting
 is turned on, both fixed there: `api.json` in the library folder made "Delete the library"
