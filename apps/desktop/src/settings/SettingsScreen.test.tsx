@@ -177,7 +177,7 @@ afterEach(() => {
 });
 
 describe('SettingsScreen', () => {
-  it('shows the phase 1 sections and hides Claude (MCP)', async () => {
+  it('shows the sections, without Claude (MCP) where agents cannot read the library', async () => {
     mockShell();
     const user = renderSettings();
     const tabs = within(await sections()).getAllByRole('tab');

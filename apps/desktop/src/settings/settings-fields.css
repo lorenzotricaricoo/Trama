@@ -309,6 +309,12 @@
   cursor: text;
 }
 
+/* A command to copy: all of it shows, broken anywhere, since a cut path would be wrong. */
+.set-pathbox-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Starting over: two rows under the library's folder, and what goes and what stays */
 
 .set-start-over {
