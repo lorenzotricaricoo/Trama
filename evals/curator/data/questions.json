@@ -1,0 +1,269 @@
+{
+  "_comment": "Questions an AI agent could ask about the synthetic sources (#287). Everything here is invented, like the sources. 'expect.items' are item ids of the truth: decisions and actions by their id (S19-d2, S12-a4), requirements and open questions by their 1-based position in the source's truth list, optional items included (S03-r1 is the first entry of 'requirements' in truth/S03.json, S03-q1 the first of 'open_questions'). The items are the ones the curator keeps: an action that closes or updates an earlier one is not an item of its own. 'expect.people' are names of the truth, 'expect.projects' ids of projects.json, 'expect.sources' sources that answer the question and hold no item for it; the sources of the expected items are expected too. 'unanswerable' questions expect nothing, and 'absent' lists words that no source contains. 'paraphrase' questions say what 'paraphrase_of' says with few of the words of the source. Checked by 'evaluate.py validate' and by crates/core/tests/search_eval.rs.",
+  "questions": [
+    {
+      "id": "Q01",
+      "question": "Dopo quante ore scade il magic link?",
+      "kind": "fact",
+      "expect": {"items": ["S19-d2"]}
+    },
+    {
+      "id": "Q02",
+      "question": "Quanto è il budget del kit di benvenuto per ogni neoassunto?",
+      "kind": "fact",
+      "expect": {"items": ["S13-d1"]}
+    },
+    {
+      "id": "Q03",
+      "question": "Quanto tempo stimava Marco Bellini per il pilota del portale?",
+      "kind": "fact",
+      "expect": {"sources": ["S07"]},
+      "note": "Said in the transcript (about eight weeks, staging included), recorded by no item."
+    },
+    {
+      "id": "Q04",
+      "question": "Entro che ora devono essere aggiornati i report vendite?",
+      "kind": "fact",
+      "expect": {"items": ["S03-r1"]}
+    },
+    {
+      "id": "Q05",
+      "question": "Why did we move push notifications to a new provider?",
+      "kind": "fact",
+      "expect": {"items": ["S24-d1"]},
+      "note": "The decision is an item; the reason (the old provider doubled its price) is only in the transcript."
+    },
+    {
+      "id": "Q06",
+      "question": "Cosa è stato deciso sulle notifiche push dell'app Ghianda?",
+      "kind": "decision",
+      "expect": {"items": ["S12-d1", "S24-d1"]}
+    },
+    {
+      "id": "Q07",
+      "question": "Come integriamo le casse dei negozi con l'app Ghianda, con il file batch o con le API?",
+      "kind": "decision",
+      "expect": {"items": ["S15-d1"]}
+    },
+    {
+      "id": "Q08",
+      "question": "Come si gestiscono i permessi sulla nuova piattaforma dati di Marea?",
+      "kind": "decision",
+      "expect": {"items": ["S22-d5"]}
+    },
+    {
+      "id": "Q09",
+      "question": "Quando parte il rilascio generale del portale ai clienti?",
+      "kind": "decision",
+      "expect": {"items": ["S23-d1"]}
+    },
+    {
+      "id": "Q10",
+      "question": "Quando è previsto il freeze dei report legacy di Marea?",
+      "kind": "change_over_time",
+      "expect": {"items": ["S22-d4", "S10-d1", "S03-d2"]},
+      "note": "First 1 November, then 15 November, finally 1 December."
+    },
+    {
+      "id": "Q11",
+      "question": "Come è cambiata la decisione sul login del portale Faro?",
+      "kind": "change_over_time",
+      "expect": {"items": ["S01-d1", "S07-d1"]},
+      "note": "SSO at the kickoff, then email and magic link for the pilot."
+    },
+    {
+      "id": "Q12",
+      "question": "Quanti clienti coinvolge il pilota del portale Faro?",
+      "kind": "change_over_time",
+      "expect": {"items": ["S19-d1", "S01-d2"]},
+      "note": "Twenty, then thirty."
+    },
+    {
+      "id": "Q13",
+      "question": "Per quanto tempo il buddy segue il neoassunto?",
+      "kind": "change_over_time",
+      "expect": {"items": ["S20-d1", "S06-d1"]},
+      "note": "The first month, then three months."
+    },
+    {
+      "id": "Q14",
+      "question": "In quali lingue sarà disponibile il portale nel pilota?",
+      "kind": "change_over_time",
+      "expect": {"items": ["S18-d1", "S09-r5"]},
+      "note": "The requirement asks for Italian, English and German; German moved to phase two."
+    },
+    {
+      "id": "Q15",
+      "question": "Come funziona oggi la raccolta dei punti nell'app dei forni?",
+      "kind": "change_over_time",
+      "expect": {"items": ["S21-d1", "S04-d1"]},
+      "note": "One point per euro, then one point per two euros with a welcome bonus."
+    },
+    {
+      "id": "Q16",
+      "question": "Qual è il primo giorno degli ingressi di gennaio?",
+      "kind": "change_over_time",
+      "expect": {"items": ["S25-d5"]},
+      "note": "Moved from Monday 11 to Wednesday 13 inside one meeting."
+    },
+    {
+      "id": "Q17",
+      "question": "Chi deve creare il service account sulla nuova piattaforma dati?",
+      "kind": "owner",
+      "expect": {"items": ["S03-a2"], "people": ["Tommaso Rinaldi"]},
+      "note": "Closed later, in S17."
+    },
+    {
+      "id": "Q18",
+      "question": "Chi manda la documentazione tecnica dell'SSO di Approdo?",
+      "kind": "owner",
+      "expect": {"items": ["S25-a10"], "people": ["Federico"]}
+    },
+    {
+      "id": "Q19",
+      "question": "Chi si occupa di preparare i laptop per i neoassunti?",
+      "kind": "owner",
+      "expect": {"items": ["S17-a3"], "people": ["Tommaso Rinaldi"]}
+    },
+    {
+      "id": "Q20",
+      "question": "Cosa deve fare Marco Ricci entro metà dicembre?",
+      "kind": "owner",
+      "expect": {"items": ["S22-a7"], "people": ["Marco Ricci"]}
+    },
+    {
+      "id": "Q21",
+      "question": "Chi manda l'invito al portale ai clienti del rilascio generale?",
+      "kind": "owner",
+      "expect": {"items": ["S23-d6", "S19-q1"]},
+      "note": "An open question in S19, answered in S23."
+    },
+    {
+      "id": "Q22",
+      "question": "Quali sono i rate limit delle API delle casse?",
+      "kind": "open_question",
+      "expect": {"items": ["S15-q1"]}
+    },
+    {
+      "id": "Q23",
+      "question": "Chi è l'owner dei dati di magazzino?",
+      "kind": "open_question",
+      "expect": {"items": ["S03-q1", "S22-d3"], "people": ["Luca Galli"]},
+      "note": "Open in S03, answered by a decision in S22."
+    },
+    {
+      "id": "Q24",
+      "question": "Chi paga viaggio e albergo della prima settimana in sede per chi lavora da remoto?",
+      "kind": "open_question",
+      "expect": {"items": ["S25-q1"]}
+    },
+    {
+      "id": "Q25",
+      "question": "Does the Android app need changes for the new push provider?",
+      "kind": "open_question",
+      "expect": {"items": ["S24-q1"]}
+    },
+    {
+      "id": "Q26",
+      "question": "Chi è Kevin Walsh?",
+      "kind": "person",
+      "expect": {"people": ["Kevin Walsh"], "items": ["S21-a7"]},
+      "note": "S15-a1, his earlier action, is closed by S21-a5: what he still owes is S21-a7."
+    },
+    {
+      "id": "Q27",
+      "question": "Chi è Luca Galli?",
+      "kind": "person",
+      "expect": {"people": ["Luca Galli"], "items": ["S22-d3", "S22-a5"]}
+    },
+    {
+      "id": "Q28",
+      "question": "Chi segue l'IT di Valmora?",
+      "kind": "person",
+      "expect": {"people": ["Elena Sartori"], "sources": ["S01"]},
+      "note": "The role of a person is not part of what search reads."
+    },
+    {
+      "id": "Q29",
+      "question": "I colleghi che si collegano da casa devono presentarsi in ufficio all'inizio?",
+      "kind": "paraphrase",
+      "paraphrase_of": "decision",
+      "expect": {"items": ["S25-d2"]}
+    },
+    {
+      "id": "Q30",
+      "question": "L'app regge quando in negozio manca il segnale?",
+      "kind": "paraphrase",
+      "paraphrase_of": "fact",
+      "expect": {"items": ["S12-r1", "S24-r1"]}
+    },
+    {
+      "id": "Q31",
+      "question": "Il fornitore può tenere le informazioni dei nostri dipendenti fuori dall'Europa?",
+      "kind": "paraphrase",
+      "paraphrase_of": "fact",
+      "expect": {"items": ["S25-r5"]}
+    },
+    {
+      "id": "Q32",
+      "question": "When do customers abroad get access to the product?",
+      "kind": "paraphrase",
+      "paraphrase_of": "decision",
+      "expect": {"items": ["S23-d1"]},
+      "note": "An English question about an Italian source: S23-d1 says that the foreign customers come in January (\"gli esteri a gennaio\")."
+    },
+    {
+      "id": "Q33",
+      "question": "Quanto tempo passa tra il pagamento alla cassa e l'aggiornamento del saldo fedeltà?",
+      "kind": "paraphrase",
+      "paraphrase_of": "fact",
+      "expect": {"items": ["S15-r1"]}
+    },
+    {
+      "id": "Q34",
+      "question": "Quale fornitore cloud ospita la nuova piattaforma dati di Marea?",
+      "kind": "unanswerable",
+      "expect": {},
+      "absent": ["aws", "azure"]
+    },
+    {
+      "id": "Q35",
+      "question": "Qual è lo stipendio di Davide Longo?",
+      "kind": "unanswerable",
+      "expect": {},
+      "absent": ["stipendio", "salario"],
+      "note": "The person exists; the answer does not."
+    },
+    {
+      "id": "Q36",
+      "question": "Chi è il CEO di Tessiture Valmora?",
+      "kind": "unanswerable",
+      "expect": {},
+      "absent": ["ceo"]
+    },
+    {
+      "id": "Q37",
+      "question": "What is the price of the new push provider?",
+      "kind": "unanswerable",
+      "expect": {},
+      "absent": ["dollar"],
+      "note": "S24 says the old provider doubled its price and the new one is cheaper, with no figure."
+    },
+    {
+      "id": "Q38",
+      "question": "Quanto costa una licenza di Approdo per ogni utente?",
+      "kind": "unanswerable",
+      "expect": {},
+      "absent": ["listino"],
+      "note": "S25 says the price is per active new hire and the quote is still to come, with no figure."
+    },
+    {
+      "id": "Q39",
+      "question": "Come si chiama il corriere estero?",
+      "kind": "unanswerable",
+      "expect": {},
+      "absent": ["dhl", "gls", "brt"],
+      "note": "Never named in the sources."
+    }
+  ]
+}

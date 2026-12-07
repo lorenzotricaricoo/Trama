@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))  # `python3 -I` does not add the script directory
 
-from curator_eval import dataset, estimate, pages, runner, scoring  # noqa: E402
+from curator_eval import dataset, estimate, pages, questions, runner, scoring  # noqa: E402
 from curator_eval import pairs as pair_scoring  # noqa: E402
 from curator_eval.mock import MockClient  # noqa: E402
 from curator_eval.prompts import TASKS, PromptKit  # noqa: E402
@@ -81,6 +81,8 @@ def cmd_validate(args):
     page_cases = pages.load_cases(DATA)
     problems += pages.validate(page_cases)
     print(f"page cases: {len(page_cases)}")
+    problems += questions.validate(DATA)
+    print(f"search questions: {len(questions.load_questions(DATA))}")
     st = dataset.stats(DATA)
     print(json.dumps(st, indent=2, ensure_ascii=False))
     if problems:

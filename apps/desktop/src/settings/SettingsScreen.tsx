@@ -18,6 +18,7 @@ import {
   WaveformIcon,
   type Icon,
 } from '../ui/icons';
+import { AgentsSection } from './AgentsSection';
 import { AppearanceSection } from './AppearanceSection';
 import { api, errorCode, type AppSettings, type LibrarySettings } from './api';
 import { DataSection } from './DataSection';
@@ -49,8 +50,11 @@ interface SectionDef {
   phase: 1 | 2 | 3;
 }
 
-/** The phase this build ships; the Claude (MCP) section arrives with phase 3. */
-const CURRENT_PHASE = 2;
+/**
+ * The phase this build ships. Phase 3 brings the Claude (MCP) section, which shows only
+ * where agents can read the library (`agent_server`).
+ */
+const CURRENT_PHASE = 3;
 
 const SECTIONS: readonly SectionDef[] = [
   { id: 'profile', label: 'settings-section-profile', icon: UserCircleIcon, phase: 2 },
@@ -81,7 +85,7 @@ const NO_JOBS: readonly Job[] = [];
 
 /**
  * Settings: profile, providers and models, transcription, recording, data and privacy,
- * appearance, general. Above the sections, while the core works in the background, the
+ * appearance, Claude (MCP) where agents can read the library, general. Above the sections, while the core works in the background, the
  * jobs the user can stop, with *Cancel* (#200).
  */
 export function SettingsScreen({ jobs = NO_JOBS }: { jobs?: readonly Job[] } = {}) {
@@ -105,6 +109,10 @@ export function SettingsScreen({ jobs = NO_JOBS }: { jobs?: readonly Job[] } = {
     setApp(settings.data[0]);
     setLibrary(settings.data[1]);
   }
+  // Where agents can read the library (not on Windows yet): the Claude section shows then.
+  const agentServer = useCoreQuery(() => api.agentServer(), [], { kinds: READ_ONCE });
+  const server = agentServer.data ?? null;
+  const sections = VISIBLE_SECTIONS.filter((section) => section.id !== 'claude' || server !== null);
   const loadError =
     settings.status === 'failed' && (app === null || library === null)
       ? errorCode(settings.error)
@@ -167,7 +175,7 @@ export function SettingsScreen({ jobs = NO_JOBS }: { jobs?: readonly Job[] } = {
         <motion.div variants={rise} className="set-body">
           <Tabs orientation="vertical" className="set-tabs">
             <TabList aria-label={t('settings-sections')} className="set-tablist">
-              {VISIBLE_SECTIONS.map(({ id, label, icon: SectionIcon }) => (
+              {sections.map(({ id, label, icon: SectionIcon }) => (
                 <Tab key={id} id={id} className="set-tab">
                   <SectionIcon aria-hidden className="set-tab-ic" />
                   <span>{t(label)}</span>
@@ -192,6 +200,11 @@ export function SettingsScreen({ jobs = NO_JOBS }: { jobs?: readonly Job[] } = {
             <TabPanel id="appearance" className="set-panel">
               <AppearanceSection app={app} onApp={setApp} />
             </TabPanel>
+            {server !== null && (
+              <TabPanel id="claude" className="set-panel">
+                <AgentsSection app={app} onApp={setApp} server={server} />
+              </TabPanel>
+            )}
             <TabPanel id="general" className="set-panel">
               <GeneralSection app={app} onApp={setApp} />
             </TabPanel>

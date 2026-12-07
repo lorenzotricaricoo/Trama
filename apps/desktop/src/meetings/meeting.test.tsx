@@ -129,7 +129,7 @@ function show(jobs: Job[] = []) {
   const onNotice = vi.fn();
   render(
     <I18nProvider locale="en">
-      <MeetingScreen meetingId={MEETING_ID} jobs={jobs} onNotice={onNotice} />
+      <MeetingScreen meetingId={MEETING_ID} jobs={jobs} onNotice={onNotice} onTrash={vi.fn()} />
     </I18nProvider>,
   );
   return { user, onNotice };
@@ -428,6 +428,7 @@ function showLinked() {
     onNotice: vi.fn(),
     onOpenProject: vi.fn(),
     onOpenPerson: vi.fn(),
+    onTrash: vi.fn(),
   };
   render(
     <I18nProvider locale="en">
@@ -454,7 +455,7 @@ describe('Meeting page: when it cannot be read', () => {
     const onNotice = vi.fn();
     const view = (next: Job[]) => (
       <I18nProvider locale="en">
-        <MeetingScreen meetingId={MEETING_ID} jobs={next} onNotice={onNotice} />
+        <MeetingScreen meetingId={MEETING_ID} jobs={next} onNotice={onNotice} onTrash={vi.fn()} />
       </I18nProvider>
     );
     const { rerender } = render(view(jobs));
@@ -640,7 +641,7 @@ describe('Meeting page: cancelling a job (#200)', () => {
     const user = userEvent.setup();
     const page = (list: Job[]) => (
       <I18nProvider locale="en">
-        <MeetingScreen meetingId={MEETING_ID} jobs={list} onNotice={vi.fn()} />
+        <MeetingScreen meetingId={MEETING_ID} jobs={list} onNotice={vi.fn()} onTrash={vi.fn()} />
       </I18nProvider>
     );
     const { rerender } = render(page(jobs));

@@ -19,6 +19,7 @@ const appSettings: AppSettings = {
   reduceTransparency: false,
   reduceMotion: true,
   notifyDoubts: true,
+  agentsReadLibrary: false,
   microphone: null,
   globalShortcut: 'Alt+Super+KeyR',
   defaultGlobalShortcut: 'Alt+Super+KeyR',

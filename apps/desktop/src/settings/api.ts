@@ -1,5 +1,6 @@
 import {
   commands,
+  type AgentServerPayload,
   type AppSettingsPayload,
   type BudgetPayload,
   type HeldAudioPayload,
@@ -40,6 +41,8 @@ export type {
 } from '../bindings';
 
 export type AppSettings = AppSettingsPayload;
+/** Where `trama-mcp` is, for the line that adds it to an MCP client. */
+export type AgentServer = AgentServerPayload;
 export type LibrarySettings = LibrarySettingsPayload;
 /** What a retention setting would delete of the audio that exists now. */
 export type RetentionImpact = RetentionImpactPayload;
@@ -100,6 +103,10 @@ export const api = {
   setReduceTransparency: (enabled: boolean) => commands.setReduceTransparency(enabled),
   setReduceMotion: (enabled: boolean) => commands.setReduceMotion(enabled),
   setNotifyDoubts: (enabled: boolean) => commands.setNotifyDoubts(enabled),
+  /** Rejects with `local_api_failed` when agents can't be let in: the setting stays off. */
+  setAgentsReadLibrary: (enabled: boolean) => commands.setAgentsReadLibrary(enabled),
+  /** `null` where agents can't read the library on this platform (Windows for now). */
+  agentServer: () => commands.agentServer(),
   setMicrophone: (device: string | null) => commands.setMicrophone(device),
   setGlobalShortcut: (shortcut: string) => commands.setGlobalShortcut(shortcut),
   openAtLogin: () => commands.openAtLogin(),

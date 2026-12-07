@@ -86,9 +86,9 @@ export function Screen({
   projects: Projects;
   onSetup?: (step: Step) => void;
   /** Moves a source to the trash, with *Undo*. */
-  onTrash?: MoveToTrash;
+  onTrash: MoveToTrash;
 }) {
-  const fromPage = onTrash ? trashFromPage(nav, onTrash) : undefined;
+  const fromPage = trashFromPage(nav, onTrash);
   switch (id) {
     case 'home':
       return (

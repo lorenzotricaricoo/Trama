@@ -52,8 +52,10 @@ The version is written in three places, and `npm run bundle` stops if they diffe
    npm run bundle
    ```
 
-   The script prints the version, the signing certificate, the designated requirement
-   and the SHA-256 of the `.dmg`. The designated requirement must be the same as the
+   The script builds `trama-mcp` first and ships it in the app as
+   `Contents/MacOS/trama-mcp` ([MCP server](mcp.md#in-the-bundle)). It prints the
+   version, the signing certificate, the designated requirement, the SHA-256 of the
+   `.dmg` and the path of the MCP server. The designated requirement must be the same as the
    previous release's, or macOS will ask for the audio permissions again.
 
    A release links only the pinned sherpa-onnx libraries, whose checksums
@@ -187,6 +189,14 @@ does not have yet is skipped.
 - [ ] Settings › Data and privacy › Diagnostic logs shows `~/Library/Logs/Trama`
       (`Trama Dev` for the development build); *Show in Finder* opens it, and today's
       `trama-YYYY-MM-DD.log` has lines with ids and codes only.
+
+**Agents (MCP)** (from phase 3)
+
+- [ ] `Trama.app/Contents/MacOS/trama-mcp` is there, and the script printed it.
+- [ ] Settings › Claude (MCP): *Let agents read this library* is off on a new install;
+      turned on, the copied line (`claude mcp add trama -- …/Trama.app/Contents/MacOS/trama-mcp`)
+      adds the server to Claude Code, and `list_projects` answers; turned off, the tools say
+      Trama is not running.
 
 **Appearance**
 

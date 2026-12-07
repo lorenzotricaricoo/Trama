@@ -37,6 +37,7 @@ macro_rules! ts_union {
     };
 }
 
+pub mod api;
 pub mod capture;
 pub mod config;
 pub mod curator;

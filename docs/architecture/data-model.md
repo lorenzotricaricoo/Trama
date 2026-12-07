@@ -654,7 +654,7 @@ erDiagram
   overview can't be read is the code `storage`. `crates/core/tests/views.rs` pins every
   payload on a fixture with merged, removed, archived, trashed, confident and less
   certain records. The doubt cards are a view too (`doubts`, pinned by
-  `tests/views_doubts.rs`); answering a doubt or taking the answer back
+  `tests/views_doubts/`); answering a doubt or taking the answer back
   (`knowledge::doubts::{answer, unanswer}`) returns the ids of every doubt it touched,
   the one answered and those answered with it; each card names the waiting doubts an
   answer to it settles too (`together`), so the screen sets them aside while the answer
@@ -1316,5 +1316,5 @@ provider that fails and echoes what it was sent) and checks, word by word, that 
 of four or more letters from the fixtures (sources, titles, project and person names,
 quotes), the key or the reply reached it, apart from a short allowlist of words the log
 uses itself (`curator_job.rs`); the maintenance pass has the same check
-(`maintenance.rs`). Settings › Data and privacy › Diagnostic logs shows
+(`tests/maintenance/`). Settings › Data and privacy › Diagnostic logs shows
 the folder, with *Show in Finder*.

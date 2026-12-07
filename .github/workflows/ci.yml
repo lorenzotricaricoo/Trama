@@ -141,7 +141,8 @@ jobs:
 
   # Quality gate of the curator's prompts (ADR 0009): dataset checks, unit tests and
   # a run against the mock provider. Standard library only, no network, no secrets,
-  # a few seconds, so it runs on every pull request. Not a required check.
+  # a few seconds, so it runs on every pull request. A required check of the `Protect main`
+  # ruleset.
   curator-eval:
     name: Curator eval
     runs-on: ubuntu-latest

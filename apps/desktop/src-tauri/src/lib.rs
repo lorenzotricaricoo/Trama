@@ -4,6 +4,7 @@
 //! belongs to the core library (principle A1).
 
 mod activity;
+mod agent_server;
 mod background;
 mod backlog;
 mod command;
@@ -13,6 +14,8 @@ mod history;
 mod home;
 mod jobs;
 mod knowledge;
+#[cfg(unix)]
+mod local_api;
 mod meetings;
 mod menu;
 mod models;
@@ -324,6 +327,8 @@ macro_rules! commands {
             settings::set_reduce_transparency,
             settings::set_reduce_motion,
             settings::set_notify_doubts,
+            settings::set_agents_read_library<Wry>,
+            agent_server::agent_server<Wry>,
             settings::set_microphone,
             settings::set_global_shortcut<Wry>,
             settings::input_devices,
@@ -544,6 +549,14 @@ pub fn run() {
                 }
                 app.manage(core);
             }
+            #[cfg(unix)]
+            {
+                // A file left by a crash points to a socket nobody answers.
+                local_api::remove_stale(&app.state::<settings::Settings>().open_library);
+                app.manage(local_api::Listener::default());
+                // When it cannot start, the setting is turned off (and logged).
+                let _ = local_api::apply_or_turn_off(app.handle());
+            }
             app.manage(models::start(app.handle())?);
             app.manage(onboarding::Permissions::from_env());
             let shortcut = app
@@ -574,6 +587,9 @@ pub fn run() {
             }
             if let RunEvent::Exit = event {
                 activity::stop(app);
+                // The socket and `api.json` go first: agents are told Trama is not running.
+                #[cfg(unix)]
+                local_api::stop(app);
                 // Before the runner stops, so the transcription is queued for next time.
                 recording::stop_on_exit(app);
                 if let Some(core) = app.try_state::<jobs::Core>() {
