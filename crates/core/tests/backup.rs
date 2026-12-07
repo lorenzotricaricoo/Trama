@@ -14,8 +14,11 @@ use trama_core::storage::backup::{
 };
 use trama_core::storage::*;
 
-/// The schema version the old library of these tests was written with.
-const OLD_SCHEMA: u32 = SCHEMA_VERSION - 1;
+/// The schema version the old library of these tests was written with: the one its
+/// migrations reach, whatever this build's is, so a new migration does not move it.
+const OLD_SCHEMA: u32 = OLD_MIGRATIONS.len() as u32;
+// The old library must need a migration.
+const _: () = assert!(OLD_SCHEMA < SCHEMA_VERSION);
 
 /// The migration scripts of the old schema, as the earlier release ran them.
 const OLD_MIGRATIONS: &[&str] = &[
@@ -36,7 +39,6 @@ const OLD_MIGRATIONS: &[&str] = &[
 /// A library folder whose database an earlier release wrote, at [`OLD_SCHEMA`], with one
 /// setting in it.
 fn old_library() -> TempDir {
-    assert_eq!(OLD_MIGRATIONS.len() as u32, OLD_SCHEMA);
     let dir = TempDir::new().unwrap();
     let conn = rusqlite::Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
     conn.pragma_update(None, "journal_mode", "WAL").unwrap();
