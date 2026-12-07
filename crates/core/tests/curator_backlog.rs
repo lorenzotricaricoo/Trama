@@ -1392,8 +1392,12 @@ fn a_source_trashed_once_its_job_is_claimed_is_read_once_restored() {
                 setup.clock.advance(MINUTE);
             }
             let source = series_source(&setup, kind, 1);
+            // Queued before the runner starts: its sweep then finds the job there and
+            // queues none of its own. Queued after, the job would be left to the thread
+            // that goes first, the worker or this one: a worker that claimed the sweep's
+            // job first has trashed the source by then (#323).
+            setup.lib().enqueue_job(JobKind::Curate, source).unwrap();
             let (runner, events) = setup.start_trashing_when_claimed(source);
-            runner.enqueue(JobKind::Curate, source).unwrap();
             let job = curation_settles(&events, source);
             assert_eq!(job.state, JobState::Queued, "{case}");
             assert_eq!(
@@ -1492,8 +1496,9 @@ fn a_source_trashed_once_its_job_is_claimed_is_read_once_restored_after_a_clear(
     let server = MockServer::start_with(series);
     let (setup, _) = Setup::phase_1(&server, |_| Vec::new());
     let source = series_source(&setup, Kind::Meeting, 1);
+    // Queued before the runner starts, as in the test above (#323).
+    setup.lib().enqueue_job(JobKind::Curate, source).unwrap();
     let (runner, events) = setup.start_trashing_when_claimed(source);
-    runner.enqueue(JobKind::Curate, source).unwrap();
     curation_settles(&events, source);
     {
         let mut library = setup.lib();
