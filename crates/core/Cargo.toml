@@ -48,6 +48,11 @@ objc2-foundation = "0.3"
 screencapturekit = { version = "12", optional = true }
 security-framework = "3.7"
 
+# The local time zone, which macOS gives through Foundation (see `curator::job`). Already in
+# the tree through Tauri's dependencies.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+
 [features]
 # ScreenCaptureKit fallback for system audio, used only when the Core Audio process tap
 # cannot be created. Off by default: it links a Swift bridge (see build.rs).

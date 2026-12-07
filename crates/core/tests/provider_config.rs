@@ -11,8 +11,8 @@ use common::{MINUTE, library};
 use serde_json::json;
 use trama_core::providers::{self, ErrorKind, MemorySecrets, Message, Secret, SecretStore};
 use trama_core::storage::{
-    CatalogEntry, Library, ModelLimits, ModelTask, NewProvider, PROVIDER_KEY_SERVICE_PREFIX,
-    SCHEMA_VERSION, StorageError,
+    CatalogEntry, LOCK_FILE, Library, ModelLimits, ModelTask, NewProvider,
+    PROVIDER_KEY_SERVICE_PREFIX, SCHEMA_VERSION, StorageError,
 };
 
 const KEY: &str = "sk-live-do-not-store-9f8e7d";
@@ -270,12 +270,13 @@ fn several_providers_coexist() {
     );
 }
 
-/// Every file of the library, as bytes, to look for a secret.
+/// Every file of the library, as bytes, to look for a secret. The lock file stays empty,
+/// and Windows does not let anyone read it while the library holds it.
 fn library_bytes(library: &Library) -> Vec<u8> {
     let mut bytes = Vec::new();
     for entry in std::fs::read_dir(library.root()).unwrap() {
         let path = entry.unwrap().path();
-        if path.is_file() {
+        if path.is_file() && !path.ends_with(LOCK_FILE) {
             bytes.extend(std::fs::read(path).unwrap());
         }
     }

@@ -40,7 +40,13 @@ pub const ACCENTS: &[&str] = &[
 
 /// Global shortcut to start and stop recording until the user picks another: ⌥⌘R, the
 /// same keys as inside the app.
+#[cfg(target_os = "macos")]
 pub const DEFAULT_GLOBAL_SHORTCUT: &str = "Alt+Super+KeyR";
+
+/// Global shortcut to start and stop recording until the user picks another: Ctrl+Alt+R,
+/// the same keys as inside the app. Win+Alt+R belongs to the Xbox Game Bar on Windows.
+#[cfg(not(target_os = "macos"))]
+pub const DEFAULT_GLOBAL_SHORTCUT: &str = "Control+Alt+KeyR";
 
 /// The onboarding was finished, or skipped: it is not shown again at start.
 pub const ONBOARDING_DONE: &str = "done";
@@ -637,7 +643,8 @@ mod tests {
         config.reduce_motion = true;
         config.notify_doubts = false;
         config.agents_read_library = true;
-        config.library_dir = Some(PathBuf::from("/Volumes/Data/Trama"));
+        // An absolute path on every platform (`/Volumes/...` is not one on Windows).
+        config.library_dir = Some(dir.path().join("Data").join("Trama"));
         config.set_onboarding("permissions").unwrap();
         config.save(&path).unwrap();
         assert_eq!(AppConfig::load(&path).config, config);
