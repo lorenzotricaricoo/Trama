@@ -500,4 +500,48 @@ describe('weekStart', () => {
     const wednesday = new Date(2026, 10, 25, 15, 30);
     expect(weekStart('it', wednesday)).toBe(new Date(2026, 10, 23).getTime());
   });
+
+  /** `Intl.Locale` as an engine gives it: the week data in the shape the engine has. */
+  function engineWith(week: Record<string, unknown>) {
+    const real = Object.getOwnPropertyDescriptor(Intl, 'Locale');
+    class Locale {
+      constructor() {
+        Object.assign(this, week);
+      }
+    }
+    Object.defineProperty(Intl, 'Locale', { ...real, value: Locale });
+    return () => {
+      if (real) Object.defineProperty(Intl, 'Locale', real);
+    };
+  }
+
+  const wednesday = new Date(2026, 10, 25, 15, 30);
+  const SUNDAY = { firstDay: 7 };
+
+  it('reads the first day from the getWeekInfo method', () => {
+    const restore = engineWith({ getWeekInfo: () => SUNDAY });
+    try {
+      expect(weekStart('en', wednesday)).toBe(new Date(2026, 10, 22).getTime());
+    } finally {
+      restore();
+    }
+  });
+
+  it('reads the first day from the weekInfo property of an engine without the method', () => {
+    const restore = engineWith({ weekInfo: SUNDAY });
+    try {
+      expect(weekStart('en', wednesday)).toBe(new Date(2026, 10, 22).getTime());
+    } finally {
+      restore();
+    }
+  });
+
+  it('keeps Monday when the engine has no week data', () => {
+    const restore = engineWith({});
+    try {
+      expect(weekStart('en', wednesday)).toBe(new Date(2026, 10, 23).getTime());
+    } finally {
+      restore();
+    }
+  });
 });

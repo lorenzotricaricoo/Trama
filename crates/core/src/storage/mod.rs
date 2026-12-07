@@ -241,8 +241,10 @@ impl Library {
         migrations::schema_version(&self.conn)
     }
 
-    /// Writes a consistent copy of the database to `dest`, which must not exist. Safe
-    /// while the library is in use; the audio folder is copied separately.
+    /// Test support, not used by the app: writes a consistent copy of the database to
+    /// `dest`, which must not exist. Safe while the library is in use; the audio folder
+    /// is copied separately.
+    #[doc(hidden)]
     pub fn backup_database(&self, dest: impl AsRef<Path>) -> Result<()> {
         let dest = dest.as_ref();
         let dest = dest

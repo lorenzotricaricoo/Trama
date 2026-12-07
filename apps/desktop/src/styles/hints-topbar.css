@@ -1,0 +1,219 @@
+/* ---------- Keyboard hints and tooltips */
+
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--kbg);
+  color: var(--kink);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  transition: opacity var(--d2);
+}
+
+.hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--tip);
+  color: var(--tip-ink);
+  font: 500 12px/1.3 var(--font);
+  white-space: nowrap;
+  box-shadow: 0 6px 18px oklch(0 0 0 / 0.28);
+}
+
+.hint-kbd {
+  background: oklch(1 0 0 / 0.14);
+  color: inherit;
+}
+
+.hint[data-entering] {
+  animation: hint-in var(--d2) var(--e-out);
+}
+
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+
+.hint[data-placement='bottom'][data-entering] {
+  animation-name: hint-in-below;
+}
+
+@keyframes hint-in-below {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* ---------- Top bar of the sheet */
+
+.topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.topbar-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.topbar-end {
+  flex: 1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.icon-btn {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--mute);
+  font-size: 15px;
+  transition:
+    background-color var(--d2),
+    color var(--d2),
+    transform var(--d1) var(--e-out),
+    opacity var(--d2);
+}
+
+.icon-btn[data-hovered] {
+  background: var(--panel-2);
+  color: var(--ink);
+}
+
+.icon-btn[data-pressed] {
+  transform: scale(0.9);
+}
+
+.icon-btn[aria-disabled='true'] {
+  opacity: 0.3;
+  background: none;
+  color: var(--mute);
+}
+
+/* Background work */
+.job {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--mute);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* The curator's progress could not be read: said, with Try again. */
+.job-failed {
+  margin: 0;
+}
+
+.job-failed svg {
+  color: var(--acc-t);
+}
+
+.job-pulse {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--acc);
+  --pulse: oklch(0.8 var(--c) var(--h) / 0.55);
+  animation: pulse 1.6s var(--e-out) infinite;
+}
+
+.job-pulse-paused {
+  background: var(--mute);
+  animation: none;
+}
+
+.job-pct {
+  min-width: 30px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.bar {
+  position: relative;
+  display: block;
+  width: 80px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--acc);
+  transform-origin: left;
+  transition: transform var(--d4) var(--e-out);
+}
+
+.bar-live::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, oklch(1 0 0 / 0.6), transparent);
+  animation: shimmer 1.5s var(--e-io) infinite;
+}
+
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--pulse);
+  }
+  70% {
+    box-shadow: 0 0 0 7px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}

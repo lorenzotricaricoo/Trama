@@ -62,7 +62,7 @@ fakeCore(
           const id = `note-${core.notes.size + 1}`;
           core.notes.set(id, {
             body: String(args.body),
-            createdAt: Date.UTC(2026, 10, 27, 9, 30),
+            createdAt: new Date(2026, 10, 27, 9, 30).getTime(),
           });
           return noteOf(id);
         });

@@ -35,6 +35,14 @@ elif [[ -n "${1:-}" ]]; then
   exit 2
 fi
 
+# SHERPA_ONNX_LIB_DIR makes crates/core/build.rs link the libraries in that folder without
+# checking them. A release links only the pinned, checksum-verified ones.
+if [[ "$PROFILE" == release && -n "${SHERPA_ONNX_LIB_DIR+set}" ]]; then
+  echo "SHERPA_ONNX_LIB_DIR is set: a release must link the pinned, checksum-verified" >&2
+  echo "sherpa-onnx libraries. Unset it and run again (it is for development builds only)." >&2
+  exit 1
+fi
+
 IDENTITY="${TRAMA_SIGNING_IDENTITY:-}"
 if [[ -z "$IDENTITY" && -f "$REPO_ROOT/.signing-identity" ]]; then
   IDENTITY="$(head -n 1 "$REPO_ROOT/.signing-identity")"

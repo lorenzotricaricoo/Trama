@@ -30,7 +30,7 @@ fakeCore(core, (cmd) => {
   }
 });
 
-const NOW = Date.UTC(2026, 10, 20, 10, 0);
+const NOW = new Date(2026, 10, 20, 10, 0).getTime();
 
 const ATLAS: Project = {
   id: 'atlas',
