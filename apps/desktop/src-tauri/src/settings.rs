@@ -387,7 +387,34 @@ fn list_input_devices() -> CommandResult<InputDevices> {
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn list_input_devices() -> CommandResult<InputDevices> {
+    use trama_core::capture::windows::WindowsBackend;
+    use trama_core::capture::{CaptureBackend, Source};
+
+    let backend = WindowsBackend::new();
+    let to_code = |err: trama_core::capture::CaptureError| {
+        trama_core::diagnostic!("WARN", "cannot list the microphones");
+        CommandError::new(err.code)
+    };
+    let devices = backend.input_devices().map_err(to_code)?;
+    let default_id = backend
+        .default_device(Source::Microphone)
+        .map_err(to_code)?
+        .map(|device| device.id);
+    Ok(InputDevices {
+        devices: devices
+            .into_iter()
+            .map(|device| InputDevice {
+                id: device.id,
+                name: device.name,
+            })
+            .collect(),
+        default_id,
+    })
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn list_input_devices() -> CommandResult<InputDevices> {
     Ok(InputDevices::default())
 }
