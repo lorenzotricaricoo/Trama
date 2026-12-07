@@ -154,7 +154,8 @@ def cmd_judge(args) -> int:
 def cmd_report(args) -> int:
     questions = agent.questions_of(DATA)
     blocks = []
-    for name in args.runs:
+    # A glob of the run folder also matches the verdicts: they are read with their run.
+    for name in [n for n in args.runs if not n.endswith(".verdicts.jsonl")]:
         run = Path(name)
         records = agent.read_jsonl(run)
         verdicts = agent.read_jsonl(verdicts_path(run))

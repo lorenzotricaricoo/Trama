@@ -430,6 +430,13 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("## haiku-any", text)
         self.assertIn("| not judged yet | 3 |", text)
+        # A glob that also matches the verdicts reads them with their run, not as one.
+        agent_answers.verdicts_path(run).write_text(
+            json.dumps({"question": "Q17", "method": "deterministic", "verdict": "right"}) + "\n")
+        code, text, _ = self.main("report", str(run), str(agent_answers.verdicts_path(run)))
+        self.assertEqual(text.count("## "), 1)
+        self.assertIn("| deterministic: right / partly / wrong / no verdict | 1 / 0 / 0 / 0 |", text)
+        self.assertIn("| not judged yet | 2 |", text)
 
 
 class SetTests(unittest.TestCase):

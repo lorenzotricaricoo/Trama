@@ -152,6 +152,11 @@ For Claude Code (the `--` ends the `-e` values; it adds to the local scope by de
 `claude mcp add trama-demo -e TRAMA_LIBRARY=/tmp/trama-demo -- /path/to/Trama/target/debug/trama-mcp`.
 Use a new folder for each run.
 
+With `--eval` the example serves instead the library of the search evaluation (the 26
+synthetic sources of `evals/curator/data` and the knowledge of their truth), and
+`--search every|any` picks the form of `search`; see "An agent in front of the tools" in
+[search-eval.md](search-eval.md).
+
 It was tried with Claude Code 2.1.337 without changing its configuration:
 `claude -p "…" --mcp-config <file> --strict-mcp-config --allowedTools "mcp__trama__…"`, with
 the JSON above in `<file>` (the server named `trama` there). Every tool answered. This client gives the model the

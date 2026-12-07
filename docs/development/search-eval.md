@@ -510,6 +510,134 @@ For the `task_brief` and `search` of the MCP server ([ADR 0011](https://github.c
   the results and searches again; a synthetic set of 26 sources, on which the stop words
   were chosen. Whether vectors are needed is not decided by these numbers.
 
+## An agent in front of the tools
+
+[#324](https://github.com/lorenzotricaricoo/Trama/issues/324) puts an agent in front of
+`trama-mcp` and asks it the 39 questions. The harness is ready and tested with invented
+records. **No run was made yet**: there are no numbers here.
+
+### What it measures
+
+The agent is the `claude` CLI with the six tools of `trama-mcp` and nothing else, on the
+library of this evaluation (the 26 sources and the knowledge of the truth). Each question is
+one run of the agent. For each run the harness records the tools called, in order, with
+their arguments; the size of each result; the items, people, projects and sources each
+result held; the answer; the turns and the time. Then:
+
+- **Without a model.** Of what a question expects (its items, people and projects, and the
+  sources of its items), how much was in something the agent read, and how many of the 33
+  answerable questions had all of it. A record counts as read when its id is in a tool's
+  result: an item in a search, a person as the owner of an action, a source cited by an
+  item. Also the tool calls per question (median and maximum) and which tools, the
+  characters read and the seconds.
+- **Verdicts without a model.** A question with no answer is right when the answer says it
+  does not know (the instruction asks for "Non lo so" or "I don't know"; a list of other
+  ways to say it is accepted). A question that expects a person it does not name (Q17,
+  Q18, Q19, Q23, Q28) is right when the full name is in the answer. The rest of the answer
+  is not read.
+- **Verdicts by a judge.** For the other 28 answerable questions, one call to a model with
+  no tools: the question, the texts of the expected items from the truth (with owner, date
+  and state), the people and their role, the note of the question when it has one, and the
+  answer. It replies `right`, `partly` or `wrong` and one line of reason. Its verdicts are
+  counted apart from the others.
+
+The question is sent as written in the set, after one fixed instruction
+([`agent_prompts/question.txt`](../../evals/curator/agent_prompts/question.txt)): answer from
+the trama tools only, in the language of the question, briefly, and say plainly when the
+library does not say. The judge's prompt is
+[`agent_prompts/judge.txt`](../../evals/curator/agent_prompts/judge.txt).
+
+### Two forms of `search`
+
+The example serves `search` in one of two forms, chosen when it starts; the client and the
+tool's schema do not change:
+
+- `--search every`: every word must match, as in the search box and in the app today.
+- `--search any`: any word, ranked by `bm25`, with the default options of
+  [Any word in the core](#any-word-in-the-core).
+
+The switch is `trama_core::api::Options` (`handle_with`, `serve_connection_with`), which only
+the example sets; the app serves the default. If the numbers favour any word, the real
+change is to make it what `methods::search` does, not an option: the app has no reason to
+offer both. The tool's description still says "every word must match" in both forms, so an
+agent of the any-word run is told something false and may write shorter queries than it
+could.
+
+Through the API, with the question as typed: Q01 ("Dopo quante ore scade il magic link?"),
+Q17 (who creates the service account) and Q33 (payment at the till and loyalty balance)
+return nothing with every word. With any word, Q01 has `S19-d2` first among 10 items, Q17
+has `S03-a2` first (its owner, Tommaso Rinaldi, comes with it), and Q33 has 10 items and 10
+sources, none of them expected. Q35, with no answer, returns nothing with every word, and
+the person Davide Longo and 3 items with any word.
+
+### Running it
+
+It needs the `claude` CLI, logged in: the harness uses the CLI's own login and reads no key.
+From the repository root, in one terminal per library (each serves until Enter):
+
+```sh
+cargo build -p trama-mcp --bins --examples
+cargo run -p trama-mcp --example demo_library -- --eval --search every /tmp/trama-eval-every
+cargo run -p trama-mcp --example demo_library -- --eval --search any /tmp/trama-eval-any
+```
+
+`--eval` fills the new folder with the library of this evaluation, built by the same code
+as the test ([`crates/core/tests/eval_library`](../../crates/core/tests/eval_library/mod.rs)),
+and writes `eval-keys.json` there: the ids of the library by the keys the questions use,
+and the form of `search`. Then, in `evals/curator`:
+
+```sh
+python3 -I agent_answers.py run --library /tmp/trama-eval-every --out out/agent/haiku-every.jsonl --model haiku --dry-run
+python3 -I agent_answers.py run --library /tmp/trama-eval-every --out out/agent/haiku-every.jsonl --model haiku --limit 3
+python3 -I agent_answers.py run --library /tmp/trama-eval-every --out out/agent/haiku-every.jsonl --model haiku
+python3 -I agent_answers.py run --library /tmp/trama-eval-any --out out/agent/haiku-any.jsonl --model haiku
+python3 -I agent_answers.py run --library /tmp/trama-eval-<better> --out out/agent/sonnet-<better>.jsonl --model sonnet
+python3 -I agent_answers.py judge out/agent/haiku-every.jsonl --dry-run
+python3 -I agent_answers.py judge out/agent/haiku-every.jsonl     # and the other two runs
+python3 -I agent_answers.py report out/agent/*.jsonl
+```
+
+- `run` refuses a folder without `eval-keys.json`, so it cannot be pointed at a real
+  library. Each question runs in a new empty folder, with only `HOME`, `USER`, `PATH` and
+  `TMPDIR` (`env -i`), `--strict-mcp-config`, `--setting-sources project` and the six
+  tools allowed. Options: `--model` (default `haiku`), `--parallel` (default 4),
+  `--timeout` in seconds per question (default 180), `--limit N` for the first N questions,
+  `--questions Q01,Q02`, `--dry-run` to print the commands and call nothing. A question
+  that fails or times out is asked again once. The first usage-limit or login error stops
+  the run; running the same command again skips the questions already recorded. The raw
+  stream of each try is kept next to the JSONL, in `<run>.streams/`.
+- `judge` writes `<run>.verdicts.jsonl`: the verdicts without a model first, then one call
+  per remaining answer (`--model`, default `sonnet`), asked again once if it gives no
+  verdict. Answers already judged are skipped.
+- `report` calls nothing: it prints the measures of each run file, with its verdicts.
+
+The tests are in `evals/curator/tests/test_agent.py` and run with the others
+(`python3 -I -m unittest discover -s tests`).
+
+### Planned runs and their calls
+
+| run | agent runs | judge calls |
+|---|---|---|
+| Haiku, every word | 39 | 28 (11 decided without a model) |
+| Haiku, any word | 39 | 28 |
+| Sonnet, the better form for Haiku | 39 | 28 |
+| total | 117 | 84 |
+
+At most 117 agent runs and at most 117 judge calls, plus one more try for each that fails.
+A pilot with `--limit 3` costs 3 runs.
+
+### Limits to keep in mind when the numbers exist
+
+- The set is synthetic: 26 sources and 39 questions written for these evaluations, and the
+  stop words of the any-word search were chosen on them.
+- One run per model and form: a model's answer varies between runs, and nothing is
+  averaged.
+- The judge is a model, and its verdicts are kept apart from those decided without one. The
+  name check does not read the rest of the answer, and a wrong extra name passes.
+- The knowledge of this library is the truth's, complete and well worded. A real library
+  holds what the curator kept, with its misses and its wording.
+- The tool's description of `search` says "every word" in both forms.
+
 ## What is not measured
 
 Wording of items by a real model, a library of real size, the reading of the first results
