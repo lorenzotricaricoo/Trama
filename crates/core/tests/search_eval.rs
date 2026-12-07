@@ -16,45 +16,17 @@
 //! The other tests check the library and the measure. See `docs/development/search-eval.md`.
 
 mod common;
+mod eval_library;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use common::knowledge::{fields, user_creates};
-use common::{DAY, ManualClock, library};
-use serde_json::{Value, json};
+use common::{ManualClock, library};
+use eval_library::{data_root, read, strings};
 use tempfile::TempDir;
 use trama_core::storage::*;
 
 // --- The test set ---
-
-fn data_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/curator/data")
-}
-
-fn read(path: &Path) -> Value {
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-}
-
-/// The truth of every source, in the order the curator reads them, each with its text.
-fn truths() -> Vec<Value> {
-    let root = data_root();
-    let mut truths: Vec<Value> = std::fs::read_dir(root.join("truth"))
-        .unwrap()
-        .map(|entry| read(&entry.unwrap().path()))
-        .collect();
-    truths.sort_by_key(|t| {
-        (
-            t["date"].as_str().unwrap().to_owned(),
-            t["id"].as_str().unwrap().to_owned(),
-        )
-    });
-    for truth in &mut truths {
-        let text = std::fs::read_to_string(root.join(truth["file"].as_str().unwrap())).unwrap();
-        truth["text"] = Value::from(text);
-    }
-    truths
-}
 
 /// A question with what it expects, in the ids of the truth.
 struct Question {
@@ -66,17 +38,6 @@ struct Question {
     projects: Vec<String>,
     /// The sources of the expected items, and the ones the question names.
     sources: Vec<String>,
-}
-
-fn strings(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .map(|v| v.as_str().unwrap().to_owned())
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 fn questions() -> Vec<Question> {
@@ -130,332 +91,39 @@ struct World {
     sources: usize,
 }
 
-/// The title the app would give a source: the heading of a note, the quoted name of a
-/// document. A meeting has none until its summary writes one, so it has none here.
-fn title_of(truth: &Value) -> String {
-    let text = truth["text"].as_str().unwrap();
-    if truth["type"] == "document" {
-        let first = text.lines().next().unwrap_or_default();
-        return first
-            .split('"')
-            .nth(1)
-            .map(str::to_owned)
-            .unwrap_or_default();
-    }
-    text.lines()
-        .find_map(|line| line.strip_prefix("# "))
-        .unwrap_or_default()
-        .to_owned()
-}
-
-/// The lines of a transcript file as segments: `[00:01:12] Altri: text`.
-fn segments_of(text: &str) -> Vec<NewSegment> {
-    text.lines()
-        .filter_map(|line| {
-            let (clock, rest) = line.strip_prefix('[')?.split_once("] ")?;
-            let mut parts = clock.split(':').map(|n| n.parse::<i64>().unwrap());
-            let (h, m, s) = (parts.next()?, parts.next()?, parts.next()?);
-            let (who, said) = rest.split_once(": ")?;
-            let role = match who {
-                "Io" => Role::Me,
-                "Altri" => Role::Others,
-                _ => return None,
-            };
-            let start_ms = ((h * 60 + m) * 60 + s) * 1000;
-            Some(NewSegment {
-                role,
-                start_ms,
-                end_ms: start_ms + 900,
-                text: said.to_owned(),
-            })
-        })
-        .collect()
-}
-
-fn squash(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// A quote of a source, anchored where it is said: its characters in a note, its
-/// segment in a transcript.
-fn anchored(library: &Library, version: &Version, role: EvidenceRole, quote: &str) -> NewEvidence {
-    let mut evidence = NewEvidence {
-        role,
-        version_id: version.id,
-        segment_id: None,
-        recording_note_id: None,
-        char_start: None,
-        char_end: None,
-        quote: quote.to_owned(),
-    };
-    if let Some(body) = &version.body {
-        let at = body
-            .find(quote)
-            .unwrap_or_else(|| panic!("{quote:?} is not in the note"));
-        let start = body[..at].chars().count() as u32;
-        evidence.char_start = Some(start);
-        evidence.char_end = Some(start + quote.chars().count() as u32);
-    } else {
-        let wanted = squash(quote);
-        let segments = library.segments(version.id).unwrap();
-        let segment = segments
-            .iter()
-            .find(|s| squash(&s.text).contains(&wanted))
-            .unwrap_or_else(|| panic!("{quote:?} is in no segment"));
-        evidence.segment_id = Some(segment.id);
-    }
-    evidence
-}
-
-fn apply(library: &mut Library, change: NewChange) -> Id {
-    library
-        .apply_change(change)
-        .unwrap()
-        .applied()
-        .expect("the change is applied")
-        .target_id
-}
-
-/// The key of a truth item: the id of a decision or an action, and the position in the
-/// list (from 1, optional items included) for a requirement or an open question.
-fn item_key(source: &str, letter: &str, position: usize, entry: &Value) -> String {
-    entry["id"]
-        .as_str()
-        .map_or_else(|| format!("{source}-{letter}{position}"), str::to_owned)
-}
-
-const KINDS: [(&str, &str, &str); 4] = [
-    ("d", "decisions", "decision"),
-    ("a", "actions", "action"),
-    ("r", "requirements", "requirement"),
-    ("q", "open_questions", "open_question"),
-];
-
-/// The library a perfect curator would have written from the sources: the items the
-/// truth keeps (the optional ones are left out), an action closed or updated in a later
-/// source changed where it was first said, a decision replaced marked so and pointing at
-/// its replacement.
+/// The library a perfect curator would have written from the sources
+/// ([`eval_library::build`]), with the words of what one search matches in each source.
 fn build() -> World {
     let (dir, _clock, mut library) = library();
-    let truths = truths();
-    let mut world_names: HashMap<Id, String> = HashMap::new();
-
-    let mut project_ids = HashMap::new();
-    let projects = read(&data_root().join("projects.json"));
-    for project in projects["projects"].as_array().unwrap() {
-        let id = user_creates(
-            &mut library,
-            TargetKind::Project,
-            json!({"name": project["name"], "description": project["description"]}),
-        );
-        let key = project["id"].as_str().unwrap().to_owned();
-        world_names.insert(id, key.clone());
-        project_ids.insert(key, id);
-    }
-
-    // A person named by a first name alone, when another is named in full with it, is a
-    // doubt the app asks about, not a person.
-    let people: Vec<(String, String)> = {
-        let mut seen: Vec<(String, String)> = Vec::new();
-        for truth in &truths {
-            for person in truth["entities"]["people"].as_array().unwrap() {
-                let name = person["name"].as_str().unwrap().to_owned();
-                let role = person["role"].as_str().unwrap_or_default().to_owned();
-                match seen.iter_mut().find(|(n, _)| *n == name) {
-                    Some((_, known)) if known.is_empty() => *known = role,
-                    Some(_) => {}
-                    None => seen.push((name, role)),
-                }
-            }
-        }
-        let names: Vec<String> = seen.iter().map(|(n, _)| n.clone()).collect();
-        seen.into_iter()
-            .filter(|(name, _)| {
-                name.contains(' ')
-                    || !names
-                        .iter()
-                        .any(|other| other.starts_with(&format!("{name} ")))
-            })
-            .collect()
-    };
-    let mut person_ids = HashMap::new();
-    for (name, role) in &people {
-        let id = user_creates(
-            &mut library,
-            TargetKind::Person,
-            json!({"name": name, "role": role}),
-        );
-        world_names.insert(id, name.clone());
-        person_ids.insert(name.clone(), id);
-    }
-
-    let mut source_ids = HashMap::new();
-    let mut item_ids: HashMap<String, Id> = HashMap::new();
-    let mut version_sources = HashMap::new();
-    let mut units: HashMap<Id, Vec<Vec<String>>> = HashMap::new();
-    for (n, truth) in truths.iter().enumerate() {
-        let sid = truth["id"].as_str().unwrap().to_owned();
-        let text = truth["text"].as_str().unwrap();
-        let (source, version) = if truth["type"] == "meeting" {
-            let language = truth["language"].as_str().unwrap_or("it");
-            let source = library
-                .create_meeting(language, ManualClock::START + n as i64 * DAY)
-                .unwrap();
-            let version = library
-                .add_transcription(source.id, "synthetic", &segments_of(text))
-                .unwrap();
-            (source, version)
-        } else {
-            let source = library.create_note(&title_of(truth), text).unwrap();
-            let version = library.current_version(source.id).unwrap().unwrap();
-            (source, version)
-        };
-        let lines: Vec<String> = if version.body.is_some() {
-            vec![text.to_owned()]
-        } else {
-            library
-                .segments(version.id)
-                .unwrap()
-                .into_iter()
-                .map(|s| s.text)
-                .collect()
-        };
-        units.insert(source.id, lines.iter().map(|l| words_of(l)).collect());
-        world_names.insert(source.id, sid.clone());
-        source_ids.insert(sid.clone(), source.id);
-        version_sources.insert(version.id, source.id);
-
-        let truth_projects = strings(&truth["projects"]);
-        for (letter, list, kind) in KINDS {
-            for (at, entry) in truth["entities"][list]
-                .as_array()
-                .unwrap()
-                .iter()
-                .enumerate()
-            {
-                if entry["optional"] == true {
-                    continue;
-                }
-                let key = item_key(&sid, letter, at + 1, entry);
-                let said = |library: &Library, role| {
-                    anchored(library, &version, role, entry["evidence"].as_str().unwrap())
-                };
-                let links: Vec<(&str, &str)> = entry["links"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|l| (l["to"].as_str().unwrap(), l["relation"].as_str().unwrap()))
-                    .collect();
-                let linked_to = links
-                    .first()
-                    .map(|(to, _)| *item_ids.get(*to).expect("an earlier item"));
-                let owner = entry["owner"]
-                    .as_str()
-                    .filter(|name| *name != "Io")
-                    .map(|name| *person_ids.get(name).expect("a person of the sources"));
-                let due_on = match &entry["due_on"] {
-                    Value::Array(accepted) => accepted.first().cloned().unwrap_or(Value::Null),
-                    other => other.clone(),
-                };
-
-                if let Some((_, "closes")) = links.first().copied() {
-                    let change =
-                        NewChange::close(Actor::Curator, linked_to.unwrap(), ItemState::Done)
-                            .with_evidence(vec![said(&library, EvidenceRole::Closed)]);
-                    apply(&mut library, change);
-                    continue;
-                }
-                if let Some((_, "updates")) = links.first().copied() {
-                    let mut after = fields(json!({"text": entry["text"]}));
-                    if let Some(owner) = owner {
-                        after.insert("owner_id".into(), owner.to_string().into());
-                    }
-                    if due_on.is_string() {
-                        after.insert("due_on".into(), due_on.clone());
-                    }
-                    let change = NewChange::update(
-                        Actor::Curator,
-                        TargetKind::Item,
-                        linked_to.unwrap(),
-                        after,
-                    )
-                    .with_evidence(vec![said(&library, EvidenceRole::Updated)]);
-                    apply(&mut library, change);
-                    continue;
-                }
-
-                let project = match entry.get("project") {
-                    Some(Value::String(p)) => Some(p.as_str()),
-                    Some(_) => None,
-                    None if truth_projects.len() == 1 => Some(truth_projects[0].as_str()),
-                    None => None,
-                };
-                let state = match kind {
-                    "action" if entry["status"] == "closed" => "done",
-                    "action" | "open_question" => "open",
-                    _ => "active",
-                };
-                let mut after = fields(json!({
-                    "kind": kind,
-                    "text": entry["text"],
-                    "state": state,
-                }));
-                if let Some(project) = project {
-                    after.insert("project_id".into(), project_ids[project].to_string().into());
-                }
-                if let Some(owner) = owner {
-                    after.insert("owner_id".into(), owner.to_string().into());
-                }
-                if due_on.is_string() {
-                    after.insert("due_on".into(), due_on.clone());
-                }
-                if let Some(date) = entry["date"].as_str() {
-                    after.insert("decided_on".into(), date.into());
-                }
-                let change = NewChange::create(Actor::Curator, TargetKind::Item, after)
-                    .with_evidence(vec![said(&library, EvidenceRole::Opened)]);
-                let replacing_quote = said(&library, EvidenceRole::Closed);
-                let id = apply(&mut library, change);
-                item_ids.insert(key.clone(), id);
-                world_names.insert(id, key);
-
-                if let Some((_, "replaces")) = links.first().copied() {
-                    let after = fields(json!({
-                        "state": "replaced",
-                        "replaced_by_id": id.to_string(),
-                    }));
-                    let change = NewChange::update(
-                        Actor::Curator,
-                        TargetKind::Item,
-                        linked_to.unwrap(),
-                        after,
-                    )
-                    .with_evidence(vec![replacing_quote]);
-                    apply(&mut library, change);
-                }
-            }
-        }
-    }
-
+    let built = eval_library::build(&mut library, &data_root(), ManualClock::START);
+    let units = built
+        .lines
+        .iter()
+        .map(|(id, lines)| (*id, lines.iter().map(|l| words_of(l)).collect()))
+        .collect();
     let items: Vec<Item> = library
         .items(&ItemFilter::default())
         .unwrap()
         .into_iter()
         .map(|found| found.item)
         .collect();
-    assert_eq!(items.len(), item_ids.len(), "every item is in the library");
+    assert_eq!(
+        items.len(),
+        built.item_ids.len(),
+        "every item is in the library"
+    );
     World {
         _dir: dir,
         items,
-        item_ids,
-        people: person_ids.len(),
-        projects: project_ids.len(),
-        sources: source_ids.len(),
-        person_ids,
-        project_ids,
-        source_ids,
-        names: world_names,
-        version_sources,
+        people: built.person_ids.len(),
+        projects: built.project_ids.len(),
+        sources: built.source_ids.len(),
+        item_ids: built.item_ids,
+        person_ids: built.person_ids,
+        project_ids: built.project_ids,
+        source_ids: built.source_ids,
+        names: built.names,
+        version_sources: built.version_sources,
         units,
         library,
     }
