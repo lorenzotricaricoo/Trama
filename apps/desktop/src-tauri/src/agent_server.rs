@@ -3,8 +3,9 @@
 //! nothing and changes nothing.
 //!
 //! The bundle ships `trama-mcp` next to the app's executable (`Contents/MacOS` in
-//! `Trama.app`, through `bundle.externalBin` in `tauri.bundle.conf.json`); a development
-//! build finds it in `target/<profile>` once `cargo build -p trama-mcp` has run.
+//! `Trama.app`, the install folder as `trama-mcp.exe` on Windows, through
+//! `bundle.externalBin` in `tauri.bundle.conf.json`); a development build finds it in
+//! `target/<profile>` once `cargo build -p trama-mcp` has run.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +14,8 @@ use tauri::{AppHandle, Runtime, State};
 
 use crate::settings::{Settings, path_text};
 
-/// The file name of the MCP server next to the app's executable.
+/// The name of the MCP server next to the app's executable, without the platform's
+/// extension ([`server_file_name`]).
 pub const AGENT_SERVER_BINARY: &str = "trama-mcp";
 
 /// The identifier of the released app: `trama-mcp` finds the library of this app by
@@ -33,8 +35,9 @@ pub struct AgentServerPayload {
 }
 
 /// Where `trama-mcp` is and which library it must be told about. `None` where the local
-/// API does not exist yet (Windows, where it will be a named pipe): Settings then offers
-/// nothing.
+/// API does not exist yet (Windows, where it will be a named pipe): the bundle ships
+/// `trama-mcp.exe` there too, but every tool would answer that Trama is not running, so
+/// Settings offers nothing.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub fn agent_server<R: Runtime>(
@@ -56,8 +59,14 @@ pub fn agent_server<R: Runtime>(
 
 /// `trama-mcp` in the folder of `exe`, if it is a file there.
 fn next_to(exe: &Path) -> Option<PathBuf> {
-    let path = exe.parent()?.join(AGENT_SERVER_BINARY);
+    let path = exe.parent()?.join(server_file_name());
     path.is_file().then_some(path)
+}
+
+/// The file name of the MCP server on this platform: `trama-mcp`, `trama-mcp.exe` on
+/// Windows.
+fn server_file_name() -> String {
+    format!("{AGENT_SERVER_BINARY}{}", std::env::consts::EXE_SUFFIX)
 }
 
 /// The open library, when `trama-mcp` would look elsewhere without `TRAMA_LIBRARY`: it
@@ -92,14 +101,25 @@ mod tests {
     fn the_server_is_found_next_to_the_executable() {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("trama-desktop");
+        let server = dir.path().join(server_file_name());
         assert_eq!(next_to(&exe), None);
 
-        std::fs::create_dir(dir.path().join(AGENT_SERVER_BINARY)).unwrap();
+        std::fs::create_dir(&server).unwrap();
         assert_eq!(next_to(&exe), None, "a folder is not the server");
-        std::fs::remove_dir(dir.path().join(AGENT_SERVER_BINARY)).unwrap();
+        std::fs::remove_dir(&server).unwrap();
 
-        std::fs::write(dir.path().join(AGENT_SERVER_BINARY), b"").unwrap();
-        assert_eq!(next_to(&exe), Some(dir.path().join(AGENT_SERVER_BINARY)));
+        std::fs::write(&server, b"").unwrap();
+        assert_eq!(next_to(&exe), Some(server));
+    }
+
+    #[test]
+    fn on_windows_the_server_has_its_extension() {
+        let expected = if cfg!(windows) {
+            "trama-mcp.exe"
+        } else {
+            "trama-mcp"
+        };
+        assert_eq!(server_file_name(), expected);
     }
 
     #[test]

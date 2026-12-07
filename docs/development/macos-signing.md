@@ -61,7 +61,7 @@ unbundled binary: macOS attributes its permissions to the terminal, not to Trama
 to test anything that needs a permission.
 
 `npm run tauri dev` would use the identifier of the released app, so it stops at once (the
-`beforeDevCommand` of `tauri.conf.json` is `scripts/refuse-dev.sh`; `tauri.debug.conf.json`
+`beforeDevCommand` of `tauri.conf.json` is `scripts/refuse-dev.mjs`; `tauri.debug.conf.json`
 replaces it). To work on the real library on purpose, set `TRAMA_LIBRARY` to it.
 
 What depends on the identifier: the data folder (`settings.json`, `Library/`, `Models/`) in

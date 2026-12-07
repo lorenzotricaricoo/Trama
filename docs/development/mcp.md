@@ -113,11 +113,15 @@ file into the bundle and signs it with the app's identity and hardened runtime. 
 is in its own file, `apps/desktop/src-tauri/tauri.bundle.conf.json`, not in
 `tauri.conf.json`: `tauri-build` fails at compile time when an `externalBin` file is
 missing, and the file exists only after the server is built. `npm run bundle`
-(`scripts/bundle-macos.sh`) runs `scripts/build-mcp-sidecar.sh` first, which builds
-`trama-mcp` with the same profile and copies it to
-`target/sidecar/trama-mcp-<target triple>` (the name Tauri expects), then passes
-`--config src-tauri/tauri.bundle.conf.json` to `tauri build`; after the build it checks
-that `Contents/MacOS/trama-mcp` is there and signed. A plain `cargo build`, `cargo test`
+(`scripts/bundle.mjs`, which runs `scripts/bundle-macos.sh` on macOS) runs
+`scripts/build-mcp-sidecar.mjs` first, which builds `trama-mcp` with the same profile
+wherever Cargo builds (`CARGO_TARGET_DIR` included) and copies it to
+`target/sidecar/trama-mcp-<target triple>` at the repository root (the name Tauri expects,
+with `.exe` on Windows), then passes `--config src-tauri/tauri.bundle.conf.json` to
+`tauri build`; after the build it checks that `Contents/MacOS/trama-mcp` is there and
+signed. The Windows installer puts `trama-mcp.exe` next to the app's executable in the
+install folder; Settings does not offer it there yet, because the local API it talks to is
+a Unix socket, and its Windows counterpart (a named pipe) is not built. A plain `cargo build`, `cargo test`
 or `npm run dev:app` never reads that file. The app is built for the host only (no
 `--target`; the release `.dmg` is `aarch64`), so the server is built for the same triple.
 

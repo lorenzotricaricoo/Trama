@@ -116,7 +116,7 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 | Platform | Status |
 |----------|--------|
 | macOS    | **0.2.7** — macOS 14.2 or later, Apple silicon |
-| Windows  | Planned |
+| Windows  | An installer you build yourself ([Windows](#windows)), no published release yet. Recording and provider keys work; Claude cannot read the library there yet |
 
 Phase 3 has started: since 0.2.7 Claude can read the library through MCP. Next: a chat
 over everything Trama knows, with citations, and importing documents. Dictation (speak and
@@ -124,6 +124,8 @@ get text wherever you are writing) and turning audio files into searchable text 
 later.
 
 ## Install
+
+### macOS
 
 Trama is signed but not notarized by Apple
 ([ADR 0008](docs/adr/0008-distribution-without-notarization.md)), so macOS blocks the
@@ -155,20 +157,55 @@ Your data stays on your Mac, in
 To update, download the new `.dmg` the same way and replace Trama in Applications; your
 data and settings stay.
 
+### Windows
+
+There is no Windows release to download yet: you build the installer yourself, on
+Windows 10 or 11 (x64), with the [development requirements](#requirements). From
+`apps/desktop`:
+
+```sh
+npm ci
+npm run bundle
+```
+
+It prints where the installer is (`target\release\bundle\nsis\Trama_<version>_x64-setup.exe`)
+and its SHA-256. The installer is not signed, so Windows SmartScreen may stop it with
+*Windows protected your PC*, mostly when the file was downloaded or copied from another
+computer:
+
+1. Click **More info**: the publisher shows as *Unknown publisher*.
+2. Click **Run anyway**.
+
+The installer asks for no administrator rights: it installs Trama for your user only, in
+`%LOCALAPPDATA%\Trama`, adds it to the Start menu, and downloads the WebView2 runtime if
+Windows does not have it (Windows 11 does). On the first launch the same setup as on the
+Mac starts; Windows asks no permission for the system audio, and the microphone must be
+allowed for desktop apps in *Settings › Privacy & security › Microphone*.
+
+Your data stays on your computer, in `%APPDATA%\io.github.lorenzotricaricoo.trama`. To
+update, run the new installer over the old one. To uninstall, use *Settings › Apps ›
+Installed apps*; leave *Delete the application data* unchecked, or the uninstaller
+deletes that folder too, library included.
+
+What Windows does not have yet: Claude cannot read the library through MCP (the
+*Claude (MCP)* section of Settings is not shown).
+
 ## Development
 
 ### Requirements
 
-- macOS with Xcode or the Command Line Tools
+- macOS with Xcode or the Command Line Tools, or Windows 10 or 11 on x64 (below)
 - [Rust](https://rustup.rs/): the version is pinned in `rust-toolchain.toml` and installed
   automatically by `rustup`
 - [Node.js](https://nodejs.org/): the version is pinned in `.nvmrc` (`nvm use`)
 
-On Windows only a development build runs for now, without an
-installer ([Windows milestone](https://github.com/lorenzotricaricoo/Trama/milestone/13)).
-It needs Visual Studio 2022 with the "Desktop development with C++" workload (the MSVC
-v143 tools and a Windows SDK) and the WebView2 runtime, which Windows 11 includes. The
-prebuilt sherpa-onnx libraries do not link with the MSVC tools of Visual Studio 2019.
+On Windows, also Visual Studio 2022 (or its Build Tools) with the "Desktop development
+with C++" workload: the MSVC v143 tools and a Windows SDK. The prebuilt sherpa-onnx
+libraries do not link with the MSVC tools of Visual Studio 2019. The WebView2 runtime
+is part of Windows 11; on Windows 10 the installer downloads it if it is missing. The
+npm commands run from PowerShell, the Command Prompt or Git Bash alike: none needs bash.
+The first `npm run bundle` downloads NSIS, which Tauri uses to make the installer.
+Windows has its own milestone ([Windows](https://github.com/lorenzotricaricoo/Trama/milestone/13)).
 
 ### Layout
 
@@ -189,7 +226,7 @@ From `apps/desktop`, after `npm ci`:
 |---------|--------------|
 | `npm run dev:app` | Runs "Trama Dev" with hot reload, with its own identifier and data folder. `npm run tauri dev` refuses to start: it would use the released app's files |
 | `npm run dev` | Runs only the interface in a browser, at `http://localhost:1420`, without the core: screens open with no data. Useful for layout checks; Claude Code starts it from `.claude/launch.json` |
-| `npm run bundle` | Builds `Trama.app` and the `.dmg`, signed, in `target/release/bundle` ([signing setup](docs/development/macos-signing.md)) |
+| `npm run bundle` | On macOS, builds `Trama.app` and the `.dmg`, signed, in `target/release/bundle` ([signing setup](docs/development/macos-signing.md)). On Windows, builds the installer `Trama_<version>_x64-setup.exe`, not signed, in `target/release/bundle/nsis`. Both print its SHA-256; `-- --debug` builds "Trama Dev" instead |
 | `npm test` | Frontend tests (Vitest) |
 | `npm run lint` | ESLint, including the check for text not taken from `locales/` |
 | `npm run typecheck` | TypeScript |
@@ -219,6 +256,12 @@ another folder, set `TRAMA_LIBRARY`, for example `TRAMA_LIBRARY=/tmp/trama-dev n
 The transcription model (about 2.5 GB) is downloaded into `Models`, next to the library;
 `TRAMA_MODELS` points development builds at another folder, so they can share one
 download ([downloaded models](docs/architecture/models.md)).
+
+On Windows the same folders are under `%APPDATA%`: `%APPDATA%\io.github.lorenzotricaricoo.trama`
+for the installed app, `%APPDATA%\io.github.lorenzotricaricoo.trama.dev` for "Trama Dev". The
+diagnostic logs are in `%LOCALAPPDATA%\Trama\logs` (`Trama Dev\logs` for the development
+build). In PowerShell an environment variable is set before the command:
+`$env:TRAMA_LIBRARY = "$env:TEMP\trama-dev"; npm run dev:app`.
 
 The first Rust build downloads the prebuilt sherpa-onnx and ONNX Runtime libraries
 (about 22 MB) used for transcription, and stops before linking if the archive or the

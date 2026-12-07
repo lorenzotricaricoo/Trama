@@ -10,7 +10,7 @@ export default defineConfig([
   // `src/bindings.ts` is generated from Rust (docs/development/bindings.md).
   globalIgnores(['dist', 'src-tauri', 'src/bindings.ts']),
   {
-    files: ['**/*.{ts,tsx,js}'],
+    files: ['**/*.{ts,tsx,js,mjs}'],
     extends: [js.configs.recommended, tseslint.configs.recommended],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
   },

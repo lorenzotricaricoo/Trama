@@ -19,7 +19,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "knip": "knip",
-    "bundle": "scripts/bundle-macos.sh"
+    "bundle": "node scripts/bundle.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "6.11.2",

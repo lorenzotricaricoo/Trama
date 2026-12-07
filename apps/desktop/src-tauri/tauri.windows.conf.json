@@ -13,5 +13,15 @@
         "center": true
       }
     ]
+  },
+  "bundle": {
+    "targets": ["nsis"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "Italian"]
+      },
+      "webviewInstallMode": { "type": "downloadBootstrapper" }
+    }
   }
 }

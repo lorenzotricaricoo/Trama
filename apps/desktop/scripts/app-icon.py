@@ -6,7 +6,8 @@
 - One Dock icon per accent (`icons/dock/<accent>.png`), which the app shows while it is
   open (see `src-tauri/src/dock_icon.rs`).
 - The same icons with a "DEV" badge for debug builds: the bundle icons in `icons/debug/`
-  (used by `scripts/bundle-macos.sh --debug` through `tauri.debug.conf.json`) and the Dock
+  (used by `npm run dev:app` and `npm run bundle -- --debug` through
+  `tauri.debug.conf.json`) and the Dock
   icons in `icons/debug/dock/`, Lime included.
 
 The accents differ only in hue (`.acc-<name>` in docs/design/tokens.css): every lime of
@@ -49,8 +50,9 @@ DOCK_SIZE = 512
 # Files of the bundle (`bundle.icon` in tauri.conf.json).
 BUNDLE_FILES = ["32x32.png", "128x128.png", "128x128@2x.png", "icon.icns", "icon.ico", "icon.png"]
 
-# Files of the debug bundle (`bundle.icon` in tauri.debug.conf.json): macOS only.
-DEBUG_FILES = ["32x32.png", "128x128.png", "128x128@2x.png", "icon.icns"]
+# Files of the debug bundle (`bundle.icon` in tauri.debug.conf.json); `icon.ico` is the
+# icon of "Trama Dev" on Windows (`npm run dev:app`).
+DEBUG_FILES = ["32x32.png", "128x128.png", "128x128@2x.png", "icon.icns", "icon.ico"]
 
 # "DEV" in a light pill across the bottom threads, outlined in the frame's graphite so it
 # reads on every accent and at 32 px. Neutral on purpose: red stays for recording, and the
