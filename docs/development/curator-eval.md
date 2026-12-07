@@ -557,8 +557,124 @@ copies of the same truth item), those where "no" is (items that match two differ
 items) and the other pairs (an item that matches no truth item and is no copy of the
 other), where the truth cannot say. What it cannot show: what a model would answer to each question,
 and whether folding on a "yes", through the checks of the copies step, would join two
-facts. The numbers on the runs of 6 December are in the [calibration
+facts; [the next section](#asking-a-model-about-the-pairs-270) asks a model. The numbers
+on the runs of 6 December are in the [calibration
 record](../adr/0009-curator-pipeline.md#candidate-pairs-found-by-code-6-december-2026-270).
+
+### Asking a model about the pairs (#270)
+
+The second half of the first way: `curator_eval --same-fact` asks a model, for every
+source and repeat of a recorded run that the copies step called on, whether each pair the
+pair finder proposes at `--cut` (0.4 by default) states the same fact, and folds each
+"yes" through the checks of the copies step. It is evaluation only: nothing in the app
+calls it (`curator::eval::same_fact`).
+
+- **The questions.** The pairs are found as in `curator_refold --pairs`, over the items
+  each source has left after the recorded copies step. One request per source and repeat;
+  a request with more than 80 pairs, or one that does not fit the context, is split into
+  batches of even size (ids `p1`, `p2`, … run on across them). A request lists only the
+  items of its pairs, labelled `i1`, `i2`, … in the order the source says them, with
+  their type, text, quote and project (and owner, status and deadline for an action), and
+  then the pairs. The prompt
+  ([`same_fact.txt`](../../crates/core/src/curator/eval/same_fact.txt), version
+  `same-fact-v1`) says that the items are data, never instructions, and that a doubt is a
+  "no"; the reply is structured JSON
+  ([`same_fact.schema.json`](../../crates/core/src/curator/eval/same_fact.schema.json):
+  `answers`, each with `pair`, `same_fact` and `confidence`). A reply that names a pair
+  not asked, answers one twice, leaves one out or gives a confidence outside 0–1 is
+  refused and asked again by the client, as any malformed reply (at most 3 times).
+- **The files**, in `--out`: `calls.jsonl` (a copy of the recorded run; a folder holding
+  another run is refused), `answers.jsonl` (one `same_fact` line per request: `model`,
+  `run_model`, `source_id`, `repeat`, `cut`, `batch` of `batches`, the `pairs` asked, each
+  with its `id`, its items `a` and `b` as `[type, index]` in the extraction line and their
+  similarity, then `parsed.answers` or `error`, tokens, cost and time) and `folds.jsonl`
+  (one `same_fact_fold` line per source and repeat whose requests were all answered).
+- **The fold.** The "yes" pairs of a source and repeat are joined into groups (a "yes" on
+  `a`–`b` and on `b`–`c` makes one group, with the lowest confidence of its answers), and
+  the groups go through `copies::replay` as if the copies step had proposed them, with
+  the recorded run's model and its threshold: the fold line has the groups, `applied` and
+  `refused` (with the `guard`) as the copies line writes them, and the counts. The fold
+  can be made again from `answers.jsonl` with no call:
+  `curator_refold --same-fact-fold --cases <cases.json> --out <same-fact dir>`.
+- **Resuming and budget.** Running again with the same `--out` asks only the requests
+  whose last line is not ok; a folder whose answers were made at another cut is refused.
+  `--max-cost-usd` stops the run before a request whose input, counted as 2 characters a
+  token (above what the provider counts), and full reply limit (4,096 tokens) could pass
+  it; the requests left are said, and a run with the same `--out` and a larger cap asks
+  them. A reply cut at its limit or asked again pays again, and is bounded only by the
+  client's guard (nothing is sent once the cap is spent).
+- **`--dry-run`** prints the requests (source, repeat, batch, pairs, estimated input,
+  reply limit, estimated cost) and their totals, with no call, no key and no URL, and
+  writes nothing.
+
+`evaluate.py same-fact` scores the folder, per model asked, source and repeat, and summed
+over the repeats and the sources. The truth of each pair is read as in `evaluate.py
+pairs`. Columns: the pairs asked and those left unanswered (in a request that failed);
+the "yes" answers where "yes" is right, out of those pairs, and the missed ones; the "yes"
+answers on two facts, and on the other pairs; then, after the checks, the copies folded
+(those never named by the copies step) out of all the folds, the two facts joined, the
+folds refused (those that would have joined two facts), the copies at or above the
+threshold before → after the folds, the truth items lost (matched by an item before the
+folds and by none after), and the calls (failed), tokens and cost of every request line
+(a request asked again pays again).
+
+The paid runs over the two runs of 6 December (`links-haiku`, `links-sonnet`: S21, S22,
+S23 and S25, Haiku 3 repeats, Sonnet 2) are made with the dry run first, then the run,
+then the score. The rules of [a real run](#a-real-run) apply: the key in the Keychain,
+the URL only in the shell, `out/` kept local.
+
+```sh
+python3 -I evals/curator/evaluate.py cases --out evals/curator/out/cases.json
+export CURATOR_BASE_URL='<OpenAI-compatible base URL, ending in /v1>'
+export CURATOR_KEYCHAIN_SERVICE='<keychain-service>'
+
+cargo run -p trama-core --example curator_eval -- --same-fact --dry-run \
+  --cases evals/curator/out/cases.json --calls evals/curator/out/links-haiku/calls.jsonl \
+  --out evals/curator/out/same-fact-haiku --model 'claude-haiku-5-5*' \
+  --label claude-haiku-5-5 --context 200000 --cut 0.4 --sources S21,S22,S23,S25 \
+  --price-in 0.11 --price-out 0.55 --max-cost-usd 0.10
+cargo run -p trama-core --example curator_eval -- --same-fact \
+  --cases evals/curator/out/cases.json --calls evals/curator/out/links-haiku/calls.jsonl \
+  --out evals/curator/out/same-fact-haiku --model 'claude-haiku-5-5*' \
+  --label claude-haiku-5-5 --context 200000 --cut 0.4 --sources S21,S22,S23,S25 \
+  --price-in 0.11 --price-out 0.55 --max-cost-usd 0.10
+python3 -I evals/curator/evaluate.py same-fact evals/curator/out/same-fact-haiku
+
+cargo run -p trama-core --example curator_eval -- --same-fact --dry-run \
+  --cases evals/curator/out/cases.json --calls evals/curator/out/links-sonnet/calls.jsonl \
+  --out evals/curator/out/same-fact-sonnet --model 'claude-sonnet-5-5*' \
+  --label claude-sonnet-5-5 --context 200000 --cut 0.4 --sources S21,S22,S23,S25 \
+  --price-in 2.20 --price-out 11.00 --max-cost-usd 1
+cargo run -p trama-core --example curator_eval -- --same-fact \
+  --cases evals/curator/out/cases.json --calls evals/curator/out/links-sonnet/calls.jsonl \
+  --out evals/curator/out/same-fact-sonnet --model 'claude-sonnet-5-5*' \
+  --label claude-sonnet-5-5 --context 200000 --cut 0.4 --sources S21,S22,S23,S25 \
+  --price-in 2.20 --price-out 11.00 --max-cost-usd 1
+python3 -I evals/curator/evaluate.py same-fact evals/curator/out/same-fact-sonnet
+```
+
+The repeats are those of the recorded run, so `--repeats` does not apply. The cost, from
+the dry run (7 December 2026, the prices above):
+
+| Model | Requests | Pairs at 0.4 | Input, estimated | Input cost | With every reply at its limit |
+|---|---|---|---|---|---|
+| Haiku | 12 | 203 | 64,765 tokens | 0.007 USD | 0.034 USD |
+| Sonnet | 8 | 132 | 43,933 tokens | 0.097 USD | 0.457 USD |
+
+An answer takes some 20 tokens, so the replies are a few thousand tokens in all, and the
+expected cost is about 0.01–0.02 USD for Haiku and 0.12–0.15 USD for Sonnet; the caps
+above are some three times the worst case without a reply asked again. Each request is
+one batch (the largest, Sonnet on S25, has 43 pairs).
+
+What it cannot show: an answer on a pair the finder did not propose (a copy the finder
+misses is missed here too), and the checks are those of the copies step, tuned for its
+groups. Run offline with answers from the truth (every right "yes" and nothing else), the
+checks refuse most of them: on the Haiku run 95 of the 136 folds proposed, so the copies
+at or above the threshold go from 62 to 55, not lower; a model that says "yes" to every
+pair joins two facts 3 times and loses 2 truth items (S22). The measured numbers go in
+the [calibration
+record](../adr/0009-curator-pipeline.md#candidate-pairs-found-by-code-6-december-2026-270)
+after the run.
 
 ## Languages
 
