@@ -1151,16 +1151,23 @@ fn a_library_at_schema_16_gains_documents_and_loses_nothing() {
         })
         .unwrap()
     };
-    // The same rows, two new tables, empty; the phase 1 tables value by value.
+    // The same rows in every table the library had, two new tables, empty; the phase 1
+    // tables value by value. The tables of later migrations are theirs to test.
     let after: Vec<(String, i64)> = row_counts(&library.conn)
         .into_iter()
-        .filter(|(table, _)| !table.starts_with("document"))
+        .filter(|(table, _)| counts.iter().any(|(known, _)| known == table))
         .collect();
     assert_eq!(after, counts);
     assert_eq!(count(&library.conn, "document"), 0);
     assert_eq!(count(&library.conn, "document_page"), 0);
     assert_eq!(dump_like(&library.conn, &dumped), dumped);
-    assert_eq!(schema_around_sources(&library.conn), schema);
+    // The rest of the schema as it was: nothing that was there is gone or changed.
+    let (others, rebuilt) = schema_around_sources(&library.conn);
+    let others: Vec<_> = others
+        .into_iter()
+        .filter(|(name, _)| schema.0.iter().any(|(known, _)| known == name))
+        .collect();
+    assert_eq!((others, rebuilt), schema);
     let broken: i64 = library
         .conn
         .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
@@ -1289,7 +1296,7 @@ fn a_library_at_schema_16_gains_documents_and_loses_nothing() {
     assert_eq!(dump_like(&library.conn, &dumped), dumped);
     let restored: Vec<(String, i64)> = row_counts(&library.conn)
         .into_iter()
-        .filter(|(table, _)| !table.starts_with("document"))
+        .filter(|(table, _)| counts.iter().any(|(known, _)| known == table))
         .collect();
     assert_eq!(restored, counts);
 }
