@@ -77,6 +77,7 @@ const core = {
   conversations: [] as ConversationView[],
   hasModel: true,
   sources: 2,
+  documents: 0,
   /** When set, `ask_question` waits here until the test answers it. */
   held: null as ((answer: { view?: ConversationView; error?: string }) => void) | null,
   reply: null as ConversationView | null,
@@ -89,6 +90,7 @@ fakeCore(core, (cmd, args) => {
       return Promise.resolve({
         meetings: core.sources,
         notes: 0,
+        documents: core.documents,
         withoutProject: 0,
         trash: 0,
         trashRetentionDays: 30,
@@ -138,6 +140,7 @@ beforeEach(() => {
   core.conversations = [];
   core.hasModel = true;
   core.sources = 2;
+  core.documents = 0;
   core.held = null;
   core.reply = null;
   core.error = null;
@@ -167,7 +170,7 @@ describe('Ask', () => {
     await typeQuestion('When does Atlas ship?');
 
     // While the model writes: the question, the progress line and Cancel.
-    await visible(screen.findByText('Searching your meetings and notes…'));
+    await visible(screen.findByText('Searching your meetings, notes and documents…'));
     expect(commands('ask_question')[0]?.args).toEqual({
       conversationId: null,
       projectId: null,
@@ -217,7 +220,7 @@ describe('Ask', () => {
     await typeQuestion('Who owns the printer?');
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(commands('cancel_question')).toHaveLength(1);
-    expect(screen.queryByText('Searching your meetings and notes…')).toBeNull();
+    expect(screen.queryByText('Searching your meetings, notes and documents…')).toBeNull();
     expect(screen.queryByText('Who owns the printer?')).toBeNull();
     // The cancelled call ends later: nothing of it is shown.
     await act(async () => core.held!({ error: 'cancelled' }));
@@ -263,8 +266,10 @@ describe('Ask', () => {
     ];
     renderAsk();
     await userEvent.click(await screen.findByRole('button', { name: /^When does Atlas ship\?/ }));
-    await visible(screen.findByText(/Nothing in your meetings and notes matches this question/));
-    expect(screen.getByText('Your meetings and notes don’t say.')).toBeVisible();
+    await visible(
+      screen.findByText(/Nothing in your meetings, notes and documents matches this question/),
+    );
+    expect(screen.getByText('Your meetings, notes and documents don’t say.')).toBeVisible();
     expect(screen.getByText(/none of its 2 statements pointed to your sources/)).toBeVisible();
   });
 
@@ -294,6 +299,14 @@ describe('Ask', () => {
     core.sources = 0;
     renderAsk();
     await visible(screen.findByText('Nothing to ask about yet'));
+  });
+
+  it('can be asked when the library holds only documents', async () => {
+    core.sources = 0;
+    core.documents = 1;
+    renderAsk();
+    await visible(screen.findByRole('textbox', { name: 'Question' }));
+    expect(screen.queryByText('Nothing to ask about yet')).toBeNull();
   });
 
   it('opens a kept conversation again, and deletes it for good after a confirmation', async () => {

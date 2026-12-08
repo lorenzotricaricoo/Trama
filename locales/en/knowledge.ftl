@@ -656,18 +656,18 @@ source-project-failed = Cannot change the projects right now.
 ## Ask (#432)
 
 ask-title = Ask
-ask-desc = A question about your meetings and notes; the answer says where it was said.
+ask-desc = A question about your meetings, notes and documents; the answer says where it was said.
 ask-new = New question
 ask-hint = Ask what was decided, who does what, or what a meeting said: the answer points to where it was said.
 ask-question = Question
-ask-placeholder = Ask about your meetings and notes…
+ask-placeholder = Ask about your meetings, notes and documents…
 ask-placeholder-more = Ask more…
 ask-send = Send
 ask-scope = What to search
 ask-scope-everything = Everything
 ask-scope-locked = The questions of a conversation stay in its scope. Start a new question to search elsewhere.
-ask-note = Answers only with what is in your sources. A number opens the meeting at the minute or the note at the passage.
-ask-waiting = Searching your meetings and notes…
+ask-note = Answers only with what is in your sources. A number opens the meeting at the minute, or the note or document at the passage.
+ask-waiting = Searching your meetings, notes and documents…
 ask-cancel = Cancel
 ask-retry = Try again
 ask-open-settings = Open Settings
@@ -681,12 +681,13 @@ ask-no-citation = { $count ->
     [one] No answer: its only statement pointed to nothing in your sources, so it was left out.
    *[other] No answer: none of its { $count } statements pointed to your sources, so they were left out.
 }
-ask-not-said = Your meetings and notes don’t say.
-ask-nothing-found = Nothing in your meetings and notes matches this question, so no model was asked. Try other words.
+ask-not-said = Your meetings, notes and documents don’t say.
+ask-nothing-found = Nothing in your meetings, notes and documents matches this question, so no model was asked. Try other words.
 ask-answer-gone = The sources of this answer were deleted.
 ask-sources = Sources
 ask-kind-meeting = Meeting
 ask-kind-note = Note
+ask-kind-document = Document
 # What was said at a citation, in quotation marks.
 ask-quote = “{ $text }”
 ask-conversations = Conversations
@@ -698,13 +699,13 @@ ask-conversation-meta = { $date } · { $count ->
 }
 ask-delete = Delete “{ $title }”
 ask-delete-title = Delete this conversation?
-ask-delete-body = Its questions and answers are deleted for good. Your meetings and notes stay as they are.
+ask-delete-body = Its questions and answers are deleted for good. Your meetings, notes and documents stay as they are.
 ask-delete-confirm = Delete
 ask-delete-failed = Couldn’t delete the conversation. Try again.
 ask-read-failed = Couldn’t read this conversation.
 ask-list-failed = Couldn’t read the conversations.
 ask-blocked-empty-title = Nothing to ask about yet
-ask-blocked-empty-body = Record a meeting or write a note: Ask answers from them.
+ask-blocked-empty-body = Record a meeting, write a note or import a document: Ask answers from them.
 ask-blocked-no-provider-title = Ask needs a model
 ask-blocked-no-provider-body = Add a provider in Settings › Providers and models, then choose the model for Answers. Your question and the passages found are sent to it.
 ask-blocked-no-model-title = Choose a model for answers
