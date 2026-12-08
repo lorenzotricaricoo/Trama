@@ -15,3 +15,7 @@
 *.icns binary
 *.wav binary
 *.onnx binary
+
+# Two pull requests that each add an entry to the changelog keep both, instead of
+# conflicting on the same lines.
+CHANGELOG.md merge=union
