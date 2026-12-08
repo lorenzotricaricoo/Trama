@@ -209,7 +209,10 @@ describe('App shell', () => {
     await user.tab();
     await user.tab();
     expect(link('Home')).toHaveFocus();
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Home');
+    // The tooltip of the control the focus just left may still be closing.
+    await waitFor(() =>
+      expect(screen.getAllByRole('tooltip').map((tip) => tip.textContent)).toContain('Home'),
+    );
   });
 
   it('shows the tooltip on hover too', async () => {
