@@ -254,18 +254,26 @@ pub async fn list_backups(app: AppHandle) -> CommandResult<Vec<BackupPayload>> {
 }
 
 /// Restores the backup `file_name` over the open `library`, from the backups folder
-/// `dir`: refused while the app starts, runs or stops a recording (`recording`), then as
-/// the core refuses it.
+/// `dir`: refused while the app starts, runs or stops a recording (`recording`) or exports
+/// the library (`exporting`), then as the core refuses it.
 fn restore_open(
     library: &SharedLibrary,
     recording: bool,
+    exporting: &dyn Fn() -> bool,
     dir: &Path,
     file_name: &str,
 ) -> CommandResult<RestoredPayload> {
     if recording {
         return Err(CommandError::new(LIBRARY_RECORDING));
     }
-    let restored = trama_core::jobs::lock(library)
+    let mut library = trama_core::jobs::lock(library);
+    // Asked with the library held: an export reads it in steps, each under this lock. One
+    // that is between two steps is refused here; one that starts now waits, and reads the
+    // restored library from its first step.
+    if exporting() {
+        return Err(CommandError::new(crate::export::EXPORT_RUNNING));
+    }
+    let restored = library
         .restore_backup(dir, file_name)
         .map_err(restore_code)?;
     Ok(RestoredPayload::from(&restored))
@@ -274,7 +282,7 @@ fn restore_open(
 /// Restores the backup `file_name` over the open library (#404); the library as it was is
 /// kept first as a backup, and the audio is not touched. Refused with `library_recording`
 /// while a meeting records, `restore_job_running` while a job runs, `backup_running` while
-/// a backup is being written, and `restore_not_found`, `restore_damaged`,
+/// a backup is being written, `export_running` while the library is exported, and `restore_not_found`, `restore_damaged`,
 /// `restore_other_library` or `restore_newer` for a backup that can't be restored: in each
 /// case nothing changed. `restore_failed` when it failed and the library is as it was,
 /// `restore_failed_closed` when the library could not be opened again.
@@ -284,7 +292,13 @@ pub async fn restore_backup(app: AppHandle, file_name: String) -> CommandResult<
     blocking(app, move |app| {
         let core = core(app)?;
         let dir = backups_dir(app).map_err(|_| CommandError::new(RESTORE_FAILED))?;
-        let restored = restore_open(&core.library, is_recording(app), &dir, &file_name);
+        let restored = restore_open(
+            &core.library,
+            is_recording(app),
+            &|| crate::export::is_exporting(app),
+            &dir,
+            &file_name,
+        );
         // The queue is the restored library's now.
         core.runner.request_sweep();
         restored
@@ -408,16 +422,23 @@ mod tests {
             .id;
 
         assert_eq!(
-            restore_open(&library, true, &backups, &taken.file_name),
+            restore_open(&library, true, &|| false, &backups, &taken.file_name),
             Err(CommandError::new(LIBRARY_RECORDING))
         );
         assert!(trama_core::jobs::lock(&library).source(later).is_ok());
+        // Nor while the library is being exported.
         assert_eq!(
-            restore_open(&library, false, &backups, "not-a-backup.db"),
+            restore_open(&library, false, &|| true, &backups, &taken.file_name),
+            Err(CommandError::new(crate::export::EXPORT_RUNNING))
+        );
+        assert!(trama_core::jobs::lock(&library).source(later).is_ok());
+        assert_eq!(
+            restore_open(&library, false, &|| false, &backups, "not-a-backup.db"),
             Err(CommandError::new(RESTORE_NOT_FOUND))
         );
 
-        let restored = restore_open(&library, false, &backups, &taken.file_name).unwrap();
+        let restored =
+            restore_open(&library, false, &|| false, &backups, &taken.file_name).unwrap();
         assert_eq!(
             restored,
             RestoredPayload {

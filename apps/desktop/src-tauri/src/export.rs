@@ -261,6 +261,13 @@ fn export_error(err: &ExportError) -> CommandError {
     }
 }
 
+/// Whether an export of the library is running. A restore of a backup asks: the export
+/// reads the library in steps, and would write part of each library into one bundle.
+pub fn is_exporting<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<Exporting>()
+        .is_some_and(|exporting| exporting.running.load(Ordering::SeqCst))
+}
+
 /// Marks an export as running until it is dropped; `export_running` if one already is.
 #[derive(Debug)]
 struct Running<'a>(&'a Exporting);
