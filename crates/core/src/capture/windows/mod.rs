@@ -303,10 +303,11 @@ mod tests {
         let now = cpal::traits::StreamTrait::now(&stream);
         let ours = host_time_ns();
         let mapped = capture_host_ns(now);
-        assert!(
-            mapped <= ours && ours - mapped < 1_000_000,
-            "{mapped} {ours}"
-        );
+        // The two clocks are read one after the other and the offset is the middle of an
+        // interval, so the mapped time can fall a little on either side of ours, and
+        // further when the computer is busy. What must hold is that they are the same
+        // clock: a wrong offset is off by the time since the computer started.
+        assert!(mapped.abs_diff(ours) < 50_000_000, "{mapped} {ours}");
     }
 
     #[test]
