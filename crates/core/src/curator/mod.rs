@@ -59,6 +59,7 @@ pub mod job;
 mod labels;
 pub mod linking;
 pub mod maintain;
+mod names;
 pub mod pages;
 pub mod placement;
 mod prompt;

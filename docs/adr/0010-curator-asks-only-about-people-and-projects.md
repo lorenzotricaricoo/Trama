@@ -167,6 +167,44 @@ the side that shows the data changes:
 
 Still no badge and no percentage: the confidence stays in the core.
 
+### Names spelled alike, asked at reading time (8 December 2026, #374)
+
+The transcription writes a name as it hears it: "Marko" for Marco, "Bianki" for Bianchi,
+"Federica" for Federico. A run matched a name to a known person only when it was the same
+name, an alias, or one inside the other, so a name heard otherwise became a second person
+in silence, with the actions it owned, and only the daily maintenance pass might pair
+them, eight pairs at a time. "Two people who may be the same" is one of the questions
+this decision keeps, so a run now asks it when it reads the name.
+
+- **The rule** is code, shared with the maintenance pass (`curator::names`, described in
+  the [data model](../architecture/data-model.md#person)): word by word, the same, an
+  initial, the same sounds for a transcriber of Italian or English (hard `c`/`ch`/`k`,
+  `y`/`i`, a silent `h`, double letters, a dropped final vowel), or a small spelling
+  difference; a first name alone against a known person's first name. Two full names that
+  sound the same are asked about when only one known person is close; a match at the
+  limit (a word only spelled alike, an initial, a single word) only for someone who
+  shares a project with the source.
+- **It asks little.** No question when several known people are close and not exactly
+  one of them is of the source's projects, when the only one is at the limit and of none
+  of them, for someone the source also names otherwise (two names in one source are two
+  people), or for a person the user already said the name is not. "Marco Rossi" and
+  "Marta Rossi", "Luca B." and "Luca C." are not close.
+- **The question is the usual `same_person` doubt**: the name is a new person who keeps
+  what the source says, and the doubt proposes merging them into the known person, with
+  the quote. It proposes; it never merges on its own. "Yes" merges, and later sources
+  that say the name find the known person; "no" keeps both, and that name is not asked
+  about with that person again.
+- **The cost**, measured on the 28 sources of the evaluation set read in date order, with
+  the rule alone (no model): read with the names as their truth writes them, no new
+  question; read with the transcriber's spelling wherever the truth lists one, one new
+  question ("Tomaso" for Tommaso Rinaldi), and right. The other misspellings there are
+  already asked by the older rule (a first name that is an alias) or are first
+  appearances. Of the 31 people of the set, one pair would be asked wrongly if they were
+  named in different meetings: Marina Rossetti and Martina Rosati, colleagues of the same
+  project.
+- **No prompt change**: giving the extraction the list of known people would let the
+  model pick them itself, but it changes the prompt and needs a paid run.
+
 ## Consequences
 
 - A meeting no longer leaves a queue. The doubts counter is about people and projects

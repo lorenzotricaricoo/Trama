@@ -102,63 +102,76 @@ impl Library {
         let mut roots: HashMap<Id, Id> = HashMap::new();
         let mut profiles = Vec::new();
         for person in self.people()? {
-            let mut sources: Vec<Id> = {
-                let mut stmt = self.conn.prepare_cached(&format!(
-                    "{} SELECT DISTINCT v.source_id FROM evidence e
-                     JOIN source_version v ON v.id = e.version_id
-                     JOIN source s ON s.id = v.source_id
-                     LEFT JOIN change c ON c.id = e.change_id
-                     LEFT JOIN item i ON i.id = e.item_id
-                     WHERE (e.person_id IN (SELECT id FROM family)
-                            OR (i.owner_id IN (SELECT id FROM family)
-                                AND i.removed_at IS NULL AND i.merged_into_id IS NULL))
-                       AND (e.change_id IS NULL OR c.state = 'applied')
-                       AND s.deleted_at IS NULL",
-                    super::knowledge::merged_family("person")
-                ))?;
-                stmt.query_map([person.id.to_string()], |row| id_column(row, 0))?
-                    .collect::<rusqlite::Result<_>>()?
-            };
-            sources.sort_unstable();
-            let mut projects: Vec<Id> = Vec::new();
-            for &source in &sources {
-                for assignment in self.assignments(source)? {
-                    projects.push(assignment.project_id);
-                }
-            }
-            let owned = ItemFilter {
-                owner_id: Some(person.id),
-                kind: Some(ItemKind::Action),
-                ..ItemFilter::default()
-            };
-            projects.extend(
-                self.items(&owned)?
-                    .into_iter()
-                    .filter_map(|i| i.item.project_id),
-            );
-            let mut resolved = Vec::new();
-            for project in projects {
-                let root = match roots.get(&project) {
-                    Some(root) => *root,
-                    None => {
-                        let root = self.project_root(project)?;
-                        roots.insert(project, root);
-                        root
-                    }
-                };
-                resolved.push(root);
-            }
-            resolved.sort_unstable();
-            resolved.dedup();
+            let (sources, projects) = self.person_reach(person.id, &mut roots)?;
             let quotes = self.person_evidence(person.id)?;
             profiles.push(PersonProfile {
                 person,
                 sources,
-                projects: resolved,
+                projects,
                 quotes,
             });
         }
         Ok(profiles)
+    }
+
+    /// The projects of a person, as [`PersonProfile::projects`] has them: those of the
+    /// sources that quote them or the actions they own, and of those actions.
+    pub fn person_projects(&self, id: Id) -> Result<Vec<Id>> {
+        Ok(self.person_reach(id, &mut HashMap::new())?.1)
+    }
+
+    /// The sources and projects of a person ([`PersonProfile`]), sorted; `roots` keeps the
+    /// projects merged into others already followed.
+    fn person_reach(&self, id: Id, roots: &mut HashMap<Id, Id>) -> Result<(Vec<Id>, Vec<Id>)> {
+        let mut sources: Vec<Id> = {
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "{} SELECT DISTINCT v.source_id FROM evidence e
+                 JOIN source_version v ON v.id = e.version_id
+                 JOIN source s ON s.id = v.source_id
+                 LEFT JOIN change c ON c.id = e.change_id
+                 LEFT JOIN item i ON i.id = e.item_id
+                 WHERE (e.person_id IN (SELECT id FROM family)
+                        OR (i.owner_id IN (SELECT id FROM family)
+                            AND i.removed_at IS NULL AND i.merged_into_id IS NULL))
+                   AND (e.change_id IS NULL OR c.state = 'applied')
+                   AND s.deleted_at IS NULL",
+                super::knowledge::merged_family("person")
+            ))?;
+            stmt.query_map([id.to_string()], |row| id_column(row, 0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        sources.sort_unstable();
+        let mut projects: Vec<Id> = Vec::new();
+        for &source in &sources {
+            for assignment in self.assignments(source)? {
+                projects.push(assignment.project_id);
+            }
+        }
+        let owned = ItemFilter {
+            owner_id: Some(id),
+            kind: Some(ItemKind::Action),
+            ..ItemFilter::default()
+        };
+        projects.extend(
+            self.items(&owned)?
+                .into_iter()
+                .filter_map(|i| i.item.project_id),
+        );
+        let mut resolved = Vec::new();
+        for project in projects {
+            let root = match roots.get(&project) {
+                Some(root) => *root,
+                None => {
+                    let root = self.project_root(project)?;
+                    roots.insert(project, root);
+                    root
+                }
+            };
+            resolved.push(root);
+        }
+        resolved.sort_unstable();
+        resolved.dedup();
+        Ok((sources, resolved))
     }
 
     /// Every project that is neither removed, merged nor archived, with its sources and

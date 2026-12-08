@@ -19,7 +19,8 @@
 //!   own, one below it becomes a doubt;
 //! - a **new project** is always a doubt, never created on its own;
 //! - a **new person** is created on its own, but one whose name looks like a known
-//!   person's (the same first name, a surname alone) also raises a `same_person` doubt.
+//!   person's (the same first name, a surname alone, or spelled alike as a transcription
+//!   hears it, #374) also raises a `same_person` doubt.
 //!   A source read again finds the person it gave that name to (quoted, owner of its
 //!   items, or created by it), or the one the user said they are, instead of making a new
 //!   one each time (never someone the run names otherwise, nor someone with a longer
@@ -80,6 +81,7 @@ use super::linking::{KnownItem, Link, Relation};
 use super::thresholds::{ReviewKind, applies_on_its_own, link_applies_on_its_own};
 use super::{
     Curation, Evidence, Owner, ProposedItem, SourceText, SourceType, evidence, fold_name, labels,
+    names,
 };
 use crate::storage::{
     Actor, ChangeOutcome, ChangeReason, ChangeState, Doubt, DoubtKind, DoubtOption, DoubtQuestion,
@@ -535,6 +537,19 @@ struct People {
     /// placed and it may be them. Said elsewhere, the name may be someone else, and goes
     /// as any new name.
     refused_short: HashSet<String>,
+    /// Folded names the user said are not a known person, with that person: in a
+    /// `same_person` doubt answered otherwise, or by undoing their merge. A name spelled
+    /// like theirs is not asked about again ([`Applier::spelled_alike`]).
+    not_them: HashSet<(String, Id)>,
+    /// Folded names the user said are a known person, in a `same_person` doubt answered
+    /// by merging the person of that name into them: the people they were merged into
+    /// (merges followed). A name spelled like theirs is them ([`People::said_to_be`]).
+    said_to_be: HashMap<String, HashSet<Id>>,
+    /// People this run created.
+    created: HashSet<Id>,
+    /// The projects of the source (assigned, or proposed by this run), read once a name
+    /// needs them.
+    source_projects: Option<HashSet<Id>>,
 }
 
 impl People {
@@ -696,6 +711,27 @@ impl People {
         self.claimed_short = short;
     }
 
+    /// The one known person the user said a name is, in a doubt of any source, when it
+    /// is spelled like a name of theirs ([`Self::said_to_be`]): "Marko Bellini", once
+    /// merged into Marco Bellini, is him, and is not asked about again. A name that is
+    /// one inside the other ("Marco" for Marco Rossi) is not: in another source it may be
+    /// someone else.
+    fn said_to_be(&self, folded: &str) -> Option<Id> {
+        let read: Vec<String> = folded.split(' ').map(str::to_owned).collect();
+        let mut them = self.said_to_be.get(folded)?.iter().filter(|id| {
+            self.words.iter().any(|(person, names)| {
+                person == *id
+                    && names
+                        .iter()
+                        .any(|name| names::spelled_alike(&read, name).is_some())
+            })
+        });
+        match (them.next(), them.next()) {
+            (Some(id), None) => Some(*id),
+            _ => None,
+        }
+    }
+
     /// On a second read of a source, of the known people a name `folded` may be
     /// (`candidates`, who go by it when `exact`), the one it already stood for: the only
     /// one an earlier run on the source mentioned (the one called so, if several), or,
@@ -841,6 +877,65 @@ fn person_in_doubt(doubt: &Doubt) -> Option<Id> {
     (first.operation == Operation::Merge && first.target_kind == TargetKind::Person)
         .then_some(first.target_id)
         .flatten()
+}
+
+/// Folded names with a person they are not ([`People::not_them`]).
+type NotThem = HashSet<(String, Id)>;
+/// Folded names with the people they are ([`People::said_to_be`]).
+type SaidToBe = HashMap<String, HashSet<Id>>;
+
+/// What the user answered about names in `same_person` doubts: the names they said are
+/// not a known person ([`People::not_them`]: each pair of a doubt answered with another
+/// option than merging them, and each merge of people the user undid, both ways, by every
+/// name and alias of the person), and the names they said are one
+/// ([`People::said_to_be`]: the name of each person merged by the option chosen, with
+/// the live person they were merged into).
+fn answered_names(library: &Library) -> Result<(NotThem, SaidToBe)> {
+    let merge = |change: &ProposedChange| {
+        let into = change
+            .after
+            .get("merged_into_id")
+            .and_then(Value::as_str)
+            .and_then(|id| Id::parse_str(id).ok());
+        match (change.operation, change.target_id, into) {
+            (Operation::Merge, Some(from), Some(into)) => Some((from, into)),
+            _ => None,
+        }
+    };
+    let mut refused: Vec<(Id, Id)> = Vec::new();
+    let mut said_to_be: HashMap<String, HashSet<Id>> = HashMap::new();
+    for doubt in library.answered_doubts(DoubtKind::SamePerson)? {
+        let chosen = doubt.answer.as_ref().map(|a| a.option.as_str());
+        for option in &doubt.question.options {
+            let merges = option.changes.iter().filter_map(merge);
+            if Some(option.key.as_str()) != chosen {
+                refused.extend(merges);
+                continue;
+            }
+            for (from, _) in merges {
+                let person = library.person(from)?;
+                if person.merged_into_id.is_some() {
+                    said_to_be
+                        .entry(fold_name(&person.name))
+                        .or_default()
+                        .insert(library.person_root(from)?);
+                }
+            }
+        }
+    }
+    refused.extend(library.merges_undone_by_user(TargetKind::Person)?);
+    let mut not_them = HashSet::new();
+    for (a, b) in refused {
+        for (named, other) in [(a, b), (b, a)] {
+            let Ok(person) = library.person(named) else {
+                continue;
+            };
+            for name in std::iter::once(&person.name).chain(&person.aliases) {
+                not_them.insert((fold_name(name), other));
+            }
+        }
+    }
+    Ok((not_them, said_to_be))
 }
 
 /// The owner of an item that the source named (its runs, or the answers to their doubts)
@@ -1423,12 +1518,15 @@ impl<'a, 'l> Applier<'a, 'l> {
             .iter()
             .map(|(name, _)| fold_name(name))
             .collect();
+        let (not_them, said_to_be) = answered_names(library)?;
         let mut people = People {
             mentioned,
             mentioned_before,
             merged_names,
             in_earlier_doubt,
             refused: refused_people,
+            not_them,
+            said_to_be,
             ..People::default()
         };
         for person in library.people()? {
@@ -1727,8 +1825,9 @@ impl<'a, 'l> Applier<'a, 'l> {
     }
 
     /// Finds or creates a person by name. A known name or alias is that person; a new
-    /// name is a new person, and if it looks like known people, a `same_person` doubt
-    /// asks whether they are the same. `None` when the user removed that person.
+    /// name is a new person, and if it looks like known people (one name inside the
+    /// other, or spelled alike, [`Self::spelled_alike`]), a `same_person` doubt asks
+    /// whether they are the same. `None` when the user removed that person.
     fn person(
         &mut self,
         name: &str,
@@ -1762,7 +1861,9 @@ impl<'a, 'l> Applier<'a, 'l> {
             [id] => Some(*id),
             [] => {
                 let longer = self.people.shorter_form_of(&folded);
-                self.people.known_for(&folded, &longer, false)
+                self.people
+                    .known_for(&folded, &longer, false)
+                    .or_else(|| self.people.said_to_be(&folded))
             }
             several => self.people.known_for(&folded, several, true),
         };
@@ -1782,10 +1883,13 @@ impl<'a, 'l> Applier<'a, 'l> {
             self.people.resolved.insert(folded, None);
             return Ok(None);
         }
-        let alike = if exact.is_empty() {
-            self.people.alike(&folded)
-        } else {
+        let alike = if !exact.is_empty() {
             exact
+        } else {
+            match self.people.alike(&folded) {
+                alike if alike.is_empty() => self.spelled_alike(&folded)?.into_iter().collect(),
+                alike => alike,
+            }
         };
 
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1824,6 +1928,7 @@ impl<'a, 'l> Applier<'a, 'l> {
         }
         self.people.add(id, &names);
         self.people.mentioned.insert(id);
+        self.people.created.insert(id);
         self.people.resolved.insert(folded, Some(id));
 
         if !alike.is_empty() {
@@ -1844,6 +1949,71 @@ impl<'a, 'l> Applier<'a, 'l> {
             self.ask(DoubtKind::SamePerson, confidence, options, quotes)?;
         }
         Ok(Some(id))
+    }
+
+    /// The one known person a new name may be, spelled otherwise by the transcription
+    /// (#374, [`names::spelled_alike`]): "Marko Bellini" for Marco Bellini, "Federica"
+    /// for Federico Neri of a project of the source. Nobody when several are close and not
+    /// just one of them shares a project with the source, when the only one is at the
+    /// limit and shares none ([`names::whom_to_ask`]), nor someone this run names by a
+    /// name of theirs or created (two people named in one source are two people), nor
+    /// someone the user said this name is not ([`People::not_them`]).
+    fn spelled_alike(&mut self, folded: &str) -> Result<Option<Id>> {
+        let read: Vec<String> = folded.split(' ').map(str::to_owned).collect();
+        let people = &self.people;
+        let close: Vec<(Id, names::Closeness)> = people
+            .words
+            .iter()
+            .filter(|(id, _)| {
+                !people.created.contains(id)
+                    && !people.claimed.contains_key(id)
+                    && !people.claimed_short.contains_key(id)
+                    && !people.not_them.contains(&(folded.to_owned(), *id))
+            })
+            .filter_map(|(id, theirs)| {
+                theirs
+                    .iter()
+                    .filter_map(|name| names::spelled_alike(&read, name))
+                    .max()
+                    .map(|closeness| (*id, closeness))
+            })
+            .collect();
+        if close.is_empty() {
+            return Ok(None);
+        }
+        let source_projects = match &self.people.source_projects {
+            Some(projects) => projects.clone(),
+            None => {
+                let mut projects: HashSet<Id> = self
+                    .library
+                    .assignments(self.input.source_id)?
+                    .into_iter()
+                    .map(|a| a.project_id)
+                    .collect();
+                for proposal in &self.input.curation.assignment.projects {
+                    if let Some(&project) = self.input.projects.get(&proposal.project_id) {
+                        projects.insert(self.library.project_root(project)?);
+                    }
+                }
+                self.people.source_projects = Some(projects.clone());
+                projects
+            }
+        };
+        let mut near = Vec::new();
+        for (id, closeness) in close {
+            let shares_project = !source_projects.is_empty()
+                && self
+                    .library
+                    .person_projects(id)?
+                    .iter()
+                    .any(|p| source_projects.contains(p));
+            near.push(names::Near {
+                id,
+                closeness,
+                shares_project,
+            });
+        }
+        Ok(names::whom_to_ask(&near).map(|n| n.id))
     }
 
     /// Adds a quote from this source to a known person, and their role if they had none.

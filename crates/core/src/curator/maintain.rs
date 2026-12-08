@@ -11,8 +11,9 @@
 //! How it finds them, so the cost stays bounded:
 //!
 //! 1. **Deterministic candidates**, without the model: names and aliases that are the
-//!    same, one inside the other, spelled alike or with the same surname; shared projects
-//!    and roles count for, being quoted in the same source and different roles against.
+//!    same, one inside the other, spelled or sounding alike ([`super::names`]) or with
+//!    the same surname; shared projects and roles count for, being quoted in the same
+//!    source and different roles against.
 //!    At most [`MAX_PEOPLE_CANDIDATES`] and [`MAX_PROJECT_CANDIDATES`] per pass, the most
 //!    likely first.
 //! 2. **A model check** of the candidates that are not certain, with the model of the
@@ -47,6 +48,7 @@ use sha2::{Digest, Sha256};
 
 use super::apply::proposed;
 use super::fold_name;
+use super::names::words_close;
 use super::prompt::{self, MAINTENANCE_PROMPT_VERSION, MaintenanceReply};
 use crate::jobs::{JobContext, JobError, JobHandler};
 use crate::providers::{
@@ -167,34 +169,6 @@ fn words(name: &str) -> Vec<String> {
         .filter(|w| !w.is_empty())
         .map(str::to_owned)
         .collect()
-}
-
-/// Edit distance of two words, in characters.
-fn edit_distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut previous = row[0];
-        row[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let substitution = previous + usize::from(ca != *cb);
-            previous = row[j + 1];
-            row[j + 1] = substitution.min(previous + 1).min(row[j] + 1);
-        }
-    }
-    row[b.len()]
-}
-
-/// Two words that may be the same: equal, an initial of the other, or spelled alike.
-fn words_close(a: &str, b: &str) -> bool {
-    let (la, lb) = (a.chars().count(), b.chars().count());
-    a == b
-        || (la == 1 && b.starts_with(a))
-        || (lb == 1 && a.starts_with(b))
-        || (la >= 4 && lb >= 4 && {
-            let distance = edit_distance(a, b) as f64;
-            1.0 - distance / la.max(lb) as f64 >= 0.7
-        })
 }
 
 /// How alike two names are, from 0 to 1: the same words (1), one inside the other (0.7),
@@ -1129,13 +1103,6 @@ mod tests {
         );
         assert_eq!(name_likeness(&w("Marco Rossi"), &w("Luca Bianchi")), 0.0);
         assert_eq!(name_likeness(&[], &w("Luca")), 0.0);
-    }
-
-    #[test]
-    fn edit_distance_counts_characters() {
-        assert_eq!(edit_distance("bianchi", "bianki"), 2);
-        assert_eq!(edit_distance("", "abc"), 3);
-        assert_eq!(edit_distance("città", "citta"), 1);
     }
 
     #[test]

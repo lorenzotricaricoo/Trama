@@ -170,6 +170,17 @@ release ([releasing](docs/development/releasing.md)).
   fails, *Try again* pays only for that part and those not read yet, not for the whole
   meeting again.
 
+- A name the transcription spells differently no longer becomes a second person in
+  silence ([#374](https://github.com/lorenzotricaricoo/Trama/issues/374)). When a meeting
+  says "Marko Bellini" and you know Marco Bellini, or "Federica" in a meeting of a project
+  Federico works on, Trama now asks you right away whether they are the same person,
+  with the quote, instead of a day later or never. What the meeting says stays with the
+  name until you answer: "yes" moves it to the person you know, and later meetings that
+  spell the name that way find them; "no" keeps both, and Trama does not ask about that
+  name again. A name close to several people, or only loosely close to someone who works
+  on none of the meeting's projects, is not asked about, and "Marco Rossi" and "Marta
+  Rossi" are never taken for one another.
+
 ## [0.2.7] - 2026-12-07
 
 A patch release that lets Claude read your library: a first version of the connection
