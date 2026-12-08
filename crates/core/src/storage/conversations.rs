@@ -41,6 +41,8 @@ pub struct NewTurn {
     pub left_out: u32,
     pub items_given: u32,
     pub passages_given: u32,
+    /// Whether the search went by meaning too, with the vectors, or by words only.
+    pub searched_by_meaning: bool,
     /// The model that answered; `None` when no model was asked.
     pub provider_id: Option<Id>,
     pub model_id: Option<String>,
@@ -90,6 +92,7 @@ pub struct Turn {
     pub left_out: u32,
     pub items_given: u32,
     pub passages_given: u32,
+    pub searched_by_meaning: bool,
     pub provider_id: Option<Id>,
     pub model_id: Option<String>,
     pub prompt_version: Option<String>,
@@ -225,7 +228,7 @@ impl Library {
     fn turn(&self, id: Id) -> Result<Turn> {
         let mut turn = self.conn.query_row(
             "SELECT id, position, question, answered, left_out, items_given, passages_given,
-                    provider_id, model_id, prompt_version, created_at
+                    provider_id, model_id, prompt_version, created_at, searched_by_meaning
              FROM conversation_turn WHERE id = ?1",
             [id.to_string()],
             |row| {
@@ -238,6 +241,7 @@ impl Library {
                     left_out: row.get(4)?,
                     items_given: row.get(5)?,
                     passages_given: row.get(6)?,
+                    searched_by_meaning: row.get(11)?,
                     provider_id: opt_id_column(row, 7)?,
                     model_id: row.get(8)?,
                     prompt_version: row.get(9)?,
@@ -304,8 +308,8 @@ fn insert_turn(
     tx.execute(
         "INSERT INTO conversation_turn (id, conversation_id, position, question, answered,
              left_out, items_given, passages_given, provider_id, model_id, prompt_version,
-             created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             created_at, searched_by_meaning)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             id.to_string(),
             conversation_id.to_string(),
@@ -318,7 +322,8 @@ fn insert_turn(
             turn.provider_id.map(|p| p.to_string()),
             turn.model_id,
             turn.prompt_version,
-            now
+            now,
+            turn.searched_by_meaning,
         ],
     )?;
     for (s, sentence) in turn.sentences.iter().enumerate() {

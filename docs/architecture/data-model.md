@@ -1836,3 +1836,9 @@ each piece (#432, migration `0019_vectors`, `crates/core/src/storage/vectors.rs`
   is due or a meeting is being recorded, and is not queued for 15 minutes after a pass
   that failed. Once the model has a vector for every piece, the vectors of the other
   models are deleted (N4). With no model chosen nothing is queued.
+- **A question** is embedded with the model whose vectors serve: the chosen one once its
+  vectors cover the library, until then the one with the most vectors, while its provider
+  is configured; with neither, or when the call fails, Ask searches by words only. Its 30
+  nearest pieces (N9) become passages and items as its words would give them, and the two
+  rankings are merged by reciprocal rank fusion (k = 60) in `answer::gather`; a passage
+  found both ways is given once.

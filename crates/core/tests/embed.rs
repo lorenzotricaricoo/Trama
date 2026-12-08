@@ -14,7 +14,7 @@ use common::llm::{config, mock_provider};
 use common::{ManualClock, library};
 use serde_json::json;
 use tempfile::TempDir;
-use trama_core::embed::{self, Embed, FAILURE_PAUSE_MS};
+use trama_core::embed::{self, Embed, FAILURE_PAUSE_MS, Meaning};
 use trama_core::jobs::{Runner, SharedLibrary, lock};
 use trama_core::providers::{EMBEDDING_BATCH, MemorySecrets};
 use trama_core::storage::*;
@@ -367,4 +367,64 @@ fn a_meeting_being_recorded_holds_the_pass_back() {
     assert!(!Embed::due(&setup.lib()).unwrap());
     setup.settle();
     assert_eq!(seen.calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_question_is_embedded_with_the_model_whose_vectors_serve() {
+    let (setup, seen, server) = setup(true);
+    setup
+        .lib()
+        .create_note("Fair", "The stand at the fair is booked.")
+        .unwrap();
+    setup.settle();
+    let meaning = Meaning::new(setup.secrets.clone(), config());
+
+    let near = meaning.near(&setup.library, "Where is the stand?").unwrap();
+    assert_eq!(near.len(), 1);
+    assert!(!seen.locked_during_a_call.load(Ordering::SeqCst));
+
+    // A new model: until its vectors cover the library, the question goes to the old one.
+    setup
+        .lib()
+        .set_task_model(ModelTask::Embeddings, setup.provider, "embed-b")
+        .unwrap();
+    let before = server.requests().len();
+    assert_eq!(
+        meaning
+            .near(&setup.library, "Where is the stand?")
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(server.requests()[before].json()["model"], "embed-a");
+
+    // No model chosen: words only, and nothing is called.
+    setup
+        .lib()
+        .choose_task_model(ModelTask::Embeddings, None)
+        .unwrap();
+    let before = server.requests().len();
+    assert!(
+        meaning
+            .near(&setup.library, "Where is the stand?")
+            .is_none()
+    );
+    assert_eq!(server.requests().len(), before);
+}
+
+#[test]
+fn a_question_that_cannot_be_embedded_is_searched_by_its_words() {
+    let (setup, _seen, _server) = setup(true);
+    setup
+        .lib()
+        .create_note("Fair", "The stand at the fair is booked.")
+        .unwrap();
+    setup.settle();
+    // The key is gone: the call cannot be made.
+    let meaning = Meaning::new(Arc::new(MemorySecrets::new()), config());
+    assert!(
+        meaning
+            .near(&setup.library, "Where is the stand?")
+            .is_none()
+    );
 }

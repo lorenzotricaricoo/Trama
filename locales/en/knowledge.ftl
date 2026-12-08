@@ -683,6 +683,7 @@ ask-no-citation = { $count ->
 }
 ask-not-said = Your meetings, notes and documents don’t say.
 ask-nothing-found = Nothing in your meetings, notes and documents matches this question, so no model was asked. Try other words.
+ask-nothing-close = Nothing in your meetings, notes and documents is close to this question, so the model for Answers was not asked.
 ask-answer-gone = The sources of this answer were deleted.
 ask-sources = Sources
 ask-kind-meeting = Meeting

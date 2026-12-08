@@ -15,6 +15,12 @@
 //! Both searches need every word of the question and, when that finds nothing, take any of
 //! its words (#369). A follow-up also searches the words of the previous question, so "and
 //! who owns it?" still finds what "it" was about.
+//!
+//! With the vectors of an embedding model ready (#432), the pieces nearest the question by
+//! meaning ([`crate::embed::Meaning`]) are merged in ([`gather_with`]): each points to a
+//! passage, as its words would give it, or to an item, and one ranking is made of both
+//! with reciprocal rank fusion (decision N9). So a question in other words than the
+//! meeting's still finds it.
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,8 +29,8 @@ use crate::curator::job::local_utc_offset_minutes;
 use crate::knowledge::views::SourceRow;
 use crate::knowledge::views::search::knowledge_hits;
 use crate::storage::{
-    HIGHLIGHT_END, HIGHLIGHT_START, HitTarget, Id, Library, Result, Segment, SourceKind, Timestamp,
-    date_of,
+    HIGHLIGHT_END, HIGHLIGHT_START, HitTarget, Id, Library, NearPiece, Piece, PieceKind,
+    PieceOwner, Result, Segment, SourceKind, Timestamp, date_of,
 };
 
 /// Most items given to the model.
@@ -35,6 +41,10 @@ pub const MAX_PASSAGES: usize = 12;
 pub const PASSAGE_CHARS: usize = 600;
 /// Results of each kind read from the searches, before the scope filters them.
 const SEARCH_LIMIT: u32 = 30;
+/// The most pieces the search by meaning gives a question (decision N9).
+pub const MAX_NEAR: usize = 30;
+/// The constant of reciprocal rank fusion (decision N9): a rank counts `1 / (k + rank)`.
+pub const RRF_K: f64 = 60.0;
 
 /// What was found for a question, before it is fitted to the model.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -43,6 +53,8 @@ pub struct Gathered {
     pub passages: Vec<GivenPassage>,
     /// Every source an item or a passage points to, by id.
     pub sources: HashMap<String, SourceRow>,
+    /// Whether the search went by meaning too, or by the question's words only.
+    pub by_meaning: bool,
 }
 
 impl Gathered {
@@ -144,9 +156,132 @@ fn note_window(body: &str, excerpt: &str) -> Option<(String, u32, u32)> {
     Some((text.trim().to_owned(), from as u32, to as u32))
 }
 
+/// Where a passage is in its source, to tell two passages of the same stretch apart: one
+/// found by its words and one by its meaning are one passage.
+#[derive(Debug, Clone, PartialEq)]
+enum Span {
+    /// Segments of a transcript, by id.
+    Segments(Vec<i64>),
+    /// Characters of a note or a document, the end excluded.
+    Chars(u32, u32),
+    /// The source's summary.
+    Summary,
+    /// A note typed while recording, at its minute.
+    RecordingNote(Option<i64>),
+    /// A stretch whose place is not known: it is never the same as another.
+    Unknown,
+}
+
+impl Span {
+    fn overlaps(&self, other: &Span) -> bool {
+        match (self, other) {
+            (Span::Segments(a), Span::Segments(b)) => a.iter().any(|id| b.contains(id)),
+            (Span::Chars(a_start, a_end), Span::Chars(b_start, b_end)) => {
+                a_start < b_end && b_start < a_end
+            }
+            (Span::Summary, Span::Summary) => true,
+            (Span::RecordingNote(a), Span::RecordingNote(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+/// A passage that may be given, with where it is.
+struct Candidate {
+    passage: GivenPassage,
+    source: Id,
+    span: Span,
+}
+
+/// Reciprocal rank fusion (decision N9): each candidate scores `1 / (k + rank)` in each
+/// ranking it is in, from rank 1, and the best scores come first. Ties keep the order of
+/// the first ranking, then the second. `rankings` hold indexes of candidates.
+fn fuse(rankings: &[Vec<usize>], count: usize) -> Vec<usize> {
+    let mut score = vec![0.0_f64; count];
+    let mut first_seen = vec![usize::MAX; count];
+    let mut order = 0;
+    for ranking in rankings {
+        for (rank, &candidate) in ranking.iter().enumerate() {
+            score[candidate] += 1.0 / (RRF_K + rank as f64 + 1.0);
+            if first_seen[candidate] == usize::MAX {
+                first_seen[candidate] = order;
+                order += 1;
+            }
+        }
+    }
+    let mut ranked: Vec<usize> = (0..count)
+        .filter(|&c| first_seen[c] != usize::MAX)
+        .collect();
+    ranked.sort_by(|&a, &b| {
+        score[b]
+            .partial_cmp(&score[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(first_seen[a].cmp(&first_seen[b]))
+    });
+    ranked
+}
+
+/// The item given to the model for a hit of the knowledge search, unless it is out of the
+/// project asked about.
+fn given_item(
+    library: &Library,
+    hit: crate::knowledge::views::search::ItemHit,
+    project_id: Option<&String>,
+    wanted_rows: &mut Vec<Id>,
+) -> Option<GivenItem> {
+    let item = hit.item;
+    if project_id.is_some() && item.project_id.as_ref() != project_id {
+        return None;
+    }
+    let owner = match item.owner_id.as_deref().map(Id::parse_str) {
+        Some(Ok(id)) => library.person(id).ok().map(|person| {
+            if person.is_me {
+                "(user)".to_owned()
+            } else {
+                person.name
+            }
+        }),
+        _ => None,
+    };
+    let place = item.citations.first().map(|citation| Place {
+        source_id: citation.source_id.clone(),
+        at_ms: citation.at_ms,
+        char_start: citation.char_start,
+        char_end: citation.char_end,
+    });
+    if let Some(place) = &place
+        && let Ok(id) = Id::parse_str(&place.source_id)
+    {
+        wanted_rows.push(id);
+    }
+    Some(GivenItem {
+        id: item.id,
+        kind: item.kind,
+        text: item.text,
+        state: item.state,
+        uncertain: !item.confident,
+        owner,
+        due_on: item.due_on,
+        project: hit.project.map(|project| project.name),
+        place,
+    })
+}
+
 /// The items and passages for `question` in its scope, at most [`MAX_ITEMS`] and
-/// [`MAX_PASSAGES`], best first.
+/// [`MAX_PASSAGES`], best first, found by their words only.
 pub fn gather(library: &Library, question: &Question) -> Result<Gathered> {
+    gather_with(library, question, None)
+}
+
+/// As [`gather`], and, when `near` is given (the pieces nearest the question by meaning,
+/// nearest first, at most [`MAX_NEAR`]), merged with what they point to in one ranking:
+/// reciprocal rank fusion with k = [`RRF_K`] (decision N9). A passage found both ways is
+/// given once, as its words found it.
+pub fn gather_with(
+    library: &Library,
+    question: &Question,
+    near: Option<&[NearPiece]>,
+) -> Result<Gathered> {
     let text = search_text(&question.text, &question.earlier);
     let in_scope: Option<HashSet<Id>> = match question.scope {
         Scope::Everything => None,
@@ -156,56 +291,28 @@ pub fn gather(library: &Library, question: &Question) -> Result<Gathered> {
         Scope::Everything => None,
         Scope::Project(project) => Some(project.to_string()),
     };
-    let mut gathered = Gathered::default();
+    let mut gathered = Gathered {
+        by_meaning: near.is_some(),
+        ..Gathered::default()
+    };
     let mut wanted_rows: Vec<Id> = Vec::new();
 
-    // Items.
+    // Items by their words.
     let hits = knowledge_hits(library, &library.find_knowledge(&text, SEARCH_LIMIT)?)?;
+    let mut items: Vec<GivenItem> = Vec::new();
     for hit in hits.items {
-        if gathered.items.len() == MAX_ITEMS {
+        if items.len() == MAX_ITEMS {
             break;
         }
-        let item = hit.item;
-        if project_id.is_some() && item.project_id != project_id {
-            continue;
+        if let Some(item) = given_item(library, hit, project_id.as_ref(), &mut wanted_rows) {
+            items.push(item);
         }
-        let owner = match item.owner_id.as_deref().map(Id::parse_str) {
-            Some(Ok(id)) => library.person(id).ok().map(|person| {
-                if person.is_me {
-                    "(user)".to_owned()
-                } else {
-                    person.name
-                }
-            }),
-            _ => None,
-        };
-        let place = item.citations.first().map(|citation| Place {
-            source_id: citation.source_id.clone(),
-            at_ms: citation.at_ms,
-            char_start: citation.char_start,
-            char_end: citation.char_end,
-        });
-        if let Some(place) = &place
-            && let Ok(id) = Id::parse_str(&place.source_id)
-        {
-            wanted_rows.push(id);
-        }
-        gathered.items.push(GivenItem {
-            id: item.id,
-            kind: item.kind,
-            text: item.text,
-            state: item.state,
-            uncertain: !item.confident,
-            owner,
-            due_on: item.due_on,
-            project: hit.project.map(|project| project.name),
-            place,
-        });
     }
 
-    // Passages.
+    // Passages by their words.
     let found = library.find_sources(&text, None, SEARCH_LIMIT)?;
     let mut segments_of: HashMap<Id, Vec<Segment>> = HashMap::new();
+    let mut candidates: Vec<Candidate> = Vec::new();
     // The segments already in a passage, so overlapping windows of a meeting give one.
     let mut covered: HashSet<i64> = HashSet::new();
     'sources: for result in &found.results {
@@ -219,7 +326,7 @@ pub fn gather(library: &Library, question: &Question) -> Result<Gathered> {
         let row = SourceRow::from(&result.item);
         let label = source_label(&row);
         for hit in &result.hits {
-            if gathered.passages.len() == MAX_PASSAGES {
+            if candidates.len() == MAX_PASSAGES {
                 break 'sources;
             }
             let passage = match hit.target {
@@ -252,6 +359,7 @@ pub fn gather(library: &Library, question: &Question) -> Result<Gathered> {
                                     char_start: None,
                                     char_end: None,
                                 },
+                                Span::Segments(window.iter().map(|segment| segment.id).collect()),
                             )
                         })
                 }
@@ -273,13 +381,18 @@ pub fn gather(library: &Library, question: &Question) -> Result<Gathered> {
                             char_start: known.then_some(char_start),
                             char_end: known.then_some(char_end),
                         },
+                        if known {
+                            Span::Chars(char_start, char_end)
+                        } else {
+                            Span::Unknown
+                        },
                     ))
                 }
                 HitTarget::Summary { .. } => {
                     // The summary is short: once per source, whole.
-                    let already = gathered.passages.iter().any(|given| {
-                        given.place.source_id == source.id.to_string() && given.summary
-                    });
+                    let already = candidates
+                        .iter()
+                        .any(|given| given.source == source.id && given.span == Span::Summary);
                     if already {
                         continue;
                     }
@@ -293,6 +406,7 @@ pub fn gather(library: &Library, question: &Question) -> Result<Gathered> {
                                 char_start: None,
                                 char_end: None,
                             },
+                            Span::Summary,
                         )
                     })
                 }
@@ -304,24 +418,150 @@ pub fn gather(library: &Library, question: &Question) -> Result<Gathered> {
                         char_start: None,
                         char_end: None,
                     },
+                    Span::RecordingNote(hit.at_ms),
                 )),
             };
-            let Some((text, place)) = passage else {
+            let Some((text, place, span)) = passage else {
                 continue;
             };
             if text.trim().is_empty() {
                 continue;
             }
-            gathered.passages.push(GivenPassage {
-                source: label.clone(),
-                title: row.title.clone(),
-                text,
-                summary: matches!(hit.target, HitTarget::Summary { .. }),
-                note: source.kind == SourceKind::Note,
-                place,
+            candidates.push(Candidate {
+                passage: GivenPassage {
+                    source: label.clone(),
+                    title: row.title.clone(),
+                    text,
+                    summary: span == Span::Summary,
+                    note: source.kind == SourceKind::Note,
+                    place,
+                },
+                source: source.id,
+                span,
             });
         }
         gathered.sources.insert(row.id.clone(), row);
+    }
+
+    match near {
+        None => {
+            gathered.items = items;
+            gathered.passages = candidates.into_iter().map(|c| c.passage).collect();
+        }
+        Some(near) => {
+            let by_words: Vec<usize> = (0..candidates.len()).collect();
+            let mut by_meaning: Vec<usize> = Vec::new();
+            let mut item_ids: Vec<Id> = Vec::new();
+            let ids: Vec<_> = near.iter().take(MAX_NEAR).map(|near| near.piece).collect();
+            for piece in library.pieces(&ids)? {
+                let source_id = match piece.owner {
+                    PieceOwner::Item(id) => {
+                        item_ids.push(id);
+                        continue;
+                    }
+                    PieceOwner::Source(id) => id,
+                };
+                if in_scope
+                    .as_ref()
+                    .is_some_and(|scope| !scope.contains(&source_id))
+                {
+                    continue;
+                }
+                let Some((text, place, span)) =
+                    piece_passage(library, source_id, &piece, &mut segments_of)?
+                else {
+                    continue;
+                };
+                // A summary or a note typed while recording left empty gives the model nothing.
+                if text.trim().is_empty() {
+                    continue;
+                }
+                let same = candidates
+                    .iter()
+                    .position(|c| c.source == source_id && c.span.overlaps(&span));
+                let index = match same {
+                    Some(index) => index,
+                    None => {
+                        let key = source_id.to_string();
+                        if !gathered.sources.contains_key(&key) {
+                            let Some(item) = library.source_items(&[source_id])?.pop() else {
+                                continue;
+                            };
+                            gathered.sources.insert(key.clone(), SourceRow::from(&item));
+                        }
+                        let row = &gathered.sources[&key];
+                        candidates.push(Candidate {
+                            passage: GivenPassage {
+                                source: source_label(row),
+                                title: row.title.clone(),
+                                text,
+                                summary: span == Span::Summary,
+                                note: row.kind == SourceKind::Note.as_str(),
+                                place,
+                            },
+                            source: source_id,
+                            span,
+                        });
+                        candidates.len() - 1
+                    }
+                };
+                if !by_meaning.contains(&index) {
+                    by_meaning.push(index);
+                }
+            }
+            let mut ranked = fuse(&[by_words, by_meaning], candidates.len());
+            ranked.truncate(MAX_PASSAGES);
+            let mut slots: Vec<Option<Candidate>> = candidates.into_iter().map(Some).collect();
+            gathered.passages = ranked
+                .into_iter()
+                .filter_map(|index| slots[index].take().map(|c| c.passage))
+                .collect();
+
+            // Items found by meaning, as the knowledge search shows them.
+            let mut records = Vec::new();
+            for id in item_ids {
+                if let Ok(found) = library.item(id) {
+                    records.push(crate::storage::KnowledgeMatch {
+                        record: found.item,
+                        field: crate::storage::MatchedField::Text,
+                        excerpt: String::new(),
+                    });
+                }
+            }
+            let near_hits = knowledge_hits(
+                library,
+                &crate::storage::KnowledgeResults {
+                    projects: Vec::new(),
+                    people: Vec::new(),
+                    items: records,
+                    matched: Default::default(),
+                },
+            )?;
+            let mut all: Vec<GivenItem> = items;
+            let by_words: Vec<usize> = (0..all.len()).collect();
+            let mut by_meaning: Vec<usize> = Vec::new();
+            for hit in near_hits.items {
+                let Some(item) = given_item(library, hit, project_id.as_ref(), &mut wanted_rows)
+                else {
+                    continue;
+                };
+                let index = match all.iter().position(|known| known.id == item.id) {
+                    Some(index) => index,
+                    None => {
+                        all.push(item);
+                        all.len() - 1
+                    }
+                };
+                by_meaning.push(index);
+            }
+            let mut ranked = fuse(&[by_words, by_meaning], all.len());
+            ranked.truncate(MAX_ITEMS);
+            let mut slots: Vec<Option<GivenItem>> = all.into_iter().map(Some).collect();
+            gathered.items = ranked
+                .into_iter()
+                .filter_map(|index| slots[index].take())
+                .collect();
+        }
     }
 
     // The sources the items point to that no passage brought.
@@ -343,6 +583,89 @@ pub fn gather(library: &Library, question: &Question) -> Result<Gathered> {
         }
     }
     Ok(gathered)
+}
+
+/// The passage a piece of a source points to, as its words would give it: the segments of
+/// a transcript as lines, the stretch of a note or a document, the summary, the note typed
+/// while recording. `None` when its text changed since it was cut.
+fn piece_passage(
+    library: &Library,
+    source_id: Id,
+    piece: &Piece,
+    segments_of: &mut HashMap<Id, Vec<Segment>>,
+) -> Result<Option<(String, Place, Span)>> {
+    let place = |at_ms, chars: Option<(u32, u32)>| Place {
+        source_id: source_id.to_string(),
+        at_ms,
+        char_start: chars.map(|(start, _)| start),
+        char_end: chars.map(|(_, end)| end),
+    };
+    let shape = &piece.piece;
+    Ok(match shape.kind {
+        PieceKind::Transcript => {
+            let Some((from, to)) = shape.segments else {
+                return Ok(None);
+            };
+            let Some(version) = library.current_version(source_id)? else {
+                return Ok(None);
+            };
+            if let std::collections::hash_map::Entry::Vacant(entry) = segments_of.entry(version.id)
+            {
+                entry.insert(library.segments(version.id)?);
+            }
+            let window: Vec<Segment> = segments_of[&version.id]
+                .iter()
+                .filter(|segment| (from..=to).contains(&segment.seq))
+                .cloned()
+                .collect();
+            let Some(first) = window.first() else {
+                return Ok(None);
+            };
+            Some((
+                transcript_lines(&window),
+                place(Some(first.start_ms), None),
+                Span::Segments(window.iter().map(|segment| segment.id).collect()),
+            ))
+        }
+        PieceKind::Note | PieceKind::Document => {
+            let Some((start, end)) = shape.chars else {
+                return Ok(None);
+            };
+            let body = library
+                .current_version(source_id)?
+                .and_then(|version| version.body)
+                .unwrap_or_default();
+            let text: String = body
+                .chars()
+                .skip(start as usize)
+                .take((end - start) as usize)
+                .collect();
+            let text = text.trim().to_owned();
+            (!text.is_empty()).then(|| {
+                (
+                    text,
+                    place(None, Some((start, end))),
+                    Span::Chars(start, end),
+                )
+            })
+        }
+        PieceKind::Summary => library.latest_summary(source_id)?.map(|summary| {
+            let text: String = summary.body.chars().take(PASSAGE_CHARS * 2).collect();
+            (text, place(None, None), Span::Summary)
+        }),
+        PieceKind::RecordingNote => library
+            .recording_notes(source_id)?
+            .into_iter()
+            .find(|note| Some(note.at_ms) == shape.at_ms)
+            .map(|note| {
+                (
+                    note.text.trim().to_owned(),
+                    place(shape.at_ms, None),
+                    Span::RecordingNote(shape.at_ms),
+                )
+            }),
+        PieceKind::Item => None,
+    })
 }
 
 #[cfg(test)]
@@ -394,6 +717,27 @@ mod tests {
         assert!(text.starts_with("word") && text.ends_with("more"), "{text}");
         assert!(start < end);
         assert_eq!(note_window(&body, "not there"), None);
+    }
+
+    #[test]
+    fn a_fusion_ranks_what_both_rankings_found_first() {
+        // 0 is first by words and third by meaning, 2 first by meaning only, 1 second by
+        // words only: 0 scores 1/61 + 1/63, more than 2's 1/61 and 1's 1/62.
+        assert_eq!(fuse(&[vec![0, 1], vec![2, 3, 0]], 5), [0, 2, 1, 3]);
+        // A tie keeps the order the candidates were first seen in.
+        assert_eq!(fuse(&[vec![1], vec![0]], 2), [1, 0]);
+        assert!(fuse(&[vec![], vec![]], 3).is_empty());
+    }
+
+    #[test]
+    fn spans_overlap_only_in_the_same_stretch() {
+        assert!(Span::Segments(vec![1, 2]).overlaps(&Span::Segments(vec![2, 3])));
+        assert!(!Span::Segments(vec![1]).overlaps(&Span::Segments(vec![2])));
+        assert!(Span::Chars(0, 10).overlaps(&Span::Chars(9, 20)));
+        assert!(!Span::Chars(0, 10).overlaps(&Span::Chars(10, 20)));
+        assert!(Span::Summary.overlaps(&Span::Summary));
+        assert!(!Span::Unknown.overlaps(&Span::Unknown));
+        assert!(!Span::Summary.overlaps(&Span::Chars(0, 10)));
     }
 
     #[test]

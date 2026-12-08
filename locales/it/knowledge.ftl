@@ -717,6 +717,7 @@ ask-no-citation = { $count ->
 }
 ask-not-said = I tuoi meeting, le tue note e i tuoi documenti non lo dicono.
 ask-nothing-found = Niente nei tuoi meeting, nelle tue note e nei tuoi documenti corrisponde a questa domanda, quindi nessun modello è stato interpellato. Prova con altre parole.
+ask-nothing-close = Niente nei tuoi meeting, nelle tue note e nei tuoi documenti è vicino a questa domanda, quindi il modello delle risposte non è stato interpellato.
 ask-answer-gone = Le fonti di questa risposta sono state eliminate.
 ask-sources = Fonti
 ask-kind-meeting = Meeting

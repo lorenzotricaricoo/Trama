@@ -15,7 +15,9 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::{AnswerView, EarlierTurn, Question, Scope, gather};
+use super::gather::search_text;
+use super::{AnswerView, EarlierTurn, Question, Scope, gather_with};
+use crate::embed::Meaning;
 use crate::jobs::{JobError, SharedLibrary, lock};
 use crate::knowledge::views::{CitationView, SourceRow};
 use crate::providers::TaskModelClient;
@@ -72,6 +74,8 @@ pub struct TurnView {
     pub left_out: u32,
     /// Nothing was found for it, so no model was asked.
     pub nothing_found: bool,
+    /// Whether its search went by meaning too, with the vectors, or by its words only.
+    pub searched_by_meaning: bool,
     pub created_at: Timestamp,
 }
 
@@ -233,6 +237,7 @@ fn turn_view(library: &Library, turn: Turn) -> Result<TurnView> {
         sources,
         left_out: turn.left_out,
         nothing_found: turn.items_given == 0 && turn.passages_given == 0,
+        searched_by_meaning: turn.searched_by_meaning,
         created_at: turn.created_at,
     })
 }
@@ -300,6 +305,7 @@ fn new_turn(question: &str, answer: &AnswerView, model: &TaskModelClient) -> Res
         left_out: u32::try_from(answer.left_out.len()).unwrap_or(u32::MAX),
         items_given: answer.items_given,
         passages_given: answer.passages_given,
+        searched_by_meaning: answer.searched_by_meaning,
         provider_id: asked.then_some(model.provider.id),
         model_id: asked.then(|| model.model.model_id.clone()),
         prompt_version: asked.then(|| super::ANSWER_PROMPT_VERSION.to_owned()),
@@ -310,12 +316,16 @@ fn new_turn(question: &str, answer: &AnswerView, model: &TaskModelClient) -> Res
 /// in a new conversation about `scope`. A follow-up is asked in its conversation's scope,
 /// whatever `scope` says. Returns the conversation's id.
 ///
+/// With `meaning`, the question is searched by meaning too when the vectors are ready
+/// ([`crate::embed::Meaning`]); otherwise, or when that fails, by its words only.
+///
 /// The library is locked to read and to keep, never during the call. When `should_stop`
 /// says so after the call, the answer is dropped and the error is `stopped`: the call
 /// already made is paid for, but nothing is kept.
 pub fn ask_in_conversation(
     library: &SharedLibrary,
     model: &TaskModelClient,
+    meaning: Option<&Meaning>,
     conversation: Option<Id>,
     scope: Scope,
     text: &str,
@@ -324,7 +334,7 @@ pub fn ask_in_conversation(
     if text.trim().is_empty() {
         return Err(JobError::permanent("empty_text", "a question is empty"));
     }
-    let (question, gathered) = {
+    let question = {
         let library = lock(library);
         let (scope, earlier) = match conversation {
             Some(id) => {
@@ -339,17 +349,19 @@ pub fn ask_in_conversation(
             }
             None => (scope, Vec::new()),
         };
-        let question = Question {
+        Question {
             text: text.trim().to_owned(),
             scope,
             earlier,
-        };
-        let gathered = gather(&library, &question)?;
-        (question, gathered)
+        }
     };
+    // The question embedded with the library unlocked.
+    let near = meaning
+        .and_then(|meaning| meaning.near(library, &search_text(&question.text, &question.earlier)));
     if should_stop() {
         return Err(JobError::stopped());
     }
+    let gathered = gather_with(&lock(library), &question, near.as_deref())?;
     let answer = super::ask(model, &question, &gathered)?;
     if should_stop() {
         return Err(JobError::stopped());

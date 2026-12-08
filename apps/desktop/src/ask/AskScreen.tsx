@@ -303,7 +303,8 @@ function Turn({ turn, onOpenCitation }: { turn: TurnView; onOpenCitation: OpenCi
 
 /** What the line under an answer says, if anything. */
 function turnNote(turn: TurnView): string | null {
-  if (turn.nothingFound) return 'ask-nothing-found';
+  // By meaning too, other words would find nothing more: the hint is only for words.
+  if (turn.nothingFound) return turn.searchedByMeaning ? 'ask-nothing-close' : 'ask-nothing-found';
   if (!turn.answered) return turn.leftOut > 0 ? 'ask-no-citation' : 'ask-not-said';
   if (turn.sentences.length === 0) return 'ask-answer-gone';
   if (turn.leftOut > 0) return 'ask-left-out';

@@ -320,6 +320,7 @@ fn a_question_is_kept_with_its_answer_and_a_follow_up_reads_the_earlier_turn() {
         &library,
         &model,
         None,
+        None,
         Scope::Project(atlas),
         "When is the launch?",
         &|| false,
@@ -357,6 +358,7 @@ fn a_question_is_kept_with_its_answer_and_a_follow_up_reads_the_earlier_turn() {
     let again = ask_in_conversation(
         &library,
         &model,
+        None,
         Some(id),
         Scope::Everything,
         "And the budget?",
@@ -386,6 +388,7 @@ fn nothing_found_is_kept_without_a_call_and_a_stopped_question_is_not_kept() {
         &library,
         &model,
         None,
+        None,
         Scope::Everything,
         "zebra quokka",
         &|| false,
@@ -404,6 +407,7 @@ fn nothing_found_is_kept_without_a_call_and_a_stopped_question_is_not_kept() {
     let stopped = ask_in_conversation(
         &library,
         &model,
+        None,
         Some(id),
         Scope::Everything,
         "When is the launch?",
