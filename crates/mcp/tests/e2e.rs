@@ -1,13 +1,13 @@
 //! End to end, without the app: a temporary library with a project, items, a meeting, a
-//! note and a person, served by the core's `serve_connection` on a temporary Unix socket
-//! as the app serves it, and the built `trama-mcp` started with `TRAMA_LIBRARY` on it, as
-//! a client starts it. Both generations of the protocol walk every tool; then the app
-//! stops and every tool says it is not running.
-#![cfg(unix)]
+//! note and a person, served by the core's `serve_connection` as the app serves it (on a
+//! temporary Unix socket, or on Windows a port of `127.0.0.1` behind the core's token
+//! exchange), and the built `trama-mcp` started with `TRAMA_LIBRARY` on it, as a client
+//! starts it. Both generations of the protocol walk every tool; then the app stops and
+//! every tool says it is not running.
+#![cfg(any(unix, windows))]
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
@@ -121,12 +121,15 @@ fn fill(library: &mut Library) -> Fixture {
 }
 
 /// The app's side: the socket in a short private folder and `api.json` in the library.
+#[cfg(unix)]
 struct App {
     socket_dir: tempfile::TempDir,
-    socket: PathBuf,
+    socket: std::path::PathBuf,
 }
 
+#[cfg(unix)]
 fn serve(library_dir: &Path, library: SharedLibrary) -> App {
+    use std::os::unix::net::UnixListener;
     let socket_dir = tempfile::Builder::new()
         .prefix("trama-e2e")
         .tempdir_in("/tmp")
@@ -157,6 +160,87 @@ fn serve(library_dir: &Path, library: SharedLibrary) -> App {
     App { socket_dir, socket }
 }
 
+#[cfg(unix)]
+impl App {
+    /// The socket path fits the 104 bytes of macOS.
+    fn check_endpoint(&self) {
+        assert!(self.socket.as_os_str().len() <= 103);
+    }
+
+    /// The app stops: the socket goes and `api.json` is left behind, as after a crash.
+    fn crash(self) {
+        let Self { socket_dir, socket } = self;
+        drop(socket_dir);
+        assert!(!socket.exists());
+    }
+}
+
+/// The app's side on Windows: a port of `127.0.0.1`, two new secrets in `api.json`, and
+/// each connection let in by the core's `handshake::admit` before it is served.
+#[cfg(windows)]
+struct App {
+    address: std::net::SocketAddr,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+#[cfg(windows)]
+fn serve(library_dir: &Path, library: SharedLibrary) -> App {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use trama_core::api::handshake;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let token = handshake::new_secret().unwrap();
+    let proof = handshake::new_secret().unwrap();
+    std::fs::write(
+        library_dir.join("api.json"),
+        json!({"v": 1, "tcp": address.to_string(), "token": token, "proof": proof,
+               "pid": std::process::id()})
+        .to_string(),
+    )
+    .unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopping = Arc::clone(&stop);
+    let thread = std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            if stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            let Ok(stream) = stream else { return };
+            let library = Arc::clone(&library);
+            let (token, proof) = (token.clone(), proof.clone());
+            std::thread::spawn(move || {
+                if handshake::admit(&stream, &token, &proof).unwrap_or(false) {
+                    let reader = BufReader::new(stream.try_clone().unwrap());
+                    let _ = trama_core::api::serve_connection(reader, stream, &library);
+                }
+            });
+        }
+    });
+    App {
+        address,
+        stop,
+        thread,
+    }
+}
+
+#[cfg(windows)]
+impl App {
+    /// The port is on this computer only.
+    fn check_endpoint(&self) {
+        assert!(self.address.ip().is_loopback());
+    }
+
+    /// The app stops: nothing listens on the port any more and `api.json` is left behind,
+    /// as after a crash.
+    fn crash(self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = std::net::TcpStream::connect(self.address);
+        self.thread.join().unwrap();
+        assert!(std::net::TcpStream::connect(self.address).is_err());
+    }
+}
+
 /// `trama-mcp`, started as a client starts it.
 struct Mcp {
     child: Child,
@@ -171,6 +255,7 @@ impl Mcp {
             .env("TRAMA_LIBRARY", library_dir)
             // Never the real settings of this machine.
             .env("HOME", home)
+            .env("APPDATA", home)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -275,7 +360,7 @@ fn an_agent_reads_the_library_through_trama_mcp() {
     let fixture = fill(&mut library);
     let library: SharedLibrary = Arc::new(Mutex::new(library));
     let app = serve(library_dir.path(), Arc::clone(&library));
-    assert!(app.socket.as_os_str().len() <= 103);
+    app.check_endpoint();
 
     // The session-based generation.
     let mut mcp = Mcp::start(library_dir.path(), home.path());
@@ -325,10 +410,8 @@ fn an_agent_reads_the_library_through_trama_mcp() {
             .all(|result| result["resultType"] == "complete")
     );
 
-    // The app stops: the socket is gone and `api.json` was left behind, as after a crash.
-    let App { socket_dir, socket } = app;
-    drop(socket_dir);
-    assert!(!socket.exists());
+    // The app stops, and `api.json` is left behind, as after a crash.
+    app.crash();
     for (name, arguments, _) in tool_calls(&fixture) {
         let result = mcp.request(
             "tools/call",

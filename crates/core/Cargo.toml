@@ -11,6 +11,8 @@ repository.workspace = true
 fluent-bundle = "0.16"
 fluent-langneg = "0.13"
 fs4 = "1.1"
+# The secrets of the local API on Windows (`api::handshake`); already in the tree through `uuid`.
+getrandom = "0.4"
 hound = "3.5"
 httpdate = "1"
 memchr = "2.8"

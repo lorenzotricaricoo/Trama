@@ -2,7 +2,8 @@
 //! to the running app, answered from the library. This module has no transport: the
 //! types, [`handle`], which answers one request from a `&Library`, and [`serve_connection`],
 //! which answers the requests of one connection, one JSON object per line each way. The
-//! desktop shell owns the socket and hands each connection to [`serve_connection`].
+//! desktop shell owns the socket and hands each connection to [`serve_connection`] (on
+//! Windows, a loopback TCP port, after [`handshake::admit`]).
 //!
 //! Every request carries `"v": 1`. A successful answer has `text`, Markdown for a model
 //! (in English, built here), and `data`, the same content as JSON with ids, dates and
@@ -14,6 +15,7 @@
 //! answer starts with [`DATA_NOTE`], before any such text; its data carries the note as
 //! `note`, for a client that gives the model only the data.
 
+pub mod handshake;
 mod methods;
 mod serve;
 
@@ -30,7 +32,11 @@ use crate::storage::{Id, Library, StorageError};
 pub const VERSION: u32 = 1;
 
 /// The file in the library folder that says where the running app listens:
-/// `{"v": 1, "socket": "<path>", "pid": <pid>}`. Written by the desktop shell.
+/// `{"v": 1, "socket": "<path>", "pid": <pid>}` on Unix, and on Windows
+/// `{"v": 1, "tcp": "127.0.0.1:<port>", "token": "<hex>", "proof": "<hex>", "pid": <pid>}`
+/// (see [`handshake`]). Written by the desktop shell. `v` is the version of the requests;
+/// the transport is the one field of the two that is there, so a client that knows only
+/// the socket reads a Windows file as one it cannot talk to.
 pub const API_FILE: &str = "api.json";
 /// The file `API_FILE` is written through, then renamed.
 pub const API_FILE_TEMPORARY: &str = "api.json.tmp";

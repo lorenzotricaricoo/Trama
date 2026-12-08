@@ -1,24 +1,27 @@
 //! The listener of the local API (ADR 0011, "The local API"): while the setting *Let
 //! agents read this library* is on, the app answers `trama-mcp` (and later the CLI) on a
-//! Unix socket. The requests and their answers are the core's
-//! (`trama_core::api::serve_connection`); this module owns the socket and the file that
-//! says where it is.
+//! Unix socket, or on Windows a loopback TCP port guarded by a token. The requests and
+//! their answers are the core's (`trama_core::api::serve_connection`); this module owns
+//! the listener and the file that says where it is, and `socket` (Unix) or `tcp`
+//! (Windows) the transport.
 //!
-//! - The socket is in a private folder of its own (`0700`, the socket `0600`) in the
-//!   user's temporary folder: the library folder is too deep for the 104 bytes a socket
-//!   path may have on macOS.
-//! - `api.json` in the library folder says where it is: `{"v": 1, "socket": …, "pid": …}`.
-//!   Both go when the listener stops (the setting turned off, the app quitting, the
-//!   library deleted). A file left by a crash points to a socket nobody answers, and is
-//!   removed at the next start.
-//! - Never TCP. One thread accepts, one thread serves each connection, at most
-//!   [`MAX_CONNECTIONS`] at once; a connection idle for [`IDLE_TIMEOUT`] is closed. A
-//!   request holds the library only while it is answered.
+//! - On Unix the socket is in a private folder of its own (`0700`, the socket `0600`) in
+//!   the user's temporary folder: the library folder is too deep for the 104 bytes a
+//!   socket path may have on macOS.
+//! - On Windows the port is on `127.0.0.1`, and a connection is served only after it
+//!   sent the token of `api.json` and got the proof back (`tcp`).
+//! - `api.json` in the library folder, readable by the user alone, says where it is:
+//!   `{"v": 1, "socket": …, "pid": …}`, or `{"v": 1, "tcp": …, "token": …, "proof": …,
+//!   "pid": …}` on Windows. Both go when the listener stops (the setting turned off, the
+//!   app quitting, the library deleted). A file left by a crash points to an endpoint
+//!   nobody answers, and is removed at the next start.
+//! - Never reachable from another computer. One thread accepts, one thread serves each
+//!   connection, at most [`MAX_CONNECTIONS`] at once; a connection idle for
+//!   [`IDLE_TIMEOUT`] is closed. A request holds the library only while it is answered.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, BufReader, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -28,29 +31,22 @@ use std::time::Duration;
 use trama_core::api::{API_FILE, API_FILE_TEMPORARY};
 use trama_core::jobs::SharedLibrary;
 
-/// The socket's name in its folder.
-const SOCKET_NAME: &str = "api.sock";
-/// The longest socket path macOS accepts: `sun_path` is 104 bytes, the last one a NUL.
-pub const MAX_SOCKET_PATH: usize = 103;
+#[cfg(unix)]
+mod socket;
+#[cfg(windows)]
+mod tcp;
+#[cfg(unix)]
+use socket as transport;
+#[cfg(windows)]
+use tcp as transport;
+use transport::{Endpoint, Stream, socket_parent};
+
 /// The connections served at once. `trama-mcp` opens one per tool call and closes it
 /// after the answer, so a few are plenty; one more is closed as soon as it is accepted.
 pub const MAX_CONNECTIONS: usize = 8;
 /// How long a connection may wait between two requests before it is closed and its
 /// thread freed. `trama-mcp` sends its request as soon as it connects.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// The folder the private folder of the socket goes in: the user's temporary folder
-/// (`$TMPDIR`, per user on macOS), or `/tmp` when that one is too long for a socket path.
-pub fn socket_parent() -> PathBuf {
-    let temp = std::env::temp_dir();
-    // `trama-<pid>-<n>/api.sock`, at its longest.
-    let longest = temp.join("trama-4294967295-99").join(SOCKET_NAME);
-    if longest.as_os_str().len() <= MAX_SOCKET_PATH {
-        temp
-    } else {
-        PathBuf::from("/tmp")
-    }
-}
 
 /// The limits of a listener: [`MAX_CONNECTIONS`] and [`IDLE_TIMEOUT`] in the app.
 #[derive(Debug, Clone, Copy)]
@@ -69,12 +65,11 @@ impl Default for Limits {
 }
 
 /// The connections being served, by a number of their own.
-type Connections = Arc<Mutex<HashMap<u64, UnixStream>>>;
+type Connections = Arc<Mutex<HashMap<u64, Stream>>>;
 
 /// The running listener.
 pub struct LocalApi {
-    dir: PathBuf,
-    socket: PathBuf,
+    endpoint: Arc<Endpoint>,
     file: PathBuf,
     stop: Arc<AtomicBool>,
     /// Closed when the listener stops.
@@ -100,44 +95,19 @@ pub fn remove_stale(library_dir: &Path) {
     }
 }
 
-/// Creates a new folder in `parent` that only the user can open.
-fn private_dir(parent: &Path) -> io::Result<PathBuf> {
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    let pid = std::process::id();
-    for n in 0..100 {
-        let dir = parent.join(format!("trama-{pid}-{n}"));
-        match fs::DirBuilder::new().mode(0o700).create(&dir) {
-            Ok(()) => {
-                // The umask can only take rights away; set them exactly anyway.
-                fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-                return Ok(dir);
-            }
-            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(err) => return Err(err),
-        }
-    }
-    Err(io::Error::from(io::ErrorKind::AlreadyExists))
-}
-
-/// Writes `api.json` (`0600`) in one step, through `api.json.tmp`.
-fn write_api_file(library_dir: &Path, socket: &Path) -> io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let text = serde_json::json!({
-        "v": trama_core::api::VERSION,
-        "socket": socket.to_string_lossy(),
-        "pid": std::process::id(),
-    })
-    .to_string();
+/// Writes `api.json`, readable by the user alone, in one step, through `api.json.tmp`.
+fn write_api_file(library_dir: &Path, endpoint: &Endpoint) -> io::Result<()> {
+    let mut fields = serde_json::Map::new();
+    fields.insert("v".to_owned(), trama_core::api::VERSION.into());
+    fields.extend(endpoint.describe());
+    fields.insert("pid".to_owned(), std::process::id().into());
+    let text = serde_json::Value::Object(fields).to_string();
     let temporary = library_dir.join(API_FILE_TEMPORARY);
     let written = (|| {
-        let mut out = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&temporary)?;
+        let mut out = transport::private_file(&temporary)?;
         out.write_all(text.as_bytes())?;
         out.sync_all()?;
+        drop(out);
         fs::rename(&temporary, library_dir.join(API_FILE))
     })();
     if written.is_err() {
@@ -147,28 +117,22 @@ fn write_api_file(library_dir: &Path, socket: &Path) -> io::Result<()> {
 }
 
 impl LocalApi {
-    /// Listens for `library`, whose folder is `library_dir`, with the socket in a new
-    /// private folder in `parent` ([`socket_parent`] in the app).
+    /// Listens for `library`, whose folder is `library_dir`: on Unix with the socket in a
+    /// new private folder in `parent` ([`socket_parent`] in the app), on Windows on a port
+    /// of `127.0.0.1` (`parent` is not used).
     pub fn start(
         library_dir: &Path,
         library: SharedLibrary,
         parent: &Path,
         limits: Limits,
     ) -> io::Result<Self> {
-        use std::os::unix::fs::PermissionsExt;
-
-        let dir = private_dir(parent)?;
-        let socket = dir.join(SOCKET_NAME);
+        let (endpoint, listener) = Endpoint::bind(parent)?;
+        let endpoint = Arc::new(endpoint);
         let clean = |err| {
-            let _ = fs::remove_dir_all(&dir);
+            endpoint.remove();
             err
         };
-        if socket.as_os_str().len() > MAX_SOCKET_PATH {
-            return Err(clean(io::Error::from(io::ErrorKind::InvalidFilename)));
-        }
-        let listener = UnixListener::bind(&socket).map_err(clean)?;
-        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).map_err(clean)?;
-        write_api_file(library_dir, &socket).map_err(clean)?;
+        write_api_file(library_dir, &endpoint).map_err(clean)?;
         let file = library_dir.join(API_FILE);
 
         let stop = Arc::new(AtomicBool::new(false));
@@ -176,9 +140,19 @@ impl LocalApi {
         let thread = {
             let stop = Arc::clone(&stop);
             let connections = Arc::clone(&connections);
+            let endpoint = Arc::clone(&endpoint);
             std::thread::Builder::new()
                 .name("local-api".into())
-                .spawn(move || accept(&listener, &library, &stop, &connections, limits))
+                .spawn(move || {
+                    accept(
+                        listener.incoming(),
+                        &endpoint,
+                        &library,
+                        &stop,
+                        &connections,
+                        limits,
+                    );
+                })
         };
         let thread = match thread {
             Ok(thread) => thread,
@@ -189,8 +163,7 @@ impl LocalApi {
         };
         trama_core::diagnostic!("INFO", "local API listening");
         Ok(Self {
-            dir,
-            socket,
+            endpoint,
             file,
             stop,
             connections,
@@ -198,10 +171,10 @@ impl LocalApi {
         })
     }
 
-    /// The socket's path.
+    /// Where it listens.
     #[cfg(test)]
-    pub fn socket(&self) -> &Path {
-        &self.socket
+    pub fn endpoint(&self) -> &Endpoint {
+        &self.endpoint
     }
 
     /// How many connections are being served.
@@ -213,8 +186,8 @@ impl LocalApi {
             .len()
     }
 
-    /// Stops listening, closes the connections and removes the socket, its folder and
-    /// `api.json`.
+    /// Stops listening, closes the connections and removes `api.json` and, on Unix, the
+    /// socket and its folder.
     pub fn stop(mut self) {
         self.shut();
     }
@@ -224,8 +197,7 @@ impl LocalApi {
             return;
         };
         self.stop.store(true, Ordering::SeqCst);
-        // Wakes the thread blocked in `accept`.
-        let _ = UnixStream::connect(&self.socket);
+        self.endpoint.wake();
         let _ = thread.join();
         for (_, stream) in self
             .connections
@@ -236,7 +208,7 @@ impl LocalApi {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         }
         let _ = fs::remove_file(&self.file);
-        let _ = fs::remove_dir_all(&self.dir);
+        self.endpoint.remove();
         trama_core::diagnostic!("INFO", "local API stopped");
     }
 }
@@ -248,14 +220,15 @@ impl Drop for LocalApi {
 }
 
 fn accept(
-    listener: &UnixListener,
+    incoming: impl Iterator<Item = io::Result<Stream>>,
+    endpoint: &Arc<Endpoint>,
     library: &SharedLibrary,
     stop: &AtomicBool,
     connections: &Connections,
     limits: Limits,
 ) {
     let mut next = 0_u64;
-    for stream in listener.incoming() {
+    for stream in incoming {
         if stop.load(Ordering::SeqCst) {
             return;
         }
@@ -286,19 +259,45 @@ fn accept(
             open.insert(id, kept);
         }
         let library = Arc::clone(library);
+        let endpoint = Arc::clone(endpoint);
         let served = Arc::clone(connections);
         let spawned = std::thread::Builder::new()
             .name("local-api-connection".into())
             .spawn(move || {
-                if let Err(err) =
-                    trama_core::api::serve_connection(BufReader::new(reader), stream, &library)
-                {
-                    trama_core::diagnostic!("INFO", "local API connection: {:?}", err.kind());
+                match endpoint.admit(&stream) {
+                    Ok(true) => {
+                        if let Err(err) = trama_core::api::serve_connection(
+                            BufReader::new(reader),
+                            stream,
+                            &library,
+                        ) {
+                            trama_core::diagnostic!(
+                                "INFO",
+                                "local API connection: {:?}",
+                                err.kind()
+                            );
+                        }
+                    }
+                    Ok(false) => {
+                        trama_core::diagnostic!(
+                            "WARN",
+                            "local API: a connection without the token, closed"
+                        );
+                        let _ = stream.shutdown(std::net::Shutdown::Both);
+                    }
+                    Err(err) => {
+                        trama_core::diagnostic!("INFO", "local API connection: {:?}", err.kind());
+                    }
                 }
-                served
+                let kept = served
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .remove(&id);
+                // Ended in order, so the client reads the end of the stream: on Windows a
+                // socket closed after a read timed out is otherwise reset.
+                if let Some(kept) = kept {
+                    let _ = kept.shutdown(std::net::Shutdown::Both);
+                }
             });
         if spawned.is_err() {
             trama_core::diagnostic!("WARN", "cannot serve a local API connection");
@@ -318,7 +317,7 @@ fn accept(
 pub struct Listener(Mutex<Option<LocalApi>>);
 
 /// Starts or stops the listener to match the setting: on when it is on and a library is
-/// open. With the setting off there is no socket and no `api.json`.
+/// open. With the setting off there is no listener and no `api.json`.
 pub fn apply<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> io::Result<()> {
     use tauri::Manager;
     let Some(listener) = app.try_state::<Listener>() else {

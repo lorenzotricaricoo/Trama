@@ -15,7 +15,7 @@ mod history;
 mod home;
 mod jobs;
 mod knowledge;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod local_api;
 mod meetings;
 mod menu;
@@ -648,9 +648,9 @@ pub fn run() {
                 }
                 app.manage(core);
             }
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             {
-                // A file left by a crash points to a socket nobody answers.
+                // A file left by a crash points to an endpoint nobody answers.
                 local_api::remove_stale(&app.state::<settings::Settings>().open_library);
                 app.manage(local_api::Listener::default());
                 // When it cannot start, the setting is turned off (and logged).
@@ -686,8 +686,8 @@ pub fn run() {
             }
             if let RunEvent::Exit = event {
                 activity::stop(app);
-                // The socket and `api.json` go first: agents are told Trama is not running.
-                #[cfg(unix)]
+                // The listener and `api.json` go first: agents are told Trama is not running.
+                #[cfg(any(unix, windows))]
                 local_api::stop(app);
                 // Before the runner stops, so the transcription is queued for next time.
                 recording::stop_on_exit(app);

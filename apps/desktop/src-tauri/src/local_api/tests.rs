@@ -1,10 +1,9 @@
 //! The listener on a temporary library and a temporary socket folder: what it creates and
-//! with which rights, the answers over the socket, what stopping removes, the stale file,
-//! the setting, and (ignored) how long a brief takes over the socket.
+//! with which rights, the answers over the socket (on Windows the port, after the token),
+//! what stopping removes, the stale file, the setting, and (ignored) how long a brief takes
+//! over the socket.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -15,11 +14,18 @@ use trama_core::storage::{Actor, Id, Library, NewChange, TargetKind};
 use super::*;
 
 /// A short folder for sockets, as `socket_parent` picks in the app.
+#[cfg(unix)]
 fn socket_folder() -> tempfile::TempDir {
     tempfile::Builder::new()
         .prefix("trama-test")
         .tempdir_in("/tmp")
         .unwrap()
+}
+
+/// A folder for the endpoint: on Windows it is not used.
+#[cfg(windows)]
+fn socket_folder() -> tempfile::TempDir {
+    tempfile::tempdir().unwrap()
 }
 
 fn create(library: &mut Library, kind: TargetKind, values: Value) -> Id {
@@ -54,7 +60,7 @@ fn library() -> (tempfile::TempDir, SharedLibrary, Id) {
 }
 
 /// Sends `request` on `stream` and reads the answer.
-fn call(stream: &mut UnixStream, reader: &mut impl BufRead, request: &Value) -> Value {
+fn call(stream: &mut Stream, reader: &mut impl BufRead, request: &Value) -> Value {
     let mut line = request.to_string();
     line.push('\n');
     stream.write_all(line.as_bytes()).unwrap();
@@ -63,24 +69,30 @@ fn call(stream: &mut UnixStream, reader: &mut impl BufRead, request: &Value) -> 
     serde_json::from_str(&answer).unwrap()
 }
 
+#[cfg(unix)]
 fn mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
     fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
+#[cfg(unix)]
 #[test]
 fn the_socket_parent_leaves_room_for_the_socket() {
+    use socket::{MAX_SOCKET_PATH, SOCKET_NAME};
     let parent = socket_parent();
     let longest = parent.join("trama-4294967295-99").join(SOCKET_NAME);
     assert!(longest.as_os_str().len() <= MAX_SOCKET_PATH);
 }
 
+#[cfg(unix)]
 #[test]
 fn it_listens_in_a_private_folder_and_says_where() {
+    use socket::MAX_SOCKET_PATH;
     let (dir, library, _) = library();
     let sockets = socket_folder();
     let api = LocalApi::start(dir.path(), library, sockets.path(), Limits::default()).unwrap();
 
-    let socket = api.socket().to_path_buf();
+    let socket = api.endpoint().socket().to_path_buf();
     assert!(socket.as_os_str().len() <= MAX_SOCKET_PATH);
     assert_eq!(mode(socket.parent().unwrap()), 0o700);
     assert_eq!(mode(&socket), 0o600);
@@ -100,9 +112,8 @@ fn it_answers_on_the_socket_and_stopping_removes_everything() {
     let (dir, library, project) = library();
     let sockets = socket_folder();
     let api = LocalApi::start(dir.path(), library, sockets.path(), Limits::default()).unwrap();
-    let socket = api.socket().to_path_buf();
 
-    let mut stream = UnixStream::connect(&socket).unwrap();
+    let mut stream = api.endpoint().connect().unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
@@ -118,7 +129,7 @@ fn it_answers_on_the_socket_and_stopping_removes_everything() {
         project.to_string()
     );
     // Two connections at once.
-    let mut other = UnixStream::connect(&socket).unwrap();
+    let mut other = api.endpoint().connect().unwrap();
     let mut other_reader = BufReader::new(other.try_clone().unwrap());
     let brief = call(
         &mut other,
@@ -127,26 +138,39 @@ fn it_answers_on_the_socket_and_stopping_removes_everything() {
     );
     assert!(brief["result"]["text"].as_str().unwrap().contains("Atlas"));
 
+    #[cfg(unix)]
+    let socket = api.endpoint().socket().to_path_buf();
+    #[cfg(windows)]
+    let address = api.endpoint().address();
     api.stop();
     assert!(!dir.path().join(API_FILE).exists());
-    assert!(!socket.exists());
-    assert!(!socket.parent().unwrap().exists());
+    #[cfg(unix)]
+    {
+        assert!(!socket.exists());
+        assert!(!socket.parent().unwrap().exists());
+    }
     // The open connections are closed: reading ends (the timeout, set before, only keeps
     // a failure from hanging).
     let mut rest = String::new();
     assert_eq!(reader.read_to_string(&mut rest).unwrap(), 0);
-    assert!(UnixStream::connect(&socket).is_err());
+    #[cfg(unix)]
+    assert!(std::os::unix::net::UnixStream::connect(&socket).is_err());
+    #[cfg(windows)]
+    assert!(std::net::TcpStream::connect(address).is_err());
 }
 
 #[test]
 fn dropping_the_listener_stops_it() {
     let (dir, library, _) = library();
     let sockets = socket_folder();
-    let socket = {
+    {
         let api = LocalApi::start(dir.path(), library, sockets.path(), Limits::default()).unwrap();
-        api.socket().to_path_buf()
-    };
-    assert!(!socket.exists());
+        #[cfg(unix)]
+        let socket = api.endpoint().socket().to_path_buf();
+        drop(api);
+        #[cfg(unix)]
+        assert!(!socket.exists());
+    }
     assert!(!dir.path().join(API_FILE).exists());
 }
 
@@ -280,8 +304,8 @@ fn the_setting_is_turned_off_when_nothing_can_listen() {
 }
 
 /// Sends a request on a new connection and waits for its answer: then it is counted.
-fn served_connection(socket: &Path) -> (UnixStream, BufReader<UnixStream>) {
-    let mut stream = UnixStream::connect(socket).unwrap();
+fn served_connection(endpoint: &Endpoint) -> (Stream, BufReader<Stream>) {
+    let mut stream = endpoint.connect().unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
@@ -324,28 +348,38 @@ fn a_connection_over_the_cap_is_closed() {
         idle: Duration::from_secs(10),
     };
     let api = LocalApi::start(dir.path(), library, sockets.path(), limits).unwrap();
-    let first = served_connection(api.socket());
-    let _second = served_connection(api.socket());
+    let first = served_connection(api.endpoint());
+    let _second = served_connection(api.endpoint());
     wait_for_connections(&api, 2);
 
     // The third is closed at once, without an answer.
-    let mut third = UnixStream::connect(api.socket()).unwrap();
+    #[cfg(unix)]
+    let mut third = std::os::unix::net::UnixStream::connect(api.endpoint().socket()).unwrap();
+    #[cfg(windows)]
+    let mut third = std::net::TcpStream::connect(api.endpoint().address()).unwrap();
     third
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     let _ = third.write_all(b"{\"v\":1,\"method\":\"list_projects\"}\n");
     // Closed with the request unread: the stream ends, or the system reports the
-    // unread request as a reset (Linux does when the request arrived first).
+    // unread request as a reset (Linux does when the request arrived first, and Windows
+    // aborts a TCP connection closed with data unread).
     let mut answer = Vec::new();
     if let Err(err) = third.read_to_end(&mut answer) {
-        assert_eq!(err.kind(), std::io::ErrorKind::ConnectionReset, "{err}");
+        assert!(
+            matches!(
+                err.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+            ),
+            "{err}"
+        );
     }
     assert!(answer.is_empty());
 
     // One closes: there is room again.
     drop(first);
     wait_for_connections(&api, 1);
-    let _again = served_connection(api.socket());
+    let _again = served_connection(api.endpoint());
     api.stop();
 }
 
@@ -358,7 +392,7 @@ fn an_idle_connection_is_closed_and_frees_its_thread() {
         idle: Duration::from_millis(200),
     };
     let api = LocalApi::start(dir.path(), library, sockets.path(), limits).unwrap();
-    let (_stream, mut reader) = served_connection(api.socket());
+    let (_stream, mut reader) = served_connection(api.endpoint());
     let start = Instant::now();
     // Nothing more is sent: the app closes it after the idle time.
     assert_eq!(read_to_end(&mut reader), 0);
@@ -367,10 +401,143 @@ fn an_idle_connection_is_closed_and_frees_its_thread() {
     api.stop();
 }
 
+/// The rights of `path` as `icacls /save` writes them: one SDDL string.
+#[cfg(windows)]
+fn sddl(path: &Path) -> String {
+    let out = tempfile::tempdir().unwrap();
+    let saved = out.path().join("acl");
+    let status = std::process::Command::new("icacls")
+        .arg(path)
+        .arg("/save")
+        .arg(&saved)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    // UTF-16: the file's name on the first line, its rights on the second.
+    let bytes = fs::read(&saved).unwrap();
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    let text = String::from_utf16(&units).unwrap();
+    text.lines().nth(1).unwrap().trim().to_owned()
+}
+
+/// On Windows: a port of `127.0.0.1`, two different secrets, and `api.json` whose only
+/// right is the user's full control, inherited rights removed.
+#[cfg(windows)]
+#[test]
+fn it_listens_on_loopback_and_says_where_in_a_file_only_the_user_reads() {
+    let (dir, library, _) = library();
+    let sockets = socket_folder();
+    let api = LocalApi::start(dir.path(), library, sockets.path(), Limits::default()).unwrap();
+    let address = api.endpoint().address();
+    assert!(address.ip().is_loopback());
+    assert_ne!(address.port(), 0);
+
+    let file = dir.path().join(API_FILE);
+    let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(written["v"], 1);
+    assert_eq!(written["pid"], std::process::id());
+    assert_eq!(written["tcp"], address.to_string());
+    assert!(written.get("socket").is_none());
+    let token = written["token"].as_str().unwrap();
+    let proof = written["proof"].as_str().unwrap();
+    assert_eq!(token.len(), 64);
+    assert_eq!(proof.len(), 64);
+    assert_ne!(token, proof);
+    assert!(!dir.path().join(API_FILE_TEMPORARY).exists());
+
+    let sid = tcp::user_sid().unwrap();
+    assert_eq!(sddl(&file), format!("D:PAI(A;;FA;;;{sid})"));
+    api.stop();
+}
+
+/// On Windows: a connection that does not start with the token is closed without a word
+/// and frees its place; the token gets the proof, then answers.
+#[cfg(windows)]
+#[test]
+fn a_connection_without_the_token_gets_nothing() {
+    use std::net::TcpStream;
+    let (dir, library, _) = library();
+    let sockets = socket_folder();
+    let limits = Limits {
+        connections: 2,
+        idle: Duration::from_millis(500),
+    };
+    let api = LocalApi::start(dir.path(), library, sockets.path(), limits).unwrap();
+    let address = api.endpoint().address();
+    let written: Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join(API_FILE)).unwrap()).unwrap();
+    let token = written["token"].as_str().unwrap().to_owned();
+    let proof = written["proof"].as_str().unwrap().to_owned();
+    let wrong = format!("{}0", &token[..63]);
+
+    let refused = |first: &[u8]| {
+        let mut stream = TcpStream::connect(address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let _ = stream.write_all(first);
+        let mut answer = Vec::new();
+        let _ = stream.read_to_end(&mut answer);
+        assert!(answer.is_empty(), "{}", String::from_utf8_lossy(&answer));
+    };
+    // A request without the token, a wrong token, the proof in place of the token.
+    refused(
+        b"{\"v\":1,\"method\":\"list_projects\"}
+",
+    );
+    refused(
+        format!(
+            "{wrong}
+"
+        )
+        .as_bytes(),
+    );
+    refused(
+        format!(
+            "{proof}
+"
+        )
+        .as_bytes(),
+    );
+    // Nothing at all: closed after the idle time.
+    refused(b"");
+    wait_for_connections(&api, 0);
+
+    // The token, by hand: the proof, then the answers.
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    stream
+        .write_all(
+            format!(
+                "{token}
+"
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    assert_eq!(line.trim_end(), proof);
+    let listed = call(
+        &mut stream,
+        &mut reader,
+        &json!({"v": 1, "id": 7, "method": "list_projects"}),
+    );
+    assert_eq!(listed["id"], 7);
+    api.stop();
+}
+
 /// Milliseconds of each of `rounds` calls of `project_brief` over the socket: median and
 /// slowest.
-fn brief_round_trips(socket: &Path, project: Id, rounds: usize) -> (f64, f64) {
-    let mut stream = UnixStream::connect(socket).unwrap();
+fn brief_round_trips(endpoint: &Endpoint, project: Id, rounds: usize) -> (f64, f64) {
+    let mut stream = endpoint.connect().unwrap();
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let request =
         json!({"v": 1, "method": "project_brief", "params": {"project": project.to_string()}});
@@ -401,7 +568,7 @@ fn measure_a_brief_over_the_socket() {
     )
     .unwrap();
 
-    let (median, slowest) = brief_round_trips(api.socket(), project, 50);
+    let (median, slowest) = brief_round_trips(api.endpoint(), project, 50);
     println!("idle: median {median:.2} ms, slowest {slowest:.2} ms (50 calls)");
 
     let held = Arc::clone(&library);
@@ -410,7 +577,7 @@ fn measure_a_brief_over_the_socket() {
         std::thread::sleep(Duration::from_millis(200));
     });
     std::thread::sleep(Duration::from_millis(10));
-    let (busy, _) = brief_round_trips(api.socket(), project, 1);
+    let (busy, _) = brief_round_trips(api.endpoint(), project, 1);
     holder.join().unwrap();
     println!("library held 200 ms by another thread: {busy:.2} ms (1 call, sent 10 ms in)");
     api.stop();

@@ -5027,6 +5027,7 @@ dependencies = [
  "fluent-langneg",
  "fluent-syntax",
  "fs4",
+ "getrandom 0.4.3",
  "hound",
  "httpdate",
  "keyring",

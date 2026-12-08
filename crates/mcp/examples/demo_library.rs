@@ -4,20 +4,28 @@
 //! cargo run -p trama-mcp --example demo_library -- /tmp/trama-demo
 //! ```
 //!
+//! ```powershell
+//! cargo run -p trama-mcp --example demo_library -- $env:TEMP\trama-demo
+//! ```
+//!
 //! It creates a library in the folder given (a new or empty folder: it refuses one that
 //! holds anything, and never uses the app's library), fills it with an invented library
 //! in Italian (two projects, two people, a meeting and a note), and serves the local API
-//! on a Unix socket as the app does: a private folder (`0700`) in the temporary folder,
-//! the socket (`0600`), and `api.json` in the library folder. Then it waits: Enter or
-//! Ctrl-D stops it and removes the socket, its folder and `api.json`.
+//! as the app does: on Unix a socket (`0600`) in a private folder (`0700`) in the
+//! temporary folder, on Windows a port of `127.0.0.1` behind the token exchange of the
+//! core (`trama_core::api::handshake`), and `api.json` in the library folder. Then it
+//! waits: Enter or Ctrl-D (Ctrl-Z then Enter on Windows) stops it and removes `api.json`
+//! (and the socket with its folder).
 //!
 //! The listener here is a minimal one built on the core's `serve_connection`: the real
 //! one is the app's, `apps/desktop/src-tauri/src/local_api.rs`, which this crate cannot
-//! use (it would depend on the shell). Without a signal-handling crate (none is a
-//! dependency here), Ctrl-C kills the process without cleaning up: the next run removes
-//! the socket folders of demos nobody listens on, and the library folder is thrown away.
+//! use (it would depend on the shell). Unlike the app's, the demo's `api.json` on Windows
+//! keeps the rights of the folder it is in: the library is invented. Without a
+//! signal-handling crate (none is a dependency here), Ctrl-C kills the process without
+//! cleaning up: the next run removes the socket folders of demos nobody listens on, and
+//! the library folder is thrown away.
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn main() {
     if let Err(message) = demo::run() {
         eprintln!("demo_library: {message}");
@@ -25,34 +33,27 @@ fn main() {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn main() {
-    eprintln!("demo_library: the local API is a Unix socket; Windows is not supported yet.");
+    eprintln!("demo_library: the local API exists on Unix and Windows only.");
     std::process::exit(1);
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod demo {
     use std::fs;
-    use std::io::{self, BufRead, BufReader};
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::io::{self, BufRead};
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
 
     use serde_json::{Value, json};
-    use trama_core::api::{API_FILE, VERSION};
+    use trama_core::api::API_FILE;
     use trama_core::jobs::SharedLibrary;
     use trama_core::storage::{
         Actor, EvidenceRole, Id, Library, NewChange, NewEvidence, NewSegment, Role, TargetKind,
         TitleOrigin,
     };
 
-    /// The prefix of the demo's socket folders in the temporary folder.
-    const SOCKET_PREFIX: &str = "trama-demo-";
-    const SOCKET_NAME: &str = "api.sock";
-    /// The longest socket path macOS takes (`sun_path` is 104 bytes with its NUL).
-    const MAX_SOCKET_PATH: usize = 103;
     /// When the meeting took place: 25 November 2026, 09:30 UTC.
     const MEETING_AT: i64 = 1_795_599_000_000;
 
@@ -71,20 +72,8 @@ mod demo {
         fill(&mut library).map_err(|err| format!("cannot fill the library: {err}"))?;
         let library: SharedLibrary = Arc::new(Mutex::new(library));
 
-        remove_stale_sockets();
-        let (socket_dir, listener) =
-            listen().map_err(|err| format!("cannot listen on a socket: {err}"))?;
-        let socket = socket_dir.join(SOCKET_NAME);
         let api_file = folder.join(API_FILE);
-        let cleanup = || {
-            let _ = fs::remove_file(&api_file);
-            let _ = fs::remove_dir_all(&socket_dir);
-        };
-        if let Err(err) = write_api_file(&api_file, &socket) {
-            cleanup();
-            return Err(format!("cannot write {API_FILE}: {err}"));
-        }
-        std::thread::spawn(move || accept(&listener, &library));
+        let cleanup = serve::start(&api_file, library)?;
 
         println!("Demo library: {}", folder.display());
         println!("Give trama-mcp: TRAMA_LIBRARY={}", folder.display());
@@ -92,7 +81,7 @@ mod demo {
         let mut line = String::new();
         let _ = io::stdin().lock().read_line(&mut line);
         cleanup();
-        eprintln!("Stopped: the socket and {API_FILE} are removed.");
+        eprintln!("Stopped: {} is removed.", serve::WHAT);
         Ok(())
     }
 
@@ -117,82 +106,192 @@ mod demo {
         fs::canonicalize(folder).map_err(|err| format!("cannot find {}: {err}", folder.display()))
     }
 
-    /// Removes the socket folders of earlier demos that nobody listens on any more (a demo
-    /// stopped with Ctrl-C). Only this demo's folders, and only this user's.
-    fn remove_stale_sockets() {
-        let Ok(entries) = fs::read_dir(std::env::temp_dir()) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let is_demo = entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| name.starts_with(SOCKET_PREFIX));
-            let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
-            if is_demo && is_dir && UnixStream::connect(entry.path().join(SOCKET_NAME)).is_err() {
-                let _ = fs::remove_dir_all(entry.path());
-            }
-        }
-    }
+    /// The local API on a Unix socket, as the app serves it.
+    #[cfg(unix)]
+    mod serve {
+        use std::fs;
+        use std::io::{self, BufReader};
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        use std::os::unix::net::{UnixListener, UnixStream};
+        use std::path::{Path, PathBuf};
+        use std::sync::Arc;
 
-    /// A new private folder (`0700`) in the temporary folder, with the socket (`0600`).
-    fn listen() -> io::Result<(PathBuf, UnixListener)> {
-        let parent = std::env::temp_dir();
-        let pid = std::process::id();
-        for n in 0..100 {
-            let dir = parent.join(format!("{SOCKET_PREFIX}{pid}-{n}"));
-            match fs::DirBuilder::new().mode(0o700).create(&dir) {
-                Ok(()) => {
-                    let listened = (|| {
-                        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-                        let socket = dir.join(SOCKET_NAME);
-                        if socket.as_os_str().len() > MAX_SOCKET_PATH {
-                            return Err(io::Error::from(io::ErrorKind::InvalidFilename));
-                        }
-                        let listener = UnixListener::bind(&socket)?;
-                        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
-                        Ok(listener)
-                    })();
-                    return match listened {
-                        Ok(listener) => Ok((dir, listener)),
-                        Err(err) => {
-                            let _ = fs::remove_dir_all(&dir);
-                            Err(err)
-                        }
-                    };
+        use serde_json::json;
+        use trama_core::api::{API_FILE, VERSION};
+        use trama_core::jobs::SharedLibrary;
+
+        /// The prefix of the demo's socket folders in the temporary folder.
+        const SOCKET_PREFIX: &str = "trama-demo-";
+        const SOCKET_NAME: &str = "api.sock";
+        /// The longest socket path macOS takes (`sun_path` is 104 bytes with its NUL).
+        const MAX_SOCKET_PATH: usize = 103;
+        /// What stopping removes.
+        pub const WHAT: &str = "the socket and api.json";
+
+        /// Listens and writes `api_file`; what removes both.
+        pub fn start(api_file: &Path, library: SharedLibrary) -> Result<impl FnOnce(), String> {
+            remove_stale_sockets();
+            let (socket_dir, listener) =
+                listen().map_err(|err| format!("cannot listen on a socket: {err}"))?;
+            let socket = socket_dir.join(SOCKET_NAME);
+            if let Err(err) = write_api_file(api_file, &socket) {
+                let _ = fs::remove_file(api_file);
+                let _ = fs::remove_dir_all(&socket_dir);
+                return Err(format!("cannot write {API_FILE}: {err}"));
+            }
+            std::thread::spawn(move || accept(&listener, &library));
+            let api_file = api_file.to_path_buf();
+            Ok(move || {
+                let _ = fs::remove_file(&api_file);
+                let _ = fs::remove_dir_all(&socket_dir);
+            })
+        }
+
+        /// Removes the socket folders of earlier demos that nobody listens on any more (a demo
+        /// stopped with Ctrl-C). Only this demo's folders, and only this user's.
+        fn remove_stale_sockets() {
+            let Ok(entries) = fs::read_dir(std::env::temp_dir()) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let is_demo = entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| name.starts_with(SOCKET_PREFIX));
+                let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+                if is_demo && is_dir && UnixStream::connect(entry.path().join(SOCKET_NAME)).is_err()
+                {
+                    let _ = fs::remove_dir_all(entry.path());
                 }
-                Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(err) => return Err(err),
             }
         }
-        Err(io::Error::from(io::ErrorKind::AlreadyExists))
+
+        /// A new private folder (`0700`) in the temporary folder, with the socket (`0600`).
+        fn listen() -> io::Result<(PathBuf, UnixListener)> {
+            let parent = std::env::temp_dir();
+            let pid = std::process::id();
+            for n in 0..100 {
+                let dir = parent.join(format!("{SOCKET_PREFIX}{pid}-{n}"));
+                match fs::DirBuilder::new().mode(0o700).create(&dir) {
+                    Ok(()) => {
+                        let listened = (|| {
+                            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+                            let socket = dir.join(SOCKET_NAME);
+                            if socket.as_os_str().len() > MAX_SOCKET_PATH {
+                                return Err(io::Error::from(io::ErrorKind::InvalidFilename));
+                            }
+                            let listener = UnixListener::bind(&socket)?;
+                            fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
+                            Ok(listener)
+                        })();
+                        return match listened {
+                            Ok(listener) => Ok((dir, listener)),
+                            Err(err) => {
+                                let _ = fs::remove_dir_all(&dir);
+                                Err(err)
+                            }
+                        };
+                    }
+                    Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(err) => return Err(err),
+                }
+            }
+            Err(io::Error::from(io::ErrorKind::AlreadyExists))
+        }
+
+        /// `api.json` (`0600`), as the app writes it.
+        fn write_api_file(path: &Path, socket: &Path) -> io::Result<()> {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            let text = json!({"v": VERSION, "socket": socket.to_string_lossy(), "pid": std::process::id()});
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(path)?
+                .write_all(text.to_string().as_bytes())
+        }
+
+        /// One thread per connection, each served by the core until the client closes.
+        fn accept(listener: &UnixListener, library: &SharedLibrary) {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let library = Arc::clone(library);
+                std::thread::spawn(move || {
+                    let Ok(reader) = stream.try_clone() else {
+                        return;
+                    };
+                    let _ =
+                        trama_core::api::serve_connection(BufReader::new(reader), stream, &library);
+                });
+            }
+        }
     }
 
-    /// `api.json` (`0600`), as the app writes it.
-    fn write_api_file(path: &Path, socket: &Path) -> io::Result<()> {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let text =
-            json!({"v": VERSION, "socket": socket.to_string_lossy(), "pid": std::process::id()});
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?
-            .write_all(text.to_string().as_bytes())
-    }
+    /// The local API on a port of `127.0.0.1`, as the app serves it on Windows: two new
+    /// secrets in `api.json`, and each connection let in by the core's token exchange.
+    #[cfg(windows)]
+    mod serve {
+        use std::fs;
+        use std::io::BufReader;
+        use std::net::TcpListener;
+        use std::path::Path;
+        use std::sync::Arc;
 
-    /// One thread per connection, each served by the core until the client closes.
-    fn accept(listener: &UnixListener, library: &SharedLibrary) {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { return };
-            let library = Arc::clone(library);
-            std::thread::spawn(move || {
-                let Ok(reader) = stream.try_clone() else {
-                    return;
-                };
-                let _ = trama_core::api::serve_connection(BufReader::new(reader), stream, &library);
-            });
+        use serde_json::json;
+        use trama_core::api::{API_FILE, VERSION, handshake};
+        use trama_core::jobs::SharedLibrary;
+
+        /// What stopping removes.
+        pub const WHAT: &str = "api.json";
+
+        /// Listens and writes `api_file`; what removes it.
+        pub fn start(api_file: &Path, library: SharedLibrary) -> Result<impl FnOnce(), String> {
+            let listen = || -> std::io::Result<_> {
+                let listener = TcpListener::bind("127.0.0.1:0")?;
+                let address = listener.local_addr()?;
+                Ok((
+                    listener,
+                    address,
+                    handshake::new_secret()?,
+                    handshake::new_secret()?,
+                ))
+            };
+            let (listener, address, token, proof) =
+                listen().map_err(|err| format!("cannot listen on a port: {err}"))?;
+            let text = json!({"v": VERSION, "tcp": address.to_string(), "token": token,
+                              "proof": proof, "pid": std::process::id()});
+            if let Err(err) = fs::write(api_file, text.to_string()) {
+                let _ = fs::remove_file(api_file);
+                return Err(format!("cannot write {API_FILE}: {err}"));
+            }
+            std::thread::spawn(move || accept(&listener, &library, &token, &proof));
+            let api_file = api_file.to_path_buf();
+            Ok(move || {
+                let _ = fs::remove_file(&api_file);
+            })
+        }
+
+        /// One thread per connection: the token exchange, then the core until the client
+        /// closes.
+        fn accept(listener: &TcpListener, library: &SharedLibrary, token: &str, proof: &str) {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let library = Arc::clone(library);
+                let (token, proof) = (token.to_owned(), proof.to_owned());
+                std::thread::spawn(move || {
+                    let Ok(reader) = stream.try_clone() else {
+                        return;
+                    };
+                    if handshake::admit(&stream, &token, &proof).unwrap_or(false) {
+                        let _ = trama_core::api::serve_connection(
+                            BufReader::new(reader),
+                            stream,
+                            &library,
+                        );
+                    }
+                });
+            }
         }
     }
 

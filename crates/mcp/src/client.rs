@@ -1,13 +1,13 @@
 //! The client of the app's local API (ADR 0011): one connection per call, one request
-//! line out, one answer line back.
+//! line out, one answer line back. On Unix the connection is a socket, on Windows a port
+//! of `127.0.0.1` where the client first sends the token of `api.json` and checks the
+//! proof the app answers with ([`tcp`]).
 
+use std::io::{BufRead, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::Value;
-// Only the Unix client builds a request; the tests build answers on every platform.
-#[cfg(any(unix, test))]
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::library::API_FILE;
 
@@ -21,8 +21,15 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_ANSWER: usize = 16 << 20;
 /// What a tool says when the socket `api.json` names is not one only this user can
 /// reach: nothing is sent to it.
+#[cfg(not(windows))]
 pub const UNTRUSTED: &str = "The local API file cannot be trusted: the socket it names is \
     not in a folder that only you can open. Nothing was sent. Quit Trama and open it again.";
+/// What a tool says when the port `api.json` names is not Trama's: the file names another
+/// computer, or what answers there did not give the file's proof. No request is sent.
+#[cfg(windows)]
+pub const UNTRUSTED: &str = "The local API file cannot be trusted: what answers at the port \
+    it names did not prove it is Trama, or the file names another computer. No request was \
+    sent. Quit Trama and open it again.";
 
 /// What a call to the app came back with.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,8 +53,8 @@ pub trait Backend {
 
 /// The running app, found through `api.json` in the library folder.
 pub struct App {
-    // Read by the Unix client only, until the local API has a Windows transport.
-    #[cfg_attr(not(unix), allow(dead_code))]
+    // Read by the clients of Unix and Windows.
+    #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
     library_dir: Option<PathBuf>,
 }
 
@@ -68,6 +75,32 @@ pub fn socket_path(library_dir: &Path) -> Option<PathBuf> {
         return None;
     }
     file.get("socket")?.as_str().map(PathBuf::from)
+}
+
+/// The request line of a call.
+#[cfg_attr(not(any(unix, windows, test)), allow(dead_code))]
+fn request_line(method: &str, params: Value) -> String {
+    let request = json!({"v": API_VERSION, "id": 1, "method": method, "params": params});
+    let mut line = request.to_string();
+    line.push('\n');
+    line
+}
+
+/// Reads the answer line of a call from `reader`, once the request is sent.
+#[cfg_attr(not(any(unix, windows, test)), allow(dead_code))]
+fn read_reply(reader: &mut impl BufRead) -> Answer {
+    match crate::read_line(reader, MAX_ANSWER) {
+        Ok(crate::Line::End) => Answer::Unavailable,
+        Ok(crate::Line::TooLong) => Answer::Failed("Trama sent an answer too long to read.".into()),
+        Ok(crate::Line::Text(answer)) => match String::from_utf8(answer) {
+            Ok(answer) => read_answer(&answer),
+            Err(_) => Answer::Failed("Trama sent an answer that is not text.".into()),
+        },
+        Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+            Answer::Failed("Trama did not answer in time: it may be busy. Try again.".into())
+        }
+        Err(_) => Answer::Unavailable,
+    }
 }
 
 /// Reads one answer line of the local API.
@@ -177,7 +210,7 @@ pub fn trust(socket: &Path, uid: u32) -> Trust {
 #[cfg(unix)]
 impl Backend for App {
     fn call(&self, method: &str, params: Value) -> Answer {
-        use std::io::{BufReader, ErrorKind, Write};
+        use std::io::{BufReader, Write};
         use std::os::unix::net::UnixStream;
 
         let Some(socket) = self.library_dir.as_deref().and_then(socket_path) else {
@@ -195,37 +228,155 @@ impl Backend for App {
         let Ok(mut stream) = UnixStream::connect(&socket) else {
             return Answer::Unavailable;
         };
-        let request = json!({"v": API_VERSION, "id": 1, "method": method, "params": params});
-        let mut line = request.to_string();
-        line.push('\n');
+        let line = request_line(method, params);
         let timeouts = stream
             .set_read_timeout(Some(CALL_TIMEOUT))
             .and_then(|()| stream.set_write_timeout(Some(CALL_TIMEOUT)));
         if timeouts.is_err() || stream.write_all(line.as_bytes()).is_err() {
             return Answer::Unavailable;
         }
-        match crate::read_line(&mut BufReader::new(stream), MAX_ANSWER) {
-            Ok(crate::Line::End) => Answer::Unavailable,
-            Ok(crate::Line::TooLong) => {
-                Answer::Failed("Trama sent an answer too long to read.".into())
-            }
-            Ok(crate::Line::Text(answer)) => match String::from_utf8(answer) {
-                Ok(answer) => read_answer(&answer),
-                Err(_) => Answer::Failed("Trama sent an answer that is not text.".into()),
-            },
-            Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                Answer::Failed("Trama did not answer in time: it may be busy. Try again.".into())
-            }
-            Err(_) => Answer::Unavailable,
-        }
+        read_reply(&mut BufReader::new(stream))
     }
 }
 
-/// The local API is a Unix socket; on Windows it will be a named pipe (not built yet).
-#[cfg(not(unix))]
+#[cfg(windows)]
+impl Backend for App {
+    fn call(&self, method: &str, params: Value) -> Answer {
+        let Some(library_dir) = self.library_dir.as_deref() else {
+            return Answer::Unavailable;
+        };
+        tcp::call(library_dir, method, params)
+    }
+}
+
+/// No local API on other systems.
+#[cfg(not(any(unix, windows)))]
 impl Backend for App {
     fn call(&self, _method: &str, _params: Value) -> Answer {
         Answer::Unavailable
+    }
+}
+
+/// The client of the Windows transport (ADR 0011, "The Windows transport"). Built and
+/// tested on every system: it is the standard library's TCP only.
+#[cfg(any(windows, test))]
+pub mod tcp {
+    use std::io::{BufReader, Write};
+    use std::net::{SocketAddr, TcpStream};
+    use std::path::Path;
+    use std::time::Duration;
+
+    use serde_json::Value;
+
+    use super::{API_FILE, API_VERSION, Answer, CALL_TIMEOUT, read_reply, request_line};
+
+    /// How long connecting to the port may take. Windows answers that nobody listens on a
+    /// port of `127.0.0.1` only after a few tries, in about two seconds.
+    pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+    /// The length of a secret of `api.json`: 32 random bytes in hexadecimal.
+    pub const SECRET_LEN: usize = 64;
+
+    /// What `api.json` says of a port.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Endpoint {
+        pub address: SocketAddr,
+        pub token: String,
+        pub proof: String,
+    }
+
+    /// A secret of `api.json`, if it is one the app makes: 64 lowercase hexadecimal digits.
+    fn secret(file: &Value, key: &str) -> Option<String> {
+        let text = file.get(key)?.as_str()?;
+        let valid = text.len() == SECRET_LEN
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+        valid.then(|| text.to_owned())
+    }
+
+    /// The port named by `api.json` in `library_dir`. [`Answer::Unavailable`] when there
+    /// is no such file, or one this client does not read (another version, a socket);
+    /// [`Answer::Untrusted`] when it is not a plain file, names a port of another
+    /// computer, or holds secrets the app does not make.
+    pub fn endpoint(library_dir: &Path) -> Result<Endpoint, Answer> {
+        let path = library_dir.join(API_FILE);
+        match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => return Err(Answer::Untrusted),
+            Err(_) => return Err(Answer::Unavailable),
+        }
+        let text = std::fs::read_to_string(&path).map_err(|_| Answer::Unavailable)?;
+        let file: Value = serde_json::from_str(&text).map_err(|_| Answer::Unavailable)?;
+        if file.get("v").and_then(Value::as_u64) != Some(API_VERSION) {
+            return Err(Answer::Unavailable);
+        }
+        let Some(address) = file.get("tcp") else {
+            return Err(Answer::Unavailable);
+        };
+        let address: SocketAddr = address
+            .as_str()
+            .and_then(|text| text.parse().ok())
+            .ok_or(Answer::Untrusted)?;
+        if !address.ip().is_loopback() {
+            return Err(Answer::Untrusted);
+        }
+        match (secret(&file, "token"), secret(&file, "proof")) {
+            (Some(token), Some(proof)) if token != proof => Ok(Endpoint {
+                address,
+                token,
+                proof,
+            }),
+            _ => Err(Answer::Untrusted),
+        }
+    }
+
+    /// Whether `a` and `b` are the same, in a time that does not depend on where they
+    /// differ.
+    pub fn same_secret(a: &[u8], b: &[u8]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).fold(0_u8, |diff, (x, y)| diff | (x ^ y)) == 0
+    }
+
+    /// One call: connects, sends the token, checks the proof, then sends the request and
+    /// reads the answer. Nothing but the token is sent before the proof is right.
+    pub fn call(library_dir: &Path, method: &str, params: Value) -> Answer {
+        let endpoint = match endpoint(library_dir) {
+            Ok(endpoint) => endpoint,
+            Err(answer) => return answer,
+        };
+        // Refused: nobody listens there (the app quit, or crashed).
+        let Ok(stream) = TcpStream::connect_timeout(&endpoint.address, CONNECT_TIMEOUT) else {
+            return Answer::Unavailable;
+        };
+        let token = format!("{}\n", endpoint.token);
+        let sent = stream
+            .set_read_timeout(Some(CALL_TIMEOUT))
+            .and_then(|()| stream.set_write_timeout(Some(CALL_TIMEOUT)))
+            .and_then(|()| (&stream).write_all(token.as_bytes()));
+        if sent.is_err() {
+            return Answer::Unavailable;
+        }
+        let mut reader = BufReader::new(&stream);
+        match crate::read_line(&mut reader, SECRET_LEN + 1) {
+            Ok(crate::Line::Text(mut line)) => {
+                if line.last() == Some(&b'\r') {
+                    line.pop();
+                }
+                if !same_secret(&line, endpoint.proof.as_bytes()) {
+                    return Answer::Untrusted;
+                }
+            }
+            Ok(crate::Line::TooLong) => return Answer::Untrusted,
+            // Closed without the proof: the token is not this run's (a file left by a
+            // crash), or nothing that speaks the API.
+            Ok(crate::Line::End) | Err(_) => return Answer::Unavailable,
+        }
+        if (&stream)
+            .write_all(request_line(method, params).as_bytes())
+            .is_err()
+        {
+            return Answer::Unavailable;
+        }
+        read_reply(&mut reader)
     }
 }
 
@@ -397,5 +548,198 @@ mod tests {
             App::new(None).call("list_projects", json!({})),
             Answer::Unavailable
         );
+    }
+
+    /// The Windows file names a port, not a socket: a client that reads only sockets
+    /// (every client before the Windows transport) finds nothing to talk to, and the
+    /// Windows client finds nothing in a Unix file.
+    #[test]
+    fn each_client_reads_only_its_own_transport() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(API_FILE);
+        let token = "a".repeat(64);
+        let proof = "b".repeat(64);
+        std::fs::write(
+            &file,
+            json!({"v": 1, "tcp": "127.0.0.1:50000", "token": token, "proof": proof, "pid": 7})
+                .to_string(),
+        )
+        .unwrap();
+        assert_eq!(socket_path(dir.path()), None);
+        assert_eq!(
+            tcp::endpoint(dir.path()),
+            Ok(tcp::Endpoint {
+                address: "127.0.0.1:50000".parse().unwrap(),
+                token,
+                proof,
+            })
+        );
+        std::fs::write(&file, r#"{"v":1,"socket":"/tmp/x/api.sock","pid":7}"#).unwrap();
+        assert_eq!(tcp::endpoint(dir.path()), Err(Answer::Unavailable));
+    }
+
+    #[test]
+    fn a_port_file_that_is_not_the_apps_is_not_trusted() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(API_FILE);
+        let (token, proof) = ("a".repeat(64), "b".repeat(64));
+        let write = |value: Value| std::fs::write(&file, value.to_string()).unwrap();
+
+        assert_eq!(tcp::endpoint(dir.path()), Err(Answer::Unavailable));
+        // Another version: not one to talk to.
+        write(json!({"v": 2, "tcp": "127.0.0.1:50000", "token": token, "proof": proof}));
+        assert_eq!(tcp::endpoint(dir.path()), Err(Answer::Unavailable));
+        // Another computer, or no address at all.
+        for address in [
+            "192.168.1.2:50000",
+            "0.0.0.0:50000",
+            "example.com:80",
+            "50000",
+        ] {
+            write(json!({"v": 1, "tcp": address, "token": token, "proof": proof}));
+            assert_eq!(
+                tcp::endpoint(dir.path()),
+                Err(Answer::Untrusted),
+                "{address}"
+            );
+        }
+        // IPv6's loopback is this computer too.
+        write(json!({"v": 1, "tcp": "[::1]:50000", "token": token, "proof": proof}));
+        assert!(tcp::endpoint(dir.path()).is_ok());
+        // Secrets the app does not make: short, not hexadecimal, missing, the same twice.
+        for (token, proof) in [
+            ("abc".to_owned(), proof.clone()),
+            ("A".repeat(64), proof.clone()),
+            ("g".repeat(64), proof.clone()),
+            (token.clone(), String::new()),
+            (token.clone(), token.clone()),
+        ] {
+            write(json!({"v": 1, "tcp": "127.0.0.1:50000", "token": token, "proof": proof}));
+            assert_eq!(tcp::endpoint(dir.path()), Err(Answer::Untrusted));
+        }
+    }
+
+    /// A stand-in for the app on a port of `127.0.0.1`: it reads the first line, answers
+    /// `first`, then (if `then` is given) reads one more line and answers `then`. It gives
+    /// back the lines it read.
+    fn port_app(
+        dir: &Path,
+        first: String,
+        then: Option<&'static str>,
+    ) -> std::thread::JoinHandle<Vec<String>> {
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        std::fs::write(
+            dir.join(API_FILE),
+            json!({"v": 1, "tcp": listener.local_addr().unwrap().to_string(),
+                   "token": "a".repeat(64), "proof": "b".repeat(64), "pid": 1})
+            .to_string(),
+        )
+        .unwrap();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = std::io::BufReader::new(&stream);
+            let mut lines = Vec::new();
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            lines.push(std::mem::take(&mut line));
+            (&stream).write_all(first.as_bytes()).unwrap();
+            if first.is_empty() {
+                // Closed at once, without a word.
+                return lines;
+            }
+            if let Some(then) = then {
+                reader.read_line(&mut line).unwrap();
+                lines.push(line);
+                (&stream).write_all(then.as_bytes()).unwrap();
+            } else {
+                // Whatever the client sends next, before it closes.
+                let mut rest = String::new();
+                let _ = std::io::Read::read_to_string(&mut reader, &mut rest);
+                if !rest.is_empty() {
+                    lines.push(rest);
+                }
+            }
+            lines
+        })
+    }
+
+    #[test]
+    fn the_token_goes_first_and_the_request_only_after_the_proof() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = port_app(
+            dir.path(),
+            format!("{}\n", "b".repeat(64)),
+            Some("{\"v\":1,\"id\":1,\"result\":{\"text\":\"ok\",\"data\":{}}}\n"),
+        );
+        assert_eq!(
+            tcp::call(dir.path(), "list_projects", json!({})),
+            Answer::Ok {
+                text: "ok".into(),
+                data: json!({})
+            }
+        );
+        let lines = app.join().unwrap();
+        assert_eq!(lines[0], format!("{}\n", "a".repeat(64)));
+        assert!(lines[1].contains("list_projects"));
+    }
+
+    #[test]
+    fn without_the_proof_no_request_is_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        // Another proof, or something that is not one.
+        for answer in [
+            "c".repeat(64) + "\n",
+            "HTTP/1.1 400 Bad Request\r\n".to_owned(),
+            "b".repeat(200) + "\n",
+        ] {
+            let app = port_app(dir.path(), answer.clone(), None);
+            assert_eq!(
+                tcp::call(dir.path(), "list_projects", json!({})),
+                Answer::Untrusted,
+                "{answer}"
+            );
+            let lines = app.join().unwrap();
+            assert_eq!(lines, [format!("{}\n", "a".repeat(64))], "{answer}");
+        }
+        // Closed without a word: an app of an earlier run.
+        let app = port_app(dir.path(), String::new(), None);
+        assert_eq!(
+            tcp::call(dir.path(), "list_projects", json!({})),
+            Answer::Unavailable
+        );
+        app.join().unwrap();
+    }
+
+    #[test]
+    fn nobody_on_the_port_is_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        // A port that was just free.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        std::fs::write(
+            dir.path().join(API_FILE),
+            json!({"v": 1, "tcp": format!("127.0.0.1:{port}"),
+                   "token": "a".repeat(64), "proof": "b".repeat(64), "pid": 1})
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            tcp::call(dir.path(), "list_projects", json!({})),
+            Answer::Unavailable
+        );
+    }
+
+    #[test]
+    fn secrets_are_compared_whole() {
+        assert!(tcp::same_secret(b"abcd", b"abcd"));
+        assert!(!tcp::same_secret(b"abcd", b"abcx"));
+        assert!(!tcp::same_secret(b"abcd", b"abcde"));
     }
 }
