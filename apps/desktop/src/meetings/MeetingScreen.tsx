@@ -672,7 +672,7 @@ export default function MeetingScreen({
           {knowledge.failed ? (
             <ExtractedFailed onRetry={knowledge.retry} />
           ) : (
-            <ExtractedTile knowledge={knowledge.knowledge} onCite={cite} />
+            <ExtractedTile knowledge={knowledge.knowledge} onCite={cite} onNotice={onNotice} />
           )}
           <LinksTile
             sourceId={meetingId}

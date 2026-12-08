@@ -18,11 +18,11 @@ import {
   unassignSourceProject,
   type Citation,
   type CuratorState,
-  type Item,
-  type Person,
   type Project,
   type SourceKnowledge,
 } from './api';
+import { ActionRow, useActionHandlers } from './ActionRow';
+import { ItemRow, useItemEdits } from './ItemEdit';
 import { initials, personName, plainQuote } from './format';
 import { ProjectIcon, projectColorClass } from './projectIcons';
 import { rise } from './Tile';
@@ -57,13 +57,6 @@ export function useSourceKnowledge(sourceId: string | undefined, jobs: string) {
     /** Reads it again: after a failure, or when an edit makes it belong to an earlier version. */
     retry: query.retry,
   };
-}
-
-/** The label of an item's kind, with the owner of an action: "Action · Giulia R.". */
-function itemLabel(t: Translate, item: Item, people: readonly Person[]): string {
-  const kind = t('item-kind', { kind: item.kind });
-  const owner = item.ownerId ? people.find((person) => person.id === item.ownerId) : undefined;
-  return owner ? `${kind} · ${personName(t, owner)}` : kind;
 }
 
 /**
@@ -117,9 +110,12 @@ export function ExtractedFailed({ onRetry }: { onRetry: () => void }) {
 export function ExtractedTile({
   knowledge,
   onCite,
+  onNotice,
   kind = 'meeting',
 }: {
   knowledge: SourceKnowledge | null;
+  /** Announces a correction, with *Undo*, or its refusal. */
+  onNotice: ShowNotice;
   /** Opens a quote: the transcript at its minute, or the note at its passage. */
   onCite: (citation: Citation) => void;
   kind?: SourceKind;
@@ -130,6 +126,11 @@ export function ExtractedTile({
   // Why the curator's last reading failed (#353): from the shell's list while it holds the
   // job, else as the read model stored it, after a restart too (#380).
   const failedCode = useFailedJobCode(knowledge?.curatorJobId, knowledge?.curatorErrorCode);
+  // The rows are the project page's: closing an action and correcting an item (#386) work
+  // the same here. The note composer and "Open source" are left out of the menu: the page
+  // is the source, and the row keeps its own jump to the quote.
+  const { edits, dialog: editDialog } = useItemEdits(onNotice);
+  const handlers = useActionHandlers({ onNotice, edits, sources: [] });
   if (!knowledge) return null;
   const { items, people, curator, curatorJobId } = knowledge;
   const note = curatorNote(t, curator, items.length === 0, kind, failedCode);
@@ -183,24 +184,35 @@ export function ExtractedTile({
         <ul className="sk-items">
           {items.map((item) => {
             const citation = item.citations[0];
-            const label = itemLabel(t, item, people);
+            const label = <span className="sk-type">{t('item-kind', { kind: item.kind })}</span>;
+            const cites = citation && <CitationJump citation={citation} onCite={onCite} />;
+            if (item.kind === 'action') {
+              return (
+                <ActionRow
+                  key={item.id}
+                  item={item}
+                  owner={item.ownerId ? people.find((p) => p.id === item.ownerId) : undefined}
+                  cites={cites}
+                  handlers={handlers}
+                  unsure={!item.confident}
+                  lead={label}
+                />
+              );
+            }
             return (
-              <li key={item.id} className="sk-item">
-                <span className="sk-type">{label}</span>
-                <span className="sk-text">
-                  {item.text}
-                  {citation && (
-                    <>
-                      {' '}
-                      <CitationJump citation={citation} onCite={onCite} />
-                    </>
-                  )}
-                </span>
-              </li>
+              <ItemRow
+                key={item.id}
+                item={item}
+                strong={item.kind === 'decision'}
+                cites={cites}
+                edits={edits}
+                lead={label}
+              />
             );
           })}
         </ul>
       )}
+      {editDialog}
     </motion.section>
   );
 }
