@@ -346,8 +346,8 @@ pub fn read_document_file(path: &Path) -> Result<(DocumentFile, Vec<u8>), SkipRe
         // A part that inflates past its bound is a document too big to read.
         ReadError::TooLarge | ReadError::TooLong => SkipReason::TooLong,
         ReadError::NoText => SkipReason::NoText,
-        // Only a reader in a child process says these (a PDF's); the Word reader never does.
-        ReadError::Unreadable | ReadError::TimedOut => SkipReason::Unreadable,
+        // Only the PDF reader says these; the Word reader never does.
+        ReadError::Unreadable | ReadError::TimedOut | ReadError::NoOcr => SkipReason::Unreadable,
     })?;
     let sha256 = Sha256::digest(&bytes)
         .iter()
