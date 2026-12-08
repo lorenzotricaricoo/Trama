@@ -1126,6 +1126,29 @@ python3 -I evals/curator/evaluate.py pages-score /tmp/pages-rust
 `--min-cited-rate 0.9` on either command fails when a model cites less than that share
 of its sentences.
 
+## Answers to questions (#432)
+
+`evaluate.py answers` asks a model the questions of the search evaluation
+(`data/questions.json` and `data/summaries.json`) exactly as the app's answer would. The
+requests are written by the app's own code: the command first runs
+`cargo test -p trama-core --test search_eval -- write_answer_cases --ignored`, which
+gathers and fits the context of every question in a library of the synthetic sources and
+writes the messages, the schema and what each label (`i1`, `p1`) stands for, in the ids of
+the truth. A reply is then checked as the app checks it (`crates/core/src/answer/`) and
+scored without a model judging: *supported* (answered with a citation of an expected item
+or source), *citation precision*, *declined* (the unanswerable questions not answered),
+sentences *left out* for want of a valid citation, *invalid citations*, tokens, seconds
+and cost. The definitions are in `curator_eval/answers.py`.
+
+```sh
+python3 -X utf8 -I evals/curator/evaluate.py answers --models <model> --max-cost-usd 1
+python3 -X utf8 -I evals/curator/evaluate.py answers --mock --models mock-good,mock-noisy,mock-bad
+python3 -X utf8 -I evals/curator/evaluate.py answers-score out/<answers-run-dir>
+```
+
+`-X utf8` keeps Python from failing to print on a Windows console (#434). A change of the
+answer's prompt (`answer-v1` now) is merged with such a run on a real model.
+
 ## Reading the summary
 
 - **Filter pass**: precision should rise and recall drop as little as possible.

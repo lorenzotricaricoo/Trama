@@ -11,6 +11,9 @@
     python3 -I evaluate.py pages --models m1 --max-cost-usd 1
     python3 -I evaluate.py pages-score out/<pages-run-dir>
     python3 -I evaluate.py copies-cost out/<run-dir>
+    python3 -I evaluate.py answers --models m1 --max-cost-usd 1   # writes the cases with cargo first
+    python3 -I evaluate.py answers --mock --models mock-good,mock-noisy,mock-bad --cases <file>
+    python3 -I evaluate.py answers-score out/<answers-run-dir>
     python3 -I evaluate.py compare results/mock.json out/<run-dir>/results.json [--tolerance 0.03]
 
 A run, a pages run and a scoring write `results.json` beside their other outputs; `compare`
@@ -26,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -33,7 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))  # `python3 -I` does not add the script directory
 
-from curator_eval import dataset, estimate, pages, questions, results, runner, scoring  # noqa: E402
+from curator_eval import answers, dataset, estimate, pages, questions, results, runner, scoring  # noqa: E402
 from curator_eval.mock import MockClient  # noqa: E402
 from curator_eval.prompts import TASKS, PromptKit  # noqa: E402
 from curator_eval.provider import ChatClient, Pricing, read_keychain_secret  # noqa: E402
@@ -366,6 +370,75 @@ def cmd_pages_score(args):
     write_pages_summary(out_dir, calls, cases, note, args.min_cited_rate, read_meta(out_dir))
 
 
+def write_answer_cases(path: Path) -> None:
+    """Writes the answer cases with the app's own code (crates/core/tests/search_eval.rs)."""
+    repo = ROOT.parents[1]
+    env = dict(os.environ, TRAMA_ANSWER_CASES=str(path.resolve()))
+    cmd = ["cargo", "test", "-p", "trama-core", "--locked", "--test", "search_eval", "--",
+           "write_answer_cases", "--ignored"]
+    print("writing the cases: " + " ".join(cmd))
+    if subprocess.run(cmd, cwd=repo, env=env).returncode != 0 or not path.exists():
+        raise SystemExit("the cases could not be written; run the command above to see why")
+
+
+def write_answers_summary(out_dir: Path, calls: list, cases: dict, note: str) -> None:
+    scores = answers.score_run(calls, cases)
+    md = answers.markdown_summary(scores, cases["prompt_version"], note)
+    (out_dir / "summary.md").write_text(md, encoding="utf-8")
+    with open(out_dir / "scores.json", "w", encoding="utf-8") as f:
+        json.dump(scores, f, indent=1)
+    # Model names and numbers only: safe on a console that is not UTF-8 (#434).
+    print(md.encode("ascii", "replace").decode("ascii"))
+
+
+def cmd_answers(args):
+    models = _csv(args.models or os.environ.get("CURATOR_MODELS", ""))
+    if not models:
+        raise SystemExit("--models is required")
+    out_dir = Path(args.out) if args.out else ROOT / "out" / time.strftime("answers-%Y%m%d-%H%M%S")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    print(f"output: {out_dir}")
+    cases_path = Path(args.cases) if args.cases else out_dir / "cases.json"
+    if not args.cases:
+        write_answer_cases(cases_path)
+    cases = answers.load_cases(cases_path)
+    problems = answers.validate(cases)
+    if problems:
+        raise SystemExit("bad cases: " + "; ".join(problems[:10]))
+    if args.questions:
+        wanted = set(_csv(args.questions))
+        cases["cases"] = [c for c in cases["cases"] if c["id"] in wanted]
+    meta = {"models": models, "repeats": args.repeats, "mock": args.mock, "cases": str(cases_path),
+            "prompt_version": cases["prompt_version"], "questions": [c["id"] for c in cases["cases"]]}
+    with open(out_dir / "run.json", "a", encoding="utf-8") as f:
+        f.write(json.dumps(meta) + "\n")
+    if args.mock:
+        n = answers.run_mock(cases, models, args.repeats, out_dir)
+        print(f"{n} answers made by the mock")
+        note = ("**MOCK RUN**: answers made from the ground truth; these numbers test the "
+                "scoring, they say nothing about real models.")
+    else:
+        if args.max_cost_usd is None:
+            raise SystemExit("--max-cost-usd is required for real runs")
+        client = make_client(args, [], [])
+        res = answers.run_real(client, cases, Pricing(Path(args.prices)), models, args.repeats,
+                               out_dir, args.max_cost_usd, parse_temperature(args.temperature),
+                               args.reasoning_effort)
+        print(json.dumps(res))
+        note = ""
+    write_answers_summary(out_dir, answers.load_calls(out_dir), cases, note)
+
+
+def cmd_answers_score(args):
+    out_dir = Path(args.run_dir)
+    calls = answers.load_calls(out_dir)
+    if not calls:
+        raise SystemExit(f"no answer calls in {out_dir / 'calls.jsonl'}")
+    cases = answers.load_cases(Path(args.cases) if args.cases else out_dir / "cases.json")
+    note = "**MOCK RUN**: pipeline test only." if any(c.get("mock") for c in calls) else ""
+    write_answers_summary(out_dir, calls, cases, note)
+
+
 def cmd_compare(args):
     result = results.compare(results.load(args.baseline), results.load(args.candidate), args.tolerance)
     print(results.render(result, args.tolerance, args.all))
@@ -425,6 +498,24 @@ def main(argv=None):
     p.add_argument("run_dir")
     p.add_argument("--min-cited-rate", type=float, default=None)
     p.set_defaults(fn=cmd_pages_score)
+
+    p = sub.add_parser("answers", help="ask the answer's questions (#432) and score the replies")
+    add_provider_args(p)
+    p.add_argument("--models", help="comma-separated model ids (env CURATOR_MODELS)")
+    p.add_argument("--repeats", type=int, default=1)
+    p.add_argument("--cases", help="a cases file; by default they are written with cargo first")
+    p.add_argument("--questions", help="subset of question ids, e.g. Q01,Q07")
+    p.add_argument("--max-cost-usd", type=float, default=None, help="hard stop on the running cost estimate")
+    p.add_argument("--temperature", default=None, help="a number; by default none is sent, as the app does")
+    p.add_argument("--reasoning-effort", default=None, help="passed through if set (e.g. low)")
+    p.add_argument("--prices", default=str(ROOT / "prices.json"))
+    p.add_argument("--out", help="output dir (default out/answers-<timestamp>, gitignored)")
+    p.set_defaults(fn=cmd_answers)
+
+    p = sub.add_parser("answers-score", help="score recorded answer calls without calling anything")
+    p.add_argument("run_dir")
+    p.add_argument("--cases", help="the cases file (default: cases.json in the run)")
+    p.set_defaults(fn=cmd_answers_score)
 
     p = sub.add_parser("compare", help="two results.json side by side; exit 1 when a score gets worse")
     p.add_argument("baseline")
