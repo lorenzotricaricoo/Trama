@@ -302,6 +302,36 @@ fn a_new_model_embeds_again_while_the_old_vectors_serve_then_replace_them() {
 }
 
 #[test]
+fn a_new_model_with_nothing_left_to_search_ends_its_pass() {
+    let (setup, seen, _server) = setup(true);
+    let note = setup
+        .lib()
+        .create_note("Fair", "The stand at the fair is booked.")
+        .unwrap();
+    setup.settle();
+    let (old, new) = (setup.model("embed-a"), setup.model("embed-b"));
+    assert_eq!(setup.lib().vectors_of(&old).unwrap(), 1);
+
+    // The only source indexed goes to the trash, then another model is chosen: it has
+    // nothing to embed, and the old model's vectors are all that is left to do.
+    setup.lib().trash(note.id).unwrap();
+    setup
+        .lib()
+        .set_task_model(ModelTask::Embeddings, setup.provider, "embed-b")
+        .unwrap();
+    assert!(Embed::due(&setup.lib()).unwrap());
+
+    setup.settle();
+    assert_eq!(setup.lib().vectors_of(&old).unwrap(), 0);
+    assert_eq!(setup.lib().vectors_of(&new).unwrap(), 0);
+    assert!(
+        !Embed::due(&setup.lib()).unwrap(),
+        "no pass is queued again with nothing to do"
+    );
+    assert_eq!(seen.calls.load(Ordering::SeqCst), 1, "nothing new was sent");
+}
+
+#[test]
 fn a_failed_pass_waits_before_the_next_and_its_code_is_shown() {
     let server = MockServer::start_with(|_: &Recorded| {
         Reply::json(404, r#"{"error": {"message": "Not Found"}}"#)

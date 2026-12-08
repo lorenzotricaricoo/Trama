@@ -251,7 +251,10 @@ impl Embed {
         };
         if outcome.is_ok() {
             let mut library = ctx.library();
-            if model.dimensions > 0 && library.vector_coverage(&model)?.complete() {
+            // Also when the chosen model has no vector because nothing is left to search
+            // (everything indexed is in the trash): the vectors of the others are work
+            // for `due`, and a pass that left them would be queued again without end.
+            if library.vector_coverage(&model)?.complete() {
                 report.deleted = library.delete_other_vectors(&model)?;
             }
         }
