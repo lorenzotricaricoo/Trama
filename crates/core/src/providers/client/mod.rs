@@ -16,6 +16,8 @@
 //! (`MAX_OUTPUT_RAISES` times per call, across its attempts: [`OutputLimit`]), before
 //! the call fails with `truncated`.
 
+mod embeddings;
+pub use embeddings::EMBEDDING_BATCH;
 mod reply;
 #[cfg(test)]
 mod tests;

@@ -30,9 +30,10 @@ pub use budget::{reply_tokens, usable_room};
 pub use catalog::parse_catalog;
 pub(crate) use client::http_agent_builder;
 pub use client::{
-    BadReply, BadReplyHook, ChatReply, ChatRequest, Client, ClientConfig, JsonSchema, Message,
-    MessageRole, OutputLimit, RequestGuard, RetryPolicy, StructuredCall, StructuredHook,
-    StructuredReply, TokenUsage, UsageHook, estimate_prompt_tokens, estimate_tokens,
+    BadReply, BadReplyHook, ChatReply, ChatRequest, Client, ClientConfig, EMBEDDING_BATCH,
+    JsonSchema, Message, MessageRole, OutputLimit, RequestGuard, RetryPolicy, StructuredCall,
+    StructuredHook, StructuredReply, TokenUsage, UsageHook, estimate_prompt_tokens,
+    estimate_tokens,
 };
 pub use error::{ErrorKind, ProviderError, bad_content_is_final, error_code};
 pub use secrets::{Keychain, MemorySecrets, Secret, SecretStore};
@@ -233,6 +234,11 @@ impl TaskModelClient {
     /// The limits in effect for the task's model.
     pub fn limits(&self) -> ModelLimits {
         self.model.limits()
+    }
+
+    /// The vectors of `texts` by the task's model ([`Client::embed`]).
+    pub fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, ProviderError> {
+        self.client.embed(&self.model.model_id, texts)
     }
 
     /// A checked chat completion with the task's model.
