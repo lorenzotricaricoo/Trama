@@ -331,12 +331,12 @@ erDiagram
 
 ### Source
 
-A meeting or a note (documents arrive in phase 3 as a new kind).
+A meeting, a note or a document.
 
 | Field | Meaning |
 |-------|---------|
 | `id` | UUIDv7 |
-| `kind` | `meeting` or `note` |
+| `kind` | `meeting`, `note` or `document` (since migration 0017, #433) |
 | `title` | Shown everywhere; empty until a summary or the user gives one |
 | `title_origin` | `auto` (from the summary) or `user`. A user title is never overwritten |
 | `language` | Language of a meeting (BCP 47, for example `it`), from the `meeting.language` setting when the meeting is created; it also decides the language of the summary. Empty for notes |
@@ -353,9 +353,9 @@ number.
 |-------|---------|
 | `id` | UUIDv7; what derived data points to |
 | `source_id`, `number` | Versions are numbered 1, 2, … per source |
-| `origin` | `transcription` (a meeting transcribed by an engine) or `editor` (a note) |
-| `engine` | The transcription engine and model, for example `parakeet-ultra-fp32` |
-| `body` | The text of a note (Markdown). Empty for transcriptions, whose text is in segments |
+| `origin` | `transcription` (a meeting transcribed by an engine), `editor` (a note) or `file` (the text read from a document's file) |
+| `engine` | The transcription engine and model, for example `parakeet-ultra-fp32`. Empty for a document |
+| `body` | The text of a note (Markdown) or of a document. Empty for transcriptions, whose text is in segments |
 | `created_at`, `edited_at` | When the version was started and last changed |
 | `sealed_at` | Once set, the version and its segments can no longer change |
 
@@ -381,6 +381,29 @@ edited. A file is skipped, with the reason shown to the user, when it is of anot
 format, not text (UTF-8, or UTF-16 with its byte order mark; no other encoding is
 guessed), larger than 2 MB, or matches a note with the same title and current text (the
 same file imported again).
+
+**Documents** (#433) are files someone else wrote, a Word document or a PDF, read into
+text. A document has one version, of origin `file`, sealed when it is written: its body
+is the text read from the file, blocks separated by a blank line, so evidence points into
+it by characters as into a note. It is not edited.
+
+### Document
+
+The file a document was read from (migration 0017).
+
+| Field | Meaning |
+|-------|---------|
+| `source_id` | The document |
+| `format` | `docx` or `pdf` |
+| `file_name` | The file's name, as it was |
+| `file_bytes` | Its size |
+| `sha256` | The hash of its bytes: the same file loaded again is found by it, whatever its name |
+| `page_count` | For a PDF; empty otherwise |
+| `original_path` | Trama's copy of the file, relative to the library and with `/` (`documents/<source id>/<file name>`), kept beside the database like audio; empty when there is none |
+| `imported_at` | When it was loaded |
+
+**Document page**: `version_id`, `page`, `char_start`: where each page of a PDF starts in
+the version's text, so a citation can say the page.
 
 ### Meeting
 
@@ -896,6 +919,7 @@ Most migrations add tables or columns. Those that also rewrite data already stor
 | `0005_audio_retention` | Puts the audio recorded before audio retention on hold (`audio_on_hold`) |
 | `0012_retired_doubts` | Marks the open and skipped doubts of retired kinds `obsolete` |
 | `0015_portable_paths` | Paths inside the library with `/` (#379): `track.audio_path`, `track.timing_path` and each path of `trash.pending_audio`, where they hold `\` and are relative (not starting with `/` or `\`, no drive). After it, a Trama older than 0015 refuses the library (`library_newer`) |
+| `0017_documents` | Rebuilds `source` and `source_version` to add the kind `document` and the origin `file` (#433), copying every row and writing their indexes and triggers again; the search index is not touched. The rename runs with `legacy_alter_table` on, since the triggers of other tables name the two tables and the modern rename would refuse them while the old table is gone |
 
 ## Phase 2: knowledge
 

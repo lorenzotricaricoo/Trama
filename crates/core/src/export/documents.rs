@@ -224,7 +224,9 @@ pub fn source_doc(library: &Library, id: Id) -> ViewResult<SourceDoc> {
                 created_at: summary.created_at,
             });
         }
-        SourceKind::Note => {
+        // A document's text is written as a note's; the copy of its file is not part of
+        // this page (#433).
+        SourceKind::Note | SourceKind::Document => {
             text = Some(version.and_then(|version| version.body).unwrap_or_default());
         }
     }

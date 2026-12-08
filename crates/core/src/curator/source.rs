@@ -202,9 +202,20 @@ impl SourceText {
                 let duration = library.meeting(source_id)?.duration_ms;
                 Self::meeting(&date, &time, duration, &language, &segments, &notes)
             }
-            SourceKind::Note => {
-                Self::note_body(&date, &language, version.body.as_deref().unwrap_or(""))
-            }
+            SourceKind::Note => Self::note_body(
+                SourceType::Note,
+                &date,
+                &language,
+                version.body.as_deref().unwrap_or(""),
+            ),
+            // A document is read as a note is, line by line with character offsets; the
+            // prompts are told it is a document (#433).
+            SourceKind::Document => Self::note_body(
+                SourceType::Document,
+                &date,
+                &language,
+                version.body.as_deref().unwrap_or(""),
+            ),
         };
         if !text
             .lines
@@ -218,9 +229,9 @@ impl SourceText {
         Ok(text)
     }
 
-    /// A note's body, line by line, with offsets in characters of the body. It is not
-    /// trimmed, so the offsets are those of the stored version.
-    fn note_body(date: &str, language: &str, body: &str) -> Self {
+    /// A note's or a document's body, line by line, with offsets in characters of the
+    /// body. It is not trimmed, so the offsets are those of the stored version.
+    fn note_body(source_type: SourceType, date: &str, language: &str, body: &str) -> Self {
         let mut lines = Vec::new();
         let mut start = 0;
         for line in body.split('\n') {
@@ -233,7 +244,7 @@ impl SourceText {
             start += line.chars().count() + 1;
         }
         Self {
-            source_type: SourceType::Note,
+            source_type,
             date: date.to_owned(),
             language: language.to_owned(),
             version_id: None,

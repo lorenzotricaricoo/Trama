@@ -51,6 +51,8 @@ text_enum! {
     SourceKind {
         Meeting = "meeting",
         Note = "note",
+        /// A file someone else wrote (a Word document, a PDF), read into text (#433).
+        Document = "document",
     }
 }
 
@@ -69,6 +71,8 @@ text_enum! {
     VersionOrigin {
         Transcription = "transcription",
         Editor = "editor",
+        /// The text read from a document's file, sealed when it is written.
+        File = "file",
     }
 }
 

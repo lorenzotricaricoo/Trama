@@ -41,6 +41,8 @@ const CLEARED: &[&str] = &[
 /// names, and the jobs that are not the curator's.
 const PARTLY_CLEARED: &[&str] = &["person", "person_alias", "job"];
 const KEPT: &[&str] = &[
+    "document",
+    "document_page",
     "meeting",
     "model_usage",
     "provider",
@@ -298,6 +300,28 @@ fn fill(library: &mut Library, clock: &ManualClock) -> Filled {
     let version = library.current_version(note.id).unwrap().unwrap();
     let trashed = library.create_note("Old", "Something about Atlas").unwrap();
 
+    // A document read from a file, with where its pages start (#433).
+    let document = library
+        .import_document(&NewDocument {
+            id: uuid::Uuid::now_v7(),
+            title: "Offerta",
+            text: "Pagina uno.
+
+Pagina due.",
+            format: "pdf",
+            file_name: "Offerta.pdf",
+            file_bytes: 2_048,
+            sha256: &"ab".repeat(32),
+            original_path: None,
+            occurred_at: clock.now(),
+        })
+        .unwrap()
+        .unwrap();
+    let document_version = library.current_version(document.id).unwrap().unwrap();
+    library
+        .set_document_pages(document_version.id, &[0, 13])
+        .unwrap();
+
     // What the curator made from the note.
     let job = library.enqueue_job(JobKind::Curate, note.id).unwrap();
     let curation = library
@@ -518,7 +542,7 @@ fn clearing_what_the_curator_knows_keeps_the_sources_and_reads_them_again() {
     assert_eq!(
         contents,
         LibraryContents {
-            sources: 2,
+            sources: 3,
             sources_in_trash: 1,
             projects: 1,
             people: 1,
@@ -545,7 +569,7 @@ fn clearing_what_the_curator_knows_keeps_the_sources_and_reads_them_again() {
     assert!(knowledge_rows > 0, "the fixture indexes no knowledge");
 
     let to_read = setup.library.clear_curator_knowledge().unwrap();
-    assert_eq!(to_read, 2);
+    assert_eq!(to_read, 3);
 
     let after = row_counts(&root);
     for table in CLEARED {
@@ -633,7 +657,7 @@ fn clearing_what_the_curator_knows_keeps_the_sources_and_reads_them_again() {
     assert_eq!(
         setup.library.library_contents().unwrap(),
         LibraryContents {
-            sources: 2,
+            sources: 3,
             sources_in_trash: 1,
             ..LibraryContents::default()
         }
@@ -645,7 +669,7 @@ fn clearing_what_the_curator_knows_keeps_the_sources_and_reads_them_again() {
     assert!(backlog.started);
     assert_eq!(
         (backlog.total, backlog.done, backlog.remaining()),
-        (2, 0, 2)
+        (3, 0, 3)
     );
     assert!(!setup.library.needs_curator_welcome().unwrap());
     assert_eq!(
@@ -701,7 +725,7 @@ fn a_source_from_the_very_millisecond_of_the_clear_is_read_again() {
     let last = setup.library.create_note("Last", "Just before").unwrap();
     setup.library.clear_curator_knowledge().unwrap();
     let backlog = setup.library.curator_backlog().unwrap();
-    assert_eq!(backlog.total, 3);
+    assert_eq!(backlog.total, 4);
     assert!(last.created_at < setup.library.curator_since().unwrap());
 }
 
@@ -873,7 +897,8 @@ fn deleting_the_library_moves_it_to_the_trash_and_starts_an_empty_one() {
     let counts = row_counts(&root);
     for table in CLEARED
         .iter()
-        .chain(&["source", "source_version", "meeting", "track"])
+        .chain(&["source", "source_version", "document", "document_page"])
+        .chain(&["meeting", "track"])
         .chain(&["transcript_segment", "recording_note", "summary", "job"])
     {
         assert_eq!(counts[*table], 0, "{table} has rows in the new library");
@@ -1302,7 +1327,7 @@ fn a_trama_that_opens_the_library_before_it_moves_keeps_it() {
     drop(other);
     drop(setup.library);
     let reopened = Library::open(&root).unwrap();
-    assert_eq!(reopened.library_contents().unwrap().sources, 3);
+    assert_eq!(reopened.library_contents().unwrap().sources, 4);
 }
 
 /// The Trash refuses, as the Recycle Bin does on a drive without one or for a folder too

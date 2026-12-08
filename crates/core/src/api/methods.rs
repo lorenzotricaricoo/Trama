@@ -493,7 +493,7 @@ pub fn read_source(library: &Library, id: Id, page: u32) -> Result<Answer, ApiEr
                 text: segment.text,
             })
             .collect(),
-        (SourceKind::Note, Some(version)) => version
+        (SourceKind::Note | SourceKind::Document, Some(version)) => version
             .body
             .as_deref()
             .unwrap_or_default()

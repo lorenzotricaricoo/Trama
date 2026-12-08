@@ -1931,7 +1931,7 @@ export type SourceCounts = {
 };
 
 /**  What a source is. */
-export type SourceKind = "meeting" | "note";
+export type SourceKind = "meeting" | "note" | "document";
 
 /**  What the curator made of a source. */
 export type SourceKnowledge = {

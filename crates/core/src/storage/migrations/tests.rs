@@ -97,6 +97,35 @@ fn upgrades_keep_existing_data() {
     assert_eq!((name.as_str(), note.as_str()), ("kept", ""));
 }
 
+/// A migration that rebuilds a table drops the old one: on a connection with foreign keys
+/// on, that would delete every row pointing to it. The runner turns them off while it
+/// works, and gives the connection its setting back.
+#[test]
+fn rebuilding_a_table_keeps_the_rows_pointing_to_it() {
+    let v1 = "CREATE TABLE parent (id INTEGER PRIMARY KEY, kind TEXT CHECK (kind IN ('a')));
+              CREATE TABLE child (parent_id INTEGER REFERENCES parent (id) ON DELETE CASCADE);";
+    let rebuild =
+        "CREATE TABLE parent_new (id INTEGER PRIMARY KEY, kind TEXT CHECK (kind IN ('a', 'b')));
+                   INSERT INTO parent_new SELECT * FROM parent;
+                   DROP TABLE parent;
+                   ALTER TABLE parent_new RENAME TO parent;";
+    let mut conn = memory();
+    migrate(&mut conn, &[v1]).unwrap();
+    conn.execute_batch("INSERT INTO parent VALUES (1, 'a'); INSERT INTO child VALUES (1);")
+        .unwrap();
+
+    migrate(&mut conn, &[v1, rebuild]).unwrap();
+    let children: i64 = conn
+        .query_row("SELECT COUNT(*) FROM child", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(children, 1);
+    let enforced: bool = conn
+        .pragma_query_value(None, "foreign_keys", |row| row.get(0))
+        .unwrap();
+    assert!(enforced);
+    assert!(conn.execute("INSERT INTO child VALUES (9)", []).is_err());
+}
+
 #[test]
 fn refuses_a_newer_schema() {
     let mut conn = memory();

@@ -26,6 +26,7 @@ import {
   NAV_ITEMS,
   navItemOf,
   OpenSettingsContext,
+  sourceScreen,
   useNavigation,
   type Direction,
   type SettingsSection,
@@ -274,7 +275,7 @@ function Shell({
     [closeBar, navigate],
   );
   const openJobTarget = (target: JobTarget) => {
-    if (target.source) nav.navigate(target.source.kind, target.source.id);
+    if (target.source) nav.navigate(sourceScreen(target.source.kind), target.source.id);
     else if (target.page?.subject === 'project') nav.navigate('project', target.page.subjectId);
     else if (target.page) nav.navigate('people', target.page.subjectId);
   };
