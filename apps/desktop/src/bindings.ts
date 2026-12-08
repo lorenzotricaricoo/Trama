@@ -88,11 +88,11 @@ export const commands = {
 	 *  The open library is not moved, copied or closed: the user is told a restart is needed.
 	 */
 	setLibraryLocation: (path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<LibraryLocation>("set_library_location", { path }, options),
-	/**  Shows the open library in the Finder. */
+	/**  Shows the open library in the Finder (the File Explorer on Windows). */
 	revealLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_library", undefined, options),
 	/**
-	 *  Shows the folder of the diagnostic log in the Finder, creating it if nothing was
-	 *  logged yet (#195).
+	 *  Shows the folder of the diagnostic log in the Finder (the File Explorer on Windows),
+	 *  creating it if nothing was logged yet (#195).
 	 */
 	revealLogs: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_logs", undefined, options),
 	/**  What starting over would remove, and why it can't be done now, if so. */
