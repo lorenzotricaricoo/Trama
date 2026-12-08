@@ -7,18 +7,6 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
-### Added
-
-- *Ask*, second in the sidebar
-  ([#432](https://github.com/lorenzotricaricoo/Trama/issues/432)): ask a question about
-  your meetings and notes, or one project's, and read the answer in short sentences, each
-  with the numbered sources it was said in. A number opens the meeting at the minute or the
-  note at the passage, and Back returns to the answer. What the model wrote without a
-  source is left out, and the answer says how much. Ask again in the same conversation;
-  your conversations are kept, and you delete them from their row. Choose the model in
-  Settings › Providers and models, under *Answers*: your question and the passages found
-  are sent to it.
-
 ## [0.2.8] - 2026-12-08
 
 The first release for Windows: an installer for Windows 10 and 11 (x64) is attached to
@@ -31,6 +19,16 @@ that its icon opens. The library is upgraded the first time 0.2.8 opens it, afte
 backup: 0.2.7 can no longer open it.
 
 ### Added
+
+- *Ask*, second in the sidebar
+  ([#432](https://github.com/lorenzotricaricoo/Trama/issues/432)): ask a question about
+  your meetings and notes, or one project's, and read the answer in short sentences, each
+  with the numbered sources it was said in. A number opens the meeting at the minute or the
+  note at the passage, and Back returns to the answer. What the model wrote without a
+  source is left out, and the answer says how much. Ask again in the same conversation;
+  your conversations are kept, and you delete them from their row. Choose the model in
+  Settings › Providers and models, under *Answers*: your question and the passages found
+  are sent to it.
 
 - Text files become notes, as Markdown files do
   ([#435](https://github.com/lorenzotricaricoo/Trama/issues/435)). Drop a `.txt` file (or

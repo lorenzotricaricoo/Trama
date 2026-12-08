@@ -32,19 +32,35 @@ pub const ASK_CANCELLED: &str = crate::model_check::MODEL_CHECK_CANCELLED;
 /// The flag that stops the question being answered, while one is.
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
+/// The one slot for a question, given back when this is dropped: also when answering
+/// panics, or the next question would find the slot taken until Trama is started again.
+#[derive(Debug)]
+struct Slot {
+    stop: Arc<AtomicBool>,
+}
+
+impl Slot {
+    /// Whether the user cancelled the question.
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        *RUNNING.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
 /// Takes the one slot for a question; `ask_running` when a question is being answered.
-fn start() -> CommandResult<Arc<AtomicBool>> {
+fn start() -> CommandResult<Slot> {
     let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
     if running.is_some() {
         return Err(CommandError::new(ASK_RUNNING));
     }
     let stop = Arc::new(AtomicBool::new(false));
     *running = Some(Arc::clone(&stop));
-    Ok(stop)
-}
-
-fn finish() {
-    *RUNNING.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    Ok(Slot { stop })
 }
 
 fn cancel() {
@@ -90,19 +106,15 @@ fn ask(
     let model = providers::task_client(&lock(library), secrets, ModelTask::Answers, config)
         .map_err(|err| job_code(&err.into()))?
         .recording_usage(Arc::clone(library));
-    let stop = start()?;
-    let result = (|| {
-        let scope = project.map_or(Scope::Everything, Scope::Project);
-        let id = ask_in_conversation(library, &model, conversation, scope, question, &|| {
-            stop.load(Ordering::SeqCst)
-        })
-        .map_err(|err| job_code(&err))?;
-        conversation::conversation_view(&lock(library), id)
-            .map_err(not_found)?
-            .ok_or(CommandError::new(NOT_FOUND))
-    })();
-    finish();
-    result
+    let slot = start()?;
+    let scope = project.map_or(Scope::Everything, Scope::Project);
+    let id = ask_in_conversation(library, &model, conversation, scope, question, &|| {
+        slot.stopped()
+    })
+    .map_err(|err| job_code(&err))?;
+    conversation::conversation_view(&lock(library), id)
+        .map_err(not_found)?
+        .ok_or(CommandError::new(NOT_FOUND))
 }
 
 fn get(library: &Library, id: Id) -> CommandResult<ConversationView> {
@@ -218,14 +230,15 @@ mod tests {
 
     #[test]
     fn one_question_at_a_time_and_a_cancel_raises_its_flag() {
-        let stop = start().unwrap();
+        let slot = start().unwrap();
         assert_eq!(start().unwrap_err().code(), ASK_RUNNING);
         cancel();
-        assert!(stop.load(Ordering::SeqCst));
-        finish();
+        assert!(slot.stopped());
+        // The slot is free again once its guard is dropped, as it is when answering panics.
+        drop(slot);
         let again = start().unwrap();
-        assert!(!again.load(Ordering::SeqCst));
-        finish();
+        assert!(!again.stopped());
+        drop(again);
         // A cancel with nothing running does nothing.
         cancel();
         assert_eq!(
