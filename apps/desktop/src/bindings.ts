@@ -347,9 +347,9 @@ export const commands = {
 	 */
 	searchKnowledge: (query: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<KnowledgeHits>("search_knowledge", { query, limit }, options),
 	/**
-	 *  Imports Markdown files as notes: files and folders dropped on the window or chosen with
-	 *  [`choose_notes_to_import`]. Runs away from the main thread; the library is held only
-	 *  while each batch is stored.
+	 *  Imports Markdown and text files as notes and Word files and PDFs as documents: files
+	 *  and folders dropped on the window or chosen with [`choose_notes_to_import`]. Runs away
+	 *  from the main thread; the library is held only while each batch is stored.
 	 */
 	importNotes: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<ImportPayload>("import_notes", { paths }, options),
 	/**
@@ -1147,6 +1147,8 @@ export type ImportedNotePayload = {
 	title: string,
 	/**  `note` or `document`. */
 	kind: SourceKind,
+	/**  How many pages of a PDF have no text in them, only images; 0 for anything else. */
+	emptyPages: number,
 };
 
 /**  A microphone, as the frontend sees it. */
@@ -1982,12 +1984,11 @@ export type SegmentPayload = {
 };
 
 /**  Why a file was not imported (`trama_core::import::SkipReason`). */
-export type SkipReason = "unsupported" | "not_text" | "too_large" | "document_too_large" | "too_long" | "encrypted" | "no_text" | "damaged" | "unreadable" | "duplicate" | "too_many";
+export type SkipReason = "unsupported" | "not_text" | "too_large" | "document_too_large" | "too_long" | "encrypted" | "no_text" | "damaged" | "pdf_damaged" | "pdf_no_text" | "pdf_reader_failed" | "pdf_timed_out" | "unreadable" | "duplicate" | "too_many";
 
 /**
- *  A file an import left out, by name, with the reason as a code the interface translates:
- *  `unsupported`, `not_text`, `too_large`, `document_too_large`, `too_long`, `encrypted`,
- *  `no_text`, `damaged`, `unreadable`, `duplicate` or `too_many`.
+ *  A file an import left out, by name, with the reason as a code the interface translates
+ *  (`trama_core::import::SkipReason`).
  */
 export type SkippedFilePayload = {
 	name: string,

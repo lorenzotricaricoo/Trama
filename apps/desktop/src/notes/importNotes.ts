@@ -19,7 +19,7 @@ export type { SkipReason } from '../bindings';
 /** What an import did (see `import_notes` in `src-tauri/src/notes.rs`). */
 export type ImportResult = ImportPayload;
 
-/** Imports Markdown and text files as notes and Word files as documents, folders too. */
+/** Imports Markdown and text files as notes and Word files and PDFs as documents, folders too. */
 const importNotes = (paths: string[]) => commands.importNotes(paths);
 
 /** Asks for files to import in the system's open panel; empty when cancelled. */
@@ -30,11 +30,15 @@ const chooseNotesToImport = (title: string, filter: string) =>
 export const REASONS = allValues<SkipReason>()([
   'encrypted',
   'no_text',
+  'pdf_no_text',
   'not_text',
   'too_large',
   'document_too_large',
   'too_long',
   'damaged',
+  'pdf_damaged',
+  'pdf_reader_failed',
+  'pdf_timed_out',
   'unsupported',
   'unreadable',
   'duplicate',
@@ -73,6 +77,11 @@ export function importMessage(t: Translate, result: ImportResult): string {
   else if (others.length === 0)
     parts.push(t('import-done-one', { title: first.title, kind: first.kind }));
   else parts.push(t('import-done', { list: importedList(t, result), documents }));
+  // A PDF with some scanned pages arrived without their text: say which, and how many.
+  for (const source of result.imported) {
+    if (source.emptyPages > 0)
+      parts.push(t('import-empty-pages', { title: source.title, count: source.emptyPages }));
+  }
   for (const reason of REASONS) {
     const names = result.skipped.filter((file) => file.reason === reason).map((file) => file.name);
     if (names.length === 0) continue;
