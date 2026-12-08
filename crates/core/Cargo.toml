@@ -17,6 +17,11 @@ hound = "3.5"
 httpdate = "1"
 memchr = "2.8"
 memory-stats = "1.2"
+# Reading Word documents (`document::docx`, #433). Both were already in the tree (`zip` in
+# the build script of the transcription library, `quick-xml` through `plist`). Only the
+# pure Rust inflater is turned on: a DOCX needs nothing else, and every other method is
+# code a hostile file could reach.
+quick-xml = "0.42"
 rusqlite = { version = "0.43", features = ["bundled", "collation", "hooks"] }
 rtrb = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -33,6 +38,8 @@ thiserror = "2"
 unic-langid = { version = "0.9", features = ["macros"] }
 ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier"] }
 uuid = { version = "1.29", features = ["v7", "serde"] }
+# See `quick-xml` above.
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # The TypeScript types of what the desktop app sends to its frontend (#247). Only behind
 # the `specta` feature, which the desktop crate turns on for its tests alone: neither the
 # core nor the app links it at run time.
