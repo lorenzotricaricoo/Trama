@@ -420,6 +420,51 @@ describe('Project page', () => {
     ).toBeInTheDocument();
   });
 
+  it('corrects a decision, a requirement or a question from its menu (#386)', async () => {
+    core.projects = [ATLAS, HOSTING];
+    const { user, onNotice } = renderProject();
+    const decision = (await screen.findByText('OAuth for the SSO')).closest('li')!;
+    const menu = within(decision).getByRole('button', { name: 'More on “OAuth for the SSO”' });
+    await user.click(menu);
+    // A text and a project; no owner nor due date for a decision.
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Edit text',
+      'Move to project…',
+    ]);
+    await user.click(screen.getByRole('menuitem', { name: 'Edit text' }));
+    const field = within(decision).getByRole('textbox', { name: 'Text of the item' });
+    await user.clear(field);
+    await user.type(field, 'OAuth with PKCE for the SSO{Enter}');
+    await waitFor(() =>
+      expect(commands('update_item')[0]?.args).toEqual({
+        id: 'd1',
+        correction: { field: 'text', text: 'OAuth with PKCE for the SSO' },
+      }),
+    );
+    expect(onNotice).toHaveBeenCalledWith(
+      'Text changed',
+      expect.objectContaining({ label: 'Undo' }),
+    );
+    await waitFor(() => expect(menu).toHaveFocus());
+
+    const question = screen.getByText('Which roles do we need?').closest('li')!;
+    await user.click(
+      within(question).getByRole('button', { name: 'More on “Which roles do we need?”' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Move to project…' }));
+    await user.click(await screen.findByRole('option', { name: 'Hosting move' }));
+    await waitFor(() =>
+      expect(commands('update_item')[1]?.args).toEqual({
+        id: 'q1',
+        correction: { field: 'project', id: 'hosting' },
+      }),
+    );
+    expect(onNotice).toHaveBeenCalledWith(
+      'Moved to Hosting move',
+      expect.objectContaining({ label: 'Undo' }),
+    );
+  });
+
   it('says when the curator is writing the overview, in Italian too', async () => {
     core.page = page({ overviewStatus: 'writing' });
     render(

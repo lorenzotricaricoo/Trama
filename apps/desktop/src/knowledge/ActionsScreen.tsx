@@ -13,6 +13,7 @@ import { addCuratorNote, listActions, type ActionsView, type Item } from './api'
 import { ActionRow, useActionHandlers } from './ActionRow';
 import { Citations, type OpenCitation } from './Citations';
 import { DUE_GROUPS, groupByDue, orderActions } from './due';
+import { useItemEdits } from './ItemEdit';
 import { ItemNoteDialog } from './ItemNoteDialog';
 import { LessCertainRow, splitByConfidence } from './LessCertain';
 import { rise, Tile } from './Tile';
@@ -85,16 +86,20 @@ export default function ActionsScreen({
   const closed = closedQuery.data ?? null;
   const [noting, setNoting] = useState<Item | null>(null);
   const announce = useChangeNotice(onNotice);
+  // Correcting an action by hand (#386): its text in place, the other fields in a dialog.
+  const { edits, dialog: editDialog } = useItemEdits(onNotice);
 
   const handlers = useActionHandlers({
     onNotice,
     onNote: setNoting,
+    edits,
     sources: view?.sources ?? [],
     onOpenCitation,
   });
   const closedHandlers = useActionHandlers({
     onNotice,
     onNote: setNoting,
+    edits,
     sources: closed?.sources ?? [],
     onOpenCitation,
   });
@@ -272,6 +277,7 @@ export default function ActionsScreen({
         </div>
       )}
       <ItemNoteDialog item={noting} onSave={saveNote} onCancel={() => setNoting(null)} />
+      {editDialog}
     </motion.div>
   );
 }

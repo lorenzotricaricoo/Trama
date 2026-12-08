@@ -7,6 +7,7 @@ import {
   type HistoryFieldKey,
   type HistoryReason,
   type Home,
+  type ItemCorrection,
   type ItemState,
   type ItemView,
   type NoteTarget,
@@ -34,6 +35,7 @@ export type {
   HomeChange,
   HomePerson,
   HomeProject,
+  ItemCorrection,
   ItemKind,
   ItemPlace,
   ItemState,
@@ -179,6 +181,14 @@ export const listActions = (owner: ActionOwner, closed: boolean, projectId?: str
 /** Closes an action by hand, or opens it again; resolves to the change to undo. */
 export const setActionClosed = (id: string, closed: boolean) =>
   commands.setActionClosed(id, closed);
+
+/**
+ * Corrects one field of an item by hand (#386): its text, an action's owner or due date,
+ * its project. Resolves to the change to undo; a value that makes no sense is refused with
+ * its code (`empty_text`, `invalid_date`, `project_archived`, …).
+ */
+export const updateItem = (id: string, correction: ItemCorrection) =>
+  commands.updateItem(id, correction);
 
 /** Writes a note for the curator; resolves to the change to undo. */
 export const addCuratorNote = (targetKind: NoteTarget, targetId: string, text: string) =>

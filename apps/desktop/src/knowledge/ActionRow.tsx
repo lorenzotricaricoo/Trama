@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Checkbox, MenuItem } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { SourceRow } from '../notes/api';
@@ -13,6 +13,7 @@ import { MenuButton } from '../ui/MenuButton';
 import type { ShowNotice } from '../shell/Notice';
 import { setActionClosed, type Item, type Person } from './api';
 import type { OpenCitation } from './Citations';
+import { EditMenuItems, focusRowMenu, ItemTextField, onEditMenu, type ItemEdits } from './ItemEdit';
 import { initials, personName } from './format';
 import { useChangeNotice } from './useChangeNotice';
 import './history.css';
@@ -21,13 +22,15 @@ import { dueState } from './due';
 import './knowledge.css';
 import '../ui/controls.css';
 
-/** What the user can do on an action (ADR 0009): close it by hand, write the curator a
- * note about it, open the source it comes from. */
+/** What the user can do on an action (ADR 0009): close it by hand, correct it (#386),
+ * write the curator a note about it, open the source it comes from. */
 export interface ActionHandlers {
   /** Closes the action by hand (`closed by you`), or opens it again. */
   onToggle: (item: Item, closed: boolean) => void;
   /** Opens the composer of a note for the curator about the action. */
   onNote: (item: Item) => void;
+  /** Corrects its text, owner, due date and project; without them the menu has no such entry. */
+  edits?: ItemEdits;
   sources: readonly SourceRow[];
   onOpenCitation: OpenCitation;
 }
@@ -39,11 +42,13 @@ export interface ActionHandlers {
 export function useActionHandlers({
   onNotice,
   onNote,
+  edits,
   sources,
   onOpenCitation,
 }: {
   onNotice: ShowNotice;
   onNote: (item: Item) => void;
+  edits?: ItemEdits;
   sources: readonly SourceRow[];
   onOpenCitation: OpenCitation;
 }): ActionHandlers {
@@ -61,6 +66,7 @@ export function useActionHandlers({
         });
     },
     onNote,
+    edits,
     sources,
     onOpenCitation,
   };
@@ -97,6 +103,8 @@ export function ActionRow({
   const { t } = useI18n();
   const day = useDay();
   const today = useLocalDay();
+  // The text corrected in place, from the "…" menu (#386).
+  const [editing, setEditing] = useState(false);
   const closed = item.state !== 'open';
   // An open action past its date, or due today, says so (#356); a closed one keeps its date.
   const due = item.dueOn && !closed ? dueState(item.dueOn, today) : 'later';
@@ -134,7 +142,18 @@ export function ActionRow({
         check
       )}
       <span className="pj-text">
-        <span className="pj-act-text">{item.text}</span>
+        {editing && handlers?.edits ? (
+          <ItemTextField
+            item={item}
+            onSave={(text) => handlers.edits?.saveText(item, text) ?? Promise.resolve(false)}
+            onDone={(back) => {
+              setEditing(false);
+              if (back) focusRowMenu(item.id);
+            }}
+          />
+        ) : (
+          <span className="pj-act-text">{item.text}</span>
+        )}
         {hasNote && (
           <ChatTeardropTextIcon className="pj-nind" role="img" aria-label={t('action-has-note')} />
         )}
@@ -171,13 +190,23 @@ export function ActionRow({
           {status}
         </span>
       )}
-      {handlers && !compact && <ActionMenu item={item} handlers={handlers} />}
+      {handlers && !compact && (
+        <ActionMenu item={item} handlers={handlers} onEditText={() => setEditing(true)} />
+      )}
     </li>
   );
 }
 
 /** The "…" menu of an action. */
-function ActionMenu({ item, handlers }: { item: Item; handlers: ActionHandlers }) {
+function ActionMenu({
+  item,
+  handlers,
+  onEditText,
+}: {
+  item: Item;
+  handlers: ActionHandlers;
+  onEditText: () => void;
+}) {
   const { t } = useI18n();
   const format = useSourceFormat();
   const closed = item.state !== 'open';
@@ -205,6 +234,7 @@ function ActionMenu({ item, handlers }: { item: Item; handlers: ActionHandlers }
           if (key === 'toggle') handlers.onToggle(item, !closed);
           if (key === 'note') handlers.onNote(item);
           if (key === 'source' && citation && source) handlers.onOpenCitation(citation, source);
+          if (handlers.edits) onEditMenu(key, item, handlers.edits, onEditText);
         },
       }}
     >
@@ -212,6 +242,7 @@ function ActionMenu({ item, handlers }: { item: Item; handlers: ActionHandlers }
         {closed ? <ArrowCounterClockwiseIcon aria-hidden /> : <CheckIcon aria-hidden />}
         {closed ? t('action-reopen') : t('action-close')}
       </MenuItem>
+      {handlers.edits && <EditMenuItems item={item} />}
       <MenuItem id="note" className="set-option pj-menu-item">
         <ChatTeardropTextIcon aria-hidden />
         {t('action-note')}

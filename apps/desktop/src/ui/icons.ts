@@ -92,3 +92,5 @@ export { UserIcon } from '@phosphor-icons/react/dist/csr/User';
 // Profile and the phase 2 welcome
 export { BrainIcon } from '@phosphor-icons/react/dist/csr/Brain';
 export { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
+// Correcting an item (#386)
+export { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';

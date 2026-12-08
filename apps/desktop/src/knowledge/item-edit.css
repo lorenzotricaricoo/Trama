@@ -1,0 +1,100 @@
+/* Correcting an item by hand (#386): the text in place, the lists of the dialogs. */
+
+/* A decision, requirement or question row with its "…" menu: text, date, menu. */
+.pj-row.pj-dec[data-editable] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+.pj-dec:hover .pj-imore {
+  opacity: 1;
+}
+
+.pj-text-input {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 7px;
+  margin: -4px 0;
+  border: 1px solid var(--focus-ring);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+
+.ie-search {
+  position: relative;
+}
+
+.ie-search-ic {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: var(--faint);
+  font-size: 15px;
+  pointer-events: none;
+}
+
+.ie-search .set-input {
+  padding-left: 32px;
+}
+
+.ie-list {
+  max-height: 280px;
+  margin: 8px -6px 0;
+  padding: 2px 6px;
+  overflow-y: auto;
+  outline: none;
+}
+
+.ie-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  outline: none;
+}
+
+.ie-option[data-hovered],
+.ie-option[data-focused] {
+  background: var(--panel-2);
+}
+
+.ie-option[data-focus-visible] {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.ie-option[data-selected] {
+  background: var(--acc-soft);
+}
+
+.ie-none {
+  color: var(--mute);
+}
+
+.ie-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.ie-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ie-detail {
+  color: var(--faint);
+  font-size: 12px;
+}

@@ -385,6 +385,45 @@ action-note = Note for the curator…
 action-open-source = Open the source
 action-has-note = Has a note for the curator
 
+## Correcting an item by hand (#386)
+
+item-edit-text = Edit text
+item-edit-owner = Owner…
+item-edit-due = Due date…
+item-edit-project = Move to project…
+item-edit-cancel = Cancel
+# The field of an item's text, in place of the text, for screen readers.
+item-text-label = Text of the item
+item-text-hint = Enter saves, Escape cancels.
+item-text-edited = Text changed
+item-owner-title = Who owns “{ $text }”?
+item-owner-search = Search people
+item-owner-list = People
+item-owner-none = No one
+item-owner-failed = Cannot read the people right now.
+item-owner-set = Now { $name }’s
+item-owner-cleared = Owned by no one
+item-due-title = When is “{ $text }” due?
+item-due-label = Due date
+item-due-none = No date
+item-due-save = Save the date
+item-due-set = Due { $date }
+item-due-cleared = No due date
+item-project-title = Move “{ $text }” to…
+item-project-search = Search projects
+item-project-list = Projects
+item-project-none = No project
+item-project-failed = Cannot read the projects right now.
+item-project-moved = Moved to { $name }
+item-project-cleared = Taken out of its project
+item-edit-failed = The item was not changed. Try again.
+item-edit-empty-text = The text cannot be empty.
+item-edit-invalid-date = That date does not exist.
+item-edit-project-archived = That project is archived: restore it first.
+item-edit-project-gone = That project is no longer there.
+item-edit-person-gone = That person is no longer there.
+item-edit-gone = This item is no longer there.
+
 ## Notes for the curator
 
 note-write = Note for the curator

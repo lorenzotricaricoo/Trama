@@ -26,6 +26,7 @@ import { projectBrief } from './brief';
 import { Citations, type OpenCitation } from './Citations';
 import { CuratorNotes } from './CuratorNotes';
 import { HistoryDrawer } from './HistoryDrawer';
+import { ItemRow, useItemEdits } from './ItemEdit';
 import { LessCertainRow, useFolds } from './LessCertain';
 import { MergeDialog } from './MergeDialog';
 import { Overview } from './Overview';
@@ -104,9 +105,12 @@ export default function ProjectScreen({
   const [merging, setMerging] = useState(false);
   const title = useRef<EditableTitleHandle>(null);
   useItemFocus(focusItemId, page !== undefined);
+  // Correcting an item by hand (#386): its text in place, the other fields in a dialog.
+  const { edits, dialog: editDialog } = useItemEdits(onNotice);
   const handlers = useActionHandlers({
     onNotice,
     onNote: noteOn,
+    edits,
     sources: page?.sources ?? [],
     onOpenCitation,
   });
@@ -254,32 +258,23 @@ export default function ProjectScreen({
   /** Nothing to show, not even folded. */
   const none = (key: ListKey) => lists[key].sure.length === 0 && lists[key].unsure.length === 0;
   const decisionRow = (item: Item) => (
-    <li
+    <ItemRow
       key={item.id}
-      className="pj-row pj-dec"
-      data-item={item.id}
-      data-unsure={!item.confident || undefined}
-    >
-      <span className="pj-text pj-strong">
-        {item.text}
-        {cites(item)}
-      </span>
-      <span className="pj-meta">{day(item.decidedOn ?? item.createdAt)}</span>
-    </li>
+      item={item}
+      strong
+      meta={day(item.decidedOn ?? item.createdAt)}
+      cites={cites(item)}
+      edits={edits}
+    />
   );
   const requirementRow = (item: Item) => (
-    <li
+    <ItemRow
       key={item.id}
-      className="pj-row pj-dec"
-      data-item={item.id}
-      data-unsure={!item.confident || undefined}
-    >
-      <span className="pj-text">
-        {item.text}
-        {cites(item)}
-      </span>
-      <span className="pj-meta">{day(item.createdAt)}</span>
-    </li>
+      item={item}
+      meta={day(item.createdAt)}
+      cites={cites(item)}
+      edits={edits}
+    />
   );
   const actionRow = (item: Item) => (
     <ActionRow
@@ -294,18 +289,13 @@ export default function ProjectScreen({
     />
   );
   const questionRow = (item: Item) => (
-    <li
+    <ItemRow
       key={item.id}
-      className="pj-row pj-dec"
-      data-item={item.id}
-      data-unsure={!item.confident || undefined}
-    >
-      <span className="pj-text">
-        {item.text}
-        {cites(item)}
-      </span>
-      <span className="pj-meta">{t('project-question-since', { date: day(item.createdAt) })}</span>
-    </li>
+      item={item}
+      meta={t('project-question-since', { date: day(item.createdAt) })}
+      cites={cites(item)}
+      edits={edits}
+    />
   );
   // The actions shown (#356): those the filter keeps, the less certain and closed ones
   // folded. A filter that no longer applies (the owner merged away, the user unknown)
@@ -562,6 +552,7 @@ export default function ProjectScreen({
         </div>
       </div>
 
+      {editDialog}
       <MergeDialog
         isOpen={merging}
         title={t('project-merge-title', { name: project.name })}
