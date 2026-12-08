@@ -474,7 +474,7 @@ fn a_word_file_is_dated_by_its_properties() {
     let path = write(files.path(), "Verbale.docx", &dated, MAY_2025);
     let (_dir, _clock, mut library) = library();
 
-    let report = import_into(&mut library, &[path]).unwrap();
+    let report = import_into(&mut library, &[path], no_pdf_reader()).unwrap();
     let source = library.source(report.imported[0].id).unwrap();
     assert_eq!(source.occurred_at, 1_710_061_200_000);
 }

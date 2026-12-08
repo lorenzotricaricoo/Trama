@@ -1300,3 +1300,45 @@ fn a_transaction_keeps_all_its_writes_or_none() {
     let ids: Vec<Id> = sources.iter().map(|s| s.source.id).collect();
     assert_eq!(ids, [kept]);
 }
+
+/// A document stored with where its pages start has them at once, with its page count: the
+/// two are written together, so no document is ever left without the pages its reader found.
+#[test]
+fn a_document_is_stored_with_its_pages() {
+    let (_dir, _clock, mut library) = library();
+    let id = Id::now_v7();
+    let document = NewDocument {
+        id,
+        title: "Bilancio",
+        text: "I ricavi crescono\n\nI costi restano fermi",
+        format: "pdf",
+        file_name: "Bilancio.pdf",
+        file_bytes: 1_000,
+        sha256: &"a".repeat(64),
+        original_path: None,
+        occurred_at: 7,
+    };
+    library
+        .import_document_with_pages(&document, &[0, 19])
+        .unwrap()
+        .unwrap();
+    let version = library.current_version(id).unwrap().unwrap();
+    assert_eq!(library.document_pages(version.id).unwrap(), [0, 19]);
+    assert_eq!(
+        library.document_file(id).unwrap().unwrap().page_count,
+        Some(2)
+    );
+
+    // The same file again stores nothing, pages included.
+    let again = NewDocument {
+        id: Id::now_v7(),
+        ..document
+    };
+    assert!(
+        library
+            .import_document_with_pages(&again, &[0])
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(library.document_pages(version.id).unwrap(), [0, 19]);
+}

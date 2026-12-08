@@ -177,8 +177,8 @@ describe('importMessage', () => {
     expect(importMessage(it_, two)).toBe('Importati 1 nota e 1 documento.');
     const notes: ImportResult = {
       imported: [
-        { id: 'a', title: 'a', kind: 'note' },
-        { id: 'b', title: 'b', kind: 'note' },
+        { id: 'a', title: 'a', kind: 'note', emptyPages: 0, ocrPages: 0 },
+        { id: 'b', title: 'b', kind: 'note', emptyPages: 0, ocrPages: 0 },
       ],
       skipped: [],
     };
@@ -186,16 +186,16 @@ describe('importMessage', () => {
     expect(importMessage(it_, notes)).toBe('Importate 2 note.');
     const three: ImportResult = {
       imported: [
-        { id: 'a', title: 'a', kind: 'note' },
-        { id: 'b', title: 'b', kind: 'document' },
-        { id: 'c', title: 'c', kind: 'document' },
+        { id: 'a', title: 'a', kind: 'note', emptyPages: 0, ocrPages: 0 },
+        { id: 'b', title: 'b', kind: 'document', emptyPages: 0, ocrPages: 0 },
+        { id: 'c', title: 'c', kind: 'document', emptyPages: 0, ocrPages: 0 },
       ],
       skipped: [],
     };
     expect(importMessage(t, three)).toBe('Imported 1 note and 2 documents.');
     expect(importMessage(it_, three)).toBe('Importati 1 nota e 2 documenti.');
     const offer: ImportResult = {
-      imported: [{ id: 'd', title: 'Offerta', kind: 'document' }],
+      imported: [{ id: 'd', title: 'Offerta', kind: 'document', emptyPages: 0, ocrPages: 0 }],
       skipped: [],
     };
     expect(importMessage(it_, offer)).toBe('Importato “Offerta”.');

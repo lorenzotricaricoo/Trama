@@ -533,24 +533,21 @@ fn store_file(library: &mut Library, file: &ReadFile) -> Result<Option<Source>, 
         }
         ReadFile::Document(document) => document,
     };
-    let stored = library.import_document(&NewDocument {
-        id: document.id,
-        title: &document.file.title,
-        text: &document.file.text,
-        format: document.file.format,
-        file_name: &document.file.file_name,
-        file_bytes: document.file.file_bytes,
-        sha256: &document.file.sha256,
-        original_path: Some(&document.original),
-        occurred_at: document.file.modified_at,
-    })?;
-    if let Some(source) = &stored
-        && !document.file.pages.is_empty()
-        && let Some(version) = library.current_version(source.id)?
-    {
-        library.set_document_pages(version.id, &document.file.pages)?;
-    }
-    Ok(stored)
+    // The text and where its pages start are stored together, or not at all.
+    library.import_document_with_pages(
+        &NewDocument {
+            id: document.id,
+            title: &document.file.title,
+            text: &document.file.text,
+            format: document.file.format,
+            file_name: &document.file.file_name,
+            file_bytes: document.file.file_bytes,
+            sha256: &document.file.sha256,
+            original_path: Some(&document.original),
+            occurred_at: document.file.modified_at,
+        },
+        &document.file.pages,
+    )
 }
 
 /// The text of a file's bytes, without its byte order mark: UTF-16 when it starts with a
