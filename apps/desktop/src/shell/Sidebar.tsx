@@ -114,7 +114,8 @@ export function Sidebar({
 
   return (
     <aside className="side" data-collapsed={collapsed || undefined} aria-label={t('sidebar-label')}>
-      <div className="side-head">
+      {/* The empty room around the toggle moves the window, like the top bar. */}
+      <div className="side-head" data-tauri-drag-region>
         <Hint
           label={toggleLabel}
           shortcut={SHORTCUTS.toggleSidebar.label}

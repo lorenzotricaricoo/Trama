@@ -67,7 +67,9 @@ Always available:
   the menu bar (Settings › General).
 - **On Windows** the menu bar is the icon in the notification area, and its menu has Quit
   (there is no ⌘Q; Alt+F4 closes the window to the notification area). The window has no
-  menu bar of its own: every shortcut is handled by the page, so none is lost. The
+  menu bar of its own: every shortcut is handled by the page, so none is lost. It has no
+  title bar of the system either: Minimize, Maximize and Close end the top bar of the
+  sheet, which moves the window, as the traffic lights sit over the sidebar on macOS. The
   messages that name the Mac say what Windows has instead
   ([wording](../development/wording.md)); system audio needs no permission there.
 - **History** on every project and person page: every change, by the curator with its

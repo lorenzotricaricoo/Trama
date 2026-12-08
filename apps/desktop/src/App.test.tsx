@@ -199,13 +199,27 @@ describe('App shell', () => {
     expect(commandBar()).not.toBeInTheDocument();
   });
 
-  it('keeps the drag strip of the transparent title bar on macOS only', () => {
+  it('keeps the drag strip where the page draws the top of the window', () => {
     const mac = renderApp();
     expect(mac.container.querySelector('.titlebar')).toBeInTheDocument();
     mac.unmount();
+    // Windows has no title bar of the system (#409): the strip moves the window there too.
     Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
     const windows = renderApp();
-    expect(windows.container.querySelector('.titlebar')).not.toBeInTheDocument();
+    expect(windows.container.querySelector('.titlebar')).toBeInTheDocument();
+    windows.unmount();
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Linux x86_64' });
+    const linux = renderApp();
+    expect(linux.container.querySelector('.titlebar')).not.toBeInTheDocument();
+  });
+
+  it("ends the top bar with the window's buttons on Windows only", () => {
+    const mac = renderApp();
+    expect(mac.container.querySelector('.topbar .winctl')).not.toBeInTheDocument();
+    mac.unmount();
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
+    const windows = renderApp();
+    expect(windows.container.querySelector('.topbar > .winctl:last-child')).toBeInTheDocument();
   });
 
   it('names the shortcuts with the keys of the platform', () => {

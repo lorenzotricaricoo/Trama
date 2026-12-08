@@ -1,9 +1,10 @@
 /*
  * The window chrome of the systems other than macOS. The styles above are drawn for macOS: a
  * transparent title bar with the traffic lights over the sidebar, and vibrancy behind a
- * transparent page. On Windows and Linux the window has its own title bar and is opaque.
- * `data-platform` is set on <html> once at start (see `platform.ts`); nothing here applies on
- * macOS.
+ * transparent page. On Windows and Linux the window is opaque; on Linux it has the system's
+ * title bar, on Windows it has none and the top bar carries its buttons (the end of this
+ * file). `data-platform` is set on <html> once at start (see `platform.ts`); nothing here
+ * applies on macOS.
  */
 
 /* No vibrancy to show through: the page is the frame. */
@@ -12,8 +13,8 @@
   background: var(--frame);
 }
 
-/* No title bar drawn by the page, so no drag strip (it is not rendered either). */
-:root:is([data-platform='windows'], [data-platform='linux']) .titlebar {
+/* The system draws the title bar: no drag strip (it is not rendered either). */
+:root[data-platform='linux'] .titlebar {
   display: none;
 }
 
@@ -61,4 +62,109 @@
 
 :root:is([data-platform='windows'], [data-platform='linux']) .side-rec .side-label {
   flex: 1 0 auto;
+}
+
+/*
+ * Windows: the window has no title bar of the system (#409), so Minimize, Maximize and Close
+ * close the top bar. They are drawn as the system draws them: 46px wide, as tall as the bar,
+ * the glyphs of the system's own icon font, and Close red under the pointer.
+ */
+:root[data-platform='windows'] .topbar {
+  padding-right: 0;
+}
+
+.winctl {
+  flex: none;
+  align-self: stretch;
+  display: flex;
+}
+
+.winctl-btn {
+  width: 46px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font:
+    10px / 1 'Segoe Fluent Icons',
+    'Segoe MDL2 Assets';
+  outline: none;
+  transition: background-color var(--d1);
+}
+
+.winctl-min::before {
+  content: '\e921';
+}
+
+.winctl-size::before {
+  content: '\e922';
+}
+
+.winctl[data-maximized] .winctl-size::before {
+  content: '\e923';
+}
+
+.winctl-close::before {
+  content: '\e8bb';
+}
+
+.winctl-btn[data-hovered] {
+  background: var(--panel-2);
+}
+
+.winctl-btn[data-pressed] {
+  background: var(--panel);
+  color: var(--mute);
+}
+
+/* The red of the system's Close. */
+.winctl-close[data-hovered] {
+  background: #c42b1c;
+  color: #fff;
+}
+
+.winctl-close[data-pressed] {
+  background: #c42b1ce6;
+  color: #ffffffb3;
+}
+
+/*
+ * Maximized, the buttons reach the edge of the screen as the system's do, so the pointer thrown
+ * into the corner still closes the window: 8px of frame and 1px of border above them, and
+ * beside Close. Fixed, so the sheet does not clip them.
+ */
+.winctl[data-maximized] .winctl-btn::after {
+  content: '';
+  position: fixed;
+  top: 0;
+  height: 9px;
+  width: 46px;
+}
+
+.winctl[data-maximized] .winctl-min::after {
+  right: 101px;
+}
+
+.winctl[data-maximized] .winctl-size::after {
+  right: 55px;
+}
+
+.winctl[data-maximized] .winctl-close::after {
+  right: 0;
+  width: 55px;
+}
+
+/* A screen without a top bar (the first-run setup): a strip that moves the window. */
+.winbar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  height: 32px;
+}
+
+/* The strip takes the room the step left above its title. */
+:root[data-platform='windows'] .onb-content {
+  padding-top: 12px;
 }

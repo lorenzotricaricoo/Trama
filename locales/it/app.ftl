@@ -106,6 +106,12 @@ record-error-generic = La registrazione non è riuscita ({ $code }).
 
 back = Indietro
 forward = Avanti
+# The window's own buttons, drawn by the app on Windows. They say what Windows says.
+window-minimize = Riduci a icona
+window-maximize = Ingrandisci
+# Back to the size the window had before it was maximized.
+window-restore = Ripristina giù
+window-close = Chiudi
 notice-close = Chiudi
 job-transcribe = Trascrizione
 job-summarize = Riassunto

@@ -7,7 +7,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { READ_ONCE, useCoreQuery } from '../knowledge/useCoreQuery';
 import { duration, ease } from '../motion';
 import { useFlushBeforeQuit } from '../notes/flush';
-import { platform } from '../platform';
+import { drawsWindowTop, platform } from '../platform';
 import {
   cleanProfile,
   EMPTY_PROFILE,
@@ -26,6 +26,7 @@ import { useModelStatus } from '../settings/TranscriptionSection';
 import { ErrorText } from '../settings/ui';
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from '../ui/icons';
 import { formatShortcut, SHORTCUTS } from '../shell/shortcuts';
+import { WindowBar } from '../shell/WindowControls';
 import { useThemeClasses } from '../useThemeClasses';
 import { onboardingApi } from './api';
 import './onboarding.css';
@@ -281,9 +282,9 @@ export function Onboarding({
   return (
     <MotionConfig reducedMotion={reduceMotion ? 'always' : 'user'}>
       <div className="app onb">
-        <div className="titlebar" data-tauri-drag-region />
+        {drawsWindowTop() && <div className="titlebar" data-tauri-drag-region />}
         <nav className="side onb-rail" aria-label={t('onboarding-steps')}>
-          <div className="side-head" />
+          <div className="side-head" data-tauri-drag-region />
           <div className="onb-brand">
             <AppIcon className="onb-brand-mark" />
             <span className="onb-brand-name">{t('onboarding-brand')}</span>
@@ -337,6 +338,7 @@ export function Onboarding({
           )}
         </nav>
         <main className="sheet onb-sheet">
+          <WindowBar />
           <div className="stage onb-stage">
             <AnimatePresence mode="wait" initial={false} custom={forward}>
               <motion.div
