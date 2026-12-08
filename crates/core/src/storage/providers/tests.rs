@@ -17,6 +17,32 @@ fn base_urls_are_checked_and_trimmed() {
     assert!(clean_base_url("https://user@example.com").is_err());
 }
 
+/// What tells a model the user runs from one a company hosts: the address, whatever the
+/// scheme.
+#[test]
+fn a_url_is_local_on_this_computer_or_the_local_network() {
+    for url in [
+        "http://localhost:11434/v1",
+        "http://127.0.0.1:1234/v1/",
+        "https://127.0.0.1:8443/v1",
+        "http://[::1]:8080/v1",
+        "http://192.168.1.20:8000/v1",
+        "http://studio.local:1234/v1",
+    ] {
+        assert!(url_is_local(url), "{url}");
+    }
+    for url in [
+        "https://api.example.com/v1",
+        "https://localhost.example.com/v1",
+        "https://8.8.8.8/v1",
+        "http://example.com/v1",
+        "localhost:11434",
+        "",
+    ] {
+        assert!(!url_is_local(url), "{url}");
+    }
+}
+
 #[test]
 fn plain_http_is_only_for_local_servers() {
     for url in [

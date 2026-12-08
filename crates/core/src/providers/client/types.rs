@@ -22,6 +22,8 @@ pub struct RetryPolicy {
     pub max_retry_after: Duration,
     /// Requests per call when the reply is empty, not JSON or degenerate.
     pub content_attempts: u32,
+    /// How many times a completion that timed out is asked again within the call.
+    pub timeout_retries: u32,
 }
 
 impl Default for RetryPolicy {
@@ -32,6 +34,7 @@ impl Default for RetryPolicy {
             max_delay: Duration::from_secs(30),
             max_retry_after: Duration::from_secs(60),
             content_attempts: 3,
+            timeout_retries: 1,
         }
     }
 }
@@ -69,6 +72,23 @@ impl Default for ClientConfig {
             connect_timeout: Duration::from_secs(10),
             retry: RetryPolicy::default(),
         }
+    }
+}
+
+/// How many times longer than a hosted model a model on this computer may take to answer.
+const LOCAL_TIMEOUT_FACTOR: u32 = 5;
+
+impl ClientConfig {
+    /// The same limits for a model served on this computer or on the local network. It
+    /// answers one request at a time, at the speed of the user's own hardware: an answer a
+    /// hosted model gives in seconds can take minutes, so each exchange may last five
+    /// times as long. A completion that timed out is not asked again within the call: the
+    /// server is often still writing the first answer, and a second request would wait
+    /// behind it and time out too.
+    pub fn for_local_model(mut self) -> Self {
+        self.timeout = self.timeout.saturating_mul(LOCAL_TIMEOUT_FACTOR);
+        self.retry.timeout_retries = 0;
+        self
     }
 }
 

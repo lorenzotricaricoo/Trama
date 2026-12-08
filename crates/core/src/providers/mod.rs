@@ -44,7 +44,7 @@ use crate::i18n::Catalog;
 use crate::jobs::{SharedLibrary, lock};
 use crate::storage::{
     Id, Library, ModelLimits, ModelTask, NewProvider, Provider, ProviderModel, StorageError,
-    UsageRecord, url_origin,
+    UsageRecord, url_is_local, url_origin,
 };
 
 /// Messages for the provider error codes, one catalog per supported locale.
@@ -326,7 +326,10 @@ pub fn check_budget(library: &Library, model: &ProviderModel) -> Result<(), Prov
 /// The client for the model chosen for `task`. Fails with `no_model_for_task` if none is
 /// chosen, `limits_unknown` if its context window is unknown, `missing_key` if the key
 /// is not in the Keychain, and as [`check_budget`] does. It asks the model to reason as
-/// much as the user set for it (`ProviderModel::reasoning_effort`).
+/// much as the user set for it (`ProviderModel::reasoning_effort`), and gives a model
+/// served on this computer or on the local network the time it needs
+/// ([`ClientConfig::for_local_model`]); reading a provider's catalogue keeps the short
+/// wait, there or elsewhere.
 pub fn task_client(
     library: &Library,
     secrets: &dyn SecretStore,
@@ -349,6 +352,11 @@ pub fn task_client(
         ));
     }
     check_budget(library, &model)?;
+    let config = if url_is_local(&provider.base_url) {
+        config.for_local_model()
+    } else {
+        config
+    };
     let client = client_for(&provider, secrets, config)?
         .with_reasoning_effort(model.reasoning_effort.clone());
     Ok(TaskModelClient {

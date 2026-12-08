@@ -242,6 +242,13 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Fixed
 
+- A model that runs on your computer, or on another one in your network, gets the time it
+  needs to answer ([#419](https://github.com/lorenzotricaricoo/Trama/issues/419)): ten
+  minutes for each answer instead of two. A long meeting read by a local model could end
+  with "The provider didn't reply in time" while the model was still writing. When ten
+  minutes are not enough Trama no longer asks the same thing again straight away, which
+  only queued a second request behind the first. Nothing changes for a model in the cloud.
+
 - On Windows, Trama's icon in the notification area can be seen on a dark taskbar
   ([#413](https://github.com/lorenzotricaricoo/Trama/issues/413)). It was black, as macOS
   wants it to tint it itself; Windows draws it as it is. It is now white on a dark taskbar

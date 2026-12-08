@@ -37,6 +37,24 @@ fn a_raised_call_that_times_out_is_not_retried() {
     assert!(sleeps.lock().unwrap().is_empty());
 }
 
+/// A model on this computer is not asked again after a timeout
+/// (`ClientConfig::for_local_model`): the policy says how many times.
+#[test]
+fn a_timeout_is_not_retried_when_the_policy_allows_none() {
+    let server = MockServer::start();
+    for _ in 0..2 {
+        server.push(ok("late").delayed(Duration::from_secs(2)));
+    }
+    let mut config = config(Duration::from_millis(300));
+    config.retry.timeout_retries = 0;
+    let (client, sleeps) = client_with(&server, config);
+    let err = client.chat(&request(), limits()).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Timeout);
+    assert!(err.is_retryable(), "the job may still try later");
+    assert_eq!(server.requests().len(), 1);
+    assert!(sleeps.lock().unwrap().is_empty());
+}
+
 #[test]
 fn a_timeout_followed_by_a_reply_succeeds() {
     let server = MockServer::start();

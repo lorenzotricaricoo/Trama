@@ -42,6 +42,7 @@ fn config(timeout: Duration) -> ClientConfig {
             max_delay: Duration::from_secs(1),
             max_retry_after: Duration::from_secs(60),
             content_attempts: 3,
+            timeout_retries: 1,
         },
     }
 }
