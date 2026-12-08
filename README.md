@@ -7,14 +7,14 @@
 <p align="center">
   <a href="https://github.com/lorenzotricaricoo/Trama/actions/workflows/ci.yml"><img src="https://github.com/lorenzotricaricoo/Trama/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/lorenzotricaricoo/Trama?style=flat" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/platform-macOS%2014.2%2B%20%C2%B7%20Apple%20silicon-lightgrey?style=flat" alt="Platform: macOS 14.2+, Apple silicon" />
+  <img src="https://img.shields.io/badge/platform-macOS%2014.2%2B%20%C2%B7%20Windows%2010%20and%2011-lightgrey?style=flat" alt="Platform: macOS 14.2+ on Apple silicon, Windows 10 and 11 on x64" />
   <a href="https://github.com/lorenzotricaricoo/Trama/releases"><img src="https://img.shields.io/github/v/release/lorenzotricaricoo/Trama?style=flat&include_prereleases&sort=semver" alt="Latest release" /></a>
   <a href="https://github.com/lorenzotricaricoo/Trama/releases"><img src="https://img.shields.io/github/downloads/lorenzotricaricoo/Trama/total?style=flat&color=blue" alt="Downloads" /></a>
 </p>
 
 <p align="center">
   Record and transcribe your meetings, keep your notes, and let Trama<br/>
-  keep your projects and people up to date: on your Mac, with your own AI provider.
+  keep your projects and people up to date: on your computer, with your own AI provider.
 </p>
 
 <p align="center">
@@ -56,10 +56,10 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 - **Meeting recording**: microphone and system audio on two aligned tracks, with a
   small recording window for the timer, the levels and notes taken during the call.
 - **Local transcription**: both tracks become one timeline, in the background; the audio
-  never leaves your Mac.
+  never leaves your computer.
 - **Summaries with your AI provider**: title, summary and key points tied to the moment
   they were said, editable. Any OpenAI-compatible provider, local servers included; keys
-  stay in the macOS Keychain.
+  stay in the macOS Keychain or in the Windows Credential Manager.
 - **Search everything**: full-text search across transcripts, summaries, notes, projects,
   people and items; a result opens the meeting at the minute something was said. ⌘K
   searches too.
@@ -68,11 +68,15 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 - **Claude can read it** (since 0.2.7, a first version): with a switch in Settings, Claude
   Code, Claude Desktop or another MCP client reads a project's brief, searches your
   sources and reads a meeting or a person's page while Trama is open. It only reads, on
-  your Mac, never over the network ([MCP server](docs/development/mcp.md)).
-- **Always at hand**: a menu bar item, a global shortcut (⌥⌘R) to start and stop a
-  recording from any app, and recording that goes on with the window closed.
-- **Yours to keep**: audio retention you choose, data in a folder on your Mac, an
-  interface in English and Italian, light and dark, with the accent colour you like.
+  your computer, never over the network ([MCP server](docs/development/mcp.md)).
+- **Always at hand**: Trama's icon in the menu bar, or in the notification area on
+  Windows, opens a small panel to record, write a note and see what is being processed;
+  a global shortcut (⌥⌘R on the Mac) starts and stops a recording from any app, and
+  recording goes on with the window closed.
+- **Yours to keep**: audio retention you choose, data in a folder on your computer, a
+  verified backup every day that you can restore from Settings, a meeting, a note, a page
+  or the whole library saved as Markdown files, an interface in English and Italian, light
+  and dark, with the accent colour you like.
 
 <table>
   <tr>
@@ -115,11 +119,12 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 
 | Platform | Status |
 |----------|--------|
-| macOS    | **0.2.7** — macOS 14.2 or later, Apple silicon |
-| Windows  | An installer you build yourself ([Windows](#windows)), no published release yet. Recording, provider keys and "Claude can read it" work |
+| macOS    | **0.2.8** — macOS 14.2 or later, Apple silicon |
+| Windows  | **0.2.8**, the first release for it — Windows 10 or 11, x64. The installer is not signed ([Windows](#windows)) |
 
-Phase 3 has started: since 0.2.7 Claude can read the library through MCP. What is in
-progress, what comes next and in what order is in the [roadmap](ROADMAP.md).
+Phase 3 has started: since 0.2.7 Claude can read the library through MCP, and since 0.2.8
+Trama runs on Windows. What is in progress, what comes next and in what order is in the
+[roadmap](ROADMAP.md).
 
 ## Install
 
@@ -157,22 +162,19 @@ data and settings stay.
 
 ### Windows
 
-There is no Windows release to download yet: you build the installer yourself, on
-Windows 10 or 11 (x64), with the [development requirements](#requirements). From
-`apps/desktop`:
+Since 0.2.8 a release has an installer for Windows 10 and 11 (x64). It is not signed, so
+Windows SmartScreen stops it the first time with *Windows protected your PC*:
 
-```sh
-npm ci
-npm run bundle
-```
+1. Download `Trama_<version>_x64-setup.exe` from the
+   [latest release](https://github.com/lorenzotricaricoo/Trama/releases). The release
+   notes give its SHA-256: `Get-FileHash` in PowerShell shows the one of your download.
+2. Open it. In the SmartScreen window click **More info**: the publisher shows as
+   *Unknown publisher*.
+3. Click **Run anyway**.
 
-It prints where the installer is (`target\release\bundle\nsis\Trama_<version>_x64-setup.exe`)
-and its SHA-256. The installer is not signed, so Windows SmartScreen may stop it with
-*Windows protected your PC*, mostly when the file was downloaded or copied from another
-computer:
-
-1. Click **More info**: the publisher shows as *Unknown publisher*.
-2. Click **Run anyway**.
+You can also build the installer yourself, with the
+[development requirements](#requirements): `npm ci` and `npm run bundle` from
+`apps/desktop` print where it is and its SHA-256.
 
 The installer asks for no administrator rights: it installs Trama for your user only, in
 `%LOCALAPPDATA%\Trama`, adds it to the Start menu, and downloads the WebView2 runtime if

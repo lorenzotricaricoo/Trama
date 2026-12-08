@@ -7,6 +7,17 @@ release ([releasing](docs/development/releasing.md)).
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-08
+
+The first release for Windows: an installer for Windows 10 and 11 (x64) is attached to
+it, not signed. There Trama records, transcribes, curates and lets Claude read the
+library, as on the Mac. On both systems this release is about data you do not lose and
+knowledge you can use: a verified backup every day that you restore from Settings, a
+library that says why it does not open, your pages saved as Markdown, a Home that says
+first what needs you, an Actions screen, corrections by hand, and a panel of Trama's own
+that its icon opens. The library is upgraded the first time 0.2.8 opens it, after a
+backup: 0.2.7 can no longer open it.
+
 ### Added
 
 - You can choose how much a model reasons before it answers
@@ -53,12 +64,12 @@ release ([releasing](docs/development/releasing.md)).
   For the curator it takes about ten calls; for a summary or a page, one. Nothing of your
   library is sent, and the result is kept only while Trama is open.
 
-- Trama can be installed on Windows from an installer you build yourself
-  ([#367](https://github.com/lorenzotricaricoo/Trama/issues/367)): `npm run bundle` in
-  `apps/desktop` makes `Trama_<version>_x64-setup.exe`, which installs Trama for your user
-  without administrator rights. There is no published Windows release yet, and the
-  installer is not signed: Windows SmartScreen may warn about it, and the README says how
-  to go on. The build commands no longer
+- Trama can be installed on Windows
+  ([#367](https://github.com/lorenzotricaricoo/Trama/issues/367)): the release has
+  `Trama_<version>_x64-setup.exe`, which installs Trama for your user without
+  administrator rights; `npm run bundle` in `apps/desktop` builds the same installer. It
+  is not signed: Windows SmartScreen warns about it, and the README says how to go on.
+  The build commands no longer
   need bash, and the development build ("Trama Dev") keeps its log in
   `%LOCALAPPDATA%\Trama Dev\logs`.
 
@@ -991,6 +1002,7 @@ the menu bar and audio retention are not there yet.
   providers (keys kept in the macOS Keychain) and data.
 - **App shell** with sidebar and command bar, in Italian and English.
 
+[0.2.8]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.8
 [0.2.7]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.7
 [0.2.6]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.6
 [0.2.5]: https://github.com/lorenzotricaricoo/Trama/releases/tag/v0.2.5

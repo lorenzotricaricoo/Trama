@@ -5017,7 +5017,7 @@ dependencies = [
 
 [[package]]
 name = "trama-core"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "block2",
  "chrono",
@@ -5062,7 +5062,7 @@ dependencies = [
 
 [[package]]
 name = "trama-desktop"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "fluent-bundle",
  "muda",
@@ -5090,7 +5090,7 @@ dependencies = [
 
 [[package]]
 name = "trama-mcp"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "serde_json",
  "tempfile",

@@ -2,8 +2,9 @@
 
 How a version of Trama is published, as decided in
 [ADR 0008](../adr/0008-distribution-without-notarization.md): a GitHub Release with a
-`.dmg` signed with the project's stable identity and not notarized. Releases are built
-and signed on the maintainer's Mac, never in CI.
+`.dmg` signed with the project's stable identity and not notarized and, since 0.2.8, an
+installer for Windows that is not signed. The `.dmg` is built and signed on the
+maintainer's Mac and the installer on a Windows PC, never in CI.
 
 ## Versions
 
@@ -64,21 +65,26 @@ The version is written in three places, and `npm run bundle` stops if they diffe
    refuses it only when `CI` is set, so the script stops if it is set in your shell.
    Unset it before building; it is for development builds only (`npm run bundle --
    --debug` still accepts it).
-6. Run the [manual checks](#manual-checks) on the built app.
-7. Tag and publish, attaching the `.dmg`:
+6. Run the [manual checks](#manual-checks) on the built app, and the
+   [checks of the Windows installer](#windows-build) on the installed one.
+7. Tag and publish, attaching the `.dmg` and the Windows installer, both built from the
+   tagged commit:
 
    ```sh
    git tag -a v0.1.0 -m "Trama 0.1.0"
    git push origin v0.1.0
    gh release create v0.1.0 --verify-tag \
      --title "Trama 0.1.0" --notes-file <notes> \
-     ../../target/release/bundle/dmg/Trama_0.1.0_aarch64.dmg
+     ../../target/release/bundle/dmg/Trama_0.1.0_aarch64.dmg \
+     <path>/Trama_0.1.0_x64-setup.exe
    ```
 
    The notes are the version's section of the changelog, the [install](../../README.md#install)
-   steps and the SHA-256. Add `--prerelease` for a pre-release.
+   steps and the SHA-256 of each file. Add `--prerelease` for a pre-release. A file built
+   later on the other computer is added with `gh release upload v0.1.0 <file>`.
 8. Download the `.dmg` from the release page and open it once more: the download is
-   quarantined, so this is the path users take, Gatekeeper step included.
+   quarantined, so this is the path users take, Gatekeeper step included. The same for the
+   installer on Windows, SmartScreen step included.
 9. Open the **post-release review**: a new issue from the
    [Post-release review](../../.github/ISSUE_TEMPLATE/post_release_review.yml) template,
    with this version and the previous one, in the milestone the release closed. It looks
@@ -95,10 +101,10 @@ The version is written in three places, and `npm run bundle` stops if they diffe
 
 ## Windows build
 
-Windows has no published release yet: no signing, no updater, nothing attached to the
-GitHub Release (#367). Whoever wants Trama on Windows builds the installer on a Windows
-x64 machine with the [requirements](../../README.md#requirements), from `apps/desktop`
-on the merged `main` (PowerShell, the Command Prompt or Git Bash):
+Since 0.2.8 the installer is attached to the GitHub Release, next to the `.dmg`. It is
+not signed and Trama has no updater: a new version is installed over the old one. It is
+built on a Windows x64 machine with the [requirements](../../README.md#requirements),
+from `apps/desktop` on the merged `main` (PowerShell, the Command Prompt or Git Bash):
 
 ```sh
 npm ci
@@ -140,8 +146,18 @@ Checked by hand, on the installed app (there is no CI job that builds or runs it
       `%LOCALAPPDATA%\Trama\logs`.
 - [ ] A meeting records the microphone and the system audio on two tracks, transcribes
       and summarizes (F2), with a provider key saved in the Credential Manager.
-- [ ] Settings has no *Claude (MCP)* section: the local API that `trama-mcp` talks to is
-      not built on Windows yet, so there is nothing to offer.
+- [ ] The window has one bar, Trama's, with the three buttons of Windows: it moves the
+      window, a double click maximizes it, and the edges resize it.
+- [ ] Trama's icon is in the notification area and shows on a dark and on a light
+      taskbar. A click opens the panel above it; a second click, Esc or a click outside
+      closes it; a right click opens the system's menu, with Quit.
+- [ ] The global shortcut starts and stops a recording from another app; closing the
+      window during a recording leaves Trama in the notification area and the recording
+      goes on.
+- [ ] Settings › Claude (MCP): *Let agents read this library* is off on a new install;
+      turned on, the copied line adds `trama-mcp.exe` to Claude Code, and `list_projects`
+      answers ([MCP server](mcp.md#on-windows)).
+- [ ] Installing the new version over the previous one keeps the library.
 - [ ] Uninstalling from *Installed apps* with *Delete the application data* unchecked
       removes the app and keeps the data folder (checked, Tauri's uninstaller deletes
       `%APPDATA%\io.github.lorenzotricaricoo.trama`, library included).
