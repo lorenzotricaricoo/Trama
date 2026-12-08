@@ -360,6 +360,33 @@ pub fn task_client(
             format!("no model chosen for {}", task.as_str()),
         )
     })?;
+    client_for_model(library, secrets, task, provider, model, config)
+}
+
+/// A client for `task` with a given model of a provider rather than the task's choice:
+/// the model chosen for *Embeddings* before, whose vectors serve the search until the new
+/// one's cover the library (#432, decision N4). The same refusals as [`task_client`].
+pub fn model_client(
+    library: &Library,
+    secrets: &dyn SecretStore,
+    task: ModelTask,
+    provider_id: Id,
+    model_id: &str,
+    config: ClientConfig,
+) -> Result<TaskModelClient, ProviderError> {
+    let provider = library.provider(provider_id)?;
+    let model = library.provider_model(provider_id, model_id)?;
+    client_for_model(library, secrets, task, provider, model, config)
+}
+
+fn client_for_model(
+    library: &Library,
+    secrets: &dyn SecretStore,
+    task: ModelTask,
+    provider: Provider,
+    model: ProviderModel,
+    config: ClientConfig,
+) -> Result<TaskModelClient, ProviderError> {
     if task.writes() && model.limits().context_tokens.is_none() {
         return Err(ProviderError::new(
             ErrorKind::LimitsUnknown,

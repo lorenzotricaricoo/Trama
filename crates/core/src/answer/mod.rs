@@ -28,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use gather::{Gathered, gather};
+pub use gather::{Gathered, gather, gather_with};
 
 use crate::jobs::{JobError, SharedLibrary, lock};
 use crate::knowledge::views::SourceRow;
@@ -188,6 +188,9 @@ pub struct AnswerView {
     /// was asked.
     pub items_given: u32,
     pub passages_given: u32,
+    /// Whether the search went by meaning too, with the vectors (#432), or by the
+    /// question's words only.
+    pub searched_by_meaning: bool,
 }
 
 /// What a label stands for.
@@ -531,6 +534,7 @@ fn view(checked: Checked, gathered: &Gathered, fitted: &Fitted) -> AnswerView {
         left_out: checked.left_out,
         items_given: fitted.items,
         passages_given: fitted.passages,
+        searched_by_meaning: false,
     }
 }
 
@@ -543,7 +547,10 @@ pub fn ask(
 ) -> Result<AnswerView, ProviderError> {
     if gathered.is_empty() {
         crate::diagnostic!("INFO", "answer: nothing found, no model call");
-        return Ok(AnswerView::default());
+        return Ok(AnswerView {
+            searched_by_meaning: gathered.by_meaning,
+            ..AnswerView::default()
+        });
     }
     let limits = model.limits();
     let context = budget::context_tokens(limits)?;
@@ -572,7 +579,8 @@ pub fn ask(
         .map_err(|err| crate::curator::still_cut("answer", err))?;
     let checked = validate(&reply.value, &fitted)?;
     let invalid = checked.invalid_citations;
-    let answer = view(checked, gathered, &fitted);
+    let mut answer = view(checked, gathered, &fitted);
+    answer.searched_by_meaning = gathered.by_meaning;
     // Counts only: never the question, the passages or the reply.
     crate::diagnostic!(
         "INFO",

@@ -41,6 +41,12 @@ backup: 0.2.7 can no longer open it.
   edit. A transcription never waits for it, and a quit leaves it where it was. Settings
   says how far it is. With a new model, the library is indexed again while the old
   index serves.
+- Ask finds what your question means, not only its words
+  ([#432](https://github.com/lorenzotricaricoo/Trama/issues/432)): with a model for
+  *Embeddings* and the library indexed, "ship date?" finds the meeting where the release
+  moved to spring. What its words find and what its meaning finds are ranked together, and
+  a passage found both ways comes first. Without the model, or when the call fails, Ask
+  searches by words as before.
 - Text files become notes, as Markdown files do
   ([#435](https://github.com/lorenzotricaricoo/Trama/issues/435)). Drop a `.txt` file (or
   a folder of them) on the window, or choose it with *Import notes…*, and the curator reads

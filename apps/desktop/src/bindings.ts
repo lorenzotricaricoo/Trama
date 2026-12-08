@@ -2313,5 +2313,7 @@ export type TurnView = {
 	leftOut: number,
 	/**  Nothing was found for it, so no model was asked. */
 	nothingFound: boolean,
+	/**  Whether its search went by meaning too, with the vectors, or by its words only. */
+	searchedByMeaning: boolean,
 	createdAt: number,
 };

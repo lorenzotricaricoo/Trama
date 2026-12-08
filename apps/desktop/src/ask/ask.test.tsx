@@ -67,6 +67,7 @@ const ANSWERED: ConversationView = {
       sources: [KICKOFF, SUPPLIERS],
       leftOut: 1,
       nothingFound: false,
+      searchedByMeaning: false,
       createdAt: at(12),
     },
   ],
@@ -245,6 +246,17 @@ describe('Ask', () => {
           },
           {
             ...base,
+            id: 'nothing-close',
+            question: 'giraffe?',
+            answered: false,
+            sentences: [],
+            sources: [],
+            leftOut: 0,
+            nothingFound: true,
+            searchedByMeaning: true,
+          },
+          {
+            ...base,
             id: 'silent',
             question: 'Who pays?',
             answered: false,
@@ -269,6 +281,10 @@ describe('Ask', () => {
     await visible(
       screen.findByText(/Nothing in your meetings, notes and documents matches this question/),
     );
+    // Searched by meaning too: other words would not help, so it does not say to try them.
+    const close = screen.getByText(/Nothing in your meetings, notes and documents is close/);
+    expect(close).toBeVisible();
+    expect(close).not.toHaveTextContent(/other words/);
     expect(screen.getByText('Your meetings, notes and documents don’t say.')).toBeVisible();
     expect(screen.getByText(/none of its 2 statements pointed to your sources/)).toBeVisible();
   });

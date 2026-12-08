@@ -44,6 +44,7 @@ fn turn(question: &str, sentences: Vec<NewTurnSentence>) -> NewTurn {
         left_out: 1,
         items_given: 2,
         passages_given: 5,
+        searched_by_meaning: true,
         provider_id: None,
         model_id: Some("answer-model".into()),
         prompt_version: Some("answer-v1".into()),
@@ -106,6 +107,7 @@ fn a_conversation_is_kept_with_its_turns_in_order() {
         (first.left_out, first.items_given, first.passages_given),
         (1, 2, 5)
     );
+    assert!(first.searched_by_meaning);
     assert_eq!(first.model_id.as_deref(), Some("answer-model"));
 
     s.clock.advance(MINUTE);

@@ -26,11 +26,11 @@ pub mod pieces;
 
 use std::sync::Arc;
 
-use crate::jobs::{JobContext, JobError, JobHandler};
+use crate::jobs::{JobContext, JobError, JobHandler, SharedLibrary, lock};
 use crate::providers::{self, ClientConfig, EMBEDDING_BATCH, ErrorKind, SecretStore};
 use crate::storage::{
-    EmbeddingModel, Id, Job, JobKind, JobState, Library, ModelTask, PieceId, PieceOwner, Result,
-    VectorCoverage,
+    EmbeddingModel, Id, Job, JobKind, JobState, Library, ModelTask, NearPiece, PieceId, PieceOwner,
+    Result, VectorCoverage,
 };
 
 pub use pieces::{CutPiece, cut_owner, piece_texts};
@@ -131,6 +131,82 @@ pub fn search_model(library: &Library) -> Result<Option<EmbeddingModel>> {
     }
     // The vectors of another model, the one with the most first.
     Ok(models.into_iter().next())
+}
+
+/// The search of a question by meaning (#432): what it needs to embed the question with
+/// the model whose vectors serve ([`search_model`]).
+pub struct Meaning {
+    secrets: Arc<dyn SecretStore>,
+    config: ClientConfig,
+}
+
+impl std::fmt::Debug for Meaning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Meaning")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Meaning {
+    pub fn new(secrets: Arc<dyn SecretStore>, config: ClientConfig) -> Self {
+        Self { secrets, config }
+    }
+
+    /// The pieces nearest `text`, nearest first, at most [`MAX_NEAR`](crate::answer::gather::MAX_NEAR); `None` when the
+    /// search goes by words only: no model chosen for *Embeddings*, its vectors not ready
+    /// and none of a model before, or the question could not be embedded (its code is
+    /// logged, never the question). The library is locked to read, never during the call;
+    /// the call's usage is recorded as any task's.
+    pub fn near(&self, library: &SharedLibrary, text: &str) -> Option<Vec<NearPiece>> {
+        let prepared = {
+            let library = lock(library);
+            search_model(&library).map(|model| {
+                model.map(|model| {
+                    let client = providers::model_client(
+                        &library,
+                        self.secrets.as_ref(),
+                        ModelTask::Embeddings,
+                        model.provider_id,
+                        &model.model_id,
+                        self.config.clone(),
+                    );
+                    (model, client)
+                })
+            })
+        };
+        let (model, client) = match prepared {
+            Ok(Some(prepared)) => prepared,
+            Ok(None) => return None,
+            Err(err) => {
+                crate::diagnostic!("WARN", "search by meaning: {}", err.code());
+                return None;
+            }
+        };
+        let client = match client {
+            Ok(client) => client.recording_usage(Arc::clone(library)),
+            Err(err) => {
+                crate::diagnostic!("WARN", "search by meaning: {}", err.code());
+                return None;
+            }
+        };
+        let vector = match client.embed(&[text.to_owned()]) {
+            Ok(mut vectors) => vectors.pop()?,
+            Err(err) => {
+                crate::diagnostic!("WARN", "search by meaning: {}", err.code());
+                return None;
+            }
+        };
+        match lock(library).nearest_pieces(&model, &vector, crate::answer::gather::MAX_NEAR as u32)
+        {
+            Ok(near) => Some(near),
+            Err(err) => {
+                // A model whose vectors changed length meanwhile, a broken table.
+                crate::diagnostic!("WARN", "search by meaning: {}", err.code());
+                None
+            }
+        }
+    }
 }
 
 impl Embed {

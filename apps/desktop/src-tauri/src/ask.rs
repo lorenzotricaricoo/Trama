@@ -14,6 +14,7 @@ use trama_core::answer::Scope;
 use trama_core::answer::conversation::{
     self, ConversationRow, ConversationView, ask_in_conversation,
 };
+use trama_core::embed::Meaning;
 use trama_core::jobs::{JobError, SharedLibrary, lock};
 use trama_core::providers::{self, ClientConfig, Keychain, SecretStore};
 use trama_core::storage::{Id, Library, ModelTask, StorageError};
@@ -93,7 +94,7 @@ fn not_found(err: StorageError) -> CommandError {
 /// source when `None`), and returns the conversation with its answer.
 fn ask(
     library: &SharedLibrary,
-    secrets: &dyn SecretStore,
+    secrets: Arc<dyn SecretStore>,
     config: ClientConfig,
     conversation: Option<Id>,
     project: Option<Id>,
@@ -103,14 +104,27 @@ fn ask(
         return Err(CommandError::new(EMPTY_QUESTION));
     }
     // Without a model, a key or room in the budget, it fails before taking the slot.
-    let model = providers::task_client(&lock(library), secrets, ModelTask::Answers, config)
-        .map_err(|err| job_code(&err.into()))?
-        .recording_usage(Arc::clone(library));
+    let model = providers::task_client(
+        &lock(library),
+        secrets.as_ref(),
+        ModelTask::Answers,
+        config.clone(),
+    )
+    .map_err(|err| job_code(&err.into()))?
+    .recording_usage(Arc::clone(library));
     let slot = start()?;
     let scope = project.map_or(Scope::Everything, Scope::Project);
-    let id = ask_in_conversation(library, &model, conversation, scope, question, &|| {
-        slot.stopped()
-    })
+    // By meaning too, when the vectors of a model for Embeddings are ready (#432).
+    let meaning = Meaning::new(secrets, config);
+    let id = ask_in_conversation(
+        library,
+        &model,
+        Some(&meaning),
+        conversation,
+        scope,
+        question,
+        &|| slot.stopped(),
+    )
     .map_err(|err| job_code(&err))?;
     conversation::conversation_view(&lock(library), id)
         .map_err(not_found)?
@@ -147,7 +161,7 @@ pub async fn ask_question(
         let library = core(app)?.library.clone();
         ask(
             &library,
-            &Keychain,
+            Arc::new(Keychain),
             ClientConfig::default(),
             conversation,
             project,
@@ -207,7 +221,7 @@ mod tests {
         let (_dir, library) = shared();
         let err = ask(
             &library,
-            &MemorySecrets::new(),
+            Arc::new(MemorySecrets::new()),
             ClientConfig::default(),
             None,
             None,
@@ -218,7 +232,7 @@ mod tests {
         assert!(lock(&library).conversations().unwrap().is_empty());
         let err = ask(
             &library,
-            &MemorySecrets::new(),
+            Arc::new(MemorySecrets::new()),
             ClientConfig::default(),
             None,
             None,

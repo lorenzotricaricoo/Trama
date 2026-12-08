@@ -76,6 +76,7 @@ fn gathered() -> Gathered {
             passage("b", 900_000, "[15:00] me: Marta will write the plan."),
         ],
         sources: HashMap::from([("a".to_owned(), row("a")), ("b".to_owned(), row("b"))]),
+        by_meaning: false,
     }
 }
 
