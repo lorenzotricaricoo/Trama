@@ -47,12 +47,12 @@ once that phase ships.
 | Item | Content | Phase |
 |------|---------|-------|
 | **Home** | Dashboard: what needs the user, latest meetings, pending doubts, active projects, recent curator changes, recent people. See *Screens* | 1 (tiles grow with each phase) |
+| **Ask** | Questions about the meetings and notes, answered with their sources; second, after Home (#432) | 3 |
 | **Sources** | All sources with filters (meetings, notes, documents, without project, trash) and search | 1 |
 | **Projects** | Project pages | 2 |
 | **Actions** | The actions across projects, the user's or everyone's, by due date; the item shows how many of the user's are overdue, in amber | 2 |
 | **People** | Person pages | 2 |
 | **Doubts** | The review queue, one question at a time; the item shows how many are waiting | 2 |
-| **Chat** | One global chat over the whole knowledge base | 3 |
 | **Settings** | At the bottom of the sidebar | 1 |
 
 Always available:
@@ -102,7 +102,7 @@ Always available:
 | **Actions** | The open actions of every project (#377), *Mine · Everyone* (kept while the app runs), grouped *Overdue · Due this week · Later · No date*: the week is the user's, as Home counts its meetings, and within a group the earliest date comes first. Each row is the one of a project page, with its project's chip (it opens the project), its owner under *Everyone*, its due date ("Overdue · 3 Dec", "Due today") and its citations (they open the source at the minute or the passage); its "…" menu closes or opens it again, writes the curator a note about it (in a dialog, as there is no page to hold the composer), corrects its text, owner, due date and project as on a project page (#386), and opens its source. Closing from here shows the notice with *Undo*, as on a page. The less certain ones fold below the groups, then the closed ones under "12 closed", read when the fold opens. With nothing open in the user's name it says how the curator puts an action there ("when a meeting says you will do it"), and points to Settings › Profile while the user has not said who they are. Opened from the sidebar, from Home's count of open actions (on everyone's, the ones it counts), from Home's *Needs you* (on *Mine*) and from the command bar ("Actions", "My actions"). It has no shortcut of its own: no other screen has one | 2 |
 | **Person page** | Overview with citations, role, projects, actions, where the person is mentioned; notes to the curator; history. Their actions are ordered, marked and folded as a project's, and corrected from their "…" menu as there (#386) | 2 |
 | **Doubts** | One question at a time: the source, the evidence quoted with timestamps, the options with the curator's proposal, "skip for now". A new project can be accepted with another name, icon or colour. "It's someone else…" and "Another project…" open a searchable list inside the card (↑↓, ↵, Esc back to the card) to answer with a person or project the curator did not propose, or a new one; projects can be several, and for an assignment the proposed one starts ticked. A doubt that changed meanwhile is read again rather than tried again. Home leaves these two out: they are answered here | 2 |
-| **Chat** | Conversation list, answers with numbered citations and their sources, scope of the question | 3 |
+| **Ask** | A question about the meetings and notes (#432), in a scope chosen beside the field: *Everything* or a project. The answer is short sentences, each followed by the numbered chips of a project page; a sentence the model wrote without a valid citation is left out, and a line says how many ("1 statement left out: not found in your sources"). Under it, *Sources*: per number, the title, kind, day, minute and what was said there; a chip or a row opens the meeting at the minute or the note at the passage, and Back returns to the answer. A follow-up stays in the conversation and its scope, with a progress line and *Cancel* while the model writes. It says so when nothing was found (no model is asked), when the sources do not say, when no sentence had a valid citation, and when the provider failed (with *Try again*). The conversations are kept: listed on the right (first question, day, scope or number of questions), opened again after a restart, deleted for good from their row after a confirmation; *New question* at the top right. Before the first question it asks for what is missing: a source, a provider, the model of the *Answers* task. The answers come from the full-text search | 3 |
 
 ### Reading, reading again, failing
 
@@ -219,7 +219,7 @@ is a live region.
 | F6 | **Read a project** | 2 | Projects → page → click on a citation → the source opens at the right minute |
 | F7 | **Undo a curator change** | 2 | History of the page or Home → "Undo" → the page updates |
 | F8 | **Correct the curator** | 2 | Project, person or item → close an action by hand, or write a note to the curator → logged in the history; later runs take it into account |
-| F9 | **Ask a question** | 3 | Chat → answer with citations → click → the source |
+| F9 | **Ask a question** | 3 | Ask → answer with citations → click → the source → Back to the answer |
 | F10 | **Import a document** | 3 | Drag the file onto the window or the Dock icon → processing → the document appears in Sources |
 | F11 | **Connect Claude** | 3 | Settings › Claude (MCP) → *Let agents read this library* → the line that adds `trama-mcp` to Claude Code, to copy (no automatic install yet; not on Windows) |
 | F12 | **Move a source to the trash** | 2 | Meeting or note page ("…" menu), Sources (context menu or ⌫) or ⌘K on the page → the source leaves the lists and a notice offers *Undo* (= restore) → Sources › Trash → *Restore*, or *Delete for good* after a confirmation |

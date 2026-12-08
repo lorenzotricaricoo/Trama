@@ -69,10 +69,10 @@ export type TaskModel = TaskModelPayload;
 export const RETENTIONS = allValues<Retention>()(['never', '7_days', '30_days', 'always']);
 
 /**
- * Tasks that need a language model: the summary, and the curator's extraction and page
- * writing (ADR 0009).
+ * Tasks that need a language model: the summary, the curator's extraction and page
+ * writing (ADR 0009), and the answers of *Ask* (#432).
  */
-export const TASKS = allValues<Task>()(['summary', 'extraction', 'page_writing']);
+export const TASKS = allValues<Task>()(['summary', 'extraction', 'page_writing', 'answers']);
 
 /** Why the library can't start over now (`settings-start-over-<code>`). */
 export const START_OVER_BUSY = allValues<StartOverBusy>()([

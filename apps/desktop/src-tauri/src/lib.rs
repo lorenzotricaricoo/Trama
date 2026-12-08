@@ -5,6 +5,7 @@
 
 mod activity;
 mod agent_server;
+mod ask;
 mod background;
 mod backlog;
 mod backup;
@@ -479,6 +480,11 @@ macro_rules! commands {
             model_check::model_check_estimate,
             model_check::check_model,
             model_check::cancel_model_check,
+            ask::ask_question,
+            ask::cancel_question,
+            ask::list_conversations,
+            ask::get_conversation,
+            ask::delete_conversation,
             settings::startup_notices,
             summary::source_summary,
             summary::regenerate_summary,

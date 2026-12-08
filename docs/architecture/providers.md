@@ -33,7 +33,8 @@ described in the [data model](data-model.md#provider). The code is in
   `extraction` (assignment, extraction, filter and linking, on a cheap model) and
   `page_writing` (on a strong model; the `write_page` job, in
   `crates/core/src/curator/pages/`, writes the pages of projects and people with it), see
-  [ADR 0009](../adr/0009-curator-pipeline.md#models). The review threshold depends on the
+  [ADR 0009](../adr/0009-curator-pipeline.md#models), and `answers`, the answers of *Ask*
+  (#432, `crates/core/src/answer/`), which has no *Check this model* yet. The review threshold depends on the
   extraction model: Settings › Providers and models says when a model was not calibrated. Spike
   [#12](https://github.com/lorenzotricaricoo/Trama/issues/12) found that cheap models are
   enough for the curator. The calibration runs

@@ -33,6 +33,7 @@ describe('App shell', () => {
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
     expect(within(nav()).getAllByRole('link')).toEqual([
       link('Home'),
+      link('Ask'),
       link('Sources'),
       link('Projects'),
       link('Actions'),
@@ -72,6 +73,8 @@ describe('App shell', () => {
     const { user } = renderApp();
     link('Home').focus();
     await user.keyboard('{ArrowDown}');
+    expect(link('Ask')).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
     expect(link('Sources')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
     expect(link('Projects')).toHaveFocus();
@@ -98,6 +101,7 @@ describe('App shell', () => {
       screen.getByRole('button', { name: 'Commands' }),
       screen.getByRole('button', { name: 'Record meeting' }),
       link('Home'),
+      link('Ask'),
       link('Sources'),
       link('Projects'),
       link('Actions'),
@@ -330,8 +334,8 @@ describe('App shell', () => {
     const { user } = renderApp();
     await user.keyboard('{Meta>}k{/Meta}');
     await screen.findByRole('dialog', { name: 'Command bar' });
-    // ↓ focuses Home, the first command, then Sources.
-    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    // ↓ focuses Home, the first command, then Ask, then Sources.
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
     expect(await title('Sources')).toBeInTheDocument();
   });
 

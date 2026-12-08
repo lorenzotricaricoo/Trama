@@ -278,7 +278,8 @@ export function TasksGroup({
                   onChange={(key) => void chooseTask(task, key)}
                 />
               </Row>
-              {choice && checkCurrency !== undefined && (
+              {/* Answers have no check yet (#432). */}
+              {choice && checkCurrency !== undefined && task !== 'answers' && (
                 <ModelCheck
                   task={task}
                   modelKey={`${choice.providerId}${KEY_SEPARATOR}${choice.modelId}`}

@@ -20,6 +20,7 @@
 //! message is one JSON object whose string values serde escapes, so no passage can close
 //! its string and write a field of its own (#250). The log gets counts only.
 
+pub mod conversation;
 pub mod gather;
 
 use std::collections::{HashMap, HashSet};

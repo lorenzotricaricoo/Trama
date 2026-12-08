@@ -14,6 +14,7 @@ sidebar-collapse = Collapse sidebar
 sidebar-expand = Expand sidebar
 nav-label = Main
 nav-home = Home
+nav-ask = Ask
 nav-sources = Sources
 nav-settings = Settings
 record-meeting = Record meeting

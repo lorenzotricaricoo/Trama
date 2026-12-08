@@ -55,6 +55,8 @@ pub struct Conversation {
     /// removed since).
     pub scope_project_id: Option<Id>,
     pub title: String,
+    /// How many questions it has.
+    pub questions: u32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -108,12 +110,15 @@ fn conversation_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
         id: id_column(row, 0)?,
         scope_project_id: opt_id_column(row, 1)?,
         title: row.get(2)?,
-        created_at: row.get(3)?,
-        updated_at: row.get(4)?,
+        questions: row.get(3)?,
+        created_at: row.get(4)?,
+        updated_at: row.get(5)?,
     })
 }
 
-const CONVERSATION_COLUMNS: &str = "id, scope_project_id, title, created_at, updated_at";
+const CONVERSATION_COLUMNS: &str = "id, scope_project_id, title,
+    (SELECT COUNT(*) FROM conversation_turn t WHERE t.conversation_id = conversation.id),
+    created_at, updated_at";
 
 impl Library {
     /// Starts a conversation with its first question, about `scope_project_id` or the

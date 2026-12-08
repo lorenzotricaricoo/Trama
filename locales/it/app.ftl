@@ -14,6 +14,7 @@ sidebar-collapse = Chiudi la barra laterale
 sidebar-expand = Apri la barra laterale
 nav-label = Principale
 nav-home = Home
+nav-ask = Chiedi
 nav-sources = Fonti
 nav-settings = Impostazioni
 record-meeting = Registra meeting

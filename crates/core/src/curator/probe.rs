@@ -447,6 +447,8 @@ pub fn estimate(task: ModelTask, model: &ProviderModel, language: &str) -> Estim
                 PAGE_REPLY_GUESS,
             );
         }
+        // No check of answers yet: nothing is asked.
+        ModelTask::Answers => {}
     }
     Estimate {
         requests,
@@ -586,6 +588,12 @@ pub fn check(
         ModelTask::Extraction => extraction(&model, &recorder, should_stop, &mut outcome),
         ModelTask::Summary => summary(&model, language, should_stop, &mut outcome),
         ModelTask::PageWriting => page(&model, language, should_stop, &mut outcome),
+        ModelTask::Answers => {
+            return Err(JobError::permanent(
+                "invalid_operation",
+                "no check of the answers task",
+            ));
+        }
     };
     // A model that never gives the structure is a verdict; anything else ends the check.
     let failure = match result {

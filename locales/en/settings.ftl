@@ -170,6 +170,8 @@ settings-task-model-option = { $provider } › { $model }
 settings-task-uncalibrated = { $model } is not calibrated for the curator yet: it applies on its own only the changes it is surest of, and sends more of them to your review.
 settings-task-page_writing = Pages
 settings-task-page_writing-desc = Writes the project and person pages from what the curator found. A stronger model writes better pages.
+settings-task-answers = Answers
+settings-task-answers-desc = Answers your questions in Ask, from your meetings and notes. Your question and the passages found are sent to this model.
 
 # "Check this model" (#375): the bundled invented texts through the real steps of a task.
 settings-model-check = Check this model
