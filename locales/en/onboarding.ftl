@@ -168,7 +168,7 @@ onboarding-record-without-model = The transcription model isn't downloaded: this
 # What's new in phase 2: once, in a library upgraded from 0.1.0.
 curator-welcome-kicker = What's new
 curator-welcome-title = Meet the curator
-curator-welcome-desc = Trama now reads your meetings and notes and keeps your projects and people up to date. Two answers and it starts, beginning with the sources you already have.
+curator-welcome-desc = Trama now reads your meetings, notes and documents and keeps your projects and people up to date. Two answers and it starts, beginning with the sources you already have.
 curator-welcome-point-pages = Projects and people
 curator-welcome-point-pages-desc = A page for each, written from your sources.
 curator-welcome-point-items = Decisions and actions

@@ -171,7 +171,7 @@ settings-task-uncalibrated = { $model } non è ancora calibrato per il curatore:
 settings-task-page_writing = Pagine
 settings-task-page_writing-desc = Scrive le pagine dei progetti e delle persone da quello che il curatore ha trovato. Un modello più potente scrive pagine migliori.
 settings-task-answers = Risposte
-settings-task-answers-desc = Risponde alle tue domande in Chiedi, dai tuoi meeting e dalle tue note. La domanda e i passaggi trovati vengono mandati a questo modello.
+settings-task-answers-desc = Risponde alle tue domande in Chiedi, dai tuoi meeting, dalle tue note e dai tuoi documenti. La domanda e i passaggi trovati vengono mandati a questo modello.
 settings-task-embeddings = Embedding
 settings-task-embeddings-desc = Permette a Chiedi di trovare quello che i tuoi meeting, le tue note e i tuoi documenti dicono con altre parole. Il testo di tutta la libreria viene mandato a questo modello per essere indicizzato, e anche ogni domanda. Un modello su questo computer non manda niente fuori.
 # The check of the embeddings model, run when it is chosen: one short invented text.
@@ -403,8 +403,8 @@ settings-library-desc = { $platform ->
 }
 settings-group-logs = Log di diagnostica
 settings-logs-desc = { $platform ->
-    [windows] Cosa ha fatto Trama e cosa non ha funzionato, con id, conteggi e codici: mai quello che dicono riunioni e note. Un file al giorno, tenuto per sette giorni su questo computer.
-   *[other] Cosa ha fatto Trama e cosa non ha funzionato, con id, conteggi e codici: mai quello che dicono riunioni e note. Un file al giorno, tenuto per sette giorni su questo Mac.
+    [windows] Cosa ha fatto Trama e cosa non ha funzionato, con id, conteggi e codici: mai quello che dicono riunioni, note e documenti. Un file al giorno, tenuto per sette giorni su questo computer.
+   *[other] Cosa ha fatto Trama e cosa non ha funzionato, con id, conteggi e codici: mai quello che dicono riunioni, note e documenti. Un file al giorno, tenuto per sette giorni su questo Mac.
 }
 settings-library-reveal = { $platform ->
     [windows] Mostra in Esplora file
@@ -489,7 +489,7 @@ settings-export-cancelled = Esportazione annullata. Non è stato scritto niente.
 ## Ricominciare (Impostazioni › Dati e privacy › Libreria)
 
 settings-start-over-reread = Rileggere tutto
-settings-start-over-reread-desc = Tiene le tue riunioni e note e cancella ciò che il curatore ne ha ricavato: progetti, persone, dubbi, la cronologia. Poi rilegge ogni fonte.
+settings-start-over-reread-desc = Tiene le tue riunioni, note e documenti e cancella ciò che il curatore ne ha ricavato: progetti, persone, dubbi, la cronologia. Poi rilegge ogni fonte.
 settings-start-over-clear = Cancella ciò che sa il curatore…
 settings-start-over-fresh = Ricominciare da zero
 settings-start-over-fresh-desc = Sposta la libreria nel Cestino e ne crea una vuota. Le impostazioni, le chiavi dei provider e il modello di trascrizione restano.

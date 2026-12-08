@@ -177,7 +177,7 @@ people-list = People
 people-empty-title = Nobody yet
 people-load-failed = Couldn’t read the people.
 people-reload-failed = Couldn’t read the people again: this list may be out of date.
-people-empty-body = The curator adds the people your meetings and notes mention. They show here, with their actions and where they were mentioned.
+people-empty-body = The curator adds the people your meetings, notes and documents mention. They show here, with their actions and where they were mentioned.
 person-name-label = Name of the person
 person-aliases = Also called { $aliases }
 # A number above each label, in the header of a person.
