@@ -76,6 +76,7 @@ export function ActionRow({
   hasNote = false,
   handlers,
   unsure = false,
+  compact = false,
 }: {
   item: Item;
   owner?: Person;
@@ -89,6 +90,9 @@ export function ActionRow({
   handlers?: ActionHandlers;
   /** A less certain action, shown under the confident ones (ADR 0010): a quieter row. */
   unsure?: boolean;
+  /** A row of Home's "Needs you" band (#387): closed from its check alone, with no state
+   * chip and no "…" menu. */
+  compact?: boolean;
 }) {
   const { t } = useI18n();
   const day = useDay();
@@ -162,10 +166,12 @@ export function ActionRow({
             {ownerName}
           </span>
         ))}
-      <span className="chip pj-status" data-open={item.state === 'open' || undefined}>
-        {status}
-      </span>
-      {handlers && <ActionMenu item={item} handlers={handlers} />}
+      {!compact && (
+        <span className="chip pj-status" data-open={item.state === 'open' || undefined}>
+          {status}
+        </span>
+      )}
+      {handlers && !compact && <ActionMenu item={item} handlers={handlers} />}
     </li>
   );
 }

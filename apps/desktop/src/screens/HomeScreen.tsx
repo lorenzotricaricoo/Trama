@@ -6,12 +6,16 @@ import { answerDoubt, DOUBT_KINDS, listDoubts, unanswerDoubt, type DoubtCard } f
 import { choices, question, type Choice } from '../doubts/choices';
 import { useI18n } from '../i18n/I18nProvider';
 import { ActivityList } from '../jobs/ActivityList';
+import type { JobTarget } from '../jobs/api';
 import type { Job } from '../jobs/useJobs';
 import {
   getHome,
-  type HistoryEntry,
+  listActions,
+  type HomeChange,
   type HomePerson,
   type HomeProject,
+  type ItemPlace,
+  type MeetingOutcome,
   type Project,
 } from '../knowledge/api';
 import type { OpenCitation } from '../knowledge/Citations';
@@ -21,8 +25,9 @@ import { LessCertainRow } from '../knowledge/LessCertain';
 import { ProjectIcon, projectColorClass } from '../knowledge/projectIcons';
 import { useBusyRows } from '../knowledge/useBusyRows';
 import { useUndoRedo } from '../knowledge/useChangeNotice';
-import { useCoreQuery, useKeptWhileLoading } from '../knowledge/useCoreQuery';
+import { useCoreQuery, useKeptWhileLoading, useLastRead } from '../knowledge/useCoreQuery';
 import type { KnowledgeKind } from '../knowledge/useKnowledgeRevision';
+import { ACTION_KINDS } from '../knowledge/useOverdueCount';
 import { duration, ease } from '../motion';
 import { listSources, type SourceRow } from '../notes/api';
 import { SetupTile } from '../onboarding/SetupTile';
@@ -34,6 +39,7 @@ import { CheckIcon, HouseIcon, NotePencilIcon, RecordIcon } from '../ui/icons';
 import { EmptyState } from '../ui/EmptyState';
 import { ProjectChips } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
+import { NeedsYou } from './NeedsYou';
 import { useSourceFormat } from './sources';
 import { dateFormats, formatClock, useLocalDay, weekStart } from '../i18n/dates';
 import '../knowledge/knowledge.css';
@@ -44,6 +50,8 @@ interface HomeScreenProps {
   onOpenNote: (noteId: string) => void;
   onOpenMeeting: (meetingId: string) => void;
   onSources: () => void;
+  /** Opens Sources on the meetings: the count of this week's meetings (#387). */
+  onMeetings?: () => void;
   onNewNote: () => void;
   /** Starts the recording, or stops it when one is running (as the sidebar button). */
   onRecord?: () => void;
@@ -61,6 +69,13 @@ interface HomeScreenProps {
   onDoubts?: () => void;
   /** Opens the Actions screen on everyone's open actions, those Home counts (#377). */
   onActions?: () => void;
+  /** Opens the Actions screen on the user's own: the "Needs you" band's (#387). */
+  onMyActions?: () => void;
+  /**
+   * Opens the page a change of the curator is about (#387): a project's or a person's, at
+   * the item when it is about one, highlighted.
+   */
+  onOpenPage?: (place: ItemPlace, itemId?: string) => void;
 }
 
 /**
@@ -87,9 +102,11 @@ const noop = () => undefined;
 const NO_JOBS: readonly Job[] = [];
 
 /**
- * Home: the counts of the week, the latest meetings with their projects, the first doubt
- * of the curator with its answers, the curator's latest changes with *Undo*, the active
- * projects, the recent notes and the people seen most recently (phase 2, #85).
+ * Home: the counts of the week, each opening what it counts; what needs the user today
+ * (#387); the latest meetings with their projects and what came out of them, the first
+ * doubt of the curator with its answers, the curator's latest changes with *Undo* (each
+ * opening what it is about), the active projects, the recent notes and the people seen
+ * most recently (phase 2, #85).
  */
 export function HomeScreen({
   jobs = NO_JOBS,
@@ -109,6 +126,9 @@ export function HomeScreen({
   onPeople = noop,
   onDoubts = noop,
   onActions = noop,
+  onMeetings = onSources,
+  onMyActions = onActions,
+  onOpenPage = noop,
 }: HomeScreenProps) {
   const { t, locale } = useI18n();
   const format = useSourceFormat();
@@ -136,6 +156,12 @@ export function HomeScreen({
     kinds: DOUBT_KINDS,
     fallback: [],
   });
+  // The user's open actions, for the "Needs you" band (#387): the Actions screen's read.
+  const mine = useCoreQuery(() => listActions({ kind: 'mine' }, false), [], {
+    kinds: ACTION_KINDS,
+    fallback: null,
+  });
+  const myActions = useLastRead(mine, 'mine');
   const meetings = tiles.data?.meetings ?? null;
   const notes = tiles.data?.notes ?? null;
   const overview = useKeptWhileLoading(home) ?? null;
@@ -146,6 +172,10 @@ export function HomeScreen({
   const projectMap = useMemo(
     () => new Map((projects ?? []).map((project) => [project.id, project])),
     [projects],
+  );
+  const outcomes = useMemo(
+    () => new Map((overview?.meetings ?? []).map((outcome) => [outcome.sourceId, outcome])),
+    [overview],
   );
 
   // An answer or an undo here changes the knowledge: the reads follow its event.
@@ -220,14 +250,17 @@ export function HomeScreen({
         <time className="home-time" dateTime={new Date(row.occurredAt).toISOString()}>
           {format.when(row.occurredAt)}
         </time>
-        <span className="home-name">{format.name(row)}</span>
+        <span className="home-mname">
+          <span className="home-name">{format.name(row)}</span>
+          <Outcome outcome={outcomes.get(row.id)} />
+        </span>
         <span className="home-end">
           {status(row) ?? <ProjectChips ids={row.projectIds} projects={projectMap} max={1} />}
         </span>
         <span className="home-len">{format.length(row)}</span>
       </GridListItem>
     ),
-    [format, status, projectMap],
+    [format, status, projectMap, outcomes],
   );
 
   const projectsRow = useCallback(
@@ -269,6 +302,15 @@ export function HomeScreen({
       source.kind === 'meeting' ? onOpenMeeting(source.id) : onOpenNote(source.id),
     [onOpenMeeting, onOpenNote],
   );
+  // What a failed job works on: its source, or the page it was writing.
+  const openTarget = useCallback(
+    (target: JobTarget) => {
+      if (target.source) openSource(target.source);
+      else if (target.page?.subject === 'project') onOpenProject(target.page.subjectId);
+      else if (target.page) onOpenPerson(target.page.subjectId);
+    },
+    [openSource, onOpenProject, onOpenPerson],
+  );
 
   return (
     <motion.div className="screen home" variants={list} initial="hide" animate="show">
@@ -280,7 +322,12 @@ export function HomeScreen({
         {overview && (
           <dl className="home-sum">
             <div>
-              <dt>{t('home-sum-meetings', { count: overview.meetingsThisWeek })}</dt>
+              <dt>
+                {/* Every count opens what it counts (#387): here, the meetings. */}
+                <Button className="home-sumlink" onPress={onMeetings}>
+                  {t('home-sum-meetings', { count: overview.meetingsThisWeek })}
+                </Button>
+              </dt>
               <dd className="home-sumn">{overview.meetingsThisWeek}</dd>
             </div>
             <div>
@@ -299,13 +346,34 @@ export function HomeScreen({
             </div>
             {doubts !== null && (
               <div>
-                <dt>{t('home-sum-doubts', { count: doubts.length })}</dt>
+                <dt>
+                  <Button className="home-sumlink" onPress={onDoubts}>
+                    {t('home-sum-doubts', { count: doubts.length })}
+                  </Button>
+                </dt>
                 <dd className="home-sumn">{doubts.length}</dd>
               </div>
             )}
           </dl>
         )}
       </motion.header>
+
+      {!nothingRead && (
+        <NeedsYou
+          actions={myActions}
+          today={today}
+          week={week}
+          waiting={waiting}
+          jobs={jobs}
+          variants={rise}
+          onNotice={onNotice}
+          onOpenProject={onOpenProject}
+          onOpenCitation={onOpenCitation}
+          onMyActions={onMyActions}
+          onDoubts={onDoubts}
+          onOpenTarget={openTarget}
+        />
+      )}
 
       {onSetup && <SetupTile onOpen={onSetup} />}
 
@@ -368,7 +436,8 @@ export function HomeScreen({
                   className="home-list"
                   aria-labelledby="home-meetings"
                   items={meetings}
-                  dependencies={[format.when]}
+                  // What came out of a meeting arrives with the curator's tiles.
+                  dependencies={[format.when, outcomes]}
                   onAction={(key) => onOpenMeeting(String(key))}
                 >
                   {meetingsRow}
@@ -396,6 +465,9 @@ export function HomeScreen({
             uncertain={overview?.uncertainChanges ?? []}
             uncertainCount={overview?.uncertainCount ?? 0}
             onUndo={undo}
+            onOpenPage={onOpenPage}
+            onOpenCitation={onOpenCitation}
+            onOpenSource={openSource}
           />
 
           <div className="home-stack">
@@ -591,7 +663,9 @@ const DoubtTile = memo(function DoubtTile({
 
 /**
  * The curator's latest changes, each with *Undo* (the history's, #84). Those about less
- * certain items are folded under them (ADR 0010), with *Undo* too.
+ * certain items are folded under them (ADR 0010), with *Undo* too. A change opens what it
+ * is about on its page, highlighted, or where the curator read it when no page shows it;
+ * *Source* beside *Undo* opens that (#387).
  */
 const ChangesTile = memo(function ChangesTile({
   failed,
@@ -600,15 +674,21 @@ const ChangesTile = memo(function ChangesTile({
   uncertain,
   uncertainCount,
   onUndo,
+  onOpenPage,
+  onOpenCitation,
+  onOpenSource,
 }: {
   failed: boolean;
   onRetry: () => void;
-  changes: readonly HistoryEntry[] | null;
+  changes: readonly HomeChange[] | null;
   /** The latest changes about less certain items. */
-  uncertain: readonly HistoryEntry[];
+  uncertain: readonly HomeChange[];
   /** How many there are, those not listed included. */
   uncertainCount: number;
   onUndo: (changeId: string) => Promise<void>;
+  onOpenPage: (place: ItemPlace, itemId?: string) => void;
+  onOpenCitation: OpenCitation;
+  onOpenSource: (source: SourceRow) => void;
 }) {
   const { t } = useI18n();
   const format = useSourceFormat();
@@ -622,25 +702,51 @@ const ChangesTile = memo(function ChangesTile({
     setStartedAlone(changes.length === 0);
   }
   const open = chosen ?? startedAlone === true;
-  const row = (entry: HistoryEntry, unsure: boolean) => {
+  const row = (entry: HomeChange, unsure: boolean) => {
     const tag = historyTag(t, entry);
     const what = entry.subject ? `${tag} · ${entry.subject}` : tag;
+    const source = entry.source;
+    const openSource = source
+      ? () => (entry.citation ? onOpenCitation(entry.citation, source) : onOpenSource(source))
+      : null;
+    const opens = entry.opens;
+    // The page that shows it, else where the curator read it, else nothing to open.
+    const open = opens
+      ? () => onOpenPage(opens, entry.targetKind === 'item' ? entry.targetId : undefined)
+      : openSource;
     return (
       <li key={entry.id} className="home-crow" data-unsure={unsure || undefined}>
         <span className="home-tag">{tag}</span>
-        <span className="home-name">{entry.subject || tag}</span>
+        {open ? (
+          <Button className="home-name home-copen" onPress={open}>
+            {entry.subject || tag}
+          </Button>
+        ) : (
+          <span className="home-name">{entry.subject || tag}</span>
+        )}
         <span className="home-cend">
           <time className="home-time home-cw" dateTime={new Date(entry.at).toISOString()}>
             {format.when(entry.at)}
           </time>
-          <Button
-            className="home-undo"
-            isDisabled={busy.has(entry.id)}
-            aria-label={t('history-undo-label', { what })}
-            onPress={() => run(entry.id, () => onUndo(entry.id))}
-          >
-            {t('history-undo')}
-          </Button>
+          <span className="home-cacts">
+            {opens && source && openSource && (
+              <Button
+                className="home-undo"
+                aria-label={t('home-change-source-label', { source: format.name(source) })}
+                onPress={openSource}
+              >
+                {t('home-change-source')}
+              </Button>
+            )}
+            <Button
+              className="home-undo"
+              isDisabled={busy.has(entry.id)}
+              aria-label={t('history-undo-label', { what })}
+              onPress={() => run(entry.id, () => onUndo(entry.id))}
+            >
+              {t('history-undo')}
+            </Button>
+          </span>
         </span>
       </li>
     );
@@ -757,3 +863,27 @@ const PeopleTile = memo(function PeopleTile({
     </motion.section>
   );
 });
+
+/**
+ * What the curator found in a meeting (#387), quietly under its name: "2 decisions · 3
+ * actions", the less certain ones beside them as Home counts them (#336). Nothing for a
+ * meeting it has not read, or found nothing in.
+ */
+function Outcome({ outcome }: { outcome: MeetingOutcome | undefined }) {
+  const { t } = useI18n();
+  if (!outcome) return null;
+  const parts = [
+    outcome.decisions > 0 ? t('home-meeting-decisions', { count: outcome.decisions }) : null,
+    outcome.actions > 0 ? t('home-meeting-actions', { count: outcome.actions }) : null,
+  ].filter((part) => part !== null);
+  return (
+    <span className="home-out">
+      {parts.join(' · ')}
+      {outcome.lessCertain > 0 && (
+        <span className="home-outless">
+          {t('less-certain-count', { count: outcome.lessCertain })}
+        </span>
+      )}
+    </span>
+  );
+}

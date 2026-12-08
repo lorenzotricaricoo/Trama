@@ -82,11 +82,16 @@ interface ActionsPlace {
   whose: ActionsWhose;
 }
 
+/** The kind of source to open Sources on: Home's count of the week's meetings (#387). */
+interface SourcesPlace {
+  kind: 'meeting' | 'note';
+}
+
 /**
  * Where a screen opens: a meeting's moment, a note's passage, a page's item, a section of
- * Settings, whose actions.
+ * Settings, whose actions, the kind of sources.
  */
-type Place = number | NotePassage | ItemFocus | SettingsPlace | ActionsPlace;
+type Place = number | NotePassage | ItemFocus | SettingsPlace | ActionsPlace | SourcesPlace;
 
 export interface NavItem {
   id: Exclude<ScreenId, 'note' | 'meeting' | 'project'>;
@@ -156,6 +161,8 @@ export interface Navigation {
   settingsSection: SettingsSection | undefined;
   /** Whose actions the Actions screen opens on; undefined for the one it remembers. */
   actionsWhose: ActionsWhose | undefined;
+  /** The kind of source Sources opens on; undefined for every source. */
+  sourcesKind: SourcesPlace['kind'] | undefined;
   /** Changes at every navigation, even between two notes: a key for the screen transition. */
   entry: number;
   direction: Direction;
@@ -165,7 +172,7 @@ export interface Navigation {
    * optionally at a passage; for the meeting screen, to a meeting, optionally at a moment
    * (`at`, in milliseconds); for the project screen, to a project; for People, to a
    * person; for these two, optionally at an item; for Settings, optionally at a section;
-   * for Actions, optionally on the user's or everyone's.
+   * for Actions, optionally on the user's or everyone's; for Sources, optionally on one kind.
    */
   navigate: (screen: ScreenId, id?: string, at?: Place) => void;
   /**
@@ -335,6 +342,10 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     actionsWhose:
       state.screen === 'actions' && typeof state.at === 'object' && 'whose' in state.at
         ? state.at.whose
+        : undefined,
+    sourcesKind:
+      state.screen === 'sources' && typeof state.at === 'object' && 'kind' in state.at
+        ? state.at.kind
         : undefined,
     entry: state.entry,
     direction: state.direction,

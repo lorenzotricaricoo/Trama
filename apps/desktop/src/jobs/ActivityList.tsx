@@ -42,9 +42,9 @@ function useJobTargets(ids: readonly string[]) {
 
 /**
  * How a row names its job: the task and what it works on ("Transcribing · Design review"),
- * and, given `onOpen`, a button that opens it.
+ * and, given `onOpen`, a button that opens it. Also Home's "Needs you" band (#387).
  */
-function useJobNames(jobs: readonly Job[], onOpen?: (target: JobTarget) => void) {
+export function useJobNames(jobs: readonly Job[], onOpen?: (target: JobTarget) => void) {
   const { t } = useI18n();
   const format = useSourceFormat();
   const { targets, failed, retry } = useJobTargets(

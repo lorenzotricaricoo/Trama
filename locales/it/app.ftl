@@ -214,6 +214,33 @@ home-sum-doubts = { $count ->
     [one] dubbio da sciogliere
    *[other] dubbi da sciogliere
 }
+# La fascia in cima alla Home (#387): quello che è in ritardo o scade questa settimana, la
+# domanda del curatore che aspetta, il lavoro non riuscito. Solo quando ha qualcosa.
+home-needs = Ti aspetta
+home-needs-actions = Le mie azioni
+# Sotto le azioni della fascia, le altre in scadenza: apre la schermata Azioni.
+home-needs-more = { $count ->
+    [one] e un’altra
+   *[other] e altre { $count }
+}
+home-needs-doubt = { $count ->
+    [one] Il curatore ha una domanda
+   *[other] Il curatore ha { $count } domande
+}
+# Accanto, la fonte della prima domanda.
+home-needs-doubt-source = su { $source }
+# Sotto un meeting tra gli ultimi, cosa ci ha trovato il curatore.
+home-meeting-decisions = { $count ->
+    [one] 1 decisione
+   *[other] { $count } decisioni
+}
+home-meeting-actions = { $count ->
+    [one] 1 azione
+   *[other] { $count } azioni
+}
+# Accanto ad Annulla su una modifica del curatore: apre dove l'ha letto.
+home-change-source = Fonte
+home-change-source-label = Apri dove l’ha letto il curatore: { $source }
 home-doubts = Dubbi del curatore
 home-doubts-waiting = { $count } in attesa
 home-doubts-skipped = { $count ->

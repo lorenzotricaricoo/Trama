@@ -3,12 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DoubtCard } from '../doubts/api';
 import { I18nProvider } from '../i18n/I18nProvider';
-import type { HomeOverview, Project } from '../knowledge/api';
+import type { Job } from '../jobs/useJobs';
+import type { ActionsView, HomeOverview, Item, Project } from '../knowledge/api';
 import type { SourceRow } from '../notes/api';
 import { weekStart } from '../i18n/dates';
+import { OpenSettingsContext } from '../shell/navigation';
 import { HomeScreen } from './HomeScreen';
 import { changed, commands, fakeCore, unexpected } from '../test/core';
-import { sourceRow } from '../test/fixtures';
+import { failedJob, item, sourceRow } from '../test/fixtures';
 
 /** A core in memory, behind the commands Home reads (`home.rs`, `doubts.rs`, `notes.rs`). */
 const core = {
@@ -16,6 +18,8 @@ const core = {
   rows: [] as SourceRow[],
   overview: null as HomeOverview | null,
   doubts: [] as DoubtCard[],
+  /** The user's actions, open and closed (`list_actions`). */
+  actions: [] as Item[],
   /** When set, undos wait here until the test lets them finish. */
   held: null as (() => void)[] | null,
   /** When set, reads of Home's overview wait here until the test lets them finish. */
@@ -45,7 +49,30 @@ fakeCore(
           : Promise.resolve(core.overview);
       case 'list_doubts':
         return Promise.resolve(core.doubts);
+      case 'list_actions':
+        return Promise.resolve(myActions(args.closed as boolean));
+      case 'set_action_closed': {
+        const id = args.id as string;
+        core.actions = core.actions.map((action) =>
+          action.id === id ? { ...action, state: args.closed ? 'done' : 'open' } : action,
+        );
+        return Promise.resolve(`close-${id}`);
+      }
+      case 'job_targets':
+        return Promise.resolve(
+          (args.ids as string[]).flatMap((id) =>
+            id === KICKOFF.id ? [{ id, source: KICKOFF, page: null }] : [],
+          ),
+        );
+      case 'retry_job':
+        return Promise.resolve(null);
       case 'undo_change':
+        if (typeof args.changeId === 'string' && args.changeId.startsWith('close-')) {
+          const id = args.changeId.replace('close-', '');
+          core.actions = core.actions.map((action) =>
+            action.id === id ? { ...action, state: 'open' } : action,
+          );
+        }
         if (core.held) {
           const held = core.held;
           return new Promise((resolve) => held.push(() => resolve(null)));
@@ -63,6 +90,19 @@ fakeCore(
 );
 
 const NOW = Date.now();
+
+/** What `list_actions` answers for the user's actions. */
+function myActions(closed: boolean): ActionsView {
+  return {
+    me: { id: 'me', name: 'Marta Neri', role: '', isMe: true, aliases: [] },
+    actions: core.actions.filter((action) => (action.state === 'open') !== closed),
+    closed: core.actions.filter((action) => action.state !== 'open').length,
+    projects: [ATLAS],
+    people: [],
+    sources: [KICKOFF],
+    noted: [],
+  };
+}
 
 const ATLAS: Project = {
   id: 'p1',
@@ -84,6 +124,16 @@ const KICKOFF = sourceRow(NOW - 60_000, {
   projectIds: ['p1'],
 });
 
+/** Where the curator read the decision of `c1`. */
+const QUOTE = {
+  sourceId: 'm1',
+  role: 'opened' as const,
+  atMs: 5 * 60_000,
+  quote: 'We go with OAuth',
+  charStart: null,
+  charEnd: null,
+};
+
 function overview(overrides: Partial<HomeOverview> = {}): HomeOverview {
   return {
     meetingsThisWeek: 4,
@@ -102,15 +152,17 @@ function overview(overrides: Partial<HomeOverview> = {}): HomeOverview {
         itemKind: 'decision',
         about: null,
         fields: [],
-        citation: null,
+        citation: QUOTE,
         source: KICKOFF,
         reason: null,
         reasonSource: null,
         fromDoubt: false,
         tag: 'added',
         shownFields: [],
+        opens: { page: 'project', id: 'p1' },
       },
     ],
+    meetings: [],
     uncertainChanges: [],
     uncertainCount: 0,
     projects: [{ ...ATLAS, lastActivity: NOW - 60_000, news: 2 }],
@@ -166,9 +218,15 @@ const DOUBT: DoubtCard = {
   together: [],
 };
 
-function showHome() {
+function showHome({
+  jobs = [],
+  openSettings,
+}: { jobs?: Job[]; openSettings?: (section: string) => void } = {}) {
   const user = userEvent.setup();
   const props = {
+    onMeetings: vi.fn(),
+    onMyActions: vi.fn(),
+    onOpenPage: vi.fn(),
     onOpenMeeting: vi.fn(),
     onOpenNote: vi.fn(),
     onSources: vi.fn(),
@@ -182,7 +240,9 @@ function showHome() {
   };
   render(
     <I18nProvider locale="en">
-      <HomeScreen projects={[ATLAS]} {...props} />
+      <OpenSettingsContext.Provider value={openSettings ?? null}>
+        <HomeScreen projects={[ATLAS]} jobs={jobs} {...props} />
+      </OpenSettingsContext.Provider>
     </I18nProvider>,
   );
   return { user, ...props };
@@ -195,6 +255,7 @@ beforeEach(() => {
   core.rows = [KICKOFF];
   core.overview = overview();
   core.doubts = [DOUBT];
+  core.actions = [];
   core.fails.clear();
 });
 
@@ -478,6 +539,196 @@ describe('Home (phase 2)', () => {
       expect.objectContaining({ atMs: 18 * 60_000 + 2_000 }),
       KICKOFF,
     );
+  });
+});
+
+describe('Home says what needs the user (#387)', () => {
+  beforeEach(() => {
+    // Wednesday 9 December 2026: the week (in English) runs from Sunday 6 to Saturday 12.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 9, 15, 0));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const mine = (id: string, text: string, dueOn: string | null, fields: Partial<Item> = {}) =>
+    item(NOW, { id, kind: 'action', text, dueOn, ownerId: 'me', ...fields });
+
+  /** The user's actions: two overdue, one due today, three more this week, and others. */
+  const MINE = [
+    mine('l1', 'Send the report', '2026-12-13'),
+    mine('w1', 'Book the venue', '2026-12-11'),
+    mine('o2', 'Pay the invoice', '2026-12-07', { projectId: 'p1' }),
+    mine('w2', 'Send the slides', '2026-12-12'),
+    mine('t1', 'Call the supplier', '2026-12-09'),
+    mine('n1', 'Write the minutes', null),
+    mine('w3', 'Print the badges', '2026-12-10'),
+    mine('o1', 'Renew the certificate', '2026-12-01'),
+    mine('u1', 'Maybe order chairs', '2026-12-02', { confident: false }),
+  ];
+
+  const band = () => screen.findByRole('region', { name: 'Needs you' });
+  const rowsOf = (region: HTMLElement) =>
+    [...region.querySelectorAll('li[data-item]')].map((row) => row.getAttribute('data-item'));
+
+  it('is not there when nothing needs the user: Home looks as before', async () => {
+    core.doubts = [];
+    core.actions = [mine('l1', 'Send the report', '2026-12-13'), mine('n1', 'Minutes', null)];
+    showHome();
+    expect(await screen.findByText('All in order')).toBeInTheDocument();
+    await waitFor(() => expect(commands('list_actions').length).toBeGreaterThan(0));
+    expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+    expect(screen.queryByText(/all clear/i)).toBeNull();
+  });
+
+  it('lists the overdue actions first, then those due this week, five at most', async () => {
+    core.doubts = [];
+    core.actions = MINE;
+    const { user, onMyActions, onOpenProject } = showHome();
+    const region = await band();
+    await waitFor(() => expect(rowsOf(region)).toEqual(['o1', 'o2', 't1', 'w3', 'w1']));
+    // Each row is the action's: its due date in words, its project.
+    const today = region.querySelector('li[data-item="t1"]') as HTMLElement;
+    expect(today).toHaveTextContent('Due today');
+    const late = region.querySelector('li[data-item="o1"]') as HTMLElement;
+    expect(within(late).getByText(/Overdue/)).toHaveAttribute('data-due', 'overdue');
+    const paid = region.querySelector('li[data-item="o2"]') as HTMLElement;
+    await user.click(within(paid).getByRole('button', { name: 'Atlas' }));
+    expect(onOpenProject).toHaveBeenCalledWith('p1');
+    // The rest is on the Actions screen, on the user's.
+    await user.click(within(region).getByRole('button', { name: 'and 1 more' }));
+    await user.click(within(region).getByRole('button', { name: 'My actions' }));
+    expect(onMyActions).toHaveBeenCalledTimes(2);
+    expect(within(region).queryByText('Maybe order chairs')).toBeNull();
+  });
+
+  it('closes an action from the band, with Undo', async () => {
+    core.doubts = [];
+    core.actions = [mine('o1', 'Renew the certificate', '2026-12-01')];
+    const { user, onNotice } = showHome();
+    const region = await band();
+    await user.click(
+      await within(region).findByRole('checkbox', { name: 'Closed: Renew the certificate' }),
+    );
+    await waitFor(() =>
+      expect(commands('set_action_closed')[0]?.args).toEqual({ id: 'o1', closed: true }),
+    );
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith('Action closed by you', expect.anything()),
+    );
+    // Closed, it leaves the band, and the band with it.
+    changed(['items']);
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull());
+
+    const [, undo] = onNotice.mock.calls[0] as [string, { run: () => void }];
+    undo.run();
+    await waitFor(() => expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'close-o1' }));
+    changed(['items']);
+    expect(
+      await within(await band()).findByRole('checkbox', { name: 'Closed: Renew the certificate' }),
+    ).not.toBeChecked();
+  });
+
+  it('says the curator has a question, and opens Doubts', async () => {
+    core.doubts = [DOUBT, { ...DOUBT, id: 'd2' }];
+    const { user, onDoubts } = showHome();
+    const region = await band();
+    const line = within(region).getByRole('button', { name: /The curator has 2 questions/ });
+    expect(line).toHaveTextContent('about Atlas kickoff');
+    // The question itself is asked once, in the tile below.
+    expect(within(region).queryByText(/Does this source belong/)).toBeNull();
+    await user.click(line);
+    expect(onDoubts).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the work that failed with its next step', async () => {
+    core.doubts = [];
+    const openSettings = vi.fn();
+    const { user, onOpenMeeting } = showHome({
+      openSettings,
+      jobs: [
+        failedJob({ id: 'j1', kind: 'summarize', targetId: 'm1', errorCode: 'budget_exceeded' }),
+        failedJob({ id: 'j2', kind: 'curate', targetId: 'm1', errorCode: null }),
+      ],
+    });
+    const region = await band();
+    expect(region).toHaveTextContent('This month’s budget is used up, so the summary waits.');
+    await user.click(within(region).getByRole('button', { name: 'Raise the budget' }));
+    expect(openSettings).toHaveBeenCalledWith('providers');
+
+    expect(region).toHaveTextContent("The curator couldn't read this source.");
+    await user.click(within(region).getByRole('button', { name: /Try again, Curator reading/ }));
+    await waitFor(() => expect(commands('retry_job')[0]?.args).toEqual({ id: 'j2' }));
+
+    // Each names what it worked on, and opens it.
+    await user.click(
+      await within(region).findByRole('button', { name: 'Summarizing · Atlas kickoff' }),
+    );
+    expect(onOpenMeeting).toHaveBeenCalledWith('m1');
+  });
+
+  it('opens what a change is about, highlighted on its page, and where it was read', async () => {
+    const { user, onOpenPage, onOpenCitation } = showHome();
+    const changes = await screen.findByRole('region', { name: /Curator.s changes/ });
+    await user.click(within(changes).getByRole('button', { name: 'OAuth for the SSO' }));
+    expect(onOpenPage).toHaveBeenCalledWith({ page: 'project', id: 'p1' }, 'i1');
+    await user.click(
+      within(changes).getByRole('button', {
+        name: 'Open where the curator read it: Atlas kickoff',
+      }),
+    );
+    expect(onOpenCitation).toHaveBeenCalledWith(QUOTE, KICKOFF);
+    // Undo stays.
+    expect(
+      within(changes).getByRole('button', { name: /Undo: New decision · OAuth for the SSO/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('opens the source of a change no page shows', async () => {
+    const [decision] = overview().changes;
+    core.overview = overview({ changes: [{ ...decision!, opens: null }] });
+    const { user, onOpenPage, onOpenCitation } = showHome();
+    const changes = await screen.findByRole('region', { name: /Curator.s changes/ });
+    await user.click(within(changes).getByRole('button', { name: 'OAuth for the SSO' }));
+    expect(onOpenCitation).toHaveBeenCalledWith(QUOTE, KICKOFF);
+    expect(onOpenPage).not.toHaveBeenCalled();
+    // The name opens the source already: no second button for it.
+    expect(within(changes).queryByRole('button', { name: /Open where the curator/ })).toBeNull();
+  });
+
+  it('says what came out of each meeting the curator read', async () => {
+    core.rows = [
+      KICKOFF,
+      sourceRow(NOW - 120_000, { id: 'm2', kind: 'meeting', title: 'Standup' }),
+    ];
+    core.overview = overview({
+      meetings: [{ sourceId: 'm1', decisions: 2, actions: 1, lessCertain: 3 }],
+    });
+    // The counts arrive after the meetings are listed: the rows show them all the same.
+    core.homeHeld = [];
+    const held = core.homeHeld;
+    showHome();
+    const meetings = await screen.findByRole('grid', { name: /Latest meetings/ });
+    const kickoff = await within(meetings).findByRole('row', { name: 'Atlas kickoff' });
+    expect(kickoff).not.toHaveTextContent('decisions');
+    await waitFor(() => expect(held.length).toBeGreaterThan(0));
+    act(() => held.forEach((release) => release()));
+    await waitFor(() => expect(kickoff).toHaveTextContent('2 decisions · 1 action'));
+    expect(kickoff).toHaveTextContent('+3 less certain');
+    const standup = within(meetings).getByRole('row', { name: 'Standup' });
+    expect(standup).not.toHaveTextContent(/decision|action/);
+  });
+
+  it('opens what every count counts', async () => {
+    const { user, onMeetings, onActions, onDoubts } = showHome();
+    await user.click(await screen.findByRole('button', { name: 'meetings this week' }));
+    expect(onMeetings).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'open actions' }));
+    expect(onActions).toHaveBeenCalledTimes(1);
+    await user.click(await screen.findByRole('button', { name: 'doubt to resolve' }));
+    expect(onDoubts).toHaveBeenCalledTimes(1);
   });
 });
 

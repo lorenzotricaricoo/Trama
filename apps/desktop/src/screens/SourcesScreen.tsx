@@ -55,6 +55,8 @@ import { formatClock } from '../i18n/dates';
 import '../ui/controls.css';
 
 interface SourcesScreenProps {
+  /** The kind of source to open on, from Home's count of the week's meetings (#387). */
+  kind?: SourceRow['kind'];
   /** The jobs at work: the progress bar of a meeting being transcribed. */
   jobs: readonly Job[];
   onOpenNote: (noteId: string) => void;
@@ -128,6 +130,7 @@ function StatusChip({ row }: { row: SourceRow }) {
  * meeting opens it at the minute the words were said.
  */
 export function SourcesScreen({
+  kind: openOn,
   jobs,
   onOpenNote,
   onOpenMeeting,
@@ -138,7 +141,8 @@ export function SourcesScreen({
 }: SourcesScreenProps) {
   const { t } = useI18n();
   const format = useSourceFormat();
-  const [filter, setFilter] = useState<Filter>('all');
+  // The screen mounts anew on each visit: the kind it was opened on is where it starts.
+  const [filter, setFilter] = useState<Filter>(openOn ?? 'all');
   // The project picked; null for every project.
   const [pickedProject, setProjectId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
