@@ -95,6 +95,17 @@ release ([releasing](docs/development/releasing.md)).
   than always the default one; and the window no longer keeps room and a drag strip for the
   Mac's traffic lights, with an opaque background. On a Mac nothing changes.
 
+- Home answers "what needs me today?" first
+  ([#387](https://github.com/lorenzotricaricoo/Trama/issues/387)). Under the title,
+  **Needs you** lists your actions that are overdue or due this week, the late ones first
+  (five at most, with "and 3 more" to the Actions screen), which you close from the row
+  with *Undo*; the curator's question that waits, which opens Doubts; and the work that
+  failed, with *Try again* or the setting that fixes it. On a day with nothing for you it
+  is not there. Each of the latest meetings says what came out of it ("2 decisions · 3
+  actions"), each of the curator's changes opens what it is about on its page, highlighted,
+  with *Source* beside *Undo* to open where it was read, and every count opens what it
+  counts: this week's meetings open Sources on meetings, the doubts open Doubts.
+
 - A project page now answers first what is open, who owes it and what is late
   ([#356](https://github.com/lorenzotricaricoo/Trama/issues/356)). Its actions come
   first, the open ones by due date, then those with no date; one past its date reads
