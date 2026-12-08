@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "properties": {
+    "answered": {
+      "type": "boolean",
+      "description": "False when the items and passages do not answer the question."
+    },
+    "sentences": {
+      "type": "array",
+      "description": "The answer, one statement per sentence, in reading order.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {"type": "string", "description": "One sentence in the language of the question, without ids."},
+          "citations": {
+            "type": "array",
+            "description": "Ids of the items and passages that support the sentence.",
+            "items": {"type": "string"}
+          }
+        },
+        "required": ["text", "citations"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["answered", "sentences"],
+  "additionalProperties": false
+}
