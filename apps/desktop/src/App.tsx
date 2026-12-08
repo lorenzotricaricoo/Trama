@@ -221,7 +221,7 @@ function Shell({
     nav.navigate('note');
   };
 
-  // Markdown files dropped on the window or chosen with ⌘O become notes (#57). One note
+  // Markdown and text files dropped on the window or chosen with ⌘O become notes (#57). One note
   // opens; several show in Sources, which reads its list again on the `knowledge` event.
   const noteImport = useNoteImport({
     t,

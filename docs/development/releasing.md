@@ -218,7 +218,7 @@ does not have yet is skipped.
 **F3 · Write a note**
 
 - [ ] ⌘N opens a new note; what is typed is still there after quitting and reopening.
-- [ ] A Markdown file dropped on the window, or chosen with ⌘O, becomes a note.
+- [ ] A Markdown or text file dropped on the window, or chosen with ⌘O, becomes a note.
 
 **F4 · Review a meeting**
 

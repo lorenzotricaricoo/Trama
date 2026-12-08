@@ -5,7 +5,7 @@ import { SHORTCUTS } from '../shell/shortcuts';
 import { DownloadSimpleIcon } from '../ui/icons';
 
 /**
- * Shown over the sheet while Markdown files are held over the window: dropping them
+ * Shown over the sheet while Markdown or text files are held over the window: dropping them
  * imports each one as a note.
  */
 export function DropOverlay({ visible }: { visible: boolean }) {

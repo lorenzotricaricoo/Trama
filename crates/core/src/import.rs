@@ -1,13 +1,19 @@
-//! Importing Markdown files as notes.
+//! Importing Markdown and text files as notes (#433).
 //!
-//! Each `.md` file becomes a note: the title is the file name without the extension, the
-//! text is the file's content as it is (only a UTF-8 byte order mark is left out), and the
-//! note happened when the file was last modified. Files that are not Markdown, not UTF-8
-//! text, larger than [`MAX_FILE_BYTES`] or already imported are skipped, each with a
+//! Each `.md` or `.txt` file becomes a note: the title is the file name without the
+//! extension, the text is the file's content as it is (only a byte order mark is left
+//! out), and the note happened when the file was last modified. Files of another format,
+//! not text, larger than [`MAX_FILE_BYTES`] or already imported are skipped, each with a
 //! [`SkipReason`] the interface can explain.
 //!
-//! A folder imports the Markdown files inside it, subfolders included; other files in it
-//! are left alone without a message, since a folder of notes often holds images too.
+//! Text is read as UTF-8, or as UTF-16 when the file starts with its byte order mark (what
+//! Notepad and other Windows tools write when asked for "Unicode"). Other encodings are
+//! refused rather than guessed: a wrong guess writes wrong letters into the library, and
+//! nobody would notice until the curator quoted them.
+//!
+//! A folder imports the Markdown and text files inside it, subfolders included; other
+//! files in it are left alone without a message, since a folder of notes often holds
+//! images too.
 
 use std::fs;
 use std::io::Read;
@@ -24,23 +30,27 @@ pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 /// Most files imported at once; the rest are skipped with [`SkipReason::TooMany`].
 pub const MAX_FILES: usize = 1000;
 
-/// Extensions of the files imported as notes, compared ignoring case.
-pub const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown"];
+/// Extensions of the files imported as notes, compared ignoring case: Markdown and plain
+/// text. Both are the user's own writing and stay editable, so they become notes; the
+/// formats someone else wrote (PDF, Word) wait for documents (#433).
+pub const NOTE_EXTENSIONS: &[&str] = &["md", "markdown", "txt", "text"];
 
 /// Files read and stored together: memory stays bounded however many files arrive.
 const BATCH: usize = 32;
 
-/// How deep a dropped folder is searched for Markdown files.
+/// How deep a dropped folder is searched for files to import.
 const MAX_DEPTH: usize = 16;
 
-const UTF8_BOM: &str = "\u{feff}";
+const UTF8_BOM: &[u8] = b"\xef\xbb\xbf";
+const UTF16_LE_BOM: &[u8] = b"\xff\xfe";
+const UTF16_BE_BOM: &[u8] = b"\xfe\xff";
 
 /// Why a file was not imported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipReason {
-    /// Not a `.md` or `.markdown` file (or not a file at all).
-    NotMarkdown,
-    /// Not UTF-8 text.
+    /// Not one of the [`NOTE_EXTENSIONS`] (or not a file at all).
+    Unsupported,
+    /// Not text: not UTF-8, nor UTF-16 with a byte order mark, or holding NUL.
     NotText,
     /// Larger than [`MAX_FILE_BYTES`].
     TooLarge,
@@ -56,7 +66,7 @@ impl SkipReason {
     /// The code the interface translates.
     pub fn as_str(self) -> &'static str {
         match self {
-            SkipReason::NotMarkdown => "not_markdown",
+            SkipReason::Unsupported => "unsupported",
             SkipReason::NotText => "not_text",
             SkipReason::TooLarge => "too_large",
             SkipReason::Unreadable => "unreadable",
@@ -66,9 +76,9 @@ impl SkipReason {
     }
 }
 
-/// A Markdown file read and ready to store.
+/// A Markdown or text file read and ready to store.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MarkdownFile {
+pub struct NoteFile {
     pub title: String,
     pub body: String,
     /// When the file was last modified; the note's `occurred_at`.
@@ -97,14 +107,14 @@ pub struct ImportReport {
     pub skipped: Vec<Skipped>,
 }
 
-/// Whether the path has a Markdown extension.
-pub fn is_markdown(path: &Path) -> bool {
+/// Whether the path has one of the [`NOTE_EXTENSIONS`].
+pub fn is_note_file(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| {
-            MARKDOWN_EXTENSIONS
+            NOTE_EXTENSIONS
                 .iter()
-                .any(|md| ext.eq_ignore_ascii_case(md))
+                .any(|known| ext.eq_ignore_ascii_case(known))
         })
 }
 
@@ -115,8 +125,8 @@ fn is_hidden(path: &Path) -> bool {
 }
 
 /// The files to import from what was dropped or chosen: files as they are, folders
-/// replaced by the Markdown files inside them (sorted by path, hidden ones left out).
-/// Paths given twice count once. Given files that are not Markdown are skipped here.
+/// replaced by the Markdown and text files inside them (sorted by path, hidden ones left
+/// out). Paths given twice count once. Given files of another format are skipped here.
 pub fn collect_files(paths: &[PathBuf]) -> (Vec<PathBuf>, Vec<Skipped>) {
     let mut files = Vec::new();
     let mut skipped = Vec::new();
@@ -126,12 +136,12 @@ pub fn collect_files(paths: &[PathBuf]) -> (Vec<PathBuf>, Vec<Skipped>) {
             walk(path, 0, &mut found, &mut skipped);
             found.sort();
             files.extend(found);
-        } else if is_markdown(path) {
+        } else if is_note_file(path) {
             files.push(path.clone());
         } else {
             skipped.push(Skipped {
                 path: path.clone(),
-                reason: SkipReason::NotMarkdown,
+                reason: SkipReason::Unsupported,
             });
         }
     }
@@ -146,8 +156,8 @@ pub fn collect_files(paths: &[PathBuf]) -> (Vec<PathBuf>, Vec<Skipped>) {
     (files, skipped)
 }
 
-/// Adds the Markdown files under `dir` to `found`. Symbolic links are left out: a link
-/// named `.md` inside a dropped folder could point anywhere, and a link to a folder could
+/// Adds the Markdown and text files under `dir` to `found`. Symbolic links are left out: a
+/// link named `.md` inside a dropped folder could point anywhere, and a link to a folder could
 /// trap the walk in a loop. Files the user picks or drops themselves are read as given.
 fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>, skipped: &mut Vec<Skipped>) {
     let Some(entries) = (depth <= MAX_DEPTH)
@@ -173,7 +183,7 @@ fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>, skipped: &mut Vec<Sk
         }
         if kind.is_dir() {
             walk(&path, depth + 1, found, skipped);
-        } else if is_markdown(&path) {
+        } else if is_note_file(&path) {
             found.push(path);
         }
     }
@@ -189,15 +199,15 @@ pub fn title_of(path: &Path) -> String {
     title_line(&stem)
 }
 
-/// Reads a Markdown file to import.
-pub fn read_markdown(path: &Path) -> Result<MarkdownFile, SkipReason> {
-    if !is_markdown(path) {
-        return Err(SkipReason::NotMarkdown);
+/// Reads a Markdown or text file to import.
+pub fn read_note_file(path: &Path) -> Result<NoteFile, SkipReason> {
+    if !is_note_file(path) {
+        return Err(SkipReason::Unsupported);
     }
     let file = fs::File::open(path).map_err(|_| SkipReason::Unreadable)?;
     let metadata = file.metadata().map_err(|_| SkipReason::Unreadable)?;
     if !metadata.is_file() {
-        return Err(SkipReason::NotMarkdown);
+        return Err(SkipReason::Unsupported);
     }
     if metadata.len() > MAX_FILE_BYTES {
         return Err(SkipReason::TooLarge);
@@ -210,22 +220,47 @@ pub fn read_markdown(path: &Path) -> Result<MarkdownFile, SkipReason> {
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(SkipReason::TooLarge);
     }
-    let text = String::from_utf8(bytes).map_err(|_| SkipReason::NotText)?;
-    // Valid UTF-8 can still be binary data: text never holds NUL.
-    if text.contains('\0') {
-        return Err(SkipReason::NotText);
-    }
-    let body = text.strip_prefix(UTF8_BOM).unwrap_or(&text).to_owned();
+    let body = decode_text(bytes)?;
     let modified_at = metadata
         .modified()
         .ok()
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .and_then(|since| Timestamp::try_from(since.as_millis()).ok());
-    Ok(MarkdownFile {
+    Ok(NoteFile {
         title: title_of(path),
         body,
         modified_at: modified_at.unwrap_or_else(now),
     })
+}
+
+/// The text of a file's bytes, without its byte order mark: UTF-16 when it starts with a
+/// UTF-16 byte order mark, UTF-8 otherwise. Fails with [`SkipReason::NotText`] when the
+/// bytes are not valid in that encoding, or hold NUL: valid UTF-8 can still be binary
+/// data, and text never holds NUL.
+pub fn decode_text(bytes: Vec<u8>) -> Result<String, SkipReason> {
+    let text = if let Some(units) = bytes.strip_prefix(UTF16_LE_BOM) {
+        utf16(units, u16::from_le_bytes)?
+    } else if let Some(units) = bytes.strip_prefix(UTF16_BE_BOM) {
+        utf16(units, u16::from_be_bytes)?
+    } else {
+        let utf8 = bytes.strip_prefix(UTF8_BOM).unwrap_or(&bytes);
+        String::from_utf8(utf8.to_vec()).map_err(|_| SkipReason::NotText)?
+    };
+    if text.contains('\0') {
+        return Err(SkipReason::NotText);
+    }
+    Ok(text)
+}
+
+/// UTF-16 in the given byte order; an odd byte at the end or a lone surrogate is not text.
+fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> Result<String, SkipReason> {
+    let pairs = bytes.chunks_exact(2);
+    if !pairs.remainder().is_empty() {
+        return Err(SkipReason::NotText);
+    }
+    char::decode_utf16(pairs.map(|pair| unit([pair[0], pair[1]])))
+        .collect::<Result<String, _>>()
+        .map_err(|_| SkipReason::NotText)
 }
 
 fn now() -> Timestamp {
@@ -280,7 +315,7 @@ pub fn import_into(library: &mut Library, paths: &[PathBuf]) -> Result<ImportRep
 
 fn import_with(
     paths: &[PathBuf],
-    mut store: impl FnMut(&[MarkdownFile]) -> Result<Vec<Option<Source>>, StorageError>,
+    mut store: impl FnMut(&[NoteFile]) -> Result<Vec<Option<Source>>, StorageError>,
 ) -> Result<ImportReport, StorageError> {
     let (files, mut skipped) = collect_files(paths);
     let mut report = ImportReport::default();
@@ -288,7 +323,7 @@ fn import_with(
         let mut read = Vec::with_capacity(chunk.len());
         let mut read_paths = Vec::with_capacity(chunk.len());
         for path in chunk {
-            match read_markdown(path) {
+            match read_note_file(path) {
                 Ok(file) => {
                     read.push(file);
                     read_paths.push(path.clone());
@@ -326,6 +361,43 @@ mod tests {
     fn a_title_from_a_long_file_name_is_cut_without_a_space_at_the_end() {
         let name = format!("{} next.md", "è".repeat(MAX_TITLE_CHARS - 1));
         assert_eq!(title_of(Path::new(&name)), "è".repeat(MAX_TITLE_CHARS - 1));
+    }
+
+    fn utf16_bytes(bom: [u8; 2], text: &str, unit: fn(u16) -> [u8; 2]) -> Vec<u8> {
+        let mut bytes = bom.to_vec();
+        bytes.extend(text.encode_utf16().flat_map(unit));
+        bytes
+    }
+
+    #[test]
+    fn text_is_read_as_utf8_or_utf16_with_its_byte_order_mark() {
+        let text = "Perché sì: 🎯 entro venerdì";
+        assert_eq!(decode_text(text.into()).unwrap(), text);
+        assert_eq!(
+            decode_text([UTF8_BOM, text.as_bytes()].concat()).unwrap(),
+            text
+        );
+        let le = utf16_bytes([0xff, 0xfe], text, u16::to_le_bytes);
+        assert_eq!(decode_text(le).unwrap(), text);
+        let be = utf16_bytes([0xfe, 0xff], text, u16::to_be_bytes);
+        assert_eq!(decode_text(be).unwrap(), text);
+    }
+
+    #[test]
+    fn bytes_that_are_not_text_in_their_encoding_are_refused() {
+        // Latin-1 is not guessed.
+        assert_eq!(decode_text(b"perch\xe9".to_vec()), Err(SkipReason::NotText));
+        // NUL in UTF-8 and in UTF-16.
+        assert_eq!(decode_text(b"a\0b".to_vec()), Err(SkipReason::NotText));
+        let nul = utf16_bytes([0xff, 0xfe], "a\0b", u16::to_le_bytes);
+        assert_eq!(decode_text(nul), Err(SkipReason::NotText));
+        // An odd byte after the UTF-16 units.
+        let mut odd = utf16_bytes([0xff, 0xfe], "ab", u16::to_le_bytes);
+        odd.push(b'c');
+        assert_eq!(decode_text(odd), Err(SkipReason::NotText));
+        // A high surrogate with no low one after it.
+        let lone = vec![0xff, 0xfe, 0x3d, 0xd8, b'a', 0];
+        assert_eq!(decode_text(lone), Err(SkipReason::NotText));
     }
 
     #[test]
