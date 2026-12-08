@@ -27,6 +27,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0015_portable_paths.sql"),
     include_str!("migrations/0016_model_reasoning.sql"),
     include_str!("migrations/0017_documents.sql"),
+    include_str!("migrations/0018_conversations.sql"),
 ];
 
 /// Schema version written by this build.
