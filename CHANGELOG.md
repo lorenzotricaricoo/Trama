@@ -9,6 +9,16 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Added
 
+- You can correct an item yourself when the curator got it wrong
+  ([#386](https://github.com/lorenzotricaricoo/Trama/issues/386)). From the "…" menu of an
+  item on a project page, a person page or the Actions screen: *Edit text* changes the
+  sentence in place (Enter saves, Escape cancels), *Owner…* gives an action to someone
+  else or to no one, *Due date…* sets or clears its date, *Move to project…* puts the item
+  in another project or in none. Each correction shows a notice with *Undo* and is in the
+  history; the item counts as confirmed, and a later reading of any source, or the
+  curator's maintenance, does not change back what you set. The quotes stay under the
+  item: they still show what the source said.
+
 - An **Actions** screen answers "what do I owe, and what is late?"
   ([#377](https://github.com/lorenzotricaricoo/Trama/issues/377)). It sits in the sidebar
   between Projects and People, which shows how many of your actions are overdue. It lists
