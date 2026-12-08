@@ -7,6 +7,7 @@
 //! steps (see `trama_core::export::bundle`), telling its progress as `export-progress`
 //! events; *Cancel* stops it and it leaves nothing behind.
 
+#[cfg(any(windows, test))]
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -367,6 +368,7 @@ pub fn reveal_export(exporting: State<'_, Exporting>) -> CommandResult<()> {
 /// `/select,"C:\…\Trama export 2027-01-15"`, given raw, since the Explorer reads its
 /// command line itself and the usual quoting of the whole argument confuses it. A
 /// Windows path can't hold a `"`.
+#[cfg(any(windows, test))]
 pub fn explorer_select_arg(path: &Path) -> OsString {
     let mut arg = OsString::from("/select,\"");
     arg.push(path.as_os_str());
