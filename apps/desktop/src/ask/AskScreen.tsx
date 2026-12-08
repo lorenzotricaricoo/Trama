@@ -57,6 +57,13 @@ const list: Variants = { hide: {}, show: { transition: { staggerChildren: 0.04 }
 /** The scope "every source" in the picker, which has no project id. */
 const EVERYTHING = 'everything';
 
+/** The name of a source's kind in the sources of an answer. */
+const KIND_LABEL = {
+  meeting: 'ask-kind-meeting',
+  note: 'ask-kind-note',
+  document: 'ask-kind-document',
+} as const;
+
 /** What stops a question before it is asked: no sources, no provider, no model. */
 type Blocker = 'empty' | 'no_provider' | 'no_model' | null;
 
@@ -66,14 +73,14 @@ async function readBlocker(): Promise<Blocker> {
     settingsApi.listProviders(),
     settingsApi.taskModels(),
   ]);
-  if (counts.meetings + counts.notes === 0) return 'empty';
+  if (counts.meetings + counts.notes + counts.documents === 0) return 'empty';
   if (providers.length === 0) return 'no_provider';
   if (!tasks.some((task) => task.task === 'answers')) return 'no_model';
   return null;
 }
 
 /**
- * *Ask* (#432): a question about the user's meetings and notes, answered in short
+ * *Ask* (#432): a question about the user's meetings, notes and documents, answered in short
  * sentences, each followed by the numbered chips of the sources it was said in (as on a
  * project page); the sources under it, with the passage used; a follow-up in the same
  * conversation; the kept conversations on the right.
@@ -316,7 +323,7 @@ function Sources({ turn, onOpenCitation }: { turn: TurnView; onOpenCitation: Ope
         const citation = citations.find((c) => c.sourceId === source.id);
         if (!citation) return null;
         const meta = [
-          t(source.kind === 'meeting' ? 'ask-kind-meeting' : 'ask-kind-note'),
+          t(KIND_LABEL[source.kind]),
           day(source.occurredAt),
           source.kind === 'meeting' && citation.atMs !== null ? formatClock(citation.atMs) : null,
           source.kind === 'document' ? citationPage(t, citation) : null,
