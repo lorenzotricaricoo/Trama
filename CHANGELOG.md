@@ -223,6 +223,10 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Fixed
 
+- On Windows, Trama's icon is as large as the others in the taskbar, the Start menu and
+  Alt+Tab ([#410](https://github.com/lorenzotricaricoo/Trama/issues/410)). It was drawn
+  with the empty margin macOS asks for around the shape, which Windows does not expect.
+
 - Actions that a later meeting says are done are now closed, and decisions a later
   meeting changes are now marked replaced
   ([#373](https://github.com/lorenzotricaricoo/Trama/issues/373)). Until now the curator

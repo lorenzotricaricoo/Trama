@@ -126,8 +126,13 @@ different sources woven into one base. It follows the macOS grid (824 px squircl
   in `icons/debug/` (`src-tauri/tauri.debug.conf.json`); the identifier stays the same, so
   data and permissions are shared. While it is open the Dock shows the badged icon of the
   accent (`icons/debug/dock/`, Lime included), chosen with `cfg(debug_assertions)`.
+- On Windows the icon fills its square: `icon.ico` is the same drawing seen from the edge
+  of the squircle (17 px of the 1024 px canvas left on each side, no room for the shadow).
+  Windows draws icons edge to edge, and with the margin of the macOS grid Trama's was
+  smaller than its neighbours in the taskbar.
 - `python3 scripts/app-icon.py` (from `apps/desktop`, needs `rsvg-convert`) renders the
-  bundle sizes with `tauri icon` and the Dock icons from the source, both plain and badged.
+  bundle sizes with `tauri icon` and the Dock icons from the source, both plain and badged,
+  and the Windows `.ico` from the closer view.
 
 ### Menu bar icon
 

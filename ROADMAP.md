@@ -83,6 +83,7 @@ the summary and the curation, and Claude reads the library.*
 | Recording on two tracks (WASAPI) | #347 | done |
 | "Start over" and the Recycle Bin | #352 | done |
 | Shortcut labels and window chrome that fit the platform | #355 | done |
+| The app icon as large as the others in the taskbar | #410 | in `main` |
 | An installer you build yourself (not signed), and build commands that run without bash | #367 | done |
 | The computer kept awake while recording | #378 | in `main` |
 | The local API and `trama-mcp`, on a port of this computer behind two secrets (ADR 0011) | #378 | in `main` |
