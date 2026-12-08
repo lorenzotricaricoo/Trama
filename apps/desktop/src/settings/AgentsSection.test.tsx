@@ -211,7 +211,7 @@ describe('Settings › Claude (MCP)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Copy' }));
     expect(writeText).toHaveBeenCalledWith(line);
-    expect(await screen.findByText('Copied. Paste it in a terminal.')).toBeInTheDocument();
+    expect(await screen.findByText('Copied. Paste it in Terminal.')).toBeInTheDocument();
   });
 
   it('says when the line cannot be copied', async () => {
