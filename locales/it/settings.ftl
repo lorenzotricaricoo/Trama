@@ -178,6 +178,11 @@ settings-task-embeddings-desc = Permette a Chiedi di trovare quello che i tuoi m
 # $model: the model's id; $dimensions: the length of its vectors.
 settings-embeddings-checking = Verifico che { $model } crei embedding…
 settings-embeddings-works = { $model } crea embedding: vettori di { $dimensions } numeri.
+# A che punto è l'indicizzazione della libreria per il modello degli embedding. , : pezzi di testo.
+settings-embeddings-index-waiting = La libreria verrà indicizzata in sottofondo, quando non c'è altro in corso.
+settings-embeddings-indexing = Indicizzo la libreria in sottofondo: { $done } di { $total } pezzi.
+settings-embeddings-indexed = La libreria è indicizzata: { $total } pezzi. Chiedi trova anche quello che è detto con altre parole.
+settings-embeddings-index-stopped = L'indicizzazione si è fermata. Riparte da sola tra qualche minuto; fino ad allora Chiedi cerca per parole.
 
 # "Prova questo modello" (#375): i testi inventati inclusi nell'app attraverso i passi veri di un compito.
 settings-model-check = Prova questo modello

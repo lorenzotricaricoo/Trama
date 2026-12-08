@@ -30,7 +30,7 @@ import {
   type TaskModel,
 } from './api';
 import type { UpdateLibrary } from './SettingsScreen';
-import { checkEmbeddings, EmbeddingsCheck } from './EmbeddingsCheck';
+import { checkEmbeddings, EmbeddingsCheck, IndexProgress } from './EmbeddingsCheck';
 import { ModelCheck } from './ModelCheck';
 import { ModelDialog, ProviderDialog } from './ProviderDialogs';
 import { ErrorText, OptionalNumber, ToggleRow } from './ui';
@@ -283,10 +283,15 @@ export function TasksGroup({
               </Row>
               {/* Answers have no check yet (#432); embeddings have their own. */}
               {choice && task === 'embeddings' && (
-                <EmbeddingsCheck
-                  modelKey={`${choice.providerId}${KEY_SEPARATOR}${choice.modelId}`}
-                  modelId={choice.modelId}
-                />
+                <>
+                  <EmbeddingsCheck
+                    modelKey={`${choice.providerId}${KEY_SEPARATOR}${choice.modelId}`}
+                    modelId={choice.modelId}
+                  />
+                  <IndexProgress
+                    modelKey={`${choice.providerId}${KEY_SEPARATOR}${choice.modelId}`}
+                  />
+                </>
               )}
               {choice &&
                 checkCurrency !== undefined &&

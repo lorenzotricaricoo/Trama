@@ -206,6 +206,8 @@ export const api = {
    * of its vectors. Rejects with the provider's code (`no_embeddings`, `not_embedding_model`, …).
    */
   checkEmbeddings: () => commands.checkEmbeddings(),
+  /** How far the library is indexed for the model of *Embeddings*; `null` without one. */
+  embeddingProgress: () => commands.embeddingProgress(),
   modelStatus: () => commands.modelStatus(),
   downloadModel: () => commands.downloadModel(),
   cancelModelDownload: () => commands.cancelModelDownload(),

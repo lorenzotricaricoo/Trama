@@ -110,6 +110,34 @@ pub struct NearPiece {
     pub distance: f32,
 }
 
+/// How far the vectors of a model cover the library. Only the pieces the search reads
+/// count: not those of a source in the trash, nor of an item removed or merged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VectorCoverage {
+    /// The pieces cut so far.
+    pub pieces: u32,
+    /// Those with a vector of the model.
+    pub embedded: u32,
+    /// Sources and items whose text was written since it was last cut: their pieces may
+    /// change.
+    pub stale: u32,
+}
+
+impl VectorCoverage {
+    /// Every piece has a vector of the model, and no text waits to be cut: the search
+    /// can use it.
+    pub fn complete(&self) -> bool {
+        self.stale == 0 && self.embedded >= self.pieces
+    }
+}
+
+/// The condition on `embedding_piece p` of the pieces the search reads.
+const SEARCHED: &str = "(p.source_id IS NULL OR EXISTS (
+        SELECT 1 FROM source s WHERE s.id = p.source_id AND s.deleted_at IS NULL))
+    AND (p.item_id IS NULL OR EXISTS (
+        SELECT 1 FROM item i WHERE i.id = p.item_id
+          AND i.removed_at IS NULL AND i.merged_into_id IS NULL))";
+
 /// The name of the table of the vectors of `dimensions` numbers.
 fn vector_table(dimensions: u32) -> String {
     format!("vec_embedding_{dimensions}")
@@ -308,6 +336,172 @@ impl Library {
             ],
             |row| row.get(0),
         )?)
+    }
+
+    /// Pieces by row, those that still exist, in the order asked.
+    pub fn pieces(&self, ids: &[PieceId]) -> Result<Vec<Piece>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {PIECE_COLUMNS} FROM embedding_piece WHERE id = ?1"
+        ))?;
+        let mut pieces = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(piece) = stmt.query_row([id], read_piece).optional()? {
+                pieces.push(piece);
+            }
+        }
+        Ok(pieces)
+    }
+
+    /// Up to `limit` sources and items whose text was written since it was last cut into
+    /// pieces (`embedding_stale`): the most recent sources first, then the items.
+    pub fn stale_owners(&self, limit: u32) -> Result<Vec<PieceOwner>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT st.source_id, st.item_id FROM embedding_stale st
+             LEFT JOIN source s ON s.id = st.source_id
+             ORDER BY st.source_id IS NULL, s.occurred_at DESC, st.rowid
+             LIMIT ?1",
+        )?;
+        let owners = stmt
+            .query_map([limit], |row| {
+                let source: Option<String> = row.get(0)?;
+                Ok(match source {
+                    Some(_) => PieceOwner::Source(id_column(row, 0)?),
+                    None => PieceOwner::Item(id_column(row, 1)?),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(owners)
+    }
+
+    /// Forgets that `owner`'s text was written: its pieces are up to date.
+    pub fn forget_stale(&mut self, owner: PieceOwner) -> Result<()> {
+        let (source, item) = owner_columns(owner);
+        self.conn.execute(
+            "DELETE FROM embedding_stale WHERE source_id IS ?1 AND item_id IS ?2",
+            params![source, item],
+        )?;
+        Ok(())
+    }
+
+    /// Marks `owner`'s text as written: its pieces are cut again at the next pass.
+    pub fn mark_stale(&mut self, owner: PieceOwner) -> Result<()> {
+        let (source, item) = owner_columns(owner);
+        self.conn.execute(
+            "INSERT OR IGNORE INTO embedding_stale (source_id, item_id) VALUES (?1, ?2)",
+            params![source, item],
+        )?;
+        Ok(())
+    }
+
+    /// Whether the model `model_id` of `provider_id` has work to do: text to cut, a piece
+    /// the search reads with no vector of it, or, once every piece has one, the vectors of
+    /// another model to delete.
+    pub fn embedding_work(&self, provider_id: Id, model_id: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            &format!(
+                "SELECT EXISTS (SELECT 1 FROM embedding_stale st
+                                LEFT JOIN source s ON s.id = st.source_id
+                                WHERE s.deleted_at IS NULL)
+                     OR EXISTS (SELECT 1 FROM embedding_piece p
+                                WHERE {SEARCHED}
+                                  AND NOT EXISTS (SELECT 1 FROM embedding e
+                                                  WHERE e.piece_id = p.id AND e.provider_id = ?1
+                                                    AND e.model_id = ?2))
+                     OR EXISTS (SELECT 1 FROM embedding
+                                WHERE NOT (provider_id = ?1 AND model_id = ?2))"
+            ),
+            params![provider_id.to_string(), model_id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Up to `limit` pieces that have no vector of `model` yet, newest first. The pieces
+    /// of a source in the trash and of an item removed or merged wait: nothing searches
+    /// them.
+    pub fn pieces_without_vector(&self, model: &EmbeddingModel, limit: u32) -> Result<Vec<Piece>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {PIECE_COLUMNS} FROM embedding_piece p
+             WHERE {SEARCHED}
+               AND NOT EXISTS (SELECT 1 FROM embedding e
+                               WHERE e.piece_id = p.id AND e.provider_id = ?1
+                                 AND e.model_id = ?2 AND e.dimensions = ?3)
+             ORDER BY p.id DESC LIMIT ?4"
+        ))?;
+        let pieces = stmt
+            .query_map(
+                params![
+                    model.provider_id.to_string(),
+                    model.model_id,
+                    model.dimensions,
+                    limit
+                ],
+                read_piece,
+            )?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(pieces)
+    }
+
+    /// How far the vectors of `model` cover the library: see [`VectorCoverage`].
+    pub fn vector_coverage(&self, model: &EmbeddingModel) -> Result<VectorCoverage> {
+        Ok(self.conn.query_row(
+            &format!(
+                "SELECT
+                     (SELECT COUNT(*) FROM embedding_piece p WHERE {SEARCHED}),
+                     (SELECT COUNT(*) FROM embedding_piece p
+                      JOIN embedding e ON e.piece_id = p.id AND e.provider_id = ?1
+                                      AND e.model_id = ?2 AND e.dimensions = ?3
+                      WHERE {SEARCHED}),
+                     (SELECT COUNT(*) FROM embedding_stale st
+                      LEFT JOIN source s ON s.id = st.source_id
+                      WHERE s.deleted_at IS NULL)"
+            ),
+            params![
+                model.provider_id.to_string(),
+                model.model_id,
+                model.dimensions
+            ],
+            |row| {
+                Ok(VectorCoverage {
+                    pieces: row.get(0)?,
+                    embedded: row.get(1)?,
+                    stale: row.get(2)?,
+                })
+            },
+        )?)
+    }
+
+    /// The models that have vectors in the library, the one with the most first.
+    pub fn embedding_models(&self) -> Result<Vec<EmbeddingModel>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT provider_id, model_id, dimensions FROM embedding
+             GROUP BY provider_id, model_id, dimensions
+             ORDER BY COUNT(*) DESC, provider_id, model_id",
+        )?;
+        let models = stmt
+            .query_map([], |row| {
+                Ok(EmbeddingModel {
+                    provider_id: id_column(row, 0)?,
+                    model_id: row.get(1)?,
+                    dimensions: row.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(models)
+    }
+
+    /// Deletes the vectors of every model but `model`, once its own cover the library
+    /// (decision N4). Returns how many were deleted.
+    pub fn delete_other_vectors(&mut self, model: &EmbeddingModel) -> Result<u32> {
+        let deleted = self.conn.execute(
+            "DELETE FROM embedding
+             WHERE NOT (provider_id = ?1 AND model_id = ?2 AND dimensions = ?3)",
+            params![
+                model.provider_id.to_string(),
+                model.model_id,
+                model.dimensions
+            ],
+        )?;
+        Ok(u32::try_from(deleted).unwrap_or(u32::MAX))
     }
 
     /// The `k` pieces whose vectors of `model` are nearest `query`, nearest first, by

@@ -1796,8 +1796,7 @@ writes them is not built yet; the tables and their rules are.
 
 The pieces of the library an embedding model reads, and the vector each model made of
 each piece (#432, migration `0019_vectors`, `crates/core/src/storage/vectors.rs`). The
-job that cuts and embeds the pieces is not built yet; the tables, their rules and the
-search are.
+`embed` pass cuts and embeds them (`crates/core/src/embed`).
 
 | Table | What a row is |
 |-------|---------------|
@@ -1827,4 +1826,13 @@ search are.
   their words only.
 - **The job `embed`**, a pass with no target like `maintain`, keeps them up to date.
   The migration rebuilds `job` to accept it, as 0006 did, with the legacy rename of
-  0017.
+  0017. With a model chosen for *Embeddings*, the runner queues it when the queue is
+  idle and there is work (`JobHandler::pass_when_idle`): it cuts what `embedding_stale`
+  marks (a transcript in stretches of whole segments of about 600 characters, the last
+  segment shared; a note or a document in stretches of about 600 characters at white
+  space, 100 shared; a summary the same way; a note typed while recording and an item
+  whole), then embeds the pieces with no vector of the model, 64 a call, newest first,
+  with the library unlocked during the call. It gives the queue back when another job
+  is due or a meeting is being recorded, and is not queued for 15 minutes after a pass
+  that failed. Once the model has a vector for every piece, the vectors of the other
+  models are deleted (N4). With no model chosen nothing is queued.

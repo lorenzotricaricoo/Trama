@@ -250,6 +250,8 @@ export const commands = {
 	 *  that is not one, `no_model_for_task` without a model.
 	 */
 	checkEmbeddings: (options?: InvokeOptions) => __TAURI_INVOKE<EmbeddingsCheckPayload>("check_embeddings", undefined, options),
+	/**  How far the indexing is; `null` when no model is chosen for *Embeddings*. */
+	embeddingProgress: (options?: InvokeOptions) => __TAURI_INVOKE<IndexProgressPayload | null>("embedding_progress", undefined, options),
 	/**
 	 *  Asks a question with the model of the *Answers* task: in a kept conversation (a
 	 *  follow-up, in that conversation's scope), or in a new one about a project or every
@@ -1167,6 +1169,19 @@ export type ImportedNotePayload = {
 	emptyPages: number,
 	/**  How many pages of a PDF were read with OCR from their image; 0 for anything else. */
 	ocrPages: number,
+};
+
+/**  How far the library is indexed for the model chosen for *Embeddings* (#432). */
+export type IndexProgressPayload = {
+	/**  The pieces cut so far, and those with a vector of the model. */
+	pieces: number,
+	embedded: number,
+	/**  Sources and items written since they were last cut. */
+	stale: number,
+	/**  A pass is queued or running. */
+	active: boolean,
+	/**  The code of the last pass's error, when it failed. */
+	errorCode: string | null,
 };
 
 /**  A microphone, as the frontend sees it. */

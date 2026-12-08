@@ -19,7 +19,7 @@ use trama_core::jobs::{SharedLibrary, lock};
 use trama_core::providers::{ClientConfig, ErrorKind, Keychain, ProviderError, SecretStore};
 use trama_core::storage::ModelTask;
 
-use crate::command::{CommandError, CommandResult, blocking, core};
+use crate::command::{CommandError, CommandResult, blocking, core, with_library};
 use crate::settings::{INVALID_SETTING, storage_code};
 
 /// Name of the event sent when a check starts a step.
@@ -389,6 +389,39 @@ pub async fn check_embeddings(app: AppHandle) -> CommandResult<EmbeddingsCheckPa
         Ok(EmbeddingsCheckPayload {
             dimensions: check.dimensions,
         })
+    })
+    .await
+}
+
+/// How far the library is indexed for the model chosen for *Embeddings* (#432).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct IndexProgressPayload {
+    /// The pieces cut so far, and those with a vector of the model.
+    pub pieces: u32,
+    pub embedded: u32,
+    /// Sources and items written since they were last cut.
+    pub stale: u32,
+    /// A pass is queued or running.
+    pub active: bool,
+    /// The code of the last pass's error, when it failed.
+    pub error_code: Option<String>,
+}
+
+/// How far the indexing is; `null` when no model is chosen for *Embeddings*.
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub async fn embedding_progress(app: AppHandle) -> CommandResult<Option<IndexProgressPayload>> {
+    with_library(app, |library| {
+        let progress = trama_core::embed::progress(library).map_err(storage_code)?;
+        Ok(progress.map(|progress| IndexProgressPayload {
+            pieces: progress.coverage.pieces,
+            embedded: progress.coverage.embedded,
+            stale: progress.coverage.stale,
+            active: progress.active,
+            error_code: progress.error_code,
+        }))
     })
     .await
 }

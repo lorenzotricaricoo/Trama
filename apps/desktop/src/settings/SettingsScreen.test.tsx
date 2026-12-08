@@ -862,6 +862,13 @@ describe('SettingsScreen safeguards', () => {
         if (choice?.modelId === 'chat-model') throw 'not_embedding_model';
         return { dimensions: 768 };
       },
+      embedding_progress: () => ({
+        pieces: 12,
+        embedded: 5,
+        stale: 0,
+        active: true,
+        errorCode: null,
+      }),
     });
     const user = renderSettings();
     await user.click(await screen.findByRole('tab', { name: 'Providers and models' }));
@@ -880,6 +887,10 @@ describe('SettingsScreen safeguards', () => {
       await screen.findByText('embed-small makes embeddings: vectors of 768 numbers.'),
     ).toBeInTheDocument();
     expect(calls.filter((call) => call.cmd === 'check_embeddings')).toHaveLength(1);
+    // How far the library is indexed, in the background.
+    expect(
+      await screen.findByText('Indexing your library in the background: 5 of 12 pieces.'),
+    ).toBeInTheDocument();
 
     await user.click(field());
     await user.click(await screen.findByRole('option', { name: 'Local › chat-model' }));

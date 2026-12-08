@@ -1,6 +1,10 @@
-import { useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from 'react-aria-components';
+import { isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import type { IndexProgressPayload } from '../bindings';
 import { useI18n } from '../i18n/I18nProvider';
+import { JOB_EVENT, type Job } from '../jobs/useJobs';
 import { CheckCircleIcon } from '../ui/icons';
 import { api, errorCode } from './api';
 import { ErrorText } from './ui';
@@ -87,6 +91,54 @@ export function EmbeddingsCheck({ modelKey, modelId }: Props) {
       <Button className="set-link" onPress={() => void checkEmbeddings(modelKey)}>
         {state === undefined ? t('settings-model-check') : t('settings-model-check-again')}
       </Button>
+    </div>
+  );
+}
+
+/**
+ * How far the library is indexed for the model of *Embeddings* (#432): read when shown,
+ * and again at each step of the indexing pass. Nothing while it cannot be read.
+ */
+export function IndexProgress({ modelKey }: { modelKey: string }) {
+  const { t } = useI18n();
+  const [progress, setProgress] = useState<IndexProgressPayload | null>(null);
+
+  const refresh = useCallback(() => {
+    api.embeddingProgress().then(setProgress, () => setProgress(null));
+  }, []);
+
+  // Read again when another model is chosen, and at each event of the pass.
+  useEffect(() => {
+    refresh();
+    if (!isTauri()) return;
+    const stop = listen<Job>(JOB_EVENT, (event) => {
+      if (event.payload.kind === 'embed') refresh();
+    });
+    return () => void stop.then((unlisten) => unlisten());
+  }, [refresh, modelKey]);
+
+  if (progress === null) return null;
+  const complete = progress.stale === 0 && progress.embedded >= progress.pieces;
+  if (progress.errorCode !== null && !complete && !progress.active) {
+    return (
+      <div className="set-check">
+        <p className="set-check-line">{t('settings-embeddings-index-stopped')}</p>
+        <ErrorText code={progress.errorCode} />
+      </div>
+    );
+  }
+  return (
+    <div className="set-check">
+      <p className="set-check-line" role="status">
+        {complete
+          ? t('settings-embeddings-indexed', { total: progress.pieces })
+          : progress.pieces === 0
+            ? t('settings-embeddings-index-waiting')
+            : t('settings-embeddings-indexing', {
+                done: progress.embedded,
+                total: progress.pieces,
+              })}
+      </p>
     </div>
   );
 }

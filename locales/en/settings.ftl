@@ -178,6 +178,11 @@ settings-task-embeddings-desc = Lets Ask find what your meetings, notes and docu
 # $model: the model's id; $dimensions: the length of its vectors.
 settings-embeddings-checking = Checking that { $model } makes embeddings…
 settings-embeddings-works = { $model } makes embeddings: vectors of { $dimensions } numbers.
+# How far the library is indexed for the embeddings model. , : pieces of text.
+settings-embeddings-index-waiting = Your library will be indexed in the background, when nothing else is running.
+settings-embeddings-indexing = Indexing your library in the background: { $done } of { $total } pieces.
+settings-embeddings-indexed = Your library is indexed: { $total } pieces. Ask also finds what is said in other words.
+settings-embeddings-index-stopped = Indexing stopped. It starts again by itself in a few minutes; until then Ask searches by words.
 
 # "Check this model" (#375): the bundled invented texts through the real steps of a task.
 settings-model-check = Check this model

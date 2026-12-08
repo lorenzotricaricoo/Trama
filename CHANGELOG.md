@@ -35,6 +35,12 @@ backup: 0.2.7 can no longer open it.
   short invented text, and says whether it makes embeddings, or why not: the provider has
   none, or the model is not an embedding model. The text of your library will be sent to
   it to be indexed, and each question too.
+- With a model for *Embeddings*, your library is indexed in the background
+  ([#432](https://github.com/lorenzotricaricoo/Trama/issues/432)): every meeting, note,
+  document, summary and item, in pieces, when nothing else is running, and again what you
+  edit. A transcription never waits for it, and a quit leaves it where it was. Settings
+  says how far it is. With a new model, the library is indexed again while the old
+  index serves.
 - Text files become notes, as Markdown files do
   ([#435](https://github.com/lorenzotricaricoo/Trama/issues/435)). Drop a `.txt` file (or
   a folder of them) on the window, or choose it with *Import notes…*, and the curator reads

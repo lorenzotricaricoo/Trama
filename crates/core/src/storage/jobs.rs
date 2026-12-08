@@ -433,6 +433,37 @@ impl Library {
         )?)
     }
 
+    /// The last job of `kind` with no target, the newest first, whatever its state.
+    pub fn last_pass(&self, kind: JobKind) -> Result<Option<Job>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {JOB_COLUMNS} FROM job WHERE kind = ?1 AND target_id IS NULL
+                     ORDER BY created_at DESC, id DESC LIMIT 1"
+                ),
+                [kind.as_str()],
+                job_row,
+            )
+            .optional()?)
+    }
+
+    /// Whether work should go before the running job `running`: another job due now on a
+    /// source that is not in the trash, or a meeting being recorded. A long pass checks it
+    /// between its steps and gives the queue back.
+    pub fn other_work_waits(&self, running: Id) -> Result<bool> {
+        let now = self.now();
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (
+                 SELECT 1 FROM job LEFT JOIN source s ON s.id = job.target_id
+                 WHERE job.state = 'queued' AND job.run_after <= ?1 AND job.id <> ?2
+                   AND s.deleted_at IS NULL)
+             OR EXISTS (SELECT 1 FROM meeting WHERE status = 'recording')",
+            params![now, running.to_string()],
+            |row| row.get(0),
+        )?)
+    }
+
     /// A job by id.
     pub fn job(&self, id: Id) -> Result<Job> {
         load_job(&self.conn, id)

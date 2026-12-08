@@ -18,7 +18,9 @@
 //! Other work fills the time the queue is idle, like the curator's backlog of sources
 //! recorded before it (#87): whenever no job is due, the runner asks each handler for one
 //! more target ([`JobHandler::when_idle`]) and queues it. Anything queued meanwhile, like
-//! a meeting just recorded, goes first.
+//! a meeting just recorded, goes first. A kind with no target can ask the same way for a
+//! pass ([`JobHandler::pass_when_idle`]), like the `embed` pass that keeps the vectors
+//! up to date.
 
 mod delete_audio;
 mod error;
@@ -94,6 +96,15 @@ pub trait JobHandler: Send + Sync {
     /// now. The runner asks at every sweep and queues it ([`Library::enqueue_pass`]),
     /// never more than one at a time. Never by default.
     fn pass_due(&self, library: &Library) -> Result<bool> {
+        let _ = library;
+        Ok(false)
+    }
+
+    /// For a kind with no target: whether a pass should be queued when the queue has
+    /// nothing else due, for background work that should not wait for the next sweep,
+    /// like keeping the vectors up to date (`embed`). Asked as [`JobHandler::when_idle`]
+    /// is; never more than one pass queued or running. Never by default.
+    fn pass_when_idle(&self, library: &Library) -> Result<bool> {
         let _ = library;
         Ok(false)
     }
@@ -644,6 +655,12 @@ fn fill_idle_queue(shared: &Shared) -> bool {
     for handler in &shared.handlers {
         let kind = handler.kind();
         let name = kind.as_str();
+        if !kind.has_target() {
+            if fill_idle_pass(shared, handler.as_ref()) {
+                return true;
+            }
+            continue;
+        }
         let next = handler.when_idle(&mut lock(&shared.library));
         let target = match next {
             Ok(Some(target)) => target,
@@ -840,3 +857,36 @@ fn store_outcome(
 
 #[cfg(test)]
 mod tests;
+
+/// Queues the pass of a kind with no target when its handler says it is due with the queue
+/// idle ([`JobHandler::pass_when_idle`]). True when a pass that can run now was queued.
+fn fill_idle_pass(shared: &Shared, handler: &dyn JobHandler) -> bool {
+    let kind = handler.kind();
+    let name = kind.as_str();
+    match handler.pass_when_idle(&lock(&shared.library)) {
+        Ok(true) => {}
+        Ok(false) => return false,
+        Err(err) => {
+            crate::diagnostic!(
+                "WARN",
+                "cannot tell whether a {name} pass is due: {}",
+                err.code()
+            );
+            return false;
+        }
+    }
+    let mut library = lock(&shared.library);
+    let now = library.now();
+    match library.enqueue_pass(kind) {
+        Ok(job) => {
+            // A pass already queued and not due yet (a retry) would make the worker spin.
+            let due = job.state == JobState::Queued && job.run_after <= now;
+            shared.emit(job, None);
+            due
+        }
+        Err(err) => {
+            crate::diagnostic!("WARN", "cannot queue a {name} pass: {}", err.code());
+            false
+        }
+    }
+}
