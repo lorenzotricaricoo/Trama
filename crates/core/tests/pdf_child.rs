@@ -323,10 +323,17 @@ fn a_user_password_is_encrypted() {
 
 fn image_only_pages_are_no_text() {
     let scanned = document(&[Page::Image, Page::Image]);
-    assert_eq!(
-        read_bytes("scansione.pdf", &scanned),
-        Err(ReadError::NoText)
-    );
+    // Blank images: OCR finds nothing on them, and where the computer has no OCR (Linux,
+    // macOS, a Windows with no recogniser) the reader says that instead.
+    let outcome = read_bytes("scansione.pdf", &scanned);
+    if cfg!(windows) {
+        assert!(
+            matches!(outcome, Err(ReadError::NoText | ReadError::NoOcr)),
+            "{outcome:?}"
+        );
+    } else {
+        assert_eq!(outcome, Err(ReadError::NoOcr));
+    }
 }
 
 fn a_truncated_file_is_damaged() {
@@ -369,8 +376,10 @@ fn a_looping_parent_is_contained() {
     // word with a font of its own, and its OCR, where there is one, reads it.
     let read_by_ocr = |read: &PdfText| read.ocr_pages == [1] && read.text.text == "Ciclo";
     assert!(
-        matches!(&outcome, Err(ReadError::NoText | ReadError::Damaged))
-            || outcome.as_ref().is_ok_and(read_by_ocr),
+        matches!(
+            &outcome,
+            Err(ReadError::NoText | ReadError::NoOcr | ReadError::Damaged)
+        ) || outcome.as_ref().is_ok_and(read_by_ocr),
         "{outcome:?}"
     );
 }
@@ -391,7 +400,7 @@ fn deep_nesting_is_contained() {
     assert!(
         matches!(
             outcome,
-            Err(ReadError::Unreadable | ReadError::Damaged | ReadError::NoText)
+            Err(ReadError::Unreadable | ReadError::Damaged | ReadError::NoText | ReadError::NoOcr)
         ),
         "{outcome:?}"
     );

@@ -67,6 +67,9 @@ pub enum ReadError {
     TooLong,
     /// The file holds no text (for example only images).
     NoText,
+    /// The file holds no text, only pages to read from their image, and this computer has
+    /// no OCR to read them with ([`pdf::OcrOutcome::Unavailable`]).
+    NoOcr,
     /// The reader stopped without an answer: it crashed, ran out of memory or gave an
     /// answer it should not have. Only a reader in a child process ([`pdf`]) can say it.
     Unreadable,
@@ -83,6 +86,7 @@ impl ReadError {
             ReadError::TooLarge => "too_large",
             ReadError::TooLong => "too_long",
             ReadError::NoText => "no_text",
+            ReadError::NoOcr => "no_ocr",
             ReadError::Unreadable => "unreadable",
             ReadError::TimedOut => "timed_out",
         }
@@ -96,6 +100,7 @@ impl ReadError {
             ReadError::TooLarge,
             ReadError::TooLong,
             ReadError::NoText,
+            ReadError::NoOcr,
             ReadError::Unreadable,
             ReadError::TimedOut,
         ]

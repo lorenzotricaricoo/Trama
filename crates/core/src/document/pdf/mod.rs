@@ -311,7 +311,13 @@ fn assemble(read: Pages, max_chars: usize) -> Result<PdfText> {
         }
     }
     if text.text.is_empty() {
-        return Err(ReadError::NoText);
+        // Pages that could only be read from their image, and nothing to read them with:
+        // the file is not empty, this computer cannot read it.
+        return Err(if read.ocr == OcrOutcome::Unavailable {
+            ReadError::NoOcr
+        } else {
+            ReadError::NoText
+        });
     }
     Ok(PdfText {
         text,
@@ -373,6 +379,17 @@ mod tests {
     fn no_page_with_text_is_no_text() {
         assert_eq!(assemble(pages(&["", " \n"]), 1000), Err(ReadError::NoText));
         assert_eq!(assemble(pages(&[]), 1000), Err(ReadError::NoText));
+    }
+
+    #[test]
+    fn no_text_and_no_ocr_on_this_computer_says_so() {
+        let mut read = pages(&["", ""]);
+        read.ocr = OcrOutcome::Unavailable;
+        assert_eq!(assemble(read, 1000), Err(ReadError::NoOcr));
+        // With some text read, the pages left empty do not refuse the file.
+        let mut read = pages(&["Verbale", ""]);
+        read.ocr = OcrOutcome::Unavailable;
+        assert_eq!(assemble(read, 1000).unwrap().empty_pages, [2]);
     }
 
     #[test]
