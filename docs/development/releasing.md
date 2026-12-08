@@ -13,8 +13,8 @@ tag is the version with a `v` in front (`v0.1.0-alpha.1`).
 
 A phase ends with a minor version (`0.1.0`, `0.2.0`); the next minor (`0.3.0`) is reserved
 for the next phase. Between phases, fixes ship as patch releases (`0.2.1`, `0.2.2`, ...).
-Each patch release has one GitHub milestone, named after the version, that groups its
-issues and closes when the release is published.
+Milestones follow the stages of the [roadmap](../../ROADMAP.md), not each patch: a
+release ships what is done, and is not a bucket to fill.
 
 The version is written in three places, and `npm run bundle` stops if they differ:
 
