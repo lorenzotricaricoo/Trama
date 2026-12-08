@@ -137,6 +137,68 @@ settings-task-uncalibrated = { $model } is not calibrated for the curator yet: i
 settings-task-page_writing = Pages
 settings-task-page_writing-desc = Writes the project and person pages from what the curator found. A stronger model writes better pages.
 
+# "Check this model" (#375): the bundled invented texts through the real steps of a task.
+settings-model-check = Check this model
+settings-model-check-again = Check again
+# The group of the check, for assistive technologies; $model: the model's id.
+settings-model-check-label = Check of { $model }
+settings-model-check-estimating = Working out what the check costs…
+# $model: the model's id; $texts: how many invented texts; $requests: about how many calls; $tokens: about how many tokens; $cost: about what it costs.
+settings-model-check-confirm = The check calls { $model } { $requests ->
+    [one] once
+   *[other] about { $requests } times
+} with { $texts ->
+    [one] a short invented text
+   *[other] { $texts } short invented texts
+} through the real steps of this task: about { $tokens } tokens, about { $cost }. It counts against the monthly budget.
+settings-model-check-confirm-unpriced = The check calls { $model } { $requests ->
+    [one] once
+   *[other] about { $requests } times
+} with { $texts ->
+    [one] a short invented text
+   *[other] { $texts } short invented texts
+} through the real steps of this task: about { $tokens } tokens. The model has no price, so its cost is not known.
+settings-model-check-start = Start the check
+settings-model-check-not-now = Not now
+settings-model-check-cancel = Cancel the check
+settings-model-check-starting = Starting the check…
+# $step: the step's name (below); $source and $sources: which invented text, of how many.
+settings-model-check-running = { $sources ->
+    [one] Checking: { $step }…
+   *[other] Checking: { $step }, text { $source } of { $sources }…
+}
+settings-model-check-step-assignment = projects
+settings-model-check-step-extraction = extraction
+settings-model-check-step-filter = filter
+settings-model-check-step-linking = links to earlier items
+settings-model-check-step-summary = summary
+settings-model-check-step-page = page
+settings-model-check-cancelled = Check cancelled. The calls already made count against the budget.
+settings-model-check-verdict-good = Good for this task
+settings-model-check-verdict-warning = Usable, with a warning
+settings-model-check-verdict-not_usable = Not usable for this task
+# The reasons of the verdict. $step: a step's name; $found and $of: counts; $format: a request format; $threshold: a percentage.
+settings-model-check-reason-no_structure = The { $step } step never got its answer in the structure asked for.
+settings-model-check-reason-quotes_not_found = Only { $found } of { $of } quotes were found word for word in the text: what it finds could not be shown where it was said.
+settings-model-check-reason-citations_not_given = Only { $found } of { $of } citations point to the facts the page was given.
+settings-model-check-reason-nothing_found = It found none of the { $of } facts the texts hold.
+settings-model-check-reason-fallback_format = It answers in the structure asked for only when the structure is spelled out in the request ({ $format }), which may be less reliable.
+settings-model-check-reason-retried = The { $step } step had to be asked more than once.
+settings-model-check-reason-some_quotes_not_found = { $found } of { $of } quotes were found word for word in the text; the others would be dropped.
+settings-model-check-reason-some_citations_not_given = { $found } of { $of } citations point to the facts the page was given; the others would be dropped.
+settings-model-check-reason-facts_missed = It found { $found } of the { $of } facts the texts hold.
+settings-model-check-reason-nothing_confident = No item reached the { $threshold }% confidence the curator acts on: every change would wait for your review.
+# The detail of a check, joined with " · ".
+settings-model-check-format = Format: { $format }
+settings-model-check-quotes = Quotes found: { $found } of { $of }
+settings-model-check-citations = Citations to given facts: { $found } of { $of }
+settings-model-check-facts = Facts found: { $found } of { $of }
+settings-model-check-confidence = Confidence { $min }–{ $max }%, median { $median }%: { $confident } of { $items } at { $threshold }% or more
+settings-model-check-usage = { $seconds } s, { $requests ->
+    [one] 1 call
+   *[other] { $requests } calls
+}, { $tokens } tokens
+
 # Profile: the user, the person with `is_me`.
 settings-group-profile = Who you are
 settings-profile-desc = Your name and the other names people use for you. You are listed on the People page like everyone else.
@@ -393,6 +455,7 @@ settings-agents-no-server = This build of Trama has no trama-mcp next to it. Bui
 settings-error-internal = Something went wrong. Try again.
 settings-error-storage = Trama couldn't read or save the settings in the library.
 settings-error-invalid-setting = This value can't be saved.
+settings-error-model-check-running = A check of this task is already running.
 settings-error-audio-deletion-unconfirmed = Confirm first that the audio you already have can be deleted.
 settings-error-config-write = Trama couldn't save the settings on this Mac.
 settings-error-name-required = Give the provider a name.

@@ -169,6 +169,23 @@ export const commands = {
 	 */
 	recommendedModels: (options?: InvokeOptions) => __TAURI_INVOKE<RecommendedModelPayload[]>("recommended_models", undefined, options),
 	/**
+	 *  About what checking the model of `task` costs: the requests, the tokens and, when the
+	 *  model has prices, the cost.
+	 */
+	modelCheckEstimate: (task: string, options?: InvokeOptions) => __TAURI_INVOKE<ModelCheckEstimate>("model_check_estimate", { task }, options),
+	/**
+	 *  Checks the model chosen for `task` on a few short invented sources, through the real
+	 *  steps of the task; each step is sent as a `model_check` event as it starts. Rejects
+	 *  with `cancelled` when the user cancels it, `model_check_running` when a check of the
+	 *  task already runs, and the provider's code when the provider fails.
+	 */
+	checkModel: (task: string, options?: InvokeOptions) => __TAURI_INVOKE<ModelCheckPayload>("check_model", { task }, options),
+	/**
+	 *  Stops the check of `task` before its next call; the call under way ends within the
+	 *  client's timeouts.
+	 */
+	cancelModelCheck: (task: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_model_check", { task }, options),
+	/**
 	 *  Problems found at start, to tell the user: a configuration file set aside, a library
 	 *  that couldn't be opened.
 	 */
@@ -606,7 +623,7 @@ export type CitationView = {
  *  Never a sentence, a path or a stored value: the detail goes to the diagnostic log.
  *  The TypeScript bindings name every code it can be, as a union (`bindings.rs`).
  */
-export type CommandError = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
+export type CommandError = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "model_check_running" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
 
 /**
  *  The items of a list in force, the confident ones apart from the less certain ones
@@ -762,7 +779,7 @@ export type DoubtSubjectView = {
  *  shell's own, and the core's that reach it. The test below checks it against
  *  the constants.
  */
-export type ErrorCode = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
+export type ErrorCode = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "model_check_running" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
 
 /**  Payload of [`RECORDING_FAILED_EVENT`]. */
 export type FailedPayload = {
@@ -1154,6 +1171,92 @@ export type MenuState = {
 	recording: boolean,
 	sidebarCollapsed: boolean,
 };
+
+/**  The confidences of the items found, in percent. */
+export type ModelCheckConfidences = {
+	items: number,
+	minPercent: number,
+	medianPercent: number,
+	maxPercent: number,
+	/**  Items at or above the review threshold. */
+	confident: number,
+	thresholdPercent: number,
+};
+
+/**  How many of something were found, of how many. */
+export type ModelCheckCount = {
+	found: number,
+	of: number,
+};
+
+/**  About what a check costs, before it starts. */
+export type ModelCheckEstimate = {
+	requests: number,
+	inputTokens: number,
+	outputTokens: number,
+	/**  `None` when the model has no price. */
+	costMicros: number | null,
+};
+
+/**  The result of a check. */
+export type ModelCheckPayload = {
+	task: Task,
+	modelId: string,
+	verdict: ModelCheckVerdict,
+	/**  Those that make a model not usable first; empty for a good one. */
+	reasons: ModelCheckReason[],
+	steps: ModelCheckStepReport[],
+	/**  Extraction: the quotes found in the source. */
+	quotes: ModelCheckCount | null,
+	/**  Page writing: the citations to facts the page was given. */
+	citations: ModelCheckCount | null,
+	/**  The expected content found. */
+	facts: ModelCheckCount,
+	confidences: ModelCheckConfidences | null,
+	requests: number,
+	inputTokens: number,
+	outputTokens: number,
+	/**  In millionths of the currency of Settings; `None` when the model has no price. */
+	costMicros: number | null,
+	elapsedMs: number,
+};
+
+/**  The step a check just started. */
+export type ModelCheckProgress = {
+	task: Task,
+	step: ModelCheckStep,
+	/**  The bundled source it reads, from 1, of how many. */
+	source: number,
+	sources: number,
+};
+
+/**  A reason for the verdict, with the numbers its message needs. */
+export type ModelCheckReason = {
+	code: ModelCheckReasonCode,
+	step: ModelCheckStep | null,
+	format: RequestFormat | null,
+	count: ModelCheckCount | null,
+	thresholdPercent: number | null,
+};
+
+/**  Why a check says what it says (`trama_core::curator::probe::Reason`). */
+export type ModelCheckReasonCode = "no_structure" | "quotes_not_found" | "citations_not_given" | "nothing_found" | "fallback_format" | "retried" | "some_quotes_not_found" | "some_citations_not_given" | "facts_missed" | "nothing_confident";
+
+/**  A step of "Check this model" (`trama_core::curator::probe::ProbeStep`). */
+export type ModelCheckStep = "assignment" | "extraction" | "filter" | "linking" | "summary" | "page";
+
+/**  How the structured replies of one step went. */
+export type ModelCheckStepReport = {
+	step: ModelCheckStep,
+	calls: number,
+	replies: number,
+	failedCalls: number,
+	/**  The request format that gave the structure; `None` when none did. */
+	format: RequestFormat | null,
+};
+
+/**  What a check says of a model (`trama_core::curator::probe::Verdict`). */
+export type ModelCheckVerdict = "good" | "warning" | "not_usable";
 
 /**  Limits and prices the user set for a model; `None` clears one. */
 export type ModelSettingsInput = {
@@ -1587,6 +1690,9 @@ export type RecordingStatus = {
 	/**  Time recorded so far, for the timer. */
 	elapsedMs: number,
 };
+
+/**  How a structured reply was asked for. */
+export type RequestFormat = "json_schema" | "json_object" | "prompted";
 
 /**  How long the audio of a meeting is kept (`AudioRetention`). */
 export type Retention = "never" | "7_days" | "30_days" | "always";

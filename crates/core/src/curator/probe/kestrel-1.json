@@ -1,0 +1,41 @@
+{
+  "id": "kestrel-1",
+  "date": "2026-04-14",
+  "language": "en",
+  "project": "kestrel",
+  "facts": [
+    {"kind": "decision", "keywords": ["sms"],
+     "evidence": "Kestrel alerts go out by SMS first, email comes later"},
+    {"kind": "action", "keywords": ["temperature"],
+     "evidence": "I will connect the temperature feed by Friday",
+     "owner": "Priya", "due_on": "2026-04-17"},
+    {"kind": "open_question", "keywords": ["night"],
+     "evidence": "does the night shift need its own list of alert contacts?"}
+  ],
+  "summary": [["sms"], ["temperature"], ["night"]],
+  "page": {
+    "page": {
+      "kind": "project",
+      "name": "Kestrel",
+      "description": "Cold room dashboard for Northfield Dairy."
+    },
+    "sections": [
+      {
+        "key": "goal",
+        "facts": [
+          {"id": "kestrel-d1", "type": "decision", "text": "Kestrel alerts go out by SMS first; email comes later", "state": "active", "date": "2026-04-14",
+           "quotes": [{"id": "kestrel-q1", "text": "Kestrel alerts go out by SMS first, email comes later", "source": "meeting 2026-04-14"}]}
+        ]
+      },
+      {
+        "key": "state",
+        "facts": [
+          {"id": "kestrel-a1", "type": "action", "text": "Connect the temperature feed to the dashboard", "state": "open", "date": "2026-04-14", "due": "2026-04-17", "owner": "Priya Nandakumar",
+           "quotes": [{"id": "kestrel-q2", "text": "I will connect the temperature feed by Friday", "source": "meeting 2026-04-14"}]},
+          {"id": "kestrel-o1", "type": "open_question", "text": "Does the night shift need its own list of alert contacts?", "state": "open", "date": "2026-04-14",
+           "quotes": [{"id": "kestrel-q3", "text": "does the night shift need its own list of alert contacts?", "source": "meeting 2026-04-14"}]}
+        ]
+      }
+    ]
+  }
+}

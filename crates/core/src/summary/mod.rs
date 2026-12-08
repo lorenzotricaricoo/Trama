@@ -360,6 +360,24 @@ impl Budget {
     }
 }
 
+/// Writes the summary of `segments` in `language` with `model`, as the job does, and
+/// stores nothing: for the check of a model in Settings ([`crate::curator::probe`]),
+/// which runs on an invented meeting.
+pub(crate) fn write(
+    model: TaskModelClient,
+    language: &str,
+    segments: Vec<Segment>,
+    should_stop: &dyn Fn() -> bool,
+) -> Result<NewSummary, JobError> {
+    let prepared = Prepared {
+        version_id: Id::from_u128(0),
+        language: language.to_owned(),
+        segments,
+        model,
+    };
+    generate(&prepared, &|_| {}, should_stop)
+}
+
 /// Writes the summary. If the provider finds a request too long despite the estimates,
 /// starts again once with parts half the size.
 fn generate(

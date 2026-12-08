@@ -20,8 +20,8 @@ use tauri_specta::Builder;
 
 use crate::{
     agent_server, app_locale, background, backlog, backup, command::CommandError, doubts, history,
-    home, jobs, knowledge, meetings, menu, models, notes, onboarding, pages, profile, providers,
-    quit, recording, search, settings, source_knowledge, start_over, summary, trash,
+    home, jobs, knowledge, meetings, menu, model_check, models, notes, onboarding, pages, profile,
+    providers, quit, recording, search, settings, source_knowledge, start_over, summary, trash,
 };
 
 /// The values of the shell's text fields, as unions for the bindings (the core's are in
@@ -82,6 +82,40 @@ pub(crate) mod unions {
     ts_union! {
         /// A task that needs a language model (`ModelTask`).
         pub Task { Summary = "summary", Extraction = "extraction", PageWriting = "page_writing" }
+    }
+    ts_union! {
+        /// A step of "Check this model" (`trama_core::curator::probe::ProbeStep`).
+        pub ModelCheckStep {
+            Assignment = "assignment",
+            Extraction = "extraction",
+            Filter = "filter",
+            Linking = "linking",
+            Summary = "summary",
+            Page = "page",
+        }
+    }
+    ts_union! {
+        /// How a structured reply was asked for.
+        pub RequestFormat { JsonSchema = "json_schema", JsonObject = "json_object", Prompted = "prompted" }
+    }
+    ts_union! {
+        /// What a check says of a model (`trama_core::curator::probe::Verdict`).
+        pub ModelCheckVerdict { Good = "good", Warning = "warning", NotUsable = "not_usable" }
+    }
+    ts_union! {
+        /// Why a check says what it says (`trama_core::curator::probe::Reason`).
+        pub ModelCheckReasonCode {
+            NoStructure = "no_structure",
+            QuotesNotFound = "quotes_not_found",
+            CitationsNotGiven = "citations_not_given",
+            NothingFound = "nothing_found",
+            FallbackFormat = "fallback_format",
+            Retried = "retried",
+            SomeQuotesNotFound = "some_quotes_not_found",
+            SomeCitationsNotGiven = "some_citations_not_given",
+            FactsMissed = "facts_missed",
+            NothingConfident = "nothing_confident",
+        }
     }
     ts_union! {
         /// What a job does (`JobKind`).
@@ -198,6 +232,7 @@ pub(crate) mod unions {
             BackupRunning = "backup_running",
             BackupDamaged = "backup_damaged",
             BackupFailed = "backup_failed",
+            ModelCheckRunning = "model_check_running",
             // The knowledge views, edits and doubts.
             ProjectNotFound = "project_not_found",
             PersonNotFound = "person_not_found",
@@ -310,6 +345,7 @@ fn builder() -> Builder<Wry> {
         // the constants of each module): a command reply does not name them.
         .typ::<crate::command::CommandError>()
         .typ::<jobs::KnowledgeEvent>()
+        .typ::<model_check::ModelCheckProgress>()
         .typ::<recording::RecordingStatePayload>()
         .typ::<recording::LevelPayload>()
         .typ::<recording::NoticePayload>()
@@ -528,6 +564,8 @@ fn every_error_code_is_in_the_union() {
         backup::BACKUP_RUNNING,
         backup::BACKUP_DAMAGED,
         backup::BACKUP_FAILED,
+        model_check::MODEL_CHECK_RUNNING,
+        model_check::MODEL_CHECK_CANCELLED,
         trama_core::models::PANICKED,
         capture::MICROPHONE_DENIED,
         capture::MICROPHONE_RESTRICTED,

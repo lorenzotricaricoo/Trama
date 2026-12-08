@@ -32,6 +32,9 @@ import { setRecordShortcut } from '../shell/recordShortcut';
 export type {
   ChosenFolder,
   InputDevices,
+  ModelCheckEstimate,
+  ModelCheckPayload,
+  ModelCheckProgress,
   ModelState,
   ModelStatus,
   ProviderInput,
@@ -97,6 +100,9 @@ export const MODEL_FACTS = ['languages', 'local', 'offline'] as const;
 /** What deleting a meeting leaves behind (`settings-leaves-<item>`). */
 export const LEAVES_ITEMS = ['audio', 'sources', 'index'] as const;
 
+/** Event the core sends when a check of a model starts a step. */
+export const MODEL_CHECK_EVENT = 'model_check';
+
 /** Event the core sends for every change of the transcription model. */
 export const MODEL_EVENT = 'model';
 
@@ -160,6 +166,14 @@ export const api = {
   recommendedModels: () => commands.recommendedModels(),
   setTaskModel: (task: Task, choice: Omit<TaskModel, 'task'> | null) =>
     commands.setTaskModel(task, choice && { task, ...choice }),
+  /** About what checking the model of a task costs, before it starts. */
+  modelCheckEstimate: (task: Task) => commands.modelCheckEstimate(task),
+  /**
+   * Checks the model of a task on invented texts; `model_check` events name each step.
+   * Rejects with `cancelled`, `model_check_running` or the provider's code.
+   */
+  checkModel: (task: Task) => commands.checkModel(task),
+  cancelModelCheck: (task: Task) => commands.cancelModelCheck(task),
   modelStatus: () => commands.modelStatus(),
   downloadModel: () => commands.downloadModel(),
   cancelModelDownload: () => commands.cancelModelDownload(),

@@ -61,6 +61,7 @@ pub mod linking;
 pub mod maintain;
 pub mod pages;
 pub mod placement;
+pub mod probe;
 mod prompt;
 pub mod replies;
 mod source;

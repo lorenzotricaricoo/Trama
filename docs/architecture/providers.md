@@ -274,6 +274,55 @@ the library; `curator::job` runs it all as the `curate` job.
   extraction model that is not calibrated and names the recommended models
   (`recommended_models`); the "What's new" sheet proposes them.
 
+## Checking a model
+
+*Check this model*, beside each task's model in Settings › Providers and models (#375),
+tells the user whether the model they chose can do what the task asks, before a real
+meeting fails. The code is `curator::probe` in the core and `model_check.rs` in the
+shell.
+
+- **What it sends.** Three short invented meetings, bundled with the app
+  (`crates/core/src/curator/probe/`: two Italian meetings of one project, the second
+  closing an action of the first, and an English one of another project; invented
+  people, companies and projects), each with the facts it holds written next to it. The
+  `extraction` task runs the three through `curator::curate` (assignment, extraction,
+  filter) and the second through the linking step, against the items the first one
+  holds: about ten requests. The `summary` task writes one summary and the
+  `page_writing` task one project page from fixed facts, of the meeting in the app's
+  language (English for any language without one): one request each. Nothing of the
+  library is sent or written; the steps are the real ones, with the prompts and schemas
+  of the jobs.
+- **What it costs.** Before it starts, Settings says how many requests it makes and about
+  how many tokens, with the cost when the model has prices (`probe::estimate`: the prompts
+  measured as the client measures them, the replies guessed). Every reply is recorded as
+  usage of the task and counts against the monthly budget, and the budget guard checks
+  each request: with the budget spent and enforced, the check is refused before any call
+  (`budget_exceeded`).
+- **While it runs.** It runs off the main thread and never holds the library during a
+  call; each step is sent as a `model_check` event as it starts. Cancelling stops it
+  before its next call (`cancelled`); the call under way ends within the client's
+  timeouts. One check per task at a time (`model_check_running`). A provider that fails
+  (unreachable, the key refused, a missing model) ends the check with its code, which
+  says nothing about the model.
+- **What it reports.** For each step: the structured calls, the replies they took and the
+  request format that finally gave the structure (`json_schema`, `json_object` or
+  `prompted`, through the client's `StructuredCall` hook); how many of the quotes the
+  model gave were found in the source (the evidence check), or for a page how many
+  citations point to the facts it was given; how many of the expected facts were found
+  (counts on a tiny set: the assignment, each item, the owner and the deadline said in
+  words of each action, the action said done, the link that closes it); the confidences
+  of the items (lowest, median, highest, and how many reach the model's review
+  threshold); time, tokens and cost. No text of the replies is kept.
+- **The verdict** (`probe::judge`, the one rule): **not usable** when a step never got
+  the structure asked for after the client's attempts and formats (or its reply was still
+  cut at the output limit), when fewer than half of the quotes are found in the source
+  (fewer than half of a page's citations point to facts it was given), or when none of
+  the expected facts is found; **usable with a warning** when the structure came only
+  with a fallback format or after asking again, when some quotes or facts are missed, or
+  when no item reaches the review threshold (every change would wait for the user's
+  review); **good** otherwise. The result is kept while the app runs, for the model it
+  checked, and not stored.
+
 ## Trying a real provider
 
 CI never calls a real provider. To check one locally, store its key in the Keychain (it

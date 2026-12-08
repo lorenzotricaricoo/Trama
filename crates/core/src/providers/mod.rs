@@ -31,8 +31,8 @@ pub use catalog::parse_catalog;
 pub(crate) use client::http_agent_builder;
 pub use client::{
     BadReply, BadReplyHook, ChatReply, ChatRequest, Client, ClientConfig, JsonSchema, Message,
-    MessageRole, OutputLimit, RequestGuard, RetryPolicy, StructuredReply, TokenUsage, UsageHook,
-    estimate_prompt_tokens, estimate_tokens,
+    MessageRole, OutputLimit, RequestGuard, RetryPolicy, StructuredCall, StructuredHook,
+    StructuredReply, TokenUsage, UsageHook, estimate_prompt_tokens, estimate_tokens,
 };
 pub use error::{ErrorKind, ProviderError, bad_content_is_final, error_code};
 pub use secrets::{Keychain, MemorySecrets, Secret, SecretStore};

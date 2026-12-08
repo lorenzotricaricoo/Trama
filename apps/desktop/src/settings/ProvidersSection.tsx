@@ -30,6 +30,7 @@ import {
   type TaskModel,
 } from './api';
 import type { UpdateLibrary } from './SettingsScreen';
+import { ModelCheck } from './ModelCheck';
 import { ModelDialog, ProviderDialog } from './ProviderDialogs';
 import { ErrorText, OptionalNumber, ToggleRow } from './ui';
 import { Group, Row, SelectField } from '../ui/Fields';
@@ -108,7 +109,7 @@ export function ProvidersSection({ library, onLibrary }: Props) {
   return (
     <>
       <ProvidersGroup state={state} currency={library.currency} />
-      <TasksGroup state={state} />
+      <TasksGroup state={state} checkCurrency={library.currency} />
       <BudgetGroup
         library={library}
         budget={budget}
@@ -188,8 +189,17 @@ export function ProvidersGroup({
   );
 }
 
-/** The model chosen for each task: the summary and the curator's extraction. */
-export function TasksGroup({ state }: { state: ProvidersState }) {
+/**
+ * The model chosen for each task: the summary and the curator's extraction. With
+ * `checkCurrency` (Settings), each chosen model can be checked on invented texts (#375).
+ */
+export function TasksGroup({
+  state,
+  checkCurrency,
+}: {
+  state: ProvidersState;
+  checkCurrency?: string;
+}) {
   const { t } = useI18n();
   const { providers, tasks, setTasks } = state;
   const [taskError, setTaskError] = useState<string | null>(null);
@@ -268,6 +278,14 @@ export function TasksGroup({ state }: { state: ProvidersState }) {
                   onChange={(key) => void chooseTask(task, key)}
                 />
               </Row>
+              {choice && checkCurrency !== undefined && (
+                <ModelCheck
+                  task={task}
+                  modelKey={`${choice.providerId}${KEY_SEPARATOR}${choice.modelId}`}
+                  modelId={choice.modelId}
+                  currency={checkCurrency}
+                />
+              )}
               {task === 'extraction' && chosenModel?.calibrated === false && (
                 <p className="set-warn">
                   <WarningIcon aria-hidden />

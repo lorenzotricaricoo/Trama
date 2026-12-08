@@ -21,6 +21,19 @@ release ([releasing](docs/development/releasing.md)).
   yet, it says how the curator puts actions there, and points to your profile when you
   have not said who you are.
 
+- **Check this model** in Settings › Providers and models
+  ([#375](https://github.com/lorenzotricaricoo/Trama/issues/375)): beside each task's
+  model, a check sends a few short invented meetings that come with Trama through the
+  real steps of that task (for the curator: projects, extraction, filter and links to
+  earlier items; a summary; a page) and says whether the model is **good**, **usable with
+  a warning** or **not usable**, with the reasons in plain words: whether its answers had
+  the structure asked for and how they had to be asked, how many of its quotes were found
+  word for word, how many of the facts in the texts it found, how sure it was, how long
+  it took and what it cost. Before it starts it says what it sends and about what it
+  costs; it counts against the monthly budget like any call, and it can be cancelled.
+  For the curator it takes about ten calls; for a summary or a page, one. Nothing of your
+  library is sent, and the result is kept only while Trama is open.
+
 - Trama can be installed on Windows from an installer you build yourself
   ([#367](https://github.com/lorenzotricaricoo/Trama/issues/367)): `npm run bundle` in
   `apps/desktop` makes `Trama_<version>_x64-setup.exe`, which installs Trama for your user
