@@ -29,6 +29,12 @@ backup: 0.2.7 can no longer open it.
   conversations are kept, and you delete them from their row. Choose the model in Settings ›
   Providers and models, under *Answers*: your question and the passages found are sent to
   it.
+- A model for *Embeddings* in Settings › Providers and models
+  ([#432](https://github.com/lorenzotricaricoo/Trama/issues/432)), chosen like the others,
+  from a provider or on this computer. Settings checks it as soon as you choose it, with one
+  short invented text, and says whether it makes embeddings, or why not: the provider has
+  none, or the model is not an embedding model. The text of your library will be sent to
+  it to be indexed, and each question too.
 - Text files become notes, as Markdown files do
   ([#435](https://github.com/lorenzotricaricoo/Trama/issues/435)). Drop a `.txt` file (or
   a folder of them) on the window, or choose it with *Import notes…*, and the curator reads

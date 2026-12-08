@@ -481,6 +481,7 @@ macro_rules! commands {
             model_check::model_check_estimate,
             model_check::check_model,
             model_check::cancel_model_check,
+            model_check::check_embeddings,
             ask::ask_question,
             ask::cancel_question,
             ask::list_conversations,

@@ -7,8 +7,17 @@ import { cancelModelCheck, startModelCheck, useModelCheck } from './modelCheckSt
 import { ErrorText } from './ui';
 import './settings-model-check.css';
 
-/** How many invented texts a check of each task reads; answers have no check yet. */
-const TEXTS: Record<Task, number> = { extraction: 3, summary: 1, page_writing: 1, answers: 0 };
+/**
+ * How many invented texts a check of each task reads; answers have no check yet, and
+ * embeddings have their own (`EmbeddingsCheck`).
+ */
+const TEXTS: Record<Task, number> = {
+  extraction: 3,
+  summary: 1,
+  page_writing: 1,
+  answers: 0,
+  embeddings: 0,
+};
 
 interface Props {
   task: Task;

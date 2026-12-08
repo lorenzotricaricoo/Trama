@@ -364,6 +364,35 @@ pub async fn check_model(app: AppHandle, task: String) -> CommandResult<ModelChe
     .await
 }
 
+/// What the check of the model chosen for *Embeddings* found.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(test, derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct EmbeddingsCheckPayload {
+    /// The length of its vectors.
+    pub dimensions: u32,
+}
+
+/// Checks the model chosen for *Embeddings* by embedding one short invented text (#432),
+/// as Settings does when the model is chosen: it costs one small request, so nothing is
+/// estimated or asked first. Rejects with the provider's code: `no_embeddings` for a
+/// provider that does not make them with this model, `not_embedding_model` for a model
+/// that is not one, `no_model_for_task` without a model.
+#[tauri::command]
+#[cfg_attr(test, specta::specta)]
+pub async fn check_embeddings(app: AppHandle) -> CommandResult<EmbeddingsCheckPayload> {
+    blocking(app, move |app| {
+        let library = core(app)?.library.clone();
+        let check =
+            trama_core::providers::check_embeddings(&library, &Keychain, ClientConfig::default())
+                .map_err(|err| provider_code(&err))?;
+        Ok(EmbeddingsCheckPayload {
+            dimensions: check.dimensions,
+        })
+    })
+    .await
+}
+
 /// Stops the check of `task` before its next call; the call under way ends within the
 /// client's timeouts.
 #[tauri::command]
