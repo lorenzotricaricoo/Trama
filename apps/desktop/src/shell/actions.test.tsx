@@ -96,17 +96,25 @@ describe('createActionDispatcher', () => {
 });
 
 describe('enabledActions', () => {
-  it('disables Back without history', () => {
-    expect(enabledActions({ commandBarOpen: false, canGoBack: false })).toEqual(
+  it('disables Back without history and Forward without pages ahead', () => {
+    expect(
+      enabledActions({ commandBarOpen: false, canGoBack: false, canGoForward: false }),
+    ).toEqual(ACTION_IDS.filter((id) => id !== 'back' && id !== 'forward'));
+    expect(enabledActions({ commandBarOpen: false, canGoBack: true, canGoForward: false })).toEqual(
+      ACTION_IDS.filter((id) => id !== 'forward'),
+    );
+    expect(enabledActions({ commandBarOpen: false, canGoBack: false, canGoForward: true })).toEqual(
       ACTION_IDS.filter((id) => id !== 'back'),
     );
-    expect(enabledActions({ commandBarOpen: false, canGoBack: true })).toEqual(ACTION_IDS);
+    expect(enabledActions({ commandBarOpen: false, canGoBack: true, canGoForward: true })).toEqual(
+      ACTION_IDS,
+    );
   });
 
   it('keeps only the command bar actions while it is open', () => {
-    expect(enabledActions({ commandBarOpen: true, canGoBack: true }).sort()).toEqual(
-      ['commandBar', 'home', 'importNotes', 'newNote', 'settings', 'sources'].sort(),
-    );
+    expect(
+      enabledActions({ commandBarOpen: true, canGoBack: true, canGoForward: true }).sort(),
+    ).toEqual(['commandBar', 'home', 'importNotes', 'newNote', 'settings', 'sources'].sort());
   });
 });
 

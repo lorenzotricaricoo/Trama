@@ -167,6 +167,8 @@ export interface Navigation {
   entry: number;
   direction: Direction;
   canGoBack: boolean;
+  /** There is a page ahead: the user went back and has not gone anywhere new since. */
+  canGoForward: boolean;
   /**
    * Goes to a screen; for the note screen, to a note or (without an id) to a new one,
    * optionally at a passage; for the meeting screen, to a meeting, optionally at a moment
@@ -177,10 +179,13 @@ export interface Navigation {
   navigate: (screen: ScreenId, id?: string, at?: Place) => void;
   /**
    * After `removedId` was merged into `targetId` (a project or a person): opens the target
-   * and takes the page merged away out of the history, so Back does not open it.
+   * and takes the page merged away out of the history and of the pages ahead, so neither
+   * Back nor Forward opens it.
    */
   mergeTo: (screen: 'project' | 'people', removedId: string, targetId: string) => void;
   back: () => void;
+  /** Goes to the page Back came from. */
+  forward: () => void;
   /**
    * Records the section of Settings the user picked, in the entry on screen, without a
    * transition or a new step: Back from a page opened from there comes back to it.
@@ -206,7 +211,14 @@ interface Route {
 
 interface NavState extends Route {
   history: Route[];
+  /** The pages Back left, the nearest last; going anywhere new empties it, as in a browser. */
+  ahead: Route[];
   direction: Direction;
+}
+
+/** The page on screen, as the route to come back to. */
+function routeOf(current: Route): Route {
+  return { screen: current.screen, id: current.id, at: current.at, entry: current.entry };
 }
 
 let lastEntry = 0;
@@ -221,12 +233,38 @@ function towards(from: ScreenId, to: ScreenId): Direction {
   return order(to) >= order(from) ? 'down' : 'up';
 }
 
-/** The current screen and the history behind the Back button. */
+/**
+ * The routes (oldest first) without the pages merged away. Two pages the removed one
+ * separated, now side by side, are one step when they are the same page at the same place;
+ * two moments of a meeting, one after the other, stay two steps. `anchor` is the page the
+ * routes follow, when they do not start the list.
+ */
+function withoutMerged(
+  routes: readonly Route[],
+  removed: (route: Route) => boolean,
+  anchor?: Route,
+): Route[] {
+  const kept: Route[] = [];
+  let skipped = false;
+  for (const route of routes) {
+    if (removed(route)) {
+      skipped = true;
+      continue;
+    }
+    const last = kept.at(-1) ?? anchor;
+    if (!(skipped && last && samePlace(last, route))) kept.push(route);
+    skipped = false;
+  }
+  return kept;
+}
+
+/** The current screen, the history behind the Back button and the pages ahead of it. */
 export function useNavigation(initial: ScreenId = 'home'): Navigation {
   const [state, setState] = useState<NavState>(() => ({
     screen: initial,
     entry: nextEntry(),
     history: [],
+    ahead: [],
     direction: 'down',
   }));
 
@@ -236,18 +274,14 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
       if (current.screen === screen && current.id === id && at === undefined) return current;
       // Settings already at that section stays as it is: no second step for Back.
       if (screen === 'settings' && samePlace(current, { screen, id, at, entry: 0 })) return current;
-      const route: Route = {
-        screen: current.screen,
-        id: current.id,
-        at: current.at,
-        entry: current.entry,
-      };
+      const route = routeOf(current);
       return {
         screen,
         id,
         at,
         entry: nextEntry(),
         history: [...current.history, route].slice(-MAX_HISTORY),
+        ahead: [],
         direction: towards(current.screen, screen),
       };
     });
@@ -261,7 +295,22 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
         : {
             ...previous,
             history: current.history.slice(0, -1),
+            ahead: [...current.ahead, routeOf(current)].slice(-MAX_HISTORY),
             direction: towards(current.screen, previous.screen),
+          };
+    });
+  }, []);
+
+  const forward = useCallback(() => {
+    setState((current) => {
+      const next = current.ahead.at(-1);
+      return next === undefined
+        ? current
+        : {
+            ...next,
+            history: [...current.history, routeOf(current)].slice(-MAX_HISTORY),
+            ahead: current.ahead.slice(0, -1),
+            direction: towards(current.screen, next.screen),
           };
     });
   }, []);
@@ -270,37 +319,32 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     (screen: 'project' | 'people', removedId: string, targetId: string) => {
       setState((current) => {
         const removed = (route: Route) => route.screen === screen && route.id === removedId;
-        // The page merged away no longer exists: Back skips it. Two pages it separated, now
-        // side by side, are one step when they are the same page at the same place; two
-        // moments of a meeting, one after the other, stay two steps.
-        const history: Route[] = [];
-        let skipped = false;
-        for (const route of current.history) {
-          if (removed(route)) {
-            skipped = true;
-            continue;
-          }
-          const last = history.at(-1);
-          if (!(skipped && last && samePlace(last, route))) history.push(route);
-          skipped = false;
-        }
+        // The page merged away no longer exists: Back and Forward skip it.
+        const history = withoutMerged(current.history, removed);
+        // A skip at the end of the history also separates it from the page on screen.
+        const lastSkipped = current.history.length > 0 && removed(current.history.at(-1)!);
         // People opened from the sidebar has no id: it shows the first person of the list,
         // who may be the one merged away. The target takes its place there too.
         const onMerged =
           removed(current) || (current.screen === screen && current.id === undefined);
+        // The pages ahead, in the order they were visited, without the one merged away.
+        const ahead = (anchor: Route) =>
+          withoutMerged([...current.ahead].reverse(), removed, anchor).reverse();
         if (!onMerged) {
           // The merge ended after the user went to another page: it stays on screen, and
-          // Back does not show it twice in a row.
+          // neither Back nor Forward shows it twice in a row.
           const last = history.at(-1);
-          if (skipped && last && samePlace(last, current)) history.pop();
-          return { ...current, history };
+          if (lastSkipped && last && samePlace(last, current)) history.pop();
+          return { ...current, history, ahead: ahead(routeOf(current)) };
         }
         // The page on screen is the one merged away: the target takes its place, and Back
         // does not show the target again right behind it, at any of its items.
         const target: Route = { screen, id: targetId, entry: nextEntry() };
         const last = history.at(-1);
         if (last?.screen === screen && last.id === targetId) history.pop();
-        return { ...target, history, direction: towards(current.screen, screen) };
+        const after = ahead(target);
+        if (after.at(-1)?.screen === screen && after.at(-1)?.id === targetId) after.pop();
+        return { ...target, history, ahead: after, direction: towards(current.screen, screen) };
       });
     },
     [],
@@ -315,7 +359,11 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
   const setNoteId = useCallback((entry: number, noteId: string) => {
     const update = <T extends Route>(route: T): T =>
       route.entry === entry && route.screen === 'note' ? { ...route, id: noteId } : route;
-    setState((current) => ({ ...update(current), history: current.history.map(update) }));
+    setState((current) => ({
+      ...update(current),
+      history: current.history.map(update),
+      ahead: current.ahead.map(update),
+    }));
   }, []);
 
   return {
@@ -350,9 +398,11 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     entry: state.entry,
     direction: state.direction,
     canGoBack: state.history.length > 0,
+    canGoForward: state.ahead.length > 0,
     navigate,
     mergeTo,
     back,
+    forward,
     setSettingsSection,
     setNoteId,
   };

@@ -12,6 +12,7 @@ export { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGl
 export { RecordIcon } from '@phosphor-icons/react/dist/csr/Record';
 export { SidebarSimpleIcon } from '@phosphor-icons/react/dist/csr/SidebarSimple';
 export { StackIcon } from '@phosphor-icons/react/dist/csr/Stack';
+export { ArrowBendUpRightIcon } from '@phosphor-icons/react/dist/csr/ArrowBendUpRight';
 export { ArrowBendUpLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowBendUpLeft';
 export { InfoIcon } from '@phosphor-icons/react/dist/csr/Info';
 export { XIcon } from '@phosphor-icons/react/dist/csr/X';

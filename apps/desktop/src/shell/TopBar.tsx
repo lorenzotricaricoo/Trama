@@ -5,7 +5,7 @@ import type { CuratorBacklog } from '../jobs/useCuratorBacklog';
 import type { Job } from '../jobs/useJobs';
 import { Hint } from '../ui/Hint';
 import { IconButton } from '../ui/IconButton';
-import { CaretLeftIcon } from '../ui/icons';
+import { CaretLeftIcon, CaretRightIcon } from '../ui/icons';
 import { JobIndicator } from './JobIndicator';
 import { SHORTCUTS } from './shortcuts';
 
@@ -13,6 +13,8 @@ interface TopBarProps {
   title: string;
   canGoBack: boolean;
   onBack: () => void;
+  canGoForward: boolean;
+  onForward: () => void;
   jobs: readonly Job[];
   /** The curator's backlog of sources from before it, counted in the indicator. */
   backlog?: CuratorBacklog | null;
@@ -26,11 +28,13 @@ interface TopBarProps {
   onShowRecording: () => void;
 }
 
-/** Bar at the top of the sheet: Back, where you are, background work. It also moves the window. */
+/** Bar at the top of the sheet: Back and Forward, where you are, background work. It also moves the window. */
 export function TopBar({
   title,
   canGoBack,
   onBack,
+  canGoForward,
+  onForward,
   jobs,
   backlog = null,
   backlogFailed = false,
@@ -51,6 +55,16 @@ export function TopBar({
           aria-disabled={canGoBack ? undefined : true}
           onPress={() => {
             if (canGoBack) onBack();
+          }}
+        />
+      </Hint>
+      <Hint label={t('forward')} shortcut={SHORTCUTS.forward.label} placement="bottom">
+        <IconButton
+          icon={CaretRightIcon}
+          label={t('forward')}
+          aria-disabled={canGoForward ? undefined : true}
+          onPress={() => {
+            if (canGoForward) onForward();
           }}
         />
       </Hint>

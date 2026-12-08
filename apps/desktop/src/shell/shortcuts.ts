@@ -5,7 +5,14 @@ import { keyCombo, MODIFIER_ORDER, type Modifier } from './keyLabels';
 
 /** Keyboard shortcuts of the shell. Labels are key names, which are not translated. */
 export type ShortcutId =
-  'commandBar' | 'toggleSidebar' | 'settings' | 'back' | 'record' | 'newNote' | 'importNotes';
+  | 'commandBar'
+  | 'toggleSidebar'
+  | 'settings'
+  | 'back'
+  | 'forward'
+  | 'record'
+  | 'newNote'
+  | 'importNotes';
 
 interface Shortcut {
   /** Shown in hint chips. */
@@ -57,6 +64,21 @@ function shortcut(key: string, matches: Shortcut['matches'], ...more: Modifier[]
   };
 }
 
+/**
+ * ⌥← and ⌥→ outside macOS, where they are Back and Forward in every browser. On macOS ⌥← moves
+ * the cursor by a word, so the pair there is only ⌘[ and ⌘].
+ */
+function altArrow(event: KeyboardEvent, key: 'ArrowLeft' | 'ArrowRight'): boolean {
+  return (
+    !onMac() &&
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    event.key === key
+  );
+}
+
 export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   commandBar: shortcut('K', (e) => modPressed(e) && !e.altKey && e.key.toLowerCase() === 'k'),
   toggleSidebar: shortcut(
@@ -67,7 +89,16 @@ export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   back: shortcut(
     '[',
     // The physical key too: on some layouts (Italian) [ needs ⌥.
-    (e) => modPressed(e) && !e.altKey && (e.key === '[' || e.code === 'BracketLeft'),
+    (e) =>
+      (modPressed(e) && !e.altKey && (e.key === '[' || e.code === 'BracketLeft')) ||
+      altArrow(e, 'ArrowLeft'),
+  ),
+  forward: shortcut(
+    ']',
+    // The physical key too, as for Back: on some layouts ] needs ⌥.
+    (e) =>
+      (modPressed(e) && !e.altKey && (e.key === ']' || e.code === 'BracketRight')) ||
+      altArrow(e, 'ArrowRight'),
   ),
   record: shortcut(
     'R',
@@ -97,7 +128,7 @@ export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   ),
 };
 
-/** Text fields where ⌘[ keeps its editing meaning. */
+/** Text fields where ⌘[ and ⌘] keep their editing meaning (indenting). */
 function isTextField(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -133,7 +164,7 @@ export function useShortcuts(
       // Keys pressed while composing (accents, IME) belong to the text being typed.
       if (event.defaultPrevented || event.repeat || event.isComposing) return;
       if (allowed && !allowed.includes(id)) return;
-      if (id === 'back' && isTextField(event.target)) return;
+      if ((id === 'back' || id === 'forward') && isTextField(event.target)) return;
       event.preventDefault();
       current[id]();
     };

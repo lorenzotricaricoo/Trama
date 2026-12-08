@@ -105,6 +105,7 @@ record-error-generic = The recording failed ({ $code }).
 ## Top bar and notices
 
 back = Back
+forward = Forward
 notice-close = Close
 job-transcribe = Transcribing
 job-summarize = Summarizing

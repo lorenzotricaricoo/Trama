@@ -118,3 +118,94 @@ describe('navigation after a merge', () => {
     expect(result.current.screen).toBe('home');
   });
 });
+
+describe('going forward', () => {
+  it('returns to the page Back left, and only then', () => {
+    const { result } = renderHook(() => useNavigation());
+    expect(result.current.canGoForward).toBe(false);
+    act(() => result.current.navigate('sources'));
+    act(() => result.current.navigate('project', 'atlas'));
+    act(() => result.current.back());
+    expect(result.current.screen).toBe('sources');
+    expect(result.current.canGoForward).toBe(true);
+    act(() => result.current.forward());
+    expect(result.current.screen).toBe('project');
+    expect(result.current.projectId).toBe('atlas');
+    expect(result.current.canGoForward).toBe(false);
+    // Back again still works, and nothing is ahead of the newest page.
+    act(() => result.current.forward());
+    expect(result.current.projectId).toBe('atlas');
+    act(() => result.current.back());
+    act(() => result.current.back());
+    expect(result.current.screen).toBe('home');
+    act(() => result.current.forward());
+    act(() => result.current.forward());
+    expect(result.current.projectId).toBe('atlas');
+  });
+
+  it('drops the pages ahead when the user goes somewhere new', () => {
+    const { result } = renderHook(() => useNavigation());
+    act(() => result.current.navigate('sources'));
+    act(() => result.current.navigate('people', 'giulia'));
+    act(() => result.current.back());
+    expect(result.current.canGoForward).toBe(true);
+    act(() => result.current.navigate('projects'));
+    expect(result.current.canGoForward).toBe(false);
+    act(() => result.current.forward());
+    expect(result.current.screen).toBe('projects');
+  });
+
+  it('keeps the pages ahead when Settings is opened at the section it is at', () => {
+    const { result } = renderHook(() => useNavigation('settings'));
+    act(() => result.current.navigate('sources'));
+    act(() => result.current.back());
+    act(() => result.current.navigate('settings'));
+    expect(result.current.canGoForward).toBe(true);
+  });
+
+  it('takes a page merged away out of the pages ahead', () => {
+    const { result } = renderHook(() => useNavigation());
+    act(() => result.current.navigate('project', 'atlas'));
+    act(() => result.current.navigate('sources'));
+    act(() => result.current.navigate('project', 'atlas'));
+    act(() => result.current.navigate('people', 'giulia'));
+    act(() => result.current.back());
+    act(() => result.current.back());
+    act(() => result.current.back());
+    expect(result.current.projectId).toBe('atlas');
+    act(() => result.current.mergeTo('project', 'atlas', 'hosting'));
+    expect(result.current.projectId).toBe('hosting');
+    // Ahead: Sources, the merged project, People. Forward skips the project.
+    act(() => result.current.forward());
+    expect(result.current.screen).toBe('sources');
+    act(() => result.current.forward());
+    expect(result.current.screen).toBe('people');
+    expect(result.current.canGoForward).toBe(false);
+  });
+
+  it('does not show the page on screen twice in a row after the one between is gone', () => {
+    const { result } = renderHook(() => useNavigation());
+    act(() => result.current.navigate('sources'));
+    act(() => result.current.navigate('project', 'atlas'));
+    act(() => result.current.navigate('sources'));
+    act(() => result.current.back());
+    act(() => result.current.back());
+    expect(result.current.screen).toBe('sources');
+    act(() => result.current.mergeTo('project', 'atlas', 'hosting'));
+    expect(result.current.screen).toBe('sources');
+    act(() => result.current.forward());
+    expect(result.current.screen).not.toBe('project');
+    expect(result.current.canGoForward).toBe(false);
+  });
+
+  it('does not go forward to the target a merge opened', () => {
+    const { result } = renderHook(() => useNavigation());
+    act(() => result.current.navigate('project', 'atlas'));
+    act(() => result.current.navigate('project', 'hosting'));
+    act(() => result.current.back());
+    expect(result.current.projectId).toBe('atlas');
+    act(() => result.current.mergeTo('project', 'atlas', 'hosting'));
+    expect(result.current.projectId).toBe('hosting');
+    expect(result.current.canGoForward).toBe(false);
+  });
+});
