@@ -223,6 +223,83 @@ fail, and `trama-mcp` trusted any socket the file named.
 Still open in the prototype: the toggle in Settings (the setting exists, off, with its
 command), the binary inside the `.app` bundle, the named pipe on Windows.
 
+### The Windows transport (8 December 2026)
+
+On Windows the local API is **a TCP port on `127.0.0.1` with a token**, not the named pipe
+that [ADR 0007](0007-tech-stack.md) names and the decision above expects, and not the
+"never on TCP" of *Who can connect*, which still holds on macOS and Linux
+([#378](https://github.com/lorenzotricaricoo/Trama/issues/378)). Everything else is the
+same: off by default, the same requests and answers (`serve_connection`), the 64 KB line,
+8 connections at once, 30 seconds of idle, `api.json` in the library folder removed when
+the listener stops and at the next start after a crash, and the listener stopped while
+*Delete the library* works on the folder.
+
+**Why not the named pipe.** A pipe only the user can open needs a security descriptor
+passed to `CreateNamedPipeW` (with `PIPE_REJECT_REMOTE_CLIENTS`), the handles wrapped into
+the standard library's types, and on the client the pipe's owner read with
+`GetSecurityInfo`: tens of lines of foreign calls, all `unsafe`, which the workspace
+denies except for a handful of justified lines. Nothing maintained in the tree does it for
+blocking threads: `windows` and `windows-sys` are bindings (every call still `unsafe`),
+`interprocess` is not in the tree, and Tokio's named pipes need its runtime and still take
+the security attributes through an `unsafe` function. The port needs only the standard
+library.
+
+**Who can connect.**
+
+- The app listens on `127.0.0.1` with a port the system chooses, never on another address:
+  no other computer can reach it. It also checks that each connection comes from the
+  loopback address.
+- Any program of any user of the computer can open a connection to the port, so the port
+  alone admits no one. At each start the app makes two secrets of 256 random bits from
+  the system's random source (`getrandom`): the **token** and the **proof**, written in
+  `api.json` as `{"v": 1, "tcp": "127.0.0.1:<port>", "token": …, "proof": …, "pid": …}`.
+  A connection must send the token as its first line; the app compares it in a time that
+  does not depend on where it differs and, when it is wrong, too long or missing within
+  the idle time, closes the connection without a word. Only then does the app answer with
+  the proof, and only then does it read requests. The secrets travel in clear over the
+  loopback interface, which only the computer's own programs see; another account cannot
+  bind the same address and port while Trama's listener holds them (Windows' rules for
+  shared ports), so it cannot sit between the two.
+- No other user of the computer can read `api.json`: the app creates it anew and empty
+  (a file left there is removed, never reused), removes the rights it inherits from the
+  folder and gives the user full control
+  (`icacls /inheritance:r /grant:r *<the user's SID>:F`, the system's own tool by its
+  full path, the SID from `whoami /user`), and only then writes the secrets into it. In
+  an ordinary folder the user's rule is then the only one, `D:PAI(A;;FA;;;<SID>)`. In a
+  folder that passes no rights on, Windows gives a new file the rights of the program
+  that made it, which also name the system and the administrators or the user's own
+  session: those rules stay. A test reads the rights back (`icacls /save`) and accepts
+  nothing inherited and no one else.
+  Where a file cannot have rights of its own (a FAT drive, some network shares) this
+  fails and the setting stays off: the API does not start with secrets others could read.
+  Administrators and the system can read any file of the user; on macOS root can open the
+  socket too. A process of the same user can read `api.json`, as on macOS it can open the
+  socket: the API protects the library from other users and other computers, not from
+  the user's own programs.
+
+**How `trama-mcp` knows it is Trama.** It reads `api.json` from the library folder it
+finds as on macOS. It refuses (*cannot be trusted*, no request sent) a file that is not a
+plain file, an address that is not a loopback one, or secrets that are not 64 hexadecimal
+digits or are the same. It connects, sends the token, and sends its request only after
+the app answers with the proof of the file, compared in constant time. A program that took
+the port after Trama quit cannot give the proof, because it cannot read the file; it only
+learns a token that no running Trama accepts, since every start makes new ones. A
+connection closed before the proof (a file left by a crash, an earlier run) answers "not
+running". Windows connects to a port of `127.0.0.1` that nobody listens on only after
+about two seconds, so after a crash each call takes that long to say Trama is not running.
+
+**`v` stays 1.** It is the version of the requests, which have not changed. The transport
+is said by which field is there, `socket` or `tcp`: a client that knows only the socket
+(every `trama-mcp` before this one) finds no `socket` in a Windows file and answers "not
+running" without connecting, and the Windows client answers the same for a Unix file. A
+test checks both.
+
+**Keeping the computer awake.** In the same change, Windows does not idle-sleep while
+Trama records or a meeting is transcribed or summarized: a thread of the app holds
+`SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` and gives it back when
+nothing needs it (one `unsafe` call, documented). It is a thread, not a process, so
+it ends with the app, crash included; on macOS `caffeinate -w` is unchanged.
+
 ## Alternatives considered
 
 - **`trama-mcp` opens the database read-only** (SQLite in WAL mode allows it): works with

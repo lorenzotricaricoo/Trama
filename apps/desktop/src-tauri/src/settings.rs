@@ -302,8 +302,8 @@ pub fn set_agents_read_library<R: Runtime>(
     settings: State<'_, Settings>,
     enabled: bool,
 ) -> CommandResult<()> {
-    // No local API here yet (a named pipe on Windows): nothing would answer.
-    #[cfg(not(unix))]
+    // No local API on this system: nothing would answer.
+    #[cfg(not(any(unix, windows)))]
     if enabled {
         let _ = app;
         return Err(CommandError::new(LOCAL_API_FAILED));
@@ -312,7 +312,7 @@ pub fn set_agents_read_library<R: Runtime>(
         config.agents_read_library = enabled;
         Ok(())
     })?;
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     crate::local_api::apply_or_turn_off(&app).map_err(|_| CommandError::new(LOCAL_API_FAILED))?;
     Ok(())
 }

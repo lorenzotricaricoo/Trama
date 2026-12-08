@@ -116,7 +116,7 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 | Platform | Status |
 |----------|--------|
 | macOS    | **0.2.7** — macOS 14.2 or later, Apple silicon |
-| Windows  | An installer you build yourself ([Windows](#windows)), no published release yet. Recording and provider keys work; Claude cannot read the library there yet |
+| Windows  | An installer you build yourself ([Windows](#windows)), no published release yet. Recording, provider keys and "Claude can read it" work |
 
 Phase 3 has started: since 0.2.7 Claude can read the library through MCP. What is in
 progress, what comes next and in what order is in the [roadmap](ROADMAP.md).
@@ -185,8 +185,10 @@ update, run the new installer over the old one. To uninstall, use *Settings › 
 Installed apps*; leave *Delete the application data* unchecked, or the uninstaller
 deletes that folder too, library included.
 
-What Windows does not have yet: Claude cannot read the library through MCP (the
-*Claude (MCP)* section of Settings is not shown).
+Claude reads the library on Windows as on the Mac: *Settings › Claude (MCP)* turns it on
+and gives the line that adds `trama-mcp.exe` to Claude Code. There the connection is a
+port of this computer only, guarded by a secret that only your user can read
+([MCP server](docs/development/mcp.md#on-windows)).
 
 ## Development
 

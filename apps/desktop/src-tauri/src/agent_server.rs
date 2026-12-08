@@ -34,17 +34,17 @@ pub struct AgentServerPayload {
     pub library: Option<String>,
 }
 
-/// Where `trama-mcp` is and which library it must be told about. `None` where the local
-/// API does not exist yet (Windows, where it will be a named pipe): the bundle ships
-/// `trama-mcp.exe` there too, but every tool would answer that Trama is not running, so
-/// Settings offers nothing.
+/// Where `trama-mcp` is and which library it must be told about: on macOS and Linux (a
+/// Unix socket) and on Windows (a loopback port, `local_api`). `None` on a system without
+/// a local API, where every tool would answer that Trama is not running, so Settings
+/// offers nothing. The frontend quotes the path for the system's shell.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub fn agent_server<R: Runtime>(
     app: AppHandle<R>,
     settings: State<'_, Settings>,
 ) -> Option<AgentServerPayload> {
-    if !cfg!(unix) {
+    if !cfg!(any(unix, windows)) {
         return None;
     }
     let command = tauri::utils::platform::current_exe()

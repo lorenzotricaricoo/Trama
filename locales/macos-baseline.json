@@ -184,6 +184,18 @@
         "text": "No audio from the others: check the System Audio Recording permission in System Settings."
       }
     ],
+    "settings-agents-add-desc": [
+      {
+        "args": {},
+        "text": "Run this line in Terminal to add Trama to Claude Code. Other MCP clients take the same path as the command to start."
+      }
+    ],
+    "settings-agents-copied": [
+      {
+        "args": {},
+        "text": "Copied. Paste it in Terminal."
+      }
+    ],
     "settings-agents-read-desc": [
       {
         "args": {},
@@ -668,6 +680,18 @@
       {
         "args": {},
         "text": "Nessun audio dagli altri: controlla il permesso «Registrazione audio di sistema» in Impostazioni di sistema."
+      }
+    ],
+    "settings-agents-add-desc": [
+      {
+        "args": {},
+        "text": "Esegui questa riga nel Terminale per aggiungere Trama a Claude Code. Gli altri client MCP usano lo stesso percorso come comando da avviare."
+      }
+    ],
+    "settings-agents-copied": [
+      {
+        "args": {},
+        "text": "Copiata. Incollala nel Terminale."
       }
     ],
     "settings-agents-read-desc": [

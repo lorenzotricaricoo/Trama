@@ -33,6 +33,11 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # tree through Tauri; keep it on the minor Tauri uses, or `tray.rs` stops compiling.
 tray-icon = { version = "0.27", default-features = false }
 
+# Keeps Windows from idle sleep while Trama records or works (see `activity.rs`). Already in
+# the tree through Tauri's dependencies.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+
 [lints]
 workspace = true
 

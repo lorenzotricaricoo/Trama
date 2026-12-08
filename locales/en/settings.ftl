@@ -511,10 +511,16 @@ settings-agents-read-desc = { $platform ->
    *[other] Off until you turn it on. Trama answers only agents on this Mac, through a private connection that never goes on the network, and only while it is open.
 }
 settings-group-agents-add = Add Trama to a client
-settings-agents-add-desc = Run this line in Terminal to add Trama to Claude Code. Other MCP clients take the same path as the command to start.
+settings-agents-add-desc = { $platform ->
+    [windows] Run this line in a terminal to add Trama to Claude Code. Other MCP clients take the same path as the command to start.
+   *[other] Run this line in Terminal to add Trama to Claude Code. Other MCP clients take the same path as the command to start.
+}
 settings-agents-line = Line that adds Trama to Claude Code
 settings-agents-copy = Copy
-settings-agents-copied = Copied. Paste it in Terminal.
+settings-agents-copied = { $platform ->
+    [windows] Copied. Paste it in a terminal.
+   *[other] Copied. Paste it in Terminal.
+}
 settings-agents-copy-failed = Couldn't copy the line. Select it and copy it by hand.
 settings-agents-library-named = The line names this library, because the server wouldn't find it by itself.
 settings-agents-no-server = This build of Trama has no trama-mcp next to it. Build it with cargo build -p trama-mcp, or use the app made by npm run bundle.

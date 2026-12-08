@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
+import { platform, type Platform } from '../platform';
 import { Group } from '../ui/Fields';
 import { CheckIcon, CodeIcon, WarningIcon } from '../ui/icons';
 import { api, errorCode, type AgentServer, type AppSettings } from './api';
@@ -20,12 +21,28 @@ export function shellQuote(word: string): string {
 }
 
 /**
- * The line that adds `trama-mcp` to Claude Code, with the library when the server would
- * not find it by itself (docs/development/mcp.md).
+ * One word for PowerShell or the Command Prompt on Windows: as it is when it holds only
+ * characters neither reads as syntax, otherwise in double quotes, which both read the same
+ * way for a path (a Windows path never holds `"`). PowerShell would still expand a `$` in
+ * a folder's name; Trama's own folders have none.
  */
-export function addServerLine(server: AgentServer & { command: string }): string {
-  const env = server.library === null ? [] : ['-e', shellQuote(`TRAMA_LIBRARY=${server.library}`)];
-  return ['claude', 'mcp', 'add', SERVER_NAME, ...env, '--', shellQuote(server.command)].join(' ');
+export function windowsQuote(word: string): string {
+  if (/^[A-Za-z0-9_@+=:,./\\-]+$/.test(word)) return word;
+  return `"${word}"`;
+}
+
+/**
+ * The line that adds `trama-mcp` to Claude Code, with the library when the server would
+ * not find it by itself (docs/development/mcp.md), quoted for the shell of `system`: a
+ * POSIX shell, or on Windows PowerShell and the Command Prompt alike.
+ */
+export function addServerLine(
+  server: AgentServer & { command: string },
+  system: Platform = platform(),
+): string {
+  const quote = system === 'windows' ? windowsQuote : shellQuote;
+  const env = server.library === null ? [] : ['-e', quote(`TRAMA_LIBRARY=${server.library}`)];
+  return ['claude', 'mcp', 'add', SERVER_NAME, ...env, '--', quote(server.command)].join(' ');
 }
 
 interface Props {
