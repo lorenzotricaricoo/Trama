@@ -60,6 +60,8 @@ fakeCore(
       case 'assign_source_project':
       case 'unassign_source_project':
         return Promise.resolve('change-1');
+      case 'update_item':
+        return Promise.resolve('change-fix');
       default:
         return unexpected(cmd);
     }
@@ -185,6 +187,32 @@ describe('Note page: the curator (phase 2)', () => {
       expect(view.state.sliceDoc(from, to)).toBe(QUOTE);
     });
     expect(view.hasFocus).toBe(true);
+  });
+
+  it('corrects a decision from the tile’s menu, and keeps its passage', async () => {
+    core.knowledge = knowledge();
+    const { user, onNotice } = show();
+    const column = await aside();
+    const extracted = within(column).getByRole('region', { name: 'Extracted by the curator' });
+    await user.click(
+      within(extracted).getByRole('button', {
+        name: 'More on “Sign-in only through the company SSO”',
+      }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Edit text' }));
+    const field = screen.getByRole('textbox', { name: 'Text of the item' });
+    await user.clear(field);
+    await user.type(field, 'Sign-in through the SSO{Enter}');
+    await waitFor(() =>
+      expect(commands('update_item')[0]?.args).toEqual({
+        id: 'i1',
+        correction: { field: 'text', text: 'Sign-in through the SSO' },
+      }),
+    );
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith('Text changed', expect.anything()));
+    expect(
+      within(extracted).getByRole('button', { name: `Open the passage “${QUOTE}”` }),
+    ).toBeInTheDocument();
   });
 
   it('selects the passage of a note imported with Windows line ends', async () => {

@@ -23,6 +23,8 @@ const core = {
   meetingError: null as string | null,
   /** `cancel_job` fails while set. */
   cancelFails: false,
+  /** The code `update_item` is refused with, when set. */
+  refuseCorrection: null as string | null,
 };
 
 const MEETING_ID = 'meeting-1';
@@ -80,6 +82,12 @@ fakeCore(core, (cmd, args) => {
     case 'assign_source_project':
     case 'unassign_source_project':
       return Promise.resolve('change-1');
+    case 'set_action_closed':
+      return Promise.resolve('change-closed');
+    case 'update_item':
+      return core.refuseCorrection
+        ? Promise.reject(core.refuseCorrection)
+        : Promise.resolve('change-fix');
     case 'undo_change':
       return Promise.resolve(null);
     default:
@@ -143,6 +151,7 @@ beforeEach(() => {
   core.notes = [];
   core.knowledge = null;
   core.knowledgeFails = false;
+  core.refuseCorrection = null;
   core.meetingError = null;
   core.cancelFails = false;
   HTMLMediaElement.prototype.play = vi.fn(() => Promise.resolve());
@@ -594,11 +603,110 @@ describe('Meeting page: the curator (phase 2)', () => {
     const { user } = showLinked();
     const aside = await screen.findByRole('complementary', { name: /curator.s work/ });
     const extracted = within(aside).getByRole('region', { name: 'Extracted by the curator' });
-    expect(within(extracted).getByText('Action · Giulia Rossi')).toBeInTheDocument();
+    expect(within(extracted).getByText('Action')).toBeInTheDocument();
+    expect(within(extracted).getByText('Giulia Rossi')).toBeInTheDocument();
     expect(within(extracted).getByText(/Send the test keys by Friday/)).toBeInTheDocument();
     await user.click(within(extracted).getByRole('button', { name: 'Go to 00:09' }));
     const line = screen.getByText('OAuth it is', { selector: '.mt-text' }).closest('li');
     expect(line).toHaveAttribute('data-flash');
+  });
+
+  it('closes an action from the tile, with Undo, and opens it again', async () => {
+    core.knowledge = knowledge();
+    const { user, onNotice } = showLinked();
+    const extracted = await screen.findByRole('region', { name: 'Extracted by the curator' });
+    const box = await within(extracted).findByRole('checkbox', {
+      name: 'Closed: Send the test keys by Friday',
+    });
+    await user.click(box);
+    await waitFor(() =>
+      expect(commands('set_action_closed')[0]?.args).toEqual({ id: 'i1', closed: true }),
+    );
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith('Action closed by you', expect.anything()),
+    );
+    const [, undo] = onNotice.mock.calls.at(-1) as [string, { run: () => void }];
+    undo.run();
+    await waitFor(() =>
+      expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'change-closed' }),
+    );
+  });
+
+  it('corrects an item from its menu, with Undo, and shows a refusal', async () => {
+    core.knowledge = knowledge({
+      items: [
+        ...knowledge().items,
+        {
+          ...knowledge().items[0]!,
+          id: 'i2',
+          kind: 'decision',
+          text: 'Use OAuth with the company provider',
+          ownerId: null,
+        },
+      ],
+    });
+    const { user, onNotice } = showLinked();
+    const extracted = await screen.findByRole('region', { name: 'Extracted by the curator' });
+    // A decision has the menu too, without the owner and the due date of an action.
+    await user.click(
+      await within(extracted).findByRole('button', {
+        name: 'More on “Use OAuth with the company provider”',
+      }),
+    );
+    expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual([
+      'Edit text',
+      'Move to project…',
+    ]);
+    await user.keyboard('{Escape}');
+
+    await user.click(
+      within(extracted).getByRole('button', { name: 'More on “Send the test keys by Friday”' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Edit text' }));
+    const field = screen.getByRole('textbox', { name: 'Text of the item' });
+    await user.clear(field);
+    await user.type(field, 'Send the keys on Monday{Enter}');
+    await waitFor(() =>
+      expect(commands('update_item')[0]?.args).toEqual({
+        id: 'i1',
+        correction: { field: 'text', text: 'Send the keys on Monday' },
+      }),
+    );
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith('Text changed', expect.anything()));
+    const [, undo] = onNotice.mock.calls.at(-1) as [string, { run: () => void }];
+    undo.run();
+    await waitFor(() =>
+      expect(commands('undo_change')[0]?.args).toEqual({ changeId: 'change-fix' }),
+    );
+
+    core.refuseCorrection = 'item_not_found';
+    await user.click(
+      within(extracted).getByRole('button', { name: 'More on “Send the test keys by Friday”' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Edit text' }));
+    const again = screen.getByRole('textbox', { name: 'Text of the item' });
+    await user.clear(again);
+    await user.type(again, 'Another text{Enter}');
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith('This item is no longer there.'));
+  });
+
+  it('keeps a closed action and a less certain one as the project page shows them', async () => {
+    const [first] = knowledge().items;
+    core.knowledge = knowledge({
+      items: [
+        { ...first!, state: 'done', closedBy: 'user' },
+        { ...first!, id: 'i3', text: 'Maybe call the vendor', confident: false },
+      ],
+    });
+    showLinked();
+    const extracted = await screen.findByRole('region', { name: 'Extracted by the curator' });
+    const closed = (await within(extracted).findByText('Send the test keys by Friday')).closest(
+      'li',
+    );
+    expect(closed).toHaveAttribute('data-closed');
+    expect(within(closed!).getByText('closed by you')).toBeInTheDocument();
+    const unsure = within(extracted).getByText('Maybe call the vendor').closest('li');
+    expect(unsure).toHaveAttribute('data-unsure');
   });
 
   it('says quietly that the curator waits for a model', async () => {

@@ -157,6 +157,11 @@ release ([releasing](docs/development/releasing.md)).
   and while the curator waits for a model ("Curator paused: no model chosen") it opens
   Providers and models.
 
+- On a meeting or a note, the list of what the curator found can be closed and corrected
+  where it is: tick an action as done, and change any item's text, an action's owner and
+  due date, or its project, from the "…" menu, each with *Undo*. The quote and its jump to
+  the moment in the transcript stay on the row.
+
 - Shortcuts and the window frame now fit the system
   ([#355](https://github.com/lorenzotricaricoo/Trama/issues/355)). On Windows, hints name
   the keys as Windows does ("Ctrl+K", "Ctrl+Alt+R", "Win") instead of the Mac symbols; the

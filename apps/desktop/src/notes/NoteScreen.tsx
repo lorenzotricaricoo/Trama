@@ -531,7 +531,12 @@ export default function NoteScreen({
             {knowledge.failed ? (
               <ExtractedFailed onRetry={knowledge.retry} />
             ) : (
-              <ExtractedTile knowledge={knowledge.knowledge} onCite={cite} kind="note" />
+              <ExtractedTile
+                knowledge={knowledge.knowledge}
+                onCite={cite}
+                onNotice={onNotice}
+                kind="note"
+              />
             )}
             <LinksTile
               sourceId={sourceId}

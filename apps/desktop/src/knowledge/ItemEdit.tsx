@@ -306,15 +306,18 @@ export function ItemRow({
   meta,
   cites,
   edits,
+  lead,
 }: {
   item: Item;
   /** A decision's text stands out. */
   strong?: boolean;
-  /** The date beside it. */
-  meta: ReactNode;
+  /** The date beside it; a source's page shows none. */
+  meta?: ReactNode;
   cites: ReactNode;
   /** Without them, the row is read only. */
   edits?: ItemEdits;
+  /** A line above the text, such as the kind of item on a source's page. */
+  lead?: ReactNode;
 }) {
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
@@ -329,6 +332,7 @@ export function ItemRow({
       data-editable={edits ? true : undefined}
     >
       <span className={strong ? 'pj-text pj-strong' : 'pj-text'}>
+        {lead}
         {editing && edits ? (
           <ItemTextField
             item={item}
@@ -343,7 +347,7 @@ export function ItemRow({
         )}
         {cites}
       </span>
-      <span className="pj-meta">{meta}</span>
+      {meta !== undefined && <span className="pj-meta">{meta}</span>}
       {edits && (
         <MenuButton
           ariaLabel={label}

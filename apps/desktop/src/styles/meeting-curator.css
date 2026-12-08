@@ -47,23 +47,22 @@
   list-style: none;
 }
 
-.sk-item {
+/* The rows are the project page's (`.pj-row`): in this narrow column an action's owner,
+   state and menu wrap under its text instead of squeezing it. */
+.sk-items .pj-act {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 9px 0;
-  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.sk-items .pj-act > .pj-text {
+  flex: 1 1 10rem;
 }
 
 .sk-type {
+  display: block;
   color: var(--mute);
   font-size: 11px;
   font-weight: 600;
-}
-
-.sk-text {
-  line-height: 1.5;
-  user-select: text;
 }
 
 .sk-ts {

@@ -27,12 +27,15 @@ import '../ui/controls.css';
 export interface ActionHandlers {
   /** Closes the action by hand (`closed by you`), or opens it again. */
   onToggle: (item: Item, closed: boolean) => void;
-  /** Opens the composer of a note for the curator about the action. */
-  onNote: (item: Item) => void;
+  /** Opens the composer of a note for the curator about the action; without it the menu has
+   * no such entry (a meeting's tile has no composer). */
+  onNote?: (item: Item) => void;
   /** Corrects its text, owner, due date and project; without them the menu has no such entry. */
   edits?: ItemEdits;
   sources: readonly SourceRow[];
-  onOpenCitation: OpenCitation;
+  /** Opens the source of the action; without it the menu has no such entry (the source
+   * is the page itself, and the row has its own jump to the quote). */
+  onOpenCitation?: OpenCitation;
 }
 
 /**
@@ -47,10 +50,10 @@ export function useActionHandlers({
   onOpenCitation,
 }: {
   onNotice: ShowNotice;
-  onNote: (item: Item) => void;
+  onNote?: (item: Item) => void;
   edits?: ItemEdits;
   sources: readonly SourceRow[];
-  onOpenCitation: OpenCitation;
+  onOpenCitation?: OpenCitation;
 }): ActionHandlers {
   const { t } = useI18n();
   const announce = useChangeNotice(onNotice);
@@ -83,6 +86,7 @@ export function ActionRow({
   handlers,
   unsure = false,
   compact = false,
+  lead,
 }: {
   item: Item;
   owner?: Person;
@@ -99,6 +103,8 @@ export function ActionRow({
   /** A row of Home's "Needs you" band (#387): closed from its check alone, with no state
    * chip and no "…" menu. */
   compact?: boolean;
+  /** A line above the text, such as the kind of item on a source's page. */
+  lead?: ReactNode;
 }) {
   const { t } = useI18n();
   const day = useDay();
@@ -142,6 +148,7 @@ export function ActionRow({
         check
       )}
       <span className="pj-text">
+        {lead}
         {editing && handlers?.edits ? (
           <ItemTextField
             item={item}
@@ -229,11 +236,11 @@ function ActionMenu({
       popoverClassName="pj-menu-pop"
       menuProps={{
         'aria-label': label,
-        disabledKeys: source ? [] : ['source'],
+        disabledKeys: source && handlers.onOpenCitation ? [] : ['source'],
         onAction: (key) => {
           if (key === 'toggle') handlers.onToggle(item, !closed);
-          if (key === 'note') handlers.onNote(item);
-          if (key === 'source' && citation && source) handlers.onOpenCitation(citation, source);
+          if (key === 'note') handlers.onNote?.(item);
+          if (key === 'source' && citation && source) handlers.onOpenCitation?.(citation, source);
           if (handlers.edits) onEditMenu(key, item, handlers.edits, onEditText);
         },
       }}
@@ -243,15 +250,23 @@ function ActionMenu({
         {closed ? t('action-reopen') : t('action-close')}
       </MenuItem>
       {handlers.edits && <EditMenuItems item={item} />}
-      <MenuItem id="note" className="set-option pj-menu-item">
-        <ChatTeardropTextIcon aria-hidden />
-        {t('action-note')}
-      </MenuItem>
-      <MenuItem id="source" className="set-option pj-menu-item" textValue={t('action-open-source')}>
-        <ArrowSquareOutIcon aria-hidden />
-        <span className="pj-menu-text">{t('action-open-source')}</span>
-        {source && <span className="pj-menu-meta">{at ?? format.name(source)}</span>}
-      </MenuItem>
+      {handlers.onNote && (
+        <MenuItem id="note" className="set-option pj-menu-item">
+          <ChatTeardropTextIcon aria-hidden />
+          {t('action-note')}
+        </MenuItem>
+      )}
+      {handlers.onOpenCitation && (
+        <MenuItem
+          id="source"
+          className="set-option pj-menu-item"
+          textValue={t('action-open-source')}
+        >
+          <ArrowSquareOutIcon aria-hidden />
+          <span className="pj-menu-text">{t('action-open-source')}</span>
+          {source && <span className="pj-menu-meta">{at ?? format.name(source)}</span>}
+        </MenuItem>
+      )}
     </MenuButton>
   );
 }
