@@ -30,16 +30,6 @@ release ([releasing](docs/development/releasing.md)).
   open actions opens it, and the command bar has "My actions". If nothing is in your name
   yet, it says how the curator puts actions there, and points to your profile when you
   have not said who you are.
-- What Trama knows can be taken out as files
-  ([#388](https://github.com/lorenzotricaricoo/Trama/issues/388)). *Save as Markdown…*,
-  in the "…" menu of a meeting, a note, a project or a person, saves the page as a
-  Markdown file where you choose: a meeting with its summary, key points, what the curator
-  found with its quotes, and the transcript; a project with its overview, lists, people
-  and the sources its citations point to. *Export the library…*, in Settings › Data and
-  privacy, writes a folder you can read without Trama: a Markdown file for each meeting,
-  note, project and person, the knowledge as JSON, and a manifest with every file's
-  checksum. It leaves out the audio, the provider keys, the settings and the trash, and
-  an export that fails or is cancelled leaves nothing behind.
 
 - **Check this model** in Settings › Providers and models
   ([#375](https://github.com/lorenzotricaricoo/Trama/issues/375)): beside each task's
@@ -97,6 +87,17 @@ release ([releasing](docs/development/releasing.md)).
   not be saved off macOS, so summaries and the curator could not run. A key is saved,
   replaced and removed with the provider, as on a Mac, and appears under *Credential
   Manager › Windows Credentials › Generic* as `api-key.trama-provider-<provider id>`.
+
+- What Trama knows can be taken out as files
+  ([#388](https://github.com/lorenzotricaricoo/Trama/issues/388)). *Save as Markdown…*,
+  in the "…" menu of a meeting, a note, a project or a person, saves the page as a
+  Markdown file where you choose: a meeting with its summary, key points, what the curator
+  found with its quotes, and the transcript; a project with its overview, lists, people
+  and the sources its citations point to. *Export the library…*, in Settings › Data and
+  privacy, writes a folder you can read without Trama: a Markdown file for each meeting,
+  note, project and person, the knowledge as JSON, and a manifest with every file's
+  checksum. It leaves out the audio, the provider keys, the settings and the trash, and
+  an export that fails or is cancelled leaves nothing behind.
 
 - Trama now backs up your library
   ([#345](https://github.com/lorenzotricaricoo/Trama/issues/345)). Since the audio of a
