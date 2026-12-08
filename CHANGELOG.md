@@ -85,6 +85,13 @@ release ([releasing](docs/development/releasing.md)).
   Backups**, with when each was made and why, and *Back up now* makes one at once.
   Restoring a copy comes in a later version.
 
+- You can go **forward** as well as back
+  ([#397](https://github.com/lorenzotricaricoo/Trama/issues/397)). After Back, a Forward
+  button beside it in the top bar, the command bar and the Go menu bring the page back;
+  going somewhere new drops the pages ahead, as in a browser. The side buttons of a mouse
+  go back and forward, and on Windows and Linux so do Alt+Left and Alt+Right (⌘] is
+  Forward on a Mac, beside ⌘[ for Back).
+
 ### Changed
 
 - Your library is ready to move between a Mac and a Windows PC

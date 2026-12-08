@@ -14,6 +14,7 @@ const LABELS: Record<ShortcutId, { macos: string; windows: string }> = {
   toggleSidebar: { macos: '⌘\\', windows: 'Ctrl+\\' },
   settings: { macos: '⌘,', windows: 'Ctrl+,' },
   back: { macos: '⌘[', windows: 'Ctrl+[' },
+  forward: { macos: '⌘]', windows: 'Ctrl+]' },
   record: { macos: '⌥⌘R', windows: 'Ctrl+Alt+R' },
   newNote: { macos: '⌘N', windows: 'Ctrl+N' },
   importNotes: { macos: '⌘O', windows: 'Ctrl+O' },

@@ -53,6 +53,7 @@ import { useShellEvents } from './shell/useShellEvents';
 import { useSidebarCollapsed } from './shell/useSidebarCollapsed';
 import {
   ArrowBendUpLeftIcon,
+  ArrowBendUpRightIcon,
   CheckCircleIcon,
   DownloadSimpleIcon,
   NotePencilIcon,
@@ -277,6 +278,7 @@ function Shell({
       home: goTo('home'),
       sources: goTo('sources'),
       back: nav.back,
+      forward: nav.forward,
       record,
       newNote,
       importNotes,
@@ -285,7 +287,11 @@ function Shell({
     bar.state === 'closed' ? undefined : COMMAND_BAR_ACTIONS,
   );
   useMenuState({
-    enabled: enabledActions({ commandBarOpen: bar.state !== 'closed', canGoBack: nav.canGoBack }),
+    enabled: enabledActions({
+      commandBarOpen: bar.state !== 'closed',
+      canGoBack: nav.canGoBack,
+      canGoForward: nav.canGoForward,
+    }),
     recording: recording.status !== null,
     sidebarCollapsed: collapsed,
   });
@@ -375,6 +381,16 @@ function Shell({
       run: nav.back,
     });
   }
+  if (nav.canGoForward) {
+    commands.push({
+      id: 'forward',
+      group: 'actions',
+      label: t('forward'),
+      icon: ArrowBendUpRightIcon,
+      shortcut: SHORTCUTS.forward.label,
+      run: nav.forward,
+    });
+  }
 
   const current = NAV_ITEMS.find((item) => item.id === nav.screen);
   const title =
@@ -429,6 +445,8 @@ function Shell({
             title={title}
             canGoBack={nav.canGoBack}
             onBack={nav.back}
+            canGoForward={nav.canGoForward}
+            onForward={nav.forward}
             jobs={jobs}
             backlog={backlog.backlog}
             backlogFailed={backlog.failed}

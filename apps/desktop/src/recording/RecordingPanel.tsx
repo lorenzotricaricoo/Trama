@@ -255,6 +255,7 @@ export function RecordingPanel() {
       toggleSidebar: noop,
       settings: noop,
       back: noop,
+      forward: noop,
       newNote: noop,
       importNotes: noop,
     },

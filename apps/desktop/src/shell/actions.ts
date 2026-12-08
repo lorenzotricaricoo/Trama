@@ -18,6 +18,7 @@ export const ACTION_IDS: readonly ActionId[] = [
   'home',
   'sources',
   'back',
+  'forward',
   'commandBar',
   'settings',
 ];
@@ -89,11 +90,13 @@ export function createActionDispatcher(
 export function enabledActions(options: {
   commandBarOpen: boolean;
   canGoBack: boolean;
+  canGoForward: boolean;
 }): ActionId[] {
   return ACTION_IDS.filter(
     (id) =>
       (!options.commandBarOpen || COMMAND_BAR_ACTIONS.includes(id)) &&
-      (id !== 'back' || options.canGoBack),
+      (id !== 'back' || options.canGoBack) &&
+      (id !== 'forward' || options.canGoForward),
   );
 }
 
@@ -129,6 +132,24 @@ export function useShellActions(
     enabled?.filter((id): id is ShortcutId => id !== 'home' && id !== 'sources'),
     dispatcher.keyPressed,
   );
+
+  // The side buttons of a mouse: 3 goes back, 4 forward. The webview would navigate its own
+  // history on them, which here is empty or wrong, so the default is stopped on both events
+  // and the action runs once, on release.
+  useEffect(() => {
+    const onMouse = (event: MouseEvent) => {
+      const id = event.button === 3 ? 'back' : event.button === 4 ? 'forward' : undefined;
+      if (id === undefined) return;
+      event.preventDefault();
+      if (event.type === 'mouseup') dispatcher.run(id);
+    };
+    window.addEventListener('mouseup', onMouse);
+    window.addEventListener('auxclick', onMouse);
+    return () => {
+      window.removeEventListener('mouseup', onMouse);
+      window.removeEventListener('auxclick', onMouse);
+    };
+  }, [dispatcher]);
 
   useEffect(() => {
     if (!isTauri()) return;

@@ -141,6 +141,56 @@ describe('App shell', () => {
     expect(await title('Overview')).toBeInTheDocument();
   });
 
+  it('goes forward after Back, with the button, ⌘] and the mouse', async () => {
+    const { user } = renderApp();
+    const forward = screen.getByRole('button', { name: 'Forward' });
+    expect(forward).toHaveAttribute('aria-disabled', 'true');
+    await user.click(link('Sources'));
+    await title('Sources');
+    expect(forward).toHaveAttribute('aria-disabled', 'true');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await title('Overview');
+    expect(forward).not.toHaveAttribute('aria-disabled');
+    await user.click(forward);
+    expect(await title('Sources')).toBeInTheDocument();
+    expect(forward).toHaveAttribute('aria-disabled', 'true');
+
+    // The side buttons of the mouse: 3 goes back, 4 forward, and the webview is left out.
+    const back = new MouseEvent('mouseup', { button: 3, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(back);
+    expect(back.defaultPrevented).toBe(true);
+    expect(await title('Overview')).toBeInTheDocument();
+    const aux = new MouseEvent('auxclick', { button: 4, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(aux);
+    expect(aux.defaultPrevented).toBe(true);
+    // The auxclick that follows the release does not go forward a second time.
+    expect(await title('Overview')).toBeInTheDocument();
+    document.body.dispatchEvent(
+      new MouseEvent('mouseup', { button: 4, bubbles: true, cancelable: true }),
+    );
+    expect(await title('Sources')).toBeInTheDocument();
+
+    fireEvent.keyDown(document.body, { key: '[', code: 'BracketLeft', metaKey: true });
+    expect(await title('Overview')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: ']', code: 'BracketRight', metaKey: true });
+    expect(await title('Sources')).toBeInTheDocument();
+  });
+
+  it('goes back and forward with Alt and the arrows outside macOS only', async () => {
+    renderApp();
+    // On macOS ⌥← moves the cursor by a word: left alone.
+    await userEvent.click(link('Sources'));
+    await title('Sources');
+    const onMac = fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true });
+    expect(onMac).toBe(true);
+    expect(screen.queryByRole('heading', { level: 1, name: 'Overview' })).not.toBeInTheDocument();
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true });
+    expect(await title('Overview')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'ArrowRight', altKey: true });
+    expect(await title('Sources')).toBeInTheDocument();
+  });
+
   it('leaves Ctrl shortcuts to text editing on macOS', () => {
     renderApp();
     // Ctrl+K deletes to the end of the line in macOS text fields.

@@ -33,4 +33,5 @@ menu-hide-sidebar = Nascondi barra laterale
 menu-home = Home
 menu-sources = Fonti
 menu-back = Indietro
+menu-forward = Avanti
 menu-command-bar = Barra dei comandi

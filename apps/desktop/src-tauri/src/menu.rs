@@ -1,6 +1,6 @@
 //! The native menu bar: the standard app, Edit and Window menus, plus the shell commands
 //! (File › New Note, Import Notes, Record Meeting; View › Toggle Sidebar; Go › Home, Sources, Back,
-//! Command Bar; Trama › Settings).
+//! Forward, Command Bar; Trama › Settings).
 //!
 //! The menu does not run the shell commands itself: choosing one sends
 //! [`MENU_COMMAND_EVENT`] to the main window, whose action dispatcher runs the same action
@@ -40,12 +40,13 @@ pub enum ShellCommand {
     Home,
     Sources,
     Back,
+    Forward,
     CommandBar,
     Settings,
 }
 
 impl ShellCommand {
-    pub const ALL: [ShellCommand; 9] = [
+    pub const ALL: [ShellCommand; 10] = [
         ShellCommand::NewNote,
         ShellCommand::ImportNotes,
         ShellCommand::Record,
@@ -53,6 +54,7 @@ impl ShellCommand {
         ShellCommand::Home,
         ShellCommand::Sources,
         ShellCommand::Back,
+        ShellCommand::Forward,
         ShellCommand::CommandBar,
         ShellCommand::Settings,
     ];
@@ -67,6 +69,7 @@ impl ShellCommand {
             ShellCommand::Home => "home",
             ShellCommand::Sources => "sources",
             ShellCommand::Back => "back",
+            ShellCommand::Forward => "forward",
             ShellCommand::CommandBar => "commandBar",
             ShellCommand::Settings => "settings",
         }
@@ -84,6 +87,7 @@ impl ShellCommand {
             ShellCommand::Record => Some("Alt+CmdOrCtrl+R"),
             ShellCommand::ToggleSidebar => Some("CmdOrCtrl+\\"),
             ShellCommand::Back => Some("CmdOrCtrl+["),
+            ShellCommand::Forward => Some("CmdOrCtrl+]"),
             ShellCommand::CommandBar => Some("CmdOrCtrl+K"),
             ShellCommand::Settings => Some("CmdOrCtrl+,"),
             ShellCommand::Home | ShellCommand::Sources => None,
@@ -102,6 +106,7 @@ impl ShellCommand {
             ShellCommand::Home => "menu-home",
             ShellCommand::Sources => "menu-sources",
             ShellCommand::Back => "menu-back",
+            ShellCommand::Forward => "menu-forward",
             ShellCommand::CommandBar => "menu-command-bar",
             ShellCommand::Settings => "menu-settings",
         }
@@ -120,12 +125,12 @@ pub struct MenuState {
 }
 
 impl Default for MenuState {
-    /// Before the frontend reports: everything can run except Back, with no history yet.
+    /// Before the frontend reports: everything can run except Back and Forward, with no history yet.
     fn default() -> Self {
         Self {
             enabled: ShellCommand::ALL
                 .into_iter()
-                .filter(|command| *command != ShellCommand::Back)
+                .filter(|command| !matches!(command, ShellCommand::Back | ShellCommand::Forward))
                 .map(|command| command.id().to_owned())
                 .collect(),
             recording: false,
@@ -337,6 +342,7 @@ fn build<R: Runtime>(
             item(ShellCommand::Sources),
             &separator()?,
             item(ShellCommand::Back),
+            item(ShellCommand::Forward),
             &separator()?,
             item(ShellCommand::CommandBar),
         ],
@@ -471,6 +477,7 @@ mod tests {
         let shortcut = |command| ShellCommand::accelerator(command);
         assert_eq!(shortcut(ShellCommand::ToggleSidebar), Some("CmdOrCtrl+\\"));
         assert_eq!(shortcut(ShellCommand::Back), Some("CmdOrCtrl+["));
+        assert_eq!(shortcut(ShellCommand::Forward), Some("CmdOrCtrl+]"));
         assert_eq!(shortcut(ShellCommand::Settings), Some("CmdOrCtrl+,"));
         assert_eq!(shortcut(ShellCommand::CommandBar), Some("CmdOrCtrl+K"));
         assert_eq!(shortcut(ShellCommand::Record), Some("Alt+CmdOrCtrl+R"));
@@ -481,17 +488,21 @@ mod tests {
     }
 
     #[test]
-    fn back_is_disabled_until_there_is_history() {
+    fn back_and_forward_are_disabled_until_there_is_history() {
         let start = MenuState::default();
         assert!(!look(ShellCommand::Back, &start).enabled);
+        assert!(!look(ShellCommand::Forward, &start).enabled);
         for command in ShellCommand::ALL
             .into_iter()
-            .filter(|c| *c != ShellCommand::Back)
+            .filter(|c| !matches!(c, ShellCommand::Back | ShellCommand::Forward))
         {
             assert!(look(command, &start).enabled, "{command:?}");
         }
         let with_history = state(&["back", "home"], false, false);
         assert!(look(ShellCommand::Back, &with_history).enabled);
+        assert!(!look(ShellCommand::Forward, &with_history).enabled);
+        let went_back = state(&["back", "forward"], false, false);
+        assert!(look(ShellCommand::Forward, &went_back).enabled);
         assert!(!look(ShellCommand::Record, &with_history).enabled);
     }
 
