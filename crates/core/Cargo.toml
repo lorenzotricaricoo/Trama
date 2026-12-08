@@ -90,6 +90,9 @@ ignored = ["sherpa-onnx-sys"]
 flate2 = "1"
 fluent-syntax = "0.12"
 rusqlite = { version = "0.43", features = ["trace"] }
+# Build spike for vectors (#432, decision N1): the SQLite extension sqlite-vec, compiled
+# from C and registered in a test only. Nothing in the app uses it yet.
+sqlite-vec = "=0.1.9"
 tar = "0.4"
 tempfile = "3"
 unicode-normalization = "0.1"
