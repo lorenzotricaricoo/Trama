@@ -678,6 +678,18 @@ table and index but not that each index matches its table, which the full
 `integrity_check` adds; on a library of 120 MB, mostly text and its search index, both took
 about half a second, and a library of ordinary size takes milliseconds.
 
+**How the database is written** (#398): in WAL mode with `synchronous=FULL`, so a commit
+is on the disk when it returns and a power cut or a crash of the system loses nothing that
+was saved (`NORMAL`, until then, kept the database whole but could lose the last commits).
+A commit costs a sync: about 1.4 ms against 0.015 ms on the solid-state drive it was
+measured on, which Trama's short bursts of writes do not notice. On macOS, where an
+ordinary sync stops at the drive's own cache, `checkpoint_fullfsync` asks for the real one
+when the log is folded into the database; `fullfsync` at every commit is not set.
+`secure_delete` overwrites what is deleted with zeros instead of leaving it in the file's
+free pages (not the words of the search index, which SQLite keeps until it merges that
+part of the index), `journal_size_limit` cuts the write-ahead log back to 32 MB after a
+burst, and the file's header carries `application_id` `0x5452414D` (`TRAM`), written once.
+
 ## Search
 
 A full-text index (SQLite FTS5) covers transcript segments, note bodies and recording

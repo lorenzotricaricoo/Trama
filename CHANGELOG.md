@@ -117,6 +117,13 @@ release ([releasing](docs/development/releasing.md)).
   is missing offers *Download the model*; each opens Settings on the right section, and
   *Try again* sits beside it. A source the curator could not read can now be tried again.
   The technical code moves to a quiet line under the message.
+- What Trama saves stays saved through a power cut
+  ([#398](https://github.com/lorenzotricaricoo/Trama/issues/398)): each change is on the
+  disk before Trama goes on, where until now the last ones could be lost if the computer
+  lost power or its system crashed. And what you delete for good is overwritten in the
+  library's file instead of staying readable in it until the space was used again (the
+  words of the search index can stay a while longer).
+
 - The background work pill in the top bar is now a button
   ([#353](https://github.com/lorenzotricaricoo/Trama/issues/353)). It opens what is
   running, waiting and failed in this session; each row opens its meeting, note or page,
