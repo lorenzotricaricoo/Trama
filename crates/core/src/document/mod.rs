@@ -67,6 +67,9 @@ pub enum ReadError {
     TooLong,
     /// The file holds no text (for example only images).
     NoText,
+    /// The file holds no text, only pages to read from their image, and this computer has
+    /// no OCR to read them with ([`pdf::OcrOutcome::Unavailable`]).
+    NoOcr,
     /// The reader stopped without an answer: it crashed, ran out of memory or gave an
     /// answer it should not have. Only a reader in a child process ([`pdf`]) can say it.
     Unreadable,
@@ -83,6 +86,7 @@ impl ReadError {
             ReadError::TooLarge => "too_large",
             ReadError::TooLong => "too_long",
             ReadError::NoText => "no_text",
+            ReadError::NoOcr => "no_ocr",
             ReadError::Unreadable => "unreadable",
             ReadError::TimedOut => "timed_out",
         }
@@ -96,6 +100,7 @@ impl ReadError {
             ReadError::TooLarge,
             ReadError::TooLong,
             ReadError::NoText,
+            ReadError::NoOcr,
             ReadError::Unreadable,
             ReadError::TimedOut,
         ]
@@ -121,8 +126,15 @@ pub struct Limits {
     pub max_pages: usize,
     /// Most memory the reader's child process may use (PDF).
     pub max_memory_bytes: u64,
-    /// Longest a reader's child process may take before it is stopped (PDF).
+    /// Longest a reader's child process may take before it is stopped (PDF), not counting
+    /// the pages it reads with OCR.
     pub deadline: Duration,
+    /// Most pages with no text sent to the system's OCR (PDF); past them, the pages stay
+    /// with no text.
+    pub max_ocr_pages: usize,
+    /// How much longer the child may take for each page it sends to OCR (PDF). The pages
+    /// share it: a slow page may use the time a quick one left.
+    pub ocr_page_time: Duration,
 }
 
 impl Default for Limits {
@@ -137,6 +149,11 @@ impl Default for Limits {
             // leave room for a slow computer and a heavy file, and still stop a loop.
             max_memory_bytes: 1024 * 1024 * 1024,
             deadline: Duration::from_secs(30),
+            // The OCR spike drew and read a scanned A4 page in 0.1–0.35 s and under 200 MB
+            // on Windows: three seconds a page is ten times that, and fifty pages of scans
+            // add at most two and a half minutes.
+            max_ocr_pages: 50,
+            ocr_page_time: Duration::from_secs(3),
         }
     }
 }

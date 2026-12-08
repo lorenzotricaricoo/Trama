@@ -19,16 +19,22 @@
 //! The text is normalised to Unicode NFKC (a ligature "ﬁ" becomes "fi"). A word broken with
 //! a hyphen at the end of a line is left as it is: joining it would also join "Jean-Luc".
 //! Nothing of the file, and no message of the library, leaves this module: only codes.
+//!
+//! The pages left with no text (scans, or text that did not read as text) are then drawn
+//! and read with the operating system's OCR, in the same child ([`ocr`]): on Windows only,
+//! for now. Before it starts, the child says how many pages it will read, and the deadline
+//! grows by [`Limits::ocr_page_time`] for each, up to [`Limits::max_ocr_pages`] pages.
 
 mod checks;
 mod child;
 mod memory;
+mod ocr;
 
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -46,8 +52,33 @@ pub struct PdfText {
     /// Where each page starts in [`DocumentText::text`], in characters, one per page in
     /// order. A page with no text starts where the text read so far ends.
     pub pages: Vec<usize>,
-    /// The numbers of the pages with no text (from 1), for example scanned pages.
+    /// The numbers of the pages with no text (from 1): scanned pages that OCR could not
+    /// read or did not get to, or pages with nothing written on them.
     pub empty_pages: Vec<usize>,
+    /// The numbers of the pages (from 1) whose text was read with OCR, from an image of the
+    /// page: it may have mistakes a text page does not.
+    pub ocr_pages: Vec<usize>,
+    /// What became of the pages the text reader found with no text.
+    pub ocr: OcrOutcome,
+}
+
+/// What became of the pages with no text: whether OCR read them, and if not why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OcrOutcome {
+    /// Every page had text: there was nothing to read.
+    NotNeeded,
+    /// Every page with no text was read with OCR. Those where it found no text either are
+    /// still in [`PdfText::empty_pages`].
+    Done,
+    /// Some pages with no text were not read: past [`Limits::max_ocr_pages`], out of time,
+    /// or the text would have been longer than [`Limits::max_chars`].
+    Partial,
+    /// This computer has no OCR: the platform has none here (macOS and Linux for now), or
+    /// Windows has no recogniser for any of the user's languages.
+    Unavailable,
+    /// The system's PDF renderer could not open the file, which the text reader could.
+    Failed,
 }
 
 impl PdfText {
@@ -57,15 +88,39 @@ impl PdfText {
     }
 }
 
-/// What the child writes on its standard output: one JSON object.
+/// What the child writes on its standard output, last: one JSON object.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Answer {
-    /// The text of each page, empty for a page with no text.
-    Pages(Vec<String>),
+    /// The pages read.
+    Read(Pages),
     /// A [`ReadError`] code.
     Error(String),
 }
+
+/// The pages a child read.
+#[derive(Debug, Serialize, Deserialize)]
+struct Pages {
+    /// The text of each page, empty for a page with no text.
+    pages: Vec<String>,
+    /// The pages (from 1) whose text came from OCR.
+    ocr_pages: Vec<usize>,
+    /// What became of the pages with no text.
+    ocr: OcrOutcome,
+}
+
+/// What the child writes on a line of its own before it starts OCR, so the parent gives it
+/// the time: how many pages it is about to read.
+#[derive(Debug, Serialize, Deserialize)]
+struct Announce {
+    ocr: usize,
+}
+
+/// The longest line an [`Announce`] takes; a longer first line is not one.
+const ANNOUNCE_MAX: usize = 64;
+
+/// Time for the child to answer after its last page of OCR.
+const ANSWER_GRACE: Duration = Duration::from_secs(1);
 
 /// How often the child is looked at while it runs.
 const POLL: Duration = Duration::from_millis(5);
@@ -87,9 +142,9 @@ pub fn read_file(program: &Path, path: &Path, limits: Limits) -> Result<PdfText>
     assemble(pages, limits.max_chars)
 }
 
-/// Starts the child, waits for its answer and turns every ending into a page list or a
+/// Starts the child, waits for its answer and turns every ending into the pages read or a
 /// code.
-fn run_child(program: &Path, path: &Path, limits: Limits) -> Result<Vec<String>> {
+fn run_child(program: &Path, path: &Path, limits: Limits) -> Result<Pages> {
     let mut command = Command::new(program);
     command
         .arg(CHILD_FLAG)
@@ -97,6 +152,8 @@ fn run_child(program: &Path, path: &Path, limits: Limits) -> Result<Vec<String>>
         .arg(limits.max_pages.to_string())
         .arg(limits.max_chars.to_string())
         .arg(limits.max_memory_bytes.to_string())
+        .arg(limits.max_ocr_pages.to_string())
+        .arg(limits.ocr_page_time.as_millis().to_string())
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -111,34 +168,47 @@ fn run_child(program: &Path, path: &Path, limits: Limits) -> Result<Vec<String>>
     let mut child = command.spawn().map_err(|_| ReadError::Unreadable)?;
 
     // The answer is read on a thread, so a child that writes more than a pipe holds is not
-    // blocked, and at most `cap` bytes of it are kept.
+    // blocked, and at most `cap` bytes of it are kept. The thread also picks out the
+    // announcement of OCR as soon as it arrives.
     let cap = answer_cap(limits);
     let overflowed = Arc::new(AtomicBool::new(false));
+    let announced = Arc::new(AtomicUsize::new(NOT_ANNOUNCED));
     let Some(stdout) = child.stdout.take() else {
         stop(&mut child);
         return Err(ReadError::Unreadable);
     };
     let reader = {
         let overflowed = Arc::clone(&overflowed);
+        let announced = Arc::clone(&announced);
         std::thread::spawn(move || {
-            let mut answer = Vec::new();
-            let read = stdout.take(cap + 1).read_to_end(&mut answer);
-            if answer.len() as u64 > cap {
+            let read = read_answer(stdout.take(cap + 1), &announced);
+            if read.as_ref().is_ok_and(|answer| answer.len() as u64 > cap) {
                 overflowed.store(true, Ordering::SeqCst);
             }
-            read.map(|_| answer)
+            read
         })
     };
 
+    let mut deadline = limits.deadline;
+    let mut extended = false;
     let status = loop {
         if overflowed.load(Ordering::SeqCst) {
             stop(&mut child);
             let _ = reader.join();
             return Err(ReadError::Unreadable);
         }
+        let pages = announced.load(Ordering::SeqCst);
+        if !extended && pages != NOT_ANNOUNCED {
+            // The time for OCR runs from the announcement, and only for the pages the
+            // limits allow, whatever number the child wrote. It never shortens the deadline.
+            extended = true;
+            let pages = u32::try_from(pages.min(limits.max_ocr_pages)).unwrap_or(u32::MAX);
+            let ocr = limits.ocr_page_time.saturating_mul(pages);
+            deadline = deadline.max(started.elapsed() + ocr + ANSWER_GRACE);
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() >= limits.deadline => {
+            Ok(None) if started.elapsed() >= deadline => {
                 stop(&mut child);
                 let _ = reader.join();
                 return Err(ReadError::TimedOut);
@@ -160,7 +230,7 @@ fn run_child(program: &Path, path: &Path, limits: Limits) -> Result<Vec<String>>
         return Err(ReadError::Unreadable);
     }
     match serde_json::from_slice::<Answer>(&answer) {
-        Ok(Answer::Pages(pages)) => Ok(pages),
+        Ok(Answer::Read(pages)) => Ok(pages),
         Ok(Answer::Error(code)) => {
             Err(ReadError::from_code(&code).unwrap_or(ReadError::Unreadable))
         }
@@ -168,15 +238,44 @@ fn run_child(program: &Path, path: &Path, limits: Limits) -> Result<Vec<String>>
     }
 }
 
+/// The value of `announced` until the child has announced OCR.
+const NOT_ANNOUNCED: usize = usize::MAX;
+
+/// Reads the child's output to its end. A first line that is an [`Announce`] is stored in
+/// `announced` as soon as it arrives, and is not part of the answer.
+fn read_answer(mut out: impl Read, announced: &AtomicUsize) -> std::io::Result<Vec<u8>> {
+    let mut answer = Vec::new();
+    let mut first_line = true;
+    let mut chunk = [0u8; 8192];
+    loop {
+        let read = out.read(&mut chunk)?;
+        if read == 0 {
+            return Ok(answer);
+        }
+        answer.extend_from_slice(&chunk[..read]);
+        if first_line {
+            if let Some(end) = memchr::memchr(b'\n', &answer) {
+                first_line = false;
+                if let Ok(announce) = serde_json::from_slice::<Announce>(&answer[..end]) {
+                    announced.store(announce.ocr.min(NOT_ANNOUNCED - 1), Ordering::SeqCst);
+                    answer.drain(..=end);
+                }
+            } else if answer.len() > ANNOUNCE_MAX {
+                first_line = false;
+            }
+        }
+    }
+}
+
 /// The most bytes of answer a child may write for these limits: every character in four
 /// bytes of UTF-8, which also covers the two bytes of an escaped newline, and room for the
-/// JSON around the pages.
+/// JSON around the pages, the numbers of the pages read with OCR and the announcement.
 fn answer_cap(limits: Limits) -> u64 {
     let pages = u64::try_from(limits.max_pages).unwrap_or(u64::MAX);
     let chars = u64::try_from(limits.max_chars).unwrap_or(u64::MAX);
     chars
         .saturating_mul(4)
-        .saturating_add(pages.saturating_mul(8))
+        .saturating_add(pages.saturating_mul(16))
         .saturating_add(1024)
 }
 
@@ -187,18 +286,24 @@ fn stop(child: &mut std::process::Child) {
 }
 
 /// Puts the pages together: each paragraph of a page a block, and where each page starts.
-fn assemble(pages: Vec<String>, max_chars: usize) -> Result<PdfText> {
+fn assemble(read: Pages, max_chars: usize) -> Result<PdfText> {
     let mut text = DocumentText::new();
     let mut chars = 0;
-    let mut starts = Vec::with_capacity(pages.len());
+    let mut starts = Vec::with_capacity(read.pages.len());
     let mut empty_pages = Vec::new();
-    for (index, page) in pages.iter().enumerate() {
+    let mut ocr_pages = Vec::new();
+    for (index, page) in read.pages.iter().enumerate() {
         let first_block = text.blocks.len();
         for paragraph in page.split("\n\n") {
             text.push_block(paragraph, &mut chars, max_chars)?;
         }
         match text.blocks.get(first_block) {
-            Some(&start) => starts.push(start),
+            Some(&start) => {
+                starts.push(start);
+                if read.ocr_pages.contains(&(index + 1)) {
+                    ocr_pages.push(index + 1);
+                }
+            }
             None => {
                 starts.push(chars);
                 empty_pages.push(index + 1);
@@ -206,12 +311,20 @@ fn assemble(pages: Vec<String>, max_chars: usize) -> Result<PdfText> {
         }
     }
     if text.text.is_empty() {
-        return Err(ReadError::NoText);
+        // Pages that could only be read from their image, and nothing to read them with:
+        // the file is not empty, this computer cannot read it.
+        return Err(if read.ocr == OcrOutcome::Unavailable {
+            ReadError::NoOcr
+        } else {
+            ReadError::NoText
+        });
     }
     Ok(PdfText {
         text,
         pages: starts,
         empty_pages,
+        ocr_pages,
+        ocr: read.ocr,
     })
 }
 
@@ -219,8 +332,12 @@ fn assemble(pages: Vec<String>, max_chars: usize) -> Result<PdfText> {
 mod tests {
     use super::*;
 
-    fn pages(texts: &[&str]) -> Vec<String> {
-        texts.iter().map(|text| text.to_string()).collect()
+    fn pages(texts: &[&str]) -> Pages {
+        Pages {
+            pages: texts.iter().map(|text| text.to_string()).collect(),
+            ocr_pages: Vec::new(),
+            ocr: OcrOutcome::NotNeeded,
+        }
     }
 
     #[test]
@@ -245,9 +362,34 @@ mod tests {
     }
 
     #[test]
+    fn pages_read_with_ocr_are_named_when_they_have_text() {
+        let read = Pages {
+            // A child that names an empty page, or one past the end, is not believed.
+            ocr_pages: vec![2, 3, 9],
+            ocr: OcrOutcome::Done,
+            ..pages(&["Verbale", "Scansione letta", ""])
+        };
+        let read = assemble(read, 1000).unwrap();
+        assert_eq!(read.ocr_pages, [2]);
+        assert_eq!(read.empty_pages, [3]);
+        assert_eq!(read.ocr, OcrOutcome::Done);
+    }
+
+    #[test]
     fn no_page_with_text_is_no_text() {
         assert_eq!(assemble(pages(&["", " \n"]), 1000), Err(ReadError::NoText));
-        assert_eq!(assemble(Vec::new(), 1000), Err(ReadError::NoText));
+        assert_eq!(assemble(pages(&[]), 1000), Err(ReadError::NoText));
+    }
+
+    #[test]
+    fn no_text_and_no_ocr_on_this_computer_says_so() {
+        let mut read = pages(&["", ""]);
+        read.ocr = OcrOutcome::Unavailable;
+        assert_eq!(assemble(read, 1000), Err(ReadError::NoOcr));
+        // With some text read, the pages left empty do not refuse the file.
+        let mut read = pages(&["Verbale", ""]);
+        read.ocr = OcrOutcome::Unavailable;
+        assert_eq!(assemble(read, 1000).unwrap().empty_pages, [2]);
     }
 
     #[test]
@@ -260,8 +402,16 @@ mod tests {
 
     #[test]
     fn the_answer_reads_back_as_it_was_written() {
-        let written = serde_json::to_string(&Answer::Pages(pages(&["perché", ""]))).unwrap();
-        assert_eq!(written, r#"{"pages":["perché",""]}"#);
+        let written = serde_json::to_string(&Answer::Read(Pages {
+            ocr_pages: vec![2],
+            ocr: OcrOutcome::Partial,
+            ..pages(&["perché", "letta"])
+        }))
+        .unwrap();
+        assert_eq!(
+            written,
+            r#"{"read":{"pages":["perché","letta"],"ocr_pages":[2],"ocr":"partial"}}"#
+        );
         let written = serde_json::to_string(&Answer::Error("encrypted".into())).unwrap();
         assert_eq!(written, r#"{"error":"encrypted"}"#);
         for error in [
@@ -272,5 +422,25 @@ mod tests {
             assert_eq!(ReadError::from_code(error.as_str()), Some(error));
         }
         assert_eq!(ReadError::from_code("whatever"), None);
+    }
+
+    #[test]
+    fn the_announcement_is_picked_out_of_the_answer() {
+        let announced = AtomicUsize::new(NOT_ANNOUNCED);
+        let out = b"{\"ocr\":3}\n{\"error\":\"damaged\"}".as_slice();
+        assert_eq!(
+            read_answer(out, &announced).unwrap(),
+            br#"{"error":"damaged"}"#
+        );
+        assert_eq!(announced.load(Ordering::SeqCst), 3);
+
+        // An answer with no announcement is left whole, and so is a first line that is not
+        // one.
+        let announced = AtomicUsize::new(NOT_ANNOUNCED);
+        let out = br#"{"error":"damaged"}"#.as_slice();
+        assert_eq!(read_answer(out, &announced).unwrap(), out);
+        let out = b"{\"pages\":1}\n{}".as_slice();
+        assert_eq!(read_answer(out, &announced).unwrap(), out);
+        assert_eq!(announced.load(Ordering::SeqCst), NOT_ANNOUNCED);
     }
 }

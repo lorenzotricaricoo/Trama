@@ -7,6 +7,13 @@
 //! (`harness = false` in `Cargo.toml`), because the default one would write its own lines
 //! on the child's standard output.
 //!
+//! The pages with no text go to the system's OCR: on Windows, when a recogniser for one of
+//! the user's languages is installed. Where there is none (Linux, macOS for now, a Windows
+//! with no language for it) the OCR tests say so on a line of their own and check only that
+//! the pages stay with no text. `tests/pdf/scanned.pdf` is a page of text and two pages that
+//! are each one black-and-white image of invented text at 150 dpi, a few kilobytes, written
+//! by a script with no metadata.
+//!
 //! The samples' scores: `TRAMA_PDF_SAMPLES=<folder> cargo test -p trama-core --test
 //! pdf_child` reads every `<name>.pdf` of the folder that has a `<name>.txt` beside it (the
 //! expected text, pages separated by a form feed) and prints how much of it came out.
@@ -18,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
-use trama_core::document::pdf::{self, CHILD_FLAG, PdfText};
+use trama_core::document::pdf::{self, CHILD_FLAG, OcrOutcome, PdfText};
 use trama_core::document::{Limits, ReadError};
 use unicode_normalization::UnicodeNormalization;
 
@@ -66,6 +73,16 @@ fn main() {
             the_memory_limit_ends_the_child,
         ),
         ("the_limits_are_kept", the_limits_are_kept),
+        (
+            "scanned_pages_are_read_with_ocr",
+            scanned_pages_are_read_with_ocr,
+        ),
+        ("the_ocr_page_cap_is_kept", the_ocr_page_cap_is_kept),
+        ("ocr_extends_the_deadline", ocr_extends_the_deadline),
+        (
+            "an_announcement_cannot_buy_unbounded_time",
+            an_announcement_cannot_buy_unbounded_time,
+        ),
         ("samples", samples),
     ];
     let mut failed = Vec::new();
@@ -120,7 +137,22 @@ fn misbehave() -> Option<i32> {
             for _ in 0..1024 {
                 hog.extend(std::iter::repeat_n(1u8, 1 << 20));
             }
-            println!(r#"{{"pages":["Ancora viva dopo {} byte"]}}"#, hog.len());
+            println!(
+                r#"{{"read":{{"pages":["Ancora viva dopo {} byte"],"ocr_pages":[],"ocr":"not_needed"}}}}"#,
+                hog.len()
+            );
+            Some(0)
+        }
+        "slow-ocr.pdf" => {
+            // Announces one page of OCR, takes longer than the deadline alone, answers.
+            println!(r#"{{"ocr":1}}"#);
+            std::thread::sleep(Duration::from_millis(1500));
+            println!(r#"{{"read":{{"pages":["Pagina letta"],"ocr_pages":[1],"ocr":"done"}}}}"#);
+            Some(0)
+        }
+        "greedy-ocr.pdf" => {
+            println!(r#"{{"ocr":1000000}}"#);
+            std::thread::sleep(Duration::from_secs(600));
             Some(0)
         }
         _ => None,
@@ -254,7 +286,9 @@ fn fixture(name: &str) -> PathBuf {
 fn text_is_read_page_by_page_with_its_accents() {
     let read = read_bytes("verbale.pdf", &minutes()).unwrap();
     assert_eq!(read.page_count(), 3);
+    // The image of page 2 is four pixels: OCR, where there is one, finds nothing in it.
     assert_eq!(read.empty_pages, [2]);
+    assert!(read.ocr_pages.is_empty());
     let text = &read.text.text;
     assert!(text.contains("Verbale della riunione"), "{text}");
     assert!(
@@ -289,10 +323,17 @@ fn a_user_password_is_encrypted() {
 
 fn image_only_pages_are_no_text() {
     let scanned = document(&[Page::Image, Page::Image]);
-    assert_eq!(
-        read_bytes("scansione.pdf", &scanned),
-        Err(ReadError::NoText)
-    );
+    // Blank images: OCR finds nothing on them, and where the computer has no OCR (Linux,
+    // macOS, a Windows with no recogniser) the reader says that instead.
+    let outcome = read_bytes("scansione.pdf", &scanned);
+    if cfg!(windows) {
+        assert!(
+            matches!(outcome, Err(ReadError::NoText | ReadError::NoOcr)),
+            "{outcome:?}"
+        );
+    } else {
+        assert_eq!(outcome, Err(ReadError::NoOcr));
+    }
 }
 
 fn a_truncated_file_is_damaged() {
@@ -331,8 +372,14 @@ fn a_looping_parent_is_contained() {
         stream("", b"BT /F1 12 Tf 72 700 Td (Ciclo) Tj ET"),
     ]);
     let outcome = read_bytes("genitore.pdf", &looping);
+    // `pdf_oxide` finds no text (the font is not defined); the system's renderer draws the
+    // word with a font of its own, and its OCR, where there is one, reads it.
+    let read_by_ocr = |read: &PdfText| read.ocr_pages == [1] && read.text.text == "Ciclo";
     assert!(
-        matches!(outcome, Err(ReadError::NoText | ReadError::Damaged)),
+        matches!(
+            &outcome,
+            Err(ReadError::NoText | ReadError::NoOcr | ReadError::Damaged)
+        ) || outcome.as_ref().is_ok_and(read_by_ocr),
         "{outcome:?}"
     );
 }
@@ -353,7 +400,7 @@ fn deep_nesting_is_contained() {
     assert!(
         matches!(
             outcome,
-            Err(ReadError::Unreadable | ReadError::Damaged | ReadError::NoText)
+            Err(ReadError::Unreadable | ReadError::Damaged | ReadError::NoText | ReadError::NoOcr)
         ),
         "{outcome:?}"
     );
@@ -430,6 +477,105 @@ fn the_limits_are_kept() {
     );
 }
 
+/// Whether this computer read the scans; when not, says so on a line of its own. Only
+/// Windows has OCR here, so elsewhere it must be unavailable.
+fn ocr_here(read: &PdfText) -> bool {
+    if read.ocr == OcrOutcome::Unavailable {
+        println!("  (no OCR on this computer: the scanned pages' text is not checked)");
+        return false;
+    }
+    if cfg!(not(windows)) {
+        panic!("OCR on a platform that has none: {:?}", read.ocr);
+    }
+    true
+}
+
+/// The share of the words of `truth` found in `text`, in the same order.
+fn score(truth: &str, text: &str) -> f64 {
+    let truth = words(truth);
+    lcs(&truth, &words(text)) as f64 / truth.len() as f64
+}
+
+/// The text of the scanned pages of `scanned.pdf`.
+const SCANS: [&str; 2] = [
+    "Verbale della riunione. La consegna del progetto è prevista entro la fine del mese. \
+     Perché il preventivo sia approvato, la città chiede due copie firmate.",
+    "Minutes of the meeting. The steering group agreed to move the review to the second \
+     week. Each team will report its open risks with an owner and a date.",
+];
+
+fn scanned_pages_are_read_with_ocr() {
+    let read = read(&fixture("scanned.pdf"), Limits::default()).unwrap();
+    assert_eq!(read.page_count(), 3);
+    let pages = page_texts(&read);
+    assert_eq!(pages[0].trim(), "Allegati scansionati alla pratica");
+    if !ocr_here(&read) {
+        assert_eq!(read.empty_pages, [2, 3]);
+        assert!(read.ocr_pages.is_empty());
+        return;
+    }
+    assert_eq!(read.ocr, OcrOutcome::Done);
+    assert_eq!(read.ocr_pages, [2, 3]);
+    assert!(read.empty_pages.is_empty());
+    for (truth, page) in SCANS.iter().zip(&pages[1..]) {
+        let score = score(truth, page);
+        println!("  OCR, words in order: {score:.2}");
+        assert!(score >= 0.9, "{score}: {page}");
+    }
+    // The heading is a paragraph of its own: a block of the text.
+    let heading = read.text.blocks.iter().any(|&start| {
+        let block: String = read.text.text.chars().skip(start).take(23).collect();
+        block == "Verbale della riunione\n"
+    });
+    assert!(heading, "{}", read.text.text);
+}
+
+fn the_ocr_page_cap_is_kept() {
+    let limits = Limits {
+        max_ocr_pages: 1,
+        ..Limits::default()
+    };
+    let read = read(&fixture("scanned.pdf"), limits).unwrap();
+    if !ocr_here(&read) {
+        return;
+    }
+    assert_eq!(read.ocr, OcrOutcome::Partial);
+    assert_eq!(read.ocr_pages, [2]);
+    assert_eq!(read.empty_pages, [3]);
+}
+
+fn ocr_extends_the_deadline() {
+    let dir = TempDir::new().unwrap();
+    let path = write(&dir, "slow-ocr.pdf", &minutes());
+    let limits = Limits {
+        deadline: Duration::from_millis(500),
+        ocr_page_time: Duration::from_secs(5),
+        ..Limits::default()
+    };
+    let read = read(&path, limits).unwrap();
+    assert_eq!(read.ocr_pages, [1]);
+    assert_eq!(read.ocr, OcrOutcome::Done);
+}
+
+fn an_announcement_cannot_buy_unbounded_time() {
+    let dir = TempDir::new().unwrap();
+    let path = write(&dir, "greedy-ocr.pdf", &minutes());
+    let limits = Limits {
+        deadline: Duration::from_millis(300),
+        max_ocr_pages: 2,
+        ocr_page_time: Duration::from_millis(500),
+        ..Limits::default()
+    };
+    let started = Instant::now();
+    assert_eq!(read(&path, limits), Err(ReadError::TimedOut));
+    // Two pages of half a second and one to answer, not a million pages.
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 // ---- the samples' scores ----------------------------------------------------------------
 
 fn words(text: &str) -> Vec<String> {
@@ -481,8 +627,10 @@ fn samples() {
         .filter(|path| path.with_extension("txt").exists())
         .collect();
     names.sort();
-    println!("\n| Sample | Result | Words in order | Pages right | Pages with no text | ms |");
-    println!("|---|---|---|---|---|---|");
+    println!(
+        "\n| Sample | Result | Words in order | Pages right | Pages with no text | Pages read with OCR | ms |"
+    );
+    println!("|---|---|---|---|---|---|---|");
     for path in names {
         let truth = std::fs::read_to_string(path.with_extension("txt")).unwrap();
         let truth: Vec<Vec<String>> = truth.split('\u{c}').map(words).collect();
@@ -491,7 +639,7 @@ fn samples() {
         let ms = started.elapsed().as_millis();
         let name = path.file_stem().unwrap().to_string_lossy();
         match outcome {
-            Err(error) => println!("| {name} | {} | | | | {ms} |", error.as_str()),
+            Err(error) => println!("| {name} | {} | | | | | {ms} |", error.as_str()),
             Ok(read) => {
                 let pages: Vec<Vec<String>> = page_texts(&read).iter().map(|p| words(p)).collect();
                 let all_truth: Vec<String> = truth.concat();
@@ -507,10 +655,11 @@ fn samples() {
                     .filter(|(t, o)| !t.is_empty() && lcs(t, o) * 10 >= t.len() * 9)
                     .count();
                 println!(
-                    "| {name} | ok | {:.2} | {right}/{} | {:?} | {ms} |",
+                    "| {name} | ok | {:.2} | {right}/{} | {:?} | {:?} | {ms} |",
                     overall as f64 / all_truth.len().max(1) as f64,
                     truth.len(),
-                    read.empty_pages
+                    read.empty_pages,
+                    read.ocr_pages
                 );
             }
         }
