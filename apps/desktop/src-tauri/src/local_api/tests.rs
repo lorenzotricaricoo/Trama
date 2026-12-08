@@ -357,9 +357,11 @@ fn a_connection_over_the_cap_is_closed() {
     let mut third = std::os::unix::net::UnixStream::connect(api.endpoint().socket()).unwrap();
     #[cfg(windows)]
     let mut third = std::net::TcpStream::connect(api.endpoint().address()).unwrap();
-    third
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+    // The server may have closed it already: macOS then refuses to set anything on the
+    // socket, and the read below ends at once (#427).
+    if let Err(err) = third.set_read_timeout(Some(Duration::from_secs(5))) {
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput, "{err}");
+    }
     let _ = third.write_all(b"{\"v\":1,\"method\":\"list_projects\"}\n");
     // Closed with the request unread: the stream ends, or the system reports the
     // unread request as a reset (Linux does when the request arrived first, and Windows
