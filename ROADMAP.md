@@ -138,9 +138,14 @@ Then:
 
 ### Use the knowledge
 
-- Ask about a project and get an answer with its sources.
+- Ask about your meetings and notes and get an answer with its sources (#432): a screen
+  *Ask*, conversations that are kept, and vectors next to the full-text search. The core
+  that answers is in `main` (#436); its prompt has not been run on a real model yet
+  (#438), and that run comes before the screen is released.
 - What changed this week, on one page that can be copied.
-- Documents: PDF, DOCX and text.
+- Documents (#433). Text files become notes (#435, in `main`). Then Word documents, then
+  PDF with the system's own reading of scanned pages, as sources of a kind of their own
+  that keep the original file.
 - A summary that fits the kind of meeting (a 1:1, a client call, a project review).
 
 ### One library, two computers
@@ -161,7 +166,6 @@ platform. The hand-over itself is not started.
 
 ## Later
 
-- Vectors next to full-text search, once a real library shows what full-text misses.
 - Real synchronization (the sources and the user's decisions are the truth, the rest is
   derived again).
 - An updater.
@@ -194,4 +198,8 @@ platform. The hand-over itself is not started.
 | The people already known given to the extraction; one call per meeting instead of parts and a filter; confidence computed from evidence instead of asked to the model | Each needs a paid run on real meetings to be judged: try them in that order |
 | Cheaper pages: they are about 85% of what a meeting costs | Try the small model and a smaller edit of the previous text, measured on the same run |
 | The model's hidden reasoning in the curator's calls | **Decided, 8 December 2026:** a reasoning level per model, set by the user (#415). Measured on a local model: 80% of the output tokens at its default; on the cloud models it is still to measure |
-| Vectors and a chat over the library | Together, after the curator converges |
+| Vectors and a chat over the library | **Decided, 8 December 2026:** together, and now, without waiting for the curator (#432): a screen *Ask*; conversations kept; a statement the model cannot cite is left out; a task *Answers* and a task *Embeddings*, each chosen like any other model, from a provider or on this computer; vectors in a SQLite extension; nothing asked before a cloud provider embeds the library, and no estimate before a library is indexed |
+| Documents as sources | **Decided, 8 December 2026** (#433): a kind of source of their own, not a note with a file beside it; text files stay notes; Word first, then PDF read by a pure Rust library in a process of its own, with the system's reading of scanned pages from the start; the original kept in the library beside the database, as audio is; no estimate of the spending before a long document is read |
+| Which SQLite extension holds the vectors | sqlite-vec, if it builds with the SQLite Trama ships on the three systems: a build of it is being tried first |
+| The chat's smaller choices: what is embedded, a change of embedding model, the answers that cite a source deleted for good, conversations in the export, deleting a conversation, how the two searches are merged | The proposals N2, N4 and N6 to N10 in #432 |
+| Which library reads PDF | A measured try on sample files first (P3); real files of the maintainer's before it is released |
