@@ -424,8 +424,101 @@ fn sddl(path: &Path) -> String {
     text.lines().nth(1).unwrap().trim().to_owned()
 }
 
-/// On Windows: a port of `127.0.0.1`, two different secrets, and `api.json` whose only
-/// right is the user's full control, inherited rights removed.
+/// What an SDDL string allows: whether the rights are protected from the folder's, and
+/// each rule as (kind, flags, rights, who).
+#[cfg(windows)]
+fn rules(sddl: &str) -> (bool, Vec<[String; 4]>) {
+    let (head, rest) = sddl.split_at(sddl.find('(').unwrap_or(sddl.len()));
+    let protected = head
+        .strip_prefix("D:")
+        .is_some_and(|flags| flags.contains('P'));
+    let rules = rest
+        .split(['(', ')'])
+        .filter(|rule| !rule.is_empty())
+        .map(|rule| {
+            let fields: Vec<&str> = rule.split(';').collect();
+            assert_eq!(fields.len(), 6, "{rule}");
+            [fields[0], fields[1], fields[2], fields[5]].map(str::to_owned)
+        })
+        .collect();
+    (protected, rules)
+}
+
+/// Whether the rights of `path` let no other user of the computer in: nothing inherited,
+/// the user in full control, and besides only who Windows adds to a new file of a folder
+/// that passes no rights on (the system, the administrators, the user's own session).
+#[cfg(windows)]
+fn assert_no_other_user(path: &Path) {
+    let sid = tcp::user_sid().unwrap();
+    let text = sddl(path);
+    let (protected, rules) = rules(&text);
+    assert!(protected, "{text}");
+    // SDDL writes the first account of the computer, which a build machine runs as, `LA`.
+    let user = |who: &str| who == sid || (who == "LA" && sid.ends_with("-500"));
+    assert!(
+        rules
+            .iter()
+            .any(|[kind, _, rights, who]| kind == "A" && rights == "FA" && user(who)),
+        "{text}"
+    );
+    for [kind, flags, _, who] in &rules {
+        assert_eq!(kind, "A", "{text}");
+        assert!(!flags.contains("ID"), "{text}");
+        assert!(
+            user(who) || who == "SY" || who == "BA" || who.starts_with("S-1-5-5-"),
+            "{text}"
+        );
+    }
+}
+
+/// Runs `icacls` on `path` with `arguments`, as a test sets up the rights it starts from.
+#[cfg(windows)]
+fn icacls(path: &Path, arguments: &[&str]) {
+    let status = std::process::Command::new("icacls")
+        .arg(path)
+        .args(arguments)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+/// On Windows: in a folder that passes no rights on, a new file gets the rights of the
+/// program that made it, which name more than the user. None of them is another user.
+#[cfg(windows)]
+#[test]
+fn a_private_file_in_a_folder_that_passes_no_rights_on_lets_no_other_user_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let sid = tcp::user_sid().unwrap();
+    // The user alone, on the folder itself only: nothing for the files in it to inherit.
+    icacls(
+        dir.path(),
+        &["/inheritance:r", "/grant:r", &format!("*{sid}:F")],
+    );
+    let file = dir.path().join("secrets");
+    drop(tcp::private_file(&file).unwrap());
+    assert_no_other_user(&file);
+}
+
+/// On Windows: a file left where the private one goes is not reused, whatever rights it
+/// was given: here everyone could read it.
+#[cfg(windows)]
+#[test]
+fn a_private_file_never_keeps_the_rights_of_a_file_left_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("secrets");
+    fs::write(&file, "left by someone").unwrap();
+    icacls(&file, &["/grant", "*S-1-1-0:R"]);
+    assert!(sddl(&file).contains(";;;WD)"));
+
+    let made = tcp::private_file(&file).unwrap();
+    assert_eq!(made.metadata().unwrap().len(), 0);
+    drop(made);
+    assert_no_other_user(&file);
+}
+
+/// On Windows: a port of `127.0.0.1`, two different secrets, and `api.json` that no other
+/// user can read, its inherited rights removed.
 #[cfg(windows)]
 #[test]
 fn it_listens_on_loopback_and_says_where_in_a_file_only_the_user_reads() {
@@ -449,8 +542,7 @@ fn it_listens_on_loopback_and_says_where_in_a_file_only_the_user_reads() {
     assert_ne!(token, proof);
     assert!(!dir.path().join(API_FILE_TEMPORARY).exists());
 
-    let sid = tcp::user_sid().unwrap();
-    assert_eq!(sddl(&file), format!("D:PAI(A;;FA;;;{sid})"));
+    assert_no_other_user(&file);
     api.stop();
 }
 

@@ -2,8 +2,9 @@
 //! port on `127.0.0.1` chosen by the system, which no other computer can reach, and two
 //! secrets in `api.json` (`trama_core::api::handshake`): a connection that does not send
 //! the `token` first is closed without a word, and the app proves itself with the `proof`.
-//! `api.json` is made readable by the user alone (its inherited rights removed, the user
-//! given full control) before the secrets are written into it.
+//! `api.json` is a file no other user of the computer can read: it is created anew, the
+//! rights it inherits are removed and the user is given full control, before the secrets
+//! are written into it.
 //!
 //! Not a named pipe, which ADR 0007 planned: a pipe that only the user can open needs a
 //! security descriptor passed to `CreateNamedPipeW`, and the client needs the pipe's owner
@@ -70,8 +71,11 @@ pub fn user_sid() -> io::Result<String> {
     .ok_or_else(|| io::Error::other("the user's security identifier is unknown"))
 }
 
-/// Removes the rights `path` inherits from its folder and gives the user alone full
-/// control of it (`icacls /inheritance:r /grant:r *<sid>:F`).
+/// Removes the rights `path` inherits from its folder and gives the user full control of
+/// it (`icacls /inheritance:r /grant:r *<sid>:F`). In a folder that passes no rights on,
+/// Windows gives a new file those of the program that made it: the user, the system and,
+/// as it runs, the administrators or the user's own session. Those stay, and none of them
+/// is another user; the system and the administrators read every file anyway.
 pub fn restrict_to_user(path: &Path) -> io::Result<()> {
     let sid = user_sid()?;
     let status = system_tool("icacls.exe")
@@ -89,14 +93,20 @@ pub fn restrict_to_user(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Creates (or empties) `path` as a file only the user can read and write: nothing is
-/// written into it before its rights are set. A folder whose files cannot be given rights
-/// of their own (FAT, some shares) gets an error: the API does not start there.
+/// Creates `path` as a file no other user of the computer can read: nothing is written
+/// into it before its rights are set. A file left at `path` is removed first and never
+/// reused, so its rights are those of a file Trama made, not those someone gave it. A
+/// folder whose files cannot be given rights of their own (FAT, some shares) gets an
+/// error: the API does not start there.
 pub fn private_file(path: &Path) -> io::Result<fs::File> {
+    match fs::remove_file(path) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
     let file = fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .open(path)?;
     restrict_to_user(path)?;
     Ok(file)

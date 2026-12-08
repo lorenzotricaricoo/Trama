@@ -63,8 +63,9 @@ calls, so the local API listens on **a port of `127.0.0.1`** chosen by the syste
 two secrets ([ADR 0011, "The Windows transport"](../adr/0011-mcp-server.md#the-windows-transport-8-december-2026)):
 
 - `api.json` is `{"v": 1, "tcp": "127.0.0.1:<port>", "token": "<64 hex>", "proof": "<64
-  hex>", "pid": <pid>}`, made readable by the user alone (`icacls /inheritance:r
-  /grant:r *<SID>:F`) before the secrets are written. If the folder cannot give a file
+  hex>", "pid": <pid>}`, a file no other user of the computer can read, created anew
+  with the rights it inherits removed (`icacls /inheritance:r /grant:r *<SID>:F`)
+  before the secrets are written. If the folder cannot give a file
   rights of its own (a FAT drive), the switch answers `local_api_failed`.
 - A connection sends the token on its first line; the app compares it in constant time and
   closes the connection without a word when it is wrong (logged as *a connection without

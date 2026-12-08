@@ -260,11 +260,16 @@ library.
   loopback interface, which only the computer's own programs see; another account cannot
   bind the same address and port while Trama's listener holds them (Windows' rules for
   shared ports), so it cannot sit between the two.
-- `api.json` is readable by the user alone: the app creates it empty, removes the rights
-  it inherits from the folder and gives the user full control
+- No other user of the computer can read `api.json`: the app creates it anew and empty
+  (a file left there is removed, never reused), removes the rights it inherits from the
+  folder and gives the user full control
   (`icacls /inheritance:r /grant:r *<the user's SID>:F`, the system's own tool by its
-  full path, the SID from `whoami /user`), and only then writes the secrets into it. A
-  test reads the rights back (`icacls /save`) and finds exactly `D:PAI(A;;FA;;;<SID>)`.
+  full path, the SID from `whoami /user`), and only then writes the secrets into it. In
+  an ordinary folder the user's rule is then the only one, `D:PAI(A;;FA;;;<SID>)`. In a
+  folder that passes no rights on, Windows gives a new file the rights of the program
+  that made it, which also name the system and the administrators or the user's own
+  session: those rules stay. A test reads the rights back (`icacls /save`) and accepts
+  nothing inherited and no one else.
   Where a file cannot have rights of its own (a FAT drive, some network shares) this
   fails and the setting stays off: the API does not start with secrets others could read.
   Administrators and the system can read any file of the user; on macOS root can open the
