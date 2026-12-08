@@ -223,6 +223,11 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Fixed
 
+- On Windows, Trama's icon in the notification area can be seen on a dark taskbar
+  ([#413](https://github.com/lorenzotricaricoo/Trama/issues/413)). It was black, as macOS
+  wants it to tint it itself; Windows draws it as it is. It is now white on a dark taskbar
+  and black on a light one.
+
 - On Windows, Trama's icon is as large as the others in the taskbar, the Start menu and
   Alt+Tab ([#410](https://github.com/lorenzotricaricoo/Trama/issues/410)). It was drawn
   with the empty margin macOS asks for around the shape, which Windows does not expect.

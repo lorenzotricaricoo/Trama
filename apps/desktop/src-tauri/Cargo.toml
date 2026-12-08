@@ -37,6 +37,9 @@ tray-icon = { version = "0.27", default-features = false }
 # the tree through Tauri's dependencies.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+# Reads the colour of the taskbar, to draw the notification-area icon so that it shows
+# (see `tray.rs`). Already in the tree through Tauri's dependencies.
+windows-registry = "0.6"
 
 [lints]
 workspace = true
