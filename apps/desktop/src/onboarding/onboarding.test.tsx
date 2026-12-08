@@ -250,6 +250,30 @@ describe('Onboarding', () => {
     }
   });
 
+  it("carries the window's buttons on Windows, where the window has no title bar", async () => {
+    mockShell();
+    const mac = render(
+      <I18nProvider locale="en">
+        <Onboarding initialStep="welcome" onFinish={vi.fn()} />
+      </I18nProvider>,
+    );
+    await heading('Welcome to Trama');
+    expect(mac.container.querySelector('.winbar')).not.toBeInTheDocument();
+    mac.unmount();
+
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
+    const windows = render(
+      <I18nProvider locale="en">
+        <Onboarding initialStep="welcome" onFinish={vi.fn()} />
+      </I18nProvider>,
+    );
+    await heading('Welcome to Trama');
+    // First in the sheet, above the step, and it moves the window.
+    const bar = windows.container.querySelector('.onb-sheet > .winbar:first-child');
+    expect(bar).toHaveAttribute('data-tauri-drag-region');
+    expect(within(bar as HTMLElement).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
   it('explains a refusal and opens the right pane of System Settings', async () => {
     const calls = mockShell({ microphone: 'denied', systemAudio: 'denied' });
     const { user } = renderOnboarding('permissions');

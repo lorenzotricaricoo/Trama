@@ -106,6 +106,12 @@ record-error-generic = The recording failed ({ $code }).
 
 back = Back
 forward = Forward
+# The window's own buttons, drawn by the app on Windows. They say what Windows says.
+window-minimize = Minimize
+window-maximize = Maximize
+# Back to the size the window had before it was maximized.
+window-restore = Restore down
+window-close = Close
 notice-close = Close
 job-transcribe = Transcribing
 job-summarize = Summarizing

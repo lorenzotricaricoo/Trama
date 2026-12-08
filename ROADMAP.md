@@ -87,6 +87,7 @@ the summary and the curation, and Claude reads the library.*
 | The computer kept awake while recording | #378 | in `main` |
 | The local API and `trama-mcp`, on a port of this computer behind two secrets (ADR 0011) | #378 | in `main` |
 | The wording that names the Mac (Keychain, System Settings, Finder), and the native menu | #384 | in `main` |
+| The window's buttons on Trama's own top bar, without the system's title bar | #409 | in `main` |
 | The installer run on a real PC: install, record, transcribe, curate, and Claude reads the library | to open | **the next thing to check**: nothing here was tried in the installed app |
 
 ### Useful every day
@@ -174,7 +175,7 @@ platform. The hand-over itself is not started.
 | A view of my actions (the vision leaves a to-do view out of the MVP) | **Decided, 8 December 2026:** yes, an Actions screen (#377) |
 | What a link's confidence is | **Decided, 8 December 2026:** the link's own, with a floor on the item's (#373) |
 | The default global shortcut on Windows | `Ctrl+Alt+R` (the Xbox Game Bar holds `Win+Alt+R`) |
-| The title bar on Windows | The native one first |
+| The title bar on Windows | **Decided, 8 December 2026:** none of the system's: Trama's top bar carries the window's buttons (#409) |
 | "Doubts" in English | "Questions"; Italian stays "Dubbi" |
 | The review after every release and a milestone per patch | Drop both: a review per stage, a milestone per stage |
 | The Wiki | Fold what is not in the repository into `docs/`, then remove the rest |

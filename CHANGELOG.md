@@ -149,6 +149,13 @@ release ([releasing](docs/development/releasing.md)).
   on that computer, never its name; nothing shows it yet. **This version upgrades the
   library**: an older Trama cannot open it afterwards.
 
+- On Windows, the window has one bar instead of two
+  ([#409](https://github.com/lorenzotricaricoo/Trama/issues/409)). The title bar of the
+  system is gone: Minimize, Maximize and Close sit at the end of Trama's own top bar, after
+  Back, Forward and the name of the screen. That bar moves the window, and a double click
+  on it maximizes; the window still resizes from its edges. The first-run setup has the
+  three buttons too.
+
 - On Windows, Trama no longer speaks of the Mac
   ([#384](https://github.com/lorenzotricaricoo/Trama/issues/384)). The messages that named
   the Mac, the Keychain, System Settings, the Finder, the Trash, the menu bar or ⌘Q now say

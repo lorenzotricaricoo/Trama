@@ -8,6 +8,7 @@ import { IconButton } from '../ui/IconButton';
 import { CaretLeftIcon, CaretRightIcon } from '../ui/icons';
 import { JobIndicator } from './JobIndicator';
 import { SHORTCUTS } from './shortcuts';
+import { WindowControls } from './WindowControls';
 
 interface TopBarProps {
   title: string;
@@ -28,7 +29,10 @@ interface TopBarProps {
   onShowRecording: () => void;
 }
 
-/** Bar at the top of the sheet: Back and Forward, where you are, background work. It also moves the window. */
+/**
+ * Bar at the top of the sheet: Back and Forward, where you are, background work. It also moves
+ * the window and, on Windows, ends with the window's own buttons.
+ */
 export function TopBar({
   title,
   canGoBack,
@@ -92,6 +96,7 @@ export function TopBar({
           </Hint>
         )}
       </div>
+      <WindowControls />
     </div>
   );
 }
