@@ -1,9 +1,11 @@
 //! Review thresholds (ADR 0009, "What it may do on its own"; ADR 0010): an assignment to
 //! a known project whose confidence is at or above the threshold is applied on its own,
 //! one below it becomes a doubt. Closing or updating a known action and replacing a known
-//! decision are made at or above it, and not made below it (the new item is recorded on
-//! its own). New items are recorded whatever their confidence: their thresholds are kept
-//! for the evaluation, which reports how right the items at or above them are.
+//! decision are made when the link's own confidence is at or above it and the new item's
+//! is at or above [`LINKED_ITEM_FLOOR`] (#373), and not made otherwise (the new item is
+//! recorded on its own). New items are recorded whatever their confidence: their
+//! thresholds are kept for the evaluation, which reports how right the items at or above
+//! them are.
 //!
 //! The threshold depends on the extraction model and on the kind of change. The values
 //! are calibrated on the evaluation set (`evals/curator/thresholds.json`, kept equal to
@@ -129,6 +131,37 @@ pub fn applies_on_its_own(model_id: &str, kind: ReviewKind, confidence: f64) -> 
     confidence >= review_threshold(model_id, kind)
 }
 
+/// The lowest confidence of a new item for a link on it (closing or updating a known
+/// action, replacing a known decision) to be made (#373).
+///
+/// A link is made on the link's own confidence, against the review threshold; the item's
+/// confidence only has to reach this floor. Until #373 a link took the lower of the two
+/// against the threshold, and on real meetings that almost never passed: ADR 0010 measured
+/// a mean item confidence of 0.46 and 0.47 on two real meetings read with
+/// `claude-haiku-5-5`, with 0 to 7 percent of the items at 0.8 or more, and the paid run of
+/// #298 had S25's three closings proposed at 0.70 to 0.72 on items at 0.5 to 0.6. The item's
+/// confidence says how sure the extraction is that the source said it; the link's how sure
+/// the linking step is that it is the known item. A link at 0.9 on an item the extraction
+/// barely believes (0.3) would close something on a sentence that may not have been said
+/// that way, so the item needs some confidence of its own. 0.4 sits just under the mean of
+/// those meetings, so a large share of real items reach it, and the items of #298's
+/// closings (0.5 and 0.6) do. ADR 0010 gives the mean and the share at 0.8, not the share
+/// at 0.4: that share is not measured yet. It is a starting value, to be checked by the
+/// paid run ADR 0009 asks for (8 December 2026, step 4).
+pub const LINKED_ITEM_FLOOR: f64 = 0.4;
+
+/// Whether a link of `kind` is made on its own (#373): its own `confidence` at or above
+/// the review threshold of the model, and the confidence of the new item it is on
+/// (`item_confidence`) at or above [`LINKED_ITEM_FLOOR`].
+pub fn link_applies_on_its_own(
+    model_id: &str,
+    kind: ReviewKind,
+    confidence: f64,
+    item_confidence: f64,
+) -> bool {
+    applies_on_its_own(model_id, kind, confidence) && item_confidence >= LINKED_ITEM_FLOOR
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,6 +187,31 @@ mod tests {
             0.8
         ));
         assert!(!applies_on_its_own("other", ReviewKind::Assignment, 0.89));
+    }
+
+    /// #373: a link is made on its own confidence against the threshold, with a floor on
+    /// the item's; not on the lower of the two.
+    #[test]
+    fn a_link_is_made_on_its_own_confidence_with_a_floor_on_the_items() {
+        let model = "claude-haiku-5-5";
+        for kind in [
+            ReviewKind::CloseAction,
+            ReviewKind::UpdateAction,
+            ReviewKind::ReplaceDecision,
+        ] {
+            assert!(link_applies_on_its_own(model, kind, 0.9, 0.5));
+            assert!(link_applies_on_its_own(model, kind, 0.85, 0.5));
+            assert!(link_applies_on_its_own(model, kind, 0.8, LINKED_ITEM_FLOOR));
+            // An item below the floor, whatever the link.
+            assert!(!link_applies_on_its_own(model, kind, 0.9, 0.3));
+            assert!(!link_applies_on_its_own(model, kind, 1.0, 0.39));
+            // A link below the threshold, whatever the item.
+            assert!(!link_applies_on_its_own(model, kind, 0.7, 0.95));
+            assert!(!link_applies_on_its_own(model, kind, 0.79, 1.0));
+            // A model that was not calibrated keeps its 0.9.
+            assert!(!link_applies_on_its_own("gpt-6-luna", kind, 0.85, 0.9));
+            assert!(link_applies_on_its_own("gpt-6-luna", kind, 0.9, 0.5));
+        }
     }
 
     #[test]

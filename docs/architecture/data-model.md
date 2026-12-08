@@ -1255,8 +1255,13 @@ source and a `reason`, so the history says which source caused it, and can be un
     the checks: none. They are recorded whatever their confidence, with that confidence
     and their quote, and nothing is asked about them;
   - **links** (closing a known action, updating one, replacing a known decision): made
-    at or above the threshold. Below it the link is not made, nothing that exists
-    changes, and the new item is recorded next to the old one;
+    when the link's own confidence is at or above the threshold and the new item's is at
+    or above a floor of 0.4 (#373); the change records the link's confidence. Otherwise
+    the link is not made, nothing that exists changes, and the new item is recorded next
+    to the old one. A closed action with no named owner that the filter dropped only
+    closes: when its link is not made it is not recorded either. An action the user
+    opened again is not closed again by the curator (its state is a field the user
+    changed last), and a closing that would not close adds no quote either;
   - **assignments** to a known project: applied at or above the threshold, a doubt below
     it. A new project is always a doubt, and so are people or projects that may be the
     same, as before. A new person is created on its own; only a name like a known

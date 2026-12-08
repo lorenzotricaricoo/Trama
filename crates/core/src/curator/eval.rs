@@ -18,7 +18,8 @@
 //!   The extraction line holds the items before that step, so the evaluation reports the
 //!   copies before and after it;
 //! - `linking`: the linking step ([`linking_line`], #177), after the copies step, over the
-//!   kept decisions and actions the curator recorded and the known items of the earlier
+//!   kept decisions and actions the curator recorded (and the closed actions with no
+//!   owner the filter dropped, which only close, #373) and the known items of the earlier
 //!   sources of the case's projects (the cases file's `linking`), with its own tokens and
 //!   cost. The links name the new items as the copies line does (`"actions:3"`: the
 //!   extraction line's list of their type, and the place in it) and the known items by
@@ -652,12 +653,14 @@ fn places_before(before: &Curation, after: &Curation, run: &CopiesRun) -> Option
 /// which the step was given in order. Each link names the new item as `"<type>:<index>"`
 /// in the extraction line's list of its type (the copies line's `[type, index]`) and the
 /// known item by its id in the truth, with the relation the app would record (an action
-/// said done closes, one still open updates) and the confidence. The evaluation scores it
-/// against the truth: a link counts when the recorded item matches the truth item that
-/// should be linked, so an item the extraction missed loses its link. `input` says so
-/// (`recorded`); `new` is how many items the step looked at (the kept decisions and
-/// actions) and `known_left_out` how many known items did not fit the request. A step
-/// that failed has `ok: false` and its error.
+/// said done closes, one still open updates), the link's confidence and the new item's
+/// (`item_confidence`: the app makes a link when the first reaches the threshold and the
+/// second the floor, #373). The evaluation scores it against the truth: a link counts
+/// when the recorded item matches the truth item that should be linked, so an item the
+/// extraction missed loses its link. `input` says so (`recorded`); `new` is how many items
+/// the step looked at (the kept decisions and actions, and the closed actions with no
+/// owner the filter dropped, which only close) and `known_left_out` how many known items
+/// did not fit the request. A step that failed has `ok: false` and its error.
 pub fn linking_line(
     before: &Curation,
     after: &Curation,
@@ -672,13 +675,7 @@ pub fn linking_line(
     line["prompt_version"] = json!(before.prompt_version);
     line["parts"] = json!(before.parts);
     line["known"] = json!(known.known.len());
-    line["new"] = json!(
-        after
-            .candidates
-            .iter()
-            .filter(|c| c.kept() && matches!(c.kind, ItemKind::Decision | ItemKind::Action))
-            .count()
-    );
+    line["new"] = json!(after.candidates.iter().filter(|c| c.linkable()).count());
     let linked = match result {
         Ok(linked) => linked,
         Err(err) => {
@@ -709,7 +706,9 @@ pub fn linking_line(
                        linking::Relation::Updates => "updates",
                        linking::Relation::Replaces => "replaces",
                    },
-                   "confidence": link.confidence, "reason": link.reason})
+                   "confidence": link.confidence,
+                   "item_confidence": after.candidates[link.candidate].confidence,
+                   "reason": link.reason})
         })
         .collect();
     line["ok"] = json!(true);
