@@ -1,8 +1,9 @@
 import { commands, type TrayPanelEntry } from '../bindings';
 
 /**
- * The commands and events of the panel that the notification-area icon opens on Windows
- * (see `src-tauri/src/tray/panel.rs`). The types are generated from Rust (`src/bindings.ts`).
+ * The commands and events of the panel that Trama's icon opens in the notification area of
+ * Windows and in the menu bar of macOS (see `src-tauri/src/tray/panel.rs`). The types are
+ * generated from Rust (`src/bindings.ts`).
  */
 
 export type { TrayJobState, TrayPanelEntry, TrayPanelState } from '../bindings';

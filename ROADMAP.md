@@ -109,6 +109,7 @@ its sources, and what the curator got wrong is fixed in two clicks.*
 | Home says first what needs me: my late actions, the curator's questions, what failed | #387 | in `main` |
 | An item corrected by hand: text, owner, due date, project | #386 | in `main` |
 | Back and Forward, also with the mouse | #397 | in `main` |
+| On the Mac, the panel drawn by Trama opens from the menu-bar icon, as on Windows | #418 | in `main`; written on Windows and never built or run on a Mac: trying it there closes it |
 
 ## Next
 

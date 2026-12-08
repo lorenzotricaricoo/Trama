@@ -1,70 +1,72 @@
-//! The panel of the notification-area icon on Windows (#416): a small window drawn by
-//! Trama, which a left click on the icon opens next to it in the place of the system's
-//! menu. It shows what the menu shows (`entries` in `tray.rs`) with the look of the app:
-//! the record button, a real progress bar under a meeting being transcribed, the latest
-//! meetings, then Open, Settings and Quit.
+//! The panel of the icon in the notification area of Windows (#416) and in the menu bar of
+//! macOS (#418): a small window drawn by Trama, which a left click on the icon opens next
+//! to it in the place of the system's menu. It shows what the menu shows (`entries` in
+//! `tray.rs`) with the look of the app: the record button, a real progress bar under a
+//! meeting being transcribed, the latest meetings, then Open, Settings and Quit.
 //!
 //! - **One window, made once.** It is made hidden when the icon is installed, on the same
 //!   page as the other windows (`src/tray/TrayPanel.tsx`), so a click shows it at once. It
-//!   is opaque with the system's shadow: on Windows a transparent window without
-//!   decorations has none.
+//!   is opaque, with the shadow and the round corners of the system (see [`create`]).
 //! - **The shell shows it, the page says how tall it is.** The page measures its content
-//!   and says so ([`fit_tray_panel`]); the window takes that height and sits above the
-//!   icon, inside the work area of the icon's screen ([`place`]).
+//!   and says so ([`fit_tray_panel`]); the window takes that height and sits by the icon,
+//!   above it on Windows and below it on macOS, inside the work area of the icon's screen
+//!   (`desk.rs`).
 //! - **The menu is never lost.** Until the page has drawn once the left click still opens
 //!   the system's menu, so a page that did not load leaves no dead click; the right click
-//!   always opens the menu, with Quit.
+//!   always opens the menu, with Quit (on macOS a click with Control held too).
 //! - **It closes like a menu**: when it loses the focus, with Esc ([`close_tray_panel`]),
 //!   after an entry that leaves it, and with a second click on the icon ([`Toggle`]).
 //! - **It is as fresh as the menu.** The worker of the menu bar item hands it what the menu
 //!   shows after every change it follows ([`publish`]), open or not.
 //!
-//! macOS keeps the system's menu on its menu bar item: there the window is never made, and
-//! the commands below find nothing to act on.
+//! The two systems share all of it but where the icon is and how the screen is measured
+//! ([`Desk`]), the frame of the window ([`create`]) and, on macOS, who has the keyboard
+//! once the panel is closed (`macos.rs`, the only code here that Windows does not build).
+//! Linux keeps the system's menu: there the window is never made, and the commands below
+//! find nothing to act on.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, State, WebviewWindow};
+use tauri::{
+    AppHandle, LogicalPosition, LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize,
+    Runtime, State, WebviewWindow,
+};
 use trama_core::storage::Timestamp;
 
 use super::Command;
 use crate::command::{CommandResult, parse_id};
 
+mod desk;
+#[cfg(target_os = "macos")]
+mod macos;
+
+use desk::{Area, DESK, Desk, Screen, frame_on};
+#[cfg(any(windows, target_os = "macos"))]
+use desk::{DEFAULT_HEIGHT, WIDTH, locate};
+
 /// Label of the panel's window; the frontend picks the panel view from it.
 pub const PANEL_WINDOW: &str = "tray";
 
 /// Sent to the panel when what it shows changed. The payload is a [`TrayPanelState`].
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const PANEL_STATE_EVENT: &str = "tray-panel-state";
 
 /// Sent to the panel each time it is shown: it takes the focus and reads the appearance
 /// again, which may have changed in Settings since.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const PANEL_OPENED_EVENT: &str = "tray-panel-opened";
-
-/// Width of the panel, in logical pixels.
-const WIDTH: f64 = 320.0;
-
-/// Height of the panel until its page has said how tall its content is.
-const DEFAULT_HEIGHT: f64 = 420.0;
-
-/// The panel is never shorter than this, whatever the page says.
-const MIN_HEIGHT: f64 = 120.0;
-
-/// Room left between the panel and the edges of the work area, in logical pixels.
-const MARGIN: f64 = 12.0;
 
 /// A press on the icon this soon after the panel lost the focus is the press that took it:
 /// the click closes the panel. Longer than a press takes to arrive, shorter than a person
 /// takes to click elsewhere and come back to the icon.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 const PRESS_AFTER_BLUR: Duration = Duration::from_millis(250);
 
 /// What a meeting being processed is doing, as the page reads it.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 mod job_state {
     pub const TRANSCRIBING: &str = "transcribing";
     pub const SUMMARIZING: &str = "summarizing";
@@ -100,8 +102,8 @@ pub struct TrayPanelMeeting {
     pub occurred_at: Timestamp,
 }
 
-/// What the panel of the notification-area icon shows: what the menu shows. The recording
-/// and its clock come from the recording's own events, as in the other windows.
+/// What the panel of the icon shows: what the menu shows. The recording and its clock come
+/// from the recording's own events, as in the other windows.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -150,7 +152,7 @@ impl TrayPanelEntry {
 }
 
 /// What the panel shows for `model`.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 fn state_of(model: &super::Model) -> TrayPanelState {
     use super::Status;
     let processing = model
@@ -189,57 +191,14 @@ fn state_of(model: &super::Model) -> TrayPanelState {
     }
 }
 
-/// A rectangle of the screen, in physical pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Area {
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-}
-
-/// Where the panel goes: its top left corner, in physical pixels. Above the icon and
-/// centred on it, then moved as little as it takes to be inside the work area with
-/// `margin` around it.
-///
-/// The taskbar is outside the work area, so this puts the panel next to it on whichever
-/// edge it is: with the taskbar at the bottom the panel ends `margin` above it, at the top
-/// it starts `margin` below it, and on a side it sits beside it, ending above the icon. An
-/// icon inside the work area (the overflow of hidden icons, a taskbar that hides itself)
-/// has the panel right above it. A panel larger than the work area keeps its top left
-/// corner inside.
-fn place(icon: Area, work: Area, size: (i32, i32), margin: i32) -> (i32, i32) {
-    let (width, height) = size;
-    // The lowest value wins when the two cross (a panel that does not fit).
-    let within = |value: i32, low: i32, high: i32| value.min(high).max(low);
-    let x = within(
-        icon.x + icon.width / 2 - width / 2,
-        work.x + margin,
-        work.x + work.width - width - margin,
-    );
-    let y = within(
-        icon.y - margin - height,
-        work.y + margin,
-        work.y + work.height - height - margin,
-    );
-    (x, y)
-}
-
-/// The height of the panel, in logical pixels, for a page whose content is `content` tall
-/// (unknown until the page says so) on a screen whose work area is `work` tall: the
-/// content's, never more than fits with the margins (the page scrolls then).
-fn height_for(content: Option<f64>, work: f64) -> f64 {
-    let most = (work - 2.0 * MARGIN).max(MIN_HEIGHT);
-    content.unwrap_or(DEFAULT_HEIGHT).clamp(MIN_HEIGHT, most)
-}
-
 /// Tells the click that opens the panel from the one that closes it.
 ///
-/// A click on the icon while the panel is open first takes the focus from it, which hides
-/// it, and only then arrives: its release alone would find the panel closed and open it
-/// again. So the press records whether it found the panel open, or hidden a moment before
-/// by the loss of focus, and the release follows the press.
-#[cfg(any(windows, test))]
+/// On Windows a click on the icon while the panel is open first takes the focus from it,
+/// which hides it, and only then arrives: its release alone would find the panel closed
+/// and open it again. So the press records whether it found the panel open, or hidden a
+/// moment before by the loss of focus, and the release follows the press. On macOS the
+/// click leaves the focus where it is: the press finds the panel open, and closes it.
+#[cfg(any(windows, target_os = "macos", test))]
 #[derive(Debug, Default)]
 struct Toggle {
     /// When the panel last hid because it lost the focus.
@@ -248,7 +207,7 @@ struct Toggle {
     closing: bool,
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 impl Toggle {
     /// The panel hid because it lost the focus.
     fn blurred(&mut self, now: Instant) {
@@ -278,11 +237,16 @@ pub struct Panel {
     /// Height of the page's content, in logical pixels; `None` until the page said it,
     /// which is also when the left click starts opening the panel.
     height: Mutex<Option<f64>>,
-    /// Where the icon was when the panel was last opened, to place it again when its
-    /// height changes while open; `None` when Windows did not say.
+    /// Where the icon was when the panel was last opened, in the units of the desk, to
+    /// place it again when its height changes while open; `None` when it was on none of
+    /// the screens.
     icon: Mutex<Option<Area>>,
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, target_os = "macos", test))]
     toggle: Mutex<Toggle>,
+    /// The app that had the keyboard when the panel opened: it gets it back when the
+    /// panel closes with nothing chosen (see `macos.rs`).
+    #[cfg(target_os = "macos")]
+    front: Mutex<Option<macos::App>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -291,7 +255,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Panel {
     /// Whether the page has drawn: it said how tall it is.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     fn ready(&self) -> bool {
         lock(&self.height).is_some()
     }
@@ -303,62 +267,87 @@ fn visible_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
         .filter(|window| window.is_visible().unwrap_or(false))
 }
 
-/// Sizes the panel for its content and puts it by the icon, on the icon's screen (the
-/// main one when Windows did not say where the icon is: then by its bottom right corner).
+/// A screen of this build's desk, from what Tauri says of it.
+fn screen_of(monitor: &Monitor) -> Screen {
+    let pixels = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
+    let (position, size, work) = (monitor.position(), monitor.size(), monitor.work_area());
+    DESK.screen(
+        Area {
+            x: position.x,
+            y: position.y,
+            width: pixels(size.width),
+            height: pixels(size.height),
+        },
+        Area {
+            x: work.position.x,
+            y: work.position.y,
+            width: pixels(work.size.width),
+            height: pixels(work.size.height),
+        },
+        monitor.scale_factor(),
+    )
+}
+
+/// Sizes the panel for its content and puts it by the icon, on the icon's screen. When
+/// the icon was on none of the screens it goes on the main one, in the corner the icons
+/// are in.
 fn arrange<R: Runtime>(
     app: &AppHandle<R>,
     window: &WebviewWindow<R>,
     panel: &Panel,
 ) -> tauri::Result<()> {
     let icon = *lock(&panel.icon);
-    let at_icon = match icon {
-        Some(icon) => app.monitor_from_point(
-            f64::from(icon.x + icon.width / 2),
-            f64::from(icon.y + icon.height / 2),
-        )?,
+    let by_the_icon = match icon {
+        Some(icon) => app
+            .available_monitors()?
+            .iter()
+            .map(screen_of)
+            .find(|screen| screen.frame.contains(icon.centre()))
+            .map(|screen| (screen, icon)),
         None => None,
     };
-    let Some(monitor) = at_icon.map_or_else(|| app.primary_monitor(), |found| Ok(Some(found)))?
-    else {
-        return Ok(());
+    let (screen, icon) = match by_the_icon {
+        Some(found) => found,
+        None => {
+            let Some(main) = app.primary_monitor()? else {
+                return Ok(());
+            };
+            let screen = screen_of(&main);
+            (screen, DESK.corner(screen.work))
+        }
     };
-    let scale = monitor.scale_factor();
-    let area = monitor.work_area();
-    let pixels = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
-    let work = Area {
-        x: area.position.x,
-        y: area.position.y,
-        width: pixels(area.size.width),
-        height: pixels(area.size.height),
-    };
-    let icon = icon.unwrap_or(Area {
-        x: work.x + work.width,
-        y: work.y + work.height,
-        width: 0,
-        height: 0,
-    });
-    let height = height_for(*lock(&panel.height), f64::from(work.height) / scale);
-    // Well inside an i32: a screen is a few thousand pixels. The height is rounded up: a
-    // window a fraction of a pixel shorter than its content would scroll.
-    let physical = |logical: f64| (logical * scale).round() as i32;
-    let size = (physical(WIDTH), (height * scale).ceil() as i32);
-    let (x, y) = place(icon, work, size, physical(MARGIN));
-    // A window is placed by the corner of its frame, which on Windows is outside what is
-    // seen: a window without decorations keeps an invisible border. What goes to the place
-    // is the corner of the page.
-    let move_page = || -> tauri::Result<()> {
-        let frame = window.outer_position()?;
-        let page = window.inner_position()?;
-        window.set_position(PhysicalPosition::new(
-            x - (page.x - frame.x),
-            y - (page.y - frame.y),
-        ))
-    };
-    // The place, then the size: on a screen of another scale Windows resizes the window as
-    // it arrives, and may move it; so the size is set once it is there, and the place again.
-    move_page()?;
-    window.set_size(PhysicalSize::new(size.0.max(1), size.1.max(1)))?;
-    move_page()
+    let at = frame_on(DESK, &screen, icon, *lock(&panel.height));
+    match DESK {
+        // Points go to the window as logical pixels, which pass through no scale: said
+        // as physical ones they would be divided by the scale of the screen the window
+        // is on now, which may not be the icon's. The page fills the window, frame
+        // included (see `create`), so the corner of the window is the corner of the page.
+        Desk::MenuBar => {
+            let corner = LogicalPosition::new(f64::from(at.x), f64::from(at.y));
+            window.set_position(corner)?;
+            window.set_size(LogicalSize::new(f64::from(at.width), f64::from(at.height)))?;
+            window.set_position(corner)
+        }
+        Desk::Taskbar => {
+            // A window is placed by the corner of its frame, which on Windows is outside
+            // what is seen: a window without decorations keeps an invisible border. What
+            // goes to the place is the corner of the page.
+            let move_page = || -> tauri::Result<()> {
+                let frame = window.outer_position()?;
+                let page = window.inner_position()?;
+                window.set_position(PhysicalPosition::new(
+                    at.x - (page.x - frame.x),
+                    at.y - (page.y - frame.y),
+                ))
+            };
+            // The place, then the size: on a screen of another scale Windows resizes the
+            // window as it arrives, and may move it; so the size is set once it is there,
+            // and the place again.
+            move_page()?;
+            window.set_size(PhysicalSize::new(at.width.max(1), at.height.max(1)))?;
+            move_page()
+        }
+    }
 }
 
 /// Hides the panel. It stays loaded, to open at once the next time.
@@ -366,7 +355,21 @@ pub fn hide_panel<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(PANEL_WINDOW)
         && window.hide().is_err()
     {
-        trama_core::diagnostic!("WARN", "cannot hide the panel of the notification area");
+        trama_core::diagnostic!("WARN", "cannot hide the panel of the icon");
+    }
+}
+
+/// Closes the panel with nothing chosen: Esc, a second click on the icon. On macOS the app
+/// that had the keyboard before the panel gets it back: Trama took it to open the panel,
+/// and may have no window to show for it.
+fn dismiss<R: Runtime>(app: &AppHandle<R>) {
+    hide_panel(app);
+    #[cfg(target_os = "macos")]
+    if let Some(panel) = app.try_state::<Panel>() {
+        let front = lock(&panel.front).take();
+        if let Some(front) = front {
+            macos::give_back(&front);
+        }
     }
 }
 
@@ -376,9 +379,14 @@ pub fn panel_lost_focus<R: Runtime>(app: &AppHandle<R>) {
     if visible_window(app).is_none() {
         return;
     }
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, target_os = "macos", test))]
     if let Some(panel) = app.try_state::<Panel>() {
         lock(&panel.toggle).blurred(Instant::now());
+        // Something else has the keyboard now: there is nobody to give it back to.
+        #[cfg(target_os = "macos")]
+        {
+            *lock(&panel.front) = None;
+        }
     }
     hide_panel(app);
 }
@@ -400,19 +408,19 @@ pub fn fit_tray_panel<R: Runtime>(app: AppHandle<R>, panel: State<'_, Panel>, he
         return;
     }
     let first = lock(&panel.height).replace(height).is_none();
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if first
         && let Some(icon) = app.tray_by_id(super::TRAY_ID)
         && icon.set_show_menu_on_left_click(false).is_err()
     {
         trama_core::diagnostic!("WARN", "the icon still opens its menu with a left click");
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = first;
     if let Some(window) = visible_window(&app)
         && arrange(&app, &window, &panel).is_err()
     {
-        trama_core::diagnostic!("WARN", "cannot resize the panel of the notification area");
+        trama_core::diagnostic!("WARN", "cannot resize the panel of the icon");
     }
 }
 
@@ -420,7 +428,7 @@ pub fn fit_tray_panel<R: Runtime>(app: AppHandle<R>, panel: State<'_, Panel>, he
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub fn close_tray_panel<R: Runtime>(app: AppHandle<R>) {
-    hide_panel(&app);
+    dismiss(&app);
 }
 
 /// Runs an entry of the panel, as its entry of the menu does, and closes the panel.
@@ -443,7 +451,7 @@ pub fn run_tray_panel_entry<R: Runtime>(
 
 /// Hands the panel what the menu shows now, if it changed. Called by the worker of the
 /// menu bar item, which may wait for the library: never from the main thread.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(super) fn publish<R: Runtime>(app: &AppHandle<R>, model: &super::Model) {
     use tauri::Emitter;
     let Some(panel) = app.try_state::<Panel>() else {
@@ -461,21 +469,21 @@ pub(super) fn publish<R: Runtime>(app: &AppHandle<R>, model: &super::Model) {
     if app.get_webview_window(PANEL_WINDOW).is_some()
         && app.emit_to(PANEL_WINDOW, PANEL_STATE_EVENT, state).is_err()
     {
-        trama_core::diagnostic!("WARN", "cannot update the panel of the notification area");
+        trama_core::diagnostic!("WARN", "cannot update the panel of the icon");
     }
 }
 
 /// Makes the panel's window, hidden. From a thread of its own: making a window waits for
 /// the main thread, which is still starting the app. Without the window the icon keeps
 /// opening its menu with either button, so a failure is logged and the app starts.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(super) fn start<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();
     let made = std::thread::Builder::new()
         .name("trama-tray-panel".into())
         .spawn(move || {
             if create(&handle).is_err() {
-                trama_core::diagnostic!("WARN", "cannot make the panel of the notification area");
+                trama_core::diagnostic!("WARN", "cannot make the panel of the icon");
             }
         });
     if made.is_err() {
@@ -483,40 +491,99 @@ pub(super) fn start<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-#[cfg(windows)]
+/// The window of the panel: opaque, with the shadow and the round corners of the system,
+/// above the other windows and on every desktop.
+///
+/// On Windows 11 a window without its frame keeps both. On macOS it would be square, so
+/// there the window keeps the frame and nothing is drawn in it: no title, a transparent
+/// title bar that the page fills, and none of the three buttons, which macOS draws only
+/// for a window that can be closed, minimized or resized.
+#[cfg(any(windows, target_os = "macos"))]
 fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     use tauri::{WebviewUrl, WebviewWindowBuilder};
+    let framed = cfg!(target_os = "macos");
     // The page gives the window its title, in the interface language.
-    WebviewWindowBuilder::new(app, PANEL_WINDOW, WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, PANEL_WINDOW, WebviewUrl::App("index.html".into()))
         .title(&app.package_info().name)
         .inner_size(WIDTH, DEFAULT_HEIGHT)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
-        .decorations(false)
-        // Opaque, with the shadow and the round corners Windows 11 gives a window.
+        .closable(!framed)
+        .decorations(framed)
         .shadow(true)
         .always_on_top(true)
+        // On every desktop of macOS, so it opens on the one in front.
+        .visible_on_all_workspaces(true)
         .skip_taskbar(true)
         .visible(false)
-        .focused(false)
-        .build()?;
+        .focused(false);
+    #[cfg(target_os = "macos")]
+    let window = window
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    window.build()?;
     Ok(())
 }
 
-/// Shows the panel by the icon and gives it the focus.
-#[cfg(windows)]
-fn show<R: Runtime>(app: &AppHandle<R>, panel: &Panel, icon: Option<Area>) {
+/// Where the icon is, in the units of the desk, from the rectangle the system gave for it
+/// at the click.
+#[cfg(any(windows, target_os = "macos"))]
+fn find_icon<R: Runtime>(app: &AppHandle<R>, given: Area) -> Option<Area> {
+    let screens: Vec<Screen> = app
+        .available_monitors()
+        .ok()?
+        .iter()
+        .map(screen_of)
+        .collect();
+    let main = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|main| main.scale_factor());
+    let pointer = app
+        .cursor_position()
+        .ok()
+        .zip(main)
+        .map(|(at, main)| DESK.pointer((at.x, at.y), main));
+    locate(DESK, given, pointer, &screens)
+}
+
+/// Gives the keys to the page of a window that has the focus.
+///
+/// On macOS a window made hidden and unfocused does not hand them to its page by itself:
+/// Esc and the arrows would go nowhere. On Windows the page follows its window, and asking
+/// again takes the focus from the page for a moment, which closes the panel: nothing is
+/// asked there.
+#[cfg(any(windows, target_os = "macos"))]
+fn focus_page<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    if !cfg!(target_os = "macos") {
+        return Ok(());
+    }
+    let page: &tauri::Webview<R> = window.as_ref();
+    page.set_focus()
+}
+
+/// Shows the panel by the icon, which the system says is at `given`, and gives it the
+/// focus.
+#[cfg(any(windows, target_os = "macos"))]
+fn show<R: Runtime>(app: &AppHandle<R>, panel: &Panel, given: Area) {
     use tauri::Emitter;
     let Some(window) = app.get_webview_window(PANEL_WINDOW) else {
         return;
     };
-    *lock(&panel.icon) = icon;
+    *lock(&panel.icon) = find_icon(app, given);
+    // Before Trama takes the keyboard: who has it now (see `dismiss`).
+    #[cfg(target_os = "macos")]
+    {
+        *lock(&panel.front) = macos::front_app();
+    }
     let shown = arrange(app, &window, panel)
         .and_then(|()| window.show())
-        .and_then(|()| window.set_focus());
+        .and_then(|()| window.set_focus())
+        .and_then(|()| focus_page(&window));
     if shown.is_err() {
-        trama_core::diagnostic!("WARN", "cannot show the panel of the notification area");
+        trama_core::diagnostic!("WARN", "cannot show the panel of the icon");
     }
     if app.emit_to(PANEL_WINDOW, PANEL_OPENED_EVENT, ()).is_err() {
         trama_core::diagnostic!("WARN", "cannot tell the panel it opened");
@@ -524,13 +591,20 @@ fn show<R: Runtime>(app: &AppHandle<R>, panel: &Panel, icon: Option<Area>) {
 }
 
 /// A click on the icon: the left button opens the panel, or closes it if it is open. The
-/// right button is left to the system's menu.
-#[cfg(windows)]
+/// right button is left to the system's menu, and the panel makes room for it.
+#[cfg(any(windows, target_os = "macos"))]
 pub(super) fn on_icon_event<R: Runtime>(app: &AppHandle<R>, event: &tauri::tray::TrayIconEvent) {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
-    // The pointer moving over the icon is an event too: only the left button matters. A
-    // press has no place to open at; a release says where the icon is.
-    let released_at = match event {
+    /// What the pointer did on the icon.
+    enum Did<'a> {
+        Pressed,
+        /// A release says where the icon is.
+        Released(&'a tauri::Rect),
+        /// The right button went down: the system's menu opens.
+        AskedForTheMenu,
+    }
+    // The pointer moving over the icon is an event too: only the buttons matter.
+    let did = match event {
         TrayIconEvent::Click {
             button: MouseButton::Left,
             button_state: MouseButtonState::Down,
@@ -539,13 +613,18 @@ pub(super) fn on_icon_event<R: Runtime>(app: &AppHandle<R>, event: &tauri::tray:
         | TrayIconEvent::DoubleClick {
             button: MouseButton::Left,
             ..
-        } => None,
+        } => Did::Pressed,
         TrayIconEvent::Click {
             button: MouseButton::Left,
             button_state: MouseButtonState::Up,
             rect,
             ..
-        } => Some(rect),
+        } => Did::Released(rect),
+        TrayIconEvent::Click {
+            button: MouseButton::Right,
+            button_state: MouseButtonState::Down,
+            ..
+        } => Did::AskedForTheMenu,
         _ => return,
     };
     let Some(panel) = app.try_state::<Panel>() else {
@@ -556,27 +635,42 @@ pub(super) fn on_icon_event<R: Runtime>(app: &AppHandle<R>, event: &tauri::tray:
         return;
     }
     let visible = visible_window(app).is_some();
-    let Some(rect) = released_at else {
-        lock(&panel.toggle).pressed(visible, Instant::now());
-        return;
+    let rect = match did {
+        Did::AskedForTheMenu => {
+            if visible {
+                hide_panel(app);
+            }
+            return;
+        }
+        Did::Pressed => {
+            lock(&panel.toggle).pressed(visible, Instant::now());
+            // On Windows the press took the focus from the panel, which closed it. On
+            // macOS it did not, and a press with Control held opens the system's menu:
+            // the panel closes here, and the release gives the keyboard back.
+            if visible {
+                hide_panel(app);
+            }
+            return;
+        }
+        Did::Released(rect) => rect,
     };
     let opens = lock(&panel.toggle).released(visible);
     if !opens {
-        hide_panel(app);
+        dismiss(app);
         return;
     }
     // Read again what it shows: the list of meetings is as fresh as the click.
     super::refresh(app);
-    // Windows says where the icon is in physical pixels: no scale applies.
+    // As the system says it: its scale, if it has one, is taken out by `locate`.
     let position = rect.position.to_physical::<i32>(1.0);
     let size = rect.size.to_physical::<i32>(1.0);
-    let icon = Area {
+    let given = Area {
         x: position.x,
         y: position.y,
         width: size.width,
         height: size.height,
     };
-    show(app, &panel, Some(icon));
+    show(app, &panel, given);
 }
 
 #[cfg(test)]

@@ -115,7 +115,7 @@ function renderPanel() {
 /** The entries the panel ran, as the shell received them. */
 const ran = () => commands('run_tray_panel_entry').map((call) => call.args.entry);
 
-describe('Panel of the notification-area icon', () => {
+describe('Panel of the icon in the notification area and in the menu bar', () => {
   it('shows what the menu shows: record, a new note, the latest meetings, open, settings, quit', async () => {
     renderPanel();
     const panel = await screen.findByRole('group', { name: 'Trama quick menu' });
@@ -347,6 +347,23 @@ describe('Panel of the notification-area icon', () => {
     emit('tray-panel-opened', null);
     await waitFor(() => expect(document.documentElement).toHaveClass('acc-blue'));
     expect(document.documentElement).toHaveClass('t-app', 'tray-window');
+  });
+
+  it('stays opaque on the Mac, where the other windows are glass', async () => {
+    const agent = navigator.userAgent;
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+    });
+    try {
+      renderPanel();
+      await screen.findByRole('group');
+      // Its window shows nothing through: the surface of a menu, whole.
+      expect(document.documentElement).toHaveClass('t-app', 't-opaque');
+      expect(document.documentElement).not.toHaveClass('t-translucent');
+    } finally {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: agent });
+    }
   });
 
   it('names its window, and follows the language chosen in the main window', async () => {

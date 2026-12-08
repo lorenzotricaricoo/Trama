@@ -102,7 +102,7 @@ record-error-capture-failed = The recording could not start. Try again.
 record-error-stopped-at-start = The recording stopped as soon as it started: the recording window says what was saved.
 record-error-generic = The recording failed ({ $code }).
 
-## The panel that the notification-area icon opens on Windows. Its record button, New note, what a meeting being processed is doing, the latest meetings and Settings use the messages of the app.
+## The panel that the icon opens, in the notification area of Windows and in the menu bar of macOS. Its record button, New note, what a meeting being processed is doing, the latest meetings and Settings use the messages of the app.
 
 # The name of the panel: read by a screen reader, and the title of its window.
 tray-panel-label = { -brand } quick menu

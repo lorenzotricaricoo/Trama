@@ -2159,8 +2159,8 @@ export type TrayPanelMeeting = {
 };
 
 /**
- *  What the panel of the notification-area icon shows: what the menu shows. The recording
- *  and its clock come from the recording's own events, as in the other windows.
+ *  What the panel of the icon shows: what the menu shows. The recording and its clock come
+ *  from the recording's own events, as in the other windows.
  */
 export type TrayPanelState = {
 	/**  The interface language: it can change while the panel stays loaded. */

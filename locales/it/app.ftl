@@ -102,7 +102,7 @@ record-error-capture-failed = Non è stato possibile avviare la registrazione. R
 record-error-stopped-at-start = La registrazione si è fermata appena avviata: la finestra di registrazione dice cosa è stato salvato.
 record-error-generic = La registrazione non è riuscita ({ $code }).
 
-## Il pannello che l'icona nell'area di notifica apre su Windows. Il pulsante per registrare, Nuova nota, cosa sta facendo un meeting in elaborazione, gli ultimi meeting e Impostazioni usano i messaggi dell'app.
+## Il pannello che l'icona apre, nell'area di notifica di Windows e nella barra dei menu di macOS. Il pulsante per registrare, Nuova nota, cosa sta facendo un meeting in elaborazione, gli ultimi meeting e Impostazioni usano i messaggi dell'app.
 
 # Il nome del pannello: lo legge uno screen reader, ed è il titolo della sua finestra.
 tray-panel-label = Menu rapido di { -brand }

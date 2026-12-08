@@ -4,9 +4,9 @@
 //! The icon is a template image (macOS tints it for the menu bar); it turns into the red
 //! record dot only while recording, since red is reserved for recording. While a meeting
 //! is transcribed its progress shows next to the icon. Windows has no template images: there
-//! the icon is drawn white on a dark taskbar and black on a light one (#413). There a left
-//! click opens a panel drawn by Trama in the place of the menu (#416, see [`panel`]); the
-//! menu stays on the right click.
+//! the icon is drawn white on a dark taskbar and black on a light one (#413). On both a
+//! left click opens a panel drawn by Trama in the place of the menu (#416 and #418, see
+//! [`panel`]); the menu stays on the right click. Linux has the menu alone.
 //!
 //! Updates go through one worker thread: job events can arrive while the job runner holds
 //! the library, and menu changes wait for the main thread, so the event sink never waits.
@@ -145,8 +145,8 @@ fn title_or_untitled(l10n: &Localizer, title: &str) -> String {
     }
 }
 
-/// What a meeting being processed is doing: the menu says it in words, the panel on Windows
-/// draws it.
+/// What a meeting being processed is doing: the menu says it in words, the panel draws
+/// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Status {
     /// Waiting to try again after a failure.
@@ -274,9 +274,9 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let icon = TrayIconBuilder::with_id(TRAY_ID)
         .icon_templated(Image::from_bytes(ICON)?)
         .show_menu_on_left_click(true);
-    // On Windows a left click opens Trama's own panel once its page has drawn (see
-    // `panel`); until then, and with the right button, it opens the menu.
-    #[cfg(windows)]
+    // On Windows and macOS a left click opens Trama's own panel once its page has drawn
+    // (see `panel`); until then, and with the right button, it opens the menu.
+    #[cfg(any(windows, target_os = "macos"))]
     let icon =
         icon.on_tray_icon_event(|icon, event| panel::on_icon_event(icon.app_handle(), &event));
     let icon = icon.build(app)?;
@@ -291,7 +291,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .name("trama-tray".into())
         .spawn(move || work(&handle, &icon, &receiver))?;
     refresh(app);
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     panel::start(app);
     Ok(())
 }
@@ -322,7 +322,7 @@ fn work<R: Runtime>(app: &AppHandle<R>, icon: &TrayIcon<R>, updates: &Receiver<U
             trama_core::diagnostic!("WARN", "cannot redraw the icon for the taskbar");
         }
         // The panel shows what the menu shows, and follows the same changes.
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some(built) = &built {
             panel::publish(app, &built.model);
         }
@@ -706,7 +706,7 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     true
 }
 
-/// Runs what an entry stands for: chosen in the menu, or in the panel on Windows.
+/// Runs what an entry stands for: chosen in the menu, or in the panel.
 fn run<R: Runtime>(app: &AppHandle<R>, command: Command) {
     let to_main = |event: &str, payload: String| {
         background::show_main(app);

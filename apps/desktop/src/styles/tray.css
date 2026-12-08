@@ -1,9 +1,10 @@
 /*
- * The panel that the notification-area icon opens on Windows (its own window, see
- * `src-tauri/src/tray/panel.rs`). It is drawn with the sidebar's own parts (the record
- * button, the items, the section labels) on the surface of a menu, so it reads as a piece of
- * the app. The window is opaque and has the system's shadow and corners: nothing here draws
- * a border or a radius.
+ * The panel that Trama's icon opens in the notification area of Windows and in the menu bar
+ * of macOS (its own window, see `src-tauri/src/tray/panel.rs`). It is drawn with the
+ * sidebar's own parts (the record button, the items, the section labels) on the surface of
+ * a menu, so it reads as a piece of the app. The window is opaque on both, with the opaque
+ * tokens (`useThemeClasses`), and has the system's shadow and corners: nothing here draws a
+ * border or a radius.
  */
 
 /* The page is the panel: the surface of a menu, in the place of the frame (platform.css). */

@@ -638,8 +638,8 @@ pub fn run() {
             if matches!(event, WindowEvent::ThemeChanged(_)) {
                 tray::refresh(window.app_handle());
             }
-            // The panel of the notification-area icon closes when it loses the focus, as
-            // a menu does (see `tray::panel`).
+            // The panel of the icon (notification area, menu bar) closes when it loses the
+            // focus, as a menu does (see `tray::panel`).
             if window.label() == tray::PANEL_WINDOW && matches!(event, WindowEvent::Focused(false))
             {
                 tray::panel_lost_focus(window.app_handle());
@@ -657,7 +657,7 @@ pub fn run() {
                     }
                 } else if window.label() == tray::PANEL_WINDOW {
                     // Alt+F4 on the panel of the notification-area icon closes the panel,
-                    // not the main window.
+                    // not the main window. The one of the menu bar cannot be asked to close.
                     tray::hide_panel(window.app_handle());
                 } else {
                     // Closing the main window keeps Trama in the menu bar, with recording
