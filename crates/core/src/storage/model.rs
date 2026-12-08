@@ -357,6 +357,7 @@ pub struct MeetingBrief {
 pub struct SourceCounts {
     pub meetings: u32,
     pub notes: u32,
+    pub documents: u32,
 }
 
 /// A source found by [`crate::storage::Library::search_sources`], with its best hits.
@@ -400,7 +401,8 @@ pub const HIGHLIGHT_END: char = '\u{3}';
 pub struct Purged {
     /// Ids of the sources removed for good.
     pub sources: Vec<Id>,
-    /// Audio files and folders of the removed meetings, relative to the library root,
-    /// for the caller to delete from disk.
+    /// Audio files and folders of the removed meetings, and the folders of the removed
+    /// documents' originals (#433), relative to the library root, for the caller to
+    /// delete from disk.
     pub audio_paths: Vec<PathBuf>,
 }

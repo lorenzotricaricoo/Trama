@@ -49,6 +49,7 @@ interface HomeScreenProps {
   jobs?: readonly Job[];
   onOpenNote: (noteId: string) => void;
   onOpenMeeting: (meetingId: string) => void;
+  onOpenDocument: (documentId: string) => void;
   onSources: () => void;
   /** Opens Sources on the meetings: the count of this week's meetings (#387). */
   onMeetings?: () => void;
@@ -112,6 +113,7 @@ export function HomeScreen({
   jobs = NO_JOBS,
   onOpenNote,
   onOpenMeeting,
+  onOpenDocument,
   onSources,
   onNewNote,
   onRecord = noop,
@@ -299,8 +301,12 @@ export function HomeScreen({
 
   const openSource = useCallback(
     (source: SourceRow) =>
-      source.kind === 'meeting' ? onOpenMeeting(source.id) : onOpenNote(source.id),
-    [onOpenMeeting, onOpenNote],
+      source.kind === 'meeting'
+        ? onOpenMeeting(source.id)
+        : source.kind === 'document'
+          ? onOpenDocument(source.id)
+          : onOpenNote(source.id),
+    [onOpenMeeting, onOpenNote, onOpenDocument],
   );
   // What a failed job works on: its source, or the page it was writing.
   const openTarget = useCallback(

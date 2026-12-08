@@ -10,6 +10,7 @@ import { allValues } from '../lib/values';
  * `crates/core/src/import.rs` (a test in `src-tauri/src/notes.rs` checks they match).
  */
 const MAX_FILE_MB = 2;
+const MAX_DOCUMENT_MB = 50;
 const MAX_FILES = 1000;
 
 /** Why a file was not imported (see `SkipReason` in the core). */
@@ -18,17 +19,22 @@ export type { SkipReason } from '../bindings';
 /** What an import did (see `import_notes` in `src-tauri/src/notes.rs`). */
 export type ImportResult = ImportPayload;
 
-/** Imports Markdown and text files, and those inside folders, as notes. */
+/** Imports Markdown and text files as notes and Word files as documents, folders too. */
 const importNotes = (paths: string[]) => commands.importNotes(paths);
 
-/** Asks for Markdown and text files in the system's open panel; empty when cancelled. */
+/** Asks for files to import in the system's open panel; empty when cancelled. */
 const chooseNotesToImport = (title: string, filter: string) =>
   commands.chooseNotesToImport(title, filter);
 
 /** Reasons in the order the message lists them: what the user can act on first. */
 export const REASONS = allValues<SkipReason>()([
+  'encrypted',
+  'no_text',
   'not_text',
   'too_large',
+  'document_too_large',
+  'too_long',
+  'damaged',
   'unsupported',
   'unreadable',
   'duplicate',
@@ -59,7 +65,7 @@ export function importMessage(t: Translate, result: ImportResult): string {
       t(`import-skip-${reason}`, {
         files: fileList(t, names),
         count: names.length,
-        limit: `${MAX_FILE_MB} MB`,
+        limit: `${reason === 'document_too_large' ? MAX_DOCUMENT_MB : MAX_FILE_MB} MB`,
         max: MAX_FILES,
       }),
     );

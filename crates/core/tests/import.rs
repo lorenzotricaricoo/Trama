@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use common::{MINUTE, library};
+use sha2::Digest;
 use tempfile::TempDir;
 use trama_core::import::{
     MAX_FILE_BYTES, SkipReason, collect_files, import_files, import_into, queue_curations,
@@ -257,6 +258,99 @@ fn text_files_become_notes_too_in_utf8_or_utf16() {
         reasons(&report),
         [("Slide.pptx".into(), SkipReason::Unsupported)]
     );
+}
+
+/// A Word file built here: its body holds one paragraph per line of `paragraphs`.
+fn docx(paragraphs: &[&str]) -> Vec<u8> {
+    use std::io::Write;
+    let body: String = paragraphs
+        .iter()
+        .map(|text| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"))
+        .collect();
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>"#
+    );
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file(
+        "word/document.xml",
+        zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated),
+    )
+    .unwrap();
+    zip.write_all(xml.as_bytes()).unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_word_file_becomes_a_document_with_its_original_kept() {
+    let files = TempDir::new().unwrap();
+    let root = files.path().join("Cartella");
+    let offer = docx(&[
+        "Offerta fornitori",
+        "Marta manda il preventivo entro venerdì.",
+    ]);
+    write(&root, "Offerta.docx", &offer, MAY_2025);
+    write(&root, "Vecchio.doc", b"\xd0\xcf\x11\xe0", MAY_2025);
+    let mut locked = vec![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+    locked.extend([0; 504]);
+    let protected = write(files.path(), "Protetto.docx", &locked, MAY_2025);
+    let empty = write(files.path(), "Vuoto.docx", &docx(&[]), MAY_2025);
+    let broken = write(files.path(), "Rotto.docx", b"PK\x03\x04 rotto", MAY_2025);
+    let (_dir, _clock, mut library) = library();
+
+    let report = import_into(&mut library, &[root, protected, empty, broken]).unwrap();
+    let mut skipped = reasons(&report);
+    skipped.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        skipped,
+        [
+            ("Protetto.docx".into(), SkipReason::Encrypted),
+            ("Rotto.docx".into(), SkipReason::Damaged),
+            ("Vuoto.docx".into(), SkipReason::NoText),
+        ],
+        "an old .doc inside a folder is left alone"
+    );
+    assert_eq!(report.imported.len(), 1);
+    let id = report.imported[0].id;
+    let source = library.source(id).unwrap();
+    assert_eq!(source.kind, SourceKind::Document);
+    assert_eq!(source.title, "Offerta");
+    assert_eq!(source.occurred_at, MAY_2025 as i64);
+    let version = library.current_version(id).unwrap().unwrap();
+    assert_eq!(version.origin, VersionOrigin::File);
+    assert!(version.is_sealed());
+    assert_eq!(
+        version.body.as_deref(),
+        Some("Offerta fornitori\n\nMarta manda il preventivo entro venerdì.")
+    );
+    let file = library.document_file(id).unwrap().unwrap();
+    assert_eq!(file.format, "docx");
+    assert_eq!(file.file_name, "Offerta.docx");
+    assert_eq!(file.file_bytes, offer.len() as u64);
+    assert_eq!(file.sha256.len(), 64);
+    let kept = file.original_path.unwrap();
+    assert_eq!(kept, format!("documents/{id}/original.docx"));
+    // The copy is the very bytes whose hash is stored: they are written from what was
+    // read, not copied from the file again.
+    let kept_bytes = fs::read(library.root().join(&kept)).unwrap();
+    assert_eq!(kept_bytes, offer);
+    let kept_hash: String = sha2::Sha256::digest(&kept_bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(file.sha256, kept_hash);
+
+    // The same file under another name is the same document; its copy is not kept twice.
+    let again = write(files.path(), "Offerta (copia).docx", &offer, MAY_2025);
+    let report = import_into(&mut library, &[again]).unwrap();
+    assert_eq!(
+        reasons(&report),
+        [("Offerta (copia).docx".into(), SkipReason::Duplicate)]
+    );
+    let kept_folders = fs::read_dir(library.root().join("documents"))
+        .unwrap()
+        .count();
+    assert_eq!(kept_folders, 1);
 }
 
 #[test]

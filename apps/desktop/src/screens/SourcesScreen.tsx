@@ -40,13 +40,12 @@ import type { MoveToTrash } from '../trash/useTrash';
 import {
   CaretDownIcon,
   MagnifyingGlassIcon,
-  NoteIcon,
   NotePencilIcon,
   StackIcon,
   TrashIcon,
-  WaveformIcon,
   XIcon,
 } from '../ui/icons';
+import { sourceIcon } from '../ui/sourceIcon';
 import { EmptyState } from '../ui/EmptyState';
 import { ProjectChips } from '../ui/ProjectChip';
 import { ReadFailed } from '../ui/ReadFailed';
@@ -62,6 +61,7 @@ interface SourcesScreenProps {
   onOpenNote: (noteId: string) => void;
   /** Opens a meeting, at a moment when a search hit points to one. */
   onOpenMeeting: (meetingId: string, atMs?: number) => void;
+  onOpenDocument: (documentId: string) => void;
   onNewNote: () => void;
   /** The projects, for the column and the filter; null while they are read. */
   projects?: readonly Project[] | null;
@@ -134,6 +134,7 @@ export function SourcesScreen({
   jobs,
   onOpenNote,
   onOpenMeeting,
+  onOpenDocument,
   onNewNote,
   projects = null,
   onTrash,
@@ -161,7 +162,8 @@ export function SourcesScreen({
   }, [words]);
   const term = words ? typed : '';
 
-  const kind = filter === 'meeting' || filter === 'note' ? filter : undefined;
+  const kind =
+    filter === 'meeting' || filter === 'note' || filter === 'document' ? filter : undefined;
   const without = filter === 'without';
   const projectMap = useMemo(
     () => new Map((projects ?? []).map((project) => [project.id, project])),
@@ -282,6 +284,7 @@ export function SourcesScreen({
     return {
       meetings: ofProject.filter((row) => row.kind === 'meeting').length,
       notes: ofProject.filter((row) => row.kind === 'note').length,
+      documents: ofProject.filter((row) => row.kind === 'document').length,
       withoutProject: rows.filter((row) => (row.projectIds ?? []).length === 0).length,
       trash: counts?.trash,
     };
@@ -293,10 +296,11 @@ export function SourcesScreen({
     {
       id: 'all',
       label: t('sources-filter-all'),
-      count: counted ? counted.meetings + counted.notes : undefined,
+      count: counted ? counted.meetings + counted.notes + counted.documents : undefined,
     },
     { id: 'meeting', label: t('sources-filter-meetings'), count: counted?.meetings },
     { id: 'note', label: t('sources-filter-notes'), count: counted?.notes },
+    { id: 'document', label: t('sources-filter-documents'), count: counted?.documents },
     { id: 'without', label: t('sources-filter-without-project'), count: counted?.withoutProject },
     { id: 'trash', label: t('sources-filter-trash'), count: counts?.trash },
   ];
@@ -314,7 +318,9 @@ export function SourcesScreen({
               ? tally.meetings
               : kind === 'note'
                 ? tally.notes
-                : tally.meetings + tally.notes);
+                : kind === 'document'
+                  ? tally.documents
+                  : tally.meetings + tally.notes + tally.documents);
 
   const searchField = useRef<HTMLDivElement>(null);
   const filterGroup = useRef<HTMLDivElement>(null);
@@ -348,6 +354,7 @@ export function SourcesScreen({
 
   const open = (row: SourceRow, atMs?: number) => {
     if (row.kind === 'meeting') onOpenMeeting(row.id, atMs);
+    else if (row.kind === 'document') onOpenDocument(row.id);
     else onOpenNote(row.id);
   };
 
@@ -373,7 +380,7 @@ export function SourcesScreen({
     projectId === null &&
     rows !== null &&
     counts !== null &&
-    counts.meetings + counts.notes === 0 &&
+    counts.meetings + counts.notes + counts.documents === 0 &&
     !counts.trash;
 
   return (
@@ -557,7 +564,7 @@ export function SourcesScreen({
                     {(result) => {
                       const row = result.source;
                       const meeting = row.kind === 'meeting';
-                      const Icon = meeting ? WaveformIcon : NoteIcon;
+                      const Icon = sourceIcon(row.kind);
                       const title = result.hits.find((hit) => hit.kind === 'title');
                       const passages = result.hits.filter((hit) => hit.kind !== 'title');
                       const name = format.name(row);
@@ -650,7 +657,7 @@ export function SourcesScreen({
                   >
                     {(row) => {
                       const meeting = row.kind === 'meeting';
-                      const Icon = meeting ? WaveformIcon : NoteIcon;
+                      const Icon = sourceIcon(row.kind);
                       const name = format.name(row);
                       const progress = meeting ? progressOf(jobs, row.id) : null;
                       return (

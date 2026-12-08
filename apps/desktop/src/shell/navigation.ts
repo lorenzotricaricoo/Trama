@@ -18,7 +18,7 @@ import {
  * Doubts (the review queue); Actions (#377) lists the actions across projects. Ask (#432)
  * answers a question with its sources, second after Home.
  * A note is opened from Sources or with ⌘N, a meeting from Sources or when its recording
- * stops; neither from the sidebar. A project page opens from Projects or from the projects
+ * stops, a document from Sources or when it is imported (#433); none from the sidebar. A project page opens from Projects or from the projects
  * listed in the sidebar.
  */
 export type ScreenId =
@@ -32,12 +32,13 @@ export type ScreenId =
   | 'settings'
   | 'note'
   | 'meeting'
+  | 'document'
   | 'project';
 
 /** Screens that show one record, just below their list in the sidebar. */
-const DETAIL_SCREENS: readonly ScreenId[] = ['note', 'meeting', 'project'];
+const DETAIL_SCREENS: readonly ScreenId[] = ['note', 'meeting', 'document', 'project'];
 
-/** A passage of a note to open at: the quote, and where it was when quoted. */
+/** A passage of a note or a document to open at: the quote, and where it was when quoted. */
 export interface NotePassage {
   quote: string;
   start: number | null;
@@ -80,13 +81,9 @@ interface SettingsPlace {
 /** Whose actions the Actions screen shows: the user's or everyone's. */
 export type ActionsWhose = 'mine' | 'everyone';
 
-/**
- * The screen that shows a source of this kind. A document has no page of its own yet
- * (#433): none can be in the library until Word files are imported, and its text is read
- * as a note's until then.
- */
-export function sourceScreen(kind: SourceKind): ScreenId {
-  return kind === 'meeting' ? 'meeting' : 'note';
+/** The screen that shows a source of this kind. */
+export function sourceScreen(kind: SourceKind): 'meeting' | 'note' | 'document' {
+  return kind;
 }
 
 /** The actions to open the Actions screen on: Home's count is of everyone's (#377). */
@@ -106,7 +103,7 @@ interface SourcesPlace {
 type Place = number | NotePassage | ItemFocus | SettingsPlace | ActionsPlace | SourcesPlace;
 
 export interface NavItem {
-  id: Exclude<ScreenId, 'note' | 'meeting' | 'project'>;
+  id: Exclude<ScreenId, 'note' | 'meeting' | 'document' | 'project'>;
   /** Message id of the label in the catalogs. */
   label: string;
   icon: Icon;
@@ -137,9 +134,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: 'settings', label: 'nav-settings', icon: GearIcon, place: 'bottom' },
 ];
 
-/** The sidebar item a screen belongs to: a note or a meeting is a source. */
+/** The sidebar item a screen belongs to: a note, a meeting or a document is a source. */
 export function navItemOf(screen: ScreenId): NavItem['id'] {
-  if (screen === 'note' || screen === 'meeting') return 'sources';
+  if (screen === 'note' || screen === 'meeting' || screen === 'document') return 'sources';
   if (screen === 'project') return 'projects';
   return screen;
 }
@@ -164,6 +161,10 @@ export interface Navigation {
   meetingAt: number | undefined;
   /** The passage the note screen opens at, from a citation. */
   notePassage: NotePassage | undefined;
+  /** The document shown by the document screen. */
+  documentId: string | undefined;
+  /** The passage the document screen opens at, from a citation. */
+  documentPassage: NotePassage | undefined;
   /** The project shown by the project screen. */
   projectId: string | undefined;
   /** The person picked on the People screen; undefined for the first of the list. */
@@ -386,6 +387,11 @@ export function useNavigation(initial: ScreenId = 'home'): Navigation {
     meetingAt: state.screen === 'meeting' && typeof state.at === 'number' ? state.at : undefined,
     notePassage:
       state.screen === 'note' && typeof state.at === 'object' && 'quote' in state.at
+        ? state.at
+        : undefined,
+    documentId: state.screen === 'document' ? state.id : undefined,
+    documentPassage:
+      state.screen === 'document' && typeof state.at === 'object' && 'quote' in state.at
         ? state.at
         : undefined,
     projectId: state.screen === 'project' ? state.id : undefined,

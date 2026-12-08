@@ -30,6 +30,8 @@ function nav(overrides: Partial<Navigation>): Navigation {
     meetingId: undefined,
     meetingAt: undefined,
     notePassage: undefined,
+    documentId: undefined,
+    documentPassage: undefined,
     projectId: undefined,
     personId: undefined,
     focusItemId: undefined,

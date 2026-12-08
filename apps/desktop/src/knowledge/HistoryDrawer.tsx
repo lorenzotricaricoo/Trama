@@ -361,7 +361,7 @@ function HistoryRow({
                     >
                       <span className="hd-src-name">{sourceName}</span>
                       {at && <span className="hd-ts">{at}</span>}
-                      {!at && source.kind === 'note' && citation && (
+                      {!at && source.kind !== 'meeting' && citation && (
                         <span className="hd-ts">{t('history-passage')}</span>
                       )}
                     </Button>

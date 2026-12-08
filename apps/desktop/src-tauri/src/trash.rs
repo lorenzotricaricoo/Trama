@@ -118,8 +118,8 @@ pub async fn restore_source(app: AppHandle, id: String) -> CommandResult<()> {
     .await
 }
 
-/// Deletes a source in the trash for good, now. It can't be undone. Its audio folders are
-/// deleted after the library is unlocked.
+/// Deletes a source in the trash for good, now. It can't be undone. Its audio folders, or
+/// a document's kept original, are deleted after the library is unlocked.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn delete_source_for_good(app: AppHandle, id: String) -> CommandResult<()> {

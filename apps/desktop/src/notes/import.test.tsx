@@ -53,7 +53,8 @@ fakeCore(
             body: `---\ntags: [q3]\n---\n# ${name}\n`,
           };
           core.notes.push(note);
-          result.imported.push({ id: note.id, title: note.title });
+          const kind = name.endsWith('.docx') ? 'document' : 'note';
+          result.imported.push({ id: note.id, title: note.title, kind });
         }
         return Promise.resolve(result);
       }
@@ -66,6 +67,24 @@ fakeCore(
               occurredAt: new Date(2025, 4, 1).getTime(),
               createdAt: 0,
               updatedAt: 0,
+            })
+          : Promise.reject(new Error('not found'));
+      }
+      case 'get_document': {
+        const document = core.notes.find((n) => n.id === args.id);
+        return document
+          ? Promise.resolve({
+              id: document.id,
+              title: document.title,
+              body: 'Il preventivo arriva venerdì.',
+              occurredAt: 0,
+              importedAt: 0,
+              name: document.title,
+              format: 'docx',
+              fileName: `${document.title}.docx`,
+              fileBytes: 2_048,
+              pageCount: null,
+              hasOriginal: true,
             })
           : Promise.reject(new Error('not found'));
       }
@@ -84,7 +103,12 @@ fakeCore(
         return Promise.resolve({ sources: args.kind === 'meeting' ? [] : rows, next: null });
       }
       case 'source_counts':
-        return Promise.resolve({ meetings: 0, notes: core.notes.length, trashRetentionDays: 30 });
+        return Promise.resolve({
+          meetings: 0,
+          notes: core.notes.length,
+          documents: 0,
+          trashRetentionDays: 30,
+        });
       default:
         return unexpected(cmd);
     }
@@ -130,13 +154,13 @@ describe('importMessage', () => {
   const it_ = createTranslate(createBundle('it'));
 
   it('says how many notes arrived', () => {
-    expect(importMessage(t, { imported: [{ id: 'a', title: 'Piano Q3' }], skipped: [] })).toBe(
-      'Imported “Piano Q3”.',
-    );
-    const two = {
+    expect(
+      importMessage(t, { imported: [{ id: 'a', title: 'Piano Q3', kind: 'note' }], skipped: [] }),
+    ).toBe('Imported “Piano Q3”.');
+    const two: ImportResult = {
       imported: [
-        { id: 'a', title: 'a' },
-        { id: 'b', title: 'b' },
+        { id: 'a', title: 'a', kind: 'note' },
+        { id: 'b', title: 'b', kind: 'document' },
       ],
       skipped: [],
     };
@@ -159,10 +183,32 @@ describe('importMessage', () => {
     expect(importMessage(t, result)).toBe(
       "No notes imported. latin1.md isn't text Trama can read (UTF-8 or UTF-16). " +
         'b.md, c.md and 1 more are larger than 2 MB. ' +
-        "foto.png can't be imported: Trama imports Markdown and text files. " +
+        "foto.png can't be imported: Trama imports Markdown, text and Word (.docx) files. " +
         'a.md is already in Trama.',
     );
     expect(importMessage(it_, result)).toContain('b.md, c.md e altri 1 superano 2 MB.');
+  });
+
+  it('says why a Word file was left out, with the limit of documents (#433)', () => {
+    const result: ImportResult = {
+      imported: [],
+      skipped: [
+        { name: 'Rotto.docx', reason: 'damaged' },
+        { name: 'Grande.docx', reason: 'document_too_large' },
+        { name: 'Protetto.docx', reason: 'encrypted' },
+        { name: 'Vuoto.docx', reason: 'no_text' },
+        { name: 'Manuale.docx', reason: 'too_long' },
+      ],
+    };
+    expect(importMessage(t, result)).toBe(
+      'No notes imported. ' +
+        'Protetto.docx is protected by a password: save a copy without it, and import that. ' +
+        'Vuoto.docx has no text in it. ' +
+        'Grande.docx is larger than 50 MB. ' +
+        'Manuale.docx has more text than Trama reads at once. ' +
+        "Rotto.docx is damaged, or isn't really a Word document.",
+    );
+    expect(importMessage(it_, result)).toContain('Grande.docx supera 50 MB.');
   });
 });
 
@@ -201,7 +247,7 @@ describe('Importing Markdown and text files (#57, #433)', () => {
     expect(within(list).getByText('Diario')).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Imported 2 notes. foto.png can't be imported: Trama imports Markdown and text files.",
+        "Imported 2 notes. foto.png can't be imported: Trama imports Markdown, text and Word (.docx) files.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText('Drop to import as notes')).toBeNull();
@@ -217,14 +263,23 @@ describe('Importing Markdown and text files (#57, #433)', () => {
     expect(await screen.findByText(/May 1, 2025/)).toBeInTheDocument();
   });
 
+  it('opens a single imported document on its page (#433)', async () => {
+    renderApp();
+    await waitFor(() => expect(webview.handler).toBeDefined());
+    act(() => webview.drag({ type: 'drop', paths: ['/n/Offerta.docx'], position }));
+    await waitFor(() => expect(commands('get_document')[0]?.args.id).toBe('note-1'));
+    expect(commands('get_note')).toHaveLength(0);
+    expect(await screen.findByText('Il preventivo arriva venerdì.')).toBeInTheDocument();
+  });
+
   it('⌘O asks for files and imports the ones chosen', async () => {
     core.chosen = ['/n/a.md', '/n/b.md'];
     renderApp();
     fireEvent.keyDown(window, { key: 'o', code: 'KeyO', metaKey: true });
     await waitFor(() => expect(commands('import_notes')).toHaveLength(1));
     expect(commands('choose_notes_to_import')[0]?.args).toEqual({
-      title: 'Import Markdown and text files as notes',
-      filter: 'Markdown and text files',
+      title: 'Import notes and documents',
+      filter: 'Markdown, text and Word files',
     });
     expect(await screen.findByText('Imported 2 notes.')).toBeInTheDocument();
   });

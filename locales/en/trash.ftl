@@ -1,5 +1,5 @@
-## The trash (issue #115): moving a meeting or a note there, restoring it, deleting it
-## for good. $kind is `meeting` or `note`.
+## The trash (issue #115): moving a meeting, a note or a document there, restoring it,
+## deleting it for good. $kind is `meeting`, `note` or `document`.
 
 trash-move = Move to trash
 trash-moved = “{ $name }” moved to the trash
@@ -20,6 +20,7 @@ source-menu-open = Open
 # ⌘K, on the page of a meeting or a note.
 command-trash-meeting = Move this meeting to the trash
 command-trash-note = Move this note to the trash
+command-trash-document = Move this document to the trash
 
 # The Trash filter of Sources.
 sources-filter-trash = Trash
@@ -49,6 +50,7 @@ trash-delete-label = Delete “{ $name }” for good
 trash-delete-title = Delete “{ $name }” for good?
 trash-delete-body = { $kind ->
     [meeting] The meeting, its transcript and its audio are deleted now, with what only it backed in projects and people.
+    [document] The document, its text and the copy of its file are deleted now, with what only it backed in projects and people.
    *[note] The note and all its versions are deleted now, with what only it backed in projects and people.
 } This can’t be undone.
 trash-delete-confirm = Delete for good

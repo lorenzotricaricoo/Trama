@@ -100,3 +100,5 @@ export { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 export { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
 // The panel of the notification-area icon on Windows (#416)
 export { PowerIcon } from '@phosphor-icons/react/dist/csr/Power';
+// Documents (#433)
+export { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';

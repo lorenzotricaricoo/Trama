@@ -34,12 +34,11 @@ import {
   GavelIcon,
   ListChecksIcon,
   MagnifyingGlassIcon,
-  NoteIcon,
   QuestionIcon,
   UserIcon,
-  WaveformIcon,
   type Icon,
 } from '../ui/icons';
+import { sourceIcon } from '../ui/sourceIcon';
 import { EmptyState } from '../ui/EmptyState';
 import { ReadFailed } from '../ui/ReadFailed';
 import { formatClock } from '../i18n/dates';
@@ -389,7 +388,7 @@ export function CommandBar({
               <Header className="cmd-group-title">{t('command-group-sources')}</Header>
               {results.map((result) => {
                 const row = result.source;
-                const SourceIcon = row.kind === 'meeting' ? WaveformIcon : NoteIcon;
+                const SourceIcon = sourceIcon(row.kind);
                 const title = result.hits.find((hit) => hit.kind === 'title');
                 const passage = result.hits.find((hit) => hit.kind !== 'title');
                 const name = format.name(row);

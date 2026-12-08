@@ -496,6 +496,7 @@ brief-aliases = Chiamato anche: { $aliases }
 brief-due = entro il { $date }
 brief-meeting = meeting
 brief-note = nota
+brief-document = documento
 # La sezione del brief con gli elementi meno certi.
 brief-less-certain = Meno certi (citati, non confermati)
 

@@ -264,9 +264,10 @@ impl Carried {
 }
 
 /// Whether `name`, in a library folder, is one of the files Trama makes there: the audio
-/// folder, the lock, the database and SQLite's companions of it.
+/// folder, the documents' originals, the lock, the database and SQLite's companions of it.
 fn is_trama_file(name: &str) -> bool {
     name == AUDIO_DIR
+        || name == super::DOCUMENTS_DIR
         || name == LOCK_FILE
         // The local API's file, and the one it is written through: a crash can leave
         // either (`crate::api::API_FILE`).
@@ -322,8 +323,8 @@ fn remove_half_made(root: &Path) -> std::io::Result<()> {
         let name = name.to_string_lossy();
         if name == LOCK_FILE {
             continue;
-        } else if name == AUDIO_DIR {
-            // Fails unless it is empty: a new library has no audio yet.
+        } else if name == AUDIO_DIR || name == super::DOCUMENTS_DIR {
+            // Fails unless it is empty: a new library has no audio nor documents yet.
             std::fs::remove_dir(entry.path())?;
         } else if is_trama_file(&name) {
             std::fs::remove_file(entry.path())?;

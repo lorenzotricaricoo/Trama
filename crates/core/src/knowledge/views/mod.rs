@@ -382,7 +382,7 @@ impl From<&CuratorNote> for CuratorNoteView {
 #[serde(rename_all = "camelCase")]
 pub struct SourceRow {
     pub id: String,
-    /// `meeting` or `note`.
+    /// `meeting`, `note` or `document`.
     #[cfg_attr(feature = "specta", specta(type = unions::SourceKind))]
     pub kind: &'static str,
     /// Empty until a summary or the user gives one.

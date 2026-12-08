@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
-use trama_core::import::{ImportReport, NOTE_EXTENSIONS, import_files};
+use trama_core::import::{DOCUMENT_EXTENSIONS, ImportReport, NOTE_EXTENSIONS, import_files};
 use trama_core::knowledge::views::SourceRow;
 use trama_core::knowledge::views::search::matched_str;
 use trama_core::knowledge::views::trash::{self, SourceCounts};
@@ -261,7 +261,11 @@ pub async fn save_note(app: AppHandle, id: String, body: String) -> CommandResul
 
 /// Renames a note. An empty title gives the title back to the summary.
 pub fn rename_note(library: &mut Library, id: Id, title: &str) -> CommandResult<Source> {
-    live_note(library, id)?;
+    // A document's title is renamed as a note's (#433); its text is not edited.
+    let source = library.live_source(id)?;
+    if !matches!(source.kind, SourceKind::Note | SourceKind::Document) {
+        return Err(CommandError::new(NOT_FOUND));
+    }
     let title = title_line(title);
     let renamed = if title.is_empty() {
         library.reset_title(id)
@@ -271,7 +275,7 @@ pub fn rename_note(library: &mut Library, id: Id, title: &str) -> CommandResult<
     Ok(renamed?)
 }
 
-/// Sets the title of a note, as typed above its text; returns the title kept.
+/// Sets the title of a note or a document, as typed above its text; returns the title kept.
 #[tauri::command]
 #[cfg_attr(test, specta::specta)]
 pub async fn set_note_title(app: AppHandle, id: String, title: String) -> CommandResult<String> {
@@ -433,17 +437,21 @@ pub async fn source_counts(app: AppHandle, project: Option<String>) -> CommandRe
     .await
 }
 
-/// A note created by an import.
+/// A note or a document created by an import.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedNotePayload {
     pub id: String,
     pub title: String,
+    /// `note` or `document`.
+    #[cfg_attr(test, specta(type = trama_core::knowledge::views::unions::SourceKind))]
+    pub kind: &'static str,
 }
 
 /// A file an import left out, by name, with the reason as a code the interface translates:
-/// `unsupported`, `not_text`, `too_large`, `unreadable`, `duplicate` or `too_many`.
+/// `unsupported`, `not_text`, `too_large`, `document_too_large`, `too_long`, `encrypted`,
+/// `no_text`, `damaged`, `unreadable`, `duplicate` or `too_many`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[cfg_attr(test, derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -477,6 +485,7 @@ fn import_payload(report: &ImportReport) -> ImportPayload {
             .map(|note| ImportedNotePayload {
                 id: note.id.to_string(),
                 title: note.title.clone(),
+                kind: note.kind.as_str(),
             })
             .collect(),
         skipped: report
@@ -523,7 +532,7 @@ pub async fn choose_notes_to_import(
             .dialog()
             .file()
             .set_title(title)
-            .add_filter(filter, NOTE_EXTENSIONS)
+            .add_filter(filter, &[NOTE_EXTENSIONS, DOCUMENT_EXTENSIONS].concat())
             .blocking_pick_files();
         Ok(picked
             .unwrap_or_default()
@@ -841,7 +850,7 @@ mod tests {
 
     #[test]
     fn the_frontend_knows_the_import_limits() {
-        use trama_core::import::{MAX_FILE_BYTES, MAX_FILES};
+        use trama_core::import::{MAX_DOCUMENT_BYTES, MAX_FILE_BYTES, MAX_FILES};
         let frontend = include_str!("../../src/notes/importNotes.ts");
         let mb = MAX_FILE_BYTES / (1024 * 1024);
         assert_eq!(
@@ -851,6 +860,9 @@ mod tests {
         );
         assert!(frontend.contains(&format!("MAX_FILE_MB = {mb};")));
         assert!(frontend.contains(&format!("MAX_FILES = {MAX_FILES};")));
+        let document_mb = MAX_DOCUMENT_BYTES / (1024 * 1024);
+        assert_eq!(document_mb * 1024 * 1024, MAX_DOCUMENT_BYTES);
+        assert!(frontend.contains(&format!("MAX_DOCUMENT_MB = {document_mb};")));
     }
 
     #[test]

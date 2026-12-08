@@ -5352,6 +5352,7 @@
     "projects": []
   },
   "source_counts:any": {
+    "documents": 0,
     "meetings": 2,
     "notes": 2,
     "trash": 1,
@@ -5359,6 +5360,7 @@
     "withoutProject": 1
   },
   "source_counts:atlas": {
+    "documents": 0,
     "meetings": 2,
     "notes": 0,
     "trash": 1,
@@ -5366,6 +5368,7 @@
     "withoutProject": 1
   },
   "source_counts:old": {
+    "documents": 0,
     "meetings": 0,
     "notes": 1,
     "trash": 1,
@@ -5373,6 +5376,7 @@
     "withoutProject": 1
   },
   "source_counts:sso": {
+    "documents": 0,
     "meetings": 0,
     "notes": 0,
     "trash": 1,

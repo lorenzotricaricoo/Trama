@@ -329,6 +329,7 @@ sources-filter = Show
 sources-filter-all = All
 sources-filter-meetings = Meetings
 sources-filter-notes = Notes
+sources-filter-documents = Documents
 sources-filter-without-project = Without project
 sources-project-filter = Project
 sources-project-any = All projects
@@ -411,6 +412,32 @@ note-link-failed = This link can't be opened.
 note-load-failed-title = This note can’t be opened
 note-load-failed-body = It may have been moved to the trash.
 note-load-failed-error = It could not be read just now.
+
+## A document (#433): the text read from a file someone else wrote, and the file.
+document-title = Document
+document-title-label = Document title
+document-title-failed = The title wasn’t saved ({ $code }).
+document-load-failed-title = This document can’t be opened
+document-load-failed-body = It may have been moved to the trash.
+document-load-failed-error = It could not be read just now.
+# $format: `docx` or `pdf`.
+document-format = { $format ->
+    [pdf] PDF
+   *[docx] Word document
+}
+document-size-kb = { $size } KB
+document-size-mb = { $size } MB
+document-pages = { $count ->
+    [one] 1 page
+   *[other] { $count } pages
+}
+document-open-original = Open the original
+document-original-failed = The original file can’t be opened.
+document-read-only = The text read from the file. It can’t be edited here.
+document-text-label = Text of the document
+# $date: the day the document was imported.
+document-imported = Imported on { $date }
+document-passage-gone = This passage is no longer in the document.
 # The button of a read that failed: reads again.
 read-retry = Try again
 sources-list-label = Sources
@@ -420,19 +447,19 @@ quit-unsaved = A note is not saved yet, so { -brand } stayed open. Quit again wi
 ## Import of Markdown and text files as notes
 
 import-notes = Import notes…
-import-dialog-title = Import Markdown and text files as notes
-import-dialog-filter = Markdown and text files
+import-dialog-title = Import notes and documents
+import-dialog-filter = Markdown, text and Word files
 # Shown over the window while files are dragged onto it.
 import-drop-title = Drop to import as notes
-import-drop-body = Each Markdown or text file becomes a note. Folders work too.
+import-drop-body = Each Markdown or text file becomes a note, each Word file a document. Folders work too.
 import-done-one = Imported “{ $title }”.
 import-done = Imported { $count } notes.
 import-none = No notes imported.
 # A few file names, then how many others: “a.md, b.md and 3 more”.
 import-files-more = { $names } and { $count } more
 import-skip-unsupported = { $count ->
-    [one] { $files } can't be imported: { -brand } imports Markdown and text files.
-   *[other] { $files } can't be imported: { -brand } imports Markdown and text files.
+    [one] { $files } can't be imported: { -brand } imports Markdown, text and Word (.docx) files.
+   *[other] { $files } can't be imported: { -brand } imports Markdown, text and Word (.docx) files.
 }
 import-skip-not_text = { $count ->
     [one] { $files } isn't text { -brand } can read (UTF-8 or UTF-16).
@@ -441,6 +468,26 @@ import-skip-not_text = { $count ->
 import-skip-too_large = { $count ->
     [one] { $files } is larger than { $limit }.
    *[other] { $files } are larger than { $limit }.
+}
+import-skip-document_too_large = { $count ->
+    [one] { $files } is larger than { $limit }.
+   *[other] { $files } are larger than { $limit }.
+}
+import-skip-too_long = { $count ->
+    [one] { $files } has more text than { -brand } reads at once.
+   *[other] { $files } have more text than { -brand } reads at once.
+}
+import-skip-encrypted = { $count ->
+    [one] { $files } is protected by a password: save a copy without it, and import that.
+   *[other] { $files } are protected by a password: save a copy without it, and import that.
+}
+import-skip-no_text = { $count ->
+    [one] { $files } has no text in it.
+   *[other] { $files } have no text in them.
+}
+import-skip-damaged = { $count ->
+    [one] { $files } is damaged, or isn't really a Word document.
+   *[other] { $files } are damaged, or aren't really Word documents.
 }
 import-skip-unreadable = { $count ->
     [one] { $files } can't be read.

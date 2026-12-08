@@ -180,6 +180,8 @@ struct Filled {
     note: Source,
     trashed: Source,
     audio: PathBuf,
+    /// The kept original of the document, relative to the library (#433).
+    original: PathBuf,
     provider: Id,
 }
 
@@ -306,19 +308,22 @@ fn fill(library: &mut Library, clock: &ManualClock) -> Filled {
     let version = library.current_version(note.id).unwrap().unwrap();
     let trashed = library.create_note("Old", "Something about Atlas").unwrap();
 
-    // A document read from a file, with where its pages start (#433).
+    // A document read from a file, its original kept on disk, with where its pages start
+    // (#433).
+    let document_id = uuid::Uuid::now_v7();
+    let original = original_path(document_id, "pdf");
+    std::fs::create_dir_all(library.root().join(Library::document_dir(document_id))).unwrap();
+    std::fs::write(library.root().join(&original), b"%PDF-1.7").unwrap();
     let document = library
         .import_document(&NewDocument {
-            id: uuid::Uuid::now_v7(),
+            id: document_id,
             title: "Offerta",
-            text: "Pagina uno.
-
-Pagina due.",
+            text: "Pagina uno.\n\nPagina due.",
             format: "pdf",
             file_name: "Offerta.pdf",
-            file_bytes: 2_048,
+            file_bytes: 8,
             sha256: &"ab".repeat(32),
-            original_path: None,
+            original_path: Some(&original),
             occurred_at: clock.now(),
         })
         .unwrap()
@@ -505,6 +510,7 @@ Pagina due.",
         note,
         trashed,
         audio,
+        original: PathBuf::from(original),
         provider,
     }
 }
@@ -659,8 +665,10 @@ fn clearing_what_the_curator_knows_keeps_the_sources_and_reads_them_again() {
         0
     );
 
-    // Sources, their audio and their summaries are all there, the trash too.
+    // Sources, their audio and their summaries are all there, the trash too; so is the
+    // kept original of the document (#433).
     assert!(root.join(&filled.audio).is_file());
+    assert!(root.join(&filled.original).is_file());
     assert!(
         setup
             .library
@@ -944,6 +952,10 @@ fn deleting_the_library_moves_it_to_the_trash_and_starts_an_empty_one() {
         0,
         "the new library has no audio"
     );
+    assert!(
+        !root.join(DOCUMENTS_DIR).exists(),
+        "the new library has no documents"
+    );
     assert_settings_kept(&setup.library, filled.provider);
     assert_eq!(
         setup.library.library_contents().unwrap(),
@@ -971,6 +983,8 @@ fn deleting_the_library_moves_it_to_the_trash_and_starts_an_empty_one() {
     assert_eq!(old.projects().unwrap().len(), 1);
     assert_eq!(old.open_doubts().unwrap().len(), 1);
     assert!(trashed.join(&filled.audio).is_file());
+    // The documents' originals went with the library (#433).
+    assert!(trashed.join(&filled.original).is_file());
 }
 
 /// The library made by *Delete the library* is another library (#379): an identifier of
