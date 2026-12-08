@@ -63,8 +63,8 @@ second step towards a **second brain that organizes itself** ([vision](docs/visi
 - **Search everything**: full-text search across transcripts, summaries, notes, projects,
   people and items; a result opens the meeting at the minute something was said. ⌘K
   searches too.
-- **Notes in Markdown**, saved as you type; import existing `.md` files by dropping them
-  on the window.
+- **Notes in Markdown**, saved as you type; import existing `.md` and `.txt` files by
+  dropping them on the window.
 - **Claude can read it** (since 0.2.7, a first version): with a switch in Settings, Claude
   Code, Claude Desktop or another MCP client reads a project's brief, searches your
   sources and reads a meeting or a person's page while Trama is open. It only reads, on
