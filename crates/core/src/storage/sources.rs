@@ -739,7 +739,8 @@ impl Library {
     }
 
     /// Removes for good the sources trashed before `cutoff`, with everything that belongs
-    /// to them. Their audio paths are queued for deletion in the same transaction
+    /// to them. Their files on disk (audio, and the kept originals of documents) are
+    /// queued for deletion in the same transaction
     /// ([`Library::delete_pending_audio`]) and returned.
     ///
     /// The curator removes the items left without evidence ([`super::source_changes`]).
@@ -793,8 +794,12 @@ fn purge(tx: &Connection, now: Timestamp, sources: Vec<Id>) -> Result<Purged> {
             audio_paths.push(super::library_path(&audio));
             audio_paths.extend(timing.as_deref().map(super::library_path));
         }
-        if load_source(tx, *id)?.kind == SourceKind::Meeting {
-            audio_paths.push(Library::meeting_audio_dir(*id));
+        match load_source(tx, *id)?.kind {
+            SourceKind::Meeting => audio_paths.push(Library::meeting_audio_dir(*id)),
+            // The kept original goes like audio: its folder, never a path read from a row,
+            // so nothing outside `documents/<id>/` is ever deleted (#433).
+            SourceKind::Document => audio_paths.push(Library::document_dir(*id)),
+            SourceKind::Note => {}
         }
         let touched = source_changes::before_purge(tx, *id)?;
         tx.execute("DELETE FROM source WHERE id = ?1", [id.to_string()])?;

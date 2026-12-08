@@ -121,6 +121,107 @@ fn deleting_for_good_now_also_frees_the_audio() {
     assert!(!audio_dir.exists());
 }
 
+/// A document whose kept original is on disk, as the import leaves it (#433).
+fn document_with_original(library: &mut Library, name: &str, sha256: &str) -> Source {
+    let id = uuid::Uuid::now_v7();
+    let original = original_path(id, "docx");
+    std::fs::create_dir_all(library.root().join(Library::document_dir(id))).unwrap();
+    std::fs::write(library.root().join(&original), b"PK fake docx").unwrap();
+    library
+        .import_document(&NewDocument {
+            id,
+            title: name,
+            text: "Il preventivo arriva venerdì.",
+            format: "docx",
+            file_name: &format!("{name}.docx"),
+            file_bytes: 12,
+            sha256,
+            original_path: Some(&original),
+            occurred_at: 0,
+        })
+        .unwrap()
+        .unwrap()
+}
+
+/// A document in the trash keeps its original and comes back whole; deleted for good, its
+/// folder goes, and only its folder (#433).
+#[test]
+fn a_document_deleted_for_good_leaves_no_file_behind() {
+    let (_dir, clock, mut library) = library();
+    let offer = document_with_original(&mut library, "Offerta", &"a".repeat(64));
+    let other = document_with_original(&mut library, "Contratto", &"b".repeat(64));
+    let offer_dir = library.root().join(Library::document_dir(offer.id));
+    let other_dir = library.root().join(Library::document_dir(other.id));
+
+    library.trash(offer.id).unwrap();
+    assert!(library.delete_pending_audio().unwrap().is_empty());
+    assert!(
+        offer_dir.join("original.docx").is_file(),
+        "the trash keeps it"
+    );
+    library.restore(offer.id).unwrap();
+    assert!(offer_dir.join("original.docx").is_file());
+    let file = library.document_file(offer.id).unwrap().unwrap();
+    assert_eq!(file.file_name, "Offerta.docx");
+    assert_eq!(
+        library
+            .current_version(offer.id)
+            .unwrap()
+            .unwrap()
+            .body
+            .as_deref(),
+        Some("Il preventivo arriva venerdì.")
+    );
+
+    // Deleted for good now.
+    library.trash(offer.id).unwrap();
+    let purged = library.delete_for_good(offer.id).unwrap();
+    assert_eq!(purged.audio_paths, [Library::document_dir(offer.id)]);
+    assert!(library.document_file(offer.id).unwrap().is_none());
+    assert!(library.delete_pending_audio().unwrap().is_empty());
+    assert!(!offer_dir.exists());
+    assert!(
+        other_dir.join("original.docx").is_file(),
+        "another document's stays"
+    );
+    assert!(library.root().join(DOCUMENTS_DIR).is_dir());
+
+    // After thirty days in the trash.
+    library.trash(other.id).unwrap();
+    clock.advance(TRASH_RETENTION_DAYS * DAY);
+    assert_eq!(library.purge_expired_trash().unwrap().sources, [other.id]);
+    assert!(library.delete_pending_audio().unwrap().is_empty());
+    assert!(!other_dir.exists());
+}
+
+/// The purge deletes the document's own folder, whatever path its row holds: a row that
+/// pointed elsewhere never takes another file with it (#433).
+#[test]
+fn a_purged_document_deletes_only_its_own_folder() {
+    let (_dir, _clock, mut library) = library();
+    let elsewhere = library.root().join("audio").join("keep.wav");
+    std::fs::write(&elsewhere, b"RIFF").unwrap();
+    let id = uuid::Uuid::now_v7();
+    library
+        .import_document(&NewDocument {
+            id,
+            title: "Strano",
+            text: "Testo.",
+            format: "docx",
+            file_name: "Strano.docx",
+            file_bytes: 4,
+            sha256: &"c".repeat(64),
+            original_path: Some("audio/keep.wav"),
+            occurred_at: 0,
+        })
+        .unwrap()
+        .unwrap();
+    library.trash(id).unwrap();
+    library.delete_for_good(id).unwrap();
+    assert!(library.delete_pending_audio().unwrap().is_empty());
+    assert!(elsewhere.is_file());
+}
+
 #[test]
 fn paths_outside_the_library_are_never_deleted() {
     let (_dir, _clock, library) = library();

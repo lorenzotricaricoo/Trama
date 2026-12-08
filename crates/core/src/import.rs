@@ -14,7 +14,7 @@
 //! A Word file (`.docx`) becomes a **document** (#433): its text is read with
 //! [`crate::document::docx`], away from the main thread, within that module's limits and
 //! [`MAX_DOCUMENT_BYTES`]; a copy of the file is kept in the library under
-//! [`DOCUMENTS_DIR`]; the same file loaded again, found by the hash of its bytes, is a
+//! [`crate::storage::DOCUMENTS_DIR`]; the same file loaded again, found by the hash of its bytes, is a
 //! duplicate whatever its name.
 //!
 //! A folder imports the Markdown, text and Word files inside it, subfolders included;
@@ -31,8 +31,8 @@ use sha2::{Digest, Sha256};
 use crate::document::{ReadError, docx};
 use crate::jobs::{Runner, SharedLibrary, lock};
 use crate::storage::{
-    DOCUMENTS_DIR, Id, Library, NewDocument, Source, SourceKind, StorageError, Timestamp,
-    original_path, title_line,
+    Id, Library, NewDocument, Source, SourceKind, StorageError, Timestamp, original_path,
+    title_line,
 };
 
 /// Largest file imported, in bytes. A note this long is already far beyond what anyone
@@ -122,8 +122,6 @@ pub struct NoteFile {
 /// A Word file read and ready to store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentFile {
-    /// Where it was read from: its copy is taken from there when it is stored.
-    pub path: PathBuf,
     pub title: String,
     pub text: String,
     pub format: &'static str,
@@ -135,11 +133,21 @@ pub struct DocumentFile {
     pub modified_at: Timestamp,
 }
 
+/// A document whose original is already kept in the library, under the id its source
+/// gets once stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptDocument {
+    pub id: Id,
+    /// Where the copy is, relative to the library, with `/` ([`original_path`]).
+    pub original: String,
+    pub file: DocumentFile,
+}
+
 /// A file read and ready to store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadFile {
     Note(NoteFile),
-    Document(DocumentFile),
+    Document(KeptDocument),
 }
 
 /// A file that was imported.
@@ -311,8 +319,9 @@ fn modified_at(metadata: &fs::Metadata) -> Timestamp {
         .unwrap_or_else(now)
 }
 
-/// Reads a Word file to import: its text, its size and the hash of its bytes.
-pub fn read_document_file(path: &Path) -> Result<DocumentFile, SkipReason> {
+/// Reads a Word file to import: its text, its size and the hash of its bytes, with the
+/// bytes themselves, which become the kept original ([`keep_original`]).
+pub fn read_document_file(path: &Path) -> Result<(DocumentFile, Vec<u8>), SkipReason> {
     if !is_document_file(path) {
         return Err(SkipReason::Unsupported);
     }
@@ -342,8 +351,7 @@ pub fn read_document_file(path: &Path) -> Result<DocumentFile, SkipReason> {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    Ok(DocumentFile {
-        path: path.to_owned(),
+    let file = DocumentFile {
         title: title_of(path),
         text: read.text,
         format: "docx",
@@ -354,55 +362,68 @@ pub fn read_document_file(path: &Path) -> Result<DocumentFile, SkipReason> {
         file_bytes: bytes.len() as u64,
         sha256,
         modified_at: modified_at(&metadata),
-    })
-}
-
-fn read_file(path: &Path) -> Result<ReadFile, SkipReason> {
-    if is_document_file(path) {
-        read_document_file(path).map(ReadFile::Document)
-    } else {
-        read_note_file(path).map(ReadFile::Note)
-    }
-}
-
-/// Stores a file read into `library`, whose folder is `root`. A document's file is copied
-/// into the library first, and the copy removed again if the document is not stored (a
-/// duplicate, or a failure).
-fn store_file(
-    library: &mut Library,
-    root: &Path,
-    file: &ReadFile,
-) -> Result<Option<Source>, StorageError> {
-    let document = match file {
-        ReadFile::Note(note) => {
-            return library.import_note(&note.title, &note.body, note.modified_at);
-        }
-        ReadFile::Document(document) => document,
     };
+    Ok((file, bytes))
+}
+
+/// Writes the bytes a document was read from into the library at `root`, under a new id,
+/// before the library is held: the kept original is the very bytes whose text and hash
+/// are stored, even if the file changes on disk meanwhile, and the library is not held
+/// while up to [`MAX_DOCUMENT_BYTES`] are written. A crash before the document is stored
+/// leaves a copy no source points to, never a document without its file.
+fn keep_original(root: &Path, file: DocumentFile, bytes: &[u8]) -> std::io::Result<KeptDocument> {
     let id = crate::storage::new_id();
-    let original = original_path(id, document.format);
-    let folder = root.join(DOCUMENTS_DIR).join(id.to_string());
+    let original = original_path(id, file.format);
+    let folder = document_folder(root, id);
     fs::create_dir_all(&folder)?;
-    let stored = fs::copy(&document.path, root.join(&original))
-        .map_err(StorageError::from)
-        .and_then(|_| {
-            library.import_document(&NewDocument {
-                id,
-                title: &document.title,
-                text: &document.text,
-                format: document.format,
-                file_name: &document.file_name,
-                file_bytes: document.file_bytes,
-                sha256: &document.sha256,
-                original_path: Some(&original),
-                occurred_at: document.modified_at,
-            })
-        });
-    if !matches!(stored, Ok(Some(_))) {
-        // Best effort: a copy left behind holds nothing the library points to.
+    if let Err(err) = fs::write(root.join(&original), bytes) {
         let _ = fs::remove_dir_all(&folder);
+        return Err(err);
     }
-    stored
+    Ok(KeptDocument { id, original, file })
+}
+
+fn document_folder(root: &Path, id: Id) -> PathBuf {
+    root.join(Library::document_dir(id))
+}
+
+/// Reads a file to import; a document's original is kept in the library at `root` at
+/// once. A failure to write that copy fails the import, as a failure of the library does.
+fn read_file(root: &Path, path: &Path) -> Result<Result<ReadFile, SkipReason>, StorageError> {
+    if !is_document_file(path) {
+        return Ok(read_note_file(path).map(ReadFile::Note));
+    }
+    match read_document_file(path) {
+        Ok((file, bytes)) => Ok(Ok(ReadFile::Document(keep_original(root, file, &bytes)?))),
+        Err(reason) => Ok(Err(reason)),
+    }
+}
+
+/// Removes the kept original of a document that was not stored.
+fn discard(root: &Path, file: &ReadFile) {
+    if let ReadFile::Document(document) = file {
+        // Best effort: a copy left behind holds nothing the library points to.
+        let _ = fs::remove_dir_all(document_folder(root, document.id));
+    }
+}
+
+/// Stores a file read into `library`: a document's original is already in the library
+/// ([`keep_original`]), only its rows are written here.
+fn store_file(library: &mut Library, file: &ReadFile) -> Result<Option<Source>, StorageError> {
+    match file {
+        ReadFile::Note(note) => library.import_note(&note.title, &note.body, note.modified_at),
+        ReadFile::Document(document) => library.import_document(&NewDocument {
+            id: document.id,
+            title: &document.file.title,
+            text: &document.file.text,
+            format: document.file.format,
+            file_name: &document.file.file_name,
+            file_bytes: document.file.file_bytes,
+            sha256: &document.file.sha256,
+            original_path: Some(&document.original),
+            occurred_at: document.file.modified_at,
+        }),
+    }
 }
 
 /// The text of a file's bytes, without its byte order mark: UTF-16 when it starts with a
@@ -454,13 +475,7 @@ pub fn import_files(
     library: &SharedLibrary,
 ) -> Result<ImportReport, StorageError> {
     let root = lock(library).root().to_owned();
-    import_with(paths, |files| {
-        let mut library = lock(library);
-        files
-            .iter()
-            .map(|file| store_file(&mut library, &root, file))
-            .collect()
-    })
+    import_with(&root, paths, |files| store_all(&mut lock(library), files))
 }
 
 /// Queues the curation of every note an import stored. Imported notes are sealed, so the
@@ -479,17 +494,30 @@ pub fn queue_curations(runner: &Runner, report: &ImportReport) {
 #[doc(hidden)]
 pub fn import_into(library: &mut Library, paths: &[PathBuf]) -> Result<ImportReport, StorageError> {
     let root = library.root().to_owned();
-    import_with(paths, |files| {
-        files
-            .iter()
-            .map(|file| store_file(library, &root, file))
-            .collect()
-    })
+    import_with(&root, paths, |files| store_all(library, files))
+}
+
+/// Stores the files in order, stopping at the first failure: one result per file tried.
+fn store_all(
+    library: &mut Library,
+    files: &[ReadFile],
+) -> Vec<Result<Option<Source>, StorageError>> {
+    let mut stored = Vec::with_capacity(files.len());
+    for file in files {
+        let result = store_file(library, file);
+        let failed = result.is_err();
+        stored.push(result);
+        if failed {
+            break;
+        }
+    }
+    stored
 }
 
 fn import_with(
+    root: &Path,
     paths: &[PathBuf],
-    mut store: impl FnMut(&[ReadFile]) -> Result<Vec<Option<Source>>, StorageError>,
+    mut store: impl FnMut(&[ReadFile]) -> Vec<Result<Option<Source>, StorageError>>,
 ) -> Result<ImportReport, StorageError> {
     let (files, mut skipped) = collect_files(paths);
     let mut report = ImportReport::default();
@@ -497,7 +525,14 @@ fn import_with(
         let mut read = Vec::with_capacity(chunk.len());
         let mut read_paths = Vec::with_capacity(chunk.len());
         for path in chunk {
-            match read_file(path) {
+            let file = match read_file(root, path) {
+                Ok(file) => file,
+                Err(err) => {
+                    read.iter().for_each(|file| discard(root, file));
+                    return Err(err);
+                }
+            };
+            match file {
                 Ok(file) => {
                     read.push(file);
                     read_paths.push(path.clone());
@@ -508,8 +543,16 @@ fn import_with(
                 }),
             }
         }
-        for (path, stored) in read_paths.into_iter().zip(store(&read)?) {
-            match stored {
+        let stored = store(&read);
+        // A kept original stays only with the document stored with it: a duplicate, a
+        // failure and the files after a failure take theirs away.
+        for (index, file) in read.iter().enumerate() {
+            if !matches!(stored.get(index), Some(Ok(Some(_)))) {
+                discard(root, file);
+            }
+        }
+        for (path, stored) in read_paths.into_iter().zip(stored) {
+            match stored? {
                 Some(source) => report.imported.push(Imported {
                     path,
                     id: source.id,

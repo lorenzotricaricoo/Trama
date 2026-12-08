@@ -1,6 +1,8 @@
 //! Documents (#433): a file someone else wrote, read into text, with the facts of its file
 //! (see docs/architecture/data-model.md, Document).
 
+use std::path::{Path, PathBuf};
+
 use rusqlite::{OptionalExtension, params};
 
 use super::sources::{insert_version, load_source};
@@ -51,6 +53,12 @@ pub fn original_path(id: Id, format: &str) -> String {
 }
 
 impl Library {
+    /// The folder, relative to the library, that holds the kept original of the document
+    /// `id`; deleting the document for good deletes it ([`Library::purge_trash`]).
+    pub fn document_dir(id: Id) -> PathBuf {
+        Path::new(DOCUMENTS_DIR).join(id.to_string())
+    }
+
     /// Stores a document: a source of kind `document` whose one version, sealed at once,
     /// holds the text read from the file, and the facts of its file. A live document with
     /// the same hash is the same file loaded again: nothing is stored and `None` is

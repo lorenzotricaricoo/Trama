@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use common::{MINUTE, library};
+use sha2::Digest;
 use tempfile::TempDir;
 use trama_core::import::{
     MAX_FILE_BYTES, SkipReason, collect_files, import_files, import_into, queue_curations,
@@ -329,7 +330,15 @@ fn a_word_file_becomes_a_document_with_its_original_kept() {
     assert_eq!(file.sha256.len(), 64);
     let kept = file.original_path.unwrap();
     assert_eq!(kept, format!("documents/{id}/original.docx"));
-    assert_eq!(fs::read(library.root().join(&kept)).unwrap(), offer);
+    // The copy is the very bytes whose hash is stored: they are written from what was
+    // read, not copied from the file again.
+    let kept_bytes = fs::read(library.root().join(&kept)).unwrap();
+    assert_eq!(kept_bytes, offer);
+    let kept_hash: String = sha2::Sha256::digest(&kept_bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(file.sha256, kept_hash);
 
     // The same file under another name is the same document; its copy is not kept twice.
     let again = write(files.path(), "Offerta (copia).docx", &offer, MAY_2025);
