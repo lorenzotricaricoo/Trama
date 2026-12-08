@@ -147,8 +147,10 @@ offset and the fold to stereo; no direct WASAPI code.
 Known limits on Windows: the whole output device is recorded, Trama's own sounds included
 (per-application loopback is not used); streams are always asked for `f32`, so a device whose
 mix format is not `f32` may fail to open with `device_open_failed` (none seen); the order of a surround device's channels is
-assumed to be the standard one (`cpal` does not expose the channel mask); the computer is
-not kept awake while recording.
+assumed to be the standard one (`cpal` does not expose the channel mask). Since
+[#378](https://github.com/lorenzotricaricoo/Trama/issues/378) the computer is kept from idle
+sleep while recording (`SetThreadExecutionState`, held by a thread of the app: see
+`apps/desktop/src-tauri/src/activity.rs`).
 
 ## Files
 

@@ -1,10 +1,10 @@
 //! What Trama is doing in the background: the recording and the meetings being transcribed
 //! or summarized. The menu bar item shows it, quitting asks for confirmation while it
-//! lasts, and the Mac does not go to sleep while recording or processing (`caffeinate`
-//! holds an idle-sleep assertion for as long as it runs).
+//! lasts, and the computer does not go to sleep while recording or processing: on macOS
+//! `caffeinate` holds an idle-sleep assertion for as long as it runs, on Windows a thread
+//! of Trama holds `SetThreadExecutionState` (`awake`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::process::Child;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::{AppHandle, Manager, Runtime};
@@ -144,11 +144,11 @@ pub fn percent(progress: f32) -> u32 {
     (progress.clamp(0.0, 0.99) * 100.0).floor() as u32
 }
 
-/// The state and the process that keeps the Mac awake.
+/// The state and what keeps the computer awake.
 #[derive(Default)]
 pub struct Activity {
     state: Mutex<State>,
-    awake: Mutex<Option<Child>>,
+    awake: Mutex<Option<Awake>>,
 }
 
 impl Activity {
@@ -156,41 +156,171 @@ impl Activity {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts or stops `caffeinate`, which prevents idle sleep while it runs and ends with
-    /// Trama (`-w`), even after a crash.
+    /// Starts or stops what prevents idle sleep: `caffeinate` on macOS, which ends with
+    /// Trama (`-w`) even after a crash; on Windows a thread of Trama, whose hold ends with
+    /// it.
     fn keep_awake(&self, on: bool) {
         let mut awake = self.awake.lock().unwrap_or_else(PoisonError::into_inner);
-        match (on, awake.as_mut()) {
+        match (on, awake.take()) {
             (true, None) => match stay_awake() {
-                Ok(child) => *awake = child,
-                Err(_) => trama_core::diagnostic!("WARN", "cannot keep the Mac awake"),
+                Ok(held) => *awake = held,
+                Err(_) => trama_core::diagnostic!("WARN", "cannot keep the computer awake"),
             },
-            (false, Some(child)) => {
-                if child.kill().is_err() {
-                    trama_core::diagnostic!("WARN", "cannot let the Mac sleep again");
-                }
-                let _ = child.wait();
-                *awake = None;
-            }
-            _ => {}
+            (false, Some(held)) => let_sleep(held),
+            (_, held) => *awake = held,
         }
+    }
+
+    /// Whether something keeps the computer awake now.
+    #[cfg(test)]
+    fn is_kept_awake(&self) -> bool {
+        self.awake
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
     }
 }
 
+/// What keeps the computer awake while it is held: `caffeinate` on macOS.
+#[cfg(target_os = "macos")]
+type Awake = std::process::Child;
+
 /// Starts `caffeinate`, which holds the sleep assertion until it is killed or Trama ends.
 #[cfg(target_os = "macos")]
-fn stay_awake() -> std::io::Result<Option<Child>> {
+fn stay_awake() -> std::io::Result<Option<Awake>> {
     std::process::Command::new("/usr/bin/caffeinate")
         .args(["-i", "-w", &std::process::id().to_string()])
         .spawn()
         .map(Some)
 }
 
-/// Nothing keeps the computer awake off macOS yet (on Windows it would be
-/// `SetThreadExecutionState`).
-#[cfg(not(target_os = "macos"))]
-fn stay_awake() -> std::io::Result<Option<Child>> {
+/// Stops `caffeinate`.
+#[cfg(target_os = "macos")]
+fn let_sleep(mut child: Awake) {
+    if child.kill().is_err() {
+        trama_core::diagnostic!("WARN", "cannot let the Mac sleep again");
+    }
+    let _ = child.wait();
+}
+
+/// What keeps the computer awake while it is held: on Windows, the thread that holds the
+/// execution state.
+#[cfg(windows)]
+type Awake = awake::Hold;
+
+/// Starts the thread that keeps Windows from idle sleep.
+#[cfg(windows)]
+fn stay_awake() -> std::io::Result<Option<Awake>> {
+    awake::Hold::start().map(Some)
+}
+
+/// Ends the thread: Windows may sleep again.
+#[cfg(windows)]
+fn let_sleep(held: Awake) {
+    if held.release().is_err() {
+        trama_core::diagnostic!("WARN", "cannot let the computer sleep again");
+    }
+}
+
+/// Nothing keeps the computer awake on other systems.
+#[cfg(not(any(target_os = "macos", windows)))]
+type Awake = std::convert::Infallible;
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn stay_awake() -> std::io::Result<Option<Awake>> {
     Ok(None)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn let_sleep(held: Awake) {
+    match held {}
+}
+
+/// Windows keeps the computer from idle sleep while a thread has said it needs it
+/// (`SetThreadExecutionState` with `ES_SYSTEM_REQUIRED | ES_CONTINUOUS`), until the same
+/// thread says it no longer does or ends. So a thread of its own holds it: it says so,
+/// waits until it is released, and says it no longer needs it. It is a thread of Trama,
+/// not a process: it cannot outlive the app, and a crash ends the hold with it. The
+/// display may still turn off (`ES_DISPLAY_REQUIRED` is not asked), as with `caffeinate
+/// -i` on macOS.
+#[cfg(windows)]
+mod awake {
+    use std::io;
+    use std::sync::mpsc;
+    use std::thread::JoinHandle;
+
+    use windows_sys::Win32::System::Power::{
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED, EXECUTION_STATE, SetThreadExecutionState,
+    };
+
+    /// What the thread asks for while it holds.
+    const HELD: EXECUTION_STATE = ES_CONTINUOUS | ES_SYSTEM_REQUIRED;
+
+    /// The holding thread: dropping the sender, or [`Hold::release`], ends it.
+    pub struct Hold {
+        release: mpsc::Sender<()>,
+        thread: JoinHandle<bool>,
+    }
+
+    impl Hold {
+        /// Starts the thread and waits until it holds the state; an error if Windows
+        /// refused it.
+        pub fn start() -> io::Result<Self> {
+            let (release, released) = mpsc::channel::<()>();
+            let (held, holding) = mpsc::channel();
+            let thread = std::thread::Builder::new()
+                .name("keep-awake".into())
+                .spawn(move || {
+                    let _ = held.send(set_state(HELD).is_some());
+                    // Until released, or the `Hold` dropped.
+                    let _ = released.recv();
+                    // Windows answers the state the thread had: still the one it asked for.
+                    set_state(ES_CONTINUOUS) == Some(HELD)
+                })?;
+            if holding.recv() == Ok(true) {
+                Ok(Self { release, thread })
+            } else {
+                drop(release);
+                let _ = thread.join();
+                Err(io::Error::other("Windows did not keep the computer awake"))
+            }
+        }
+
+        /// Ends the hold and waits for the thread; an error unless Windows says the
+        /// thread held the state until then.
+        pub fn release(self) -> io::Result<()> {
+            drop(self.release);
+            match self.thread.join() {
+                Ok(true) => Ok(()),
+                _ => Err(io::Error::other("Windows may not sleep again")),
+            }
+        }
+    }
+
+    /// Sets the execution state of the calling thread; the one it had before, `None` when
+    /// Windows refused.
+    #[allow(unsafe_code)]
+    fn set_state(flags: EXECUTION_STATE) -> Option<EXECUTION_STATE> {
+        // SAFETY: `SetThreadExecutionState` takes its flags by value, reads and writes no
+        // memory of the caller and only changes the state of the calling thread; it
+        // answers 0 when it fails.
+        let before = unsafe { SetThreadExecutionState(flags) };
+        (before != 0).then_some(before)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// Windows says the thread held `ES_SYSTEM_REQUIRED | ES_CONTINUOUS` until it was
+        /// released, twice in a row.
+        #[test]
+        fn the_thread_holds_the_state_until_released() {
+            for _ in 0..2 {
+                Hold::start().unwrap().release().unwrap();
+            }
+        }
+    }
 }
 
 /// Follows a change: the sleep assertion, then the menu bar item.
@@ -239,7 +369,7 @@ pub fn set_recording<R: Runtime>(app: &AppHandle<R>, recording: bool) {
     }
 }
 
-/// Lets the Mac sleep again when Trama quits.
+/// Lets the computer sleep again when Trama quits.
 pub fn stop<R: Runtime>(app: &AppHandle<R>) {
     if let Some(activity) = app.try_state::<Activity>() {
         activity.keep_awake(false);
@@ -372,6 +502,48 @@ mod tests {
         state.apply_job(&job(JobKind::Transcribe, JobState::Running, 1), None);
         assert_eq!(state.busy(), Some(Busy::Recording));
         assert!(state.keeps_awake());
+    }
+
+    /// The hold starts once, however often it is asked, and ends when nothing needs it.
+    /// On Windows this holds the real execution state for a moment.
+    #[test]
+    fn the_computer_is_kept_awake_only_while_needed() {
+        let activity = Activity::default();
+        let held = cfg!(any(target_os = "macos", windows));
+        activity.keep_awake(true);
+        assert_eq!(activity.is_kept_awake(), held);
+        activity.keep_awake(true);
+        assert_eq!(activity.is_kept_awake(), held);
+        activity.keep_awake(false);
+        assert!(!activity.is_kept_awake());
+        activity.keep_awake(false);
+        assert!(!activity.is_kept_awake());
+        // Again after a release.
+        activity.keep_awake(true);
+        assert_eq!(activity.is_kept_awake(), held);
+        activity.keep_awake(false);
+        assert!(!activity.is_kept_awake());
+    }
+
+    /// Keeps the computer awake as a recording does, for `TRAMA_AWAKE_SECONDS` (30 by
+    /// default), to look at it from outside: on Windows `powercfg /requests` (as an
+    /// administrator) lists this test's executable under SYSTEM. Run with
+    /// `cargo test -p trama-desktop --lib hold_awake -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a check by hand"]
+    fn hold_awake_to_look_from_outside() {
+        let seconds = std::env::var("TRAMA_AWAKE_SECONDS")
+            .ok()
+            .and_then(|text| text.parse().ok())
+            .unwrap_or(30);
+        let activity = Activity::default();
+        activity.state().recording = true;
+        activity.keep_awake(activity.state().keeps_awake());
+        println!("kept awake: {}", activity.is_kept_awake());
+        std::thread::sleep(std::time::Duration::from_secs(seconds));
+        activity.state().recording = false;
+        activity.keep_awake(activity.state().keeps_awake());
+        println!("kept awake: {}", activity.is_kept_awake());
     }
 
     #[test]
