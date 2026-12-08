@@ -785,6 +785,7 @@
         "fromDoubt": false,
         "id": "#1",
         "itemKind": null,
+        "opens": null,
         "operation": "unassign",
         "reason": "sourceTrashed",
         "reasonSource": null,
@@ -805,6 +806,7 @@
         "fromDoubt": false,
         "id": "#3",
         "itemKind": "decision",
+        "opens": null,
         "operation": "create",
         "reason": null,
         "reasonSource": null,
@@ -832,6 +834,10 @@
         "fromDoubt": false,
         "id": "#4",
         "itemKind": "openQuestion",
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
         "operation": "create",
         "reason": null,
         "reasonSource": null,
@@ -869,6 +875,10 @@
         "fromDoubt": false,
         "id": "#5",
         "itemKind": "action",
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
         "operation": "create",
         "reason": null,
         "reasonSource": null,
@@ -910,6 +920,7 @@
         "fromDoubt": false,
         "id": "#6",
         "itemKind": "decision",
+        "opens": null,
         "operation": "update",
         "reason": null,
         "reasonSource": null,
@@ -940,6 +951,10 @@
         "fromDoubt": false,
         "id": "#7",
         "itemKind": "decision",
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
         "operation": "create",
         "reason": null,
         "reasonSource": null,
@@ -963,6 +978,14 @@
       }
     ],
     "lessCertainOpenActions": 0,
+    "meetings": [
+      {
+        "actions": 1,
+        "decisions": 2,
+        "lessCertain": 0,
+        "sourceId": "kickoff"
+      }
+    ],
     "meetingsThisWeek": 2,
     "openActions": 2,
     "people": [
@@ -1063,6 +1086,7 @@
         "fromDoubt": false,
         "id": "#8",
         "itemKind": "action",
+        "opens": null,
         "operation": "remove",
         "reason": "sourceTrashed",
         "reasonSource": null,
@@ -1090,6 +1114,10 @@
         "fromDoubt": false,
         "id": "#9",
         "itemKind": "requirement",
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
         "operation": "create",
         "reason": null,
         "reasonSource": null,
@@ -1120,6 +1148,7 @@
         "fromDoubt": false,
         "id": "#10",
         "itemKind": "action",
+        "opens": null,
         "operation": "create",
         "reason": null,
         "reasonSource": null,
@@ -1145,6 +1174,7 @@
         "fromDoubt": false,
         "id": "#1",
         "itemKind": null,
+        "opens": null,
         "operation": "unassign",
         "reason": "sourceTrashed",
         "reasonSource": null,
@@ -1165,6 +1195,7 @@
         "fromDoubt": false,
         "id": "#3",
         "itemKind": "decision",
+        "opens": null,
         "operation": "create",
         "reason": null,
         "reasonSource": null,
@@ -1192,6 +1223,10 @@
         "fromDoubt": false,
         "id": "#4",
         "itemKind": "openQuestion",
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
         "operation": "create",
         "reason": null,
         "reasonSource": null,
@@ -1229,6 +1264,10 @@
         "fromDoubt": false,
         "id": "#5",
         "itemKind": "action",
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
         "operation": "create",
         "reason": null,
         "reasonSource": null,
@@ -1270,6 +1309,7 @@
         "fromDoubt": false,
         "id": "#6",
         "itemKind": "decision",
+        "opens": null,
         "operation": "update",
         "reason": null,
         "reasonSource": null,
@@ -1300,6 +1340,10 @@
         "fromDoubt": false,
         "id": "#7",
         "itemKind": "decision",
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
         "operation": "create",
         "reason": null,
         "reasonSource": null,
@@ -1323,6 +1367,14 @@
       }
     ],
     "lessCertainOpenActions": 0,
+    "meetings": [
+      {
+        "actions": 1,
+        "decisions": 2,
+        "lessCertain": 0,
+        "sourceId": "kickoff"
+      }
+    ],
     "meetingsThisWeek": 2,
     "openActions": 2,
     "people": [
@@ -1423,6 +1475,7 @@
         "fromDoubt": false,
         "id": "#8",
         "itemKind": "action",
+        "opens": null,
         "operation": "remove",
         "reason": "sourceTrashed",
         "reasonSource": null,
@@ -1450,6 +1503,10 @@
         "fromDoubt": false,
         "id": "#9",
         "itemKind": "requirement",
+        "opens": {
+          "id": "atlas",
+          "page": "project"
+        },
         "operation": "create",
         "reason": null,
         "reasonSource": null,
@@ -1480,6 +1537,7 @@
         "fromDoubt": false,
         "id": "#10",
         "itemKind": "action",
+        "opens": null,
         "operation": "create",
         "reason": null,
         "reasonSource": null,

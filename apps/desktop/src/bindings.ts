@@ -893,20 +893,37 @@ export type Home = {
 	 *  The curator's latest changes in place, newest first, but those about an item that
 	 *  is not confident.
 	 */
-	changes: HistoryEntry[],
+	changes: HomeChange[],
 	/**
 	 *  The curator's changes about items that are not confident, made since the oldest
 	 *  of `changes` (since the start, when it has fewer than the tile lists), newest
 	 *  first, at most [`HOME_UNCERTAIN_LISTED`]: the tile folds them under the others.
 	 */
-	uncertainChanges: HistoryEntry[],
+	uncertainChanges: HomeChange[],
 	/**  How many there are, those not listed included. */
 	uncertainCount: number,
+	/**
+	 *  What came out of the latest [`HOME_MEETINGS`] meetings, newest first, those the
+	 *  curator found decisions or actions in.
+	 */
+	meetings: MeetingOutcome[],
 	/**  Projects not archived, the most recently active first. */
 	projects: HomeProject[],
 	/**  People other than the user, the most recently mentioned first. */
 	people: HomePerson[],
 };
+
+/**  A change of the *Curator's changes* tile, with the page that opening it shows (#387). */
+export type HomeChange = {
+	/**
+	 *  The page that shows what the change is about: for an item, the page that lists it
+	 *  ([`page_of`]: its project's, or its owner's), where it is highlighted; for a project
+	 *  or a person, their page. Never a source: the entry's `citation` and `source` say
+	 *  where the curator read it. `None` when no page shows it (an item removed, merged or
+	 *  listed nowhere, a note, an assignment).
+	 */
+	opens: ItemPlace | null,
+} & HistoryEntry;
 
 /**  A person of the *Recent people* tile, with where they were last mentioned. */
 export type HomePerson = {
@@ -1115,6 +1132,24 @@ export type LinkedProject = {
 	/**  Who linked it: `curator` or `user`. */
 	by: Actor,
 } & ProjectView;
+
+/**
+ *  What the curator found in one of the latest meetings (#387): the decisions and the
+ *  actions first said in it, in place (not removed or merged), whatever their state now.
+ *  Only meetings where it found some are listed.
+ */
+export type MeetingOutcome = {
+	sourceId: string,
+	/**  The confident decisions (ADR 0010). */
+	decisions: number,
+	/**  The confident actions. */
+	actions: number,
+	/**
+	 *  The decisions and actions that are not confident (#336), shown beside the others
+	 *  when above zero.
+	 */
+	lessCertain: number,
+};
 
 /**  A meeting as its page shows it. */
 export type MeetingPayload = {

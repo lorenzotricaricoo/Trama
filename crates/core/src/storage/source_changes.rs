@@ -40,6 +40,16 @@ pub(super) fn opened_in_source() -> String {
     )
 }
 
+/// The SQL that joins each item `i` to the sources it was first said in, among the
+/// sources of the id list `?1`, as `v.source_id`: evidence `opened` there, shown.
+pub(super) fn opened_in_sources() -> String {
+    format!(
+        "JOIN evidence e ON e.item_id = i.id AND e.role = 'opened'
+         JOIN source_version v ON v.id = e.version_id
+         WHERE v.source_id IN (SELECT value FROM json_each(?1)) AND {SHOWN}"
+    )
+}
+
 fn ids(conn: &Connection, sql: &str, source_id: Id) -> Result<Vec<Id>> {
     let mut stmt = conn.prepare_cached(sql)?;
     let rows = stmt.query_map([source_id.to_string()], |row| id_column(row, 0))?;

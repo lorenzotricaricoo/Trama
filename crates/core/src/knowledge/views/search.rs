@@ -110,6 +110,23 @@ fn listed_on_project_page(item: &Item) -> bool {
     }
 }
 
+/// The page that lists an item: its project's, or for an action no project page lists,
+/// its owner's; `None` when no page does. The command bar and Home's changes (#387) open
+/// it there, highlighted.
+pub fn page_of(directory: &Directory, item: &Item) -> Option<ItemPlace> {
+    let project = item.project_id.and_then(|id| directory.live_project(id));
+    let owner = item.owner_id.and_then(|id| directory.live_person(id));
+    match (project, owner) {
+        (Some(project), _) if listed_on_project_page(item) => Some(ItemPlace::Project {
+            id: project.id.to_string(),
+        }),
+        (_, Some(owner)) if item.kind == ItemKind::Action => Some(ItemPlace::Person {
+            id: owner.id.to_string(),
+        }),
+        _ => None,
+    }
+}
+
 /// The hits of what the core found. Items that nothing can show (no page lists them and
 /// their sources are in the trash) are left out.
 pub fn knowledge_hits(library: &Library, results: &KnowledgeResults) -> Result<KnowledgeHits> {
@@ -140,15 +157,9 @@ pub fn knowledge_hits(library: &Library, results: &KnowledgeResults) -> Result<K
         let quotes = evidence.get(&item.id).map_or(&[][..], Vec::as_slice);
         let view = item_view(&directory, &citations, &confident, item, quotes);
         let project = item.project_id.and_then(|id| directory.live_project(id));
-        let owner = item.owner_id.and_then(|id| directory.live_person(id));
-        let opens = match (project, owner) {
-            (Some(project), _) if listed_on_project_page(item) => ItemPlace::Project {
-                id: project.id.to_string(),
-            },
-            (_, Some(owner)) if item.kind == ItemKind::Action => ItemPlace::Person {
-                id: owner.id.to_string(),
-            },
-            _ => {
+        let opens = match page_of(&directory, item) {
+            Some(page) => page,
+            None => {
                 // The first quote whose source is not in the trash.
                 let place = view.citations.iter().find_map(|citation| {
                     let source = sources.get(&citation.source_id)?;
