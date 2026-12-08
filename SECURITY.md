@@ -23,12 +23,13 @@ fixed, it will be disclosed through a GitHub security advisory.
 
 ## What the diagnostic log holds
 
-Trama writes a daily diagnostic log on the Mac, in `~/Library/Logs/Trama`: what it did
-and what went wrong. Files older than seven days are removed at start and whenever the
+Trama writes a daily diagnostic log, in `~/Library/Logs/Trama` on the Mac and in
+`%LOCALAPPDATA%\Trama\logs` on Windows: what it did and what went wrong. Files older
+than seven days are removed at start and whenever the
 date changes; the log is never sent anywhere. A line holds the time, the level, the Rust
 module, the operation, and technical identifiers, counts and error codes. A crash logs
 where it happened in Trama's source code (a source file and line, a path inside the
-code, not one on your Mac) and the thread, not its message. The log never holds the
+code, not one on your computer) and the thread, not its message. The log never holds the
 text of your meetings and notes, quotes, titles or names, API keys, a provider's reply,
 device names, or paths of your files, with one exception: if deleting the library fails
 after it was moved to the Trash and it cannot be put back, the log says where it is in

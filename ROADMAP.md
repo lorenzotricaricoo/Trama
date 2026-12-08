@@ -4,7 +4,7 @@ This file is the plan. Milestones and issues follow it; when they disagree, this
 right and they are fixed. It says what Trama must do next for the person who uses it,
 in what order, and how we know a step is done.
 
-Last reviewed: 8 December 2026, at 0.2.7 with the changes not yet released.
+Last reviewed: 8 December 2026, at 0.2.8.
 
 ## Where Trama is
 
