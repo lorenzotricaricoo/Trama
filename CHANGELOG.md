@@ -158,6 +158,16 @@ release ([releasing](docs/development/releasing.md)).
   on that computer, never its name; nothing shows it yet. **This version upgrades the
   library**: an older Trama cannot open it afterwards.
 
+- On Windows, a click on Trama's icon in the notification area opens a panel drawn by Trama
+  ([#416](https://github.com/lorenzotricaricoo/Trama/issues/416)), in the place of the grey
+  menu of the system. It looks like the app: the Record button in your accent colour (Stop,
+  with the running time, while recording), New note, the meetings being processed with what
+  each is doing and a bar for the transcription, the latest meetings with their day, then
+  Open Trama, Settings and Quit. It opens above the icon and follows what happens while it
+  is open. A click outside it, Esc or a second click on the icon closes it; Tab and the
+  arrow keys move through it, Enter chooses. A right click on the icon still opens the
+  system's menu, with Quit. Nothing changes on the Mac.
+
 - On Windows, the window has one bar instead of two
   ([#409](https://github.com/lorenzotricaricoo/Trama/issues/409)). The title bar of the
   system is gone: Minimize, Maximize and Close sit at the end of Trama's own top bar, after

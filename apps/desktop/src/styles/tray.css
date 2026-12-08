@@ -1,0 +1,134 @@
+/*
+ * The panel that the notification-area icon opens on Windows (its own window, see
+ * `src-tauri/src/tray/panel.rs`). It is drawn with the sidebar's own parts (the record
+ * button, the items, the section labels) on the surface of a menu, so it reads as a piece of
+ * the app. The window is opaque and has the system's shadow and corners: nothing here draws
+ * a border or a radius.
+ */
+
+/* The page is the panel: the surface of a menu, in the place of the frame (platform.css). */
+:root[data-platform].tray-window,
+:root[data-platform].tray-window body {
+  background: var(--pop);
+}
+
+/* As tall as the window, which is as tall as the content: it scrolls only when the list is
+   longer than the screen. The focus rests on it when the panel opens, without a ring. */
+.tray {
+  height: 100%;
+  overflow-y: auto;
+  color: var(--fink);
+  scrollbar-width: thin;
+}
+
+.tray:focus-visible {
+  outline: none;
+}
+
+.tray-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 10px 8px 8px;
+}
+
+/* The sidebar leaves more room under its record button, for the list of screens. */
+.tray .side-rec {
+  margin-bottom: 8px;
+}
+
+/* The sidebar's items are links; here they are buttons. */
+.tray .side-item {
+  width: 100%;
+  border: 0;
+  background: none;
+}
+
+.tray .side-item[data-hovered],
+.tray .side-item[data-focus-visible] {
+  background: var(--fhover);
+  color: var(--fink);
+}
+
+/* The ring inside the row: the rows touch, and the panel clips what is outside it. */
+.tray .side-item[data-focus-visible] {
+  outline-offset: -2px;
+}
+
+.tray-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tray .side-slabel {
+  margin: 0;
+  padding-top: 12px;
+}
+
+/* A meeting's name: content, so in the colour of text, cut with an ellipsis. */
+.tray-name {
+  flex: 1 1 auto;
+  color: var(--fink);
+  text-overflow: ellipsis;
+}
+
+/* Beside the name: what the meeting is doing, or when it was. */
+.tray-meta {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--fmute);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.tray-mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A meeting being processed: its line, and under it the bar while there is a percentage. */
+.tray-job {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+}
+
+.tray-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.tray-job .bar {
+  width: 100%;
+}
+
+.tray-none {
+  margin: 0;
+  padding: 7px 10px;
+  color: var(--fmute);
+}
+
+/* The running time of the recording, on the red of the button. */
+.tray-clock {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Open, Settings and Quit, apart from what Trama is doing. */
+.tray-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}

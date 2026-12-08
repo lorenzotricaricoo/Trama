@@ -4,7 +4,9 @@
 //! The icon is a template image (macOS tints it for the menu bar); it turns into the red
 //! record dot only while recording, since red is reserved for recording. While a meeting
 //! is transcribed its progress shows next to the icon. Windows has no template images: there
-//! the icon is drawn white on a dark taskbar and black on a light one (#413).
+//! the icon is drawn white on a dark taskbar and black on a light one (#413). There a left
+//! click opens a panel drawn by Trama in the place of the menu (#416, see [`panel`]); the
+//! menu stays on the right click.
 //!
 //! Updates go through one worker thread: job events can arrive while the job runner holds
 //! the library, and menu changes wait for the main thread, so the event sink never waits.
@@ -20,11 +22,15 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use trama_core::i18n::Localizer;
 use trama_core::jobs::lock;
-use trama_core::storage::{Id, JobKind, SourceKind};
+use trama_core::storage::{Id, JobKind, SourceKind, Timestamp};
 
 use crate::activity::{Activity, Processing, percent};
 use crate::background;
 use crate::menu::{MENU_COMMAND_EVENT, ShellCommand};
+
+mod panel;
+
+pub use panel::*;
 
 /// Id of the menu bar item.
 pub const TRAY_ID: &str = "trama";
@@ -95,7 +101,18 @@ struct Row {
     meeting_id: Id,
     /// Empty while the meeting has no title yet.
     title: String,
+    /// When the meeting was recorded; `None` when it could not be read.
+    occurred_at: Option<Timestamp>,
     job: Processing,
+}
+
+/// One of the latest meetings, as the menu lists it.
+#[derive(Debug, Clone, PartialEq)]
+struct Latest {
+    id: Id,
+    /// Empty while the meeting has no title yet.
+    title: String,
+    occurred_at: Timestamp,
 }
 
 /// Everything the menu shows; rebuilt only when it changes (apart from progress).
@@ -104,8 +121,8 @@ struct Model {
     recording: bool,
     shortcut: Option<String>,
     processing: Vec<Row>,
-    /// Latest meetings, newest first, with their titles (empty while untitled).
-    meetings: Vec<(Id, String)>,
+    /// Latest meetings, newest first.
+    meetings: Vec<Latest>,
     locale: String,
 }
 
@@ -128,22 +145,44 @@ fn title_or_untitled(l10n: &Localizer, title: &str) -> String {
     }
 }
 
-/// What a meeting being processed is doing, for example "Transcribing 62%".
-fn status_text(l10n: &Localizer, job: &Processing) -> String {
+/// What a meeting being processed is doing: the menu says it in words, the panel on Windows
+/// draws it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Status {
+    /// Waiting to try again after a failure.
+    Retrying,
+    /// Waiting for its turn, or for the budget.
+    Waiting,
+    /// Being transcribed, with its whole percent once known.
+    Transcribing(Option<u32>),
+    Summarizing,
+}
+
+fn status(job: &Processing) -> Status {
     if job.retrying {
-        return l10n.message("tray-retrying", None);
+        return Status::Retrying;
     }
     if !job.running {
-        return l10n.message("tray-waiting", None);
+        return Status::Waiting;
     }
-    match (job.kind, job.progress) {
-        (JobKind::Transcribe, Some(progress)) => {
+    match job.kind {
+        JobKind::Transcribe => Status::Transcribing(job.progress.map(percent)),
+        _ => Status::Summarizing,
+    }
+}
+
+/// What a meeting being processed is doing, for example "Transcribing 62%".
+fn status_text(l10n: &Localizer, job: &Processing) -> String {
+    match status(job) {
+        Status::Retrying => l10n.message("tray-retrying", None),
+        Status::Waiting => l10n.message("tray-waiting", None),
+        Status::Transcribing(Some(percent)) => {
             let mut args = FluentArgs::new();
-            args.set("percent", percent(progress));
+            args.set("percent", percent);
             l10n.message("tray-transcribing-percent", Some(&args))
         }
-        (JobKind::Transcribe, None) => l10n.message("tray-transcribing", None),
-        _ => l10n.message("tray-summarizing", None),
+        Status::Transcribing(None) => l10n.message("tray-transcribing", None),
+        Status::Summarizing => l10n.message("tray-summarizing", None),
     }
 }
 
@@ -234,8 +273,13 @@ pub fn progress<R: Runtime>(app: &AppHandle<R>) {
 pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let icon = TrayIconBuilder::with_id(TRAY_ID)
         .icon_templated(Image::from_bytes(ICON)?)
-        .show_menu_on_left_click(true)
-        .build(app)?;
+        .show_menu_on_left_click(true);
+    // On Windows a left click opens Trama's own panel once its page has drawn (see
+    // `panel`); until then, and with the right button, it opens the menu.
+    #[cfg(windows)]
+    let icon =
+        icon.on_tray_icon_event(|icon, event| panel::on_icon_event(icon.app_handle(), &event));
+    let icon = icon.build(app)?;
     // The builder takes the icon at one pixel per point; set it again at its real scale.
     set_icon(&icon, ICON, true)?;
     let (sender, receiver) = channel();
@@ -247,6 +291,8 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .name("trama-tray".into())
         .spawn(move || work(&handle, &icon, &receiver))?;
     refresh(app);
+    #[cfg(windows)]
+    panel::start(app);
     Ok(())
 }
 
@@ -274,6 +320,11 @@ fn work<R: Runtime>(app: &AppHandle<R>, icon: &TrayIcon<R>, updates: &Receiver<U
         #[cfg(windows)]
         if follow_taskbar(icon, built.as_ref(), &mut dark).is_err() {
             trama_core::diagnostic!("WARN", "cannot redraw the icon for the taskbar");
+        }
+        // The panel shows what the menu shows, and follows the same changes.
+        #[cfg(windows)]
+        if let Some(built) = &built {
+            panel::publish(app, &built.model);
         }
     }
 }
@@ -361,6 +412,7 @@ fn read_model<R: Runtime>(app: &AppHandle<R>) -> Model {
             job_id: *job_id,
             meeting_id: job.target_id,
             title: String::new(),
+            occurred_at: None,
             job: *job,
         })
         .collect();
@@ -368,7 +420,9 @@ fn read_model<R: Runtime>(app: &AppHandle<R>) -> Model {
     if let Some(core) = app.try_state::<crate::jobs::Core>() {
         let library = lock(&core.library);
         for row in &mut processing {
-            let read = row_title(library.source(row.meeting_id));
+            let read = library.source(row.meeting_id);
+            row.occurred_at = read.as_ref().ok().map(|source| source.occurred_at);
+            let read = row_title(read);
             if first_failure(&UNREADABLE_TITLES, row.meeting_id, read.is_err())
                 && let Err(err) = &read
             {
@@ -385,7 +439,11 @@ fn read_model<R: Runtime>(app: &AppHandle<R>) -> Model {
             Ok(sources) => {
                 meetings = sources
                     .into_iter()
-                    .map(|source| (source.id, source.title))
+                    .map(|source| Latest {
+                        id: source.id,
+                        title: source.title,
+                        occurred_at: source.occurred_at,
+                    })
                     .collect();
             }
             Err(err) => {
@@ -588,8 +646,11 @@ fn entries(l10n: &Localizer, model: &Model) -> Vec<Entry> {
     if model.meetings.is_empty() {
         entries.push(heading(t("tray-no-meetings")));
     }
-    for (id, title) in &model.meetings {
-        entries.push(item(title_or_untitled(l10n, title), Command::Meeting(*id)));
+    for meeting in &model.meetings {
+        entries.push(item(
+            title_or_untitled(l10n, &meeting.title),
+            Command::Meeting(meeting.id),
+        ));
     }
     entries.extend([
         Entry::Separator,
@@ -639,9 +700,14 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
     if !id.starts_with(ID_PREFIX) {
         return false;
     }
-    let Some(command) = Command::parse(id) else {
-        return true;
-    };
+    if let Some(command) = Command::parse(id) {
+        run(app, command);
+    }
+    true
+}
+
+/// Runs what an entry stands for: chosen in the menu, or in the panel on Windows.
+fn run<R: Runtime>(app: &AppHandle<R>, command: Command) {
     let to_main = |event: &str, payload: String| {
         background::show_main(app);
         if app
@@ -659,7 +725,6 @@ pub fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str) -> bool {
         Command::Quit => crate::quit::request(app),
         Command::Meeting(meeting_id) => to_main(OPEN_MEETING_EVENT, meeting_id.to_string()),
     }
-    true
 }
 
 #[cfg(test)]
@@ -687,7 +752,16 @@ mod tests {
             job_id: Id::now_v7(),
             meeting_id: job.target_id,
             title: title.to_owned(),
+            occurred_at: None,
             job,
+        }
+    }
+
+    fn latest(title: &str) -> Latest {
+        Latest {
+            id: Id::now_v7(),
+            title: title.to_owned(),
+            occurred_at: 0,
         }
     }
 
@@ -808,10 +882,7 @@ mod tests {
             ),
             row("", processing(JobKind::Summarize, false, None)),
         ];
-        model.meetings = vec![
-            (Id::now_v7(), "Weekly sync".into()),
-            (Id::now_v7(), String::new()),
-        ];
+        model.meetings = vec![latest("Weekly sync"), latest("")];
         let outline = outline(&l10n("it"), &model);
         assert_eq!(
             outline,

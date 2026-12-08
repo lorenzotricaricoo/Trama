@@ -85,6 +85,7 @@ the summary and the curation, and Claude reads the library.*
 | Shortcut labels and window chrome that fit the platform | #355 | done |
 | The app icon as large as the others in the taskbar | #410 | in `main` |
 | The notification-area icon that shows on a dark taskbar | #413 | in `main` |
+| A panel drawn by Trama opens from the notification-area icon, in the place of the system's menu | #416 | in `main` |
 | An installer you build yourself (not signed), and build commands that run without bash | #367 | done |
 | The computer kept awake while recording | #378 | in `main` |
 | The local API and `trama-mcp`, on a port of this computer behind two secrets (ADR 0011) | #378 | in `main` |

@@ -16,6 +16,7 @@ import { resumeStep } from './onboarding/steps';
 import { profileApi } from './profile/api';
 import { loadRecordShortcut } from './shell/recordShortcut';
 import { RecordingPanel } from './recording/RecordingPanel';
+import { TrayPanel } from './tray/TrayPanel';
 
 const root = document.getElementById('root');
 if (!root) {
@@ -24,8 +25,12 @@ if (!root) {
 
 applyPlatform();
 
-// The recording panel is a window of its own on the same page (see `recording.rs`).
-const panel = isTauri() && getCurrentWindow().label === 'recording';
+// The recording panel and the panel of the notification-area icon are windows of their own
+// on the same page (see `recording.rs` and `tray/panel.rs`).
+const label = isTauri() ? getCurrentWindow().label : null;
+const recordingPanel = label === 'recording';
+const trayPanel = label === 'tray';
+const panel = recordingPanel || trayPanel;
 
 /** The onboarding step to start at; `null` when it is done. Read before the first render. */
 async function loadOnboarding() {
@@ -64,7 +69,13 @@ const locale = negotiateLocale(requested);
 createRoot(root).render(
   <StrictMode>
     <I18nProvider locale={locale}>
-      {panel ? <RecordingPanel /> : <App onboarding={onboarding} curatorWelcome={curatorWelcome} />}
+      {recordingPanel ? (
+        <RecordingPanel />
+      ) : trayPanel ? (
+        <TrayPanel />
+      ) : (
+        <App onboarding={onboarding} curatorWelcome={curatorWelcome} />
+      )}
     </I18nProvider>
   </StrictMode>,
 );
