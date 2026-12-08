@@ -121,8 +121,15 @@ pub struct Limits {
     pub max_pages: usize,
     /// Most memory the reader's child process may use (PDF).
     pub max_memory_bytes: u64,
-    /// Longest a reader's child process may take before it is stopped (PDF).
+    /// Longest a reader's child process may take before it is stopped (PDF), not counting
+    /// the pages it reads with OCR.
     pub deadline: Duration,
+    /// Most pages with no text sent to the system's OCR (PDF); past them, the pages stay
+    /// with no text.
+    pub max_ocr_pages: usize,
+    /// How much longer the child may take for each page it sends to OCR (PDF). The pages
+    /// share it: a slow page may use the time a quick one left.
+    pub ocr_page_time: Duration,
 }
 
 impl Default for Limits {
@@ -137,6 +144,11 @@ impl Default for Limits {
             // leave room for a slow computer and a heavy file, and still stop a loop.
             max_memory_bytes: 1024 * 1024 * 1024,
             deadline: Duration::from_secs(30),
+            // The OCR spike drew and read a scanned A4 page in 0.1–0.35 s and under 200 MB
+            // on Windows: three seconds a page is ten times that, and fifty pages of scans
+            // add at most two and a half minutes.
+            max_ocr_pages: 50,
+            ocr_page_time: Duration::from_secs(3),
         }
     }
 }
