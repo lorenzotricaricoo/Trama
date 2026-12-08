@@ -1150,7 +1150,7 @@ fn optional_text(text: Option<String>) -> Option<String> {
 
 /// Whether `text` is a calendar date written `YYYY-MM-DD`: a day that exists, since the
 /// library refuses one that does not (`2026-02-30`).
-fn is_date(text: &str) -> bool {
+pub(crate) fn is_date(text: &str) -> bool {
     let bytes = text.as_bytes();
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
         return false;

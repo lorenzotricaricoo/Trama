@@ -5,14 +5,14 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
-use common::knowledge::{create, meeting, mentioned, said};
+use common::knowledge::{create, fields, meeting, mentioned, said};
 use common::open;
 use serde_json::json;
-use trama_core::knowledge::edits::{self, EditError, MAX_ALIASES, MAX_NAME_CHARS};
+use trama_core::knowledge::edits::{self, EditError, ItemPatch, MAX_ALIASES, MAX_NAME_CHARS};
 use trama_core::knowledge::{live_person, live_project};
 use trama_core::storage::{
     Actor, EvidenceRole, Id, ItemFilter, ItemState, KnowledgeKind, Library, NewChange, Operation,
-    ProjectColor, TargetKind,
+    PageSubject, ProjectColor, TargetKind,
 };
 
 /// How many items a project has, the items of those merged into it included.
@@ -772,4 +772,440 @@ fn other_names_are_capped() {
     let many: Vec<String> = (0..20).map(|i| format!("Nome {i}")).collect();
     edits::update_profile(&mut library, "Giulia", "", &many).unwrap();
     assert_eq!(library.me().unwrap().aliases.len(), MAX_ALIASES);
+}
+
+/// An action of Atlas that the curator gave Giulia for 15 May, and the people and
+/// projects it can be given to instead (#386).
+struct Correctable {
+    atlas: Id,
+    orbit: Id,
+    giulia: Id,
+    marco: Id,
+    action: Id,
+}
+
+fn correctable(library: &mut Library) -> Correctable {
+    let project = |library: &mut Library, name: &str| {
+        create(
+            library,
+            Actor::User,
+            TargetKind::Project,
+            json!({ "name": name }),
+        )
+    };
+    let person = |library: &mut Library, name: &str| {
+        create(
+            library,
+            Actor::Curator,
+            TargetKind::Person,
+            json!({ "name": name }),
+        )
+    };
+    let (atlas, orbit) = (project(library, "Atlas"), project(library, "Orbit"));
+    let (giulia, marco) = (person(library, "Giulia"), person(library, "Marco"));
+    let action = create(
+        library,
+        Actor::Curator,
+        TargetKind::Item,
+        json!({"kind": "action", "text": "Send the keys", "project_id": atlas.to_string(),
+               "owner_id": giulia.to_string(), "due_on": "2026-05-15"}),
+    );
+    Correctable {
+        atlas,
+        orbit,
+        giulia,
+        marco,
+        action,
+    }
+}
+
+/// The text, owner, due date and project of an item.
+fn fields_of(library: &Library, id: Id) -> (String, Option<Id>, Option<String>, Option<Id>) {
+    let item = library.item(id).unwrap().item;
+    (item.text, item.owner_id, item.due_on, item.project_id)
+}
+
+#[test]
+fn correcting_an_item_is_one_change_by_the_user_that_can_be_undone_and_redone() {
+    let (_dir, mut library) = open();
+    let c = correctable(&mut library);
+    let patch = ItemPatch {
+        text: Some("  Send the  keys\nto the office ".into()),
+        owner_id: Some(Some(c.marco)),
+        due_on: Some(Some("2026-05-22".into())),
+        project_id: Some(Some(c.orbit)),
+        ..ItemPatch::default()
+    };
+    let change = edits::update_item(&mut library, c.action, &patch).unwrap();
+    assert_eq!(change.actor, Actor::User);
+    assert_eq!(change.operation, Operation::Update);
+    assert_eq!(
+        change.before,
+        Some(fields(
+            json!({"text": "Send the keys", "owner_id": c.giulia.to_string(),
+                           "due_on": "2026-05-15", "project_id": c.atlas.to_string()})
+        ))
+    );
+    let corrected = (
+        "Send the keys to the office".to_owned(),
+        Some(c.marco),
+        Some("2026-05-22".to_owned()),
+        Some(c.orbit),
+    );
+    assert_eq!(fields_of(&library, c.action), corrected);
+    // One change, after the creation.
+    assert_eq!(
+        library.history(TargetKind::Item, c.action).unwrap().len(),
+        2
+    );
+
+    library.undo_change(change.id).unwrap();
+    assert_eq!(
+        fields_of(&library, c.action),
+        (
+            "Send the keys".to_owned(),
+            Some(c.giulia),
+            Some("2026-05-15".to_owned()),
+            Some(c.atlas)
+        )
+    );
+    library.redo_change(change.id).unwrap();
+    assert_eq!(fields_of(&library, c.action), corrected);
+}
+
+#[test]
+fn each_field_is_corrected_on_its_own_and_cleared_where_it_may_be_empty() {
+    let (_dir, mut library) = open();
+    let c = correctable(&mut library);
+    for (patch, key) in [
+        (
+            ItemPatch {
+                owner_id: Some(None),
+                ..ItemPatch::default()
+            },
+            "owner_id",
+        ),
+        (
+            ItemPatch {
+                due_on: Some(None),
+                ..ItemPatch::default()
+            },
+            "due_on",
+        ),
+        (
+            ItemPatch {
+                project_id: Some(None),
+                ..ItemPatch::default()
+            },
+            "project_id",
+        ),
+        (
+            ItemPatch {
+                text: Some("Send both keys".into()),
+                ..ItemPatch::default()
+            },
+            "text",
+        ),
+    ] {
+        let change = edits::update_item(&mut library, c.action, &patch).unwrap();
+        // Only that field is written.
+        assert_eq!(change.after.keys().collect::<Vec<_>>(), [key], "{patch:?}");
+    }
+    assert_eq!(
+        fields_of(&library, c.action),
+        ("Send both keys".to_owned(), None, None, None)
+    );
+
+    // A decision has its date, a text and a project.
+    let decision = create(
+        &mut library,
+        Actor::Curator,
+        TargetKind::Item,
+        json!({"kind": "decision", "text": "OAuth", "decided_on": "2026-05-01"}),
+    );
+    let patch = ItemPatch {
+        text: Some("OAuth for every client".into()),
+        decided_on: Some(Some("2026-04-30".into())),
+        project_id: Some(Some(c.atlas)),
+        ..ItemPatch::default()
+    };
+    edits::update_item(&mut library, decision, &patch).unwrap();
+    let item = library.item(decision).unwrap().item;
+    assert_eq!(item.text, "OAuth for every client");
+    assert_eq!(item.decided_on.as_deref(), Some("2026-04-30"));
+    assert_eq!(item.project_id, Some(c.atlas));
+}
+
+#[test]
+fn a_correction_that_makes_no_sense_is_refused_and_writes_nothing() {
+    let (_dir, mut library) = open();
+    let c = correctable(&mut library);
+    let question = create(
+        &mut library,
+        Actor::Curator,
+        TargetKind::Item,
+        json!({"kind": "open_question", "text": "Which hotel?"}),
+    );
+    let archived = create(
+        &mut library,
+        Actor::User,
+        TargetKind::Project,
+        json!({"name": "Old"}),
+    );
+    library
+        .apply_change(NewChange::update(
+            Actor::User,
+            TargetKind::Project,
+            archived,
+            fields(json!({"archived_at": 1})),
+        ))
+        .unwrap();
+    let merged = create(
+        &mut library,
+        Actor::User,
+        TargetKind::Project,
+        json!({"name": "Orbit app"}),
+    );
+    edits::merge_project(&mut library, merged, c.orbit).unwrap();
+    let removed = create(
+        &mut library,
+        Actor::Curator,
+        TargetKind::Person,
+        json!({"name": "Paolo"}),
+    );
+    library
+        .apply_change(NewChange::remove(Actor::User, TargetKind::Person, removed))
+        .unwrap();
+    let gone = create(
+        &mut library,
+        Actor::Curator,
+        TargetKind::Item,
+        json!({"kind": "action", "text": "Call the hotel"}),
+    );
+    library
+        .apply_change(NewChange::remove(Actor::User, TargetKind::Item, gone))
+        .unwrap();
+    let before = changes(&library);
+
+    let unknown = Id::now_v7();
+    let text = |text: &str| ItemPatch {
+        text: Some(text.into()),
+        ..ItemPatch::default()
+    };
+    let owner = |id: Id| ItemPatch {
+        owner_id: Some(Some(id)),
+        ..ItemPatch::default()
+    };
+    let due = |date: &str| ItemPatch {
+        due_on: Some(Some(date.into())),
+        ..ItemPatch::default()
+    };
+    let project = |id: Id| ItemPatch {
+        project_id: Some(Some(id)),
+        ..ItemPatch::default()
+    };
+    let decided = ItemPatch {
+        decided_on: Some(Some("2026-05-01".into())),
+        ..ItemPatch::default()
+    };
+    for (id, patch, expected) in [
+        (c.action, text(" \n "), "empty_text"),
+        (c.action, text(" Send the  keys "), "nothing_to_change"),
+        (c.action, owner(c.giulia), "nothing_to_change"),
+        (c.action, due("2026-05-15"), "nothing_to_change"),
+        (c.action, project(c.atlas), "nothing_to_change"),
+        (c.action, ItemPatch::default(), "nothing_to_change"),
+        (c.action, owner(removed), "person_not_found"),
+        (c.action, owner(unknown), "person_not_found"),
+        (c.action, due("2026-02-30"), "invalid_date"),
+        (c.action, due("next friday"), "invalid_date"),
+        (c.action, project(unknown), "project_not_found"),
+        (c.action, project(merged), "project_not_found"),
+        (c.action, project(archived), "project_archived"),
+        (c.action, decided, "field_not_for_kind"),
+        (question, owner(c.marco), "field_not_for_kind"),
+        (question, due("2026-05-15"), "field_not_for_kind"),
+        (gone, text("Call the other hotel"), "item_not_found"),
+        (unknown, text("Anything"), "item_not_found"),
+    ] {
+        assert_eq!(
+            code(edits::update_item(&mut library, id, &patch)),
+            expected,
+            "{patch:?}"
+        );
+    }
+    assert!(matches!(
+        edits::update_item(&mut library, c.action, &text("")),
+        Err(EditError::EmptyText)
+    ));
+    assert_eq!(changes(&library), before, "nothing is written");
+}
+
+/// The pages that show the item are written again: those of its project and owner
+/// before the correction, and after it.
+#[test]
+fn a_correction_marks_stale_the_pages_of_the_item_before_and_after() {
+    let (_dir, mut library) = open();
+    let c = correctable(&mut library);
+    let subjects = [
+        (PageSubject::Project, c.atlas),
+        (PageSubject::Project, c.orbit),
+        (PageSubject::Person, c.giulia),
+        (PageSubject::Person, c.marco),
+    ];
+    let written = |library: &mut Library| {
+        for (kind, id) in subjects {
+            let page = library.mark_page_stale(kind, id).unwrap();
+            library.take_page_stale(page.id).unwrap();
+        }
+    };
+    let stale = |library: &Library| -> Vec<bool> {
+        subjects
+            .iter()
+            .map(|(kind, id)| {
+                library
+                    .page_for(*kind, *id)
+                    .unwrap()
+                    .unwrap()
+                    .stale_since
+                    .is_some()
+            })
+            .collect()
+    };
+    written(&mut library);
+    assert_eq!(stale(&library), [false; 4]);
+    let patch = ItemPatch {
+        owner_id: Some(Some(c.marco)),
+        project_id: Some(Some(c.orbit)),
+        ..ItemPatch::default()
+    };
+    edits::update_item(&mut library, c.action, &patch).unwrap();
+    assert_eq!(stale(&library), [true; 4]);
+
+    // A new text alone: the pages of where the item is now.
+    written(&mut library);
+    let patch = ItemPatch {
+        text: Some("Send the spare keys".into()),
+        ..ItemPatch::default()
+    };
+    edits::update_item(&mut library, c.action, &patch).unwrap();
+    assert_eq!(stale(&library), [false, true, false, true]);
+}
+
+/// The quotes stay with an item the user rewrote: they show what the source said.
+#[test]
+fn a_rewritten_item_keeps_its_quotes() {
+    let (_dir, mut library) = open();
+    let (_, version) = meeting(&mut library, &["Giulia sends the keys on Friday."]);
+    let quote = said(&library, &version, 0, EvidenceRole::Opened);
+    let action = library
+        .apply_change(
+            NewChange::create(
+                Actor::Curator,
+                TargetKind::Item,
+                fields(json!({"kind": "action", "text": "Send the keys"})),
+            )
+            .with_evidence(vec![quote]),
+        )
+        .unwrap()
+        .applied()
+        .unwrap()
+        .target_id;
+    let patch = ItemPatch {
+        text: Some("Send the spare keys".into()),
+        ..ItemPatch::default()
+    };
+    edits::update_item(&mut library, action, &patch).unwrap();
+    let entry = library.item(action).unwrap();
+    assert_eq!(entry.item.text, "Send the spare keys");
+    assert_eq!(entry.evidence.len(), 1);
+    assert_eq!(entry.evidence[0].quote, "Giulia sends the keys on Friday.");
+}
+
+/// A field the user corrected stays theirs: a change by the curator that would write it
+/// leaves it alone and writes the others (the change API's guard, which every path of
+/// the curator goes through; `curator_job.rs` runs those paths).
+#[test]
+fn the_curator_leaves_alone_each_field_the_user_corrected() {
+    let (_dir, mut library) = open();
+    let c = correctable(&mut library);
+    let decision = create(
+        &mut library,
+        Actor::Curator,
+        TargetKind::Item,
+        json!({"kind": "decision", "text": "OAuth", "decided_on": "2026-05-01"}),
+    );
+    edits::update_item(
+        &mut library,
+        c.action,
+        &ItemPatch {
+            text: Some("Send the spare keys".into()),
+            owner_id: Some(None),
+            due_on: Some(Some("2026-05-22".into())),
+            project_id: Some(Some(c.orbit)),
+            ..ItemPatch::default()
+        },
+    )
+    .unwrap();
+    edits::update_item(
+        &mut library,
+        decision,
+        &ItemPatch {
+            decided_on: Some(Some("2026-04-30".into())),
+            ..ItemPatch::default()
+        },
+    )
+    .unwrap();
+    let outcome = library
+        .apply_change(NewChange::update(
+            Actor::Curator,
+            TargetKind::Item,
+            c.action,
+            fields(
+                json!({"text": "Send the keys", "owner_id": c.giulia.to_string(),
+                          "due_on": "2026-05-15", "project_id": c.atlas.to_string()}),
+            ),
+        ))
+        .unwrap();
+    assert!(outcome.applied().is_none());
+    library
+        .apply_change(NewChange::update(
+            Actor::Curator,
+            TargetKind::Item,
+            decision,
+            fields(json!({"decided_on": "2026-05-01", "text": "OAuth everywhere"})),
+        ))
+        .unwrap();
+    assert_eq!(
+        fields_of(&library, c.action),
+        (
+            "Send the spare keys".to_owned(),
+            None,
+            Some("2026-05-22".to_owned()),
+            Some(c.orbit)
+        )
+    );
+    let decision = library.item(decision).unwrap().item;
+    // The date stays the user's; the text, which they left, is the curator's to update.
+    assert_eq!(decision.decided_on.as_deref(), Some("2026-04-30"));
+    assert_eq!(decision.text, "OAuth everywhere");
+
+    // Undoing the correction is the user's last word on those fields too (data model,
+    // "What counts as the user's edit of a field"): the values before stay.
+    let history = library.history(TargetKind::Item, c.action).unwrap();
+    let correction = history
+        .iter()
+        .find(|change| change.actor == Actor::User)
+        .unwrap()
+        .id;
+    library.undo_change(correction).unwrap();
+    let outcome = library
+        .apply_change(NewChange::update(
+            Actor::Curator,
+            TargetKind::Item,
+            c.action,
+            fields(json!({"text": "Send the other keys"})),
+        ))
+        .unwrap();
+    assert!(outcome.applied().is_none());
 }

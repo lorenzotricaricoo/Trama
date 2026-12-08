@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use trama_core::curator::Curate;
 use trama_core::jobs::{JobEvent, JobHandler, Runner, SharedLibrary, lock};
+use trama_core::knowledge::edits::{self, ItemPatch};
 use trama_core::providers::{MemorySecrets, RetryPolicy};
 use trama_core::storage::*;
 use trama_core::summary::Summarize;
@@ -3660,4 +3661,258 @@ fn a_curator_run_tells_the_screens_what_it_changed() {
         );
     }
     assert!(seen.windows(2).all(|pair| pair[0].0 < pair[1].0));
+}
+
+/// The item of `kind` whose text holds `words`, in any project or none.
+fn item_with(library: &Library, kind: ItemKind, words: &str) -> Item {
+    library
+        .items(&ItemFilter {
+            kind: Some(kind),
+            ..ItemFilter::default()
+        })
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.item)
+        .find(|item| item.text.contains(words))
+        .unwrap_or_else(|| panic!("no {kind:?} says {words}"))
+}
+
+/// A person the user adds.
+fn user_person(library: &mut Library, name: &str) -> Id {
+    library
+        .apply_change(NewChange::create(
+            Actor::User,
+            TargetKind::Person,
+            fields(json!({ "name": name })),
+        ))
+        .unwrap()
+        .applied()
+        .unwrap()
+        .target_id
+}
+
+/// The user corrects an item by hand (#386).
+fn correct(library: &mut Library, id: Id, patch: ItemPatch) {
+    edits::update_item(library, id, &patch).unwrap();
+}
+
+/// #386: what the user corrected of an item (its text, owner, due date, date of decision,
+/// project) is theirs. The same meeting read again finds the item by its quote and
+/// leaves it as the user made it, its project too, even with none.
+#[test]
+fn a_second_read_of_the_source_keeps_every_field_the_user_corrected() {
+    let server = MockServer::start_with(two_meetings);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (faro, first) = {
+        let mut library = setup.lib();
+        user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        let faro = user_project(&mut library, "Faro", "Portale web self-service.");
+        let first = meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO]);
+        (faro, first)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let (plan, launch, marco) = {
+        let mut library = setup.lib();
+        let marco = user_person(&mut library, "Marco Bianchi");
+        let plan = item_with(&library, ItemKind::Action, "piano di comunicazione").id;
+        let launch = item_with(&library, ItemKind::Decision, "12 maggio").id;
+        correct(
+            &mut library,
+            plan,
+            ItemPatch {
+                text: Some("Bozza del piano stampa".into()),
+                owner_id: Some(Some(marco)),
+                due_on: Some(Some("2026-05-20".into())),
+                project_id: Some(None),
+                ..ItemPatch::default()
+            },
+        );
+        correct(
+            &mut library,
+            launch,
+            ItemPatch {
+                text: Some("Orsa esce il 12 maggio".into()),
+                decided_on: Some(Some("2026-04-28".into())),
+                project_id: Some(Some(faro)),
+                ..ItemPatch::default()
+            },
+        );
+        (plan, launch, marco)
+    };
+
+    read_again(&setup, first, &[PLAN, DATE, FARO]);
+
+    let library = setup.lib();
+    assert_eq!(runs_on(&library, first), 2);
+    let plan = library.item(plan).unwrap().item;
+    assert_eq!(
+        (
+            plan.text.as_str(),
+            plan.owner_id,
+            plan.due_on.as_deref(),
+            plan.project_id
+        ),
+        (
+            "Bozza del piano stampa",
+            Some(marco),
+            Some("2026-05-20"),
+            None
+        )
+    );
+    let launch = library.item(launch).unwrap().item;
+    assert_eq!(
+        (
+            launch.text.as_str(),
+            launch.decided_on.as_deref(),
+            launch.project_id
+        ),
+        ("Orsa esce il 12 maggio", Some("2026-04-28"), Some(faro))
+    );
+    // Found again, not recorded a second time.
+    let actions = library
+        .items(&ItemFilter {
+            kind: Some(ItemKind::Action),
+            ..ItemFilter::default()
+        })
+        .unwrap();
+    assert_eq!(actions.len(), 1, "{actions:#?}");
+}
+
+/// The fake model of [`two_meetings`], with a meeting on [`PLAN_WIDER`] between the two
+/// that updates the plan (text, owner) at 0.95: the plan is found by its words, whatever
+/// the user made of its text.
+fn corrected_then_linked(request: &Recorded) -> Reply {
+    if !user(request).contains("va esteso anche alla stampa") {
+        return two_meetings(request);
+    }
+    if step(request) != "linking" {
+        return plan_widened_at(request, 0.95);
+    }
+    let id_of = |heading: &str, text: &str| -> String {
+        linking_list(request, heading)
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["text"].as_str().unwrap().contains(text))
+            .unwrap_or_else(|| panic!("{text} not under {heading}"))["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let plan = id_of("KNOWN ITEMS", "piano di comunicazione");
+    let wider = id_of("NEW ITEMS", PLAN_PRINT);
+    links(&[(&wider, &plan, "updates", 0.95)])
+}
+
+/// #386: another source that updates, closes or replaces an item the user corrected,
+/// sure enough to do it on its own, never changes back a field the user set: an update
+/// leaves their text and owner, a closing closes the action and leaves the rest, a
+/// replacement marks the decision replaced and leaves its text and date.
+#[test]
+fn later_sources_that_update_close_or_replace_keep_what_the_user_corrected() {
+    let server = MockServer::start_with(corrected_then_linked);
+    let setup = Setup::new(&server, UNCALIBRATED);
+    let (first, wider, done) = {
+        let mut library = setup.lib();
+        user_project(&mut library, "Orsa", "Lancio del nuovo prodotto Orsa.");
+        user_project(&mut library, "Faro", "Portale web self-service.");
+        let first = meeting(&mut library, ManualClock::START, &[PLAN, DATE, FARO]);
+        let wider = meeting(
+            &mut library,
+            ManualClock::START + 3 * common::DAY,
+            &[PLAN_WIDER],
+        );
+        let done = meeting(
+            &mut library,
+            ManualClock::START + 7 * common::DAY,
+            &[PLAN_DONE, NEW_DATE],
+        );
+        (first, wider, done)
+    };
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, first).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+
+    let (plan, launch, marco) = {
+        let mut library = setup.lib();
+        let marco = user_person(&mut library, "Marco Bianchi");
+        let plan = item_with(&library, ItemKind::Action, "piano di comunicazione").id;
+        let launch = item_with(&library, ItemKind::Decision, "12 maggio").id;
+        correct(
+            &mut library,
+            plan,
+            ItemPatch {
+                text: Some("Scrivere il piano di comunicazione per il lancio".into()),
+                owner_id: Some(Some(marco)),
+                due_on: Some(Some("2026-05-20".into())),
+                ..ItemPatch::default()
+            },
+        );
+        correct(
+            &mut library,
+            launch,
+            ItemPatch {
+                text: Some("Orsa esce il 12 maggio".into()),
+                decided_on: Some(Some("2026-04-28".into())),
+                ..ItemPatch::default()
+            },
+        );
+        (plan, launch, marco)
+    };
+    let corrected = |library: &Library| {
+        let item = library.item(plan).unwrap().item;
+        assert_eq!(
+            (item.text.as_str(), item.owner_id, item.due_on.as_deref()),
+            (
+                "Scrivere il piano di comunicazione per il lancio",
+                Some(marco),
+                Some("2026-05-20")
+            )
+        );
+        item
+    };
+
+    // An update, made on its own: the user's fields stay, the source is news of the item.
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, wider).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+    {
+        let library = setup.lib();
+        assert_eq!(corrected(&library).state, ItemState::Open);
+        // The update was made: its quote is under the plan.
+        let quotes = library.item(plan).unwrap().evidence;
+        assert!(
+            quotes
+                .iter()
+                .any(|q| q.quote.contains("va esteso anche alla stampa")),
+            "{quotes:#?}"
+        );
+        let actions = library
+            .items(&ItemFilter {
+                kind: Some(ItemKind::Action),
+                ..ItemFilter::default()
+            })
+            .unwrap();
+        assert_eq!(actions.len(), 1, "linked, not recorded apart: {actions:#?}");
+    }
+
+    // A closing and a replacement, made on their own: the state is the source's to say.
+    let (runner, events) = setup.start();
+    runner.enqueue(JobKind::Summarize, done).unwrap();
+    assert_eq!(events.curation_settles().state, JobState::Done);
+    runner.stop();
+    let library = setup.lib();
+    assert_eq!(corrected(&library).state, ItemState::Done);
+    let launch = library.item(launch).unwrap().item;
+    assert_eq!(launch.state, ItemState::Replaced);
+    assert_eq!(
+        (launch.text.as_str(), launch.decided_on.as_deref()),
+        ("Orsa esce il 12 maggio", Some("2026-04-28"))
+    );
 }
