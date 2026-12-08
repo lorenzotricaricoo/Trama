@@ -14,7 +14,7 @@ use crate::knowledge::views::source::source_knowledge;
 use crate::knowledge::views::{
     ItemView, PersonView, ProjectView, SourceRow, ViewError, ViewResult,
 };
-use crate::storage::{Id, KeyPoint, Library, Role, SourceKind, Timestamp};
+use crate::storage::{DocumentFile, Id, KeyPoint, Library, Role, SourceKind, Timestamp};
 
 /// Who said a line of a transcript.
 pub mod speaker {
@@ -74,7 +74,7 @@ pub struct ItemDoc {
     pub quotes: Vec<QuoteDoc>,
 }
 
-/// A meeting or a note, as its file holds it.
+/// A meeting, a note or a document, as its file holds it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourceDoc {
     /// The row the Sources list shows: title, kind, date, length.
@@ -89,8 +89,10 @@ pub struct SourceDoc {
     pub items: Vec<ItemDoc>,
     /// For a meeting: the segments and the notes typed while recording, in time order.
     pub transcript: Vec<TranscriptLine>,
-    /// For a note: its current text.
+    /// For a note or a document: its current text.
     pub text: Option<String>,
+    /// For a document: the facts of its file (#433).
+    pub file: Option<DocumentFile>,
 }
 
 /// A section of an overview with its statements, numbered against the page's sources.
@@ -224,12 +226,17 @@ pub fn source_doc(library: &Library, id: Id) -> ViewResult<SourceDoc> {
                 created_at: summary.created_at,
             });
         }
-        // A document's text is written as a note's; the copy of its file is not part of
-        // this page (#433).
+        // A document's text is written as a note's; the bundle copies its file beside it
+        // (#433).
         SourceKind::Note | SourceKind::Document => {
             text = Some(version.and_then(|version| version.body).unwrap_or_default());
         }
     }
+
+    let file = match source.kind {
+        SourceKind::Document => library.document_file(id)?,
+        SourceKind::Meeting | SourceKind::Note => None,
+    };
 
     Ok(SourceDoc {
         row,
@@ -243,6 +250,7 @@ pub fn source_doc(library: &Library, id: Id) -> ViewResult<SourceDoc> {
         items,
         transcript,
         text,
+        file,
     })
 }
 

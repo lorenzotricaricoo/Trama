@@ -107,7 +107,7 @@ describe('Backups, in Settings', () => {
     // Where they are, and what they hold.
     expect(group()).toHaveTextContent('Backups folder');
     expect(group()).toHaveTextContent(
-      "It doesn't hold the audio, the provider keys or the settings.",
+      "It doesn't hold the audio, the files kept of your documents, the provider keys or the settings.",
     );
   });
 
@@ -205,7 +205,9 @@ describe('Backups, in Settings', () => {
     expect(dialog).toHaveTextContent(
       'Trama keeps the library as it is now as a backup, so you can go back to it.',
     );
-    expect(dialog).toHaveTextContent('The audio files are not touched.');
+    expect(dialog).toHaveTextContent(
+      'The audio files and the files of your documents are not touched.',
+    );
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());

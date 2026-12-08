@@ -98,6 +98,7 @@ export function ExportGroup() {
                 name: done.folderName,
                 meetings: done.counts.meetings,
                 notes: done.counts.notes,
+                documents: done.counts.documents,
                 projects: done.counts.projects,
                 people: done.counts.people,
               })}

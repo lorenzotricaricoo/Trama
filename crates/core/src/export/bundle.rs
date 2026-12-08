@@ -5,9 +5,11 @@
 //! Trama export 2027-01-15/
 //!   meetings/2027-01-15-atlas-kickoff.md   one file per meeting
 //!   notes/2027-01-12-roles.md              one file per note
+//!   documents/2027-01-10-offer.md          one file per document: its text
+//!   documents/2027-01-10-offer.docx        the copy of its file Trama keeps
 //!   projects/atlas.md                      one file per project page
 //!   people/giulia-rossi.md                 one file per person page
-//!   data/sources.json                      meetings and notes: summary, transcript, text
+//!   data/sources.json                      the sources: summary, transcript, text
 //!   data/items.json                        items, each with its evidence
 //!   data/projects.json                     projects, with their overview and sources
 //!   data/people.json                       people, with their overview
@@ -55,7 +57,8 @@ use crate::knowledge::views::{
     Citations, Directory, PersonView, ProjectView, SourceRow, ViewError, confident_items, kind_str,
 };
 use crate::storage::{
-    Fields, Id, ItemFilter, Person, Project, SourceCursor, StorageError, TargetKind, Timestamp,
+    DocumentFile, Fields, Id, ItemFilter, Library, Person, Project, SourceCursor, StorageError,
+    TargetKind, Timestamp,
 };
 
 /// The version of the bundle's layout and of its JSON, in `manifest.json`: it changes
@@ -105,6 +108,7 @@ impl ExportError {
 pub struct ExportCounts {
     pub meetings: u32,
     pub notes: u32,
+    pub documents: u32,
     pub projects: u32,
     pub people: u32,
     pub items: u32,
@@ -172,6 +176,8 @@ struct SourceRecord {
     summary: Option<SummaryDoc>,
     transcript: Vec<TranscriptLine>,
     text: Option<String>,
+    /// For a document: the copy of its file in the bundle, when Trama keeps one.
+    original: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -342,6 +348,32 @@ fn free_name(parent: &Path, day: &str) -> Result<PathBuf, ExportError> {
         .ok_or(ExportError::Destination)
 }
 
+/// Copies the file Trama keeps of a document into the bundle beside its page `page`
+/// (`documents/<stem>.md`), as `documents/<stem>.<format>`. Its path in the bundle, or
+/// `None` when Trama keeps none or it can't be read: the page and the text still go.
+fn copy_original(
+    files: &mut Files,
+    root: &Path,
+    id: Id,
+    file: &DocumentFile,
+    page: &str,
+) -> Result<Option<String>, ExportError> {
+    if file.original_path.is_none() || !file.format.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Ok(None);
+    }
+    let kept = root
+        .join(Library::document_dir(id))
+        .join(format!("original.{}", file.format));
+    let Ok(bytes) = fs::read(kept) else {
+        crate::diagnostic!("WARN", "cannot read the original of a document to export");
+        return Ok(None);
+    };
+    let stem = page.strip_suffix(".md").unwrap_or(page);
+    let path = format!("{stem}.{}", file.format);
+    files.write(&path, &bytes)?;
+    Ok(Some(path))
+}
+
 /// The statements of an overview as records, their numbers read back as source ids.
 fn statements(overview: &[OverviewDoc], sources: &[SourceRow]) -> Vec<StatementRecord> {
     overview
@@ -450,7 +482,14 @@ pub fn export_library(
         }
     }
     let mut partial = partial.ok_or(ExportError::Destination)?;
-    for folder in ["meetings", "notes", "projects", "people", "data"] {
+    for folder in [
+        "meetings",
+        "notes",
+        "documents",
+        "projects",
+        "people",
+        "data",
+    ] {
         fs::create_dir(partial.path.join(folder))?;
     }
     let mut files = Files {
@@ -460,15 +499,16 @@ pub fn export_library(
 
     // The names of every file first, so that each file can link to the others.
     let (mut meeting_names, mut note_names) = (FileNames::new(), FileNames::new());
+    let mut document_names = FileNames::new();
     let mut paths: HashMap<String, String> = HashMap::new();
     let mut links = Links::default();
     for source in &listing.sources {
         let id = Id::parse_str(&source.id).map_err(|_| ExportError::Destination)?;
         let stem = source_stem(format, source);
-        let (folder, names) = if source.kind == "meeting" {
-            ("meetings", &mut meeting_names)
-        } else {
-            ("notes", &mut note_names)
+        let (folder, names) = match source.kind {
+            "meeting" => ("meetings", &mut meeting_names),
+            "document" => ("documents", &mut document_names),
+            _ => ("notes", &mut note_names),
         };
         let name = names.claim(&stem, id, "md");
         paths.insert(source.id.clone(), format!("{folder}/{name}"));
@@ -527,11 +567,22 @@ pub fn export_library(
             Err(err) => return Err(err.into()),
         };
         let path = &paths[&source.id];
+        // A document's file goes beside its page, with the page's name: read outside the
+        // lock, from a path built from the library and the id alone.
+        let original = match &doc.file {
+            Some(file) => copy_original(&mut files, &listing.root, id, file, path)?,
+            None => None,
+        };
+        if let Some(original) = &original {
+            links
+                .originals
+                .insert(source.id.clone(), format!("../{original}"));
+        }
         files.write(path, render_source(&doc, format, &links).as_bytes())?;
-        if doc.row.kind == "meeting" {
-            counts.meetings += 1;
-        } else {
-            counts.notes += 1;
+        match doc.row.kind {
+            "meeting" => counts.meetings += 1,
+            "document" => counts.documents += 1,
+            _ => counts.notes += 1,
         }
         exported.insert(source.id.clone());
         source_records.push(SourceRecord {
@@ -548,6 +599,7 @@ pub fn export_library(
             summary: doc.summary,
             transcript: doc.transcript,
             text: doc.text,
+            original,
         });
         step(&mut done)?;
     }

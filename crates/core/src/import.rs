@@ -129,7 +129,8 @@ pub struct DocumentFile {
     pub file_bytes: u64,
     /// The hash of the bytes read, in lowercase hexadecimal.
     pub sha256: String,
-    /// When the file was last modified; the document's `occurred_at`.
+    /// When the document was last saved, as its properties say, else when the file was
+    /// last modified; the document's `occurred_at`.
     pub modified_at: Timestamp,
 }
 
@@ -363,7 +364,8 @@ pub fn read_document_file(path: &Path) -> Result<(DocumentFile, Vec<u8>), SkipRe
             .unwrap_or_default(),
         file_bytes: bytes.len() as u64,
         sha256,
-        modified_at: modified_at(&metadata),
+        // The date the document's properties give, else the file's.
+        modified_at: docx::written_at(&bytes).unwrap_or_else(|| modified_at(&metadata)),
     };
     Ok((file, bytes))
 }

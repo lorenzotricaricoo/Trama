@@ -38,7 +38,7 @@ mod source_changes;
 mod sources;
 mod start_over;
 mod trash;
-mod usage;
+pub(crate) mod usage;
 
 use std::fs::{File, TryLockError};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};

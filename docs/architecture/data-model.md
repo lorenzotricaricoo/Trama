@@ -112,7 +112,8 @@ Library/
   would go stays too. Each move is a rename inside `Backups`, so the step is safe to
   repeat at every start.
 
-  A backup holds the database only: **not** the audio files, the provider keys (in the
+  A backup holds the database only: **not** the audio files, the copies of documents'
+  files (`documents/`), the provider keys (in the
   system's credential store) nor the app configuration (`settings.json`). A copy renamed
   `trama.db` in an empty folder opens as a library. Copying the library folder by hand is
   safe with the app closed.
