@@ -45,11 +45,19 @@ export type CancellableKind = (typeof CANCELLABLE_KINDS)[number];
  */
 export const JobsContext = createContext<readonly Job[]>([]);
 
-/** The code a job failed with, while it is in the list of the shell as failed. */
-export function useFailedJobCode(jobId: string | null | undefined): string | null {
+/**
+ * The code a job failed with. The list of the shell says it while it holds the job (and
+ * says nothing once the job is tried again); a job it does not hold falls back on the
+ * code its read model stored (`stored`), so a page says why after a restart too (#380).
+ */
+export function useFailedJobCode(
+  jobId: string | null | undefined,
+  stored: string | null = null,
+): string | null {
   const jobs = useContext(JobsContext);
   const job = jobs.find((each) => each.id === jobId);
-  return job?.state === 'failed' ? job.errorCode : null;
+  if (job === undefined) return stored;
+  return job.state === 'failed' ? job.errorCode : null;
 }
 
 /** A queued or running job. */
@@ -68,8 +76,9 @@ export function canCancel(job: Job): job is Job & { kind: CancellableKind; targe
 
 /**
  * Jobs kept in the list: active ones, and failed or cancelled ones until retried, so a
- * page can say what stopped and offer *Try again*. A job waiting for its source in the
- * trash is not work to do.
+ * page can say what stopped and offer *Try again*. The core's list adds the failures of
+ * earlier runs still worth trying again (#380). A job waiting for its source in the trash
+ * is not work to do.
  */
 function isShown(job: Job): boolean {
   if (job.state === 'queued' && job.errorCode === SOURCE_IN_TRASH) return false;
@@ -77,9 +86,10 @@ function isShown(job: Job): boolean {
 }
 
 /**
- * The list after the active jobs were read again (`active`): queued and running jobs are
- * those read, failed and cancelled ones stay until retried, and a job changed by an event
- * since the read started (`updated`) keeps what the event said.
+ * The list after the jobs were read again (`active`: the queued and running ones, and the
+ * failures the core still offers, #380): queued and running jobs are those read, failed
+ * and cancelled ones stay until retried, and a job changed by an event since the read
+ * started (`updated`) keeps what the event said.
  */
 export function reloadJobs(
   jobs: readonly Job[],
@@ -123,8 +133,9 @@ export function applyJob(jobs: readonly Job[], change: Job): Job[] {
 }
 
 /**
- * Background jobs and their progress, kept up to date by the core's events. Outside the
- * app (a plain browser, tests without Tauri) the list stays empty.
+ * Background jobs and their progress, kept up to date by the core's events, with the
+ * failures of earlier runs the core still offers to try again (#380). Outside the app (a
+ * plain browser, tests without Tauri) the list stays empty.
  */
 export function useJobs(): Job[] {
   const [jobs, setJobs] = useState<Job[]>([]);

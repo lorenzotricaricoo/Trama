@@ -17,10 +17,11 @@ const NO_MODEL = 'no_model_for_task';
 /**
  * Pill in the top bar while the core works in the background: what it is doing and how
  * far it got, or why it waits (the curator without a model, the budget reached), with a
- * warning mark once something failed in this session.
+ * warning mark once something failed (in this session, or before a restart and not tried
+ * again since, #380).
  *
  * The pill is the one place for background work (#353): pressed, it opens what runs and
- * waits (the activity list) and what failed in this session, each with *Try again*; a row
+ * waits (the activity list) and what failed, each with *Try again*; a row
  * opens its source with `onOpenTarget`. While the curator waits for a model or the budget,
  * pressing it opens the section of Settings that fixes it instead. Its text is a live
  * region, so a screen reader hears what changes.
@@ -126,7 +127,8 @@ function JobPill({
       fixIn: first.state !== 'running' && waitsForModel ? 'providers' : null,
     };
   } else if (failed.length > 0) {
-    // Nothing runs, but something failed in this session: the pill stays to reach it.
+    // Nothing runs, but something failed, now or before a restart: the pill stays to
+    // reach it.
     state = {
       label: t('job-failed-count', { count: failed.length }),
       progress: null,

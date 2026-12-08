@@ -141,14 +141,21 @@ pub struct Meeting {
     pub duration_ms: Option<i64>,
     pub audio_deleted_at: Option<Timestamp>,
     /// Why the meeting failed, as a code the interface translates (see [`meeting_error`],
-    /// and [`crate::transcription::error_code`] for a failed transcription).
+    /// and [`crate::transcription::error_code`] for a failed transcription). On a meeting
+    /// that is not `failed`, only [`meeting_error::RECORDING_INTERRUPTED`]: its recording
+    /// was cut short, and what it captured is transcribed (#380).
     pub error_code: Option<String>,
 }
 
 /// Codes stored in [`Meeting::error_code`].
 pub mod meeting_error {
-    /// The app stopped while the meeting was recording; the audio may be incomplete.
+    /// The app stopped while the meeting was recording; the audio may be incomplete. On
+    /// a meeting `processing` or `ready`, the mark that what is transcribed is what was
+    /// captured before the interruption (#380).
     pub const RECORDING_INTERRUPTED: &str = "recording_interrupted";
+    /// The app stopped while the meeting was recording, before it saved enough audio to
+    /// transcribe ([`crate::capture::MIN_INTERRUPTED_AUDIO_MS`]): nothing is queued.
+    pub const RECORDING_INTERRUPTED_NO_AUDIO: &str = "recording_interrupted_no_audio";
 }
 
 /// One audio track of a meeting.

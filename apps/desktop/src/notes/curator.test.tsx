@@ -89,6 +89,8 @@ function knowledge(overrides: Partial<SourceKnowledge> = {}): SourceKnowledge {
   return {
     curator: 'done',
     curatorJobId: null,
+    curatorErrorCode: null,
+    summaryErrorCode: null,
     projects: [{ ...ATLAS, by: 'curator' }],
     people: [{ id: 'u1', name: 'Giulia Rossi', role: '', isMe: false, aliases: [] }],
     items: [

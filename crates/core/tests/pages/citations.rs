@@ -167,7 +167,7 @@ fn a_section_without_a_cited_sentence_is_left_out_not_the_whole_page() {
 }
 
 #[test]
-fn a_reply_with_no_cited_sentence_writes_nothing_and_is_not_tried_again() {
+fn a_reply_with_no_cited_sentence_writes_nothing_and_is_not_tried_again_at_once() {
     let server = MockServer::start_with(|request| chat(&reply_without(request, &["role", "work"])));
     let setup = Setup::new(&server, true);
     let marco = mentioned_only(&mut setup.lib());
@@ -185,9 +185,10 @@ fn a_reply_with_no_cited_sentence_writes_nothing_and_is_not_tried_again() {
         .unwrap()
         .unwrap();
     assert!(setup.lib().page_versions(page.id).unwrap().is_empty());
-    // Still stale, but not queued again until a change touches it.
+    // Still stale, but not queued again on the next passes: only after an hour, a few
+    // times (`failures::a_failed_write_is_tried_again_a_few_times_then_waits_for_a_change`).
     assert!(page.stale_since.is_some());
-    setup.clock.advance(PAGE_WRITE_MAX_DELAY_MS * 4);
+    setup.clock.advance(PAGE_RETRY_BASE_MS - 1);
     assert!(setup.lib().pages_to_write().unwrap().is_empty());
     runner.request_sweep();
     assert!(runner.wait_idle(PATIENCE));

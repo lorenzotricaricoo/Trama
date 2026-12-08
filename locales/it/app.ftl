@@ -92,7 +92,7 @@ job-write_page = Il curatore sta scrivendo una pagina
 job-queued = In attesa
 # Le fonti del curatore aspettano il suo modello (Impostazioni › Provider e modelli).
 job-waiting-curator-model = Curatore in pausa: nessun modello scelto
-# Il pulsante della barra in alto quando non c'è niente in corso ma qualcosa non è riuscito in questa sessione; apre l'elenco.
+# Il pulsante della barra in alto quando non c'è niente in corso ma qualcosa non è riuscito (anche prima di un riavvio); apre l'elenco.
 job-failed-count = { $count ->
     [one] Un'elaborazione non è riuscita
    *[other] { $count } elaborazioni non sono riuscite
@@ -147,7 +147,7 @@ activity-task-curate = Lettura del curatore
 activity-task-write_page = Scrittura della pagina
 activity-task-delete_audio = Eliminazione dell'audio
 activity-task-maintain = Riordino del curatore
-# Le elaborazioni non riuscite in questa sessione, nell'elenco del pulsante in alto; ognuna con Riprova.
+# Le elaborazioni non riuscite (anche prima di un riavvio), nell'elenco del pulsante in alto; ognuna con Riprova.
 activity-failed-title = Non riuscite
 activity-failed = Non riuscita
 
@@ -460,6 +460,9 @@ meeting-error-audio-invalid = L'audio del meeting non si legge.
 meeting-error-language-unsupported = La lingua del meeting non è supportata dal modello.
 meeting-error-cancelled = Trascrizione annullata.
 meeting-error-recording-interrupted = L'app si è chiusa durante la registrazione: l'audio potrebbe essere incompleto.
+meeting-error-recording-interrupted-no-audio = L'app si è chiusa durante la registrazione, prima di salvare abbastanza audio da trascrivere.
+# Su un meeting trascritto dopo una chiusura imprevista dell'app durante la registrazione.
+meeting-recording-cut-short = La registrazione si è interrotta: è trascritto quello che è stato registrato fino a quel momento.
 meeting-error-write-failed = La registrazione non è stata salvata per intero: il disco potrebbe essere pieno.
 meeting-error-storage-failed = Non è stato possibile salvare la registrazione nella libreria. Il suo audio è conservato: riprova.
 meeting-error-storage-failed-no-audio = Non è stato possibile salvare la registrazione nella libreria.

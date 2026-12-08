@@ -1,7 +1,9 @@
 //! The `write_page` job: a new version of a stale page (ADR 0009, "Pages").
 //!
 //! Changes queue it, debounced ([`crate::storage::PAGE_WRITE_DELAY_MS`]); the runner's
-//! sweep queues the stale pages left without a job ([`JobHandler::due`]).
+//! sweep queues the stale pages left without a job ([`JobHandler::due`]), at start and
+//! every [`crate::jobs::SWEEP_INTERVAL_MS`], and with them a page whose write failed or
+//! was cancelled, after a delay and a few times only ([`Library::pages_to_write`], #380).
 //!
 //! - Without a model for the `page_writing` task the job does nothing and the page stays
 //!   stale: it is written once a model is chosen. Nothing fails.
@@ -16,8 +18,9 @@
 //!   the trash copy their old sections, again without a model call.
 //! - A section the reply leaves without a cited sentence is left out of the version. When
 //!   no section is left, no version is added and the job fails for good
-//!   (`degenerate_output`): the page stays stale, and the sweep leaves it alone until a
-//!   change touches it again ([`Library::pages_to_write`]).
+//!   (`degenerate_output`): the page stays stale, and the sweep tries it again later, a
+//!   few times, then leaves it alone until a change touches it again
+//!   ([`Library::pages_to_write`]).
 //! - A bad reply (not the JSON asked for, or citing only ids it was not given) is asked
 //!   again once ([`PAGE_CONTENT_ATTEMPTS`]); then the job fails for good, without the
 //!   job's own retries ([`providers::bad_content_is_final`]): each would pay again.
@@ -268,7 +271,8 @@ impl JobHandler for WritePage {
         result
     }
 
-    /// Stale pages without a job, once a page writer is chosen.
+    /// Stale pages without a job, once a page writer is chosen; with them the pages whose
+    /// write failed or was cancelled, when their next try is due.
     fn due(&self, library: &Library) -> Result<Vec<Id>> {
         library.pages_to_write()
     }

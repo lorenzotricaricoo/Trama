@@ -127,8 +127,9 @@ export function ExtractedTile({
   const { t } = useI18n();
   // *Cancel* hands the focus to the *Try again* that takes its place (#200).
   const handoff = useFocusHandoff();
-  // Why the curator's last reading failed, while its job is in this session's list (#353).
-  const failedCode = useFailedJobCode(knowledge?.curatorJobId);
+  // Why the curator's last reading failed (#353): from the shell's list while it holds the
+  // job, else as the read model stored it, after a restart too (#380).
+  const failedCode = useFailedJobCode(knowledge?.curatorJobId, knowledge?.curatorErrorCode);
   if (!knowledge) return null;
   const { items, people, curator, curatorJobId } = knowledge;
   const note = curatorNote(t, curator, items.length === 0, kind, failedCode);

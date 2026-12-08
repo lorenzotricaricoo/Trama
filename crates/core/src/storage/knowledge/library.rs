@@ -697,8 +697,8 @@ impl Library {
     /// Notes whose current version is still open and was last edited at or before
     /// `idle_since`, with no curate job queued or running: the curator seals and reads
     /// them (ADR 0009, "When it runs"). A note whose reading the user cancelled after
-    /// its last edit is left out until it is edited again, as a cancelled page write is
-    /// ([`Library::pages_to_write`]): the cancel left the version open (#200). Notes in the trash are left out, and so are the
+    /// its last edit is left out until it is edited again: the cancel left the version
+    /// open (#200). Notes in the trash are left out, and so are the
     /// notes of the backlog the curator has not reached yet: they wait for their turn,
     /// oldest first ([`Library::next_backlog_source`]).
     pub fn idle_open_notes(&self, idle_since: Timestamp) -> Result<Vec<Id>> {

@@ -199,6 +199,14 @@ pub(crate) fn source_lines(
         .collect()
 }
 
+/// The sentence that says an overview misses the changes made since `day` (#380).
+pub(crate) fn stale_overview(day: &str) -> String {
+    format!(
+        "The overview was written before the latest changes (since {day}); the lists below \
+         are current."
+    )
+}
+
 /// The brief as Markdown, its dates in this computer's time zone.
 pub fn render_markdown(brief: &ProjectBrief) -> String {
     render_markdown_with_offset(brief, local_utc_offset_minutes)
@@ -220,6 +228,9 @@ pub fn render_markdown_with_offset(
             .map(|statement| plain_markdown(&statement.text) + &cites(&statement.citations))
             .collect();
         lines.extend([statements.join(" "), String::new()]);
+        if let Some(since) = brief.overview_stale_since {
+            lines.extend([stale_overview(&day(since)), String::new()]);
+        }
     }
     if !brief.aliases.is_empty() {
         let aliases: Vec<String> = brief.aliases.iter().map(|a| plain_markdown(a)).collect();

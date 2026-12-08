@@ -41,6 +41,13 @@ pub const JOB_ERROR_NO_MODEL: &str = "no_model_for_task";
 /// the trash, it is not claimed again until the source is restored.
 pub const JOB_ERROR_SOURCE_IN_TRASH: &str = "source_in_trash";
 
+/// How long a failed job is offered to the interface after a restart
+/// ([`Library::recent_failed_jobs`]): older failures are history, not work to do.
+pub const FAILED_JOBS_MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// The most failed jobs [`Library::recent_failed_jobs`] gives, the newest.
+pub const FAILED_JOBS_MAX: u32 = 20;
+
 /// `run_after` of a job that waits for something the user does, not for a time.
 pub const JOB_WAITS_FOR_USER: Timestamp = Timestamp::MAX;
 
@@ -443,6 +450,32 @@ impl Library {
                  SELECT 1 FROM source s WHERE s.id = job.target_id AND s.deleted_at IS NOT NULL)",
             None,
         )
+    }
+
+    /// The failures the interface still offers to try again, also after a restart (#380):
+    /// for each kind of job and target, the latest job when it failed (so no later job of
+    /// that kind on that target superseded it, done or not), that failed in the last
+    /// [`FAILED_JOBS_MAX_AGE_MS`]; the newest [`FAILED_JOBS_MAX`] of them, oldest first.
+    /// Those on a source in the trash are left out, as they are from the active jobs.
+    pub fn recent_failed_jobs(&self) -> Result<Vec<Job>> {
+        let since = self.now().saturating_sub(FAILED_JOBS_MAX_AGE_MS);
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {JOB_COLUMNS} FROM job
+             WHERE state = 'failed' AND finished_at >= ?1
+               AND NOT EXISTS (
+                   SELECT 1 FROM job later
+                   WHERE later.kind = job.kind AND later.target_id IS job.target_id
+                     AND (later.created_at > job.created_at
+                          OR (later.created_at = job.created_at AND later.id > job.id)))
+               AND NOT EXISTS (
+                   SELECT 1 FROM source s WHERE s.id = job.target_id AND s.deleted_at IS NOT NULL)
+             ORDER BY finished_at DESC, id DESC LIMIT ?2"
+        ))?;
+        let mut jobs = stmt
+            .query_map(params![since, FAILED_JOBS_MAX], job_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        jobs.reverse();
+        Ok(jobs)
     }
 
     /// Every job of a source, oldest first.

@@ -92,7 +92,7 @@ job-write_page = The curator is writing a page
 job-queued = Waiting
 # The curator's sources wait for its model (Settings › Providers and models).
 job-waiting-curator-model = Curator paused: no model chosen
-# The top bar's pill when nothing runs but something failed in this session; it opens the list.
+# The top bar's pill when nothing runs but something failed (also before a restart); it opens the list.
 job-failed-count = { $count ->
     [one] One task failed
    *[other] { $count } tasks failed
@@ -147,7 +147,7 @@ activity-task-curate = Curator reading
 activity-task-write_page = Writing page
 activity-task-delete_audio = Deleting audio
 activity-task-maintain = Curator tidying up
-# The jobs that failed in this session, in the list the top bar's pill opens; each has Try again.
+# The jobs that failed (also before a restart), in the list the top bar's pill opens; each has Try again.
 activity-failed-title = Failed
 activity-failed = Failed
 
@@ -448,6 +448,9 @@ meeting-error-audio-invalid = The meeting's audio cannot be read.
 meeting-error-language-unsupported = The model does not support the meeting's language.
 meeting-error-cancelled = Transcription cancelled.
 meeting-error-recording-interrupted = The app closed while recording: the audio may be incomplete.
+meeting-error-recording-interrupted-no-audio = The app closed while recording, before it saved enough audio to transcribe.
+# On a meeting transcribed after the app closed unexpectedly while recording it.
+meeting-recording-cut-short = This recording was interrupted: what was captured is transcribed.
 meeting-error-write-failed = The recording was not saved in full: the disk may be full.
 meeting-error-storage-failed = The recording could not be saved in the library. Its audio is kept: try again.
 meeting-error-storage-failed-no-audio = The recording could not be saved in the library.

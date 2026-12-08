@@ -11856,6 +11856,7 @@
   },
   "source_knowledge:call": {
     "curator": "done",
+    "curatorErrorCode": null,
     "curatorJobId": null,
     "items": [
       {
@@ -11965,52 +11966,65 @@
         "name": "Émile",
         "updatedAt": 1800000060000
       }
-    ]
+    ],
+    "summaryErrorCode": null
   },
   "source_knowledge:st_cancelled": {
     "curator": "cancelled",
+    "curatorErrorCode": null,
     "curatorJobId": "#1",
     "items": [],
     "people": [],
-    "projects": []
+    "projects": [],
+    "summaryErrorCode": null
   },
   "source_knowledge:st_failed": {
     "curator": "failed",
+    "curatorErrorCode": null,
     "curatorJobId": null,
     "items": [],
     "people": [],
-    "projects": []
+    "projects": [],
+    "summaryErrorCode": null
   },
   "source_knowledge:st_paused": {
     "curator": "paused",
+    "curatorErrorCode": null,
     "curatorJobId": "#1",
     "items": [],
     "people": [],
-    "projects": []
+    "projects": [],
+    "summaryErrorCode": null
   },
   "source_knowledge:st_running": {
     "curator": "running",
+    "curatorErrorCode": null,
     "curatorJobId": "#1",
     "items": [],
     "people": [],
-    "projects": []
+    "projects": [],
+    "summaryErrorCode": null
   },
   "source_knowledge:st_stale": {
     "curator": "stale",
+    "curatorErrorCode": null,
     "curatorJobId": null,
     "items": [],
     "people": [],
-    "projects": []
+    "projects": [],
+    "summaryErrorCode": null
   },
   "source_knowledge:st_trashed": {
     "error": "source_not_found"
   },
   "source_knowledge:st_waiting": {
     "curator": "waitingModel",
+    "curatorErrorCode": null,
     "curatorJobId": "#1",
     "items": [],
     "people": [],
-    "projects": []
+    "projects": [],
+    "summaryErrorCode": null
   },
   "trash": [
     {

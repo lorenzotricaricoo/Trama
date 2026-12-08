@@ -17,8 +17,8 @@ use serde::Serialize;
 
 pub use markdown::{plain_markdown, render_markdown, render_markdown_with_offset};
 
-use super::views::pages::{ConfidenceSplit, ProjectPage, project_page};
-use super::views::{CitationView, ItemView, PersonView, SourceRow, ViewResult};
+use super::views::pages::{ConfidenceSplit, OverviewView, ProjectPage, project_page};
+use super::views::{CitationView, ItemView, PersonView, SourceRow, ViewError, ViewResult};
 use crate::storage::{Id, Library, Timestamp};
 
 /// What the data model does not record, that a brief for an assistant would have: the
@@ -109,6 +109,10 @@ pub struct ProjectBrief {
     /// The statements of the overview in reading order; without an overview, the project's
     /// description as one statement; empty when there is neither.
     pub overview: Vec<BriefStatement>,
+    /// When the overview is the page writer's and something changed after it was written:
+    /// since when (#380). The overview may then miss the latest changes; the lists are
+    /// current. `None` for an overview up to date, or the description.
+    pub overview_stale_since: Option<Timestamp>,
     /// Decisions, requirements, actions and open questions, in this order, each present
     /// even when empty.
     pub sections: Vec<BriefSection>,
@@ -127,7 +131,42 @@ pub struct ProjectBrief {
 /// The brief of a project. A merged project reads as the one it went into; a removed one
 /// is [`super::views::ViewError::ProjectNotFound`].
 pub fn project_brief(library: &Library, id: Id) -> ViewResult<ProjectBrief> {
-    Ok(ProjectBrief::from(project_page(library, id)?))
+    let page = project_page(library, id)?;
+    let stale_since = overview_stale_since(library, page.overview.as_ref())?;
+    let mut brief = ProjectBrief::from(page);
+    brief.overview_stale_since = stale_since;
+    Ok(brief)
+}
+
+/// Since when the page of `overview` is stale, when it is: something it is written from
+/// changed after it was written ([`crate::storage::Page::stale_since`]).
+pub(crate) fn overview_stale_since(
+    library: &Library,
+    overview: Option<&OverviewView>,
+) -> ViewResult<Option<Timestamp>> {
+    let Some(page) = overview
+        .filter(|overview| overview.stale && !overview.sentences.is_empty())
+        .and_then(|overview| Id::parse_str(&overview.page_id).ok())
+    else {
+        return Ok(None);
+    };
+    Ok(library.page(page).map_err(ViewError::Page)?.stale_since)
+}
+
+/// The statements of the page writer's `overview`, their citations numbered by `numbers`.
+pub(crate) fn overview_statements(
+    overview: Option<&OverviewView>,
+    numbers: &HashMap<&str, u32>,
+) -> Vec<BriefStatement> {
+    overview
+        .map(|overview| overview.sentences.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|sentence| BriefStatement {
+            text: sentence.text.clone(),
+            citations: cite(numbers, &sentence.citations),
+        })
+        .collect()
 }
 
 /// The citations of `citations` the brief gives: one per source, the first said, and only
@@ -221,19 +260,9 @@ impl From<ProjectPage> for ProjectBrief {
             .flat_map(|(_, split)| pick(&split.unsure))
             .collect();
 
-        let sentences = page
-            .overview
-            .as_ref()
-            .map(|overview| overview.sentences.as_slice())
-            .unwrap_or_default();
-        let overview = if !sentences.is_empty() {
-            sentences
-                .iter()
-                .map(|sentence| BriefStatement {
-                    text: sentence.text.clone(),
-                    citations: cite(&numbers, &sentence.citations),
-                })
-                .collect()
+        let statements = overview_statements(page.overview.as_ref(), &numbers);
+        let overview = if !statements.is_empty() {
+            statements
         } else if !page.project.description.trim().is_empty() {
             vec![BriefStatement {
                 text: page.project.description.clone(),
@@ -248,6 +277,8 @@ impl From<ProjectPage> for ProjectBrief {
             name: page.project.name.clone(),
             aliases: page.project.aliases.clone(),
             overview,
+            // Read from the page by `project_brief`: the read model says only that it is.
+            overview_stale_since: None,
             sections,
             less_certain,
             people: page.people.clone(),
