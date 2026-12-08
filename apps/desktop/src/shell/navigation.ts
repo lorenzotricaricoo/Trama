@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useState } from 'react';
 import type { SourceKind } from '../bindings';
 import {
+  ChatCircleIcon,
   CheckCircleIcon,
   FoldersIcon,
   GearIcon,
@@ -14,14 +15,15 @@ import {
 /**
  * Screens of the app (see docs/design/information-architecture.md). Phase 2 adds Projects
  * and the page of each project, People (a list with the page of the person picked) and
- * Doubts (the review queue); Actions (#377) lists the actions across projects. Chat comes
- * in phase 3.
+ * Doubts (the review queue); Actions (#377) lists the actions across projects. Ask (#432)
+ * answers a question with its sources, second after Home.
  * A note is opened from Sources or with ⌘N, a meeting from Sources or when its recording
  * stops; neither from the sidebar. A project page opens from Projects or from the projects
  * listed in the sidebar.
  */
 export type ScreenId =
   | 'home'
+  | 'ask'
   | 'sources'
   | 'projects'
   | 'actions'
@@ -119,6 +121,7 @@ export interface NavItem {
 /** Sidebar items, in display order. */
 export const NAV_ITEMS: readonly NavItem[] = [
   { id: 'home', label: 'nav-home', icon: HouseIcon, place: 'main' },
+  { id: 'ask', label: 'nav-ask', icon: ChatCircleIcon, place: 'main' },
   { id: 'sources', label: 'nav-sources', icon: StackIcon, place: 'main' },
   { id: 'projects', label: 'nav-projects', icon: FoldersIcon, place: 'main' },
   {

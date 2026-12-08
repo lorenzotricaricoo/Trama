@@ -243,6 +243,23 @@ export const commands = {
 	 */
 	cancelModelCheck: (task: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_model_check", { task }, options),
 	/**
+	 *  Asks a question with the model of the *Answers* task: in a kept conversation (a
+	 *  follow-up, in that conversation's scope), or in a new one about a project or every
+	 *  source. Resolves to the conversation with the new answer; a question for which
+	 *  nothing was found is kept without a model call. Rejects with `cancelled` when the user
+	 *  cancels it, `ask_running` while another is answered, `no_model_for_task` without a
+	 *  model, and the provider's code when the provider fails.
+	 */
+	askQuestion: (conversationId: string | null, projectId: string | null, question: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationView>("ask_question", { conversationId, projectId, question }, options),
+	/**  Stops the question being answered: its answer is dropped. Nothing when none is. */
+	cancelQuestion: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_question", undefined, options),
+	/**  The kept conversations, the one with the latest question first. */
+	listConversations: (options?: InvokeOptions) => __TAURI_INVOKE<ConversationRow[]>("list_conversations", undefined, options),
+	/**  A kept conversation with its questions and answers; `not_found` when it is unknown. */
+	getConversation: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ConversationView>("get_conversation", { id }, options),
+	/**  Deletes a kept conversation for good; `not_found` when it is unknown. */
+	deleteConversation: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_conversation", { id }, options),
+	/**
 	 *  Problems found at start, to tell the user: a configuration file set aside, a library
 	 *  that couldn't be opened. Once a damaged library was restored from a backup and is
 	 *  open (#404), it is no longer said to be damaged.
@@ -700,7 +717,7 @@ export type CitationView = {
  *  Never a sentence, a path or a stored value: the detail goes to the diagnostic log.
  *  The TypeScript bindings name every code it can be, as a union (`bindings.rs`).
  */
-export type CommandError = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "restore_not_found" | "restore_damaged" | "restore_other_library" | "restore_newer" | "restore_job_running" | "restore_unknown_library" | "restore_failed" | "restore_failed_closed" | "model_check_running" | "export_running" | "export_failed" | "export_inside_library" | "export_destination" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "item_not_found" | "empty_text" | "field_not_for_kind" | "invalid_date" | "project_archived" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "reasoning_rejected" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
+export type CommandError = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "restore_not_found" | "restore_damaged" | "restore_other_library" | "restore_newer" | "restore_job_running" | "restore_unknown_library" | "restore_failed" | "restore_failed_closed" | "model_check_running" | "ask_running" | "export_running" | "export_failed" | "export_inside_library" | "export_destination" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "item_not_found" | "empty_text" | "field_not_for_kind" | "invalid_date" | "project_archived" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "reasoning_rejected" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
 
 /**
  *  The items of a list in force, the confident ones apart from the less certain ones
@@ -710,6 +727,27 @@ export type ConfidenceSplit = {
 	sure: string[],
 	unsure: string[],
 };
+
+/**  A kept conversation in the list. */
+export type ConversationRow = {
+	id: string,
+	/**  Its first question, cut. */
+	title: string,
+	/**
+	 *  The project its questions are about; `None` for everything, or a project removed
+	 *  since.
+	 */
+	scopeProjectId: string | null,
+	scopeName: string | null,
+	questions: number,
+	createdAt: number,
+	updatedAt: number,
+};
+
+/**  A conversation with its turns, oldest first. */
+export type ConversationView = {
+	turns: TurnView[],
+} & ConversationRow;
 
 /**  The backlog as the frontend sees it. */
 export type CuratorBacklogPayload = {
@@ -856,7 +894,7 @@ export type DoubtSubjectView = {
  *  shell's own, and the core's that reach it. The test below checks it against
  *  the constants.
  */
-export type ErrorCode = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "restore_not_found" | "restore_damaged" | "restore_other_library" | "restore_newer" | "restore_job_running" | "restore_unknown_library" | "restore_failed" | "restore_failed_closed" | "model_check_running" | "export_running" | "export_failed" | "export_inside_library" | "export_destination" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "item_not_found" | "empty_text" | "field_not_for_kind" | "invalid_date" | "project_archived" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "reasoning_rejected" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
+export type ErrorCode = "storage" | "not_found" | "invalid_id" | "invalid_operation" | "internal" | "audio_missing" | "source_recording" | "source_transcribing" | "invalid_setting" | "audio_deletion_unconfirmed" | "local_api_failed" | "login_item_failed" | "invalid_target" | "invalid_kind" | "invalid_project_filter" | "unsupported_link" | "link_not_opened" | "shortcut_reserved" | "shortcut_taken" | "already_recording" | "not_recording" | "storage_failed" | "recording_unsupported" | "empty_note" | "stopped_at_start" | "library_recording" | "library_transcribing" | "library_other_files" | "library_is_link" | "trash_failed" | "trash_failed_closed" | "library_put_back" | "library_put_back_closed" | "library_not_recreated" | "backup_running" | "backup_damaged" | "backup_failed" | "restore_not_found" | "restore_damaged" | "restore_other_library" | "restore_newer" | "restore_job_running" | "restore_unknown_library" | "restore_failed" | "restore_failed_closed" | "model_check_running" | "ask_running" | "export_running" | "export_failed" | "export_inside_library" | "export_destination" | "project_not_found" | "person_not_found" | "source_not_found" | "page_version_not_found" | "action_not_found" | "note_not_found" | "target_not_found" | "cannot_merge_me" | "doubt_changed" | "empty_name" | "invalid_color" | "invalid_icon" | "name_taken" | "nothing_to_change" | "nothing_to_merge" | "same_person" | "same_project" | "item_not_found" | "empty_text" | "field_not_for_kind" | "invalid_date" | "project_archived" | "unsupported_language" | "unknown_appearance" | "invalid_shortcut" | "library_not_absolute" | "library_not_a_folder" | "library_folder_not_empty" | "library_synced" | "library_not_writable" | "config_write" | "invalid_onboarding_step" | "not_enough_space" | "network" | "http_status" | "size_mismatch" | "checksum_mismatch" | "cancelled" | "io" | "panicked" | "timeout" | "rate_limited" | "auth_failed" | "bad_request" | "reasoning_rejected" | "server_error" | "invalid_response" | "truncated" | "content_filtered" | "empty_reply" | "invalid_json" | "schema_mismatch" | "degenerate_output" | "context_exceeded" | "limits_unknown" | "no_model_for_task" | "missing_key" | "keychain" | "budget_exceeded" | "key_required_for_new_url" | "price_missing" | "name_required" | "url_scheme" | "url_invalid" | "url_insecure" | "microphone_denied" | "microphone_restricted" | "microphone_silent" | "system_audio_silent" | "system_audio_denied" | "system_audio_unavailable" | "no_input_device" | "no_output_device" | "device_watch_failed" | "device_unavailable" | "device_open_failed" | "stream_failed" | "stream_stalled" | "format_changed" | "stream_rate_mismatch" | "frames_dropped" | "write_failed" | "track_size_limit" | "already_recorded" | "nothing_to_record" | "invalid_wav" | "capture_failed";
 
 /**  How many records a bundle holds. */
 export type ExportCountsPayload = {
@@ -2080,7 +2118,7 @@ export type SummaryPayload = {
 };
 
 /**  A task that needs a language model (`ModelTask`). */
-export type Task = "summary" | "extraction" | "page_writing";
+export type Task = "summary" | "extraction" | "page_writing" | "answers";
 
 /**  The model chosen for a task. */
 export type TaskModelPayload = {
@@ -2174,4 +2212,33 @@ export type TrayPanelState = {
 	processing: TrayPanelJob[],
 	/**  The latest meetings, newest first. */
 	meetings: TrayPanelMeeting[],
+};
+
+/**  A sentence of a kept answer, with what it cites. */
+export type TurnSentenceView = {
+	text: string,
+	citations: CitationView[],
+};
+
+/**  A question of a conversation and its answer. */
+export type TurnView = {
+	id: string,
+	question: string,
+	/**  Whether the sources answered it. */
+	answered: boolean,
+	/**
+	 *  The sentences still cited, in reading order. A sentence whose sources were all
+	 *  deleted for good is gone.
+	 */
+	sentences: TurnSentenceView[],
+	/**
+	 *  The sources cited that are not in the trash, in the order they are first cited: a
+	 *  chip shows its source's position here.
+	 */
+	sources: SourceRow[],
+	/**  Sentences the model wrote that cited nothing it was given: left out. */
+	leftOut: number,
+	/**  Nothing was found for it, so no model was asked. */
+	nothingFound: boolean,
+	createdAt: number,
 };

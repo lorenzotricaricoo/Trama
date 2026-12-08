@@ -138,10 +138,12 @@ Then:
 
 ### Use the knowledge
 
-- Ask about your meetings and notes and get an answer with its sources (#432): a screen
-  *Ask*, conversations that are kept, and vectors next to the full-text search. The core
-  that answers is in `main` (#436); its prompt has not been run on a real model yet
-  (#438), and that run comes before the screen is released.
+- Ask about your meetings and notes and get an answer with its sources (#432). The
+  screen *Ask* is in `main` (#451), with conversations that are kept; the model is the
+  task *Answers*. Its prompt has not been run on a real model yet (#438): the maintainer
+  chose on 8 December 2026 to merge the screen before that run. Then: vectors next to the
+  full-text search (the task *Embeddings* and where the vectors are kept), a row in the
+  command bar, *Check this model* for *Answers*.
 - What changed this week, on one page that can be copied.
 - Documents (#433). Text files become notes (#435, in `main`). Then Word documents, then
   PDF with the system's own reading of scanned pages, as sources of a kind of their own

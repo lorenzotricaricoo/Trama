@@ -21,6 +21,8 @@ text_enum! {
         /// The overviews of the project and person pages (ADR 0009, "Pages"), on a strong
         /// model.
         PageWriting = "page_writing",
+        /// Answers to the user's questions, with their sources (#432, *Ask*).
+        Answers = "answers",
     }
 }
 
@@ -30,6 +32,7 @@ impl ModelTask {
         ModelTask::Summary,
         ModelTask::Extraction,
         ModelTask::PageWriting,
+        ModelTask::Answers,
     ];
 }
 

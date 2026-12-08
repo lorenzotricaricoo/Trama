@@ -170,6 +170,8 @@ settings-task-model-option = { $provider } › { $model }
 settings-task-uncalibrated = { $model } non è ancora calibrato per il curatore: applica da solo solo le modifiche di cui è più sicuro e ne manda di più alla tua revisione.
 settings-task-page_writing = Pagine
 settings-task-page_writing-desc = Scrive le pagine dei progetti e delle persone da quello che il curatore ha trovato. Un modello più potente scrive pagine migliori.
+settings-task-answers = Risposte
+settings-task-answers-desc = Risponde alle tue domande in Chiedi, dai tuoi meeting e dalle tue note. La domanda e i passaggi trovati vengono mandati a questo modello.
 
 # "Prova questo modello" (#375): i testi inventati inclusi nell'app attraverso i passi veri di un compito.
 settings-model-check = Prova questo modello

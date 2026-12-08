@@ -21,6 +21,7 @@ const ProjectScreen = lazy(() => import('../knowledge/ProjectScreen'));
 const PeopleScreen = lazy(() => import('../knowledge/PeopleScreen'));
 const ActionsScreen = lazy(() => import('../knowledge/ActionsScreen'));
 const DoubtsScreen = lazy(() => import('../doubts/DoubtsScreen'));
+const AskScreen = lazy(() => import('../ask/AskScreen'));
 
 /** Opens a source from a list: a meeting from its start, a note at its top. */
 function openSource(nav: Navigation, source: SourceRow) {
@@ -132,6 +133,12 @@ export function Screen({
           onMeetings={() => nav.navigate('sources', undefined, { kind: 'meeting' })}
           onOpenPage={placeOpener(nav, citationOpener(nav))}
         />
+      );
+    case 'ask':
+      return (
+        <Suspense fallback={null}>
+          <AskScreen projects={projects.list ?? []} onOpenCitation={citationOpener(nav)} />
+        </Suspense>
       );
     case 'sources':
       return (

@@ -19,10 +19,10 @@ use tauri::Wry;
 use tauri_specta::Builder;
 
 use crate::{
-    agent_server, app_locale, background, backlog, backup, command::CommandError, doubts, export,
-    history, home, jobs, knowledge, meetings, menu, model_check, models, notes, onboarding, pages,
-    profile, providers, quit, recording, search, settings, source_knowledge, start_over, summary,
-    trash, tray,
+    agent_server, app_locale, ask, background, backlog, backup, command::CommandError, doubts,
+    export, history, home, jobs, knowledge, meetings, menu, model_check, models, notes, onboarding,
+    pages, profile, providers, quit, recording, search, settings, source_knowledge, start_over,
+    summary, trash, tray,
 };
 
 /// The values of the shell's text fields, as unions for the bindings (the core's are in
@@ -82,7 +82,12 @@ pub(crate) mod unions {
     }
     ts_union! {
         /// A task that needs a language model (`ModelTask`).
-        pub Task { Summary = "summary", Extraction = "extraction", PageWriting = "page_writing" }
+        pub Task {
+            Summary = "summary",
+            Extraction = "extraction",
+            PageWriting = "page_writing",
+            Answers = "answers",
+        }
     }
     ts_union! {
         /// A step of "Check this model" (`trama_core::curator::probe::ProbeStep`).
@@ -257,6 +262,7 @@ pub(crate) mod unions {
             RestoreFailed = "restore_failed",
             RestoreFailedClosed = "restore_failed_closed",
             ModelCheckRunning = "model_check_running",
+            AskRunning = "ask_running",
             ExportRunning = "export_running",
             ExportFailed = "export_failed",
             ExportInsideLibrary = "export_inside_library",
@@ -619,6 +625,8 @@ fn every_error_code_is_in_the_union() {
         backup::RESTORE_FAILED_CLOSED,
         model_check::MODEL_CHECK_RUNNING,
         model_check::MODEL_CHECK_CANCELLED,
+        ask::ASK_RUNNING,
+        ask::EMPTY_QUESTION,
         export::EXPORT_RUNNING,
         export::EXPORT_FAILED,
         export::EXPORT_INSIDE_LIBRARY,

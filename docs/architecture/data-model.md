@@ -641,7 +641,7 @@ The model chosen for each task.
 
 | Field | Meaning |
 |-------|---------|
-| `task` | The task: `summary` in phase 1, `extraction` and `page_writing` in phase 2, `chat` in phase 3. New tasks need no migration, because the core checks the names |
+| `task` | The task: `summary` in phase 1, `extraction` and `page_writing` in phase 2, `answers` in phase 3. New tasks need no migration, because the core checks the names |
 | `provider_id`, `model_id` | The model; removing it (or its provider) leaves the task without a model |
 | `updated_at` | Bookkeeping |
 

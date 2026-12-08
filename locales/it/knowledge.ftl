@@ -682,3 +682,60 @@ source-project-unlink = Togli da { $name }
 source-project-linked = Aggiunto a { $name }.
 source-project-unlinked = Tolto da { $name }.
 source-project-failed = Non riesco a cambiare i progetti adesso.
+
+## Chiedi (#432)
+
+ask-title = Chiedi
+ask-desc = Una domanda sui tuoi meeting e sulle tue note; la risposta dice dove è stato detto.
+ask-new = Nuova domanda
+ask-hint = Chiedi cosa è stato deciso, chi fa cosa o cosa ha detto un meeting: la risposta indica dove è stato detto.
+ask-question = Domanda
+ask-placeholder = Chiedi dei tuoi meeting e delle tue note…
+ask-placeholder-more = Chiedi ancora…
+ask-send = Invia
+ask-scope = Dove cercare
+ask-scope-everything = Tutto
+ask-scope-locked = Le domande di una conversazione restano nel suo ambito. Fai una nuova domanda per cercare altrove.
+ask-note = Risponde solo con ciò che è nelle tue fonti. Un numero apre il meeting al minuto o la nota al passaggio.
+ask-waiting = Cerco nei tuoi meeting e nelle tue note…
+ask-cancel = Annulla
+ask-retry = Riprova
+ask-open-settings = Apri Impostazioni
+# L'ultima domanda è stata annullata, ma la sua chiamata al modello non è ancora finita.
+ask-running = L’ultima domanda si sta ancora fermando. Riprova tra un momento.
+ask-left-out = { $count ->
+    [one] 1 affermazione tolta: non trovata nelle tue fonti.
+   *[other] { $count } affermazioni tolte: non trovate nelle tue fonti.
+}
+ask-no-citation = { $count ->
+    [one] Nessuna risposta: la sua unica affermazione non indicava nulla delle tue fonti, quindi è stata tolta.
+   *[other] Nessuna risposta: nessuna delle sue { $count } affermazioni indicava le tue fonti, quindi sono state tolte.
+}
+ask-not-said = I tuoi meeting e le tue note non lo dicono.
+ask-nothing-found = Niente nei tuoi meeting e nelle tue note corrisponde a questa domanda, quindi nessun modello è stato interpellato. Prova con altre parole.
+ask-answer-gone = Le fonti di questa risposta sono state eliminate.
+ask-sources = Fonti
+ask-kind-meeting = Meeting
+ask-kind-note = Nota
+# Ciò che è stato detto in una citazione, tra virgolette.
+ask-quote = «{ $text }»
+ask-conversations = Conversazioni
+ask-conversations-none = Le tue domande restano qui.
+# $date: quando è stata fatta l'ultima domanda; $scope: "Tutto" o il nome di un progetto; $count: le sue domande.
+ask-conversation-meta = { $date } · { $count ->
+    [one] { $scope }
+   *[other] { $count } domande
+}
+ask-delete = Elimina «{ $title }»
+ask-delete-title = Eliminare questa conversazione?
+ask-delete-body = Le sue domande e risposte vengono eliminate per sempre. I tuoi meeting e le tue note restano come sono.
+ask-delete-confirm = Elimina
+ask-delete-failed = Non riesco a eliminare la conversazione. Riprova.
+ask-read-failed = Non riesco a leggere questa conversazione.
+ask-list-failed = Non riesco a leggere le conversazioni.
+ask-blocked-empty-title = Ancora niente da chiedere
+ask-blocked-empty-body = Registra un meeting o scrivi una nota: Chiedi risponde da lì.
+ask-blocked-no-provider-title = Chiedi ha bisogno di un modello
+ask-blocked-no-provider-body = Aggiungi un provider in Impostazioni › Provider e modelli, poi scegli il modello per Risposte. La domanda e i passaggi trovati vengono mandati a lui.
+ask-blocked-no-model-title = Scegli un modello per le risposte
+ask-blocked-no-model-body = In Impostazioni › Provider e modelli, scegli il modello per Risposte. La domanda e i passaggi trovati vengono mandati a lui.

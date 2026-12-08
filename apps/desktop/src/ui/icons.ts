@@ -2,6 +2,8 @@
  * Phosphor icons used by the interface (regular weight, see the visual direction).
  * Imported one by one so that the bundle and the tests load only what is used.
  */
+export { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp';
+export { ChatCircleIcon } from '@phosphor-icons/react/dist/csr/ChatCircle';
 export { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft';
 export { CaretRightIcon } from '@phosphor-icons/react/dist/csr/CaretRight';
 export { GearIcon } from '@phosphor-icons/react/dist/csr/Gear';
