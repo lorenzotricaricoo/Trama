@@ -3,7 +3,8 @@
 //! Blocking on purpose: provider calls run inside background jobs, on the runner's worker
 //! thread. Every call has a timeout; transient failures (timeouts, network errors, HTTP 429
 //! and 5xx) are retried with exponential backoff, honouring `Retry-After`; a timed-out
-//! completion at most once. Replies are
+//! completion at most once, and never for a model on this computer
+//! ([`ClientConfig::for_local_model`]). Replies are
 //! checked before they are returned: truncated, filtered or empty replies become coded
 //! errors, and structured replies go through [`super::structured`] (principle A4).
 //!
@@ -651,10 +652,10 @@ impl Client {
 
     /// Sends a request with transport retries; returns the body of a 2xx reply.
     ///
-    /// A completion that timed out is asked again at most once, and not at all when its
-    /// timeout was already raised with its output limit: each attempt waits the whole
-    /// timeout, and the provider may bill a reply the client never reads, so its usage is
-    /// never recorded.
+    /// A completion that timed out is asked again at most `RetryPolicy::timeout_retries`
+    /// times (once, by default), and not at all when its timeout was already raised with
+    /// its output limit: each attempt waits the whole timeout, and the provider may bill a
+    /// reply the client never reads, so its usage is never recorded.
     fn request(
         &self,
         path: &str,
@@ -665,7 +666,7 @@ impl Client {
         let mut attempt = 1;
         let mut timeout_retries = match body {
             Some(_) if timeout > self.config.timeout => 0,
-            Some(_) => 1,
+            Some(_) => policy.timeout_retries,
             None => u32::MAX,
         };
         loop {

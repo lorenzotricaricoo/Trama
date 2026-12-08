@@ -68,3 +68,29 @@ fn token_estimate_is_conservative() {
     assert_eq!(estimate_tokens("abcd"), 2);
     assert_eq!(estimate_tokens("perché"), 2);
 }
+
+/// A model on this computer answers at the speed of the user's hardware: five times the
+/// time for each exchange, and a completion that timed out is not asked again, where a
+/// hosted one is asked again once.
+#[test]
+fn a_local_model_gets_more_time_and_no_second_attempt_after_a_timeout() {
+    let hosted = ClientConfig::default();
+    assert_eq!(hosted.timeout, Duration::from_secs(120));
+    assert_eq!(hosted.retry.timeout_retries, 1);
+
+    let local = hosted.clone().for_local_model();
+    assert_eq!(local.timeout, Duration::from_secs(600));
+    assert_eq!(local.retry.timeout_retries, 0);
+    // Nothing else changes: the wait to connect, the other retries.
+    assert_eq!(
+        ClientConfig {
+            timeout: hosted.timeout,
+            retry: RetryPolicy {
+                timeout_retries: 1,
+                ..local.retry.clone()
+            },
+            ..local
+        },
+        hosted
+    );
+}

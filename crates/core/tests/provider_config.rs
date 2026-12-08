@@ -620,6 +620,58 @@ fn a_configured_task_calls_its_model() {
     assert_eq!(sent["max_tokens"], 2000);
 }
 
+/// A model served on this computer (the mock server is) may take five times as long to
+/// answer as the client's limit for a hosted one, and when even that is not enough it is
+/// not asked again: the server would still be writing the first answer.
+#[test]
+fn a_task_gives_a_model_on_this_computer_the_time_it_needs() {
+    use std::time::Duration;
+
+    let server = MockServer::start();
+    let reply = |text: &str| {
+        Reply::json(
+            200,
+            json!({"choices":[{"message":{"content":text},"finish_reason":"stop"}]}).to_string(),
+        )
+    };
+    let (_dir, _clock, mut library) = library();
+    let secrets = MemorySecrets::new();
+    let provider = providers::add_provider(
+        &mut library,
+        &secrets,
+        &new_provider(&server.url()),
+        Some(&Secret::new(KEY)),
+    )
+    .unwrap();
+    library
+        .replace_catalog(provider.id, &[entry("slow", Some(100_000), Some(2000))])
+        .unwrap();
+    library
+        .set_task_model(ModelTask::Summary, provider.id, "slow")
+        .unwrap();
+    let config = providers::ClientConfig {
+        timeout: Duration::from_millis(400),
+        ..config_default_cap()
+    };
+    let ask = || {
+        providers::task_client(&library, &secrets, ModelTask::Summary, config.clone())
+            .unwrap()
+            .chat(vec![Message::user("Summarize the meeting")], None)
+    };
+
+    // Three times the limit of a hosted model: it arrives.
+    server.push(reply("slow but there").delayed(Duration::from_millis(1200)));
+    assert_eq!(ask().unwrap().content, "slow but there");
+
+    // Past five times the limit: a timeout, after one request.
+    for _ in 0..2 {
+        server.push(reply("too late").delayed(Duration::from_secs(4)));
+    }
+    let err = ask().unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Timeout);
+    assert_eq!(server.requests().len(), 2, "one request for each call");
+}
+
 /// A task asks its model to reason as much as the user set for that model, on every call.
 #[test]
 fn a_task_asks_its_model_to_reason_as_the_user_set() {

@@ -80,7 +80,7 @@ translates (`locales/<locale>/providers.ftl`).
 
 | Situation | What the client does | Code | Job retries later |
 |-----------|----------------------|------|-------------------|
-| No reply within the timeout (120 s per exchange, 10 s to connect; a request asked again with a raised output limit gets the timeout times the raise, up to 4×, 480 s) | A completion is asked again once, with backoff, and not at all when its timeout was raised; the model catalogue is retried like a network failure | `timeout` | yes |
+| No reply within the timeout (120 s per exchange, 10 s to connect; a request asked again with a raised output limit gets the timeout times the raise, up to 4×, 480 s). A task's model served on this computer or on the local network (a loopback, private or link-local address, `localhost`, a `.local` name) gets five times as long, 600 s per exchange: it answers at the speed of the user's hardware | A completion is asked again once, with backoff, and not at all when its timeout was raised or when the model is on this computer or the local network (its server is often still writing the first answer); the model catalogue is retried like a network failure, with the short timeout everywhere | `timeout` | yes |
 | Network, DNS or TLS failure | Retries with backoff | `network` | yes |
 | HTTP 408 (the provider gave up waiting for the request) | Handled as a timeout: the same retries as the row above | `timeout` | yes |
 | HTTP 429 | Waits for `Retry-After` (seconds or HTTP date) or `retry-after-ms`, at least the backoff's first delay (1 s, so `Retry-After: 0` never retries back to back), else backs off; a wait over 60 s, or a `Retry-After` it can't read, ends the call at once | `rate_limited` | yes |

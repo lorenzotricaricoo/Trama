@@ -321,6 +321,18 @@ pub fn url_origin(url: &str) -> Option<String> {
     Some(format!("{scheme}://{host}:{port}"))
 }
 
+/// Whether a provider URL points to this computer or to the local network (loopback,
+/// private and link-local addresses, `localhost` and `.local` names): a model the user
+/// runs on their own hardware. `false` for a URL a provider can't have.
+pub fn url_is_local(url: &str) -> bool {
+    let Ok(url) = base_url_error(url) else {
+        return false;
+    };
+    let rest = url.split_once("://").map_or("", |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    is_local_host(host_of(authority))
+}
+
 /// The host of an authority (`host:port`, `[v6]:port`), without brackets or port.
 fn host_of(authority: &str) -> &str {
     if let Some(v6) = authority.strip_prefix('[') {
