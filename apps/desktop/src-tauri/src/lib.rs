@@ -483,6 +483,7 @@ macro_rules! commands {
             history::get_person_history,
             history::redo_change,
             history::set_action_closed,
+            history::update_item,
             history::add_curator_note,
             history::edit_curator_note,
             history::remove_curator_note,
