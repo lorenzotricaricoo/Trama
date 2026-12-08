@@ -286,6 +286,7 @@ Tests that need the transcription model are ignored by default; see
 - [Test helpers](docs/development/testing.md) — where the shared fixtures and the fake core of the tests live
 - [Screenshots](docs/development/screenshots.md) — where the images of a pull request or a review live, and for how long
 - [Principles](docs/principles.md) — rules for process and architecture
+- [Working on Trama](AGENTS.md) — how a change gets in, for people and AI agents
 - [Architecture Decision Records](docs/adr/) — decisions and their reasons
 
 ## Security
