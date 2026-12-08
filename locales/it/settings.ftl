@@ -172,6 +172,17 @@ settings-task-page_writing = Pagine
 settings-task-page_writing-desc = Scrive le pagine dei progetti e delle persone da quello che il curatore ha trovato. Un modello più potente scrive pagine migliori.
 settings-task-answers = Risposte
 settings-task-answers-desc = Risponde alle tue domande in Chiedi, dai tuoi meeting e dalle tue note. La domanda e i passaggi trovati vengono mandati a questo modello.
+settings-task-embeddings = Embedding
+settings-task-embeddings-desc = Permette a Chiedi di trovare quello che i tuoi meeting, le tue note e i tuoi documenti dicono con altre parole. Il testo di tutta la libreria viene mandato a questo modello per essere indicizzato, e anche ogni domanda. Un modello su questo computer non manda niente fuori.
+# The check of the embeddings model, run when it is chosen: one short invented text.
+# $model: the model's id; $dimensions: the length of its vectors.
+settings-embeddings-checking = Verifico che { $model } crei embedding…
+settings-embeddings-works = { $model } crea embedding: vettori di { $dimensions } numeri.
+# A che punto è l'indicizzazione della libreria per il modello degli embedding. , : pezzi di testo.
+settings-embeddings-index-waiting = La libreria verrà indicizzata in sottofondo, quando non c'è altro in corso.
+settings-embeddings-indexing = Indicizzo la libreria in sottofondo: { $done } di { $total } pezzi.
+settings-embeddings-indexed = La libreria è indicizzata: { $total } pezzi. Chiedi trova anche quello che è detto con altre parole.
+settings-embeddings-index-stopped = L'indicizzazione si è fermata. Riparte da sola tra qualche minuto; fino ad allora Chiedi cerca per parole.
 
 # "Prova questo modello" (#375): i testi inventati inclusi nell'app attraverso i passi veri di un compito.
 settings-model-check = Prova questo modello

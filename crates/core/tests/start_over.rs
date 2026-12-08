@@ -38,8 +38,17 @@ const CLEARED: &[&str] = &[
     "project_alias",
 ];
 /// Cleared but for the user's own rows: the person marked as "me" and their other
-/// names, and the jobs that are not the curator's.
-const PARTLY_CLEARED: &[&str] = &["person", "person_alias", "job"];
+/// names, and the jobs that are not the curator's. The pieces of the items go with them,
+/// with their vectors, and so do the marks of the items still to index; the pieces of the
+/// sources, and theirs, stay (#432).
+const PARTLY_CLEARED: &[&str] = &[
+    "person",
+    "person_alias",
+    "job",
+    "embedding_piece",
+    "embedding",
+    "embedding_stale",
+];
 /// Conversations with Trama are the user's: they stay, and a citation of a cleared item
 /// keeps its source and minute.
 const KEPT: &[&str] = &[
@@ -146,6 +155,9 @@ fn row_counts(root: &Path) -> BTreeMap<String, i64> {
                        (SELECT name FROM sqlite_master WHERE sql LIKE 'CREATE VIRTUAL TABLE%'),
                        (SELECT '_data' AS suffix UNION SELECT '_idx' UNION SELECT '_content'
                         UNION SELECT '_docsize' UNION SELECT '_config'))
+                   -- The tables sqlite-vec keeps the vectors in: a vector goes and stays
+                   -- with its row of `embedding` (#432).
+                   AND name NOT LIKE 'vec_embedding_%'
                  ORDER BY name",
             )
             .unwrap();
@@ -503,6 +515,41 @@ fn fill(library: &mut Library, clock: &ManualClock) -> Filled {
         )
         .unwrap();
 
+    // The pieces of the note and of the item, with the vectors of the embedding model.
+    let note_pieces = library
+        .replace_pieces(
+            PieceOwner::Source(note.id),
+            &[NewPiece {
+                kind: PieceKind::Note,
+                segments: None,
+                chars: Some((0, 20)),
+                at_ms: None,
+                text_hash: "note".into(),
+            }],
+        )
+        .unwrap();
+    let item_pieces = library
+        .replace_pieces(
+            PieceOwner::Item(item),
+            &[NewPiece {
+                kind: PieceKind::Item,
+                segments: None,
+                chars: None,
+                at_ms: None,
+                text_hash: "item".into(),
+            }],
+        )
+        .unwrap();
+    library
+        .store_vectors(
+            &embedding_model(provider),
+            &[
+                (note_pieces[0], vec![1.0, 0.0, 0.0, 0.0]),
+                (item_pieces[0], vec![0.0, 1.0, 0.0, 0.0]),
+            ],
+        )
+        .unwrap();
+
     library.trash(trashed.id).unwrap();
     library.set_curator_backlog_ready().unwrap();
     Filled {
@@ -512,6 +559,15 @@ fn fill(library: &mut Library, clock: &ManualClock) -> Filled {
         audio,
         original: PathBuf::from(original),
         provider,
+    }
+}
+
+/// The model the fixture's vectors are said to come from.
+fn embedding_model(provider: Id) -> EmbeddingModel {
+    EmbeddingModel {
+        provider_id: provider,
+        model_id: "mock-model".into(),
+        dimensions: 4,
     }
 }
 
@@ -633,6 +689,27 @@ fn clearing_what_the_curator_knows_keeps_the_sources_and_reads_them_again() {
         1
     );
     assert_eq!(after["person_alias"], 1);
+    // The item's piece goes with its vector; the note's stays, still found (#432).
+    assert_eq!(after["embedding_piece"], 1);
+    assert_eq!(after["embedding"], 1);
+    assert_eq!(
+        count(&root, "SELECT COUNT(*) FROM vec_embedding_4_rowids"),
+        1
+    );
+    let model = embedding_model(filled.provider);
+    let near = setup
+        .library
+        .nearest_pieces(&model, &[0.0, 1.0, 0.0, 0.0], 5)
+        .unwrap();
+    assert_eq!(near.len(), 1);
+    assert_eq!(
+        setup
+            .library
+            .pieces_of(PieceOwner::Source(filled.note.id))
+            .unwrap()[0]
+            .id,
+        near[0].piece
+    );
     // The search over the knowledge finds only the user; the search over the sources
     // is as it was.
     assert_eq!(
@@ -941,6 +1018,7 @@ fn deleting_the_library_moves_it_to_the_trash_and_starts_an_empty_one() {
         .chain(&["source", "source_version", "document", "document_page"])
         .chain(&["meeting", "track"])
         .chain(&["transcript_segment", "recording_note", "summary", "job"])
+        .chain(&["embedding_piece", "embedding"])
     {
         assert_eq!(counts[*table], 0, "{table} has rows in the new library");
     }
@@ -982,6 +1060,9 @@ fn deleting_the_library_moves_it_to_the_trash_and_starts_an_empty_one() {
     assert_eq!(old.list_trash().unwrap().len(), 1);
     assert_eq!(old.projects().unwrap().len(), 1);
     assert_eq!(old.open_doubts().unwrap().len(), 1);
+    // With its vectors (#432).
+    let model = embedding_model(filled.provider);
+    assert_eq!(old.vectors_of(&model).unwrap(), 2);
     assert!(trashed.join(&filled.audio).is_file());
     // The documents' originals went with the library (#433).
     assert!(trashed.join(&filled.original).is_file());

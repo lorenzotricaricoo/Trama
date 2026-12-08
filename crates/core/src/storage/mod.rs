@@ -36,9 +36,11 @@ mod search;
 mod settings;
 mod source_changes;
 mod sources;
+mod sqlite_vec;
 mod start_over;
 mod trash;
 pub(crate) mod usage;
+mod vectors;
 
 use std::fs::{File, TryLockError};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -75,6 +77,7 @@ pub use settings::*;
 pub use start_over::{LibraryContents, MoveToTrash, move_to_system_trash};
 pub use trash::*;
 pub use usage::*;
+pub use vectors::*;
 
 /// Database file inside the library folder.
 pub const DATABASE_FILE: &str = "trama.db";
@@ -292,7 +295,7 @@ impl Opened {
 
         let mut conn = Connection::open(root.join(DATABASE_FILE))?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
-        names::register(&conn)?;
+        register_functions(&conn)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         // A commit is on the disk when it returns: what was saved before a power cut or a
         // crash of the system is still there. `NORMAL` kept the database whole but could
@@ -404,7 +407,7 @@ fn quick_check(path: &Path) -> rusqlite::Result<Option<String>> {
     )?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     // Its indexes sort names with Trama's collation: the check needs it to read them.
-    names::register(&conn)?;
+    register_functions(&conn)?;
     let first: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
     Ok((first != "ok").then_some(first))
 }
@@ -567,6 +570,15 @@ impl Library {
 /// Name of the savepoint of [`Library::transaction`]. Nested calls reuse it: SQLite rolls
 /// back to, and releases, the innermost savepoint of that name.
 const TRANSACTION_SAVEPOINT: &str = "library_transaction";
+
+/// Makes known to `conn`, a connection that reads the library, what its schema needs
+/// beyond SQLite: the order of names its indexes sort by ([`names`]) and the tables of
+/// vectors ([`sqlite_vec`]). Every connection that opens the library's file, or a copy of
+/// it, goes through here.
+fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
+    names::register(conn)?;
+    sqlite_vec::register(conn)
+}
 
 /// Reads a UUID stored as text.
 fn parse_id(text: &str) -> Result<Id> {
@@ -827,7 +839,7 @@ mod tests {
             let conn =
                 Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
                     .unwrap();
-            names::register(&conn).unwrap();
+            register_functions(&conn).unwrap();
             let started = Instant::now();
             let found: String = conn
                 .query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))

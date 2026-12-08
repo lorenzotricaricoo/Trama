@@ -212,7 +212,7 @@ impl TaskModelClient {
         let guard: RequestGuard = std::sync::Arc::new(move || {
             let library = lock(&guard_library);
             let model = library.provider_model(provider_id, &guard_model)?;
-            check_budget(&library, &model)
+            check_task_budget(&library, &model, task.writes())
         });
         let hook: UsageHook = std::sync::Arc::new(move |usage: TokenUsage| {
             let record = UsageRecord {
@@ -297,6 +297,17 @@ impl TaskModelClient {
 /// `budget_exceeded` once the month's spend reached the budget, or when the stored budget
 /// can't be read.
 pub fn check_budget(library: &Library, model: &ProviderModel) -> Result<(), ProviderError> {
+    check_task_budget(library, model, true)
+}
+
+/// [`check_budget`] for a model that `writes` replies or not: one that writes nothing
+/// (*Embeddings*, [`ModelTask::writes`]) needs only the price of what it reads, since its
+/// replies cost no output tokens.
+fn check_task_budget(
+    library: &Library,
+    model: &ProviderModel,
+    writes: bool,
+) -> Result<(), ProviderError> {
     let budget = library.budget_status()?;
     if !budget.enforce || budget.budget_micros.is_none() {
         return Ok(());
@@ -307,7 +318,7 @@ pub fn check_budget(library: &Library, model: &ProviderModel) -> Result<(), Prov
             "the stored monthly budget is damaged and the budget is enforced: set the budget again",
         ));
     }
-    if model.prices.input_micros.is_none() || model.prices.output_micros.is_none() {
+    if model.prices.input_micros.is_none() || (writes && model.prices.output_micros.is_none()) {
         return Err(ProviderError::new(
             ErrorKind::PriceMissing,
             format!(
@@ -330,8 +341,9 @@ pub fn check_budget(library: &Library, model: &ProviderModel) -> Result<(), Prov
 }
 
 /// The client for the model chosen for `task`. Fails with `no_model_for_task` if none is
-/// chosen, `limits_unknown` if its context window is unknown, `missing_key` if the key
-/// is not in the Keychain, and as [`check_budget`] does. It asks the model to reason as
+/// chosen, `limits_unknown` if its context window is unknown (except for *Embeddings*,
+/// which sends no prompt), `missing_key` if the key is not in the Keychain, and as
+/// [`check_budget`] does. It asks the model to reason as
 /// much as the user set for it (`ProviderModel::reasoning_effort`), and gives a model
 /// served on this computer or on the local network the time it needs
 /// ([`ClientConfig::for_local_model`]); reading a provider's catalogue keeps the short
@@ -348,7 +360,7 @@ pub fn task_client(
             format!("no model chosen for {}", task.as_str()),
         )
     })?;
-    if model.limits().context_tokens.is_none() {
+    if task.writes() && model.limits().context_tokens.is_none() {
         return Err(ProviderError::new(
             ErrorKind::LimitsUnknown,
             format!(
@@ -357,7 +369,7 @@ pub fn task_client(
             ),
         ));
     }
-    check_budget(library, &model)?;
+    check_task_budget(library, &model, task.writes())?;
     let config = if url_is_local(&provider.base_url) {
         config.for_local_model()
     } else {
@@ -370,6 +382,38 @@ pub fn task_client(
         provider,
         model,
         client,
+    })
+}
+
+/// What the check of the model chosen for *Embeddings* found (#432): that it makes
+/// vectors, and how long they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmbeddingsCheck {
+    pub dimensions: u32,
+}
+
+/// The text the check embeds: invented, nothing of the user's.
+pub const EMBEDDINGS_CHECK_TEXT: &str = "The launch of the new app moves to May.";
+
+/// Checks the model chosen for *Embeddings* by embedding one short invented text, as a
+/// task would: the same refusals before the call ([`task_client`]), the usage recorded
+/// and the budget checked. The library is locked only to read the model and to record
+/// the usage, never during the call. A provider without embeddings fails with
+/// `no_embeddings`, a model that does not make them with `not_embedding_model`.
+pub fn check_embeddings(
+    library: &SharedLibrary,
+    secrets: &dyn SecretStore,
+    config: ClientConfig,
+) -> Result<EmbeddingsCheck, ProviderError> {
+    let model = {
+        let library = lock(library);
+        task_client(&library, secrets, ModelTask::Embeddings, config)?
+    };
+    let model = model.recording_usage(std::sync::Arc::clone(library));
+    let vectors = model.embed(&[EMBEDDINGS_CHECK_TEXT.to_owned()])?;
+    let dimensions = vectors.first().map_or(0, Vec::len);
+    Ok(EmbeddingsCheck {
+        dimensions: u32::try_from(dimensions).unwrap_or(u32::MAX),
     })
 }
 

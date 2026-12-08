@@ -87,6 +87,7 @@ pub(crate) mod unions {
             Extraction = "extraction",
             PageWriting = "page_writing",
             Answers = "answers",
+            Embeddings = "embeddings",
         }
     }
     ts_union! {
@@ -132,6 +133,7 @@ pub(crate) mod unions {
             Curate = "curate",
             Maintain = "maintain",
             WritePage = "write_page",
+            Embed = "embed",
         }
     }
     ts_union! {
@@ -343,6 +345,8 @@ pub(crate) mod unions {
             BudgetExceeded = "budget_exceeded",
             KeyRequiredForNewUrl = "key_required_for_new_url",
             PriceMissing = "price_missing",
+            NoEmbeddings = "no_embeddings",
+            NotEmbeddingModel = "not_embedding_model",
             NameRequired = "name_required",
             UrlScheme = "url_scheme",
             UrlInvalid = "url_invalid",

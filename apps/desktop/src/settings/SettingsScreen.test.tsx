@@ -17,6 +17,7 @@ import type {
 } from './api';
 import { useNavigation } from '../shell/navigation';
 import { formatShortcut, shortcutFromEvent } from '../shell/shortcuts';
+import { resetEmbeddingsCheck } from './EmbeddingsCheck';
 import { SettingsScreen } from './SettingsScreen';
 import { StartedOverContext } from './useStartedOver';
 
@@ -175,6 +176,7 @@ async function sections() {
  */
 afterEach(() => {
   clearMocks();
+  resetEmbeddingsCheck();
 });
 
 describe('SettingsScreen', () => {
@@ -826,6 +828,79 @@ describe('SettingsScreen safeguards', () => {
         choice: { task: 'page_writing', providerId: provider.id, modelId: 'strong-model' },
       }),
     );
+  });
+
+  it('checks a model for embeddings as soon as it is chosen, and says whether it works', async () => {
+    const model = (modelId: string): ProviderModel => ({
+      modelId,
+      listed: true,
+      catalogContextTokens: null,
+      catalogMaxOutputTokens: null,
+      contextTokensOverride: null,
+      maxOutputTokensOverride: null,
+      inputPriceMicros: null,
+      outputPriceMicros: null,
+      reasoningEffort: null,
+      calibrated: false,
+      recommendedFor: [],
+    });
+    const provider: Provider = {
+      id: '0190b1c2-0000-7000-8000-000000000006',
+      name: 'Local',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      needsKey: false,
+      hasKey: false,
+      catalogFetchedAt: null,
+      models: [model('embed-small'), model('chat-model')],
+    };
+    const calls = mockShell({
+      list_providers: () => [provider],
+      task_models: () => [],
+      check_embeddings: () => {
+        const chosen = calls.filter((call) => call.cmd === 'set_task_model').at(-1);
+        const choice = chosen?.args.choice as { modelId: string } | undefined;
+        if (choice?.modelId === 'chat-model') throw 'not_embedding_model';
+        return { dimensions: 768 };
+      },
+      embedding_progress: () => ({
+        pieces: 12,
+        embedded: 5,
+        stale: 0,
+        active: true,
+        errorCode: null,
+      }),
+    });
+    const user = renderSettings();
+    await user.click(await screen.findByRole('tab', { name: 'Providers and models' }));
+    expect(
+      await screen.findByText(/The text of your whole library is sent to this model/),
+    ).toBeInTheDocument();
+    const field = () => {
+      const button = screen.getAllByRole('button', { name: /Embeddings/ }).at(-1);
+      if (!button) throw new Error('no Embeddings field');
+      return button;
+    };
+
+    await user.click(field());
+    await user.click(await screen.findByRole('option', { name: 'Local › embed-small' }));
+    expect(
+      await screen.findByText('embed-small makes embeddings: vectors of 768 numbers.'),
+    ).toBeInTheDocument();
+    expect(calls.filter((call) => call.cmd === 'check_embeddings')).toHaveLength(1);
+    // How far the library is indexed, in the background.
+    expect(
+      await screen.findByText('Indexing your library in the background: 5 of 12 pieces.'),
+    ).toBeInTheDocument();
+
+    await user.click(field());
+    await user.click(await screen.findByRole('option', { name: 'Local › chat-model' }));
+    expect(
+      await screen.findByText("This model doesn't make embeddings. Choose an embedding model."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/makes embeddings: vectors/)).toBeNull();
+    // No estimate, no confirmation: the other tasks' check is not offered here.
+    expect(calls.some((call) => call.cmd === 'model_check_estimate')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
   });
 
   it('says no task has "No model" when the providers could not be read', async () => {

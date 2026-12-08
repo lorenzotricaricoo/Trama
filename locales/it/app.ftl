@@ -131,6 +131,7 @@ job-delete_audio = Eliminazione dell'audio
 job-curate = Il curatore sta leggendo
 job-maintain = Il curatore sta riordinando
 job-write_page = Il curatore sta scrivendo una pagina
+job-embed = Indicizzazione della libreria
 job-queued = In attesa
 # Le fonti del curatore aspettano il suo modello (Impostazioni › Provider e modelli).
 job-waiting-curator-model = Curatore in pausa: nessun modello scelto
@@ -189,6 +190,7 @@ activity-task-curate = Lettura del curatore
 activity-task-write_page = Scrittura della pagina
 activity-task-delete_audio = Eliminazione dell'audio
 activity-task-maintain = Riordino del curatore
+activity-task-embed = Indicizzazione della libreria
 # Le elaborazioni non riuscite (anche prima di un riavvio), nell'elenco del pulsante in alto; ognuna con Riprova.
 activity-failed-title = Non riuscite
 activity-failed = Non riuscita

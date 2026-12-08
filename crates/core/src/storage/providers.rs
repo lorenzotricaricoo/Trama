@@ -23,6 +23,9 @@ text_enum! {
         PageWriting = "page_writing",
         /// Answers to the user's questions, with their sources (#432, *Ask*).
         Answers = "answers",
+        /// The vectors of the library's pieces and of the questions, to find what is said
+        /// in other words (#432). The only task that does not chat: an embedding model.
+        Embeddings = "embeddings",
     }
 }
 
@@ -33,7 +36,15 @@ impl ModelTask {
         ModelTask::Extraction,
         ModelTask::PageWriting,
         ModelTask::Answers,
+        ModelTask::Embeddings,
     ];
+
+    /// Whether the task's model writes replies: every task but *Embeddings*, whose model
+    /// only reads. A model that writes needs its context window known and, under an
+    /// enforced budget, a price for what it writes.
+    pub fn writes(self) -> bool {
+        self != ModelTask::Embeddings
+    }
 }
 
 /// An OpenAI-compatible endpoint.

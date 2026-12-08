@@ -1161,13 +1161,25 @@ fn a_library_at_schema_16_gains_documents_and_loses_nothing() {
     assert_eq!(count(&library.conn, "document"), 0);
     assert_eq!(count(&library.conn, "document_page"), 0);
     assert_eq!(dump_like(&library.conn, &dumped), dumped);
-    // The rest of the schema as it was: nothing that was there is gone or changed.
+    // The rest of the schema as it was: nothing that was there is gone or changed. Later
+    // migrations add their own triggers to the two tables, and 0019 rebuilds `job`: they
+    // are theirs to test.
     let (others, rebuilt) = schema_around_sources(&library.conn);
     let others: Vec<_> = others
         .into_iter()
-        .filter(|(name, _)| schema.0.iter().any(|(known, _)| known == name))
+        .filter(|(name, _)| name != "job" && schema.0.iter().any(|(known, _)| known == name))
         .collect();
-    assert_eq!((others, rebuilt), schema);
+    let rebuilt: Vec<_> = rebuilt
+        .into_iter()
+        .filter(|name| schema.1.contains(name))
+        .collect();
+    let expected_others: Vec<_> = schema
+        .0
+        .iter()
+        .filter(|(name, _)| name != "job")
+        .cloned()
+        .collect();
+    assert_eq!((others, rebuilt), (expected_others, schema.1.clone()));
     let broken: i64 = library
         .conn
         .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
@@ -1356,4 +1368,196 @@ fn a_library_of_schema_17_gets_empty_conversations_tied_to_its_sources() {
     ] {
         assert_eq!(count(table), 0, "{table}");
     }
+}
+
+#[test]
+fn a_library_of_schema_18_gets_empty_pieces_tied_to_its_sources_items_and_providers() {
+    let mut conn = memory();
+    migrate(&mut conn, &MIGRATIONS[..18]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO source (id, kind, occurred_at, created_at, updated_at)
+         VALUES ('s1', 'meeting', 1, 1, 1), ('s2', 'note', 1, 1, 1);
+         INSERT INTO item (id, kind, text, state, created_at, updated_at)
+         VALUES ('i1', 'decision', 'The launch moves to May', 'active', 1, 1);
+         INSERT INTO provider (id, name, base_url, created_at, updated_at)
+         VALUES ('p1', 'Local', 'http://127.0.0.1:9/v1', 1, 1);",
+    )
+    .unwrap();
+
+    migrate(&mut conn, MIGRATIONS).unwrap();
+    let count = |table: &str| -> i64 {
+        conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count("embedding_piece"), 0);
+    assert_eq!(count("embedding"), 0);
+    assert_eq!(count("source"), 2);
+    assert_eq!(count("item"), 1);
+
+    conn.execute_batch(
+        "INSERT INTO embedding_piece (id, source_id, kind, segment_from, segment_to, at_ms, text_hash)
+         VALUES (1, 's1', 'transcript', 0, 4, 60000, 'a');
+         INSERT INTO embedding_piece (id, source_id, kind, char_start, char_end, text_hash)
+         VALUES (2, 's2', 'note', 0, 600, 'b');
+         INSERT INTO embedding_piece (id, item_id, kind, text_hash) VALUES (3, 'i1', 'item', 'c');
+         INSERT INTO embedding (piece_id, provider_id, model_id, dimensions, created_at)
+         VALUES (1, 'p1', 'embed', 4, 1), (2, 'p1', 'embed', 4, 1), (3, 'p1', 'embed', 4, 1);",
+    )
+    .unwrap();
+    // A piece belongs to a source or an item, never both nor neither, and only an item's
+    // piece is of kind `item`; its place makes sense; its hash is never empty.
+    for wrong in [
+        "INSERT INTO embedding_piece (source_id, item_id, kind, text_hash) VALUES ('s1', 'i1', 'item', 'x')",
+        "INSERT INTO embedding_piece (kind, text_hash) VALUES ('note', 'x')",
+        "INSERT INTO embedding_piece (source_id, kind, text_hash) VALUES ('s1', 'item', 'x')",
+        "INSERT INTO embedding_piece (item_id, kind, text_hash) VALUES ('i1', 'note', 'x')",
+        "INSERT INTO embedding_piece (source_id, kind, text_hash) VALUES ('nowhere', 'note', 'x')",
+        "INSERT INTO embedding_piece (source_id, kind, char_start, char_end, text_hash) VALUES ('s2', 'note', 9, 3, 'x')",
+        "INSERT INTO embedding_piece (source_id, kind, text_hash) VALUES ('s2', 'note', '')",
+        "INSERT INTO embedding (piece_id, provider_id, model_id, dimensions, created_at) VALUES (1, 'p1', 'embed', 4, 2)",
+        "INSERT INTO embedding (piece_id, provider_id, model_id, dimensions, created_at) VALUES (1, 'p1', 'big', 9000, 2)",
+        "INSERT INTO embedding (piece_id, provider_id, model_id, dimensions, created_at) VALUES (1, 'nowhere', 'embed', 4, 2)",
+    ] {
+        assert!(conn.execute(wrong, []).is_err(), "{wrong}");
+    }
+    // A source deleted for good takes its pieces and their vectors; so does an item.
+    conn.execute("DELETE FROM source WHERE id = 's1'", [])
+        .unwrap();
+    conn.execute("DELETE FROM item WHERE id = 'i1'", [])
+        .unwrap();
+    assert_eq!(count("embedding_piece"), 1);
+    assert_eq!(count("embedding"), 1);
+    // A provider removed takes the vectors of its models, not the pieces.
+    conn.execute("DELETE FROM provider WHERE id = 'p1'", [])
+        .unwrap();
+    assert_eq!(count("embedding"), 0);
+    assert_eq!(count("embedding_piece"), 1);
+}
+
+/// A job as the upgrade to schema 19 reads it: id, kind, target, state, attempts and
+/// error code.
+type JobRow = (String, String, Option<String>, String, i64, Option<String>);
+
+#[test]
+fn a_library_of_schema_18_keeps_its_jobs_and_questions_and_marks_its_text_to_index() {
+    let mut conn = memory();
+    migrate(&mut conn, &MIGRATIONS[..18]).unwrap();
+    conn.execute_batch(
+        "INSERT INTO source (id, kind, occurred_at, created_at, updated_at)
+         VALUES ('s1', 'meeting', 1, 1, 1), ('s2', 'note', 1, 1, 1);
+         INSERT INTO meeting (source_id, status) VALUES ('s1', 'ready');
+         INSERT INTO item (id, kind, text, state, created_at, updated_at)
+         VALUES ('i1', 'decision', 'The launch moves to May', 'active', 1, 1);
+         INSERT INTO page (id, subject_kind, subject_id, created_at) VALUES ('pg1', 'project', 'x', 1);
+         INSERT INTO job (id, kind, target_id, state, attempts, max_attempts, run_after,
+                          error_code, error_detail, created_at, updated_at, finished_at)
+         VALUES ('j1', 'curate', 's1', 'failed', 2, 5, 3, 'timeout', 'HTTP 504', 1, 2, 4),
+                ('j2', 'maintain', NULL, 'queued', 0, 5, 3, NULL, NULL, 1, 1, NULL),
+                ('j3', 'write_page', 'pg1', 'queued', 0, 5, 3, NULL, NULL, 1, 1, NULL);
+         INSERT INTO conversation (id, title, created_at, updated_at) VALUES ('c1', 'Launch?', 1, 1);
+         INSERT INTO conversation_turn (id, conversation_id, position, question, answered, created_at)
+         VALUES ('t1', 'c1', 1, 'When is the launch?', 0, 1);",
+    )
+    .unwrap();
+    let jobs = |conn: &Connection| -> Vec<JobRow> {
+        let mut stmt = conn
+            .prepare("SELECT id, kind, target_id, state, attempts, error_code FROM job ORDER BY id")
+            .unwrap();
+        stmt.query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+            ))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+    };
+    let before = jobs(&conn);
+
+    migrate(&mut conn, MIGRATIONS).unwrap();
+    assert_eq!(jobs(&conn), before);
+    // A question asked before searched its words only.
+    let by_meaning: i64 = conn
+        .query_row(
+            "SELECT searched_by_meaning FROM conversation_turn WHERE id = 't1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(by_meaning, 0);
+    let stale = |conn: &Connection| -> Vec<String> {
+        let mut stmt = conn
+            .prepare("SELECT coalesce(source_id, item_id) FROM embedding_stale ORDER BY 1")
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    // Everything already in the library is to be indexed.
+    assert_eq!(stale(&conn), ["i1", "s1", "s2"]);
+
+    // The embed pass has no target, and there is one at a time.
+    let insert = |id: &str, kind: &str, target: Option<&str>| {
+        conn.execute(
+            "INSERT INTO job (id, kind, target_id, state, max_attempts, run_after, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 'queued', 5, 0, 0, 0)",
+            rusqlite::params![id, kind, target],
+        )
+    };
+    assert!(insert("e1", "embed", None).is_ok());
+    assert!(
+        insert("e2", "embed", None).is_err(),
+        "one embed pass at a time"
+    );
+    assert!(insert("e3", "embed", Some("s1")).is_err());
+    assert!(insert("e4", "curate", None).is_err());
+
+    // The triggers of sources and pages still remove their jobs.
+    conn.execute("DELETE FROM page WHERE id = 'pg1'", [])
+        .unwrap();
+    assert!(jobs(&conn).iter().all(|job| job.0 != "j3"));
+
+    // A text written marks its source or item; one written again with the same words
+    // does not need to, and a source deleted for good leaves no row.
+    conn.execute("DELETE FROM embedding_stale", []).unwrap();
+    conn.execute_batch(
+        "INSERT INTO source_version (id, source_id, number, origin, body, created_at, edited_at)
+         VALUES ('v2', 's2', 1, 'editor', 'Draft', 1, 1);",
+    )
+    .unwrap();
+    assert_eq!(stale(&conn), ["s2"]);
+    conn.execute("DELETE FROM embedding_stale", []).unwrap();
+    conn.execute(
+        "UPDATE source_version SET body = 'Draft' WHERE id = 'v2'",
+        [],
+    )
+    .unwrap();
+    conn.execute("UPDATE item SET state = 'replaced' WHERE id = 'i1'", [])
+        .unwrap();
+    assert!(stale(&conn).is_empty());
+    conn.execute_batch(
+        "UPDATE source_version SET body = 'Final' WHERE id = 'v2';
+         UPDATE item SET text = 'The launch moves to June' WHERE id = 'i1';
+         INSERT INTO recording_note (id, meeting_id, at_ms, text, created_at, updated_at)
+         VALUES ('n1', 's1', 0, 'Ask about May', 1, 1);",
+    )
+    .unwrap();
+    assert_eq!(stale(&conn), ["i1", "s1", "s2"]);
+    conn.execute("DELETE FROM source WHERE id = 's1'", [])
+        .unwrap();
+    assert_eq!(stale(&conn), ["i1", "s2"]);
+    let broken: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(broken, 0);
 }

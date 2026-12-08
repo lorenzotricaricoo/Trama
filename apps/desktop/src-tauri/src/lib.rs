@@ -49,6 +49,7 @@ use tauri::{AppHandle, Manager, RunEvent, Runtime, State, WindowEvent};
 use trama_core::config::{AppConfig, CONFIG_FILE, config_notice};
 use trama_core::curator::pages::WritePage;
 use trama_core::curator::{Curate, Maintain};
+use trama_core::embed::Embed;
 use trama_core::i18n::{Catalog, Localizer, system_locales};
 use trama_core::jobs::{DeleteAudio, JobHandler, Runner, Transcribe};
 use trama_core::providers::{ClientConfig, Keychain};
@@ -374,6 +375,8 @@ fn start_core<R: Runtime>(
         Arc::new(Summarize::new(Arc::new(Keychain), ClientConfig::default())),
         Arc::new(Curate::new(Arc::new(Keychain), ClientConfig::default())),
         Arc::new(Maintain::new(Arc::new(Keychain), ClientConfig::default())),
+        // After the curator: its backlog, when there is one, goes first when idle.
+        Arc::new(Embed::new(Arc::new(Keychain), ClientConfig::default())),
         Arc::new(WritePage::new(
             Arc::new(Keychain),
             ClientConfig::default(),
@@ -481,6 +484,8 @@ macro_rules! commands {
             model_check::model_check_estimate,
             model_check::check_model,
             model_check::cancel_model_check,
+            model_check::check_embeddings,
+            model_check::embedding_progress,
             ask::ask_question,
             ask::cancel_question,
             ask::list_conversations,

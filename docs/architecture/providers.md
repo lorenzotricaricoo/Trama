@@ -28,13 +28,20 @@ described in the [data model](data-model.md#provider). The code is in
   platforms answer "no credential store on this platform yet".
 - The **model catalogue** is read with `GET /models`. Limits (context window, longest
   reply) come from the catalogue when the provider exposes them; otherwise the user sets
-  them by hand. A model whose context window is unknown can't be used for a task.
+  them by hand. A model whose context window is unknown can't be used for a task, except
+  *Embeddings*, which sends no prompt.
 - Each **task** uses the model the user chose for it: `summary`, and the curator's
   `extraction` (assignment, extraction, filter and linking, on a cheap model) and
   `page_writing` (on a strong model; the `write_page` job, in
   `crates/core/src/curator/pages/`, writes the pages of projects and people with it), see
-  [ADR 0009](../adr/0009-curator-pipeline.md#models), and `answers`, the answers of *Ask*
-  (#432, `crates/core/src/answer/`), which has no *Check this model* yet. The review threshold depends on the
+  [ADR 0009](../adr/0009-curator-pipeline.md#models), `answers`, the answers of *Ask*
+  (#432, `crates/core/src/answer/`), which has no *Check this model* yet, and
+  `embeddings`, the vectors that let *Ask* find what is said in other words (#432). The
+  embeddings call is `POST {base}/embeddings` in the OpenAI format; which providers have
+  it is learned by calling it. Choosing a model for `embeddings` embeds one short invented
+  text at once (`providers::check_embeddings`): a 404 or 405 is `no_embeddings`, a 400 or
+  422 `not_embedding_model`, and an error's detail keeps the status, never the reply's
+  body. Under an enforced budget an embedding model needs only its input price. The review threshold depends on the
   extraction model: Settings › Providers and models says when a model was not calibrated. Spike
   [#12](https://github.com/lorenzotricaricoo/Trama/issues/12) found that cheap models are
   enough for the curator. The calibration runs

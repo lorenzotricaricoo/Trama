@@ -69,10 +69,16 @@ export type TaskModel = TaskModelPayload;
 export const RETENTIONS = allValues<Retention>()(['never', '7_days', '30_days', 'always']);
 
 /**
- * Tasks that need a language model: the summary, the curator's extraction and page
- * writing (ADR 0009), and the answers of *Ask* (#432).
+ * Tasks that need a model: the summary, the curator's extraction and page writing
+ * (ADR 0009), and the answers of *Ask* with the embeddings that find what they read (#432).
  */
-export const TASKS = allValues<Task>()(['summary', 'extraction', 'page_writing', 'answers']);
+export const TASKS = allValues<Task>()([
+  'summary',
+  'extraction',
+  'page_writing',
+  'answers',
+  'embeddings',
+]);
 
 /** Why the library can't start over now (`settings-start-over-<code>`). */
 export const START_OVER_BUSY = allValues<StartOverBusy>()([
@@ -195,6 +201,13 @@ export const api = {
    */
   checkModel: (task: Task) => commands.checkModel(task),
   cancelModelCheck: (task: Task) => commands.cancelModelCheck(task),
+  /**
+   * Embeds one short invented text with the model of *Embeddings*; resolves with the length
+   * of its vectors. Rejects with the provider's code (`no_embeddings`, `not_embedding_model`, …).
+   */
+  checkEmbeddings: () => commands.checkEmbeddings(),
+  /** How far the library is indexed for the model of *Embeddings*; `null` without one. */
+  embeddingProgress: () => commands.embeddingProgress(),
   modelStatus: () => commands.modelStatus(),
   downloadModel: () => commands.downloadModel(),
   cancelModelDownload: () => commands.cancelModelDownload(),

@@ -30,6 +30,7 @@ import {
   type TaskModel,
 } from './api';
 import type { UpdateLibrary } from './SettingsScreen';
+import { checkEmbeddings, EmbeddingsCheck, IndexProgress } from './EmbeddingsCheck';
 import { ModelCheck } from './ModelCheck';
 import { ModelDialog, ProviderDialog } from './ProviderDialogs';
 import { ErrorText, OptionalNumber, ToggleRow } from './ui';
@@ -234,6 +235,8 @@ export function TasksGroup({
         ...list.filter((existing) => existing.task !== task),
         ...(choice ? [{ task, ...choice }] : []),
       ]);
+      // An embedding model is checked as soon as it is chosen: one short invented text.
+      if (task === 'embeddings' && choice) void checkEmbeddings(key);
     } catch (err) {
       setTaskError(errorCode(err));
     }
@@ -278,15 +281,29 @@ export function TasksGroup({
                   onChange={(key) => void chooseTask(task, key)}
                 />
               </Row>
-              {/* Answers have no check yet (#432). */}
-              {choice && checkCurrency !== undefined && task !== 'answers' && (
-                <ModelCheck
-                  task={task}
-                  modelKey={`${choice.providerId}${KEY_SEPARATOR}${choice.modelId}`}
-                  modelId={choice.modelId}
-                  currency={checkCurrency}
-                />
+              {/* Answers have no check yet (#432); embeddings have their own. */}
+              {choice && task === 'embeddings' && (
+                <>
+                  <EmbeddingsCheck
+                    modelKey={`${choice.providerId}${KEY_SEPARATOR}${choice.modelId}`}
+                    modelId={choice.modelId}
+                  />
+                  <IndexProgress
+                    modelKey={`${choice.providerId}${KEY_SEPARATOR}${choice.modelId}`}
+                  />
+                </>
               )}
+              {choice &&
+                checkCurrency !== undefined &&
+                task !== 'answers' &&
+                task !== 'embeddings' && (
+                  <ModelCheck
+                    task={task}
+                    modelKey={`${choice.providerId}${KEY_SEPARATOR}${choice.modelId}`}
+                    modelId={choice.modelId}
+                    currency={checkCurrency}
+                  />
+                )}
               {task === 'extraction' && chosenModel?.calibrated === false && (
                 <p className="set-warn">
                   <WarningIcon aria-hidden />

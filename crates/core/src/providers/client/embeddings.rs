@@ -1,10 +1,11 @@
 //! The embeddings call (#432, decision N11): `POST {base}/embeddings`, the OpenAI format,
 //! one vector per text. Providers are any OpenAI-compatible base URL, so whether one has
-//! the endpoint is learned by calling it: a provider without it answers 404 or 405, which
-//! is `not_found` or `bad_request` like any other call.
+//! the endpoint is learned by calling it: a provider without it, or without this model,
+//! answers 404 or 405 (`no_embeddings`), and one that will not embed with a chat model
+//! answers 400 or 422 (`not_embedding_model`).
 //!
-//! Nothing calls it in the app yet: the task *Embeddings* and the storage of vectors come
-//! with the maintainer's word on them.
+//! The texts sent are the user's sources: an error's detail keeps the status only, never
+//! the reply's body, which may quote them.
 
 use serde_json::{Value, json};
 
@@ -68,6 +69,28 @@ pub(super) fn parse_embeddings(text: &str, count: usize) -> Result<Vec<Vec<f32>>
     Ok(vectors)
 }
 
+/// An error of the embeddings call, with the codes that say what the user can do, and a
+/// detail without the reply's body.
+fn embeddings_error(err: ProviderError) -> ProviderError {
+    let kind = match err.kind {
+        ErrorKind::NotFound => ErrorKind::NoEmbeddings,
+        ErrorKind::BadRequest | ErrorKind::ReasoningRejected => ErrorKind::NotEmbeddingModel,
+        kind => kind,
+    };
+    // "HTTP 404: {body}": the status stays, the body goes. A transport error's detail
+    // (already without the key) holds no text of the request.
+    let detail = match err.detail.split_once(':') {
+        Some((status, _)) if status.starts_with("HTTP ") => format!("embeddings: {status}"),
+        _ if matches!(kind, ErrorKind::Timeout | ErrorKind::Network) => err.detail,
+        _ => "the embeddings call failed".to_owned(),
+    };
+    ProviderError {
+        kind,
+        detail,
+        ..err
+    }
+}
+
 impl Client {
     /// The vectors of `texts` by `model`, in their order, in batches of
     /// [`EMBEDDING_BATCH`]. The usage of each reply goes to the usage hook, as a chat's
@@ -76,7 +99,9 @@ impl Client {
         let mut out = Vec::with_capacity(texts.len());
         for batch in texts.chunks(EMBEDDING_BATCH) {
             let body = json!({ "model": model, "input": batch });
-            let text = self.request("embeddings", Some(&body), self.config.timeout)?;
+            let text = self
+                .request("embeddings", Some(&body), self.config.timeout)
+                .map_err(embeddings_error)?;
             if let (Some(hook), Some(usage)) = (&self.usage_hook, parse_usage(&text)) {
                 hook(usage);
             }

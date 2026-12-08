@@ -44,6 +44,7 @@ pub mod config;
 pub mod curator;
 pub mod diagnostics;
 pub mod document;
+pub mod embed;
 pub mod export;
 pub mod i18n;
 pub mod import;

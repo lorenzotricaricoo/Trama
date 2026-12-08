@@ -535,8 +535,8 @@ so they survive a restart, and run one at a time.
 | Field | Meaning |
 |-------|---------|
 | `id` | UUIDv7 |
-| `kind` | `transcribe`, `summarize` or `delete_audio`; phase 2 adds `curate`, `write_page` and `maintain` ([phase 2](#jobs-tasks-and-settings-of-phase-2)) |
-| `target_id` | The source the job works on; for `write_page` a page, and empty for `maintain` |
+| `kind` | `transcribe`, `summarize` or `delete_audio`; phase 2 adds `curate`, `write_page` and `maintain` ([phase 2](#jobs-tasks-and-settings-of-phase-2)), and `embed` ([vectors](#vectors)) |
+| `target_id` | The source the job works on; for `write_page` a page, and empty for `maintain` and `embed` |
 | `state` | `queued`, `running`, `done`, `failed` or `cancelled`. At most one queued or running job of each kind per source |
 | `attempts`, `max_attempts` | Attempts started so far, and the limit (5) |
 | `run_after` | A queued job doesn't start before this time |
@@ -1791,3 +1791,48 @@ writes them is not built yet; the tables and their rules are.
   turn keeps its question. A source in the trash keeps its citations.
 - **Deleting a conversation** deletes its turns, sentences and citations for good.
 - **Backups** hold the tables as they hold the rest of the database.
+
+### Vectors
+
+The pieces of the library an embedding model reads, and the vector each model made of
+each piece (#432, migration `0019_vectors`, `crates/core/src/storage/vectors.rs`). The
+`embed` pass cuts and embeds them (`crates/core/src/embed`).
+
+| Table | What a row is |
+|-------|---------------|
+| `embedding_piece` | A piece: its source or its item (exactly one, `ON DELETE CASCADE`), its kind (`transcript`, `note`, `document`, `summary`, `recording_note`, `item`), where its text is (the first and last segment of a transcript, or characters of the current version, the minute in a meeting) and a hash of that text. The text is not copied |
+| `embedding` | A vector of a piece by one model: the provider (`ON DELETE CASCADE`), the model and its number of dimensions, when it was made. One per piece and model |
+| `embedding_stale` | A source or an item (exactly one, `ON DELETE CASCADE`) whose text was written since it was last cut into pieces. Triggers fill it: a version inserted, its body changed or sealed, a summary, a note typed while recording, an item's text or kind. The migration marks everything the library holds |
+| `vec_embedding_<dimensions>` | sqlite-vec's table (`vec0`) of the numbers of the vectors of that length, as 32-bit floats, partitioned by provider and model, searched by cosine distance. Made with the first vector of that length, with the trigger `vec_embedding_<dimensions>_deleted` that deletes a vector with its `embedding` row |
+
+- **sqlite-vec** is compiled into Trama and registered on every connection that reads the
+  library or a copy of it (`storage::sqlite_vec`, the storage's one `unsafe`). A program
+  without it reads every other table, but not the vectors, and any change that would
+  delete one (a source deleted for good) fails with SQLite's "no such module: vec0",
+  leaving the file as it was. A Trama older than this schema refuses the library as
+  newer, as for any migration.
+- **A piece whose text is unchanged** (same kind, place and hash) keeps its vectors when
+  the pieces of its source are stored again; the others are deleted with theirs.
+- **The search** reads only the vectors of the model asked for, and leaves out the pieces
+  of a source in the trash and of an item removed or merged. A source in the trash keeps
+  its pieces and vectors until it is purged.
+- **Deleted with**: a source deleted for good, an item (*Clear what the curator knows*
+  deletes them all; the sources' pieces stay), a provider removed (its models' vectors).
+  `secure_delete` erases them, and sqlite-vec also zeroes the numbers of a vector it
+  deletes. *Delete the library* starts a library without them.
+- **Backups** hold them, and a restore brings them back, as for the rest of the database.
+- **A question kept** says whether its search went by meaning too
+  (`conversation_turn.searched_by_meaning`); the ones asked before this schema searched
+  their words only.
+- **The job `embed`**, a pass with no target like `maintain`, keeps them up to date.
+  The migration rebuilds `job` to accept it, as 0006 did, with the legacy rename of
+  0017. With a model chosen for *Embeddings*, the runner queues it when the queue is
+  idle and there is work (`JobHandler::pass_when_idle`): it cuts what `embedding_stale`
+  marks (a transcript in stretches of whole segments of about 600 characters, the last
+  segment shared; a note or a document in stretches of about 600 characters at white
+  space, 100 shared; a summary the same way; a note typed while recording and an item
+  whole), then embeds the pieces with no vector of the model, 64 a call, newest first,
+  with the library unlocked during the call. It gives the queue back when another job
+  is due or a meeting is being recorded, and is not queued for 15 minutes after a pass
+  that failed. Once the model has a vector for every piece, the vectors of the other
+  models are deleted (N4). With no model chosen nothing is queued.

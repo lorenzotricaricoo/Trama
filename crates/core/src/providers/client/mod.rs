@@ -756,7 +756,9 @@ impl Client {
         let kind = match status {
             429 => ErrorKind::RateLimited { retry_after },
             401 | 403 => ErrorKind::AuthFailed,
-            404 => ErrorKind::NotFound,
+            // 405: the address takes no such request, as a provider without an
+            // embeddings endpoint answers.
+            404 | 405 => ErrorKind::NotFound,
             408 => ErrorKind::Timeout,
             400 | 422 if refuses_reasoning(body, &text) => ErrorKind::ReasoningRejected,
             400 | 413 | 422 => ErrorKind::BadRequest,

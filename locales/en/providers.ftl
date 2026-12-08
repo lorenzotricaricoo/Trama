@@ -28,3 +28,5 @@ provider-error-storage = Trama couldn't read or save the provider settings.
 provider-error-key-required-for-new-url = The provider's address now points to another server. Enter the API key for it: the stored key is never sent to a different server.
 provider-error-price-missing = The monthly budget is enforced, but this model has no price, so its cost can't be counted. Set its prices in Settings or turn off the limit.
 provider-error-budget-exceeded = This month's budget for language models is used up. Raise it or turn off the limit in Settings.
+provider-error-no-embeddings = This provider doesn't make embeddings with this model. Choose an embedding model from another provider, or a model on this computer.
+provider-error-not-embedding-model = This model doesn't make embeddings. Choose an embedding model.

@@ -44,7 +44,7 @@ use super::backup::{
 };
 use super::{
     BUSY_TIMEOUT, DATABASE_FILE, Id, KnowledgeKind, Library, Opened, RestoreRefusal, Result,
-    SourceBusy, StorageError, Timestamp, migrations, names, portable, setting_key,
+    SourceBusy, StorageError, Timestamp, migrations, portable, register_functions, setting_key,
 };
 
 /// The copy of the backup being restored, beside the database, until it takes its place.
@@ -415,7 +415,7 @@ fn copy_to_temp(backup: &Backup, root: &Path, library_id: Id, schema: u32) -> Re
                 OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
             )?;
             conn.busy_timeout(BUSY_TIMEOUT)?;
-            names::register(&conn)?;
+            register_functions(&conn)?;
             conn.execute(
                 "INSERT INTO setting (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO NOTHING",
                 params![setting_key::LIBRARY_ID, library_id.to_string()],

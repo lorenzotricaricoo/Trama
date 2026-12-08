@@ -60,6 +60,12 @@ pub mod error_code {
     /// The user enforces a monthly budget and the model has no price, so its cost could
     /// not be counted against the budget.
     pub const PRICE_MISSING: &str = "price_missing";
+    /// The provider makes no embeddings, or none with this model: its embeddings endpoint
+    /// answered 404 or 405 (#432).
+    pub const NO_EMBEDDINGS: &str = "no_embeddings";
+    /// The provider refused to embed with this model (HTTP 400 or 422 to the embeddings
+    /// call): usually a chat model, not an embedding model (#432).
+    pub const NOT_EMBEDDING_MODEL: &str = "not_embedding_model";
 
     /// Every code, for the translation tests.
     pub const ALL: &[&str] = &[
@@ -87,6 +93,8 @@ pub mod error_code {
         BUDGET_EXCEEDED,
         KEY_REQUIRED_FOR_NEW_URL,
         PRICE_MISSING,
+        NO_EMBEDDINGS,
+        NOT_EMBEDDING_MODEL,
     ];
 
     /// The codes of a bad reply to a structured call: empty, not JSON, off the schema, or
@@ -138,6 +146,8 @@ pub enum ErrorKind {
     BudgetExceeded,
     KeyRequiredForNewUrl,
     PriceMissing,
+    NoEmbeddings,
+    NotEmbeddingModel,
 }
 
 /// A failed provider call (principle A4: surfaced with a code, never silent).
@@ -195,6 +205,8 @@ impl ProviderError {
             ErrorKind::BudgetExceeded => BUDGET_EXCEEDED,
             ErrorKind::KeyRequiredForNewUrl => KEY_REQUIRED_FOR_NEW_URL,
             ErrorKind::PriceMissing => PRICE_MISSING,
+            ErrorKind::NoEmbeddings => NO_EMBEDDINGS,
+            ErrorKind::NotEmbeddingModel => NOT_EMBEDDING_MODEL,
         }
     }
 

@@ -68,14 +68,17 @@ text_enum! {
         /// Write a new version of a stale project or person page (phase 2); the target is
         /// a page.
         WritePage = "write_page",
+        /// Keep the vectors of the library up to date with its text, for the Embeddings
+        /// model chosen; it has no target.
+        Embed = "embed",
     }
 }
 
 impl JobKind {
-    /// Whether a job of this kind works on a target (a source or a page); `maintain` does
-    /// not.
+    /// Whether a job of this kind works on a target (a source or a page); the passes
+    /// `maintain` and `embed` do not.
     pub const fn has_target(self) -> bool {
-        !matches!(self, Self::Maintain)
+        !matches!(self, Self::Maintain | Self::Embed)
     }
 }
 
@@ -426,6 +429,37 @@ impl Library {
         Ok(self.conn.query_row(
             "SELECT MAX(finished_at) FROM job WHERE kind = ?1 AND target_id IS NULL",
             [kind.as_str()],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// The last job of `kind` with no target, the newest first, whatever its state.
+    pub fn last_pass(&self, kind: JobKind) -> Result<Option<Job>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {JOB_COLUMNS} FROM job WHERE kind = ?1 AND target_id IS NULL
+                     ORDER BY created_at DESC, id DESC LIMIT 1"
+                ),
+                [kind.as_str()],
+                job_row,
+            )
+            .optional()?)
+    }
+
+    /// Whether work should go before the running job `running`: another job due now on a
+    /// source that is not in the trash, or a meeting being recorded. A long pass checks it
+    /// between its steps and gives the queue back.
+    pub fn other_work_waits(&self, running: Id) -> Result<bool> {
+        let now = self.now();
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (
+                 SELECT 1 FROM job LEFT JOIN source s ON s.id = job.target_id
+                 WHERE job.state = 'queued' AND job.run_after <= ?1 AND job.id <> ?2
+                   AND s.deleted_at IS NULL)
+             OR EXISTS (SELECT 1 FROM meeting WHERE status = 'recording')",
+            params![now, running.to_string()],
             |row| row.get(0),
         )?)
     }
