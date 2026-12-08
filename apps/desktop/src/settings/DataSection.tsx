@@ -20,6 +20,7 @@ import {
 import type { UpdateLibrary } from './SettingsScreen';
 import { StartOver } from './StartOver';
 import { BackupsGroup } from './BackupsGroup';
+import { ExportGroup } from './ExportGroup';
 import { ErrorText, Segmented } from './ui';
 import { Group } from '../ui/Fields';
 import { ConfirmDialog } from '../ui/Dialog';
@@ -45,7 +46,7 @@ const HELD: readonly KnowledgeKind[] = ['sources'];
 
 /**
  * Data and privacy: how long audio is kept, what leaves the Mac, where the diagnostic log
- * is, where the library is, starting over, and the backups of the library.
+ * is, where the library is, starting over, the backups of the library, and its export.
  */
 export function DataSection({ app, onApp, library, onLibrary }: Props) {
   const { t } = useI18n();
@@ -236,6 +237,8 @@ export function DataSection({ app, onApp, library, onLibrary }: Props) {
       </Group>
 
       <BackupsGroup />
+
+      <ExportGroup />
 
       <ConfirmDialog
         isOpen={pending !== null}

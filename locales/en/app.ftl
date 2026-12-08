@@ -475,6 +475,12 @@ meeting-rename-failed = Cannot rename the meeting right now.
 meeting-copy-summary = Copy summary
 meeting-summary-copied = Summary copied.
 meeting-copy-failed = Cannot copy the summary.
+# Saving a meeting, a note, a project or a person page as a Markdown file (#388).
+save-markdown = Save as Markdown…
+save-markdown-title = Save as Markdown
+save-markdown-filter = Markdown
+save-markdown-saved = Saved as { $name }.
+save-markdown-failed = Cannot save the file. Check that you can write in that folder, then try again.
 meeting-summary-generated = generated · editable
 meeting-summary-edited = edited by you
 meeting-edit = Edit

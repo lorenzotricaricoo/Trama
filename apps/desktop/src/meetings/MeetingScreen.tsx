@@ -41,6 +41,7 @@ import { isMissingError } from './errors';
 import { MeetingTitle } from './MeetingTitle';
 import { SummaryTile, Timestamp } from './SummaryTile';
 import { SourceMenu } from '../trash/SourceMenu';
+import { useSaveMarkdown } from '../export/useSaveMarkdown';
 import type { TrashTarget } from '../trash/useTrash';
 import { formatClock, useDateFormats } from '../i18n/dates';
 
@@ -314,6 +315,8 @@ export default function MeetingScreen({
     started.current = true;
     jump(startAtMs);
   }, [startAtMs, transcript, jump]);
+
+  const saveMarkdown = useSaveMarkdown('meeting', onNotice);
 
   if (missing) {
     return (
@@ -598,6 +601,7 @@ export default function MeetingScreen({
             </Button>
           )}
           <SourceMenu
+            onSaveMarkdown={() => saveMarkdown(meeting.id)}
             blocked={meeting.trashBlocked}
             onTrash={() => onTrash({ id: meeting.id, kind: 'meeting', name: shownTitle })}
           />

@@ -2,21 +2,24 @@ import type { ReactNode } from 'react';
 import { MenuItem, Text } from 'react-aria-components';
 import { useI18n } from '../i18n/I18nProvider';
 import type { TrashBlock } from '../notes/api';
-import { TrashIcon } from '../ui/icons';
+import { FileArrowDownIcon, TrashIcon } from '../ui/icons';
 import { MenuButton } from '../ui/MenuButton';
 import './trash.css';
 import '../ui/controls.css';
 
 /**
- * The "…" menu of a meeting or a note page: *Move to trash*. `blocked` is why it can't go
- * there now, as the core says it (a meeting that records or is transcribed); the item is
- * then disabled, with the reason under it.
+ * The "…" menu of a meeting or a note page: *Save as Markdown…* when the page can, and
+ * *Move to trash*. `blocked` is why it can't go there now, as the core says it (a meeting
+ * that records or is transcribed); the item is then disabled, with the reason under it.
  */
 export function SourceMenu({
   onTrash,
+  onSaveMarkdown,
   blocked = null,
 }: {
   onTrash: () => void;
+  /** Saves the page as a Markdown file (#388). */
+  onSaveMarkdown?: () => void;
   blocked?: TrashBlock | null;
 }) {
   const { t } = useI18n();
@@ -31,9 +34,22 @@ export function SourceMenu({
         disabledKeys: blocked ? ['trash'] : [],
         onAction: (key) => {
           if (key === 'trash') onTrash();
+          if (key === 'markdown') onSaveMarkdown?.();
         },
       }}
     >
+      {onSaveMarkdown && (
+        <MenuItem
+          id="markdown"
+          className="set-option trash-menu-item"
+          textValue={t('save-markdown')}
+        >
+          <FileArrowDownIcon aria-hidden />
+          <span className="trash-menu-text">
+            <Text slot="label">{t('save-markdown')}</Text>
+          </span>
+        </MenuItem>
+      )}
       <TrashMenuItem blocked={blocked} />
     </MenuButton>
   );

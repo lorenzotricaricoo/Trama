@@ -21,6 +21,7 @@ export { ArrowsClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowsClockw
 export { CaretDownIcon } from '@phosphor-icons/react/dist/csr/CaretDown';
 export { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 export { DownloadSimpleIcon } from '@phosphor-icons/react/dist/csr/DownloadSimple';
+export { FileArrowDownIcon } from '@phosphor-icons/react/dist/csr/FileArrowDown';
 export { MicrophoneIcon } from '@phosphor-icons/react/dist/csr/Microphone';
 export { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
 export { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';

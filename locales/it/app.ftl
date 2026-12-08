@@ -487,6 +487,12 @@ meeting-rename-failed = Non riesco a rinominare il meeting adesso.
 meeting-copy-summary = Copia riassunto
 meeting-summary-copied = Riassunto copiato.
 meeting-copy-failed = Non riesco a copiare il riassunto.
+# Salvare un meeting, una nota, la pagina di un progetto o di una persona come file Markdown (#388).
+save-markdown = Salva come Markdown…
+save-markdown-title = Salva come Markdown
+save-markdown-filter = Markdown
+save-markdown-saved = Salvato come { $name }.
+save-markdown-failed = Non riesco a salvare il file. Controlla di poter scrivere in quella cartella, poi riprova.
 meeting-summary-generated = generato · modificabile
 meeting-summary-edited = modificato da te
 meeting-edit = Modifica

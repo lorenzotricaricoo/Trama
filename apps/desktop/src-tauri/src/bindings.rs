@@ -19,8 +19,9 @@ use tauri::Wry;
 use tauri_specta::Builder;
 
 use crate::{
-    agent_server, app_locale, background, backlog, backup, command::CommandError, doubts, history,
-    home, jobs, knowledge, meetings, menu, model_check, models, notes, onboarding, pages, profile,
+    agent_server, app_locale, background, backlog, backup, command::CommandError, doubts, export,
+    history, home, jobs, knowledge, meetings, menu, model_check, models, notes, onboarding, pages,
+    profile,
     providers, quit, recording, search, settings, source_knowledge, start_over, summary, trash,
 };
 
@@ -233,6 +234,10 @@ pub(crate) mod unions {
             BackupDamaged = "backup_damaged",
             BackupFailed = "backup_failed",
             ModelCheckRunning = "model_check_running",
+            ExportRunning = "export_running",
+            ExportFailed = "export_failed",
+            ExportInsideLibrary = "export_inside_library",
+            ExportDestination = "export_destination",
             // The knowledge views, edits and doubts.
             ProjectNotFound = "project_not_found",
             PersonNotFound = "person_not_found",
@@ -354,6 +359,7 @@ fn builder() -> Builder<Wry> {
         .typ::<recording::RecordingStatePayload>()
         .typ::<recording::LevelPayload>()
         .typ::<recording::NoticePayload>()
+        .typ::<export::ExportProgressPayload>()
         // Timestamps and durations are `i64` milliseconds, well inside a JS number.
         .dangerously_cast_bigints_to_number()
         // The types only go one way (a reply, an event) or are plain arguments: one
@@ -581,6 +587,11 @@ fn every_error_code_is_in_the_union() {
         backup::BACKUP_FAILED,
         model_check::MODEL_CHECK_RUNNING,
         model_check::MODEL_CHECK_CANCELLED,
+        export::EXPORT_RUNNING,
+        export::EXPORT_FAILED,
+        export::EXPORT_INSIDE_LIBRARY,
+        export::EXPORT_DESTINATION,
+        export::EXPORT_CANCELLED,
         trama_core::models::PANICKED,
         capture::MICROPHONE_DENIED,
         capture::MICROPHONE_RESTRICTED,

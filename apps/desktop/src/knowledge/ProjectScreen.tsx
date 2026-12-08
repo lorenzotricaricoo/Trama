@@ -8,7 +8,14 @@ import { profileApi } from '../profile/api';
 import { errorCode } from '../recording/errors';
 import { useSourceFormat } from '../screens/sources';
 import type { ShowNotice } from '../shell/Notice';
-import { ArrowsMergeIcon, CopyIcon, FoldersIcon, PencilSimpleIcon } from '../ui/icons';
+import {
+  ArrowsMergeIcon,
+  CopyIcon,
+  FileArrowDownIcon,
+  FoldersIcon,
+  PencilSimpleIcon,
+} from '../ui/icons';
+import { useSaveMarkdown } from '../export/useSaveMarkdown';
 import { ReadFailed } from '../ui/ReadFailed';
 import {
   getProjectPage,
@@ -154,6 +161,8 @@ export default function ProjectScreen({
     }
     if (holds === 'actions' && filter.kind !== 'all') setFilter(ALL_ACTIONS);
   }
+
+  const saveMarkdown = useSaveMarkdown('project', onNotice);
 
   if (query.status === 'failed') {
     return (
@@ -462,11 +471,13 @@ export default function ProjectScreen({
           menu={[
             { id: 'rename', icon: PencilSimpleIcon, label: t('project-rename') },
             { id: 'merge', icon: ArrowsMergeIcon, label: t('project-merge') },
+            { id: 'markdown', icon: FileArrowDownIcon, label: t('save-markdown') },
           ]}
           disabled={others.length === 0 ? ['merge'] : []}
           onMenu={(key) => {
             if (key === 'rename') title.current?.edit();
             if (key === 'merge') setMerging(true);
+            if (key === 'markdown') saveMarkdown(project.id);
           }}
         >
           <Button className="btn pj-primary" onPress={copyBrief}>

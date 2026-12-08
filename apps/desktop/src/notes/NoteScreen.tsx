@@ -47,6 +47,7 @@ import { NotePreview } from './NotePreview';
 import { useCuratorColumn } from './useCuratorColumn';
 import { SourceMenu } from '../trash/SourceMenu';
 import type { TrashTarget } from '../trash/useTrash';
+import { useSaveMarkdown } from '../export/useSaveMarkdown';
 
 interface NoteScreenProps {
   /** The note to open; undefined for a new note, created when the first text is saved. */
@@ -351,6 +352,11 @@ export default function NoteScreen({
           time: formats.time.format(savedAt),
         })
       : t(STATUS_MESSAGE[status]);
+  // What was typed is saved first, so the file holds it.
+  const saveNoteMarkdown = useSaveMarkdown('note', onNotice);
+  const saveMarkdown = (id: string) => {
+    void (saver.current?.flush() ?? Promise.resolve(true)).finally(() => saveNoteMarkdown(id));
+  };
 
   if (read.status === 'failed') {
     return (
@@ -407,6 +413,7 @@ export default function NoteScreen({
         </span>
         {noteId !== undefined && (
           <SourceMenu
+            onSaveMarkdown={() => saveMarkdown(noteId)}
             onTrash={() =>
               onTrash({ id: noteId, kind: 'note', shownName: title.trim() || loaded?.name })
             }

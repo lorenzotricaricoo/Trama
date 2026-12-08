@@ -41,6 +41,8 @@ fakeCore(
         return Promise.resolve('change-4');
       case 'undo_change':
         return Promise.resolve();
+      case 'save_person_markdown':
+        return Promise.resolve(null);
       default:
         return unexpected(cmd);
     }
@@ -616,6 +618,20 @@ describe('People', () => {
       'Now Marco Ferri’s',
       expect.objectContaining({ label: 'Undo' }),
     );
+  });
+
+  it('saves the page as Markdown, and says nothing when the panel is cancelled', async () => {
+    const { user, onNotice } = renderPeople('giulia');
+    await user.click(await screen.findByRole('button', { name: 'More actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Save as Markdown…' }));
+    await waitFor(() =>
+      expect(commands('save_person_markdown')[0]?.args).toEqual({
+        id: 'giulia',
+        title: 'Save as Markdown',
+        filter: 'Markdown',
+      }),
+    );
+    expect(onNotice).not.toHaveBeenCalled();
   });
 
   it('adds another name', async () => {

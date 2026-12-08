@@ -50,6 +50,9 @@ fakeCore(core, (cmd, args) => {
       return Promise.resolve('change-3');
     case 'undo_change':
       return Promise.resolve();
+    case 'save_project_markdown':
+      // The disk is full, say.
+      return Promise.reject('export_failed');
     default:
       return unexpected(cmd);
   }

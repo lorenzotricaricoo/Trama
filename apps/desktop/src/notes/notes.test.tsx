@@ -81,6 +81,8 @@ fakeCore(
         return Promise.resolve(noteOf(String(args.id)));
       case 'trash_source':
         return Promise.resolve();
+      case 'save_note_markdown':
+        return Promise.resolve('piano-q1.md');
       case 'list_sources': {
         const rows: SourceRow[] = [...core.notes.entries()].reverse().map(([id, note]) => ({
           id,
@@ -274,6 +276,25 @@ describe('Notes (flow F3)', () => {
     expect(
       await screen.findByText('“Piano Q1” moved to the trash', { exact: false }),
     ).toBeInTheDocument();
+  });
+
+  it('saves what was typed before saving the note as Markdown', async () => {
+    const user = renderApp();
+    await user.keyboard('{Meta>}n{/Meta}');
+    const title = await screen.findByRole('textbox', { name: 'Note title' });
+    await waitFor(() => expect(title).toBeEnabled());
+    await user.type(title, 'Piano Q1');
+    await waitFor(() => expect(commands('create_note')).toHaveLength(1));
+    await type(' and more');
+    await user.click(await screen.findByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Save as Markdown…' }));
+    await waitFor(() => expect(commands('save_note_markdown')).toHaveLength(1));
+    const order = core.calls
+      .map((call) => call.cmd)
+      .filter((cmd) => cmd === 'save_note' || cmd === 'save_note_markdown');
+    expect(order.at(-1)).toBe('save_note_markdown');
+    expect(order).toContain('save_note');
+    expect(await screen.findByText('Saved as piano-q1.md.')).toBeInTheDocument();
   });
 
   it('writes at once when the editor loses focus, without waiting for the pause', async () => {

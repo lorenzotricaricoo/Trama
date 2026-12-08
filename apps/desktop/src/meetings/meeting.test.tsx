@@ -82,6 +82,8 @@ fakeCore(core, (cmd, args) => {
       return Promise.resolve('change-1');
     case 'undo_change':
       return Promise.resolve(null);
+    case 'save_meeting_markdown':
+      return Promise.resolve('2026-11-28-roadmap-sync.md');
     default:
       return unexpected(cmd);
   }
@@ -387,6 +389,26 @@ describe('Meeting page (flow F4)', () => {
       'Roadmap sync\n\nWe chose OAuth.\n\n- OAuth with the company provider (00:09)\n- Roles still open',
     );
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith('Summary copied.'));
+  });
+
+  it('saves the meeting as Markdown from its menu, the transcript labelled as on the page', async () => {
+    const { user, onNotice } = show();
+    await user.click(await screen.findByRole('button', { name: 'More actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Save as Markdown…' }));
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith('Saved as 2026-11-28-roadmap-sync.md.'),
+    );
+    expect(commands('save_meeting_markdown')).toEqual([
+      {
+        cmd: 'save_meeting_markdown',
+        args: {
+          id: MEETING_ID,
+          labels: { me: 'Me', others: 'Others', note: 'Note' },
+          title: 'Save as Markdown',
+          filter: 'Markdown',
+        },
+      },
+    ]);
   });
 });
 
