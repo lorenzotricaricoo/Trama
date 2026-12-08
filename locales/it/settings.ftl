@@ -151,6 +151,10 @@ settings-model-output = Risposta più lunga (token)
 settings-model-from-catalog = { $value } nel catalogo
 settings-model-input-price = Prezzo per milione di token di prompt
 settings-model-output-price = Prezzo per milione di token di risposta
+settings-model-reasoning = Ragionamento
+settings-model-reasoning-desc = Quanto il modello pensa prima di rispondere, nella parola che usa il suo provider: per esempio low, medium o high, e off, none o minimal per ridurlo. Viene mandata a ogni richiesta. Vuoto: decide il modello. Meno ragionamento è più veloce e costa meno; «Prova questo modello» dice se il risultato regge.
+# In the row of a model that has one. $level is the provider's word, for example "low".
+settings-model-reasoning-set = Ragionamento { $level }
 settings-model-dialog-hint = Lascia vuoto un campo per usare il valore del catalogo, o per lasciare il prezzo sconosciuto. I prezzi servono solo a tenere traccia dei costi.
 
 settings-group-tasks = Modello per attività

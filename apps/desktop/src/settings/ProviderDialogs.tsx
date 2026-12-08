@@ -37,6 +37,8 @@ export function ModelDialog({
   const [output, setOutput] = useState(existing?.maxOutputTokensOverride ?? null);
   const [input, setInput] = useState(fromMicros(existing?.inputPriceMicros ?? null));
   const [reply, setReply] = useState(fromMicros(existing?.outputPriceMicros ?? null));
+  // The provider's own word (`low`, `off`): sent as it is, so it is free text.
+  const [reasoning, setReasoning] = useState(existing?.reasoningEffort ?? '');
   const [error, setError] = useState<string | null>(null);
   const money = { style: 'currency', currency } as const;
   const tokens = { maximumFractionDigits: 0 } as const;
@@ -51,6 +53,7 @@ export function ModelDialog({
         maxOutputTokens: output,
         inputPriceMicros: toMicros(input),
         outputPriceMicros: toMicros(reply),
+        reasoningEffort: reasoning.trim() || null,
       });
       onSaved(saved);
     } catch (err) {
@@ -124,6 +127,18 @@ export function ModelDialog({
           />
         </div>
         <p className="set-field-desc">{t('settings-model-dialog-hint')}</p>
+        <TextField className="set-field" value={reasoning} onChange={setReasoning}>
+          <Label className="set-field-label">{t('settings-model-reasoning')}</Label>
+          <Input
+            className="set-input set-mono"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+          <Text slot="description" className="set-field-desc">
+            {t('settings-model-reasoning-desc')}
+          </Text>
+        </TextField>
         <ErrorText code={error} />
         <div className="set-dialog-actions">
           <Button className="set-btn" onPress={onClose}>

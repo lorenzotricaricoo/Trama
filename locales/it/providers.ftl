@@ -7,6 +7,7 @@ provider-error-rate-limited = Il provider sta limitando le richieste. Trama ripr
 provider-error-auth-failed = Il provider ha rifiutato la chiave API. Controlla la chiave nelle Impostazioni.
 provider-error-not-found = Il provider non conosce questo modello o indirizzo.
 provider-error-bad-request = Il provider ha rifiutato la richiesta.
+provider-error-reasoning-rejected = Il provider ha rifiutato il ragionamento impostato per questo modello. Cambialo nelle impostazioni del modello.
 provider-error-server-error = Il provider ha avuto un errore. Trama riproverà più tardi.
 provider-error-invalid-response = Il provider ha inviato una risposta che Trama non sa leggere.
 provider-error-truncated = La risposta è stata interrotta al limite di output del modello.

@@ -9,6 +9,15 @@ release ([releasing](docs/development/releasing.md)).
 
 ### Added
 
+- You can choose how much a model reasons before it answers
+  ([#415](https://github.com/lorenzotricaricoo/Trama/issues/415)). In *Settings › Providers
+  and models*, the card of a model has a *Reasoning* field: what you write there, in the
+  word its provider uses (for example `low`, or `off`), goes with every request to that
+  model; empty, the model decides as before. Less reasoning is faster on a model that
+  runs on your computer and costs less on a cloud one, and *Check this model* tells
+  whether the result still holds. A word the provider does not know is said so, instead
+  of a general "the provider refused the request".
+
 - You can correct an item yourself when the curator got it wrong
   ([#386](https://github.com/lorenzotricaricoo/Trama/issues/386)). From the "…" menu of an
   item on a project page, a person page or the Actions screen: *Edit text* changes the

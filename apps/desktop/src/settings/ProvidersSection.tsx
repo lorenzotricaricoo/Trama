@@ -512,6 +512,9 @@ function ModelRow({
                 })
               : t('settings-model-no-price')}
           </span>
+          {model.reasoningEffort !== null && (
+            <span>{t('settings-model-reasoning-set', { level: model.reasoningEffort })}</span>
+          )}
         </span>
       </div>
       <IconButton

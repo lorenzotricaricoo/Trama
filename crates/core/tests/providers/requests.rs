@@ -109,3 +109,26 @@ fn real_provider_lists_models_and_answers() {
         .unwrap();
     println!("structured: {}", reply.value);
 }
+
+/// The reasoning the user set for a model goes with every chat request, in the provider's
+/// own word. Without one the field is not sent, and the model decides as before.
+#[test]
+fn chat_sends_the_reasoning_effort_only_when_one_is_set() {
+    let server = MockServer::start();
+    server.push(ok("Hi"));
+    server.push(ok("Hi"));
+    server.push(ok(r#"{"title":"T","body":"B","key_points":["k"]}"#));
+    let (client, _) = fast_client(&server);
+    client.chat(&request(), limits()).unwrap();
+    let client = client.with_reasoning_effort(Some("low".into()));
+    client.chat(&request(), limits()).unwrap();
+    client
+        .chat_structured(&request(), &summary_schema(), limits())
+        .unwrap();
+
+    let requests = server.requests();
+    assert!(requests[0].json().get("reasoning_effort").is_none());
+    assert_eq!(requests[1].json()["reasoning_effort"], "low");
+    assert_eq!(requests[2].json()["reasoning_effort"], "low");
+    assert_eq!(requests[2].json()["response_format"]["type"], "json_schema");
+}

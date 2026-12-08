@@ -88,6 +88,7 @@ translates (`locales/<locale>/providers.ftl`).
 | HTTP 401, 403 | Stops | `auth_failed` | no |
 | HTTP 404 | Stops | `not_found` | no |
 | HTTP 400, 413, 422 | Stops; a structured call first tries a simpler response format | `bad_request` | no |
+| HTTP 400 or 422 that speaks of reasoning or thinking, to a request that asked for a reasoning level | Stops at once, without trying the other response formats: the user changes the model's reasoning in Settings | `reasoning_rejected` | no |
 | Reply cut at the output limit: `finish_reason` `length` or `max_tokens`, or a reply that spent every output token it was allowed whatever its finish reason (some providers close a cut structured reply and say `stop`) | Asks again with twice the output limit, up to twice, within the model's limit (16,384 tokens when unknown) and the context window; a provider that refuses the larger limit ends the call | `truncated` | no |
 | Content filter or refusal | Stops | `content_filtered` | no |
 | Empty reply | Asks again | `empty_reply` | no for `summarize`, `curate` and `write_page` (below) |
@@ -116,6 +117,20 @@ translates (`locales/<locale>/providers.ftl`).
   models refuse the old name; Trama sends `max_tokens` only, and the tests check that
   against the mock server. Which providers, gateways and models need the other name has
   not been checked against real providers, since that needs paid calls.
+- **Reasoning**: many models think before they answer, and that thinking is paid for, in
+  money on a cloud provider and in time on this computer. The user can set, per model,
+  how much it reasons (Settings, the model's card): one short word, kept with the model's
+  limits and prices (`provider_model.reasoning_effort`) and sent as it is with every
+  request to that model, as `reasoning_effort`. Providers name their levels differently
+  (`low`, `medium`, `high`; `off`, `none` or `minimal` to turn it down), so Trama keeps no
+  list of them: a word the provider does not know comes back as `reasoning_rejected`.
+  With no word nothing is sent and the model decides, as it always did. "Check this
+  model" goes through the same client, so it tells whether the model does the work at
+  that level. Measured on 8 December 2026 with a local model on three short sources of
+  the evaluation set, the curator's steps: the model's default took 337 s, with 80% of
+  the output tokens spent thinking; `low` took 184 s with the same or a better result;
+  with it off, 104 s and worse items. Three sources and one run: a direction, not a
+  calibration.
 - **Structured output**: a client first asks for `response_format` `json_schema`; if the
   provider refuses it, it falls back to `json_object`, then to a plain request, with the
   schema in the prompt. The client remembers the format that last gave a valid reply and

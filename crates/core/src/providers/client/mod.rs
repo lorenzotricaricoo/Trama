@@ -206,6 +206,21 @@ impl Format {
 /// Pauses between retries; replaced in tests.
 type Sleeper = Arc<dyn Fn(Duration) + Send + Sync>;
 
+/// The field of a chat request that says how much the model should reason.
+const REASONING_FIELD: &str = "reasoning_effort";
+
+/// Whether a refused request was refused for its reasoning level: it asked for one, and the
+/// provider's answer speaks of reasoning or of thinking ("unknown reasoning effort",
+/// "invalid reasoning value", "does not support thinking": each service has its own
+/// sentence). Providers name their levels differently, so the word the user set may not be
+/// one this provider knows; without this the client would take the refusal for an
+/// unsupported response format and step down through them all.
+fn refuses_reasoning(body: Option<&Value>, answer: &str) -> bool {
+    let answer = answer.to_ascii_lowercase();
+    body.is_some_and(|body| body.get(REASONING_FIELD).is_some())
+        && (answer.contains("reasoning") || answer.contains("thinking"))
+}
+
 /// A client for one provider.
 #[derive(Clone)]
 pub struct Client {
@@ -221,6 +236,9 @@ pub struct Client {
     structured_format: Arc<Mutex<Format>>,
     /// Truncated replies asked again with a larger limit, by this client and its clones.
     raises: Arc<AtomicU32>,
+    /// Sent as `reasoning_effort` with every chat request: how much the user asks the model
+    /// to reason. `None` sends nothing.
+    reasoning_effort: Option<String>,
 }
 
 impl std::fmt::Debug for Client {
@@ -264,7 +282,17 @@ impl Client {
             structured_hook: None,
             structured_format: Arc::new(Mutex::new(Format::JsonSchema)),
             raises: Arc::new(AtomicU32::new(0)),
+            reasoning_effort: None,
         }
+    }
+
+    /// Asks the model to reason as much as `effort` says, in the provider's own word
+    /// (`low`, `high`, `off`): it is sent as `reasoning_effort` with every chat request.
+    /// `None` sends nothing and the model decides. A provider that refuses the word fails
+    /// the call with `reasoning_rejected`.
+    pub fn with_reasoning_effort(mut self, effort: Option<String>) -> Self {
+        self.reasoning_effort = effort;
+        self
     }
 
     /// How many truncated replies this client and its clones asked again with a larger
@@ -556,6 +584,9 @@ impl Client {
         if let Some(temperature) = request.temperature {
             body["temperature"] = json!(temperature);
         }
+        if let Some(effort) = &self.reasoning_effort {
+            body[REASONING_FIELD] = json!(effort);
+        }
         match (format, schema) {
             (Format::JsonSchema, Some(schema)) => {
                 body["response_format"] = json!({
@@ -724,6 +755,7 @@ impl Client {
             401 | 403 => ErrorKind::AuthFailed,
             404 => ErrorKind::NotFound,
             408 => ErrorKind::Timeout,
+            400 | 422 if refuses_reasoning(body, &text) => ErrorKind::ReasoningRejected,
             400 | 413 | 422 => ErrorKind::BadRequest,
             500..=599 => ErrorKind::Server { status },
             _ => ErrorKind::InvalidResponse,

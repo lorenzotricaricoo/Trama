@@ -7,6 +7,7 @@ provider-error-rate-limited = The provider is limiting requests. Trama will try 
 provider-error-auth-failed = The provider refused the API key. Check the key in Settings.
 provider-error-not-found = The provider doesn't know this model or address.
 provider-error-bad-request = The provider refused the request.
+provider-error-reasoning-rejected = The provider refused the reasoning set for this model. Change it in the model's settings.
 provider-error-server-error = The provider had an error. Trama will try again later.
 provider-error-invalid-response = The provider sent a reply Trama can't read.
 provider-error-truncated = The reply was cut off at the model's output limit.

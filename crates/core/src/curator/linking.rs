@@ -739,6 +739,7 @@ mod tests {
                 catalog: limits,
                 overrides: ModelLimits::default(),
                 prices: ModelPrices::default(),
+                reasoning_effort: None,
                 updated_at: 0,
             },
             client: Client::new("http://127.0.0.1:9", None, ClientConfig::default()),
