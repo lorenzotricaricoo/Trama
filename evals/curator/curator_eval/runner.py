@@ -24,7 +24,13 @@ from .provider import Budget, BudgetExceeded, Pricing, ProviderError
 from .text import approx_tokens
 
 MAX_ADAPT = 5
-DEFAULT_MAX_TOKENS = {"assignment": 600, "extraction": 4000, "filter": 1500, "linking": 1000}
+# The output limit the app asks for in each step (#376), so that a reply is cut here when
+# the app's would be. From crates/core/src/curator: ASSIGNMENT_OUTPUT_TOKENS,
+# EXTRACTION_OUTPUT_TOKENS and FILTER_OUTPUT_TOKENS (mod.rs), LINKING_OUTPUT_TOKENS
+# (linking.rs). A test (test_results.AppDefaultsTest) keeps this equal to the Rust numbers.
+# Pages ask for PAGE_OUTPUT_TOKENS (pages.DEFAULT_MAX_TOKENS). The app sends no
+# temperature, so neither does this runner unless `--temperature` says so.
+DEFAULT_MAX_TOKENS = {"assignment": 1024, "extraction": 8192, "filter": 4096, "linking": 2048}
 
 
 class ModelState:
@@ -175,7 +181,7 @@ def filter_candidates(extraction_call: dict) -> dict | None:
 def run(client, sources: list[dict], projects: list[dict], kit: PromptKit, pricing: Pricing,
         models: list[str], repeats: int, out_dir: Path, *, tasks=TASKS, linking_cases: dict | None = None,
         max_cost_usd: float | None = None, fmt: str = "json_schema", max_tokens: dict | None = None,
-        temperature: float | None = 0.0, reasoning_effort: str | None = None,
+        temperature: float | None = None, reasoning_effort: str | None = None,
         concurrency: int = 4, is_mock: bool = False, log=print) -> dict:
     """``linking_cases``: {source_id: dataset.linking_case(...)}; built from the whole
     test set by the caller, because a case depends on the earlier sources."""

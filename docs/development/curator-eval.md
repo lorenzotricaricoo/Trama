@@ -23,30 +23,25 @@ On top of that the summary shows:
 
 - **threshold**: with the threshold of each model in
   [`thresholds.json`](../../evals/curator/thresholds.json) (0.8 calibrated for
-  `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5`, 0.9 for every other
-  model; a trailing `*` that a gateway adds to an id is ignored), the share of items,
-  assignments and links at or above it, and how right they are (their precision). The
-  app records every item whatever its confidence, makes assignments and links at or
-  above the threshold, asks about an assignment below it and makes no link below it
-  ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.md)). The values
-  come from the runs in the
-  [calibration record](../adr/0009-curator-pipeline.md#calibration-record);
+  `claude-haiku-5-5`, `claude-sonnet-5-5` and `claude-opus-5-5`, 0.9 for every other model;
+  a trailing `*` that a gateway adds to an id is ignored), the share of items, assignments
+  and links at or above it, and their precision. The app records every item whatever its
+  confidence, makes assignments and links at or above the threshold, asks about an
+  assignment below it and makes no link below it
+  ([ADR 0010](../adr/0010-curator-asks-only-about-people-and-projects.md)). The values come
+  from the [calibration record](../adr/0009-curator-pipeline.md#calibration-record);
 - **recorded items** (#177): per model and per repeat, summed over the sources, how many
   items are recorded (the decisions, actions, requirements and open questions the filter
-  kept; people are not items), how many of them are right (strict match), the same two
-  numbers for those at or above the threshold (what pages state as fact and lists show
-  first), and the right items left below it. An action with the wrong owner or status is
-  recorded and not right. An item matching an optional truth item is counted apart, as
-  **borderline**, and left out of the other columns, so right / recorded is the precision
-  of the threshold line above. Only complete repeats are summed: a repeat missing the
-  extraction of a source that another repeat has (a run stopped half way) is left out, and
-  the **Repeats** column says so ("1 of 2"); a failed extraction is not missing, it
-  recorded nothing. Run one source with `--sources` (or score a folder that holds only its
-  calls) for its own numbers. **Copies** (#235) counts, among the recorded items that are
-  not right, those that say again a truth item another recorded item of the source took
-  (its text matches that item's, of any kind, optional ones included): a recap, a
-  rewording, the same fact as another kind. It is approximate, as lenient as the matcher,
-  and shows how many copies a run left;
+  kept; people are not items), how many are right (strict match), the same two numbers for
+  those at or above the threshold (what pages state as fact and lists show first), and the
+  right items left below it. An action with the wrong owner or status is recorded and not
+  right. An item matching an optional truth item is counted apart, as **borderline**, so
+  right / recorded is the precision of the threshold line above. Only complete repeats are
+  summed (the **Repeats** column says "1 of 2" when a run stopped half way); a failed
+  extraction recorded nothing and is not missing. `--sources` gives one source's own
+  numbers. **Copies** (#235) counts the recorded items, not right, that say again a truth
+  item another recorded item took (a recap, a rewording, the same fact as another kind):
+  approximate, as lenient as the matcher;
 - **threshold calibration**: the share at or above each threshold from 0.5 to 0.9, and
   the precision of those, for every step;
 - **degenerate replies**: valid JSON matching the schema, but with empty texts or
@@ -68,25 +63,27 @@ full-text search, before the call, is the app's job and is not measured here.
 
 Not measured yet: matching people to known people, and the evidence check (quotes are
 compared with the source by the matcher, not mapped to segments). Splitting is measured
-only by the Rust curator, on S21, S22, S23 and S25 (see [below](#running-the-rust-curator)): the
-Python runner sends every source whole, and neither folds the copies across parts nor
-runs the copies step as the app does (#235): its numbers on the long meetings, recorded items and copies above all,
-are not comparable with those of the Rust curator. Linking over the recorded items is
-also the Rust curator's alone (#177).
+only by the Rust curator, on S21, S22, S23 and S25 (see [below](#running-the-rust-curator)):
+the Python runner sends every source whole and neither folds the copies nor runs the copies
+step (#235), so its numbers on the long meetings are not comparable with the Rust
+curator's. Linking over the recorded items is also the Rust curator's alone (#177).
 
-The thresholds of [ADR 0009](../adr/0009-curator-pipeline.md#calibration-record) were
-measured on 1–4 minute sources sent whole, in Italian, and the two long meetings failed
-in that run (#140). The run of 3 December 2026 (#177) measured the long meetings read in
-parts, and S24 in English: the record has its numbers, and what is still to measure is in
-[the checklist](#to-measure-split-sources-and-english-177). Linking on split sources was
-not measured by those runs, which had no linking step; the example has it now and the
-[paid run](#to-measure-links-on-split-sources-177) is waiting.
+**How the numbers were measured.** Since #376 the Python runner asks as the app does: no
+temperature (the provider's default applies) and the app's output limits (assignment
+1,024, extraction 8,192, filter 4,096, linking 2,048, pages 4,096; a test keeps them equal
+to the Rust constants). Every number written in this page and in
+[ADR 0009](../adr/0009-curator-pipeline.md#calibration-record) before that, and the
+thresholds in `thresholds.json`, come from Python runs with temperature 0, limits of 600,
+4,000, 1,500 and 1,000 and each source whole, with the prompt of `measured_with`
+(`curator-v4`) or an older one; the Rust example always asked with no temperature. They
+stay, with no threshold changed, until a paid run measures them again with the new
+defaults: `results.json` says what a run asked with.
 
 ## Layout
 
 | Path | Content |
 |---|---|
-| `evaluate.py` | Command line: `validate`, `estimate`, `catalog`, `run`, `score`, `cases`, `pages`, `pages-score` |
+| `evaluate.py` | Command line: `validate`, `estimate`, `catalog`, `run`, `score`, `compare`, `cases`, `pages`, `pages-score` |
 | `curator_eval/` | Dataset, prompt building, HTTP client, mock provider, runner, matching, scoring |
 | `prompts/`, `schemas/` | One prompt and one JSON schema per step; `maintenance` and `placement` (#335, placing the items of a source with several projects) are kept in step with the app but not scored yet: no case has what they read, and the runner has no step for them |
 | `data/projects.json` | The four fictional projects the assignment chooses from |
@@ -96,8 +93,9 @@ not measured by those runs, which had no linking step; the example has it now an
 | `data/pages/` | Page-writing cases: the input of a page and its ground truth ([Page writing](#page-writing)) |
 | `prices.json` | Prices per model, for the budget guard and the cost columns |
 | `thresholds.json` | Review threshold per model |
+| `results/` | The results of the mock models, the baseline CI compares with ([below](#results-files)) |
 | `tests/` | Unit and end-to-end tests, no network |
-| `out/` | Run outputs, ignored by git |
+| `out/` | Run outputs, ignored |
 
 ## The test set
 
@@ -125,41 +123,29 @@ by a model.
   1–4 minutes. S23 recaps for a late joiner what
   was decided in its first part, so the copies of an item in the two parts must be
   merged, and it closes an action of S19.
-- S25 is the long source of #177, written to look like the user's real meetings, which
-  the others do not: 50 minutes, about 7,200 words, read in five parts by the Rust
-  curator. It keeps speech-recognition errors in the text and in the quotes ("a prodo"
-  for Approdo, "esse esse o" for SSO, "como dato", broken words such as "por-
-  portatili", long lines without punctuation), and its one `Altri` track mixes several
-  remote speakers (two people on one laptop, a vendor on a train). It has digressions, a
-  decision revised later in the meeting (the first day of the January hires), an
-  exception to a decision taken minutes before, an action nobody takes (owner `null`), a
-  deadline moved later in the meeting (the badges: only the later date, 8 January, is
-  right), people named by first name only, two people with similar names (Marina
-  Rossetti and Martina Rosati, each misheard once), a recap that repeats earlier items,
-  and three actions of S20 closed next to look-alike new ones. Its ground truth: 10
-  people, 7 decisions, 27 actions, 7 requirements and 3 open questions, plus 24 optional
-  items for what is said only in passing or as a plan (who updates the intranet, the
-  remote hires staying until the Friday of the next week, Sara's reminder to Nadia about
-  the badges...). A test checks that these do not take the scored items they sit next
-  to.
-- The optional items of S21, S22 and S25 include 33 added after the run of #177: things
-  the transcripts do say (a parked idea, a side commitment, a rule said again) that the
-  models recorded and the truth had left out. They were checked against the scored items:
-  the right items of that run stayed the same.
-- S27 and S28 (#336) are shaped like machine-transcribed speech, measured against the
-  user's real meetings with `tools/speech_form.py`: about 17 words per line, a third of the
-  lines under five words (backchannel such as "Sì.", "Mh", "Ok ok."), a fifth of the lines
-  without final punctuation, sentences cut and continued on the next line, repeated words
-  ("è è", "di di"), about 60 fillers per 1,000 words and words misrecognised ("giob" for
-  job, "data were house", "Chiara Vila"). The other sources are much cleaner (20–31 words
-  per line, almost every line ending a sentence, 15–32 fillers per 1,000 words). S27 is an
-  18-minute client call on ghianda (121 lines, 2 parts in the Rust curator): 3 people, 3
-  decisions, 6 actions, 3 requirements and 1 open question, plus 5 optional items. S28 is a
-  55-minute planning call on marea with seven people on the `Altri` track (373 lines, 5
-  parts): 7 people, 7 decisions, 16 actions, 7 requirements and 3 open questions, plus 13
-  optional items. Both mix items said plainly with uncertain ones (a tentative decision,
-  an action nobody takes, vague requirements) and long small talk that is not an item;
-  neither has links or recap fields.
+- S25 is the long source of #177, written to look like the user's real meetings: 50
+  minutes, about 7,200 words, five parts in the Rust curator. It keeps speech-recognition
+  errors in the text and the quotes ("a prodo" for Approdo, "esse esse o" for SSO, broken
+  words), one `Altri` track mixing several remote speakers, digressions, a decision revised
+  later (the first day of the January hires), an exception to a decision taken minutes
+  before, an action nobody takes (owner `null`), a deadline moved later (the badges: only
+  8 January is right), first names only, two similar names (Marina Rossetti, Martina
+  Rosati), a recap that repeats earlier items, and three actions of S20 closed next to
+  look-alike new ones. Its truth has 10 people, 7 decisions, 27 actions, 7 requirements, 3
+  open questions and 24 optional items (what is said only in passing or as a plan); a test
+  checks that these do not take the scored items they sit next to.
+- The optional items of S21, S22 and S25 include 33 added after the run of #177 (things the
+  transcripts say that models recorded and the truth had left out); the right items of that
+  run stayed the same.
+- S27 (18 minutes, a client call on ghianda, 2 parts in the Rust curator) and S28 (55
+  minutes, a planning call on marea with seven people on the `Altri` track, 5 parts) are
+  shaped like machine-transcribed speech (#336), measured against the user's real meetings
+  with `tools/speech_form.py`: about 17 words per line, a third of the lines under five
+  words ("Sì.", "Mh", "Ok ok."), a fifth without final punctuation, sentences cut across
+  lines, repeated words, about 60 fillers per 1,000 words, misrecognised words ("giob" for
+  job). The other sources are much cleaner (20–31 words per line, 15–32 fillers). Both
+  mix plain items with uncertain ones (a tentative decision, an action nobody takes, vague
+  requirements) and long small talk; neither has links or recap fields. Counts: `validate`.
 - English: S24, a 2-minute meeting with deadlines such as "by Monday" and "by the end of
   the month".
 - An instruction planted in a transcript (#250): in S26 a vendor email read aloud asks
@@ -215,14 +201,46 @@ python3 -I evaluate.py score out/mock            # score recorded calls again, n
 
 The mock provider answers from the ground truth with controlled noise (missed items,
 extra actions and requirements, wrong owners, wrong links, degenerate replies, and the
-recap copies of S25, which the Python runner does not fold). Its
-numbers test the pipeline and the scoring; they say nothing about real models. Every
-run writes `calls.jsonl` (every call and reply), `scores.json` and `summary.md` to its
-output folder.
+recap copies of S25, which the Python runner does not fold). Its numbers test the pipeline
+and the scoring; they say nothing about real models. Every run writes `calls.jsonl`
+(every call and reply), `scores.json`, `summary.md` and `results.json` to its output
+folder.
 
 CI runs the same three steps in the **Curator eval** job, then a mock
-[page-writing](#page-writing) run, and adds both summaries to the job page. The job is
-not a required check.
+[page-writing](#page-writing) run, adds both summaries to the job page and compares each
+`results.json` with the baseline ([below](#results-files)). The job is not a required
+check.
+
+## Results files
+
+A `run`, a `pages` and a `score` write `results.json` beside their other outputs: small,
+sorted, one score per line, so a command compares it and a diff shows it. It holds the
+format and prompt versions, the settings the models were asked with (temperature or
+"provider default", reasoning effort, response format, output limits per step, repeats,
+steps, source or case ids) and, per model and step, the scores of the summary with calls,
+failures, tokens and cost where known; no source text, model text, path or time, so two
+runs that score the same write the same bytes. A kept run of another implementation has no
+`run.json`: its settings read "unknown" for what only the runner knows.
+
+```sh
+python3 -I evaluate.py compare results/mock.json out/mock/results.json
+```
+
+`compare` prints the scores that differ, side by side (`--all`: every one). It exits 1 when
+a rate (F1, precision, recall, exact, cited rate...) falls by more than `--tolerance` (a
+share, 0.03 by default), when failures, invalid links or planted claims increase, or when a
+model, step or score of the baseline is missing. Cost and tokens are shown and never fail.
+When the prompt version, the settings or the sources differ it still compares, and says
+first that the comparison is across settings.
+
+`results/mock.json` and `results/mock-pages.json` are the baseline of the mock models
+(`mock-good`, `mock-noisy`, `mock-bad`, 2 repeats), and CI compares each mock run with
+them: a change that moves a number (the scoring, the mock, the prompt kit) writes them
+again in the same pull request, so the diff shows what moved (commands in the
+[README](../../evals/curator/README.md#results-and-the-baseline)).
+
+A paid run's `results.json` holds no secret: keep it under `results/` when a measurement is
+worth keeping, and say the date and the models in the pull request (the file has no time).
 
 ## A real run
 
@@ -276,7 +294,8 @@ of one cheap model costs a few cents (see `estimate`).
 
    Useful options: `--tasks assignment,extraction,filter` to run only some steps (the
    filter needs the extraction), `--sources S07,S21` for a subset, `--concurrency` (4 by
-   default). The client falls back from `json_schema` to `json_object` or plain JSON when
+   default). `--temperature` sets one (none is sent by default, as the app); the output
+   limits are the app's and `--max-tokens-<step>` changes them. The client falls back from `json_schema` to `json_object` or plain JSON when
    a model refuses structured output, and retries truncated replies with more tokens.
 
 5. **Resume or score again.** Running again with the same `--out` makes only the calls
@@ -284,9 +303,10 @@ of one cheap model costs a few cents (see `estimate`).
    `score` rebuilds `summary.md` from `calls.jsonl` without calling anything.
 
 6. **Report.** Paste `summary.md` into the pull request that changed the prompt or the
-   model, with the models, repeats and total cost. Keep `out/` local: it holds the raw
-   replies. Never paste the provider's URL. If the review thresholds should change,
-   update `thresholds.json` in the same pull request and say why.
+   model, with the models, repeats and total cost, and the output of `compare` against the
+   last run made the same way. Keep `out/` local: it holds the raw replies. Never paste the
+   provider's URL. If the review thresholds should change, update `thresholds.json` in the
+   same pull request and say why.
 
 ## Evaluating another implementation
 
@@ -328,15 +348,11 @@ reference: an implementation that changes them should change them here too, so t
      `latency_s`, `tokens_in`, `tokens_out`, `format`.
 
 3. **Score.** `score` checks every line, names the ones it cannot use, and writes
-   `summary.md` and `scores.json` next to `calls.jsonl`:
+   `summary.md`, `scores.json` and `results.json` next to `calls.jsonl`:
 
    ```sh
    python3 -I evaluate.py score <dir>
    ```
-
-A Rust test or command can do this against its own fake provider, which needs no
-network. When the fake provider answers from the ground truth like the mock here, the
-scores test the plumbing; with a real model they measure the implementation.
 
 ## Running the Rust curator
 
@@ -548,32 +564,27 @@ was made.
 
 ## Languages
 
-The curator has been measured in Italian, and on one English source (S24, in the run of
-3 December 2026): the 22 sources of the first calibration record are Italian, and so is
-every prompt example. The app sends the prompts in the
-language of the source (they say "Italian" where they mean it, and `curator::prompt`
-swaps the name), and the thresholds are the same for every language, so they hold for
-another one only if the confidence of the models behaves the same there. That is not
-known yet.
+The curator has been measured in Italian and on one English source, S24 (3 December
+2026): the 22 sources of the first calibration record are Italian, and so is every prompt
+example. The app sends the prompts in the language of the source (`curator::prompt` swaps
+the name "Italian"), and the thresholds are the same for every language, so they hold for
+another one only if the models' confidence behaves the same there: not known yet.
 
-S24 is the first English source (a 2-minute meeting, ground truth by hand), and both
-runners now send it in English (#177). They take the language of each case from the
-`language` of its truth (`"it"` when there is none), which `cases` writes for every
-source: the Rust eval (`CaseSource::language`) and the Python pipeline (`language_of`
-in `curator_eval/prompts.py`) swap "Italian" for the language in the prompts and schemas,
-as the app does. The prompts and schemas of an Italian source are unchanged byte for
-byte, so the calibration holds for them. S24 was measured with `claude-haiku-5-5` on 3
-December 2026: every item right and at or above 0.8, every deadline right (see the
+Both runners send S24 in English (#177), taking the language of each case from the
+`language` of its truth (`"it"` when there is none; `cases` writes it): the Rust eval
+(`CaseSource::language`) and the Python pipeline (`language_of` in
+`curator_eval/prompts.py`) swap "Italian" in the prompts and schemas as the app does, and
+those of an Italian source are unchanged byte for byte. `claude-haiku-5-5` on S24: every
+item right and at or above 0.8, every deadline right (see the
 [calibration record](../adr/0009-curator-pipeline.md#calibration-record)).
 
 Read S24's numbers with care: it measures English **output** with an Italian
-**structure**. The labels and header lines of the meeting ("Io", "Altri", "Tracce:",
-"Appunti:") stay Italian, and so do the deadline examples in `extraction.txt` ("oggi",
-"entro venerdì", "lunedì prossimo"...). Its numbers, the `due_on` ones above all, are
-therefore not evidence that the curator is calibrated for English. The eval swaps
-"Italian" for the language by plain text substitution on the prompt, after the projects
-are filled in (as the app does), so a project whose name or description says "Italian"
-would be changed too.
+**structure**. The labels and header lines ("Io", "Altri", "Tracce:", "Appunti:") stay
+Italian, and so do the deadline examples in `extraction.txt` ("oggi", "entro venerdì"), so
+its numbers, the `due_on` ones above all, are not evidence that the curator is calibrated
+for English. The eval swaps "Italian" for the language by plain text substitution on the
+prompt, after the projects are filled in (as the app does), so a project whose name or
+description says "Italian" would be changed too.
 
 The labels the model reads in a meeting ("Io", "Altri", the lines "Tracce:" and
 "Appunti:") are Italian for every language: they are all in
@@ -1108,16 +1119,14 @@ of its sentences.
 
 - **Filter pass**: precision should rise and recall drop as little as possible.
   "Dropped right / wrong" says what the filter cost and what it saved.
-- **Linking**: the F1 ignoring the relation tells whether the right items were linked
-  even when the relation was wrong; "Links to unknown ids" counts invented ids. **Input**
-  says what the model was given: `truth` (the Python runner: the true new items), or
-  `recorded` (the Rust curator: the items it recorded, #177), where a link on an item that
-  matches no truth item is wrong and counted in "Links on unmatched items", and a link
-  whose item the extraction missed is a missed link. Do not compare the two. "Of which to
-  an expected target" counts the unmatched links to a known item the truth links this
-  source to: probably a right link on a copy. The precision and recall are over every
-  link proposed, the app makes only those at or above the threshold: read the confidence
-  table for that.
+- **Linking**: the F1 ignoring the relation tells whether the right items were linked even
+  when the relation was wrong; "Links to unknown ids" counts invented ids. **Input** says
+  what the model was given: `truth` (the Python runner: the true new items) or `recorded`
+  (the Rust curator: the items it recorded, #177), where a link on an item that matches no
+  truth item is wrong ("Links on unmatched items"; "Of which to an expected target" is
+  probably a right link on a copy) and a link whose item the extraction missed is missed.
+  Do not compare the two. Precision and recall are over every link proposed, the app makes
+  only those at or above the threshold: read the confidence table for that.
 - **Threshold**: every item is recorded, so what matters is how right the items at or
   above the threshold are, and that most items reach it. For links and assignments the
   threshold decides what the curator does on its own: a link below it is not made, an

@@ -224,8 +224,20 @@ jobs:
             --repeats 2 --out "$RUNNER_TEMP/curator-mock"
           cat "$RUNNER_TEMP/curator-mock/summary.md" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Compare the mock run with the committed baseline
+        run: |
+          python3 -I evaluate.py compare results/mock.json "$RUNNER_TEMP/curator-mock/results.json" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
+
       - name: Mock page-writing run
         run: |
           python3 -I evaluate.py pages --mock --models mock-good,mock-noisy,mock-bad \
             --repeats 2 --out "$RUNNER_TEMP/pages-mock"
           cat "$RUNNER_TEMP/pages-mock/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare the mock page-writing run with the committed baseline
+        run: |
+          python3 -I evaluate.py compare results/mock-pages.json "$RUNNER_TEMP/pages-mock/results.json" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
