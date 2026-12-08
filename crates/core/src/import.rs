@@ -21,8 +21,9 @@
 //! read with [`crate::document::pdf`] in a child process started from the program the
 //! caller names (the app's own executable), so the text, the hash and the kept file all
 //! come from the same bytes even if the user's file changes meanwhile. Where each page
-//! starts is stored with the text; pages with no text (scanned ones) are counted in
-//! [`Imported::empty_pages`].
+//! starts is stored with the text. Scanned pages are read with the system's OCR where
+//! there is one; how many were ([`Imported::ocr_pages`]) and how many stayed with no text
+//! ([`Imported::empty_pages`]) is said in the import's result.
 //!
 //! A folder imports the Markdown, text, Word and PDF files inside it, subfolders included;
 //! other files in it are left alone without a message, since a folder of notes often
@@ -95,6 +96,8 @@ pub enum SkipReason {
     PdfDamaged,
     /// A PDF with no text in it, only images of pages (a scan).
     PdfNoText,
+    /// A PDF made only of scanned pages, on a computer with no OCR to read them.
+    PdfNoOcr,
     /// The PDF reader stopped without an answer: it crashed or ran out of memory.
     PdfReaderFailed,
     /// The PDF reader took longer than it may and was stopped.
@@ -121,6 +124,7 @@ impl SkipReason {
             SkipReason::Damaged => "damaged",
             SkipReason::PdfDamaged => "pdf_damaged",
             SkipReason::PdfNoText => "pdf_no_text",
+            SkipReason::PdfNoOcr => "pdf_no_ocr",
             SkipReason::PdfReaderFailed => "pdf_reader_failed",
             SkipReason::PdfTimedOut => "pdf_timed_out",
             SkipReason::Unreadable => "unreadable",
@@ -147,8 +151,10 @@ pub struct DocumentFile {
     /// Where each page starts in `text`, in characters, page 1 first; empty for a format
     /// without pages (Word).
     pub pages: Vec<usize>,
-    /// How many pages have no text in them (scanned pages of a PDF).
+    /// How many pages stayed with no text in them (a PDF's scans OCR could not read).
     pub empty_pages: usize,
+    /// How many pages had their text read with OCR from an image of the page (a PDF's).
+    pub ocr_pages: usize,
     pub format: &'static str,
     pub file_name: String,
     pub file_bytes: u64,
@@ -184,8 +190,10 @@ pub struct Imported {
     pub title: String,
     /// A note, or a document.
     pub kind: SourceKind,
-    /// How many pages of a PDF have no text in them, only images: the rest was imported.
+    /// How many pages of a PDF stayed with no text in them: the rest was imported.
     pub empty_pages: usize,
+    /// How many pages of a PDF were read with OCR from their image, and may have mistakes.
+    pub ocr_pages: usize,
 }
 
 /// A file that was skipped, and why.
@@ -381,6 +389,7 @@ fn document_file(
         text: String::new(),
         pages: Vec::new(),
         empty_pages: 0,
+        ocr_pages: 0,
         format,
         file_name: path
             .file_name()
@@ -425,7 +434,8 @@ fn pdf_skip_reason(err: ReadError) -> SkipReason {
         ReadError::Encrypted => SkipReason::Encrypted,
         ReadError::TooLarge => SkipReason::DocumentTooLarge,
         ReadError::TooLong => SkipReason::TooLong,
-        ReadError::NoText | ReadError::NoOcr => SkipReason::PdfNoText,
+        ReadError::NoText => SkipReason::PdfNoText,
+        ReadError::NoOcr => SkipReason::PdfNoOcr,
         ReadError::Unreadable => SkipReason::PdfReaderFailed,
         ReadError::TimedOut => SkipReason::PdfTimedOut,
     }
@@ -456,6 +466,7 @@ fn read_pdf_file(
             kept.file.text = read.text.text;
             kept.file.pages = read.pages;
             kept.file.empty_pages = read.empty_pages.len();
+            kept.file.ocr_pages = read.ocr_pages.len();
             Ok(Ok(ReadFile::Document(kept)))
         }
         Err(err) => {
@@ -679,16 +690,22 @@ fn import_with(
         }
         for ((path, file), stored) in read_paths.into_iter().zip(&read).zip(stored) {
             match stored? {
-                Some(source) => report.imported.push(Imported {
-                    path,
-                    id: source.id,
-                    title: source.title,
-                    kind: source.kind,
-                    empty_pages: match file {
-                        ReadFile::Document(document) => document.file.empty_pages,
-                        ReadFile::Note(_) => 0,
-                    },
-                }),
+                Some(source) => {
+                    let (empty_pages, ocr_pages) = match file {
+                        ReadFile::Document(document) => {
+                            (document.file.empty_pages, document.file.ocr_pages)
+                        }
+                        ReadFile::Note(_) => (0, 0),
+                    };
+                    report.imported.push(Imported {
+                        path,
+                        id: source.id,
+                        title: source.title,
+                        kind: source.kind,
+                        empty_pages,
+                        ocr_pages,
+                    });
+                }
                 None => skipped.push(Skipped {
                     path,
                     reason: SkipReason::Duplicate,

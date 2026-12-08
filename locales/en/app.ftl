@@ -505,8 +505,12 @@ import-skip-pdf_damaged = { $count ->
    *[other] { $files } are damaged, or aren't really PDFs.
 }
 import-skip-pdf_no_text = { $count ->
-    [one] { $files } has no text in it, only images of pages.
-   *[other] { $files } have no text in them, only images of pages.
+    [one] { $files } has no text in it that could be read, only images of pages.
+   *[other] { $files } have no text in them that could be read, only images of pages.
+}
+import-skip-pdf_no_ocr = { $count ->
+    [one] { $files } is made of scanned pages, and this computer has no text recognition to read them.
+   *[other] { $files } are made of scanned pages, and this computer has no text recognition to read them.
 }
 import-skip-pdf_reader_failed = { $count ->
     [one] { $files } can't be read: reading it stopped halfway, so the file may be damaged.
@@ -518,8 +522,12 @@ import-skip-pdf_timed_out = { $count ->
 }
 # After the import notice: a PDF imported with some pages that are only images (scans).
 import-empty-pages = { $count ->
-    [one] One page of “{ $title }” has no text in it, only an image: the rest was imported.
-   *[other] { $count } pages of “{ $title }” have no text in them, only images: the rest was imported.
+    [one] One page of “{ $title }” has no text that could be read: the rest was imported.
+   *[other] { $count } pages of “{ $title }” have no text that could be read: the rest was imported.
+}
+import-ocr-pages = { $count ->
+    [one] One page of “{ $title }” was read from its image, so its text may have mistakes.
+   *[other] { $count } pages of “{ $title }” were read from their image, so their text may have mistakes.
 }
 import-skip-unreadable = { $count ->
     [one] { $files } can't be read.

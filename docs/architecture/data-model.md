@@ -405,7 +405,8 @@ The file a document was read from (migration 0017).
 
 **Document page**: `version_id`, `page`, `char_start`: where each page of a PDF starts in
 the version's text, so a citation can say the page. Written at import with the text, one
-row per page of the file; a page with no text (a scanned page) starts at the blank line
+row per page of the file; a page read with OCR starts where its recognised text does, and
+a page with no text (a scan OCR did not read) starts at the blank line
 before the next page's text, so no passage is ever placed on it. A citation's page is the
 last page that starts at or before its `char_start`; it is computed when read, never
 stored with the evidence.

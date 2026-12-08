@@ -31,6 +31,7 @@ export const REASONS = allValues<SkipReason>()([
   'encrypted',
   'no_text',
   'pdf_no_text',
+  'pdf_no_ocr',
   'not_text',
   'too_large',
   'document_too_large',
@@ -77,8 +78,10 @@ export function importMessage(t: Translate, result: ImportResult): string {
   else if (others.length === 0)
     parts.push(t('import-done-one', { title: first.title, kind: first.kind }));
   else parts.push(t('import-done', { list: importedList(t, result), documents }));
-  // A PDF with some scanned pages arrived without their text: say which, and how many.
+  // A PDF with scanned pages: how many were read from their image, and how many have no text.
   for (const source of result.imported) {
+    if (source.ocrPages > 0)
+      parts.push(t('import-ocr-pages', { title: source.title, count: source.ocrPages }));
     if (source.emptyPages > 0)
       parts.push(t('import-empty-pages', { title: source.title, count: source.emptyPages }));
   }

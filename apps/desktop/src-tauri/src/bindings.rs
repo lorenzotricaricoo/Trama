@@ -185,6 +185,7 @@ pub(crate) mod unions {
             Damaged = "damaged",
             PdfDamaged = "pdf_damaged",
             PdfNoText = "pdf_no_text",
+            PdfNoOcr = "pdf_no_ocr",
             PdfReaderFailed = "pdf_reader_failed",
             PdfTimedOut = "pdf_timed_out",
             Unreadable = "unreadable",

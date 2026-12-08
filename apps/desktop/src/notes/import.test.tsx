@@ -54,7 +54,13 @@ fakeCore(
           };
           core.notes.push(note);
           const kind = name.endsWith('.docx') ? 'document' : 'note';
-          result.imported.push({ id: note.id, title: note.title, kind, emptyPages: 0 });
+          result.imported.push({
+            id: note.id,
+            title: note.title,
+            kind,
+            emptyPages: 0,
+            ocrPages: 0,
+          });
         }
         return Promise.resolve(result);
       }
@@ -156,14 +162,14 @@ describe('importMessage', () => {
   it('says how many notes arrived', () => {
     expect(
       importMessage(t, {
-        imported: [{ id: 'a', title: 'Piano Q3', kind: 'note', emptyPages: 0 }],
+        imported: [{ id: 'a', title: 'Piano Q3', kind: 'note', emptyPages: 0, ocrPages: 0 }],
         skipped: [],
       }),
     ).toBe('Imported “Piano Q3”.');
     const two: ImportResult = {
       imported: [
-        { id: 'a', title: 'a', kind: 'note', emptyPages: 0 },
-        { id: 'b', title: 'b', kind: 'document', emptyPages: 0 },
+        { id: 'a', title: 'a', kind: 'note', emptyPages: 0, ocrPages: 0 },
+        { id: 'b', title: 'b', kind: 'document', emptyPages: 0, ocrPages: 0 },
       ],
       skipped: [],
     };
@@ -238,14 +244,15 @@ describe('importMessage', () => {
     expect(importMessage(it_, result)).toContain('Grande.docx supera 50 MB.');
   });
 
-  it('says why a PDF was left out, and which pages arrived without text (#433)', () => {
+  it('says why a PDF was left out, and which pages were read from their image or have no text (#433)', () => {
     const result: ImportResult = {
       imported: [
-        { id: 'a', title: 'Bilancio', kind: 'document', emptyPages: 2 },
-        { id: 'b', title: 'Verbale', kind: 'document', emptyPages: 1 },
+        { id: 'a', title: 'Bilancio', kind: 'document', emptyPages: 2, ocrPages: 0 },
+        { id: 'b', title: 'Verbale', kind: 'document', emptyPages: 1, ocrPages: 3 },
       ],
       skipped: [
         { name: 'Scansione.pdf', reason: 'pdf_no_text' },
+        { name: 'Foto.pdf', reason: 'pdf_no_ocr' },
         { name: 'Rotto.pdf', reason: 'pdf_damaged' },
         { name: 'Strano.pdf', reason: 'pdf_reader_failed' },
         { name: 'Lento.pdf', reason: 'pdf_timed_out' },
@@ -253,15 +260,17 @@ describe('importMessage', () => {
     };
     // After the sentence of what arrived.
     expect(importMessage(t, result)).toContain(
-      '2 pages of “Bilancio” have no text in them, only images: the rest was imported. ' +
-        'One page of “Verbale” has no text in it, only an image: the rest was imported. ' +
-        'Scansione.pdf has no text in it, only images of pages. ' +
+      '2 pages of “Bilancio” have no text that could be read: the rest was imported. ' +
+        '3 pages of “Verbale” were read from their image, so their text may have mistakes. ' +
+        'One page of “Verbale” has no text that could be read: the rest was imported. ' +
+        'Scansione.pdf has no text in it that could be read, only images of pages. ' +
+        'Foto.pdf is made of scanned pages, and this computer has no text recognition to read them. ' +
         "Rotto.pdf is damaged, or isn't really a PDF. " +
         "Strano.pdf can't be read: reading it stopped halfway, so the file may be damaged. " +
         'Lento.pdf took too long to read and was left out.',
     );
     expect(importMessage(it_, result)).toContain(
-      'Scansione.pdf non contiene testo, solo immagini di pagine.',
+      'Scansione.pdf non contiene testo leggibile, solo immagini di pagine.',
     );
   });
 });

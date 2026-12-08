@@ -98,6 +98,10 @@ fn main() {
             "the_reader_reads_the_kept_copy",
             the_reader_reads_the_kept_copy,
         ),
+        (
+            "an_import_says_which_pages_were_read_from_their_image",
+            an_import_says_which_pages_were_read_from_their_image,
+        ),
         ("samples", samples),
     ];
     let mut failed = Vec::new();
@@ -661,13 +665,17 @@ fn a_pdf_that_cannot_be_read_says_why_and_leaves_no_copy() {
     let report = import(&mut library, &[scanned, cut, protected]);
     assert!(report.imported.is_empty());
     let reasons: Vec<SkipReason> = report.skipped.iter().map(|file| file.reason).collect();
+    // Blank scans: OCR finds nothing on them, or there is no OCR to read them with.
+    assert!(
+        matches!(reasons[0], SkipReason::PdfNoText | SkipReason::PdfNoOcr),
+        "{reasons:?}"
+    );
+    if cfg!(not(windows)) {
+        assert_eq!(reasons[0], SkipReason::PdfNoOcr);
+    }
     assert_eq!(
-        reasons,
-        [
-            SkipReason::PdfNoText,
-            SkipReason::PdfDamaged,
-            SkipReason::Encrypted
-        ]
+        reasons[1..],
+        [SkipReason::PdfDamaged, SkipReason::Encrypted]
     );
     assert_eq!(kept_folders(&library), 0);
 }
@@ -685,6 +693,28 @@ fn the_reader_reads_the_kept_copy() {
     let report = import(&mut library, &[path]);
     assert!(report.skipped.is_empty(), "{:?}", report.skipped);
     assert_eq!(report.imported.len(), 1);
+}
+
+/// `scanned.pdf` is a page of text and two scans: with OCR both scans are read from their
+/// image, without it they stay with no text, and either way the document is imported.
+fn an_import_says_which_pages_were_read_from_their_image() {
+    let ocr = ocr_here(&read(&fixture("scanned.pdf"), Limits::default()).unwrap());
+    let files = TempDir::new().unwrap();
+    let path = files.path().join("Allegati.pdf");
+    std::fs::copy(fixture("scanned.pdf"), &path).unwrap();
+    let dir = TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+
+    let report = import(&mut library, &[path]);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let imported = &report.imported[0];
+    if ocr {
+        assert_eq!((imported.ocr_pages, imported.empty_pages), (2, 0));
+    } else {
+        assert_eq!((imported.ocr_pages, imported.empty_pages), (0, 2));
+    }
+    let version = library.current_version(imported.id).unwrap().unwrap();
+    assert_eq!(library.document_pages(version.id).unwrap().len(), 3);
 }
 
 // ---- the samples' scores ----------------------------------------------------------------

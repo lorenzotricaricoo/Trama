@@ -447,8 +447,10 @@ pub struct ImportedNotePayload {
     /// `note` or `document`.
     #[cfg_attr(test, specta(type = trama_core::knowledge::views::unions::SourceKind))]
     pub kind: &'static str,
-    /// How many pages of a PDF have no text in them, only images; 0 for anything else.
+    /// How many pages of a PDF stayed with no text in them; 0 for anything else.
     pub empty_pages: u32,
+    /// How many pages of a PDF were read with OCR from their image; 0 for anything else.
+    pub ocr_pages: u32,
 }
 
 /// A file an import left out, by name, with the reason as a code the interface translates
@@ -488,6 +490,7 @@ fn import_payload(report: &ImportReport) -> ImportPayload {
                 title: note.title.clone(),
                 kind: note.kind.as_str(),
                 empty_pages: u32::try_from(note.empty_pages).unwrap_or(u32::MAX),
+                ocr_pages: u32::try_from(note.ocr_pages).unwrap_or(u32::MAX),
             })
             .collect(),
         skipped: report

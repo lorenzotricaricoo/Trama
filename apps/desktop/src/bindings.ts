@@ -1149,8 +1149,10 @@ export type ImportedNotePayload = {
 	title: string,
 	/**  `note` or `document`. */
 	kind: SourceKind,
-	/**  How many pages of a PDF have no text in them, only images; 0 for anything else. */
+	/**  How many pages of a PDF stayed with no text in them; 0 for anything else. */
 	emptyPages: number,
+	/**  How many pages of a PDF were read with OCR from their image; 0 for anything else. */
+	ocrPages: number,
 };
 
 /**  A microphone, as the frontend sees it. */
@@ -1986,7 +1988,7 @@ export type SegmentPayload = {
 };
 
 /**  Why a file was not imported (`trama_core::import::SkipReason`). */
-export type SkipReason = "unsupported" | "not_text" | "too_large" | "document_too_large" | "too_long" | "encrypted" | "no_text" | "damaged" | "pdf_damaged" | "pdf_no_text" | "pdf_reader_failed" | "pdf_timed_out" | "unreadable" | "duplicate" | "too_many";
+export type SkipReason = "unsupported" | "not_text" | "too_large" | "document_too_large" | "too_long" | "encrypted" | "no_text" | "damaged" | "pdf_damaged" | "pdf_no_text" | "pdf_no_ocr" | "pdf_reader_failed" | "pdf_timed_out" | "unreadable" | "duplicate" | "too_many";
 
 /**
  *  A file an import left out, by name, with the reason as a code the interface translates
