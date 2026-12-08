@@ -113,6 +113,14 @@ pub(crate) const MAX_MERGE_DEPTH: usize = 64;
 /// How long to wait for a busy database before failing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The size the write-ahead log is cut back to once its content is in the database. Left
+/// alone, the file stays as large as the largest burst of writes ever made it.
+const JOURNAL_SIZE_LIMIT: i64 = 32 * 1024 * 1024;
+
+/// What the header of a library's database says the file is: `TRAM`, as a number. A tool
+/// that looks at the file, or a later import, can tell it from any other SQLite database.
+pub const APPLICATION_ID: i32 = 0x5452_414D;
+
 /// Source of the current time, replaceable in tests.
 pub trait Clock: Send {
     /// UTC milliseconds since the Unix epoch.
@@ -281,7 +289,22 @@ impl Opened {
         conn.busy_timeout(BUSY_TIMEOUT)?;
         names::register(&conn)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        // A commit is on the disk when it returns: what was saved before a power cut or a
+        // crash of the system is still there. `NORMAL` kept the database whole but could
+        // lose the last commits, those the system had not written out yet. The price is
+        // one sync for each commit; Trama writes little, in short bursts.
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        // On macOS an ordinary sync leaves the data in the drive's own cache; this asks
+        // for the real one when the log is folded into the database, which is rare. (At
+        // every commit, `fullfsync`, it would cost far more: not set.) Elsewhere it does
+        // nothing.
+        conn.pragma_update(None, "checkpoint_fullfsync", true)?;
+        // What is deleted is overwritten with zeros, not left in the file's free pages
+        // for whoever reads the file. A setting of the connection, so it is set at each
+        // open. The words of the search index are not covered: SQLite keeps them until
+        // it merges that part of the index.
+        conn.pragma_update(None, "secure_delete", true)?;
+        conn.pragma_update(None, "journal_size_limit", JOURNAL_SIZE_LIMIT)?;
         // Migrations check foreign keys themselves once they are done, so a migration
         // can rebuild a table; normal operation enforces them on every statement.
         conn.pragma_update(None, "foreign_keys", false)?;
@@ -290,6 +313,11 @@ impl Opened {
         }
         migrations::migrate(&mut conn, migrations::MIGRATIONS)?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        // Written once: a library made before this had none.
+        let application: i32 = conn.pragma_query_value(None, "application_id", |row| row.get(0))?;
+        if application == 0 {
+            conn.pragma_update(None, "application_id", APPLICATION_ID)?;
+        }
         portable::ensure_library_id(&conn)?;
         let recovery = if recover {
             jobs::recover(&mut conn, now)?
@@ -652,6 +680,74 @@ mod tests {
         // A cut that falls on a space leaves none at the end.
         let words = format!("{} next", "è".repeat(MAX_TITLE_CHARS - 1));
         assert_eq!(title_line(&words), "è".repeat(MAX_TITLE_CHARS - 1));
+    }
+
+    /// A setting of the library's connection, as a number.
+    fn pragma(library: &Library, name: &str) -> i64 {
+        library
+            .conn
+            .pragma_query_value(None, name, |row| row.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_library_is_opened_to_keep_what_it_commits_and_to_erase_what_it_deletes() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open(dir.path()).unwrap();
+        let mode: String = library
+            .conn
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+        // 2 is FULL: a commit waits for the disk.
+        assert_eq!(pragma(&library, "synchronous"), 2);
+        assert_eq!(pragma(&library, "checkpoint_fullfsync"), 1);
+        assert_eq!(pragma(&library, "secure_delete"), 1);
+        assert_eq!(pragma(&library, "journal_size_limit"), JOURNAL_SIZE_LIMIT);
+    }
+
+    #[test]
+    fn the_file_says_it_is_a_library_also_when_it_was_made_before_it_did() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::open(dir.path()).unwrap();
+        assert_eq!(
+            pragma(&library, "application_id"),
+            i64::from(APPLICATION_ID)
+        );
+        // As an older Trama left it.
+        library
+            .conn
+            .pragma_update(None, "application_id", 0)
+            .unwrap();
+        drop(library);
+
+        let library = Library::open(dir.path()).unwrap();
+        assert_eq!(
+            pragma(&library, "application_id"),
+            i64::from(APPLICATION_ID)
+        );
+    }
+
+    #[test]
+    fn what_is_deleted_is_no_longer_in_the_file() {
+        const SECRET: &str = "a-sentence-nobody-should-find-again-7f3a";
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::open(dir.path()).unwrap();
+        library.set_setting("test.secret", SECRET).unwrap();
+        drop(library);
+        let database = dir.path().join(DATABASE_FILE);
+        let holds = |bytes: &[u8]| bytes.windows(SECRET.len()).any(|w| w == SECRET.as_bytes());
+        assert!(holds(&std::fs::read(&database).unwrap()));
+
+        let library = Library::open(dir.path()).unwrap();
+        library
+            .conn
+            .execute("DELETE FROM setting WHERE key = 'test.secret'", [])
+            .unwrap();
+        // Closing the last connection folds the log into the database and removes it.
+        drop(library);
+        assert!(!holds(&std::fs::read(&database).unwrap()));
+        assert!(!dir.path().join(format!("{DATABASE_FILE}-wal")).exists());
     }
 
     #[test]
