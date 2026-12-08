@@ -127,13 +127,18 @@ const ATLAS = project(NOW, { id: 'atlas', name: 'Atlas', icon: 'rocket-launch', 
 const ORION = project(NOW, { id: 'orion', name: 'Orion', icon: 'rocket-launch', color: 'pc4' });
 const VEGA = project(NOW, { id: 'vega', name: 'Vega', icon: 'rocket-launch', color: 'pc5' });
 
-function showSources(jobs: Job[] = [], projects: Project[] | null = null) {
+function showSources(
+  jobs: Job[] = [],
+  projects: Project[] | null = null,
+  kind?: 'meeting' | 'note',
+) {
   const user = userEvent.setup();
   const onOpenMeeting = vi.fn();
   const onOpenNote = vi.fn();
   render(
     <I18nProvider locale="en">
       <SourcesScreen
+        kind={kind}
         jobs={jobs}
         onOpenMeeting={onOpenMeeting}
         onOpenNote={onOpenNote}
@@ -169,6 +174,13 @@ describe('Sources', () => {
     );
     await user.dblClick(screen.getByRole('row', { name: 'Ideas for the launch' }));
     expect(onOpenNote).toHaveBeenCalledWith('n1');
+  });
+
+  it('opens on the meetings from Home’s count of the week’s meetings (#387)', async () => {
+    showSources([], null, 'meeting');
+    await screen.findByRole('grid', { name: 'Sources' });
+    expect(screen.getByRole('radio', { name: /^Meetings\s*\d+$/ })).toBeChecked();
+    expect(commands('list_sources').at(-1)?.args.kind).toBe('meeting');
   });
 
   it('finds the words said in a meeting and opens it at that minute', async () => {

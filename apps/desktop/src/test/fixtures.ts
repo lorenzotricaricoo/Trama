@@ -1,5 +1,29 @@
-import type { PersonRow, Project, ProjectRow } from '../knowledge/api';
+import type { Job } from '../jobs/useJobs';
+import type { Item, PersonRow, Project, ProjectRow } from '../knowledge/api';
 import type { SourceRow } from '../notes/api';
+
+/** An item created `at`, as the core sends it: open, confident, with no project, owner, date or quote. */
+export function item(at: number, fields: Partial<Item> & Pick<Item, 'id' | 'kind' | 'text'>): Item {
+  return {
+    state: 'open',
+    projectId: null,
+    ownerId: null,
+    dueOn: null,
+    decidedOn: null,
+    closedBy: null,
+    createdAt: at,
+    citations: [],
+    confident: true,
+    ...fields,
+  };
+}
+
+/** A background job that failed with `errorCode`, on its first attempt. */
+export function failedJob(
+  fields: Partial<Job> & Pick<Job, 'id' | 'kind' | 'targetId' | 'errorCode'>,
+): Job {
+  return { state: 'failed', attempts: 1, maxAttempts: 3, progress: null, ...fields };
+}
 
 /**
  * A row of the Sources list that took place `at` and was not edited since: a ready meeting or

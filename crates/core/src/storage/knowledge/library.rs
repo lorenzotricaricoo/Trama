@@ -514,6 +514,28 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// [`Library::items_from_source`] for several sources in one statement (Home's latest
+    /// meetings, #387): each item with the source it was first said in, oldest first; an
+    /// item first said in two of them comes once for each.
+    pub fn items_from_sources(&self, source_ids: &[Id]) -> Result<Vec<(Id, Item)>> {
+        if source_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let columns = prefixed(ITEM_COLUMNS, "i");
+        let source_column = ITEM_COLUMNS.split(", ").count();
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT DISTINCT {columns}, v.source_id FROM item i
+             {}
+               AND i.removed_at IS NULL AND i.merged_into_id IS NULL
+             ORDER BY i.created_at, i.id, v.source_id",
+            source_changes::opened_in_sources()
+        ))?;
+        let rows = stmt.query_map([super::super::id_list(source_ids)], |row| {
+            Ok((id_column(row, source_column)?, item_row(row)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Items first said in a version of this source whose creation the user undid (or
     /// that went with an assignment they undid): the curator does not bring them back.
     /// Items the curator took back itself (the source no longer said them) are not

@@ -214,6 +214,33 @@ home-sum-doubts = { $count ->
     [one] doubt to resolve
    *[other] doubts to resolve
 }
+# The band at the top of Home (#387): what is late or due this week, the curator's question
+# that waits, the work that failed. Shown only when it has something.
+home-needs = Needs you
+home-needs-actions = My actions
+# Under the actions the band lists, the others due: it opens the Actions screen.
+home-needs-more = { $count ->
+    [one] and 1 more
+   *[other] and { $count } more
+}
+home-needs-doubt = { $count ->
+    [one] The curator has a question
+   *[other] The curator has { $count } questions
+}
+# Beside it, the source of the first question.
+home-needs-doubt-source = about { $source }
+# Under a meeting of the latest, what the curator found in it.
+home-meeting-decisions = { $count ->
+    [one] 1 decision
+   *[other] { $count } decisions
+}
+home-meeting-actions = { $count ->
+    [one] 1 action
+   *[other] { $count } actions
+}
+# Beside Undo on a change of the curator: opens where it read it.
+home-change-source = Source
+home-change-source-label = Open where the curator read it: { $source }
 home-doubts = Curator's doubts
 home-doubts-waiting = { $count } waiting
 home-doubts-skipped = { $count } skipped

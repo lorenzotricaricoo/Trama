@@ -35,6 +35,7 @@ function nav(overrides: Partial<Navigation>): Navigation {
     focusItemId: undefined,
     settingsSection: undefined,
     actionsWhose: undefined,
+    sourcesKind: undefined,
     entry: 1,
     direction: 'down',
     canGoBack: true,

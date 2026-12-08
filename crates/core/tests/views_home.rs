@@ -3,11 +3,13 @@
 
 mod common;
 
-use common::knowledge::{create, fields};
+use common::knowledge::{create, fields, said};
 use serde_json::json;
 
-use trama_core::knowledge::views::history::HistoryEntry;
-use trama_core::knowledge::views::home::{HOME_UNCERTAIN_LISTED, NEWS_WINDOW_MS, home};
+use trama_core::knowledge::views::home::{
+    HOME_UNCERTAIN_LISTED, HomeChange, MeetingOutcome, NEWS_WINDOW_MS, home,
+};
+use trama_core::knowledge::views::search::ItemPlace;
 use trama_core::storage::{
     Actor, EvidenceRole, Fields, Id, Library, NewChange, NewEvidence, NewSegment, Role, TargetKind,
 };
@@ -96,8 +98,8 @@ fn home_counts_lists_the_curators_changes_and_the_active_projects() {
     assert_eq!(page.open_actions, 1);
     // The user's own changes are not the curator's.
     assert_eq!(page.changes.len(), 2);
-    assert_eq!(page.changes[0].subject, "Send the keys");
-    assert_eq!(page.changes[0].actor, "curator");
+    assert_eq!(page.changes[0].entry.subject, "Send the keys");
+    assert_eq!(page.changes[0].entry.actor, "curator");
     assert_eq!(page.projects.len(), 1);
     assert_eq!(page.projects[0].project.name, "Atlas");
     assert_eq!(page.projects[0].news, 2);
@@ -147,8 +149,10 @@ fn home_counts_the_confident_items_and_folds_the_changes_about_the_others() {
 
     let page = home(&library, 0, now).unwrap();
     assert_eq!(page.open_actions, 1);
-    let subjects = |list: &[HistoryEntry]| -> Vec<String> {
-        list.iter().map(|entry| entry.subject.clone()).collect()
+    let subjects = |list: &[HomeChange]| -> Vec<String> {
+        list.iter()
+            .map(|change| change.entry.subject.clone())
+            .collect()
     };
     assert_eq!(subjects(&page.changes), ["Send the keys"]);
     assert_eq!(
@@ -191,11 +195,15 @@ fn a_burst_of_less_certain_items_keeps_the_confident_changes_and_their_true_coun
     let now = library.now();
 
     let page = home(&library, 0, now).unwrap();
-    let subjects: Vec<String> = page.changes.iter().map(|e| e.subject.clone()).collect();
+    let subjects: Vec<String> = page
+        .changes
+        .iter()
+        .map(|e| e.entry.subject.clone())
+        .collect();
     assert_eq!(subjects, ["Sure 2", "Sure 1", "Sure 0"]);
     assert_eq!(page.uncertain_count, 120);
     assert_eq!(page.uncertain_changes.len(), HOME_UNCERTAIN_LISTED);
-    assert_eq!(page.uncertain_changes[0].subject, "Maybe 119");
+    assert_eq!(page.uncertain_changes[0].entry.subject, "Maybe 119");
 }
 
 #[test]
@@ -241,4 +249,126 @@ fn recent_people_are_those_mentioned_last_with_the_minute() {
     let page = home(&library, 0, library.now()).unwrap();
     assert_eq!(page.people.len(), 1);
     assert_eq!(page.people[0].source.id, first.to_string());
+}
+
+/// #387: each change opens the page that shows what it is about, the item highlighted
+/// there; nothing when no page shows it.
+#[test]
+fn each_change_opens_the_page_of_what_it_is_about() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+    let atlas = create(
+        &mut library,
+        Actor::User,
+        TargetKind::Project,
+        json!({"name": "Atlas"}),
+    );
+    let giulia = create(
+        &mut library,
+        Actor::Curator,
+        TargetKind::Person,
+        json!({"name": "Giulia"}),
+    );
+    let decision = create(
+        &mut library,
+        Actor::Curator,
+        TargetKind::Item,
+        json!({"kind": "decision", "text": "Use the SSO", "project_id": atlas.to_string()}),
+    );
+    create(
+        &mut library,
+        Actor::Curator,
+        TargetKind::Item,
+        json!({"kind": "action", "text": "Send the keys", "owner_id": giulia.to_string()}),
+    );
+    create(
+        &mut library,
+        Actor::Curator,
+        TargetKind::Item,
+        json!({"kind": "decision", "text": "Nowhere to go"}),
+    );
+    let hermes = create(
+        &mut library,
+        Actor::Curator,
+        TargetKind::Project,
+        json!({"name": "Hermes"}),
+    );
+
+    let page = home(&library, 0, library.now()).unwrap();
+    let change = |subject: &str| -> HomeChange {
+        page.changes
+            .iter()
+            .find(|change| change.entry.subject == subject)
+            .unwrap_or_else(|| panic!("a change about {subject}"))
+            .clone()
+    };
+    let project = |id: Id| Some(ItemPlace::Project { id: id.to_string() });
+    let person = |id: Id| Some(ItemPlace::Person { id: id.to_string() });
+    assert_eq!(change("Use the SSO").opens, project(atlas));
+    assert_eq!(change("Use the SSO").entry.target_id, decision.to_string());
+    assert_eq!(change("Send the keys").opens, person(giulia));
+    assert_eq!(change("Nowhere to go").opens, None);
+    assert_eq!(change("Hermes").opens, project(hermes));
+    assert_eq!(change("Giulia").opens, person(giulia));
+
+    // Removed, the item is on no page: its change opens nothing.
+    library
+        .apply_change(NewChange::remove(Actor::User, TargetKind::Item, decision))
+        .unwrap();
+    let page = home(&library, 0, library.now()).unwrap();
+    let removed = page
+        .changes
+        .iter()
+        .find(|change| change.entry.subject == "Use the SSO")
+        .unwrap();
+    assert_eq!(removed.opens, None);
+}
+
+/// #387: the latest meetings say what came out of them, the less certain items counted
+/// apart (#336); a meeting the curator found nothing in is not listed.
+#[test]
+fn the_latest_meetings_count_their_decisions_and_actions() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut library = Library::open(dir.path()).unwrap();
+    let kickoff = meeting(&mut library, &["We use the SSO", "Giulia sends the keys"]);
+    let version = library.current_version(kickoff).unwrap().unwrap();
+    let run = library
+        .start_curation(version.id, None, "claude-haiku-5-5", "test")
+        .unwrap()
+        .id;
+    let quiet = meeting(&mut library, &["Small talk"]);
+    let mut found = |kind: &str, text: &str, confidence: f64, line: usize| {
+        let evidence = said(&library, &version, line, EvidenceRole::Opened);
+        library
+            .apply_change(
+                NewChange::create(
+                    Actor::Curator,
+                    TargetKind::Item,
+                    fields(json!({"kind": kind, "text": text})),
+                )
+                .from_curation(run, confidence)
+                .with_evidence(vec![evidence]),
+            )
+            .unwrap();
+    };
+    found("decision", "Use the SSO", 0.95, 0);
+    found("action", "Send the keys", 0.95, 1);
+    found("action", "Maybe call the vendor", 0.4, 1);
+    found("open_question", "Who pays?", 0.95, 0);
+
+    let page = home(&library, 0, library.now()).unwrap();
+    assert_eq!(
+        page.meetings,
+        [MeetingOutcome {
+            source_id: kickoff.to_string(),
+            decisions: 1,
+            actions: 1,
+            less_certain: 1,
+        }]
+    );
+    assert!(
+        page.meetings
+            .iter()
+            .all(|outcome| outcome.source_id != quiet.to_string())
+    );
 }

@@ -5,6 +5,7 @@ import { ProjectsScreen } from '../knowledge/ProjectsScreen';
 import type { Projects } from '../knowledge/useProjects';
 import type { SourceRow } from '../notes/api';
 import type { Step } from '../onboarding/steps';
+import type { ItemPlace } from '../knowledge/api';
 import type { ItemHit } from '../search/api';
 import type { Navigation, ScreenId } from '../shell/navigation';
 import type { ShowNotice } from '../shell/Notice';
@@ -47,9 +48,20 @@ export function citationOpener(nav: Navigation): OpenCitation {
  * owner's page, else at its quote in the source it was found in.
  */
 export function itemOpener(nav: Navigation, openCitation: OpenCitation): (hit: ItemHit) => void {
-  return ({ item, opens }) => {
-    if (opens.page === 'project') nav.navigate('project', opens.id, { itemId: item.id });
-    else if (opens.page === 'person') nav.navigate('people', opens.id, { itemId: item.id });
+  const open = placeOpener(nav, openCitation);
+  return ({ item, opens }) => open(opens, item.id);
+}
+
+/**
+ * Opens a page where the core says something is shown: a project's or a person's, at the
+ * item highlighted when there is one (the command bar, Home's changes, #387), else a
+ * source at the quote.
+ */
+function placeOpener(nav: Navigation, openCitation: OpenCitation) {
+  return (opens: ItemPlace, itemId?: string) => {
+    const at = itemId === undefined ? undefined : { itemId };
+    if (opens.page === 'project') nav.navigate('project', opens.id, at);
+    else if (opens.page === 'person') nav.navigate('people', opens.id, at);
     else openCitation(opens.citation, opens.source);
   };
 }
@@ -116,11 +128,15 @@ export function Screen({
           onPeople={() => nav.navigate('people')}
           onDoubts={() => nav.navigate('doubts')}
           onActions={() => nav.navigate('actions', undefined, { whose: 'everyone' })}
+          onMyActions={() => nav.navigate('actions', undefined, { whose: 'mine' })}
+          onMeetings={() => nav.navigate('sources', undefined, { kind: 'meeting' })}
+          onOpenPage={placeOpener(nav, citationOpener(nav))}
         />
       );
     case 'sources':
       return (
         <SourcesScreen
+          kind={nav.sourcesKind}
           jobs={jobs}
           onOpenNote={(noteId) => nav.navigate('note', noteId)}
           onOpenMeeting={(meetingId, atMs) => nav.navigate('meeting', meetingId, atMs)}

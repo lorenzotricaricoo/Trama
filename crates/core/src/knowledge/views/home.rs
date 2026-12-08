@@ -1,19 +1,21 @@
 //! The knowledge tiles of Home (#85): the counts in the header, the curator's latest
-//! changes with *Undo*, the active projects and the people seen most recently. Counts are
-//! of confident items (ADR 0010). The latest meetings and notes come from the Sources
-//! list, the doubts from the Doubts queue.
+//! changes with *Undo* and the page each opens (#387), what came out of the latest
+//! meetings (#387), the active projects and the people seen most recently. Counts are of
+//! confident items (ADR 0010). The latest meetings and notes come from the Sources list,
+//! the doubts from the Doubts queue, the user's actions from the Actions read model.
 
 use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
 use super::history::{HistoryEntry, entries};
+use super::search::{ItemPlace, page_of};
 use super::{
     CitationView, Citations, Directory, PersonView, ProjectView, SourceRow, confident_items,
 };
 use crate::storage::{
-    Actor, Change, Id, ItemFilter, ItemKind, ItemState, Library, Result, SourceKind, TargetKind,
-    Timestamp, compare_names,
+    Actor, Change, Id, Item, ItemFilter, ItemKind, ItemState, Library, Result, Source, SourceKind,
+    TargetKind, Timestamp, compare_names,
 };
 
 /// Curator's changes Home lists, besides those about less certain items.
@@ -28,6 +30,8 @@ pub const HOME_UNCERTAIN_LISTED: usize = 100;
 pub const HOME_PROJECTS: usize = 5;
 /// People Home lists.
 pub const HOME_PEOPLE: usize = 4;
+/// Latest meetings whose outcome Home reads: the rows of its *Latest meetings* tile.
+pub const HOME_MEETINGS: usize = 6;
 /// Meetings read to count those of this week: more than anyone holds in a week.
 const WEEK_MEETINGS_READ: u32 = 500;
 /// How far back a project's changes count as news.
@@ -45,6 +49,38 @@ pub struct HomeProject {
     /// The curator's changes to its page in the last seven days that are in place, but
     /// those about less certain items.
     pub news: u32,
+}
+
+/// A change of the *Curator's changes* tile, with the page that opening it shows (#387).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct HomeChange {
+    #[serde(flatten)]
+    pub entry: HistoryEntry,
+    /// The page that shows what the change is about: for an item, the page that lists it
+    /// ([`page_of`]: its project's, or its owner's), where it is highlighted; for a project
+    /// or a person, their page. Never a source: the entry's `citation` and `source` say
+    /// where the curator read it. `None` when no page shows it (an item removed, merged or
+    /// listed nowhere, a note, an assignment).
+    pub opens: Option<ItemPlace>,
+}
+
+/// What the curator found in one of the latest meetings (#387): the decisions and the
+/// actions first said in it, in place (not removed or merged), whatever their state now.
+/// Only meetings where it found some are listed.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingOutcome {
+    pub source_id: String,
+    /// The confident decisions (ADR 0010).
+    pub decisions: u32,
+    /// The confident actions.
+    pub actions: u32,
+    /// The decisions and actions that are not confident (#336), shown beside the others
+    /// when above zero.
+    pub less_certain: u32,
 }
 
 /// A person of the *Recent people* tile, with where they were last mentioned.
@@ -72,13 +108,16 @@ pub struct Home {
     pub less_certain_open_actions: u32,
     /// The curator's latest changes in place, newest first, but those about an item that
     /// is not confident.
-    pub changes: Vec<HistoryEntry>,
+    pub changes: Vec<HomeChange>,
     /// The curator's changes about items that are not confident, made since the oldest
     /// of `changes` (since the start, when it has fewer than the tile lists), newest
     /// first, at most [`HOME_UNCERTAIN_LISTED`]: the tile folds them under the others.
-    pub uncertain_changes: Vec<HistoryEntry>,
+    pub uncertain_changes: Vec<HomeChange>,
     /// How many there are, those not listed included.
     pub uncertain_count: u32,
+    /// What came out of the latest [`HOME_MEETINGS`] meetings, newest first, those the
+    /// curator found decisions or actions in.
+    pub meetings: Vec<MeetingOutcome>,
     /// Projects not archived, the most recently active first.
     pub projects: Vec<HomeProject>,
     /// People other than the user, the most recently mentioned first.
@@ -108,10 +147,101 @@ fn is_about(uncertain: &HashSet<Id>, change: &Change) -> bool {
     change.target_kind == TargetKind::Item && uncertain.contains(&change.target_id)
 }
 
-fn projects(library: &Library, now: Timestamp) -> Result<Vec<HomeProject>> {
+/// The items these changes are about, read in one statement.
+fn changed_items<'c>(
+    library: &Library,
+    changes: impl IntoIterator<Item = &'c Change>,
+) -> Result<HashMap<Id, Item>> {
+    let ids: Vec<Id> = changes
+        .into_iter()
+        .filter(|change| change.target_kind == TargetKind::Item)
+        .map(|change| change.target_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    Ok(library
+        .items_by_ids(&ids)?
+        .into_iter()
+        .map(|item| (item.id, item))
+        .collect())
+}
+
+/// The changes as Home lists them, each with the page it opens; `items` holds the items
+/// they are about ([`changed_items`]).
+fn home_changes(
+    library: &Library,
+    directory: &Directory,
+    items: &HashMap<Id, Item>,
+    changes: &[Change],
+) -> Result<Vec<HomeChange>> {
+    let opens = |change: &Change| match change.target_kind {
+        TargetKind::Item => items
+            .get(&change.target_id)
+            .filter(|item| item.removed_at.is_none() && item.merged_into_id.is_none())
+            .and_then(|item| page_of(directory, item)),
+        TargetKind::Project => {
+            directory
+                .live_project(change.target_id)
+                .map(|project| ItemPlace::Project {
+                    id: project.id.to_string(),
+                })
+        }
+        TargetKind::Person => {
+            directory
+                .live_person(change.target_id)
+                .map(|person| ItemPlace::Person {
+                    id: person.id.to_string(),
+                })
+        }
+        TargetKind::Assignment | TargetKind::CuratorNote => None,
+    };
+    Ok(changes
+        .iter()
+        .zip(entries(library, changes)?)
+        .map(|(change, entry)| HomeChange {
+            entry,
+            opens: opens(change),
+        })
+        .collect())
+}
+
+/// What came out of each of these meetings, those with something, in their order; read in
+/// the same few statements however many there are.
+fn meeting_outcomes(library: &Library, meetings: &[Source]) -> Result<Vec<MeetingOutcome>> {
+    let ids: Vec<Id> = meetings.iter().map(|meeting| meeting.id).collect();
+    let found: Vec<(Id, Item)> = library
+        .items_from_sources(&ids)?
+        .into_iter()
+        .filter(|(_, item)| matches!(item.kind, ItemKind::Decision | ItemKind::Action))
+        .collect();
+    let confident = confident_items(library, found.iter().map(|(_, item)| item))?;
+    let mut outcomes = Vec::new();
+    for meeting in meetings {
+        let mut outcome = MeetingOutcome {
+            source_id: meeting.id.to_string(),
+            decisions: 0,
+            actions: 0,
+            less_certain: 0,
+        };
+        for (_, item) in found.iter().filter(|(source, _)| *source == meeting.id) {
+            if !confident.contains(&item.id) {
+                outcome.less_certain += 1;
+            } else if item.kind == ItemKind::Decision {
+                outcome.decisions += 1;
+            } else {
+                outcome.actions += 1;
+            }
+        }
+        if outcome.decisions + outcome.actions + outcome.less_certain > 0 {
+            outcomes.push(outcome);
+        }
+    }
+    Ok(outcomes)
+}
+
+fn projects(library: &Library, directory: &Directory, now: Timestamp) -> Result<Vec<HomeProject>> {
     let latest_change = library.projects_latest_change()?;
     // `assigned_sources` is the most recent first: the first of each project is its latest.
-    let directory = Directory::read(library)?;
     let mut latest_source: HashMap<Id, Timestamp> = HashMap::new();
     for assigned in library.assigned_sources()? {
         latest_source
@@ -151,8 +281,7 @@ fn projects(library: &Library, now: Timestamp) -> Result<Vec<HomeProject>> {
     Ok(rows)
 }
 
-fn people(library: &Library) -> Result<Vec<HomePerson>> {
-    let directory = Directory::read(library)?;
+fn people(library: &Library, directory: &Directory) -> Result<Vec<HomePerson>> {
     let quotes = library.mentions()?;
     let mut citations = Citations::new();
     citations.read(library, &quotes)?;
@@ -217,8 +346,8 @@ fn people(library: &Library) -> Result<Vec<HomePerson>> {
 /// What the knowledge tiles of Home show, with the week starting at `week_start` and the
 /// news counted back from `now`.
 pub fn home(library: &Library, week_start: Timestamp, now: Timestamp) -> Result<Home> {
-    let meetings_this_week = library
-        .list_sources(Some(SourceKind::Meeting), None, WEEK_MEETINGS_READ)?
+    let meetings = library.list_sources(Some(SourceKind::Meeting), None, WEEK_MEETINGS_READ)?;
+    let meetings_this_week = meetings
         .iter()
         .take_while(|source| source.occurred_at >= week_start)
         .count() as u32;
@@ -259,14 +388,18 @@ pub fn home(library: &Library, week_start: Timestamp, now: Timestamp) -> Result<
         }
         offset += read;
     }
+    // One directory for every tile, and the items of every change listed.
+    let directory = Directory::read(library)?;
+    let items = changed_items(library, sure.iter().chain(&unsure))?;
     Ok(Home {
         meetings_this_week,
         open_actions,
         less_certain_open_actions,
-        changes: entries(library, &sure)?,
-        uncertain_changes: entries(library, &unsure)?,
+        changes: home_changes(library, &directory, &items, &sure)?,
+        uncertain_changes: home_changes(library, &directory, &items, &unsure)?,
         uncertain_count: unsure_count,
-        projects: projects(library, now)?,
-        people: people(library)?,
+        meetings: meeting_outcomes(library, &meetings[..meetings.len().min(HOME_MEETINGS)])?,
+        projects: projects(library, &directory, now)?,
+        people: people(library, &directory)?,
     })
 }
