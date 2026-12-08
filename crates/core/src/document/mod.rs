@@ -10,7 +10,10 @@
 //! This module only reads. What a document is in the library (a source of its own kind,
 //! #433) is the storage's business.
 
+use std::time::Duration;
+
 pub mod docx;
+pub mod pdf;
 
 /// The text read from a document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +67,11 @@ pub enum ReadError {
     TooLong,
     /// The file holds no text (for example only images).
     NoText,
+    /// The reader stopped without an answer: it crashed, ran out of memory or gave an
+    /// answer it should not have. Only a reader in a child process ([`pdf`]) can say it.
+    Unreadable,
+    /// The reader did not finish within [`Limits::deadline`] and was stopped.
+    TimedOut,
 }
 
 impl ReadError {
@@ -75,7 +83,24 @@ impl ReadError {
             ReadError::TooLarge => "too_large",
             ReadError::TooLong => "too_long",
             ReadError::NoText => "no_text",
+            ReadError::Unreadable => "unreadable",
+            ReadError::TimedOut => "timed_out",
         }
+    }
+
+    /// The error whose code is `code`, as [`ReadError::as_str`] writes it.
+    pub fn from_code(code: &str) -> Option<Self> {
+        [
+            ReadError::Damaged,
+            ReadError::Encrypted,
+            ReadError::TooLarge,
+            ReadError::TooLong,
+            ReadError::NoText,
+            ReadError::Unreadable,
+            ReadError::TimedOut,
+        ]
+        .into_iter()
+        .find(|error| error.as_str() == code)
     }
 }
 
@@ -90,6 +115,14 @@ pub struct Limits {
     pub max_entries: usize,
     /// Most characters of text produced: about 400 pages of prose.
     pub max_chars: usize,
+    /// Largest file read at all (PDF).
+    pub max_file_bytes: u64,
+    /// Most pages read (PDF).
+    pub max_pages: usize,
+    /// Most memory the reader's child process may use (PDF).
+    pub max_memory_bytes: u64,
+    /// Longest a reader's child process may take before it is stopped (PDF).
+    pub deadline: Duration,
 }
 
 impl Default for Limits {
@@ -98,6 +131,12 @@ impl Default for Limits {
             max_part_bytes: 64 * 1024 * 1024,
             max_entries: 10_000,
             max_chars: 1_200_000,
+            max_file_bytes: 50 * 1024 * 1024,
+            max_pages: 400,
+            // The spike read 160 pages in a quarter of a second and under 20 MB: these
+            // leave room for a slow computer and a heavy file, and still stop a loop.
+            max_memory_bytes: 1024 * 1024 * 1024,
+            deadline: Duration::from_secs(30),
         }
     }
 }

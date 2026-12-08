@@ -1,0 +1,518 @@
+//! The PDF reader with real child processes (`document::pdf`).
+//!
+//! This test binary is its own child: started with the reader's flag it calls
+//! `run_child_if_asked`, as the app's `main` does, so the tests read files exactly as the
+//! app will. A few file names make the child misbehave instead (hang, flood its output,
+//! crash, eat memory), to check what the parent makes of it. It has its own small runner
+//! (`harness = false` in `Cargo.toml`), because the default one would write its own lines
+//! on the child's standard output.
+//!
+//! The samples' scores: `TRAMA_PDF_SAMPLES=<folder> cargo test -p trama-core --test
+//! pdf_child` reads every `<name>.pdf` of the folder that has a `<name>.txt` beside it (the
+//! expected text, pages separated by a form feed) and prints how much of it came out.
+
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use tempfile::TempDir;
+use trama_core::document::pdf::{self, CHILD_FLAG, PdfText};
+use trama_core::document::{Limits, ReadError};
+use unicode_normalization::UnicodeNormalization;
+
+fn main() {
+    if let Some(code) = misbehave() {
+        std::process::exit(code);
+    }
+    if let Some(code) = pdf::run_child_if_asked() {
+        std::process::exit(code);
+    }
+    let filters: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|arg| !arg.starts_with('-'))
+        .collect();
+    let tests: &[(&str, fn())] = &[
+        (
+            "text_is_read_page_by_page_with_its_accents",
+            text_is_read_page_by_page_with_its_accents,
+        ),
+        (
+            "an_owner_password_alone_is_read",
+            an_owner_password_alone_is_read,
+        ),
+        ("a_user_password_is_encrypted", a_user_password_is_encrypted),
+        ("image_only_pages_are_no_text", image_only_pages_are_no_text),
+        ("a_truncated_file_is_damaged", a_truncated_file_is_damaged),
+        ("random_bytes_are_damaged", random_bytes_are_damaged),
+        (
+            "a_page_tree_that_contains_itself_is_contained",
+            a_page_tree_that_contains_itself_is_contained,
+        ),
+        (
+            "a_looping_parent_is_contained",
+            a_looping_parent_is_contained,
+        ),
+        ("deep_nesting_is_contained", deep_nesting_is_contained),
+        (
+            "a_child_past_the_deadline_is_stopped",
+            a_child_past_the_deadline_is_stopped,
+        ),
+        ("a_flood_of_output_is_cut", a_flood_of_output_is_cut),
+        ("a_crash_is_unreadable", a_crash_is_unreadable),
+        (
+            "the_memory_limit_ends_the_child",
+            the_memory_limit_ends_the_child,
+        ),
+        ("the_limits_are_kept", the_limits_are_kept),
+        ("samples", samples),
+    ];
+    let mut failed = Vec::new();
+    let mut ran = 0;
+    for (name, test) in tests {
+        if !filters.is_empty() && !filters.iter().any(|filter| name.contains(filter.as_str())) {
+            continue;
+        }
+        ran += 1;
+        let outcome = catch_unwind(AssertUnwindSafe(test));
+        println!(
+            "test {name} ... {}",
+            if outcome.is_ok() { "ok" } else { "FAILED" }
+        );
+        if outcome.is_err() {
+            failed.push(*name);
+        }
+    }
+    println!("\n{ran} tests, {} failed {failed:?}", failed.len());
+    if !failed.is_empty() {
+        std::process::exit(101);
+    }
+}
+
+/// Started as a child for one of the misbehaving file names: does what the name says.
+fn misbehave() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) != Some(CHILD_FLAG) {
+        return None;
+    }
+    let name = Path::new(args.last()?).file_name()?.to_str()?.to_owned();
+    match name.as_str() {
+        "hang.pdf" => {
+            std::thread::sleep(Duration::from_secs(600));
+            Some(0)
+        }
+        "flood.pdf" => {
+            let line = vec![b'x'; 1 << 20];
+            let mut out = std::io::stdout().lock();
+            for _ in 0..64 {
+                if out.write_all(&line).is_err() {
+                    return Some(1);
+                }
+            }
+            Some(0)
+        }
+        "crash.pdf" => std::process::abort(),
+        "hog.pdf" => {
+            pdf::limit_own_memory(64 * 1024 * 1024);
+            // A gigabyte, touched page by page so that it is really committed.
+            let mut hog: Vec<u8> = Vec::new();
+            for _ in 0..1024 {
+                hog.extend(std::iter::repeat_n(1u8, 1 << 20));
+            }
+            println!(r#"{{"pages":["Ancora viva dopo {} byte"]}}"#, hog.len());
+            Some(0)
+        }
+        _ => None,
+    }
+}
+
+// ---- building small PDFs --------------------------------------------------------------
+
+/// A PDF made of `objects`, numbered from 1, the first the catalog, with a correct
+/// cross-reference table.
+fn pdf(objects: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        out.extend_from_slice(object);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for offset in offsets {
+        let _ = writeln!(table, "{offset:010} 00000 n ");
+    }
+    let _ = writeln!(
+        table,
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF",
+        objects.len() + 1
+    );
+    out.extend_from_slice(table.as_bytes());
+    out
+}
+
+fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
+    let mut out = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
+    out.extend_from_slice(data);
+    out.extend_from_slice(b"\nendstream");
+    out
+}
+
+/// One page of the document: lines of text in Helvetica (WinAnsi bytes), or an image.
+enum Page<'a> {
+    Text(&'a [&'a [u8]]),
+    Image,
+}
+
+/// A document of `pages`. Objects: 1 catalog, 2 pages, 3 font, 4 image, then a page and its
+/// content for each page.
+fn document(pages: &[Page]) -> Vec<u8> {
+    let kids: Vec<String> = (0..pages.len())
+        .map(|i| format!("{} 0 R", 5 + 2 * i))
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            pages.len()
+        )
+        .into_bytes(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+            .to_vec(),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8",
+            &[0, 255, 255, 0],
+        ),
+    ];
+    for (index, page) in pages.iter().enumerate() {
+        let content_id = 6 + 2 * index;
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {content_id} 0 R \
+                 /Resources << /Font << /F1 3 0 R >> /XObject << /Im1 4 0 R >> >> >>"
+            )
+            .into_bytes(),
+        );
+        let content = match page {
+            Page::Text(lines) => {
+                let mut content = b"BT /F1 12 Tf 72 720 Td 16 TL\n".to_vec();
+                for line in *lines {
+                    content.push(b'(');
+                    content.extend_from_slice(line);
+                    content.extend_from_slice(b") Tj T*\n");
+                }
+                content.extend_from_slice(b"ET");
+                content
+            }
+            Page::Image => b"q 300 0 0 300 72 400 cm /Im1 Do Q".to_vec(),
+        };
+        objects.push(stream("", &content));
+    }
+    pdf(&objects)
+}
+
+/// The three pages most tests use: Italian text, an image, text with the euro sign.
+fn minutes() -> Vec<u8> {
+    document(&[
+        Page::Text(&[
+            b"Verbale della riunione",
+            b"Perch\xe9 la citt\xe0 \xe8 cos\xec vicina, l'offerta arriva.",
+        ]),
+        Page::Image,
+        Page::Text(&[b"Azioni decise: preventivo di \x80 48.500 entro venerd\xec."]),
+    ])
+}
+
+fn write(dir: &TempDir, name: &str, bytes: &[u8]) -> PathBuf {
+    let path = dir.path().join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+fn read(path: &Path, limits: Limits) -> Result<PdfText, ReadError> {
+    let program = std::env::current_exe().unwrap();
+    pdf::read_file(&program, path, limits)
+}
+
+fn read_bytes(name: &str, bytes: &[u8]) -> Result<PdfText, ReadError> {
+    let dir = TempDir::new().unwrap();
+    read(&write(&dir, name, bytes), Limits::default())
+}
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/pdf")
+        .join(name)
+}
+
+// ---- the tests ------------------------------------------------------------------------
+
+fn text_is_read_page_by_page_with_its_accents() {
+    let read = read_bytes("verbale.pdf", &minutes()).unwrap();
+    assert_eq!(read.page_count(), 3);
+    assert_eq!(read.empty_pages, [2]);
+    let text = &read.text.text;
+    assert!(text.contains("Verbale della riunione"), "{text}");
+    assert!(
+        text.contains("Perché la città è così vicina, l'offerta arriva."),
+        "{text}"
+    );
+    assert!(text.contains("€ 48.500 entro venerdì"), "{text}");
+    let at = |start: usize| -> String { text.chars().skip(start).take(7).collect() };
+    assert_eq!(at(read.pages[0]), "Verbale");
+    assert_eq!(at(read.pages[2]), "Azioni ");
+}
+
+fn an_owner_password_alone_is_read() {
+    for name in ["owner-password-rc4.pdf", "owner-password-aes.pdf"] {
+        let read = read(&fixture(name), Limits::default()).unwrap();
+        assert!(
+            read.text
+                .text
+                .contains("Verbale protetto: perché la città è pronta"),
+            "{name}: {}",
+            read.text.text
+        );
+    }
+}
+
+fn a_user_password_is_encrypted() {
+    assert_eq!(
+        read(&fixture("user-password.pdf"), Limits::default()),
+        Err(ReadError::Encrypted)
+    );
+}
+
+fn image_only_pages_are_no_text() {
+    let scanned = document(&[Page::Image, Page::Image]);
+    assert_eq!(
+        read_bytes("scansione.pdf", &scanned),
+        Err(ReadError::NoText)
+    );
+}
+
+fn a_truncated_file_is_damaged() {
+    let whole = minutes();
+    let cut = &whole[..whole.len() * 6 / 10];
+    assert_eq!(read_bytes("troncato.pdf", cut), Err(ReadError::Damaged));
+}
+
+fn random_bytes_are_damaged() {
+    // A fixed pseudo-random sequence, so a failure can be repeated.
+    let mut state: u64 = 433;
+    let bytes: Vec<u8> = (0..40_000)
+        .map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) as u8
+        })
+        .collect();
+    assert_eq!(read_bytes("casuale.pdf", &bytes), Err(ReadError::Damaged));
+}
+
+fn a_page_tree_that_contains_itself_is_contained() {
+    let looping = pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [2 0 R] /Count 1 >>".to_vec(),
+    ]);
+    assert_eq!(read_bytes("albero.pdf", &looping), Err(ReadError::Damaged));
+}
+
+fn a_looping_parent_is_contained() {
+    let looping = pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 /Parent 3 0 R >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /MediaBox [0 0 612 792] >>".to_vec(),
+        stream("", b"BT /F1 12 Tf 72 700 Td (Ciclo) Tj ET"),
+    ]);
+    let outcome = read_bytes("genitore.pdf", &looping);
+    assert!(
+        matches!(outcome, Err(ReadError::NoText | ReadError::Damaged)),
+        "{outcome:?}"
+    );
+}
+
+fn deep_nesting_is_contained() {
+    // Arrays nested 200,000 deep, reachable from the page: `pdf_oxide` 0.3.78 overflows its
+    // stack on it (measured in the spike). Here it must be a code, and this process alive.
+    let mut deep = vec![b'['; 200_000];
+    deep.extend(vec![b']'; 200_000]);
+    let nested = pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots 4 0 R >>".to_vec(),
+        deep,
+    ]);
+    let outcome = read_bytes("annidato.pdf", &nested);
+    println!("  deep nesting: {outcome:?}");
+    assert!(
+        matches!(
+            outcome,
+            Err(ReadError::Unreadable | ReadError::Damaged | ReadError::NoText)
+        ),
+        "{outcome:?}"
+    );
+}
+
+fn a_child_past_the_deadline_is_stopped() {
+    let dir = TempDir::new().unwrap();
+    let path = write(&dir, "hang.pdf", &minutes());
+    let limits = Limits {
+        deadline: Duration::from_millis(500),
+        ..Limits::default()
+    };
+    let started = Instant::now();
+    assert_eq!(read(&path, limits), Err(ReadError::TimedOut));
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+fn a_flood_of_output_is_cut() {
+    let started = Instant::now();
+    assert_eq!(
+        read_bytes("flood.pdf", &minutes()),
+        Err(ReadError::Unreadable)
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+fn a_crash_is_unreadable() {
+    assert_eq!(
+        read_bytes("crash.pdf", &minutes()),
+        Err(ReadError::Unreadable)
+    );
+}
+
+fn the_memory_limit_ends_the_child() {
+    let outcome = read_bytes("hog.pdf", &minutes());
+    // A child that survives answers with a page, so a limit that was not enforced fails
+    // here. macOS may not enforce the limit on the address space (see `pdf::memory`).
+    if cfg!(target_os = "macos") {
+        println!("  memory limit on macOS: {outcome:?}");
+    } else {
+        assert_eq!(outcome, Err(ReadError::Unreadable));
+    }
+}
+
+fn the_limits_are_kept() {
+    let dir = TempDir::new().unwrap();
+    let path = write(&dir, "verbale.pdf", &minutes());
+    let pages = Limits {
+        max_pages: 2,
+        ..Limits::default()
+    };
+    assert_eq!(read(&path, pages), Err(ReadError::TooLong));
+    let chars = Limits {
+        max_chars: 30,
+        ..Limits::default()
+    };
+    assert_eq!(read(&path, chars), Err(ReadError::TooLong));
+    let bytes = Limits {
+        max_file_bytes: 200,
+        ..Limits::default()
+    };
+    assert_eq!(read(&path, bytes), Err(ReadError::TooLarge));
+    assert_eq!(
+        read(&dir.path().join("assente.pdf"), Limits::default()),
+        Err(ReadError::Unreadable)
+    );
+}
+
+// ---- the samples' scores ----------------------------------------------------------------
+
+fn words(text: &str) -> Vec<String> {
+    let text: String = text.nfkc().collect::<String>().to_lowercase();
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The length of the longest common subsequence of two lists of words.
+fn lcs(a: &[String], b: &[String]) -> usize {
+    let mut previous = vec![0usize; b.len() + 1];
+    for x in a {
+        let mut current = vec![0usize; b.len() + 1];
+        for (j, y) in b.iter().enumerate() {
+            current[j + 1] = if x == y {
+                previous[j] + 1
+            } else {
+                previous[j + 1].max(current[j])
+            };
+        }
+        previous = current;
+    }
+    previous[b.len()]
+}
+
+/// The text of each page of a reading, from where each page starts.
+fn page_texts(read: &PdfText) -> Vec<String> {
+    let chars: Vec<char> = read.text.text.chars().collect();
+    (0..read.pages.len())
+        .map(|index| {
+            let start = read.pages[index];
+            let end = read.pages.get(index + 1).copied().unwrap_or(chars.len());
+            chars[start.min(end)..end].iter().collect()
+        })
+        .collect()
+}
+
+fn samples() {
+    let Some(folder) = std::env::var_os("TRAMA_PDF_SAMPLES") else {
+        println!("  (no TRAMA_PDF_SAMPLES: the samples' scores are skipped)");
+        return;
+    };
+    let mut names: Vec<PathBuf> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "pdf"))
+        .filter(|path| path.with_extension("txt").exists())
+        .collect();
+    names.sort();
+    println!("\n| Sample | Result | Words in order | Pages right | Pages with no text | ms |");
+    println!("|---|---|---|---|---|---|");
+    for path in names {
+        let truth = std::fs::read_to_string(path.with_extension("txt")).unwrap();
+        let truth: Vec<Vec<String>> = truth.split('\u{c}').map(words).collect();
+        let started = Instant::now();
+        let outcome = read(&path, Limits::default());
+        let ms = started.elapsed().as_millis();
+        let name = path.file_stem().unwrap().to_string_lossy();
+        match outcome {
+            Err(error) => println!("| {name} | {} | | | | {ms} |", error.as_str()),
+            Ok(read) => {
+                let pages: Vec<Vec<String>> = page_texts(&read).iter().map(|p| words(p)).collect();
+                let all_truth: Vec<String> = truth.concat();
+                let all_out: Vec<String> = pages.concat();
+                let overall = if all_truth.len() * all_out.len() < 5_000_000 {
+                    lcs(&all_truth, &all_out)
+                } else {
+                    truth.iter().zip(&pages).map(|(t, o)| lcs(t, o)).sum()
+                };
+                let right = truth
+                    .iter()
+                    .zip(&pages)
+                    .filter(|(t, o)| !t.is_empty() && lcs(t, o) * 10 >= t.len() * 9)
+                    .count();
+                println!(
+                    "| {name} | ok | {:.2} | {right}/{} | {:?} | {ms} |",
+                    overall as f64 / all_truth.len().max(1) as f64,
+                    truth.len(),
+                    read.empty_pages
+                );
+            }
+        }
+    }
+}

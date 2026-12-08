@@ -17,6 +17,11 @@ hound = "3.5"
 httpdate = "1"
 memchr = "2.8"
 memory-stats = "1.2"
+# Reading PDF files (`document::pdf`, #433), chosen by the spike on generated samples (the
+# PDF reader ADR). Pinned exactly: a parser of hostile files is not updated by accident.
+# Every feature is off but the MD5 key derivation of the older encryption (revisions 2 to
+# 4), which a PDF protected by an owner password alone still needs to be read.
+pdf_oxide = { version = "=0.3.78", default-features = false, features = ["legacy-crypto"] }
 # Reading Word documents (`document::docx`, #433). Both were already in the tree (`zip` in
 # the build script of the transcription library, `quick-xml` through `plist`). Only the
 # pure Rust inflater is turned on: a DOCX needs nothing else, and every other method is
@@ -36,6 +41,9 @@ sherpa-onnx-sys = "=2.0.3"
 sys-locale = "0.3"
 thiserror = "2"
 unic-langid = { version = "0.9", features = ["macros"] }
+# NFKC on the text of a PDF (ligatures such as "ﬁ" become "fi"); already in the tree through
+# `pdf_oxide`.
+unicode-normalization = "0.1"
 ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier"] }
 uuid = { version = "1.29", features = ["v7", "serde"] }
 # See `quick-xml` above.
@@ -72,6 +80,14 @@ trash = { version = "5.4", default-features = false, features = ["coinit_apartme
 # The capture backend (`capture::windows`): the microphone and the loopback of the default
 # output device through WASAPI.
 cpal = "0.18"
+# The memory limit of the PDF reader's child process, a job object (`document::pdf::memory`).
+# Already in the tree, at the version the desktop app uses.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+# The memory limit of the PDF reader's child process, `setrlimit` (`document::pdf::memory`),
+# through a safe call. Already in the tree.
+rustix = { version = "1.1", features = ["process"] }
 
 [features]
 # ScreenCaptureKit fallback for system audio, used only when the Core Audio process tap
@@ -102,4 +118,9 @@ rusqlite = { version = "0.43", features = ["trace"] }
 sqlite-vec = "=0.1.9"
 tar = "0.4"
 tempfile = "3"
-unicode-normalization = "0.1"
+
+# The PDF reader's tests start real child processes: this test binary is its own child, so
+# it has its own `main` (see the file).
+[[test]]
+name = "pdf_child"
+harness = false
